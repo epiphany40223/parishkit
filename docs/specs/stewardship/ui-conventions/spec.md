@@ -1909,6 +1909,47 @@ upload that adds a file rather than replacing an image, such as Hosted
 files, has no preview of its field: its files are listed, with thumbnails,
 in its table.
 
+**Both colour schemes.** An Admin preview of an uploaded image that
+Families see on a Family page, where dark mode applies, shows it twice,
+side by side: in a **Light** panel and a **Dark** panel, each labelled.
+Families see such an image in either scheme
+([colour scheme of Family pages](../ui/spec.md#colour-scheme-of-family-pages)),
+so the Administrator judges both at once, whatever the Admin page's own
+[colour scheme](#colour-scheme). These images are the menu logo, the
+campaign's page icons (Welcome, Member pages, Financial stewardship and
+Closing) and hosted images. Each panel draws, in its scheme, the family
+token Families see the image on (the surface of the header and the
+sign-in card for the menu logo, the page's background for the others)
+and, in the Dark panel, the light plate the Family pages put behind an
+image, so the panel matches what Families see. Any other image is shown
+once, in one light panel with no label: the email banner (emails are
+light, on white), the favicon (the browser draws it on its own tab) and
+the icon and large logo, which no Family page draws. The panels are one
+size, stack on a phone, and keep the image's room before the file
+arrives, so neither an image loading nor a file being chosen moves
+anything. Each panel's label is for the eye; each image's alt text names
+its panel instead ("Menu logo (Light)", "Menu logo (Dark)"), and a Hosted
+files thumbnail stays decorative, as its row's header names the file. A
+preview with no image shows one empty box of the panels' size holding its
+empty text, with no panels: a chosen-image box before a file is chosen,
+a current logo not yet saved, and an empty Campaign images slot. A page
+icon is drawn as wide as the Family pages draw it, however small its
+file. The previews this covers are the current images of Parish logos,
+Campaign images and the setup wizard's logo step, each chosen-image box
+(Basic's one image and the setup step's become the menu logo, so they
+have both panels), the reviews of Parish logos and Campaign images, and
+the Hosted files thumbnails. A browser without `light-dark()` shows the
+Light panel alone. **Shared code.** The `{% themepair %}` template tag,
+whose `of=` names the image, and its `scheme_alt` filter
+(`accounts/templatetags/stewardship.py`, `FAMILY_PAGE_IMAGES`), drawn by one
+block of rules that `ui-v1.css` (classic pages) and
+`stewardship-parts.css` (converted pages) both carry; `wireFilePreview`
+draws a chosen file in every panel. `test_theme_pair.py` pins which images
+get both panels and keeps the two blocks equal;
+`test_image_scheme_pair.py` checks each preview. **Precedent.**
+[#3001](https://github.com/epiphany40223/parishkit/issues/3001)
+(Administrator, 2026-12-10, pk-local batch 3 review).
+
 ### Review, Apply and Change status
 
 **Rule.** A change to configuration or data is made by editing, then
@@ -4095,20 +4136,19 @@ both. Every colour a scheme changes is a token, so the dark scheme reaches
 each rule with no per-component CSS. An image that draws in the ink
 colour, such as the select arrow, has a dark twin.
 
-An uploaded image was drawn for the light Family pages and emails, so in
-dark it gets a white backing behind its transparent parts, which keeps a
-dark logo visible and adds no size. That covers the parish logo in the
-header and every Admin preview of an uploaded image: Parish logos (the
-current logos and their review), the setup wizard's logo step, Campaign
-images (the current images and their review) and the Hosted files
-thumbnails.
+An uploaded image was drawn for the light Family pages and emails. The
+parish logo in the shell's brand box sits on a light plate in dark
+([colour scheme of Family pages](../ui/spec.md#colour-scheme-of-family-pages)),
+and every Admin preview of an uploaded image Families see on a Family
+page shows it in both schemes, whatever the page's
+([image previews](#image-previews), #3001).
 
 **No literal colours.** Outside the token declarations, the portal's
 stylesheets, scripts, templates and images name no colour: a rule reads a
 token. The only exceptions are shadows and dialog backdrops (a translucent
 dark shade that works in both schemes), print rules (print is always
-light), the white image backing above, and the select arrow and its dark
-twin (each drawn in its scheme's ink). A comment may still mention an
+light), and the select arrow and its dark twin (each drawn in its
+scheme's ink). A comment may still mention an
 issue number such as #565.
 
 **Charts.** A chart drawn on an Admin page takes the page's scheme. Its
@@ -4150,7 +4190,8 @@ chart page draws its charts' text and marks in the tokens of each scheme
 and redraws them in place when the scheme changes. `test_literal_colours.py`
 fails on a literal colour anywhere else in the portal's stylesheets, scripts'
 strings, templates' styles and static images, and on an exception that no
-longer matches anything; `test_dark_scheme.py` checks the image backings.
+longer matches anything; `test_dark_scheme.py` checks that an image
+preview's panels keep their schemes when the page's changes.
 **Precedent.** #732 (tokens), #1264 (the switch's place: Administrator,
 pk-local batch 24a).
 

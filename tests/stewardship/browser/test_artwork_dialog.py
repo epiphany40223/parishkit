@@ -102,7 +102,8 @@ def test_an_upload_is_reviewed_and_applied_in_the_dialog(page, component_origin)
     assert "not yet in use" in dialog.inner_text()
     # An upload keeps its full review (class C, #1356): no confirmation.
     assert dialog.get_attribute("aria-describedby") is None
-    # The staged image as it will appear (the fixture server has no file).
+    # The staged image as it will appear: the email banner, in one light
+    # panel (#3001; the fixture server has no file).
     assert dialog.locator("img.branding-preview.artwork-banner").count() == 1
     assert banner.get_by_text("Current image").count() == 0
     dialog.get_by_role("button", name="Apply").click()

@@ -27,6 +27,10 @@ continue stages each chosen image at its slot's upload address (the answers
 above) before it posts the save to ``PAGE``, answered as Apply is. Its
 slots are redrawn from ``STEP_SETTLED`` (the wizard's page with the
 welcome icon removed) once a removal is applied.
+
+``SMALL_ICON`` is ``PAGE`` with a 64-pixel welcome icon, smaller than the
+Family pages draw a page icon, so its preview's width can be checked
+against theirs (#3001).
 """
 
 from types import SimpleNamespace as Value
@@ -59,6 +63,7 @@ SETTLED = "/artwork-settled"
 # Campaign images as a Campaign setup step (#1404), with its action row.
 STEP = "/artwork-step"
 STEP_SETTLED = "/artwork-step-settled"
+SMALL_ICON = "/artwork-small-icon"
 # The answers the fixture server gives the page's POSTs; the upload's and
 # the refused upload's are added by ``components``.
 POSTS = {PAGE: (303, APPLIED, "")}
@@ -181,4 +186,5 @@ def components(context, admin):
             ),
         ),
         SETTLED: ("text/html", page({"welcome": welcome, "banner": banner})),
+        SMALL_ICON: ("text/html", page({"welcome": _asset("section", 64, 64, 3)})),
     }

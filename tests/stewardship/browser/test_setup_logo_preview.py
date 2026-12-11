@@ -16,7 +16,9 @@ pytestmark = pytest.mark.parametrize(
 
 LIMIT = 5 * 1024 * 1024
 BOX = "#logo-choice-preview .file-preview-box"
-IMAGE = "#logo-choice-preview img"
+# The Light panel's image; the Dark panel's always matches it (#3001,
+# test_image_scheme_pair.py).
+IMAGE = "#logo-choice-preview img >> nth=0"
 
 
 def expect(locator):
@@ -66,10 +68,8 @@ def layout(page):
 
 def shown(page):
     """The preview image's src when it is shown, else None."""
-    return page.evaluate(
-        "(sel) => { const i = document.querySelector(sel);"
-        " return i.hidden ? null : i.getAttribute('src'); }",
-        IMAGE,
+    return page.locator(IMAGE).evaluate(
+        "(i) => i.hidden ? null : i.getAttribute('src')"
     )
 
 
@@ -155,11 +155,11 @@ def test_saved_logo_is_previewed_on_a_revisit(page, component_origin):
     saved = shown(page)
     assert saved.startswith("/admin/setup/branding/assets/")
     assert page.locator(IMAGE).evaluate("i => i.complete && i.naturalWidth") > 0
-    assert page.locator(IMAGE).get_attribute("alt") == "The saved logo"
+    assert page.locator(IMAGE).get_attribute("alt") == "The saved logo (Light)"
     field = page.locator("#id_logo")
     field.set_input_files(real_png())
     expect(page.locator(IMAGE)).to_have_attribute("src", re.compile("^blob:"))
-    assert page.locator(IMAGE).get_attribute("alt") == "The logo you chose"
+    assert page.locator(IMAGE).get_attribute("alt") == "The logo you chose (Light)"
     assert layout(page) == before
     big = {"name": "logo.png", "mimeType": "image/png", "buffer": b"\0" * (LIMIT + 1)}
     field.set_input_files(big)

@@ -1263,6 +1263,128 @@ class ReviewApplyNode(template.Node):
         )
 
 
+# The two colour schemes an image preview shows side by side (#3001), in
+# order: each panel's data-scheme key and its visible label.
+THEME_PANELS = (("light", gettext_lazy("Light")), ("dark", gettext_lazy("Dark")))
+
+# The images Families see on a Family page, where dark mode applies (#3001),
+# by campaign image slot or logo size, and the family token they sit on
+# there: the menu logo on the header's and the sign-in card's surface
+# ("surface"), each page icon and a hosted image in a page's own content
+# ("content") on the page's background ("page"). Only these are previewed
+# in a Light and a Dark panel. Any other image is previewed once, in one
+# light panel on the surface: the email banner (emails are light, on
+# white), the favicon (the browser draws it on its own tab) and the icon
+# and large logo, which no Family page draws (branding_context reads only
+# the menu logo and the favicon).
+FAMILY_PAGE_IMAGES = {
+    "menu": "surface",
+    "welcome": "page",
+    "member": "page",
+    "financial": "page",
+    "closing": "page",
+    "content": "page",
+}
+
+
+@register.tag
+def themepair(parser, token):
+    """An uploaded image's preview, in both colour schemes where Families
+    see it in both.
+
+    Usage::
+
+        {% themepair of=entry.slot %}<img src="…"
+        alt="{{ name|scheme_alt:scheme }}">{% endthemepair %}
+
+    UX conventions, "Image previews" (#3001). ``of`` names the image: a
+    campaign image slot, a logo size, or ``"content"`` for a hosted image.
+    For an image in ``FAMILY_PAGE_IMAGES`` the markup between the tags is
+    drawn twice, in a Light panel and a Dark one, each with its visible
+    label; each panel sets its own colour scheme (``data-scheme``), so the
+    family tokens and the image's plate inside it take that scheme's values
+    whatever the page's, and the panels stack on a phone. Any other image
+    is drawn once, in one light panel with no label (``data-single``).
+    ``data-on`` names the token the panels draw, the one Families see the
+    image on. Inside the tags ``scheme`` is the panel's ``key`` and
+    ``label`` (None in a single panel), which ``scheme_alt`` adds to an
+    image's alt text. ``shown=<value>`` draws the pair hidden while the
+    value is false (a chosen-image box before an image is chosen, which
+    ui-v1.js shows once one is).
+
+    The markup between the tags is rendered once per panel, so it must
+    carry no ``id`` (or anything else that must be unique on the page).
+    """
+    arguments = {}
+    for bit in token.split_contents()[1:]:
+        name, separator, value = bit.partition("=")
+        if not separator or name not in {"of", "shown"} or name in arguments:
+            raise template.TemplateSyntaxError(f"themepair: bad argument {bit!r}")
+        arguments[name] = parser.compile_filter(value)
+    if "of" not in arguments:
+        raise template.TemplateSyntaxError("themepair: of= names the image")
+    nodelist = parser.parse(("endthemepair",))
+    parser.delete_first_token()
+    return ThemePairNode(nodelist, arguments["of"], arguments.get("shown"))
+
+
+class ThemePairNode(template.Node):
+    """Render one {% themepair %}: a Light and a Dark panel round the same
+    markup, or one light panel for an image no Family page draws."""
+
+    def __init__(self, nodelist, of, shown):
+        self.nodelist = nodelist
+        self.of = of
+        self.shown = shown
+
+    def render(self, context):
+        """The pair (or single panel), hidden while ``shown`` is false."""
+        on = FAMILY_PAGE_IMAGES.get(str(self.of.resolve(context)))
+        panels = THEME_PANELS if on else ((THEME_PANELS[0][0], None),)
+        drawn = []
+        for key, label in panels:
+            scheme = {"key": key, "label": label} if label else None
+            with context.push(scheme=scheme):
+                # Template output is already escaped and marked safe.
+                inner = self.nodelist.render(context)
+            # The label is for the eye: each image's alt text names its
+            # panel, so a screen reader hears the panel's name once.
+            heading = (
+                format_html(
+                    '<span class="theme-panel-label" aria-hidden="true">{}</span>',
+                    label,
+                )
+                if label
+                else ""
+            )
+            drawn.append(
+                format_html(
+                    '<div class="theme-panel" data-scheme="{}">{}{}</div>',
+                    key,
+                    heading,
+                    inner,
+                )
+            )
+        hidden = self.shown is not None and not self.shown.resolve(context)
+        return format_html(
+            '<div class="theme-pair" data-on="{}"{}{}>{}</div>',
+            on or "surface",
+            mark_safe("" if on else " data-single"),
+            mark_safe(" hidden") if hidden else "",
+            mark_safe("".join(drawn)),
+        )
+
+
+@register.filter
+def scheme_alt(name, scheme):
+    """An image's alt text inside a {% themepair %} panel: what the image
+    is, then the panel's name ("Menu logo (Dark)"), so each copy says which
+    scheme it shows (#3001). A single panel adds nothing."""
+    if not scheme:
+        return name
+    return _("%(name)s (%(scheme)s)") % {"name": name, "scheme": scheme["label"]}
+
+
 @register.filter
 def decision_name(icon):
     """A labelled decision toggle's accessible name (#2767), as drawn by

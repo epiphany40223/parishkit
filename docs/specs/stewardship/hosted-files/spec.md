@@ -506,7 +506,9 @@ from Family pages and emails.") opens the About panel, following the Admin
   (`uploaded_by_id`, `created_at`) and the upload's audit record. The
   columns are:
   - Preview: a 48-pixel thumbnail for images, loaded from the file's public
-    link; a type label for documents.
+    link and shown in light and in dark
+    ([image previews](../ui-conventions/spec.md#image-previews), #3001); a
+    type label for documents.
   - Name: the original file name, which opens the file in a new tab.
   - Placeholder: `{{ file.slug }}` in a read-only field with a **Copy**
     button. Images also get **Copy image tag**, which copies

@@ -2825,7 +2825,10 @@ Stored history is never rewritten. Instead, every database conversion first
 maps a stored alias to its zone, because the production PostgreSQL image
 lacks the aliases (#1286).
 
-Logo management previews every generated size. Uploads remain staged until the
+Logo management previews every generated size, the menu logo in light
+and in dark
+([image previews](../ui-conventions/spec.md#image-previews), #3001).
+Uploads remain staged until the
 YAML version referencing their immutable branding version is applied;
 historical email/page previews retain their campaign version. The upload's
 review and Apply happen in the
@@ -2954,7 +2957,10 @@ a reason to offer the upload.
 An upload and Remove this image (offered only for a slot with an image) are
 reviewed and applied in the
 [review dialog](../ui-conventions/spec.md#review-dialog) (#750): a staged
-upload opens it with the image as it will appear. A removal is a
+upload opens it with the image as it will appear, a page icon in light
+and in dark
+([image previews](../ui-conventions/spec.md#image-previews), #3001), as
+each slot's current image is shown. A removal is a
 [confirmation](../ui-conventions/spec.md#review-dialog) (#1356), "Remove
 this image?", since the slot and its image are on the page behind it: one
 sentence names the slot and says Families will see no image there until a
