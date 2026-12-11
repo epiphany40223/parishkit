@@ -591,6 +591,30 @@ at most one follow-up build without losing newer demand. Duplicate delivery of
 a hint does not advance watermarks or reset timers. Failed/interrupted work
 retains its frozen inputs and is recoverable without clearing newer demand.
 
+Once the claim step holds the deployment-wide work-order lock, it waits at
+most five seconds for any one row lock, since the worker's lease renewal
+waits behind it
+([#3061](https://github.com/epiphany40223/parishkit/issues/3061)). When the
+step cannot proceed (a lock wait reached that limit, or the window cannot be
+claimed now, such as while another live builder holds the exact
+generation), the attempt rolls back and gives its claim back at once with a
+retry, instead of waiting out its lease. A stopped lock wait retries after
+30 seconds, then 1, 2 and 4 minutes. A window that cannot be claimed
+retries a lease (60 seconds) later than that, so its attempts stay as far
+apart as when each sat out its lease, and a competing build has as long to
+finish. Each attempt is logged after its retry is set, with the outcome it
+really got: a stopped lock wait is a timeout entry (what, limit, elapsed,
+outcome). If the give-back is refused (another root has frozen the window,
+the campaign is no longer admitted, or the lease was lost), the attempt
+ends through lease expiry as before, and its entry says failed. Once the
+inputs are frozen the worker renews its lease before it calculates. A build
+has five attempts, counting both these retries and lost leases; when the
+last one fails, the run fails for good with a CRITICAL `task_failed` entry
+(failure `report_facts`), which opens the Background task failed incident
+and its alert, so an Administrator learns that the totals stopped
+updating. As with a failed fact verification, a later update that succeeds
+does not resolve the incident.
+
 The worker rebuilds only affected dates where that is provably equivalent and
 otherwise rebuilds the complete small campaign series. Historical-scope changes
 normally affect the current campaign-local date and later dates; a new current-
