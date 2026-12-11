@@ -7,6 +7,8 @@ after its suppression and announces its recovery. These check the installed
 triggers, an episode already open under the older bodies (as on a deployment
 when the migration commits), and the file's DO block against the older and
 altered definitions. Each test that changes the schema rolls it back.
+0226 (#2986) replaced the state body again to back off repeats; an
+episode's first repeat is still due after 15 minutes, as these show.
 """
 
 import re
@@ -53,6 +55,9 @@ OLD_STATE = statement(
     (MIGRATIONS / "0004_automation_sessions.sql").read_text(encoding="utf-8"),
     "stewardship_ops_incident_state_v1",
 )
+# 0214's own state body. 0226 (#2986) replaced it again, so each run of
+# 0214's DO block first puts it back (and rolls it back after).
+STATE_0214 = statement(FROZEN, "stewardship_ops_incident_state_v1")
 # The notice body 0214 replaces: the fresh-install body before #2637, which
 # no earlier frozen file replaced, rebuilt from 0214's by undoing its one
 # change.
@@ -185,6 +190,7 @@ def test_the_check_passes_on_the_installed_schema():
     """The DO block, run again on the migrated schema, raises nothing."""
     with transaction.atomic(), connection.cursor() as cursor:
         cursor.execute(ACL)
+        cursor.execute(STATE_0214)
         cursor.execute(CHECK)
         transaction.set_rollback(True)
 
@@ -226,6 +232,7 @@ def test_the_check_refuses_each_older_or_altered_definition(older, message):
         connection.cursor() as cursor,
     ):
         cursor.execute(ACL)
+        cursor.execute(STATE_0214)
         cursor.execute(older)
         cursor.execute(CHECK)
 
@@ -238,6 +245,7 @@ def test_the_check_refuses_changed_grants():
         connection.cursor() as cursor,
     ):
         cursor.execute(ACL)
+        cursor.execute(STATE_0214)
         cursor.execute(
             "GRANT EXECUTE ON FUNCTION "
             "public.stewardship_ops_incident_notice_v1() TO PUBLIC"

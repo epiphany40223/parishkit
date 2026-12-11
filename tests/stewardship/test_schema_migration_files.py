@@ -710,6 +710,9 @@ FROZEN = {
     "0225_cancel_event_author.sql": (
         "46ee9d6d831215cc2610b576b42f9ca40d184ac198263908c66f10b5f8c243de"
     ),
+    "0226_alert_repeat_backoff.sql": (
+        "3730e289869f18c0e399b6e4351d5a930288e4e8ab88cfa3d0bac4fc0b2584f9"
+    ),
 }
 
 

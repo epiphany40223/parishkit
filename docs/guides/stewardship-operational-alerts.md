@@ -177,6 +177,11 @@ deployment:
     source_stale_seconds: 1800
 ```
 
+`suppression_seconds` is the gap before an open incident's first repeat
+notice; later repeats back off to at most one a day, as
+[Critical errors and notification](../specs/stewardship/background-processing/spec.md#critical-errors-and-notification)
+describes.
+
 Each window is bounded to 60–86,400 seconds. Services read the policy from
 their rendered configuration, which provisioning writes from the deployment
 YAML, so set it before provisioning: `retarget-image` treats a later change

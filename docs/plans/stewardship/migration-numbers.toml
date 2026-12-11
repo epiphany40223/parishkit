@@ -80,3 +80,9 @@ number = 225
 issue = 2919
 branch = "pr/cancel-event-author"
 status = "reserved"
+
+[[reservation]]
+number = 226
+issue = 2986
+branch = "pr/alert-repeat-backoff"
+status = "reserved"

@@ -77,6 +77,7 @@ FOR EACH ROW EXECUTE FUNCTION public.stewardship_ops_notice_immutable_v1();
 CREATE FUNCTION public.stewardship_ops_incident_state_v1()
 RETURNS trigger LANGUAGE plpgsql SET search_path TO pg_catalog,public,pg_temp AS $$
 DECLARE instant timestamptz := statement_timestamp();
+        repeat_gap interval;
 BEGIN
     IF TG_OP='DELETE' THEN
         RAISE EXCEPTION 'Operational episode history cannot be deleted' USING ERRCODE='23514';
@@ -128,9 +129,28 @@ BEGIN
             -- A backup key change is announced once (#2637), when it opens
             -- CRITICAL or escalates; its episode stays open for the two-day
             -- key-change window as a reminder and never repeats.
+            -- Every other kind repeats with backoff (#2986): the gap after
+            -- its last notice is the episode's age at that notice, at least
+            -- its bound suppression window and at most a day, as repeat_gap
+            -- in jobs/operational_policy.py decides. Overdue parish data
+            -- (source_stale) skips a due repeat while an open refresh
+            -- failure (source_refresh_failed), its usual cause, has sent a
+            -- notice within that same gap: one cause sends one stream of
+            -- reminders, yet every gap still carries a reminder from one of
+            -- the two. (The failure re-notifies only on another final
+            -- failure, and source health checks its recovery only once data
+            -- is no longer overdue, so holding for as long as it is open
+            -- could silence overdue data all night.)
+            repeat_gap := LEAST(make_interval(secs=>86400),
+                GREATEST(make_interval(secs=>OLD.suppression_seconds),
+                         OLD.last_notice_at-OLD.first_seen));
             IF OLD.level='WARNING'
                OR (OLD.kind<>'backup_key_changed'
-                   AND instant-OLD.last_notice_at >= make_interval(secs=>OLD.suppression_seconds)) THEN
+                   AND instant-OLD.last_notice_at >= repeat_gap
+                   AND NOT (OLD.kind='source_stale' AND EXISTS (
+                       SELECT 1 FROM public.stewardship_ops_incident f
+                       WHERE f.kind='source_refresh_failed' AND f.resolved_at IS NULL
+                         AND f.last_notice_at > instant-repeat_gap))) THEN
                 NEW.last_notice_at := instant;
             END IF;
         END IF;

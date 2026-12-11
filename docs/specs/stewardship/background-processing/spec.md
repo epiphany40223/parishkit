@@ -3540,9 +3540,37 @@ including:
 - purge inconsistency/exhausted cleanup.
 
 CRITICAL events create deduplicated notification occurrences to current Admin
-email addresses and optional Slack. Repeated identical events within a
-configurable suppression window update occurrence counts rather than storming.
-Recovery sends one resolved notification where useful.
+email addresses and optional Slack. Repeated identical events while an episode
+stays open update its occurrence count, and a repeat notification goes out
+only once its gap has passed, rather than storming. Recovery sends one
+resolved notification where useful.
+
+Repeats back off (#2986). The gap before an open episode's next repeat is its
+age at its last notification, at least the configured suppression window
+(`suppression_seconds` in the
+[operational policy](../../../guides/stewardship-operational-alerts.md#operational-policy-configuration),
+15 minutes by default) and at most 24 hours. With the default, repeats go out
+15 and 30 minutes and 1, 2, 4, 8, 16 and 32 hours after the episode opened,
+then once a day. For an episode that escalated from WARNING the backoff
+counts from its first observation, not from the escalation, so its first
+repeat can wait as long as its silent WARNING period did, at most 24 hours.
+No setting restores a fixed cadence. The opening notification, an escalation
+from WARNING to CRITICAL and the resolved notification are unchanged.
+
+Overdue ParishSoft data (`source_stale`) skips a due repeat while an open
+refresh failure (`source_refresh_failed`), its usual cause, has sent a
+notification within that repeat's gap, so the two do not double up; it still
+opens and resolves with a notification. A refresh failure notifies again only
+on another final failure, and its recovery is not checked while data is
+overdue, so a failure that has gone quiet holds nothing: every gap carries a
+reminder from one of the two.
+
+The episode state trigger (`stewardship_ops_incident_state_v1`, frozen
+migration `0226_alert_repeat_backoff.sql`) decides both rules from the times
+episodes already store (first observation and last notification), and the
+pure policy (`repeat_gap` and `observe_incident` in
+`jobs/operational_policy.py`) decides the same, so an episode already open
+when the migration commits follows the new rules at its next observation.
 
 A backup key change (`backup_key_changed`) is announced once (#2637): its one
 notification is the opening one, or, for a key applied in the portal, which
@@ -3564,7 +3592,7 @@ state and notice triggers (`stewardship_ops_incident_state_v1`,
 `stewardship_ops_incident_notice_v1`, frozen migration
 `0214_backup_key_change_once.sql`) decide this from the episode's kind, so an
 episode already open when the migration commits sends nothing more either.
-Every other kind keeps the suppression window and its resolved notification.
+Every other kind keeps its backed-off repeats and its resolved notification.
 
 CRITICAL and other privileged operational notifications follow the
 [operational routing exception](#mode-routing), including while the deployment

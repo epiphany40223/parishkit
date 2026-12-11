@@ -11,6 +11,7 @@ from parishkit.stewardship.jobs.operational_policy import (
     IncidentPolicy,
     IncidentState,
     observe_incident,
+    repeat_gap,
     resolve_incident,
 )
 
@@ -40,6 +41,143 @@ def test_critical_open_repeat_suppression_and_one_recovery():
     again = resolve_incident(recovered.state, START + timedelta(seconds=902))
     assert again.state is recovered.state
     assert again.notification is None
+
+
+def repeats(policy, *, hours, every=60):
+    """Observe an open CRITICAL episode every ``every`` seconds; list repeat times.
+
+    Each repeat is given as its offset from the opening, in minutes.
+    """
+    state = observe_incident(None, IncidentLevel.CRITICAL, START, policy).state
+    sent = []
+    for seconds in range(every, hours * 3600 + 1, every):
+        result = observe_incident(
+            state, IncidentLevel.CRITICAL, START + timedelta(seconds=seconds), policy
+        )
+        if result.notification is AlertPhase.REPEATED:
+            sent.append(seconds // 60)
+        state = result.state
+    return sent
+
+
+def test_repeats_back_off_to_once_a_day():
+    """Repeats go out 15 m, 30 m, 1 h, 2 h, 4 h, 8 h, 16 h and 32 h after the
+    opening, then once a day (#2986), not every 15 minutes."""
+    assert repeats(POLICY, hours=90) == [
+        15,
+        30,
+        60,
+        120,
+        240,
+        480,
+        960,
+        1920,
+        1920 + 1440,
+        1920 + 2 * 1440,
+    ]
+    # Observed every minute, as the source health collector does: 5 repeats
+    # in the first 4 hours (not 16) and 7 in 18 hours (not 72).
+    assert len(repeats(POLICY, hours=4)) == 5
+    assert len(repeats(POLICY, hours=18)) == 7
+
+
+def test_the_first_repeat_gap_is_the_configured_suppression():
+    """``suppression_seconds`` is the first gap and the least gap after it."""
+    assert repeats(IncidentPolicy(suppression_seconds=3600), hours=18) == [
+        60,
+        120,
+        240,
+        480,
+        960,
+    ]
+    assert repeats(IncidentPolicy(suppression_seconds=86400), hours=72) == [
+        1440,
+        2880,
+        4320,
+    ]
+
+
+@pytest.mark.parametrize(
+    "age,since,expected",
+    [
+        # (episode age at its last notice, time since it, notice due?)
+        (0, 899, None),
+        (0, 900, AlertPhase.REPEATED),
+        (900, 899, None),
+        (900, 900, AlertPhase.REPEATED),
+        (7200, 7199, None),
+        (7200, 7200, AlertPhase.REPEATED),
+        (57600, 57599, None),
+        (57600, 57600, AlertPhase.REPEATED),
+        # The cap: an episode notified 3 days after it opened repeats a day
+        # later, not 3 days later.
+        (259200, 86399, None),
+        (259200, 86400, AlertPhase.REPEATED),
+    ],
+)
+def test_repeat_gap_boundaries_and_cap(age, since, expected):
+    """A repeat is due exactly when the gap since the last notice has passed."""
+    notified = START + timedelta(seconds=age)
+    state = IncidentState(IncidentLevel.CRITICAL, START, notified, 2, notified)
+    assert repeat_gap(state, POLICY) == timedelta(seconds=min(86400, max(900, age)))
+    instant = notified + timedelta(seconds=since)
+    result = observe_incident(state, IncidentLevel.CRITICAL, instant, POLICY)
+    assert result.notification is expected
+
+
+def test_a_held_repeat_still_counts_opens_escalates_and_resolves():
+    """A hold withholds only repeats (``source_stale`` behind a notifying
+    ``source_refresh_failed``, #2986), never other notices."""
+    holding = START + timedelta(hours=4, minutes=55)  # within the 15 m gap
+    opened = observe_incident(
+        None, IncidentLevel.CRITICAL, START, POLICY, holding_notice_at=holding
+    )
+    assert opened.notification is AlertPhase.OPENED
+    held = observe_incident(
+        opened.state,
+        IncidentLevel.CRITICAL,
+        START + timedelta(hours=5),
+        POLICY,
+        holding_notice_at=holding,
+    )
+    assert held.notification is None
+    assert held.state.occurrences == 2
+    assert held.state.last_notice_at == START
+    # Once the hold ends, the overdue repeat goes out at the next observation.
+    released = observation(held.state, seconds=5 * 3600 + 60)
+    assert released.notification is AlertPhase.REPEATED
+    warning = observation(level=IncidentLevel.WARNING)
+    escalated = observe_incident(
+        warning.state, IncidentLevel.CRITICAL, START, POLICY, holding_notice_at=START
+    )
+    assert escalated.notification is AlertPhase.ESCALATED
+    resolved = resolve_incident(held.state, START + timedelta(hours=6))
+    assert resolved.notification is AlertPhase.RESOLVED
+
+
+@pytest.mark.parametrize(
+    "holding_ago,expected",
+    [
+        # (the holding episode's last notice before the observation; notice)
+        (None, AlertPhase.REPEATED),
+        (timedelta(seconds=7199), None),  # within the 2 h gap: held
+        (timedelta(seconds=7200), AlertPhase.REPEATED),  # a full gap ago
+        (timedelta(hours=10), AlertPhase.REPEATED),  # notified once, long ago
+    ],
+)
+def test_a_hold_lasts_only_while_the_holding_episode_notified_within_the_gap(
+    holding_ago, expected
+):
+    """A holding episode that stopped notifying cannot silence this one: a
+    gap with no notice from it carries this episode's own repeat."""
+    notified = START + timedelta(hours=2)
+    state = IncidentState(IncidentLevel.CRITICAL, START, notified, 2, notified)
+    instant = notified + timedelta(hours=2)
+    holding = None if holding_ago is None else instant - holding_ago
+    result = observe_incident(
+        state, IncidentLevel.CRITICAL, instant, POLICY, holding_notice_at=holding
+    )
+    assert result.notification is expected
 
 
 @pytest.mark.parametrize("seconds,expected", [(899, None), (900, AlertPhase.ESCALATED)])
