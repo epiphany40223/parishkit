@@ -80,9 +80,11 @@ decides by a page's base template:
   Run again ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)),
   the check's and the update's live status in place, and their tables,
   which scroll inside their own region
-  ([UI-R-030](../../ui-conventions/spec.md#tables)). The refusal page is
-  one family notice: a warning while the list is only unavailable for now,
-  an error for a bad address.
+  ([UI-R-030](../../ui-conventions/spec.md#tables)). Their Background
+  task's progress bar, and Refresh from ParishSoft's, follows
+  [the product layer contract](../../ui-conventions/spec.md#the-product-layer-contract).
+  The refusal page is one family notice: a warning while the list is only
+  unavailable for now, an error for a bad address.
 - **The schedule pages keep Stewardship's date and time entry.** On the
   converted base, Dates and mail schedules, New and Edit scheduled email,
   the date-change review and the Campaign calendar

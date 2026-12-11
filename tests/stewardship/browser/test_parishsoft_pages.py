@@ -16,6 +16,7 @@ test_census_publication.py's and test_source_form.py's, unchanged.
 
 import pytest
 
+from . import live_status_components as live
 from . import publication_components as publication
 from .source_form_components import PATH as SOURCE_FORM
 from .test_admin_notices import open_page
@@ -144,3 +145,51 @@ def test_a_parishsoft_page_fits_and_passes_axe_on_the_family_base(
         assert SAYS[path] in page.locator(".parishsoft-page").inner_text()
     assert axe_violations(page, axe_source) == []
     assert problems == []
+
+
+# The pages that draw a Background task's progress bar on the converted
+# base: Update ParishSoft's update run, under way and stopped, and Refresh
+# from ParishSoft's run, part-way through saving and finished.
+BARS = (publication.UPDATING, publication.STOPPED, live.REFRESH_RUNNING)
+BARS += ("/live-refresh-finished",)
+
+# Each task progress bar's computed look: its appearance, whether it is
+# wider than the browser's own bar (about 160 px), and whether its track is
+# the family's sunken surface, read from a probe so the comparison is in
+# the browser's own colour syntax. The fill is a pseudo-element's, which
+# getComputedStyle cannot read; these tell the family's bar from the
+# browser's.
+BAR = """() => {
+  const probe = document.createElement('span');
+  probe.style.color = 'var(--surface-sunken)';
+  document.body.append(probe);
+  const track = getComputedStyle(probe).color;
+  probe.remove();
+  return [...document.querySelectorAll('[data-live-status="task"] progress')]
+    .map((bar) => {
+      const style = getComputedStyle(bar);
+      return {
+        appearance: style.appearance,
+        wide: bar.getBoundingClientRect().width > 200,
+        track: style.backgroundColor === track,
+      };
+    });
+}"""
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("path", BARS)
+def test_a_background_tasks_progress_bar_is_the_familys(
+    page, component_origin, path, scheme
+):
+    """A Background task's progress bar on a converted page is the stat
+    tiles' bar (stewardship-parts.css), filled with the accent as the UI
+    conventions' product layer contract asks, not the browser's own: no
+    native appearance, the panel's width, the sunken track (#3072)."""
+    # The running refresh polls its run's status, which the fixture server
+    # answers with another state; held unanswered, the page keeps the run
+    # part-way through saving while the bar is read.
+    page.route(f"**{live.TASK_STATUS}*", lambda route: None)
+    open_page(page, component_origin, path, width=1366, scheme=scheme)
+    styled(page)
+    assert page.evaluate(BAR) == [{"appearance": "none", "wide": True, "track": True}]
