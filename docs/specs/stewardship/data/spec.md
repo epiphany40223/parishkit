@@ -2045,6 +2045,13 @@ opens on today's text. The stored copy is never rewritten and still reads
 as Default text; an edited copy keeps its words, so an Administrator who
 edited the Ministry introduction reviews it
 ([Ministry stewardship](../parishioner-portal/spec.md#ministry-stewardship)).
+Two more pages are drawn anew the same way
+([#3089](https://github.com/epiphany40223/parishkit/issues/3089)): the
+access-denied text that is exactly its earlier default, which read "the
+*parish name* parish office", and the Family sign-in instructions that are
+exactly their earlier default, which repeated the sign-in page's fixed
+"Can't find your code?" line. A page is drawn anew only when its untouched
+earlier default contradicts or repeats what the Family pages now show.
 
 Initial, reminder and confirmation templates, and report email subjects and
 introductions (report values, not templates; the retired daily and weekly

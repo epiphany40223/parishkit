@@ -18,11 +18,22 @@ showing a code form:
   is saved, although an open session can still be kept alive or ended (see
   [Family portal maintenance](../admin-portal/spec.md#family-portal-maintenance));
 - unconfigured: "The system is not configured yet" with parish contact help;
-- before start: the configured parish name and local start date;
-- after close: a "Sorry, the campaign is over" heading, the configured parish
-  name and ended message;
+- before start: a "This campaign hasn't opened yet" heading, the configured
+  "Before the campaign" content and a "Check again" button; only when that
+  content is empty does a notice naming the campaign and its start date
+  ("*campaign name* opens on *date*.", the parish's civil date with no time
+  zone) stand in for it, so the page never states the date twice;
+- after close: a "Sorry, the campaign is over" heading and the configured
+  "After the campaign" content; only when that content is empty does a
+  notice ("*campaign name* has ended.") stand in for it, so the page never
+  says twice that the campaign is over
+  ([#3089](https://github.com/epiphany40223/parishkit/issues/3089));
 - active: Family code entry; and
-- no campaign: a neutral no-current-campaign message.
+- no campaign, or one not yet open for another reason (being prepared): a
+  neutral message under the heading "The form isn't open right now", with
+  "Check again".
+
+A campaign without a name is "The campaign" in these notices.
 
 These pages reveal no Family information. In Production, lifecycle state and
 the resolved boundaries govern access. In Testing, the one current `draft`
@@ -81,7 +92,9 @@ abuse limits still apply uniformly through the
 
 An explicit Cancel and sign out action is available throughout: centered in
 the button row of every editing page, and below the flow on Review, just
-above the button row, where Submit takes the row's middle. When the form
+above the button row, where Submit takes the row's middle. On a phone the
+row shows a [short form](../ui-conventions/spec.md#stepper-button-row) of
+each label. When the form
 has unsaved answers it first asks the Family, in a dialog, to confirm
 discarding them ("Keep working" is the safe answer); it then clears client
 state, revokes the server session, and returns to `/`.
@@ -93,8 +106,8 @@ closes, so a followed link must not read as broken (the Family portal
 [keeps its emailed links working](../ui-conventions/spec.md#family-portal)).
 Whenever `/` shows the after-close page above, a rejected `/access/<token>`
 link or posted Family code shows that same page instead of the generic denial:
-the "Sorry, the campaign is over" heading, the parish's ended message and the
-Administrator's "After the campaign" content, with no "Check again" link,
+the "Sorry, the campaign is over" heading and the Administrator's "After the
+campaign" content (or, without it, the ended notice), with no "Check again" link,
 since nothing a Family can do changes the answer
 ([#2385](https://github.com/epiphany40223/parishkit/issues/2385)). That
 content replaces the access-denied contact help on this page, so it is where
@@ -255,8 +268,9 @@ above the sticky navigation. Each
 problem is reported once: a question with its own visible error line (the red
 outline and message under it) gets no second notice. Only a problem with no
 error line of its own, such as an unresolved changed-record choice, gets a note
-beside the navigation buttons ("Please choose a value for each changed
-record."), which also describes the focused control for assistive technology.
+beside the navigation buttons ("Make a choice above first.", which fits a
+choice between two versions and a lone Discard button alike), which also
+describes the focused control for assistive technology.
 Only a choice group (share methods) is outlined in red, never a whole section.
 The context line's "Step N of M" names the current step (screen readers also
 hear its title), and a segmented [step bar](../ui-conventions/spec.md#step-bars) like the
@@ -366,13 +380,19 @@ recorded with every response (unchecked by default, prefilled on a repeat
 visit), shown on Review when checked, and reported to Staff; it is never
 written to ParishSoft.
 
-The sign-in page shows only its title, the code field and the parish's short
-sign-in instructions; parish contact details appear on the access-denied page
+The sign-in page shows only its title, the parish's short sign-in
+instructions, the code field and, under Continue, one fixed help line: "Can't
+find your code? It's in your invitation email. Or use the personal link in
+that email." Parish contact details appear on the access-denied page
 instead (after close, in the "After the campaign" content; see
-[after the campaign ends](#after-the-campaign-ends)). The title is "*campaign name* login", using the name the
+[after the campaign ends](#after-the-campaign-ends)). Family pages say "sign
+in" and "sign-in", never "login"
+([#3089](https://github.com/epiphany40223/parishkit/issues/3089)). The title
+is "*campaign name* sign-in", using the name the
 Administrator set in Campaign settings. A campaign without a name falls back
-to its modules: "Family stewardship login" (Ministry or financial
-stewardship), "Family census login", or "Family stewardship and census login".
+to its modules: "Family stewardship sign-in" (Ministry or financial
+stewardship), "Family census sign-in", or "Family stewardship and census
+sign-in"; with no current campaign it is "Family sign-in".
 
 Values differing from current source data use an icon, text label such as
 "Your updated value," and styling; color alone is insufficient. A source
@@ -603,7 +623,15 @@ prior explicit Family answer may prefill that choice. Choosing Unknown instead
 of a recorded date requests a blank date through the normal Admin-reviewed
 change workflow. The control and review summary must explain that it requests
 removal of any recorded birth date, not describe it as merely withholding an
-answer from this campaign. It never clears the source record automatically.
+answer from this campaign, in plain words: the help under the box reads
+"Check this box if you don't know the birth date. The parish office will
+remove any date it has after checking.", and Review shows "Unknown — the
+parish office will remove any date it has after checking" ("any", since a
+listed Member may have no recorded date)
+([#3089](https://github.com/epiphany40223/parishkit/issues/3089)). A
+proposed Member has no recorded date, so its help keeps only the first
+sentence and Review shows a plain "Unknown". It never
+clears the source record automatically.
 While "Birth date is unknown" is ticked, the birth-date field is cleared and
 greyed out (disabled, so it is not sent), named by the always-visible help
 under the box, which says why; unticking turns the field back on, still empty
@@ -613,13 +641,18 @@ one value, a date or Unknown, so a date is never sent with Unknown.
 
 Two mutually exclusive terminal choices precede the remaining fields, as the
 "Household" question at the top of About, answered with three radio buttons
-("Lives in this household", "Has moved out of this household", "Has died"):
+("Lives in this household", "Has moved out of this household", "Has passed
+away"):
 
 - this person is no longer a member of this Family household; or
-- this person is deceased, with optional death date.
+- this person is deceased, with an optional "Date of death".
 
+The form uses the gentler "passed away" and "Date of death" wherever a
+Family reads it, Review ("Requested change: has passed away. Date of
+death: …") included
+([#3089](https://github.com/epiphany40223/parishkit/issues/3089)).
 Selecting either requires confirmation in a dialog ("Mark *name* as moved
-out?" or "Record that *name* has died?"; "Keep as it was" or Escape keeps
+out?" or "Record that *name* has passed away?"; "Keep as it was" or Escape keeps
 the earlier answer), disables/skips all other census and
 Ministry inputs for that Member, and creates a manual semantic request. Prior
 in-step edits are ignored on final payload. A Family may mark every current
@@ -638,7 +671,10 @@ records", neither on its page nor on Review; existing Members keep both
 A proposed Member may select Ministries when Ministry stewardship is enabled.
 Those requests remain linked to the local proposed Member until Staff creates
 and associates an upstream Member; they are manual/workflow-only. The system
-does not claim to create ParishSoft Members.
+does not claim to create ParishSoft Members: the proposed Member's page and
+its Review panel say "New household member — the parish office will add this
+person after checking."
+([#3089](https://github.com/epiphany40223/parishkit/issues/3089)).
 
 ## Ministry stewardship
 
@@ -756,7 +792,7 @@ that reads
 2. the "cannot contribute" checkbox (below);
 3. "This pledge is for the stewardship period of *start date* – *end date*.
    This form records your intention only. It does not take a payment or
-   request bank or card credentials.", shown with the pledge fields and hidden
+   ask for bank or card details.", shown with the pledge fields and hidden
    with them; and
 4. the Annual pledge field, with its "$" prefix
    ([money inputs](../ui-conventions/spec.md#numbers-and-money)), and the
@@ -766,7 +802,9 @@ Dates use the parish date format. Money on Family pages omits zero cents
 ("$1,200").
 
 Unavailable or incomplete upstream data says so instead, never `$0.00`, in
-an information notice under the history; after a refresh changed the
+an information notice under the history ("We can't show all of your giving
+history right now. You can still make your pledge.", without "all of" when
+no history sentence is shown); after a refresh changed the
 Family's financial records or choices, a warning notice says so there and
 on Review.
 Individual contribution transactions are not shown.
