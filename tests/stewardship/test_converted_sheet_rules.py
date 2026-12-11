@@ -216,7 +216,7 @@ PAGE_SHEET_REPEATS = {
     },
     ("stewardship-content.css", "stewardship-schedules.css"): {
         ".panel-body > p:not(.help)": SPACING,
-        "[data-in-place-region] > * + *": SPACING,
+        "[data-in-place-region] > * + :not(dialog)": SPACING,
     },
     ("stewardship-mail.css", "stewardship-schedules.css"): {
         ".choice-pair > .choice-pair-options": FIELDS,

@@ -26,8 +26,11 @@
 /* ---- The page ------------------------------------------------------------ */
 
 /* The page's parts, and those of its form and in-place region, a step
-   apart. */
-.schedule-page > * + *, .schedule-page :is([data-in-place-region], form:not(.panel-body)) > * + * { margin-top: var(--s4); }
+   apart. A dialog among them (the Campaign calendar's Move dialog sits in
+   its in-place region) takes no part in the spacing: its own sheet sets
+   where it opens in the window, 12vh down like every other confirmation
+   (stewardship-parts.css), and :where keeps the rule's weight (#3041). */
+.schedule-page > * + :where(:not(dialog)), .schedule-page :is([data-in-place-region], form:not(.panel-body)) > * + :where(:not(dialog)) { margin-top: var(--s4); }
 .schedule-page :is(.campaign-dates, .schedule-new) { margin: 0; }
 /* The campaign dates are a data line, not prose: it takes the row's width
    rather than the family's 70ch measure for paragraphs (parishkit.css), so

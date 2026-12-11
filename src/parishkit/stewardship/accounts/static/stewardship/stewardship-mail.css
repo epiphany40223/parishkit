@@ -25,9 +25,11 @@
 .mail-page, .page-header .data-line { overflow-wrap: anywhere; }
 .mail-page :is(.btn, button) { overflow-wrap: normal; }
 
-/* The page's panels and notices, evenly spaced. */
-.mail-page > * + * { margin-top: var(--s4); }
-.mail-page .panel-body > * + * { margin-top: var(--s3); }
+/* The page's panels and notices, evenly spaced. A dialog among them
+   takes no part in the spacing, so it opens where its own sheet puts it
+   (stewardship-parts.css, #3041). */
+.mail-page > * + :where(:not(dialog)) { margin-top: var(--s4); }
+.mail-page .panel-body > * + :where(:not(dialog)) { margin-top: var(--s3); }
 .mail-page .panel-body > .table-scroll { margin-block: var(--s3) 0; }
 .mail-page .panel-body > :last-child { margin-bottom: 0; }
 /* The field rows of a reason and the decision fit the panel. */

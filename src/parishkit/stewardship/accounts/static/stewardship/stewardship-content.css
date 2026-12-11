@@ -22,8 +22,10 @@
 
 /* ---- The page ------------------------------------------------------------ */
 
-/* The page's parts, and those of its in-place regions, a step apart. */
-.content-page > * + *, .content-page [data-in-place-region] > * + * { margin-top: var(--s4); }
+/* The page's parts, and those of its in-place regions, a step apart. A
+   dialog among them takes no part in the spacing, so it opens where its
+   own sheet puts it (stewardship-parts.css, #3041). */
+.content-page > * + :where(:not(dialog)), .content-page [data-in-place-region] > * + :where(:not(dialog)) { margin-top: var(--s4); }
 .content-page > p, .content-page [data-in-place-region] > p { margin-bottom: 0; font-size: var(--text-md); }
 /* A notice of several paragraphs keeps them apart. */
 .content-page .notice-body > p + p { margin-top: var(--s2); }

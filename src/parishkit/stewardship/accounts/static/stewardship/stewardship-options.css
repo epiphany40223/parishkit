@@ -27,8 +27,9 @@
 /* The page's parts, and those of its in-place regions, a step apart. A
    region that is itself a panel ("Now" on the WorkGroup page) keeps the
    panel's own spacing: its body sits on its header, padded alike above
-   and below. */
-.options-page > * + *, .options-page [data-in-place-region]:not(.panel) > * + * { margin-top: var(--s4); }
+   and below. A dialog among them takes no part in the spacing, so it
+   opens where its own sheet puts it (stewardship-parts.css, #3041). */
+.options-page > * + :where(:not(dialog)), .options-page [data-in-place-region]:not(.panel) > * + :where(:not(dialog)) { margin-top: var(--s4); }
 /* A form's status line (review-outcome.html) sits close under the form it
    speaks for. */
 .options-page > .review-outcome { margin-top: var(--s2); }
