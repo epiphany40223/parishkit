@@ -171,7 +171,14 @@ when the absolute four-hour deadline cannot be extended. When the session ends,
 a single red notice says so (and that unsubmitted changes were not saved, or,
 after an uncertain submission, to sign in again to check it) with one "Sign in
 again" link; in Testing it sits below the Testing banner, which is always the
-top-most bar, above the page title. A question the form was asking closes
+top-most bar, above the page title. The tab shows it when its own timer runs
+out, or as soon as the server answers one of its requests (a form load,
+Submit, keepalive, or the presence beat it sends every 30 seconds while
+visible) that the session has ended, so a session the server ends early,
+such as one
+[Open form](../reports/spec.md#open-form) started whose opener has lost
+Open form, shows the notice within about 30 seconds even while the Family is
+only typing. A question the form was asking closes
 unanswered and changes nothing. That screen, like a form that could not load
 or a site closed for maintenance, keeps one first-level heading: the
 campaign's name.

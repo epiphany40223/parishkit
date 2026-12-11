@@ -1652,10 +1652,37 @@ code sign-in, recording `family_assisted_login` (the Admin and the new
 Family session). Every refusal shows the same page, and a used or expired
 hand-off counts against the browser's address like a wrong code. A response
 submitted in that session records the Admin in its `entered_by_id` (frozen
-migration 0065). The Admin's session and role are checked only when the
-hand-off is redeemed: if they end later while the Family tab is open, the
-Family session continues until its own timeout, like any Family session, and
-a response submitted in it is still marked as entered by Staff. Pages and
+migration 0065). The Admin's session is checked only when the hand-off is
+redeemed: if it ends later (the Admin signs out, or it times out) while the
+Family tab is open, the Family session continues until its own timeout, like
+any Family session, and a response submitted in it is still marked as
+entered by Staff. The Admin's access, by contrast, is checked again on every
+request of the Family session Open form started
+([#3036](https://github.com/epiphany40223/parishkit/issues/3036)), as it
+stands at that request. Once the user who opened it can no longer use Open
+form (demoted below Staff, Staff without the
+[Family pledges designation](../spec.md#family-pledges-designation), or
+removed or disabled), whatever change took the access away, every later
+request of that Family session is refused as an ended Family session's is,
+so nothing more can be submitted in it. Access is judged at each request,
+not when it changes: a loss undone before the session's next request (a
+designation removed by mistake and given back, say) ends nothing. The tab
+shows the standard "Your session has ended" notice, saying its unsubmitted
+changes are not saved, at its first refused request
+([when the session ends](../parishioner-portal/spec.md#form-state-and-navigation)):
+its presence beat (within 30 seconds while the tab is visible), a
+keepalive, a form load or Submit. The end is recorded (the session revoked,
+and "Session ended" on the Timeline) by the first refused Family page load,
+presence beat or keepalive. A refused form load or Submit records nothing,
+as for any ended session, but the tab keeps sending presence beats, so the
+next one records it. If the tab is closed, or stays hidden until the
+session would have timed out, no "Session ended" is recorded; the session is
+refused all the same. The check is the assisted sign-in's own SQL
+(`stewardship_export_authorized_v1` and `stewardship_pledges_authorized_v1`
+for the session's `assisted_by_id`; a database test keeps the two alike),
+two small indexed lookups in the active users list, so it needs no session
+index and no schema change. Only a session Open form started is checked: a
+Family's own sessions, codes and links are never touched by it. Pages and
 lists say only "Entered by Staff", never who: who opened the form is in the
 System logs. The receipt email is the ordinary one. No Family code or link is
 created, replaced or cancelled, so emailed codes and links keep working.
@@ -1689,10 +1716,14 @@ own code, link or session.
   0188), not the Family's `stewardship_family_login_v1`. It takes the
   Family's code (never a link) and the Admin portal session named in the
   hand-off, requires that session to be live and its user a current
-  Administrator or Staff member, and records that user on the new Family
+  Administrator, or a Staff member with the
+  [Family pledges designation](../spec.md#family-pledges-designation)
+  (frozen migration 0228), and records that user on the new Family
   session (`stewardship_family_session.assisted_by_id`). Only that function
-  writes the column, and the session's guard keeps it immutable. The
-  Family's own sign-in is unchanged and still refuses after the end.
+  writes the column, and the session's guard keeps it immutable. That
+  user's access is then checked again on every request of the session, as
+  [above](#open-form). The Family's own sign-in is unchanged and still
+  refuses after the end.
 - **What is admitted.** That session's admission
   (`lifecycle.staff_entry_admitted`) is the Family portal's, plus the
   current Production campaign once it has started and while it is
