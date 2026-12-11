@@ -2451,7 +2451,10 @@ page; sending to chosen Families (Choose Families, Review,
 Send and follow); and report exports (Choose report, Prepare file, Download).
 Campaign settings with nothing open to change (a closed campaign's) is not
 in a flow. Import Ministry
-leaders, reviewed in that dialog over Users, shows no step indicator. An
+leaders, reviewed in that dialog over Users, shows no step indicator. A
+page inside the [Campaign setup stepper](#create-the-campaign) shows no
+flow step indicator: the stepper is its only one
+([one step indicator](../ui-conventions/spec.md#step-bars)). An
 error page never shows a step or a placed trail. Placement and steps are
 presentation only and grant nothing.
 

@@ -485,6 +485,29 @@ and the hidden copy is met by neither Tab nor assistive technology. Which steps 
 own rule, in its spec ([Family steps](../parishioner-portal/spec.md#form-state-and-navigation),
 the setup wizard's and Campaign setup's).
 
+**One step indicator.** A page shows at most one numbered step
+indicator. A page inside the
+[Campaign setup stepper](../admin-portal/spec.md#create-the-campaign)
+shows the stepper only, never a flow's
+[step indicator](../admin-portal/spec.md#breadcrumbs-and-flows) as well
+(Go live shows its own step bar in its place): the stepper already says
+where the Administrator is. Leaving out the flow's indicator changes
+nothing the page does: a step that saves directly from its own
+[action row](#stepper-button-row) never follows Make changes, Review and
+Apply, and a page that still reviews its change (such as Dates and mail
+schedules' date-change page) keeps its Review dialog and Apply. The same
+page outside the wizard keeps its flow's step indicator. The choice is made when the page is drawn, so no indicator
+appears or goes while it is open ([no layout shift](#no-layout-shift)).
+**Why.** Two numbered indicators, the wizard's steps over one page's
+three, read as one confusing count, and the second can describe a flow the
+page does not follow
+([#2976](https://github.com/epiphany40223/parishkit/issues/2976)). Merging
+them was rejected (they count different things), and so was hiding the
+stepper (it is the wizard's navigation). **Shared code.**
+`admin-flow-steps.html`, which both Admin bases include, draws nothing
+while `admin_chrome.campaign_wizard` is set; the view still places its
+flow.
+
 ### Stepper button row
 
 **Rule.** Every stepper's buttons (the multi-step Family forms and the Admin
