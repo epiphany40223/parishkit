@@ -112,13 +112,15 @@ def command(service, secret, host=HOST):
     )
 
 
-def as_staff(monkeypatch):
+def as_staff(monkeypatch, *, pledges=None):
     """Give every admission the session's principal holding only Staff.
 
     Pairing needs an Administrator, so a page's capability check is shown a
     Staff principal this way. ``admin_editing`` imported the function itself
     (the pages' ``principal`` and ``confirm_intent``), so it is patched
     there too; patching ``sessions`` alone leaves those admissions real.
+    The Administrator's Family pledges designation (#3018) carries over
+    unless ``pledges`` sets it.
     """
     from dataclasses import replace
 
@@ -131,7 +133,10 @@ def as_staff(monkeypatch):
         principal = real(*arguments, **options)
         if principal is None:
             return None
-        return replace(principal, roles=frozenset({"staff"}))
+        changed = {"roles": frozenset({"staff"})}
+        if pledges is not None:
+            changed["pledges"] = pledges
+        return replace(principal, **changed)
 
     monkeypatch.setattr(sessions, "authenticated_admin", staff)
     monkeypatch.setattr(admin_editing, "authenticated_admin", staff)

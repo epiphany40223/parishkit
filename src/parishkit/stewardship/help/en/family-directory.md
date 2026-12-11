@@ -11,6 +11,9 @@ Each row is a Family, with its [Family code](help:glossary#family-code). The
 list starts with the Families in this campaign now. Share a code only with its
 own Family. Choose a Family's name to open its [Timeline](help:timeline).
 
+Codes, Open form and the downloads appear only for Administrators and for
+Staff an Administrator has designated to see individual Family pledges.
+
 ## Find a Family {#find}
 
 Type a name, DUID, envelope number or address in the search, or the whole code

@@ -69,29 +69,42 @@ def may_open(principal, key):
     return may_open(principal, check)
 
 
-def reader(role, *, leads=True):
+def reader(role, *, leads=True, pledges=True):
     """A stand-in for everyone who reads help as ``role``.
 
     A Ministry leader who leads no Ministry (``leads`` False) opens no page
-    of the requests, so reads help as another kind of reader.
+    of the requests, so reads help as another kind of reader. A Staff
+    reader holds the Family pledges designation (#3018) unless ``pledges``
+    is False, so the roles a page names include Staff who may be
+    designated.
     """
     leads = leads and role == "ministry_leader"
-    return Principal(UUID(int=1), frozenset({role}), frozenset({1} if leads else ()))
+    return Principal(
+        UUID(int=1),
+        frozenset({role}),
+        frozenset({1} if leads else ()),
+        pledges=pledges and role == "staff",
+    )
 
 
 def reader_of(principal):
     """The stand-in ``principal`` reads help as, or None with no Admin role.
 
     It holds no identity, so what is drawn for it is the same for everyone
-    with that role and can be kept.
+    with that role and the same designation, and can be kept.
     """
     role = role_level(principal.roles)
-    return reader(role, leads=bool(principal.ministries)) if role else None
+    if not role:
+        return None
+    return reader(role, leads=bool(principal.ministries), pledges=principal.pledges)
 
 
 @cache
 def page_roles(key):
-    """The roles that may open the page ``key`` (a leader leads some Ministry)."""
+    """The roles that may open the page ``key`` (a leader leads some Ministry).
+
+    Staff counts when designated Staff may open it (#3018).
+    """
     return frozenset(role for role in ROLE_LEVELS if may_open(reader(role), key))
 
 

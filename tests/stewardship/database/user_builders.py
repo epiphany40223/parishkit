@@ -102,6 +102,24 @@ def user_id(store, email):
     )
 
 
+def designate(store, email, pledges):
+    """Set one Staff user's designation through the real configuration owner."""
+    receipt = change(
+        store,
+        store.active(),
+        uuid4(),
+        [
+            {
+                "operation": "update",
+                "section": "login_rules",
+                "id": user_id(store, email),
+                "values": {"pledges": True if pledges else None},
+            }
+        ],
+    )
+    assert receipt.state == "applied"
+
+
 def post(browser, path, values):
     """Post with the genuine Admin CSRF cookie."""
     return browser.post(

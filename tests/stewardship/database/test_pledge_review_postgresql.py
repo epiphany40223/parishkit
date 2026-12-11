@@ -48,6 +48,7 @@ from .test_policy_postgresql import user
 from .test_report_workspace_postgresql import read as get
 from .test_response_http_postgresql import load_form
 from .test_runtime_auth_grants_postgresql import web_login
+from .user_builders import convert, designate
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -87,16 +88,26 @@ class Actor:
         self.identity = identity
 
 
-def staff_browser(harness, google):
-    """Sign in staff@example.org through an exact-address Staff rule."""
+def staff_browser(harness, google, *others):
+    """Sign in staff@example.org, a Staff user with the Family pledges
+    designation (#3018), which a pledge decision needs.
+
+    The designation needs a users list, which the sign-in rules become
+    here; ``others`` are more rules to add before that.
+    """
     store = harness.service.store
     rule = address("staff@example.org", roles=("staff",))
     change(
         store,
         store.active(),
         uuid4(),
-        [{"operation": "add", "section": "login_rules", **rule}],
+        [
+            {"operation": "add", "section": "login_rules", **record}
+            for record in (rule, *others)
+        ],
     )
+    convert(store)
+    designate(store, "staff@example.org", True)
     google[0].update(email="staff@example.org", sub="synthetic-staff")
     browser, login = signed_in()
     assert login.status_code == 302
@@ -433,12 +444,67 @@ def test_the_files_do_block_refuses_a_missing_guard(response_service):
         cursor.execute(check)
 
 
+def test_undesignated_staff_decide_no_pledge(response_service, google, monkeypatch):
+    """A pledge decision needs the Family pledges designation (#3018): the
+    page's action post is the role refusal naming it, the service refuses,
+    and SQL's pledge review guard refuses even with the service's check
+    bypassed. Designated, the same decision is recorded."""
+    from parishkit.stewardship.reports import pledge_review
+
+    harness, submission = pledged(response_service)
+    store = harness.service.store
+    change(
+        store,
+        store.active(),
+        uuid4(),
+        [
+            {
+                "operation": "add",
+                "section": "login_rules",
+                **address("staff@example.org", roles=("staff",)),
+            }
+        ],
+    )
+    convert(store)
+    google[0].update(email="staff@example.org", sub="synthetic-staff")
+    browser, login = signed_in()
+    assert login.status_code == 302
+    staff = PortalUser.objects.get(email="staff@example.org").pk
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        response, body = search(
+            browser,
+            reverse(ROUTE),
+            {
+                "bulk": "accept",
+                "bulk_key": str(uuid4()),
+                "bulk_note": "",
+                "item": f"{submission.pk}:0",
+                "stage": "to_review",
+                "search": "",
+            },
+        )
+    assert response.status_code == 403
+    assert b"designated to see individual Family pledges" in body
+    with pytest.raises(PermissionError):
+        decide(harness, staff, "accept", [submission])
+    with monkeypatch.context() as patch:
+        patch.setattr(pledge_review, "allows", lambda *args, **kwargs: True)
+        with pytest.raises(DatabaseError, match="authority, version or state"):
+            decide(harness, staff, "accept", [submission])
+    assert not PledgeReview.objects.filter(actor_id=staff).exists()
+    designate(store, "staff@example.org", True)
+    decide(harness, staff, "accept", [submission])
+    assert PledgeReview.objects.filter(actor_id=staff).count() == 1
+
+
 def test_the_page_lists_decides_and_downloads_for_staff_only(response_service, google):
     """Staff see To review by default, decide in place by POST and download
     the list; a GET may not search, and a Ministry leader is denied."""
     harness, submission = pledged(response_service)
     route = reverse(ROUTE)
-    browser, staff = staff_browser(harness, google)
+    browser, staff = staff_browser(
+        harness, google, address("leader@example.org", roles=("ministry_leader",))
+    )
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
         response, body = get(browser, route)
         assert response.status_code == 200
@@ -510,7 +576,10 @@ def test_the_page_lists_decides_and_downloads_for_staff_only(response_service, g
     assert PledgeReview.objects.filter(actor_id=staff).count() == 2
     assert AuditEvent.objects.filter(event_type="pledges_to_enter_viewed").exists()
     assert AuditEvent.objects.filter(event_type="pledges_to_enter_exported").exists()
-    head, _actor, _rule, _ = leader(harness, google)
+    # The Ministry leader added with the Staff user above.
+    google[0]["email"] = "leader@example.org"
+    head, login = signed_in()
+    assert login.status_code == 302
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
         assert get(head, route)[0].status_code == 403
 
@@ -552,7 +621,8 @@ def test_limitations_lists_cannot_contribute_at_its_pledges_stage(response_servi
             shares={},
             cannot_give=True,
         )
-    staff = Principal(admin(), frozenset({"staff"}), frozenset())
+    # Designated (#3018): Pledges and its count are for them.
+    staff = Principal(admin(), frozenset({"staff"}), frozenset(), pledges=True)
     items = [
         SimpleNamespace(name="limitations_report", url="/admin/reports/limitations/"),
         SimpleNamespace(
@@ -632,7 +702,8 @@ def test_limitations_lists_a_held_cannot_contribute_to_review(
             shares={},
             cannot_give=True,
         )
-    staff = Principal(admin(), frozenset({"staff"}), frozenset())
+    # Designated (#3018): Pledges and its count are for them.
+    staff = Principal(admin(), frozenset({"staff"}), frozenset(), pledges=True)
     items = [
         SimpleNamespace(name="limitations_report", url="/admin/reports/limitations/"),
         SimpleNamespace(
@@ -675,7 +746,7 @@ def test_the_menu_counts_the_pledges_to_review(response_service, google):
 
     harness, submission = pledged(response_service)
     browser, staff_id = staff_browser(harness, google)
-    staff = Principal(staff_id, frozenset({"staff"}), frozenset())
+    staff = Principal(staff_id, frozenset({"staff"}), frozenset(), pledges=True)
     items = [SimpleNamespace(name="pledges_to_enter", url=reverse(ROUTE))]
 
     def counts(principal=staff):

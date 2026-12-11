@@ -428,11 +428,15 @@ def test_pledge_decisions_reach_only_financial_readers(response_service, google)
         ("Entered by hand", "Pledge" + by),
         ("Back to review", "Pledge" + by + "; note: Wrong amount"),
     ]
+    # Staff with the Family pledges designation (#3018), and Administrators.
     for roles in ({"staff"}, {"administrator"}):
-        reader = Principal(uuid4(), frozenset(roles), frozenset())
+        reader = Principal(
+            uuid4(), frozenset(roles), frozenset(), pledges=roles == {"staff"}
+        )
         assert reviews(harness.campaign.pk, family_id, reader) == (expected, 1)
     leader = Principal(uuid4(), frozenset({"ministry_leader"}), frozenset({1}))
-    for reader in (None, leader):
+    plain = Principal(uuid4(), frozenset({"staff"}), frozenset())
+    for reader in (None, leader, plain):
         assert reviews(harness.campaign.pk, family_id, reader) == ([], 1)
 
     client, login = signed_in()

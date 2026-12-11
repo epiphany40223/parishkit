@@ -60,17 +60,16 @@ def stored_policy(snapshot):
             # too), or the projection does not round-trip.
             if row.roles != cumulative_roles(row.role):
                 raise ConfigError("Users projection roles differ from the role.")
-            records.append(
-                {
-                    "id": str(row.record_id),
-                    "values": {
-                        "kind": "user",
-                        "email": row.email,
-                        "name": row.name,
-                        "role": row.role,
-                    },
-                }
-            )
+            values = {
+                "kind": "user",
+                "email": row.email,
+                "name": row.name,
+                "role": row.role,
+            }
+            # The Family pledges designation (#3018) is a key only when set.
+            if row.pledges:
+                values["pledges"] = True
+            records.append({"id": str(row.record_id), "values": values})
             continue
         records.append(
             {

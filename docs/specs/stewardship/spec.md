@@ -136,11 +136,12 @@ including everything below it
 | --- | --- | --- | --- | --- |
 | Configure parish/campaign/integrations | Yes | No | No | No |
 | Manage Admin portal users and choose Ministry leader roles | Yes | No | No | No |
-| View/export Family manual codes | Yes | Yes | No | Own code through login or campaign invitation email |
+| View the Campaign Family directory and ParishSoft fixes | Yes | Yes | No | No |
+| View/export Family manual codes and use Open form | Yes | With the [Family pledges designation](#family-pledges-designation) | No | Own code through login or campaign invitation email |
 | Trigger/view operational background work | Yes | No | No | No |
 | Trigger/view own authorized report exports | Yes | Yes | Assigned Ministries only | No |
 | View all campaign reports | Yes | Yes, except system logs | Assigned-Ministry reports only | No |
-| View Family-level financial detail | Yes | Yes | No | Own Family only |
+| View or review Family-level financial detail | Yes | With the [Family pledges designation](#family-pledges-designation) | No | Own Family only |
 | Edit additional-information follow-up | Yes | Yes | No | Submit own text |
 | Edit Ministry follow-up | All Ministries | All Ministries | Assigned Ministries | Submit own requests |
 | Resolve unsupported census work | Yes | Yes | No | Submit own proposals |
@@ -151,6 +152,88 @@ including everything below it
 exceptions: Staff may maintain follow-up/manual-resolution state, and assigned
 leaders may maintain their own Ministry follow-up state. Neither exception
 allows editing a Family submission or configuration.
+
+### Family pledges designation
+
+One Family's pledge (its annual amount, frequency, installment and share
+methods) is not a password-level secret, but it is kept to the people who
+need to know it. Campaign-wide financial figures (totals, counts and
+charts) stay with every Staff member. So individual pledges need one
+designation beside the role, **Family pledges**
+([#3018](https://github.com/epiphany40223/parishkit/issues/3018),
+Administrator decisions of 2026-12-10):
+
+- **Administrators always hold it.** The Administrator role has full access
+  to the whole system, so the designation is implied by the role and cannot
+  be removed. At least one Administrator always exists (the
+  [last-Administrator guard](admin-portal/spec.md#user-change-checks-and-alerts)),
+  so someone can always see pledges.
+- **Staff may be designated**, one person at a time, by an Administrator on
+  the [Users page](admin-portal/spec.md#new-and-edit-user). The data
+  specification
+  [stores it](data/spec.md#administration-user-and-policy) as part of the user.
+- **Ministry leaders cannot be designated.** Their Admin world is scoped to
+  the Ministries they lead, and pledges are not per Ministry. A person who
+  needs pledge access is made Staff and designated.
+- **One designation covers viewing and reviewing**, and Family codes and
+  Open form too: a Family's code or Open form opens that Family's own form,
+  pledge included.
+
+What the designation gates, everywhere the portal shows or sends it:
+
+- the Family table and its export on
+  [Financial stewardship](reports/spec.md#financial-stewardship-detail),
+  whose totals and charts every Staff member keeps;
+- [Pledges](reports/spec.md#pledges) in Review work, its count, export and
+  row actions;
+- a Family hub's
+  [Financial stewardship tab](admin-portal/spec.md#hub-financial-tab), the
+  pledge lines of its [Timeline](reports/spec.md#timeline), the review
+  wizard's pledge section and the "Cannot contribute" part of
+  [Limitations](reports/spec.md#limitations);
+- a Family's code wherever it is shown (the
+  [Campaign Family directory](reports/spec.md#campaign-family-directory)'s
+  code column, Exact Family code filter and exports, a Family Timeline and a
+  user's Timeline) and [Open form](reports/spec.md#open-form);
+- the campaign archive download and
+  [Past campaigns](campaign-history/spec.md#past-campaigns-page), which are
+  Administrator-only and so always designated; and
+- a [pk-admin automation session](admin-automation/spec.md#same-checks-as-the-page), which acts with
+  its approving user's current access.
+
+A Staff member without the designation keeps everything else a Staff member
+has, including the Campaign Family directory (without codes, Open form or its
+code-bearing downloads) and ParishSoft fixes. Where a whole page needs the
+designation, its menu entry and any count are left out, and a direct
+address gets the standard
+[role refusal](ui-conventions/spec.md#pages-the-role-may-not-open), which
+names the designation: "This page is for people designated to see
+individual Family pledges. Your access doesn't include it." Where only part
+of a page needs it, that part is left out, or replaced by a notice where
+leaving it out would puzzle the reader, as on Financial stewardship. The
+SQL rechecks require the designation too
+(`stewardship_pledges_authorized_v1`): the financial and directory export
+captures and requests, the pledge review guard and Open form's assisted
+sign-in, so a crafted request still fails. A Family Timeline export holds
+the code and pledge lines only for a requester who held the designation
+under the configuration it was requested under, so downloading such a file
+needs the designation then and now: a requester who loses it can no longer
+download a file made while they held it.
+
+Two aggregates can still reveal one Family's pledge, and the Administrator
+accepted both as they are (no in-portal small-group protection): a
+[Campaign comparison](campaign-history/spec.md#comparison-report) band that holds
+one Family, and the day-by-day cumulative pledges on a day only one Family
+responded.
+
+The upgrade that brings the designation designates no one: Administrators
+see pledges by role, and every Staff member loses individual pledges,
+Family codes and Open form until an Administrator designates them. The
+release notes say so prominently, and the deploy hand-off tells the
+Administrator before the upgrade.
+[#3029](https://github.com/epiphany40223/parishkit/issues/3029)'s future
+Campaign leader role is to hold the designation by default and may designate
+Staff.
 
 ## Campaign lifecycle
 

@@ -10,6 +10,7 @@ from .review_work_components import (
     LEADER_LIMIT_PATH,
     LEADER_PATH,
     PATH,
+    UNDESIGNATED_PATH,
 )
 from .test_family_response import expect
 
@@ -99,6 +100,25 @@ def test_staff_panels_link_each_stage_and_fit(
             "document.querySelector('[data-review-stream=cannot_participate]')"
             ".getBoundingClientRect().bottom <= innerHeight"
         )
+
+
+@pytest.mark.parametrize("width", [320, 1366])
+def test_undesignated_staff_have_no_pledges_panel(
+    page, component_origin, axe_source, width
+):
+    """Staff without the Family pledges designation (#3018) get no Pledges
+    panel, not a greyed one: the other four streams, in the menu's order,
+    still fit with no sideways scroll."""
+    page.set_viewport_size({"width": width, "height": 768})
+    page.goto(component_origin + UNDESIGNATED_PATH)
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.evaluate(axe_source)
+    assert page.evaluate(AXE) == []
+    assert page.locator("[data-review-stream]").evaluate_all(
+        "panels => panels.map(p => p.dataset.reviewStream)"
+    ) == ["census", "ministry", "additional_information", "cannot_participate"]
+    expect(page.get_by_role("region", name="Pledges")).to_have_count(0)
+    expect(page.get_by_role("link", name="Pledges", exact=True)).to_have_count(0)
 
 
 def test_cards_do_not_move_on_hover_or_focus(page, component_origin):

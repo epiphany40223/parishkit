@@ -4371,7 +4371,7 @@ BEGIN
             'roles', NEW.roles);
         IF NEW.domain <> lower(NEW.domain) OR NEW.domain = 'gmail.com'
            OR NEW.roles = '[]'::jsonb
-           OR NOT NEW.roles <@ '["staff", "ministry_leader"]'::jsonb THEN
+           OR NOT NEW.roles OPERATOR(pg_catalog.<@) '["staff", "ministry_leader"]'::jsonb THEN
             RAISE EXCEPTION 'Invalid hosted domain grant' USING ERRCODE = '23514';
         END IF;
     ELSIF TG_TABLE_NAME = 'stewardship_address_rule'
@@ -4382,6 +4382,12 @@ BEGIN
         -- AND, and this trigger also fires on tables without that column.
         actual := jsonb_build_object('kind', 'user', 'email', NEW.email,
             'name', NEW.name, 'role', NEW.role);
+        -- The Family pledges designation (#3018, migration 0228): the YAML
+        -- entry has "pledges": true exactly when the column is set; a user
+        -- without it has no key. Read through to_jsonb, as role is.
+        IF coalesce((to_jsonb(NEW)->>'pledges')::boolean, false) THEN
+            actual := actual || '{"pledges": true}'::jsonb;
+        END IF;
         IF NEW.email <> lower(btrim(NEW.email)) THEN
             RAISE EXCEPTION 'Invalid user' USING ERRCODE = '23514';
         END IF;
@@ -4392,7 +4398,7 @@ BEGIN
         expected := expected - 'grants';
         IF NEW.email <> lower(NEW.email)
            OR NEW.creation_origin NOT IN ('manual', 'chair-seed')
-           OR NOT NEW.roles <@
+           OR NOT NEW.roles OPERATOR(pg_catalog.<@)
                '["administrator", "staff", "ministry_leader"]'::jsonb THEN
             RAISE EXCEPTION 'Invalid address grant' USING ERRCODE = '23514';
         END IF;
@@ -4401,7 +4407,8 @@ BEGIN
         expected := expected->'grants'->NEW.role;
         IF expected IS NULL OR NEW.origins = '{}'::jsonb
            OR NEW.role NOT IN ('administrator', 'staff', 'ministry_leader')
-           OR (NEW.origins ? 'chair-seed' AND NEW.role <> 'ministry_leader') THEN
+           OR (NEW.origins OPERATOR(pg_catalog.?) 'chair-seed'
+               AND NEW.role <> 'ministry_leader') THEN
             RAISE EXCEPTION 'Invalid grant provenance' USING ERRCODE = '23514';
         END IF;
     ELSE

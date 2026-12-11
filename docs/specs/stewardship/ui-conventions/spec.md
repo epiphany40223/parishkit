@@ -3117,7 +3117,9 @@ role may not open (from a bookmark, a shared link or a typed address) is
 told the role is the reason, never to sign in again: the page keeps the
 "Access unavailable" heading and says "This page is for Administrators.
 Your access doesn't include it." ("for Administrators and Staff" on a Staff
-page), then "Choose a page from the menu, or ask a parish Administrator if
+page, and "for people designated to see individual Family pledges" on a page
+that needs the
+[Family pledges designation](../spec.md#family-pledges-designation)), then "Choose a page from the menu, or ask a parish Administrator if
 you need this one.", with the usual Administration home link and no Sign in
 again link. Only a missing or ended session keeps the sign-in wording
 ("Your sign-in has ended…" or "Your session may have ended…", with Sign in

@@ -37,6 +37,10 @@ def _signed_in(monkeypatch, module):
     """Stand in for the runtime and the signed-in principal, which need a DB."""
     monkeypatch.setattr(module, "runtime", Mock())
     monkeypatch.setattr(module, "_principal", Mock())
+    # The export's own capability check (#3018) passes the stand-in through.
+    monkeypatch.setattr(
+        module, "require", lambda principal, capability: principal, raising=False
+    )
 
 
 def _information(zone):

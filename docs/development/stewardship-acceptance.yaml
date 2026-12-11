@@ -6,6 +6,7 @@ sections:
     "Specification map": [DOM-05]
     "Terminology": [DOM-01]
     "Actors and authorization": [DOM-03]
+    "Family pledges designation": [DOM-03, ADM-07]
     "Campaign lifecycle": [DOM-02]
     "One campaign per installation": [DOM-02]
     "End-to-end sequence": [DOM-05]

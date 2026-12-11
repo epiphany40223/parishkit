@@ -285,11 +285,18 @@ OTHER = "00000000-0000-4000-8000-000000000072"
         (frozenset({"staff", "ministry_leader"}), OTHER, False),
     ],
 )
+@pytest.mark.parametrize(
+    ("pledges", "held"),
+    [(False, False), (False, True), (True, True), (True, False)],
+)
 def test_administrators_and_staff_may_have_a_timeline_export(
-    monkeypatch, roles, requester, allowed
+    monkeypatch, roles, requester, allowed, pledges, held
 ):
-    """The service's check mirrors migration 0144's SQL (#1799): Staff may
-    have their own timeline export; a Ministry leader never may."""
+    """The service's check mirrors SQL's (migrations 0144 and 0228): Staff
+    may have their own timeline export; a Ministry leader never may. A file
+    whose requester held the Family pledges designation under the request's
+    configuration (``held``) may hold the code and pledge lines (#3018), so
+    it then needs the designation (``pledges``) now too."""
     from uuid import UUID
 
     from parishkit.stewardship.accounts.policy import Principal
@@ -299,14 +306,29 @@ def test_administrators_and_staff_may_have_a_timeline_export(
     monkeypatch.setattr(
         export_services,
         "current_principal",
-        lambda store, user_id: Principal(user_id, roles, led),
+        lambda store, user_id: Principal(
+            user_id, roles, led, pledges=pledges and "staff" in roles
+        ),
     )
+    asked = []
+
+    def held_then(configuration, user_id):
+        """Whether the requester held the designation under the request's."""
+        asked.append(user_id)
+        return held
+
+    monkeypatch.setattr(export_services, "held_pledges", held_then)
     export = ExportRequest(report="family_timeline", requester_id=UUID(requester))
-    if allowed:
+    # An Administrator holds the designation by role, whatever was held.
+    designated = pledges or "administrator" in roles
+    if allowed and (designated or not held):
         assert export_services.authorize(None, UUID(REQUESTER), request=export)
     else:
         with pytest.raises(PermissionError):
             export_services.authorize(None, UUID(REQUESTER), request=export)
+    # Only a reader without the designation needs the requester's past.
+    assert all(user == UUID(requester) for user in asked)
+    assert not asked or not designated
 
 
 def xlsx_book(report):

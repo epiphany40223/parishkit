@@ -152,8 +152,9 @@ def test_timeline_for_administrators_and_staff(
     assert b"Open form" not in body and b"Family code" not in body
     monkeypatch.setattr(timeline_views, "allows", real)
 
-    # Staff, while the system is still in Testing mode: the code, but no link
-    # to the chosen-Family test page they may not open.
+    # Staff, while the system is still in Testing mode: no link to the
+    # chosen-Family test page they may not open. Without the Family pledges
+    # designation (#3018) they get no code and no Open form either.
     store = auth_service.store
     staff = address("staff@example.org", roles=("staff",))
     assert (
@@ -169,8 +170,8 @@ def test_timeline_for_administrators_and_staff(
     browser, login = signed_in()
     assert login.status_code == 302
     response, body = as_web(browser, corpus)
-    assert response.status_code == 200 and f"<code>{code}</code>".encode() in body
-    assert b"data-open-form" in body
+    assert response.status_code == 200 and f"<code>{code}</code>".encode() not in body
+    assert b"data-open-form" not in body
     assert b"Try the Family form" not in body
 
     # Production: after the real activation the corpus Family signs in live,
@@ -218,11 +219,13 @@ def test_timeline_for_administrators_and_staff(
     # Staff see the full timeline (signing in afresh; Administrator
     # decision, 2026-10-19, #1774): the same lines and filters and the
     # export form (#1799), but no Mail message links, which they may not use.
+    # Without the Family pledges designation, no code or Open form (#3018).
     browser, login = signed_in()
     assert login.status_code == 302
     response, body = as_web(browser, corpus)
     assert response.status_code == 200
-    assert f"<code>{code}</code>".encode() in body and b"data-open-form" in body
+    assert f"<code>{code}</code>".encode() not in body
+    assert b"data-open-form" not in body
     assert b"Last portal action: Signed out, <time" in body
     assert lines(body) == shown
     assert b"Timeline</h2>" in body and b"table-filters" in body

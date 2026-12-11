@@ -10,6 +10,8 @@ from parishkit.stewardship.accounts.cryptography import CryptographicError
 from parishkit.stewardship.accounts.family_authentication import (
     runtime as family_runtime,
 )
+from parishkit.stewardship.accounts.policy import Capability
+from parishkit.stewardship.accounts.role_refusal import require
 from parishkit.stewardship.storage import StorageInvariantError
 from parishkit.stewardship.web.dates import parish_zone, unasked_zone
 
@@ -32,7 +34,9 @@ def create(request, campaign_id):
     """
     try:
         service = runtime()
-        principal = _principal(request, service.store)
+        # Both files hold each Family's code: the Family pledges
+        # designation (#3018), with its role refusal for anyone without it.
+        principal = require(_principal(request, service.store), Capability.FAMILY_CODES)
         parameters = request.POST.copy()
         parameters.pop("csrfmiddlewaretoken", None)
         postal = mailing_option(parameters)

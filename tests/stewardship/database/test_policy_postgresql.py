@@ -82,7 +82,7 @@ def test_domain_and_exact_policy_take_effect_on_next_lookup(tmp_path):
     store, version, actor = initialized(tmp_path, [address(), domain()])
     member = user("member@example.org", "example.org")
     with CaptureQueriesContext(connection) as queries:
-        assert allows(current_principal(store, member.pk), Capability.FAMILY_CODES)
+        assert allows(current_principal(store, member.pk), Capability.FAMILY_DIRECTORY)
     assert (
         sum('FROM "stewardship_address_rule"' in query["sql"] for query in queries) == 1
     )

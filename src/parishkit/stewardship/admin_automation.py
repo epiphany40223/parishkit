@@ -425,13 +425,23 @@ STATUS_REASONS = {
 
 
 def _role(capability):
-    """The least role holding ``capability`` (#952's ladder)."""
-    from .accounts.policy import LEADER_CAPABILITIES, STAFF_CAPABILITIES
+    """The least role holding ``capability`` (#952's ladder).
+
+    A capability of the Family pledges designation (#3018) needs Staff with
+    that designation.
+    """
+    from .accounts.policy import (
+        LEADER_CAPABILITIES,
+        PLEDGE_CAPABILITIES,
+        STAFF_CAPABILITIES,
+    )
 
     if capability in LEADER_CAPABILITIES:
         return "Ministry leader"
     if capability in STAFF_CAPABILITIES:
         return "Staff"
+    if capability in PLEDGE_CAPABILITIES:
+        return "Staff with Family pledges"
     return "Administrator"
 
 

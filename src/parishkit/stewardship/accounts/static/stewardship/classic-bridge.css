@@ -101,13 +101,14 @@
 
 /* The family hides .visually-hidden and [hidden] with !important, which no
    later layer takes back; an earlier one does. chart-v1.css shows one such
-   text, setup-v1.css keeps the room of two hidden labels, and ui-v1.css
+   text, setup-v1.css keeps the room of two hidden labels, ui-v1.css the
+   room of Edit user's Family pledges lines (#3018), and ui-v1.css
    keeps the room of the backup key page's hidden Clear the field button. The
    classic JavaScript gate shows its panel, hidden in the markup, while the
    page is still marked js-required (ui-v1.css, admin-base.html). */
 @layer classic-first {
   .classic-body .chart[data-chart-state=failed] .chart-summary.visually-hidden { position: static !important; }
-  .classic-body :is(.setup-saved-state, .setup-label-switch) > [hidden] { display: block !important; }
+  .classic-body :is(.setup-saved-state, .setup-label-switch, .user-pledges) > [hidden] { display: block !important; }
   .classic-body .backup-key-clear[hidden] { display: inline-block !important; }
   html.js-required .js-required-panel { display: block !important; }
 }

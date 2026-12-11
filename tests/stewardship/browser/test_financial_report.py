@@ -27,6 +27,7 @@ PAGES = (
     "/financial-last",
     "/financial-error-400",
     "/financial-error-503",
+    "/financial-plain",
 )
 
 
@@ -1071,3 +1072,27 @@ def test_families_counted_switches_in_place_and_hides_family_status(
     expect(page).to_have_url(re.compile(r"\?scope=historical&"))
     assert page.evaluate("window.__financialMarker") == 1
     assert_clean(page, errors)
+
+
+@pytest.mark.parametrize("width", [320, 1366])
+def test_staff_without_the_designation_see_totals_and_one_notice(
+    page, component_origin, width
+):
+    """Without the Family pledges designation (#3018) the page keeps its
+    totals and charts; one notice stands in the table's place, with no
+    filters, Matching Families line, table or export."""
+    page.set_viewport_size({"width": width, "height": 900})
+    page.goto(component_origin + "/financial-plain")
+    notice = page.locator("#financial-pledges-notice")
+    visible(notice)
+    assert "designated to see them" in notice.inner_text()
+    assert (
+        page.locator("[data-stat=annual-total] .stat-value").inner_text()
+        == "$62,959.50"
+    )
+    assert page.locator("#table-filters").count() == 0
+    assert page.locator("#financial-matching").count() == 0
+    assert page.locator("table.financial-table").count() == 0
+    assert page.locator("#table-export").count() == 0
+    # The notice is inside the table region every in-place answer redraws.
+    assert page.locator("[data-table-region] #financial-pledges-notice").count() == 1

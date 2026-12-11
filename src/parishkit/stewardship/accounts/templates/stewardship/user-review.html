@@ -11,7 +11,8 @@ dialog; Edit user's compact review (user_views.review_lines) is one line
 per changed field, "Name: old → new", since the old value is the one thing
 the page no longer shows (the Email never changes and the page shows it).
 Each adds only the warning that the user becomes, or is no longer, an
-Administrator. The signed preview (data-review-preview) is
+Administrator, or the sentence saying what the Family pledges designation
+shows when it is granted (#3018). The signed preview (data-review-preview) is
 what the dialog's Apply posts to Users, and data-review-done starts the
 status line Users shows once the change is applied. A review lasts fifteen
 minutes, as every review does.
@@ -20,5 +21,6 @@ minutes, as every review does.
 {% else %}{% include "stewardship/components/compact-review.html" with changes=lines summary_id="user-review-summary" %}{% endif %}
 {% if change.grants_administrator %}<p class="notice">{% translate "This makes the person an Administrator, who can see and change everything, including users. Every Administrator is told by email and on their Home page." %}</p>{% endif %}
 {% if change.removes_administrator %}<p class="notice">{% translate "This person is no longer an Administrator from their next request." %}</p>{% endif %}
+{% if change.grants_pledges %}{# Granting the Family pledges designation (#3018) says what it shows, on New and Edit alike. #}<p class="notice" id="user-review-pledges">{% translate "This person will see each Family's pledge amounts, frequencies and share methods, Family codes and Open form." %}</p>{% endif %}
 {% url 'admin:users' as apply_url %}{% reviewapply id="user-review-apply" url=apply_url %}<input type="hidden" name="preview" value="{{ preview }}" data-review-preview>{% endreviewapply %}
 </div>

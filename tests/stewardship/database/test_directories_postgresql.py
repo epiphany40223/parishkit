@@ -3,6 +3,7 @@
 import json
 import re
 import socket
+from dataclasses import replace
 from datetime import timedelta
 from uuid import UUID, uuid4
 
@@ -449,6 +450,25 @@ def test_directory_pages_are_bounded_and_exclude_nonparishioners(response_servic
         assert funnel_loops == [1] if funnel else not any(funnel_loops)
 
 
+def designated(monkeypatch):
+    """Give every current Staff principal the Family pledges designation.
+
+    These cases keep legacy sign-in rules, which cannot carry the
+    designation (#3018); the directory's code checks read it from the
+    principal each request reloads, so a role change still takes it away.
+    """
+    real = sessions.current_principal
+
+    def principal(*args, **kwargs):
+        """The real current principal, designated while it is Staff."""
+        found = real(*args, **kwargs)
+        if found is None or "staff" not in found.roles:
+            return found
+        return replace(found, pledges=True)
+
+    monkeypatch.setattr(sessions, "current_principal", principal)
+
+
 def test_staff_directories_survive_limiter_outage_but_not_revocation(
     live_response_service,
     google,
@@ -457,6 +477,8 @@ def test_staff_directories_survive_limiter_outage_but_not_revocation(
 ):
     """The shared read gate and live role checks remain mandatory with Valkey down."""
     harness = live_response_service
+    # The Exact Family code search below needs Family codes (#3018).
+    designated(monkeypatch)
     store = harness.service.store
     rule = address("reader@example.org", roles=("staff", "ministry_leader"))
     change(
@@ -705,7 +727,8 @@ def test_changed_authority_can_immediately_open_the_directory(
     browser, _ = signed_in()
     original = PortalSession.objects.get()
     cookie = browser.cookies["pk_admin"].value
-    principal = Principal(original.principal_id, frozenset({"staff"}))
+    # Designated (#3018), so the page shows the Family code below.
+    principal = Principal(original.principal_id, frozenset({"staff"}), pledges=True)
     monkeypatch.setattr(sessions, "current_principal", lambda *args: principal)
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
         response, body = read(browser, reverse("admin:family_directory"))
@@ -778,7 +801,7 @@ def test_reach_preset_link_and_dashboard_readiness(live_response_service, google
 
 
 def test_testing_notice_links_the_test_page_only_for_administrators(
-    response_service, google
+    response_service, google, monkeypatch
 ):
     """Staff in Testing mode get the notice but no Administrator-only link (#591).
 
@@ -790,6 +813,8 @@ def test_testing_notice_links_the_test_page_only_for_administrators(
     )
 
     harness = response_service
+    # The Testing codes notice is for those who see codes (#3018).
+    designated(monkeypatch)
     system = SystemConfiguration.objects.get()
     assert system.mode == "testing"
     test_url = chosen_family_test_url(system, harness.campaign)
@@ -819,14 +844,18 @@ def test_testing_notice_links_the_test_page_only_for_administrators(
         assert b"ask an Administrator for a test invitation" in body
 
 
-def test_a_sent_mode_with_a_bad_code_is_refused_without_echo(response_service, google):
+def test_a_sent_mode_with_a_bad_code_is_refused_without_echo(
+    response_service, google, monkeypatch
+):
     """A mode sent to the page is refused (400) before the code is checked.
 
     The site's mode decides (#2324), so a form's ``mode`` is an unknown
     field: the bare refusal answers, never the refused-code page (#1332),
     and nothing that was sent is echoed, for Staff as for Administrators.
+    The Staff user is designated (#3018), so the code field is theirs.
     """
     harness = response_service
+    designated(monkeypatch)
     store = harness.service.store
     staff = address("staff@example.org", roles=("staff",))
     change(

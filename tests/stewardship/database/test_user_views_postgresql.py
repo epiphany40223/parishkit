@@ -324,11 +324,14 @@ def test_edit_is_a_compact_review_whose_preview_applies(converted):
     assert reviewed.status_code == 200
     text = reviewed.content.decode()
     lines = re.findall(r"<li>(.*?)</li>", text, flags=re.S)
-    assert len(lines) == 2
+    assert len(lines) == 3
     assert lines[0].startswith('<span class="compact-review-field">Name:</span> staff ')
     assert lines[0].endswith(" Staff, Sam")
     assert lines[1].startswith('<span class="compact-review-field">Role:</span> Staff ')
     assert lines[1].endswith(" Administrator")
+    # An Administrator holds Family pledges by role (#3018).
+    field = '<span class="compact-review-field">Family pledges:</span> No '
+    assert lines[2].startswith(field) and lines[2].endswith(" Always")
     assert '<ul class="compact-review" id="user-review-summary">' in text
     assert "This makes the person an Administrator" in text and "<table" not in text
     assert users(store)["staff@example.org"] == ("staff", "staff")

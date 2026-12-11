@@ -1837,6 +1837,15 @@ input[type=file][data-preview-target][aria-invalid=true]:focus { box-shadow: ins
 .user-roles .choice { margin-block: .5rem; }
 .user-roles .choice label { display: inline; font-weight: 600; }
 .user-roles .choice .help { margin: .1rem 0 0 1.75rem; }
+/* The Family pledges designation (#3018): the Staff checkbox and the other
+   roles' lines share one grid cell, so the tallest reserves the height and
+   choosing a role moves nothing below (no layout shift). A line hidden by
+   data-show-when keeps its box, invisible. */
+.user-pledges { display: grid; }
+.user-pledges > * { grid-area: 1 / 1; }
+.user-pledges > [hidden] { display: block !important; visibility: hidden; }
+.user-pledges .choice label { display: inline; font-weight: 600; }
+.user-pledges .choice .help { margin: .1rem 0 0 1.75rem; }
 /* A field with a shared format rule (web/field_rules.py, #1577) is marked
    as the Admin leaves it, often by clicking the next field: its error
    border keeps the field's size, as invalid schedule row controls do (the

@@ -232,6 +232,8 @@ def test_new_sort_headings_mark_the_order_and_feed_the_export(
             "query_fields": query.form_values() | {"mailing": "no"},
             "report_url": "/families/",
             "page_address": page_address("/families/", query, postal=False),
+            # The export form is offered only to readers who see codes (#3018).
+            "show_codes": True,
         },
     )
     for key in ("envelope", "deliverable", "responded"):
@@ -445,6 +447,8 @@ def test_open_form_is_offered_in_both_modes_and_keeps_the_code_out_of_urls(testi
             "query": DirectoryQuery(),
             # A viewer who may open the Timeline (#1570's shared link).
             "request": STAFF,
+            # And who may see codes (#3018).
+            "show_codes": True,
         },
     )
     action = (
@@ -470,6 +474,48 @@ def test_open_form_is_offered_in_both_modes_and_keeps_the_code_out_of_urls(testi
     assert "data-open-form-notice" not in html
     assert "signs this browser in as that Family" in html
     assert ("These codes work now, in Testing" in html) is testing
+
+
+def test_a_reader_without_codes_sees_no_code_open_form_filter_or_download():
+    """Staff without the Family pledges designation (#3018): the directory
+    keeps its Families, with no Family code column, Exact Family code filter,
+    Open form or downloads, and one line saying why the downloads are not
+    offered."""
+    from uuid import UUID
+
+    html = render_to_string(
+        "stewardship/directory.html",
+        {
+            "campaign_id": UUID(int=80),
+            "metadata": {"source_generation": 1},
+            "total": 1,
+            "testing_codes": False,
+            "table": _table(
+                [
+                    {
+                        "family_name": "Example",
+                        "display_name": "Example, Anna and John",
+                        "family_duid": 1,
+                        "family_id": str(UUID(int=81)),
+                        "code": None,
+                    }
+                ]
+            ),
+            "query": DirectoryQuery(),
+            "request": STAFF,
+            "show_codes": False,
+        },
+    )
+    assert "Example, Anna and John" in html
+    assert "open-form" not in html
+    assert 'id="exact-code"' not in html
+    assert ">Family code<" not in html
+    assert "Unavailable for this campaign" not in html
+    assert 'id="table-export"' not in html
+    assert (
+        "Downloads hold Family codes, so they are offered only to people "
+        "designated to see individual Family pledges."
+    ) in html
 
 
 @pytest.mark.parametrize("administrator", [False, True])

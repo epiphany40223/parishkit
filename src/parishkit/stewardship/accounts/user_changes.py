@@ -2,13 +2,20 @@
 
 The Users page (#952 slice 5) describes a change as a list of entries:
 
-- ``{"email", "name", "role"}`` adds a user (``role`` defaults to Ministry
-  leader; ``name`` may be left out only where a default is supplied);
-- ``{"id", "name"?, "role"?}`` changes a saved user's Name or role;
+- ``{"email", "name", "role", "pledges"?}`` adds a user (``role``
+  defaults to Ministry leader; ``name`` may be left out only where a
+  default is supplied);
+- ``{"id", "name"?, "role"?, "pledges"?}`` changes a saved user's Name,
+  role or Family pledges designation;
 - ``{"id", "delete": true}`` deletes a saved user.
 
+``pledges`` is the Family pledges designation (#3018), true or false, and
+only a Staff user may be given it; a user whose role changes off Staff
+loses it.
+
 ``plan_changes`` turns the entries into one ``login_rules`` patch with each
-user's Name and role before and after, or refuses with a ``UserRefused``
+user's Name, role and designation before and after, or refuses with a
+``UserRefused``
 naming the field and a plain message, never repeating what was submitted.
 It enforces what the page promises before anything is signed: one valid,
 new address per added user (changing an address is Delete and then New), a
@@ -32,7 +39,7 @@ from parishkit.stewardship.observability import current_correlation
 
 from .policy_models import PortalUser
 from .policy_schema import normalized_email
-from .users_schema import NAME_LIMIT, ROLE_LEVELS, valid_name
+from .users_schema import NAME_LIMIT, PLEDGES_ROLE, ROLE_LEVELS, valid_name
 
 # A new user's role unless another is chosen (Administrator decision,
 # 2026-10-10): the least access that still lets the person sign in.
@@ -40,8 +47,8 @@ DEFAULT_ROLE = "ministry_leader"
 # A change document holds at most this many entries: one request's patch
 # limit (``configuration_requests.record_request``).
 ENTRY_LIMIT = 100
-ADD_FIELDS = {"email", "name", "role"}
-UPDATE_FIELDS = {"id", "name", "role"}
+ADD_FIELDS = {"email", "name", "role", "pledges"}
+UPDATE_FIELDS = {"id", "name", "role", "pledges"}
 
 MESSAGES = {
     "email_required": _("Enter the email address this person signs in with."),
@@ -57,9 +64,15 @@ MESSAGES = {
     )
     % {"limit": NAME_LIMIT},
     "role_invalid": _("Choose Ministry leader, Staff or Administrator."),
+    "pledges_invalid": _(
+        "Only Staff can be designated to see individual Family pledges. "
+        "Administrators always see them."
+    ),
     "missing": _("That user no longer exists. Return to Users to see the list."),
     "repeated": _("The same user is changed more than once."),
-    "unchanged": _("Nothing has changed. Change the Name or the role, then review."),
+    "unchanged": _(
+        "Nothing has changed. Change the Name, the role or Family pledges, then review."
+    ),
     "last_administrator": _(
         "At least one Administrator must remain. Make another user an "
         "Administrator first."
@@ -75,7 +88,8 @@ MESSAGES = {
 class UserRefused(ValueError):
     """A change the builder will not make: a field, a closed code and words.
 
-    ``field`` is ``email``, ``name``, ``role`` or None for the change as a
+    ``field`` is ``email``, ``name``, ``role``, ``pledges`` or None for the
+    change as a
     whole; ``index`` is the entry's place in the change document. The
     message is one of ``MESSAGES``, never built from submitted values.
     """
@@ -93,12 +107,24 @@ class UserRefused(ValueError):
         return MESSAGES[self.code]
 
 
+def pledges_shown(values):
+    """A user's Family pledges designation as the page words it (#3018).
+
+    ``"always"`` for an Administrator, who holds it by role; otherwise
+    whether the user holds it (only ever a Staff user).
+    """
+    if values["role"] == "administrator":
+        return "always"
+    return values.get("pledges") is True
+
+
 @dataclass(frozen=True)
 class UserChange:
     """One user's change: its ``operation`` and Name and role before and after.
 
-    ``before`` and ``after`` are ``{"name", "role"}`` or None (added or
-    deleted); ``id`` is the user's opaque record ID; ``email`` never changes.
+    ``before`` and ``after`` are ``{"name", "role", "pledges"}`` or None
+    (added or deleted), ``pledges`` the stored designation (#3018);
+    ``id`` is the user's opaque record ID; ``email`` never changes.
     """
 
     operation: str
@@ -122,12 +148,32 @@ class UserChange:
         ).get("role") != "administrator"
 
     @property
+    def grants_pledges(self):
+        """True when a Staff user newly sees pledges (#3018): Review says so.
+
+        Not for an Administrator demoted to designated Staff, who saw them
+        by role (``pledges_shown`` is ``"always"``), since nothing new
+        becomes visible.
+        """
+        return (self.after or {}).get("pledges") is True and (
+            not self.before or pledges_shown(self.before) is False
+        )
+
+    @property
     def changed(self):
-        """The fields that differ, in the page's order (``name``, ``role``)."""
+        """The fields that differ, in the page's order: Name, role, pledges.
+
+        The designation counts as changed when what the page shows for it
+        does (``pledges_shown``): a Staff user ticked or unticked, or a role
+        change that gives it by role or drops it.
+        """
         before, after = self.before or {}, self.after or {}
-        return [
+        changed = [
             field for field in ("name", "role") if before.get(field) != after.get(field)
         ]
+        if before and after and pledges_shown(before) != pledges_shown(after):
+            changed.append("pledges")
+        return changed
 
 
 def saved_users(records):
@@ -172,6 +218,22 @@ def clean_role(value, index=0):
     return value
 
 
+def clean_pledges(value, role, index=0):
+    """The Family pledges designation for a user of ``role`` (#3018), or refuse.
+
+    ``value`` is true or false; only a Staff user may hold it.
+    """
+    if type(value) is not bool or (value and role != PLEDGES_ROLE):
+        raise UserRefused("pledges_invalid", "pledges", index)
+    return value
+
+
+def user_values(email, name, role, pledges):
+    """A user entry's values: the designation is a key only when held."""
+    values = {"kind": "user", "email": email, "name": name, "role": role}
+    return values | ({"pledges": True} if pledges else {})
+
+
 def _record_id(value, index):
     """A saved user's ID as the patch names it: a canonical UUID string."""
     try:
@@ -197,9 +259,16 @@ def _added(entry, index, users, taken, default_name):
         name = default_name(email)
     name = clean_name(name, index)
     role = clean_role(entry.get("role", DEFAULT_ROLE), index)
+    pledges = clean_pledges(entry.get("pledges", False), role, index)
     identifier = str(uuid4())
-    values = {"kind": "user", "email": email, "name": name, "role": role}
-    change = UserChange("add", identifier, email, None, {"name": name, "role": role})
+    values = user_values(email, name, role, pledges)
+    change = UserChange(
+        "add",
+        identifier,
+        email,
+        None,
+        {"name": name, "role": role, "pledges": pledges},
+    )
     return change, {
         "operation": "add",
         "section": "login_rules",
@@ -214,7 +283,11 @@ def _updated(entry, index, users):
     if identifier not in users:
         raise UserRefused("missing", None, index)
     saved = users[identifier]
-    before = {"name": saved["name"], "role": saved["role"]}
+    before = {
+        "name": saved["name"],
+        "role": saved["role"],
+        "pledges": saved.get("pledges") is True,
+    }
     if entry.get("delete") is not None:
         if entry != {"id": identifier, "delete": True}:
             raise UserRefused("invalid", None, index)
@@ -230,10 +303,22 @@ def _updated(entry, index, users):
         "name": clean_name(entry["name"], index) if "name" in entry else before["name"],
         "role": clean_role(entry["role"], index) if "role" in entry else before["role"],
     }
+    # An entry without ``pledges`` keeps the designation while the user
+    # stays Staff; a move off Staff drops it.
+    after["pledges"] = clean_pledges(
+        entry.get("pledges", before["pledges"] and after["role"] == PLEDGES_ROLE),
+        after["role"],
+        index,
+    )
     change = UserChange("update", identifier, saved["email"], before, after)
     if not change.changed:
         raise UserRefused("unchanged", None, index)
-    values = {field: after[field] for field in change.changed}
+    values = {
+        field: after[field] for field in ("name", "role") if field in change.changed
+    }
+    if before["pledges"] != after["pledges"]:
+        # Taking it away removes the key (``request_patch``).
+        values["pledges"] = True if after["pledges"] else None
     return change, {
         "operation": "update",
         "section": "login_rules",

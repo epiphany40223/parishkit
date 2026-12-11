@@ -36,6 +36,8 @@ from parishkit.stewardship.web.tables import report_table
 
 # The browser zone of the dated fixture, named alike by every engine.
 DATED_ZONE = "America/Havana"
+# The report for Staff without the Family pledges designation (#3018).
+PLAIN = "/financial-plain"
 
 
 def refused_values(name="pledge_max", pair="pledge_min", **sent_fields):
@@ -332,12 +334,16 @@ def components(context, admin):
     route = reverse("admin:financial_report")
     pages[route] = pages["/financial-report"]
     pages[pages["/financial-filtered"]["page_address"]] = pages["/financial-filtered"]
+    # Staff without the Family pledges designation (#3018): the totals and
+    # charts, and one notice in place of the filters, table and export.
+    pages[PLAIN] = pages["/financial-report"] | {"pledges": False}
     result = {
         path: (
             "text/html",
             render_to_string(
                 "stewardship/financial-report.html",
-                context | {"admin_chrome": admin} | data,
+                # The reader holds the designation unless the page says not.
+                context | {"admin_chrome": admin, "pledges": True} | data,
             ),
         )
         for path, data in pages.items()

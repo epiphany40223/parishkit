@@ -1,10 +1,13 @@
 """My review work with the real menu code (#1690).
 
-``PATH`` is a Staff member's landing page on an active campaign without
-the financial module, so Pledges is greyed out with the menu's reason,
+``PATH`` is a designated Staff member's (#3018) landing page on an active
+campaign without the financial module, so Pledges is greyed out with the
+menu's reason,
 with counts on every other stream (one in the thousands, to check a wide
 count): the menu's read by stage (``MENU_STAGES``) and My review work's
 own (``COUNTS``), one Ministry request flagged Not seen in ParishSoft.
+``UNDESIGNATED_PATH`` is the same page for Staff without the Family pledges
+designation, which has no Pledges panel at all (#3018).
 ``LEADER_PATH`` is a Ministry leader's two steps (#2405), with two
 Ministries, one long-named, and 3 requests To review;
 ``LEADER_EMPTY_PATH`` the same with nothing To review,
@@ -36,6 +39,8 @@ LEADER_LIMIT_PATH = "/review-work-leader-limit"
 # The Staff page after someone else accepted one census change (#2174): its
 # To review card counts one fewer, what the page's check is answered with.
 LATER_PATH = "/review-work-later"
+# Staff without the Family pledges designation (#3018).
+UNDESIGNATED_PATH = "/review-work-undesignated"
 HOME_LATER_PATH = "/review-work-home-later"
 CAMPAIGN = SimpleNamespace(
     pk=UUID(int=1690),
@@ -156,17 +161,21 @@ def components(context, admin):
     later = MENU_STAGES | {
         "census_changes": MENU_STAGES["census_changes"] | {"to_review": 1233}
     }
-    leader = ({"ministry_leader"}, frozenset({9, 12}))
-    staff = ({"staff"}, frozenset())
-    for path, (roles, scope), counts, stages, campaign, pdf_limit in (
+    leader = ({"ministry_leader"}, frozenset({9, 12}), False)
+    # Staff holding the Family pledges designation (#3018) see every stream,
+    # as Staff did before it; ``undesignated`` is Staff without it.
+    staff = ({"staff"}, frozenset(), True)
+    undesignated = ({"staff"}, frozenset(), False)
+    for path, (roles, scope, pledges), counts, stages, campaign, pdf_limit in (
         (PATH, staff, COUNTS, None, CAMPAIGN, None),
+        (UNDESIGNATED_PATH, undesignated, COUNTS, None, CAMPAIGN, None),
         (LEADER_PATH, leader, {"leader": LEADER}, None, CAMPAIGN, None),
         (LEADER_EMPTY_PATH, leader, {"leader": LEADER_EMPTY}, None, CAMPAIGN, None),
         (LEADER_LIMIT_PATH, leader, {"leader": LEADER}, None, CAMPAIGN, 1000),
         (LEADER_GREYED_PATH, leader, {"leader": None}, None, NO_MINISTRIES, None),
         (LATER_PATH, staff, COUNTS, later, CAMPAIGN, None),
     ):
-        actor = Principal(UUID(int=1690), frozenset(roles), scope)
+        actor = Principal(UUID(int=1690), frozenset(roles), scope, pledges=pledges)
         configuration, page_chrome = chrome(
             admin, actor, {"ministry_report": bulk_badge(counts)}, stages, campaign
         )

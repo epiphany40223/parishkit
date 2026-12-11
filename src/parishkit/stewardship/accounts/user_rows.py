@@ -24,6 +24,20 @@ ROLE_HELP = {
 }
 
 
+# The Family pledges designation (#3018) on New and Edit user: the Staff
+# checkbox's label and help, and what the same place says for the other
+# roles, so it keeps one height whatever the role.
+PLEDGES_LABEL = _("Can see individual Family pledges")
+PLEDGES_HELP = _(
+    "Their amounts, frequencies and share methods, and the Pledges review "
+    "work. Campaign totals stay visible to all Staff."
+)
+PLEDGES_ALWAYS = _("Family pledges: always (Administrator)")
+PLEDGES_NOT_OFFERED = _("Family pledges: not offered to Ministry leaders")
+# How a review line words the designation (``user_changes.pledges_shown``).
+PLEDGES_SHOWN = {True: _("Yes"), False: _("No"), "always": _("Always")}
+
+
 def role_labels(roles):
     """Present roles in one fixed order rather than a set's arbitrary one."""
     return [ROLE_LABELS[role] for role in ROLE_LABELS if role in roles]

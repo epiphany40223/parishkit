@@ -2798,6 +2798,9 @@ def swap_pending():
                 cursor.execute(f"DROP TABLE public.{table} CASCADE")
         for function in CLOSURE_CREATED:
             cursor.execute(f"DROP FUNCTION {function} CASCADE")
+        # 0228's function (#3018), which a full migration in the test creates
+        # again; ``finally`` reinstalls the file last.
+        cursor.execute("DROP FUNCTION public.stewardship_pledges_authorized_v1(uuid)")
         for statement in (
             *before_bounce_report(),
             *before_digest_funnel_charts(),
@@ -2921,6 +2924,20 @@ def swap_pending():
             restore_testing_credentials(
                 cursor, Path(module.FROZEN_SQL).read_text(encoding="utf-8")
             )
+            # Last: the reruns above (the swap's projection, 0109's captures,
+            # 0144's request check, 0181's pledge guard and 0215's assisted
+            # sign-in) put back bodies without the Family pledges designation
+            # (#3018). 0228 runs again whole; its one created function is
+            # dropped first, and each other statement can run again.
+            cursor.execute(
+                "DROP FUNCTION IF EXISTS public.stewardship_pledges_authorized_v1(uuid)"
+            )
+            module = sys.modules[
+                loader.disk_migrations[
+                    ("stewardship_accounts", "0047_family_pledges")
+                ].__module__
+            ]
+            cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
             restore_views(cursor, views_before, sources=schema_sources())
             for app, name, applied in removed:
                 # A test that ran the full migration recorded the row again.

@@ -222,9 +222,11 @@ def test_edit_user_is_a_compact_review_of_each_changed_field():
     (change,), _patch = plan_changes(
         records, [{"id": records[1]["id"], "name": "Jones, Ann", "role": "staff"}]
     )
+    # An Administrator made Staff no longer holds Family pledges (#3018).
     assert review_lines(change) == [
         {"label": "Name", "before": "Smith, Ann", "after": "Jones, Ann"},
         {"label": "Role", "before": "Administrator", "after": "Staff"},
+        {"label": "Family pledges", "before": "Always", "after": "No"},
     ]
     text = render_to_string(
         "stewardship/user-review.html",

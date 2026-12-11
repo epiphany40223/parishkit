@@ -364,8 +364,15 @@ def financial_page(
     configuration,
     page_size,
 ):
-    """Read one coherent page for Admin or Staff; leaders never reach this query."""
-    if not allows(principal, Capability.FINANCIAL_DETAIL):
+    """Read one coherent page for Admin or Staff; leaders never reach this query.
+
+    A reader without the Family pledges designation (#3018) gets the summary
+    of the whole chosen population only: no filter, and no rows.
+    """
+    detail = allows(principal, Capability.FINANCIAL_DETAIL)
+    if not allows(principal, Capability.CAMPAIGN_REPORT) or (
+        not detail and query.narrowed
+    ):
         raise PermissionError("Financial stewardship detail is unavailable.")
     if proof is not None and (
         type(proof) is not dict or set(proof) != {"snapshot", "configuration"}
@@ -391,6 +398,9 @@ def financial_page(
         raise PermissionError("Financial stewardship is not enabled for this campaign.")
     if result.get("unavailable"):
         raise ReadUnavailable("Financial report inputs are unavailable.")
+    if not detail:
+        # The Family rows never leave this function for such a reader.
+        result["rows"] = []
     result = shape_result(
         result,
         campaign_id=campaign_id,
