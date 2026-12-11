@@ -89,6 +89,8 @@ EXPORT_PENDING = "/live-export-pending"
 # is still this page to ui-v1.js).
 REFRESH = reverse("admin:source_refresh")
 REFRESH_REQUESTED = REFRESH + "?run=requested"
+# The run part-way through saving, which draws its progress bar (#3072).
+REFRESH_RUNNING = REFRESH + "?run=saving"
 # A bare status region holding a kept element (data-live-keep, #530): its
 # page, with a tick box and a button about "a", and the status it polls,
 # which moves on to step two and names "b". KEEP_EMPTY draws the kept
@@ -408,6 +410,11 @@ def components(context, admin):
         REFRESH: refresh_page(),
         REFRESH_REQUESTED: refresh_page("queued", running[:1]),
         "/live-refresh-finished": refresh_page("succeeded", finished, minutes=1),
+        # Part-way through saving, with its record count and progress bar
+        # (#3072).
+        REFRESH_RUNNING: refresh_page(
+            "running", [*running, ("progress", "running", "staging", 2000)]
+        ),
         KEEP: keep_page("one", KEPT, key="a", status=KEEP_STATUS),
         KEEP_STATUS: keep_page("two", "", key="b"),
         KEEP_EMPTY: keep_page("one", "", key="", status=KEEP_EMPTY_STATUS),

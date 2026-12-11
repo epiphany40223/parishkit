@@ -71,6 +71,20 @@ decides by a page's base template:
   ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)). Outside
   the wizard, the data's age and the connection are a panel, with Refresh
   now and the requested run's status below it.
+- **The ParishSoft pages keep their reserved lines and live status.** On
+  the converted base, Update ParishSoft and Families the form cannot open
+  with its refusal page
+  ([#3072](https://github.com/epiphany40223/parishkit/issues/3072), the
+  first Parish data pages after Refresh from ParishSoft) keep what waits
+  as a panel, the reserved reason lines under Check ParishSoft, Update and
+  Run again ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)),
+  the check's and the update's live status in place, and their tables,
+  which scroll inside their own region
+  ([UI-R-030](../../ui-conventions/spec.md#tables)). Their Background
+  task's progress bar, and Refresh from ParishSoft's, follows
+  [the product layer contract](../../ui-conventions/spec.md#the-product-layer-contract).
+  The refusal page is one family notice: a warning while the list is only
+  unavailable for now, an error for a bad address.
 - **The schedule pages keep Stewardship's date and time entry.** On the
   converted base, Dates and mail schedules, New and Edit scheduled email,
   the date-change review and the Campaign calendar
