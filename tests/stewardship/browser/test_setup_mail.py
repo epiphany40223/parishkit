@@ -71,6 +71,8 @@ def test_settled_test_updates_the_page_in_place_and_stops(
 ):
     """A queued test settles without a reload: the list, then the panel, update
     in place, focus and the page above stay put, and polling stops."""
+    from playwright.sync_api import expect
+
     page.clock.install(time=NOW)
     pending = f"/setup-{delivery_channel}-test"
     queued = status_row(QUEUED_ID, "queued", NOW)
@@ -86,7 +88,7 @@ def test_settled_test_updates_the_page_in_place_and_stops(
     page.goto(component_origin + pending)
     page.evaluate(MARK)
     send = page.locator("[data-mail-send]").first
-    assert send.is_disabled()
+    expect(send).to_be_disabled()
     heading = page.locator("#setup-tests-heading")
     heading.focus()
     above = place(page, ".panel h2")
@@ -106,9 +108,9 @@ def test_settled_test_updates_the_page_in_place_and_stops(
     if state == "delivery_unknown":
         assert checkbox.evaluate("node => node.required")
         # The acknowledgement holds Send until it is ticked.
-        assert page.locator("[data-mail-send]").first.is_disabled()
+        expect(page.locator("[data-mail-send]").first).to_be_disabled()
         checkbox.check()
-        assert page.locator("[data-mail-send]").first.is_enabled()
+        expect(page.locator("[data-mail-send]").first).to_be_enabled()
     has_text(page.locator("[data-live-announcer]"), f"Latest test: {settled['label']}.")
     # Every poll is a passive GET with no body; none follows the settled one.
     assert len(polls) == 2
@@ -154,17 +156,20 @@ def test_send_another_test_is_in_place(page, component_origin, axe_source, width
     expect(page.locator("[data-mail-id]").first).to_contain_text("Still sending")
     assert page.evaluate(MARKED) == "kept"
     focused(page.locator("#setup-tests-heading"))
-    assert page.get_by_role("button", name="Send another test").is_disabled()
+    expect(page.get_by_role("button", name="Send another test")).to_be_disabled()
     assert same_place(place(page, "h1"), above)
     assert axe_violations(page, axe_source) == []
     # The first poll still finds the test queued; the next one, settled.
     page.clock.fast_forward(2000)
     page.clock.fast_forward(3000)
     # Settled: the panel is read again in place and Send is offered again.
+    # The read is recorded before its fresh markup replaces the panel's, and
+    # the old, disabled button is visible too, so only a waiting assertion
+    # sees the new one enabled; a one-shot is_enabled() raced it (#3039).
     recorded(page, reads, 1)
     assert len(polls) == 2
     visible(page.get_by_role("button", name="Send another test"))
-    assert page.get_by_role("button", name="Send another test").is_enabled()
+    expect(page.get_by_role("button", name="Send another test")).to_be_enabled()
     assert page.evaluate(MARKED) == "kept"
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     assert axe_violations(page, axe_source) == []
@@ -196,7 +201,7 @@ def test_status_error_retries_and_refusal_stops(page, component_origin):
     assert len(polls) == 3
     assert page.evaluate(MARKED) == "kept"
     # Nothing could have been sent while the result was unknown.
-    assert page.locator("[data-mail-send]").first.is_disabled()
+    expect(page.locator("[data-mail-send]").first).to_be_disabled()
 
 
 def test_bad_request_refusal_stops_watching(page, component_origin, delivery_channel):
@@ -269,7 +274,7 @@ def test_held_send_names_the_pending_test_and_a_failed_check(
     page.evaluate(MARK)
     send = page.locator("[data-mail-send]").first
     pending = page.locator("#setup-test-pending")
-    assert send.is_disabled()
+    expect(send).to_be_disabled()
     visible(pending)
     has_text(
         pending,
@@ -294,7 +299,7 @@ def test_held_send_names_the_pending_test_and_a_failed_check(
     expect(problem).to_contain_text("Couldn't check")
     expect(problem).not_to_contain_text("retrying")
     assert named(send) == ["setup-test-pending", "setup-test-problem"]
-    assert send.is_disabled()
+    expect(send).to_be_disabled()
     assert page.locator("#setup-test-problem").count() == 1
     assert page.evaluate(MARKED) == "kept"
 
