@@ -339,7 +339,8 @@ _PHASE_OF = {
 
 
 class GettingStarted(NamedTuple):
-    """Home's Getting started card (#2757): the year's parts and the guide.
+    """Home's Getting started card (#2757, compact since #3028): the year's
+    parts and the guide.
 
     ``phases`` are (key, title, summary) rows in order, ``current`` the key of the
     part the current campaign is in (None with no campaign, or none
@@ -349,6 +350,15 @@ class GettingStarted(NamedTuple):
     phases: tuple
     current: str | None
     guide: str
+
+    @property
+    def here(self):
+        """The current part's (key, title, summary) row, or None.
+
+        The compact card shows only this row, with all three parts behind a
+        disclosure; with no certain part it names the three on one line.
+        """
+        return next((row for row in self.phases if row[0] == self.current), None)
 
 
 def getting_started(campaign):

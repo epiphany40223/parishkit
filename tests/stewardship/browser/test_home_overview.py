@@ -2,10 +2,9 @@
 
 At a laptop window (1366 x 768) with the menu open, a busy Administrator's
 Home shows the Needs attention row, the campaign strip, the response tiles,
-Getting started and the start of Next steps without scrolling (Getting
-started comes first, #2994, so Next steps' cards may run past the fold); at
-390 px nothing scrolls sideways. Each count line links the page that lists
-its items.
+Getting started (compact since #3028) and every Next steps card without
+scrolling; at 390 px nothing scrolls sideways. Each count line links the
+page that lists its items.
 
 The fold depends on the fonts: CI's Linux engines draw DejaVu Sans, wider
 than macOS's system font, so text wraps onto more lines there. Measure a
@@ -32,8 +31,8 @@ pytestmark = pytest.mark.parametrize(
 AXE = """async () => (await axe.run(document, {
   runOnly: {type: 'tag', values: ['wcag2a','wcag2aa','wcag21aa','wcag22aa']}
 })).violations.map(({id,impact}) => ({id,impact}))"""
-# The bottom of each overview region, in page coordinates: for Next steps,
-# its heading's, since it follows Getting started (#2994).
+# The bottom of each overview region, in page coordinates; for Next steps,
+# its heading's: its cards are checked on their own (STEP_BOTTOMS).
 BOTTOMS = """() => Object.fromEntries([
   ['alerts', '.home-alerts'], ['campaign', '[data-home-campaign]'],
   ['tiles', '[data-home-participation]'], ['start', '[data-getting-started]'],
@@ -42,25 +41,23 @@ BOTTOMS = """() => Object.fromEntries([
   const box = document.querySelector(selector).getBoundingClientRect();
   return [name, box.bottom + scrollY];
 }))"""
-# The rows Next steps' cards take: their distinct tops. The grid's columns
-# depend only on the width (rem-sized tracks), not on the font, so the count
-# is the same in every engine.
-STEP_ROWS = """() => new Set([...document.querySelectorAll(
+# The bottom of each Next steps card, in page coordinates.
+STEP_BOTTOMS = """() => [...document.querySelectorAll(
   '[data-next-steps] [data-link-card]'
-)].map((card) => Math.round(card.getBoundingClientRect().top))).size"""
+)].map((card) => card.getBoundingClientRect().bottom + scrollY)"""
 
 
 def test_overview_fits_a_laptop_window(page, component_origin, axe_source):
     """Every overview region ends above the fold at 1366 x 768, menu open,
-    and Next steps, after Getting started (#2994), starts above it; until
-    #3028 its cards may run past the fold, but take at most two rows."""
+    Next steps' heading and every one of its cards included: Getting
+    started, before it (#2994), is one compact row (#3028)."""
     page.set_viewport_size({"width": 1366, "height": 768})
     page.goto(component_origin + PATH)
     assert page.locator(".admin-nav, nav").first.is_visible()
     bottoms = page.evaluate(BOTTOMS)
     assert all(bottom <= 768 for bottom in bottoms.values()), bottoms
-    rows = page.evaluate(STEP_ROWS)
-    assert 1 <= rows <= 2, rows
+    cards = page.evaluate(STEP_BOTTOMS)
+    assert cards and max(cards) <= 768, cards
     page.evaluate(axe_source)
     assert page.evaluate(AXE) == []
 
@@ -150,17 +147,17 @@ def test_converted_home_passes_axe_in_both_schemes(
 ):
     """UI-A-002 on the converted Home (#2757): each state axe-clean at 320
     and 1440 px in light and dark, nothing scrolls sideways, and the Getting
-    started card marks the active campaign's part in words."""
+    started card's compact row marks the active campaign's part in words
+    (#3028)."""
     page.emulate_media(color_scheme=scheme)
     page.set_viewport_size({"width": width, "height": 900})
     page.goto(component_origin + path)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     if path == PATH:
-        current = page.get_by_role("region", name="Getting started").locator(
-            '[aria-current="step"]'
+        here = page.get_by_role("region", name="Getting started").locator(
+            ".home-start-here"
         )
-        expect(current).to_have_count(1)
-        expect(current).to_contain_text("During the campaign You are here")
+        expect(here).to_contain_text("You are here: During the campaign")
     page.evaluate(axe_source)
     assert page.evaluate(AXE) == [], path
 
@@ -168,7 +165,7 @@ def test_converted_home_passes_axe_in_both_schemes(
 # Home's own panels' headings (the panels directly in .home), in DOM order,
 # each with its top in page coordinates.
 PANELS = """() => [...document.querySelectorAll(
-  '.home > section.panel > .panel-header > h2'
+  '.home > section.panel > .panel-header h2'
 )].map((h) => [h.textContent.trim(), h.getBoundingClientRect().top + scrollY])"""
 # The level of every heading drawn in main, in DOM order.
 LEVELS = """() => [...document.querySelectorAll('main :is(h1, h2, h3, h4, h5, h6)')]

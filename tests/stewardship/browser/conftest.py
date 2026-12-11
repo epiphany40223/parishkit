@@ -139,6 +139,7 @@ from .go_live_families_components import components as go_live_families_componen
 from .held_emails_components import components as held_emails_components
 from .help_components import components as help_components
 from .home_overview_components import components as home_overview_components
+from .home_start_components import components as home_start_components
 from .home_steps_components import components as home_steps_components
 from .hosted_file_components import IMAGE_TOKEN
 from .hosted_file_components import POSTS as HOSTED_FILE_POSTS
@@ -2312,6 +2313,7 @@ def component_responses():
     responses.update(review_wizard_components(context, admin))
     responses.update(home_steps_components(context, admin))
     responses.update(home_overview_components(context, admin))
+    responses.update(home_start_components(context, admin))
     responses.update(automation_components(context, admin))
     responses.update(signed_in_components(context, admin))
     responses.update(help_components(context, admin))
@@ -2374,6 +2376,7 @@ def component_responses():
         ("admin-menu-state-v1.js", "application/javascript"),
         ("classic-bridge.css", "text/css"),
         ("remember-open-v1.js", "application/javascript"),
+        ("home-start-v1.js", "application/javascript"),
         ("find-family-v1.js", "application/javascript"),
         ("date-format-v1.js", "application/javascript"),
         ("family-v1.js", "application/javascript"),
