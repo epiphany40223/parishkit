@@ -148,7 +148,7 @@ engines.
 Test code also imports other test code by bare names, because pytest's
 default "prepend" import mode puts `tests/` on `sys.path` (every test module
 and conftest under it has `tests/` as its first directory without an
-`__init__.py`): `from test_parishsoft_source import family` loads
+`__init__.py`): `from test_parishsoft_source import initialized` loads
 `tests/test_parishsoft_source.py`, and `import shared_ui.toggletip` loads
 `tests/shared_ui/toggletip.py`. Every closure here (browser reach, the
 compose-core host tests' modules, the database tests' closure below) and the
@@ -160,10 +160,15 @@ selector's import graph resolve those names the way pytest does
 A top-level `tests/test_*.py` module runs `postgresql` when the database
 tests' closure holds it: the static import closure of the database tree and
 the conftests pytest loads above it (`DATABASE_ROOTS`), through `tests.…`,
-relative and bare imports (`database_modules`). Database tests and the shared
-source sample builders import `tests/test_parishsoft_source.py` (and through
-it `tests/test_parishsoft.py`) that way. It runs `browser` when browser reach
-holds it, as above. Test code can also load a module with no import
+relative and bare imports (`database_modules`). Database tests import
+`tests/test_parishsoft_source.py` (and through it `tests/test_parishsoft.py`)
+that way. The shared source sample builders import only the ParishSoft
+samples, `tests/parishsoft_samples.py`, because shared test code never
+imports a test module: an edit to a test module would otherwise run every
+test that uses the builder (`tests/stewardship/test_helper_imports.py`
+guards this, [#3068](https://github.com/epiphany40223/parishkit/issues/3068)).
+A top-level test module runs `browser` when browser reach holds it, as above.
+Test code can also load a module with no import
 statement (`importlib.import_module`, `__import__`, `pytest.importorskip`, a
 `pytest_plugins` string, a `spec_from_file_location` path), so as a backstop
 a top-level test module a closure file names in a quoted module name, or in
