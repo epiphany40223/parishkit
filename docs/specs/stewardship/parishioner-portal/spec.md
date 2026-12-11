@@ -810,6 +810,11 @@ Each section is a panel whose heading row ends with its Edit button, which
 shows "Edit" and is named for its section ("Edit Family census")
 ([#2681](https://github.com/epiphany40223/parishkit/issues/2681)). The
 Family census panel lists the envelope number and registration date first.
+While "Mailing address is the same as home address" is checked and the two
+addresses match, the mailing address reads "Same as home address"; otherwise
+it shows the mailing address. It is marked Updated as any other value is (see
+[Repeat visits and source changes](#repeat-visits-and-source-changes))
+([#3084](https://github.com/epiphany40223/parishkit/issues/3084)).
 A Member's facts follow their page's groups and order under small headings:
 Name (with prefix, suffix, nickname and maiden name after the last name),
 About, Contact, then Ministries. An optional Member field is left out when

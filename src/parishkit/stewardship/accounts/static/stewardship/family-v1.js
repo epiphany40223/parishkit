@@ -3335,7 +3335,15 @@
         calendarDate(form.family.registration_date) : "Not available");
       form.household.fields.forEach((definition) => {
         const value = answers.family[definition.name];
-        const display = fact(householdList, definition.label, householdDisplay(value));
+        // While "same as home" is checked, the mailing address is a copy of
+        // home's and says so (#3084), rather than repeating the home address
+        // as if it were entered separately. The label also requires the two
+        // addresses to match, so Review never names a copy that would not be
+        // sent. Updated is decided as for any value: the server's changed
+        // flag, or the submitted value differing from the loaded one.
+        const copy = definition.name === "mailing_address" && answers.family.mailing_same_as_home &&
+          canonical(answers.family.home_address, "address") === canonical(value, "address");
+        const display = fact(householdList, definition.label, copy ? "Same as home address" : householdDisplay(value));
         if (definition.changed || canonical(value, definition.name) !==
             canonical(initial.family[definition.name], definition.name)) markChanged(display);
       });
