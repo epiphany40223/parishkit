@@ -76,6 +76,17 @@ decides by a page's base template:
   [colour scheme](../ui-conventions/spec.md#colour-scheme) rule says (a
   sample's folded plain-text version is not the rendered email, so it
   follows the page's scheme).
+- **The Users pages keep their reviews, live lines and samples.** On the
+  converted base, Users, New and Edit user and a user's Timeline
+  ([#3073](https://github.com/epiphany40223/parishkit/issues/3073), part
+  1) keep the leaders' import and email reviews in the one
+  [review dialog](../ui-conventions/spec.md#review-dialog), Email
+  Ministry leaders' sample in the light scheme as the email is read,
+  the Family pledges designation shown only for Staff, and every reserved
+  line: the delete and import outcome lines with their Email them now
+  action, the never-signed-in count, the roles' reason, the name lookup
+  and Save's gate hint. A user's Timeline draws its summary, filter bar
+  and table as a Family's Timeline does.
 - **Share options, Campaign images and the WorkGroup keep their reviews
   and fixed slots.** On the converted base, Share options, Campaign
   images and the No-reminders WorkGroup
