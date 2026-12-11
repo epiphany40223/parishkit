@@ -1,22 +1,34 @@
-{% extends 'stewardship/admin-base.html' %}{% load i18n stewardship %}
+{% extends 'stewardship/admin-page.html' %}{% load i18n static stewardship %}
 {% block title %}{% translate "Approve an automation session" %}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-users.css' %}">{% endblock %}
+{% block heading %}{% translate "Approve an automation session" %}{% endblock %}
 {% block content %}
-<h1>{% translate "Approve an automation session" %}</h1>
 {% aboutpage "automation-approval" %}
 <p>{% translate "The server operator, a script or an assistant on the server can run Admin commands as you, without this browser, once you approve a session for it here. The command line showed a user code and a link to this page; enter that code to see what was requested." %}</p>
 <p>{% translate "A full-scope session can do everything you can do in the portal, including confirming Production, returning to Testing and deleting Testing data, without asking you again, until it expires or you revoke it. A read-only session can only read status and progress. Every Administrator is told when a session is approved, and every action it takes is recorded under your name." %}</p>
 <p>{% translate "The host is the start of an identifier of the server the request came from; it is the same for every session started on that server. A code expires ten minutes after it was shown." %}</p>
 {% endaboutpage %}
+{% comment %}
+  A converted page (#3073, part 2; A7 of #2420): the family look on
+  admin-page.html, which draws the heading. The About panel comes first;
+  the rest is wrapped in .users-page, laid out by the Users group's page
+  sheet stewardship-users.css. Each state is one family panel, its heading
+  in the header: the approved result, the review (its warning a family
+  danger notice, the request's facts a list of label and value, its fields
+  family fields) and code entry. Only the look changed: every field,
+  hidden input, form, id and data attribute is as on the classic base.
+{% endcomment %}<div class="users-page">
 {% if state == "approved" %}
 <section class="panel" aria-labelledby="approved-heading" role="status">
-  <h2 id="approved-heading">{% translate "Session approved" %}</h2>
-  <p>{% blocktranslate with label=session.label scope=scope_label %}“{{ label }}” can now act as you ({{ scope }}) until{% endblocktranslate %} <time datetime="{{ session.expires_at|instant }}" data-local-instant>{{ session.expires_at|instant }}</time>. {% translate "The command line picks it up within a few seconds." %}</p>
+  <div class="panel-header"><h2 id="approved-heading">{% translate "Session approved" %}</h2></div>
+  <div class="panel-body"><p>{% blocktranslate with label=session.label scope=scope_label %}“{{ label }}” can now act as you ({{ scope }}) until{% endblocktranslate %} <time datetime="{{ session.expires_at|instant }}" data-local-instant>{{ session.expires_at|instant }}</time>. {% translate "The command line picks it up within a few seconds." %}</p></div>
 </section>
 {% elif state == "review" %}
-<section class="panel" aria-labelledby="review-heading">
-  <h2 id="review-heading">{% translate "Review the request" %}</h2>
-  <p class="notice notice-error"><strong>{% translate "Approve only a code you started in your own terminal, or that someone you trust started for you just now." %}</strong></p>
-  <dl>
+<section class="panel approval-review" aria-labelledby="review-heading">
+  <div class="panel-header"><h2 id="review-heading">{% translate "Review the request" %}</h2></div>
+  <div class="panel-body">
+  <div class="notice notice-danger"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg><p class="notice-body"><strong>{% translate "Approve only a code you started in your own terminal, or that someone you trust started for you just now." %}</strong></p></div>
+  <dl class="approval-facts">
     <dt>{% translate "Label" %}</dt><dd>{{ pending.label }}</dd>
     <dt>{% translate "For the Administrator" %}</dt><dd>{{ pending.expect_email }}</dd>
     <dt>{% translate "Requested scope" %}</dt><dd>{{ scope_label }}</dd>
@@ -27,25 +39,28 @@
   {% if pending.scope == "full" %}<p>{% translate "A full-scope session can run every Admin action you can, including Production confirmation, returning to Testing and Testing cleanup, without asking again, until it expires or is revoked." %}</p>{% endif %}
   <form method="post">{% csrf_token %}
     <input type="hidden" name="action" value="approve"><input type="hidden" name="code" value="{{ code }}">
-    <label for="automation-scope">{% translate "Scope" %}</label>
-    <select id="automation-scope" name="scope">{% for value, label in scope_choices %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select>
-    <label for="automation-days">{% translate "Days until it expires" %}</label>
-    <input id="automation-days" name="days" type="number" min="1" max="{{ pending.days }}" value="{{ pending.days }}" required>
+    <div class="field"><label class="label" for="automation-scope">{% translate "Scope" %}</label>
+    <select id="automation-scope" name="scope">{% for value, label in scope_choices %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select></div>
+    <div class="field"><label class="label" for="automation-days">{% translate "Days until it expires" %}</label>
+    <input id="automation-days" name="days" type="number" min="1" max="{{ pending.days }}" value="{{ pending.days }}" required></div>
     {% button type="submit" %}{% translate "Approve" %}{% endbutton %}
   </form>
-  <p><a href="{{ back }}">{% translate "Cancel" %}</a></p>
+  <p class="approval-cancel"><a href="{{ back }}">{% translate "Cancel" %}</a></p>
+  </div>
 </section>
 {% else %}
 <section class="panel" aria-labelledby="code-heading">
-  <h2 id="code-heading">{% translate "Enter the user code" %}</h2>
+  <div class="panel-header"><h2 id="code-heading">{% translate "Enter the user code" %}</h2></div>
+  <div class="panel-body">
   {% comment %}The code is checked as it is typed, leniently (eight of the code's letters and digits, in either case, with any spaces or hyphens, as automation_sessions.normalized_code reads it), and Continue waits for it (data-require-complete, #1330), with the reason in the line reserved after it. A code the server refuses is shown at the field.{% endcomment %}
   <form method="post" data-require-complete>{% csrf_token %}
     <input type="hidden" name="action" value="lookup">
-    <label for="automation-code">{% translate "User code" %}</label>
+    <div class="field"><label class="label" for="automation-code">{% translate "User code" %}</label>
     <input id="automation-code" name="code" autocomplete="off" spellcheck="false" maxlength="16" required pattern="[\s\-]*([2-9A-HJ-NP-Za-hj-np-z][\s\-]*){8}" data-missing-hint="{% translate 'Enter the user code the command line showed, such as ABCD-EFGH.' %}"{% if refused %} aria-invalid="true" aria-describedby="automation-code-error"{% endif %}>
-    {% if refused %}<ul class="errorlist" id="automation-code-error"><li>{% translate "That code does not match a pending request for your address. Check the code, and that the operator entered your address; a code expires ten minutes after it was shown." %}</li></ul>{% endif %}
+    {% if refused %}<ul class="errorlist" id="automation-code-error"><li>{% translate "That code does not match a pending request for your address. Check the code, and that the operator entered your address; a code expires ten minutes after it was shown." %}</li></ul>{% endif %}</div>
     {% button type="submit" aria-describedby="automation-code-hint" %}{% translate "Continue" %}{% endbutton %}<p class="help" id="automation-code-hint" data-complete-hint="reserve"></p>
   </form>
+  </div>
 </section>
 {% endif %}
-{% endblock %}
+</div>{% endblock %}

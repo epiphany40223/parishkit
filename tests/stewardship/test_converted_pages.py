@@ -154,11 +154,15 @@ CONVERTED_GROUPS = {
         "reminder-workgroup.html",
     ),
     # A7: the Users pages; part 1, Users, New and Edit user, and a user's
-    # Timeline (#3073).
+    # Timeline; part 2, Signed-in sessions, Automation access and its
+    # approval page (#3073).
     "users": (
         "users.html",
         "user-entry.html",
         "user-timeline.html",
+        "signed-in-sessions.html",
+        "automation-access.html",
+        "automation-approval.html",
     ),
     # H2: the help centre and its topics, converted from the start (#2614).
     "help": (
@@ -194,9 +198,9 @@ CONVERTED_PARTS_GROUPS = {
     },
     # A5c. Part 4's share options fields (#2774).
     "campaign": {"share-fields.html"},
-    # A7: none; the leader reviews are answers the dialog draws, not
-    # includes (#3073).
-    "users": set(),
+    # A7: Automation access's notices region (part 2); the leader reviews
+    # are answers the dialog draws, not includes (#3073).
+    "users": {"automation-notices.html"},
     # H2.
     "help": {"help-leaders.html"},
 }
