@@ -374,7 +374,7 @@ def test_a_members_section_error_names_the_member_and_links_to_them(
     expect(page.locator("#member-section-3")).to_be_focused()
     # A change in the section is the correction: the line and its
     # description go.
-    page.get_by_label(SERVE).check()
+    show(page, page.get_by_label(SERVE)).check()
     expect(page.locator("#member-section-3-error")).to_have_count(0)
     expect(page.locator("#member-section-3")).not_to_have_attribute(
         "aria-describedby", "member-section-3-error"

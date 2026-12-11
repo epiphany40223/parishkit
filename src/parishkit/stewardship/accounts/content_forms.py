@@ -31,7 +31,7 @@ from parishkit.stewardship.web.presentation import campaign_year, parish_date
 from parishkit.stewardship.web.presentation import phone as format_phone
 from parishkit.stewardship.web.refusals import UserFacingError
 
-from .content_defaults import default_data, retired_data
+from .content_defaults import default_data, drawn_values, retired_data
 
 PAGE_LABELS = {
     "welcome": _("Family welcome"),
@@ -573,7 +573,13 @@ def sample_banner(campaign, slot, *, show=None):
 
 
 def _sample_render(value, *, parish, campaign, confirmation=False, receipt_block=None):
-    """The fictional sample itself, before any campaign banner."""
+    """The fictional sample itself, before any campaign banner.
+
+    A page that is exactly an earlier default whose old text no longer fits
+    the Family form draws today's default, as Families see it (#2998,
+    ``drawn_values``): every Admin preview, review and history sample.
+    """
+    value = drawn_values(value)
     confirmation = confirmation or (
         value is not None and value.get("slot") == "confirmation"
     )

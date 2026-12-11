@@ -2,12 +2,14 @@
 
 All correct and Change details used to say "Choose Next" at once, while the
 Member's Ministry participation, further down the same page, still waited
-for the Family. On a page with that panel the status line now uses one
-fixed wording per answer that names the panel before Next. The wordings are
-always true, so nothing records whether the panel was reviewed. A page
-without the panel keeps the old wordings, and the field-error "fix" wording
+for the Family. On a page with the Ministry card (#2998), or the question
+that stands in its place, the census card's status line uses one fixed
+wording per answer that names Ministry participation before Next. The
+wordings are always true, so nothing records whether it was answered. A
+page without it keeps the old wordings, and the field-error "fix" wording
 outranks both. The line is the card's one polite live region, with room
 reserved for the wordings its page can show, so nothing moves (UI-R-011).
+The Ministry card's own wordings are tested in test_family_ministry_card.py.
 """
 
 from copy import deepcopy
@@ -22,15 +24,11 @@ pytestmark = pytest.mark.parametrize(
 )
 
 OK_NEXT = "Marked correct. Choose Next to continue."
-OK_MINISTRY = (
-    "Marked correct. Review this member's ministry participation below, "
-    "then choose Next."
-)
+# Shortened from #2997's wording on #2998 (Administrator, 2026-12-10); the
+# Change details wording mirrors it.
+OK_MINISTRY = "Marked correct. Ministry participation is next, below."
 EDIT_NEXT = "Change what is different below, then choose Next."
-EDIT_MINISTRY = (
-    "Change what is different below, review this member's ministry "
-    "participation, then choose Next."
-)
+EDIT_MINISTRY = "Change details below. Ministry participation is next."
 FIX = "A detail above needs a fix. Choose Change details to fix it."
 # Every wording the status line reserves room for, in its order, with
 # whether each copy is hidden from assistive technology and from sight.
@@ -72,8 +70,13 @@ def reserved(page, member="3"):
 
 
 def panel(page):
-    """The visible page's Ministry participation panel."""
+    """The visible page's Ministry choices panel (shown or not)."""
     return page.locator("[data-page]:not([hidden]) .ministry-panel")
+
+
+def ministry_card(page, member="3"):
+    """A Member's Ministry card (#2998)."""
+    return page.locator(f"#member-{member}-ministry-card")
 
 
 def closed_only():
@@ -99,7 +102,9 @@ def test_a_page_with_ministry_participation_names_it(page, component_origin, mak
     assert reserved(page) == [OK_MINISTRY, EDIT_MINISTRY, FIX]
     page.locator("#member-3-card-edit").check()
     says(page, EDIT_MINISTRY)
-    # Using the panel changes nothing: the words never depended on it.
+    # Using the Ministry card and its choices changes nothing: the words
+    # never depended on them.
+    page.locator("#member-3-ministry-card-edit").check()
     page.get_by_text("Join more ministries", exact=True).click()
     says(page, EDIT_MINISTRY)
     page.locator("#member-3-card-ok").check()
@@ -141,10 +146,10 @@ def test_changing_the_answer_moves_nothing(page, component_origin, width):
     show(page, page.locator("#member-3-card"))
     line = card(page).locator(".card-status-line")
     before = [line.evaluate(EDGES), card(page).evaluate(EDGES)]
-    top = panel(page).evaluate(EDGES)[0]
+    top = ministry_card(page).evaluate(EDGES)[0]
     page.locator("#member-3-card-ok").check()
     says(page, OK_MINISTRY)
-    assert panel(page).evaluate(EDGES)[0] == pytest.approx(top, abs=0.75)
+    assert ministry_card(page).evaluate(EDGES)[0] == pytest.approx(top, abs=0.75)
     # Change details opens the details below the card (by design), but the
     # card itself, and so its status line, keep their place and size.
     for answer, words in [("edit", EDIT_MINISTRY), ("ok", OK_MINISTRY)]:
@@ -152,7 +157,7 @@ def test_changing_the_answer_moves_nothing(page, component_origin, width):
         says(page, words)
         after = [line.evaluate(EDGES), card(page).evaluate(EDGES)]
         assert after == [pytest.approx(edges, abs=0.75) for edges in before]
-    assert panel(page).evaluate(EDGES)[0] == pytest.approx(top, abs=0.75)
+    assert ministry_card(page).evaluate(EDGES)[0] == pytest.approx(top, abs=0.75)
     # The page has no horizontal overflow, even at 320px.
     assert page.evaluate(
         "document.documentElement.scrollWidth <= document.documentElement.clientWidth"
@@ -170,6 +175,7 @@ def test_each_member_card_follows_its_own_page(page, component_origin):
     says(page, OK_MINISTRY)
     show(page, page.locator("#member-4-card-ok")).check()
     expect(panel(page)).to_have_count(0)
+    expect(ministry_card(page, member="4")).to_have_count(0)
     says(page, OK_NEXT, member="4")
     assert reserved(page, member="4") == [OK_NEXT, EDIT_NEXT, FIX]
     page.locator("#member-4-card-edit").check()
@@ -201,7 +207,7 @@ def test_an_unavailable_ministry_question_is_named_too(page, component_origin):
     show(page, page.locator("#member-3-card-ok")).check()
     show(
         page,
-        page.get_by_role("group", name="Choir").get_by_label(
+        page.get_by_role("group", name="Choir", include_hidden=True).get_by_label(
             "Stop participating in this ministry"
         ),
     ).check()
@@ -212,6 +218,8 @@ def test_an_unavailable_ministry_question_is_named_too(page, component_origin):
     expect(page.locator("#member-3-card-ok")).to_be_checked()
     says(page, OK_MINISTRY)
     assert reserved(page) == [OK_MINISTRY, EDIT_MINISTRY, FIX]
+    # That Member has no Ministry card while the question stands.
+    expect(ministry_card(page)).to_have_count(0)
     discard.click()
     expect(discard).to_have_count(0)
     expect(panel(page)).to_have_count(0)

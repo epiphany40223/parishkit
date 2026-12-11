@@ -129,17 +129,15 @@ PAGES = {
         "has changed.</p>"
     ),
     # Short for phones (#292); drawn just above the first Member's Ministry
-    # participation panel (#2680). The bold labels match the Family form's Ministry
-    # controls exactly (static family-v1.js): each current ministry's "Continue
-    # in this ministry" / "Stop participating in this ministry" choice; "here to
-    # join more ministries" names the "Join more ministries" disclosure (#2668),
-    # as stored copies of this text already say. Leaving is always honored.
+    # participation card (#2680, #2998). The bold labels match the Ministry
+    # card's two answers exactly (static family-v1.js), which are the census
+    # card's: the Ministry choices are behind Change details. Leaving is
+    # always honored.
     "ministry": (
-        "<p>Every talent is a gift from God. For each ministry, keep "
-        "<strong>Continue in this ministry</strong>, or choose <strong>Stop "
-        "participating in this ministry</strong>. "
-        "To join or learn about another, tap or click <strong>here to join more "
-        "ministries</strong>; someone from that ministry will contact you.</p>"
+        "<p>Every talent is a gift from God. If this person’s ministries below "
+        "are right, choose <strong>All correct</strong>. To stop one or to join "
+        "another, choose <strong>Change details</strong>; someone from a ministry "
+        "you join will contact you.</p>"
     ),
     "financial": (
         "<p>Treasure is the word most often associated with stewardship. Many "
@@ -328,6 +326,15 @@ RETIRED_PAGES = {
     "welcome": (
         PAGES["welcome"].replace("{{ parish_name }}’s", "{{ parish_name }}'s", 1),
     ),
+    # The Ministry text before the Ministry card (#2998), which named the
+    # choices the card now keeps behind Change details.
+    "ministry": (
+        "<p>Every talent is a gift from God. For each ministry, keep "
+        "<strong>Continue in this ministry</strong>, or choose <strong>Stop "
+        "participating in this ministry</strong>. "
+        "To join or learn about another, tap or click <strong>here to join more "
+        "ministries</strong>; someone from that ministry will contact you.</p>",
+    ),
 }
 
 
@@ -362,6 +369,42 @@ def email_text(html):
     The shared extraction already writes every link as "label: target".
     """
     return prepare_content(html).text
+
+
+# Pages whose untouched earlier default is drawn as today's default (#2998).
+# Every campaign stores its own copy of each default page, which keeps its
+# words when a default improves. The earlier Ministry text names Family-form
+# controls the Ministry card now keeps behind Change details, so a copy
+# still holding it would send Families looking for controls they cannot see.
+REDRAWN_PAGES = frozenset({"ministry"})
+
+
+def drawn_page(slot, html, text):
+    """The ``(html, text)`` to draw for one stored page.
+
+    A page in ``REDRAWN_PAGES`` that is exactly one of its earlier defaults
+    draws today's default instead, as ``digest_content.default_daily_intro``
+    matches an untouched digest intro. Only drawing changes: the stored
+    copy is never rewritten, it still reads as Default text (it matches a
+    retired default), and any edit, however small, keeps its own words.
+    """
+    if slot in REDRAWN_PAGES:
+        earlier = (prepare_content(old) for old in RETIRED_PAGES.get(slot, ()))
+        if any((html, text) == (prepared.html, prepared.text) for prepared in earlier):
+            current = prepare_content(PAGES[slot])
+            return current.html, current.text
+    return html, text
+
+
+def drawn_values(values):
+    """A stored content revision's values as drawn (``drawn_page``).
+
+    Emails, and anything that is not a page, are returned unchanged.
+    """
+    if values is None or values.get("kind") != "page":
+        return values
+    html, text = drawn_page(values["slot"], values["html"], values["text"])
+    return values | {"html": html, "text": text}
 
 
 def default_data(kind, slot):

@@ -42,15 +42,6 @@ def begin(page, origin, form, submit):
     prepare(page, origin, form=form, submit=submit)
 
 
-NOTICE = (
-    "If you choose to join a ministry or stop participating in one, that "
-    "ministry's leaders will see this person's email address and phone numbers "
-    "so they can follow up."
-)
-# Appended only when the "cannot participate" checkbox is drawn.
-NOTICE_SERVICE = (
-    NOTICE + " If the physical limitations box below is checked, they are not shared."
-)
 SERVE = (
     "Because of physical limitations, I/we cannot participate in any ministries "
     "at this time."
@@ -60,14 +51,16 @@ SERVE = (
 @pytest.mark.parametrize(
     ("census", "service"), [(True, True), (False, True), (True, False)]
 )
-def test_contact_notice_precedes_every_ministry_choice(
+def test_the_ministry_choices_open_under_their_heading(
     page, component_origin, census, service
 ):
-    """Families meet the leader contact sentence before any sharing choice (#1625).
+    """The Ministry choices open with the "cannot participate" box first.
 
-    It sits under the "Ministry participation" heading, above the "cannot
-    participate" checkbox (which stops every Ministry) and the first Ministry
-    row, once per Member page, at 320px with no horizontal overflow.
+    The leader-contact notice that used to open the panel is gone
+    (Administrator, 2026-12-10, on #2998). Behind the Ministry card's Change
+    details, the panel's heading comes first, then the "cannot participate"
+    box (which stops every Ministry), then the first Ministry row, once per
+    Member page, at 320px with no horizontal overflow.
     """
     page.set_viewport_size({"width": 320, "height": 900})
     form = ministry_form(census=census)
@@ -78,14 +71,13 @@ def test_contact_notice_precedes_every_ministry_choice(
             "proposed_members": {},
         }
     begin(page, component_origin, form, None)
-    heading = page.get_by_role(
-        "heading", name="Ministry participation", include_hidden=True
-    )
+    heading = page.get_by_role("heading", name="Ministry choices", include_hidden=True)
     show(page, heading)
-    notice = page.get_by_text(NOTICE_SERVICE if service else NOTICE, exact=True)
-    expect(notice).to_have_count(1)
+    expect(heading).to_be_visible()
+    expect(page.locator(".ministry-panel .notice")).to_have_count(0)
+    expect(page.get_by_text("leaders will see")).to_have_count(0)
     choir = page.get_by_role("group", name="Choir", include_hidden=True)
-    order = [heading, notice]
+    order = [page.locator("#member-3-ministry-card"), heading]
     if service:
         expect(page.get_by_label(SERVE)).to_have_count(1)
         order.append(page.get_by_label(SERVE))

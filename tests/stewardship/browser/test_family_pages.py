@@ -862,15 +862,17 @@ def test_member_card_answers_fit_a_phone(page, component_origin, marked):
     without scrolling, with 0, 1 or 2 marked facts in the card.
 
     The parish's Ministry text sits just above the Ministry participation
-    panel it describes, not above the card (option (a), Administrator,
-    2026-12-05, on #2680), and shows once in the form.
+    card it describes (#2998), not above the census card (option (a),
+    Administrator, 2026-12-05, on #2680), and shows once in the form.
     """
     form = paged_form()
     for name, values in MARKS[:marked]:
         member_field(form, name).update(values)
     key = first_member_page(page, component_origin, form)
     member = page.locator(f'[data-page="{key}"]')
-    expect(member.locator(".member-facts dt")).to_have_count(6 + marked)
+    # The census card's facts (the Ministry card below has its own).
+    census = member.locator(f"#{key}-card .member-facts dt")
+    expect(census).to_have_count(6 + marked)
     found = member.evaluate(ALL_CORRECT)
     # The answer's bottom edge is above the sticky navigation, and so also
     # within the 844 px viewport.
@@ -879,7 +881,8 @@ def test_member_card_answers_fit_a_phone(page, component_origin, marked):
     expect(intro).to_have_count(1)
     assert intro.evaluate(
         "e => e.closest('[data-page]') === document.querySelector("
-        f"'[data-page=\"{key}\"]') && e.nextElementSibling.matches('.ministry-panel')"
+        f"'[data-page=\"{key}\"]') && "
+        "e.nextElementSibling.matches('[id$=-ministry-card]')"
     )
 
 
