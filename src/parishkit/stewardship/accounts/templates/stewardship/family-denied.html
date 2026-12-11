@@ -10,29 +10,31 @@
   too, with the same words, so no kind can fail on the Family side.
   As in the approved wrong-code mockup (#2582), the sentence that says what
   happened is a notice, with the icon and colour of its state (UI-R-022): a
-  refused code or link is a danger, anything else a warning. The way back is
-  the page's one button.
+  refused code or link is a danger, anything else a warning. As on the
+  Family error pages (#3083, family-error.html) and in #3100's mapping, a
+  danger notice has role="alert" and a warning role="status". The way back
+  is the page's one button.
 {% endcomment %}
 {% block title %}{% if kind == "code" %}{% translate "Family code not accepted" %}{% elif kind == "link" %}{% translate "Family link not accepted" %}{% elif kind == "unavailable" %}{% translate "Sign-in temporarily unavailable" %}{% elif kind == "unfinished" %}{% translate "Sign-in didn't finish" %}{% elif kind == "rate_limited" %}{% translate "Too many sign-in attempts" %}{% else %}{% translate "Access unavailable" %}{% endif %}{% endblock %}
 {% block content %}
   {% if kind == "code" %}
   <h1>{% translate "Family code not accepted" %}</h1>
-  <div class="notice notice-danger"><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg><div class="notice-body"><p>{% translate "This Family code cannot be found or used." %}</p></div></div>
+  <div class="notice notice-danger" role="alert"><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg><div class="notice-body"><p>{% translate "This Family code cannot be found or used." %}</p></div></div>
   {% elif kind == "link" %}
   <h1>{% translate "Family link not accepted" %}</h1>
-  <div class="notice notice-danger"><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg><div class="notice-body"><p>{% translate "This secure Family link cannot be found or used." %}</p></div></div>
+  <div class="notice notice-danger" role="alert"><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg><div class="notice-body"><p>{% translate "This secure Family link cannot be found or used." %}</p></div></div>
   {% elif kind == "unavailable" %}
   <h1>{% translate "Sign-in temporarily unavailable" %}</h1>
-  <div class="notice notice-warning"><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><div class="notice-body"><p>{% translate "Sign-in is temporarily unavailable. Please try again later." %}</p></div></div>
+  <div class="notice notice-warning" role="status"><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><div class="notice-body"><p>{% translate "Sign-in is temporarily unavailable. Please try again later." %}</p></div></div>
   {% elif kind == "unfinished" %}
   <h1>{% translate "Sign-in didn't finish" %}</h1>
-  <div class="notice notice-warning"><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><div class="notice-body"><p>{% translate "Signing in with Google didn't complete. This can happen if it was cancelled or the sign-in page was open for a while." %}</p></div></div>
+  <div class="notice notice-warning" role="status"><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><div class="notice-body"><p>{% translate "Signing in with Google didn't complete. This can happen if it was cancelled or the sign-in page was open for a while." %}</p></div></div>
   {% elif kind == "rate_limited" %}
   <h1>{% translate "Too many sign-in attempts" %}</h1>
-  <div class="notice notice-warning"><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><div class="notice-body"><p>{% translate "Too many sign-in attempts. Try again later." %}</p></div></div>
+  <div class="notice notice-warning" role="status"><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><div class="notice-body"><p>{% translate "Too many sign-in attempts. Try again later." %}</p></div></div>
   {% else %}
   <h1>{% translate "Access unavailable" %}</h1>
-  <div class="notice notice-warning"><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><div class="notice-body"><p>{% translate "Sign-in is unavailable. Please try again." %}</p></div></div>
+  <div class="notice notice-warning" role="status"><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><div class="notice-body"><p>{% translate "Sign-in is unavailable. Please try again." %}</p></div></div>
   {% endif %}
   {% if public_content %}<div class="content-block">{{ public_content|safe }}</div>{% endif %}
   <p>{% button href=retry_path class="fam-block" %}{% if kind == "code" %}{% translate "Try another Family code" %}{% elif kind == "link" %}{% translate "Enter your Family code instead" %}{% else %}{% translate "Try signing in again" %}{% endif %}{% endbutton %}</p>
