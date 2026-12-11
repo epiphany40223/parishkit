@@ -17,6 +17,7 @@ from parishkit.stewardship.responses.inputs import MEMBER_FIELDS
 
 from ..census_factory import member
 from .conftest import NOW
+from .waits import recorded
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -760,6 +761,48 @@ def test_a_server_ended_session_notice_stays_shown(page, component_origin):
     page.clock.fast_forward(20_000)
     expect(notice).to_be_visible()
     expect(page.get_by_role("link", name="Sign in again")).to_have_count(1)
+
+
+@pytest.mark.parametrize("endpoint", ["presence", "keepalive"])
+def test_a_refused_beat_ends_the_tab_at_once(page, component_origin, endpoint):
+    """A 403 from presence or keepalive shows the ended notice without a Submit.
+
+    The server refuses both once it has ended the session, for example when
+    the Staff user who opened it through Open form loses Open form (#3036).
+    The tab shows the standard notice and empties the form at once, keeps it
+    shown, and sends no more keepalives; presence keeps beating, since a
+    refused beat is what records the end server-side.
+    """
+    prepare(page, component_origin)
+    field = show(page, page.get_by_label("First name (required)"))
+    field.fill("My edit")
+    refused = []
+
+    def refuse(route):
+        """Answer as the server does for an ended Family session."""
+        refused.append(route.request)
+        route.fulfill(status=403, body="Forbidden")
+
+    # Registered after prepare(), so this route wins over its presence route.
+    page.route(f"**/family/{endpoint}", refuse)
+    notice = page.locator("#session-expired")
+    expect(notice).to_be_hidden()
+    # The next presence beat is due in 30 seconds; the edit above makes the
+    # next keepalive due five minutes after the page opened.
+    page.clock.fast_forward(6 * 60 * 1000 if endpoint == "keepalive" else 31_000)
+    recorded(page, refused, 1)
+    expect(notice).to_be_visible()
+    expect(notice).to_contain_text("Unsubmitted changes have not been saved")
+    expect(page.get_by_label("First name (required)")).to_have_count(0)
+    expect(page.locator("#session-warning")).to_be_hidden()
+    expect(page.get_by_role("link", name="Sign in again")).to_have_count(1)
+    page.clock.fast_forward(6 * 60 * 1000)
+    expect(notice).to_be_visible()
+    if endpoint == "presence":
+        recorded(page, refused, 2)
+    else:
+        page.wait_for_timeout(500)
+        assert len(refused) == 1
 
 
 def test_temporary_outage_on_submit_keeps_answers_and_is_not_uncertain(

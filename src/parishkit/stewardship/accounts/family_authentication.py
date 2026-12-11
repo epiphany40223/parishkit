@@ -501,7 +501,12 @@ def _issue_family(
 def authenticated_family(
     request, *, service, activity=False, keepalive=False, read_only=False
 ):
-    """Neither passive polling nor client claims can extend the absolute lifetime."""
+    """Admit this request's Family session, or end it and return None.
+
+    Neither passive polling nor client claims can extend the absolute
+    lifetime. A session Open form started also ends once its opener may no
+    longer use Open form (#3036). A read-only check ends nothing.
+    """
     if read_only and (activity or keepalive):
         raise ValueError("Read-only Family admission cannot renew activity.")
     with transaction.atomic():
@@ -534,6 +539,17 @@ def authenticated_family(
                     pk=row.family_id, campaign=campaign, portal_eligible=True
                 ).exists()
             )
+        if valid and row.assisted_by_id is not None:
+            # Open form's session lasts only while its opener may still use
+            # Open form (#3036): a demotion, a lost Family pledges designation
+            # or a removal ends it here like any other ended session. A
+            # Family's own session (assisted_by_id null) is never checked.
+            # Imported here, like ``mark`` above: assisted_entry imports this
+            # module's sign-in helpers, so a top-level import would make the
+            # two modules import each other.
+            from .assisted_entry import opener_may_open
+
+            valid = opener_may_open(row.assisted_by_id)
         if not valid:
             if not read_only:
                 FamilySession.objects.filter(pk=row.pk).update(

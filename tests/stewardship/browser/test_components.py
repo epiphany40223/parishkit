@@ -356,9 +356,13 @@ def test_activity_keepalive_is_empty_csrf_protected_and_bounded(page, component_
     attempts = []
 
     def reject(route):
-        """Observe actual fetch bytes and deny the synthetic untrusted activity."""
+        """Observe actual fetch bytes and deny the synthetic untrusted activity.
+
+        Rate limited, so the session itself lives on: a 403 would end the
+        tab at once instead (test_family_response.py, #3036).
+        """
         attempts.append(route.request)
-        route.fulfill(status=403, body="Unavailable")
+        route.fulfill(status=429, body="Unavailable")
 
     page.route("**/family/keepalive", reject)
     page.goto(component_origin + "/family")
@@ -368,6 +372,7 @@ def test_activity_keepalive_is_empty_csrf_protected_and_bounded(page, component_
     recorded(page, attempts, 1)
     assert attempts[0].method == "POST" and not attempts[0].post_data
     assert attempts[0].headers["x-csrftoken"] == "a" * 64
+    hidden(page.locator("#session-expired"))
     page.clock.fast_forward(60 * 60 * 1000)
     visible(page.locator("#session-expired"))
     assert len(attempts) == 1
