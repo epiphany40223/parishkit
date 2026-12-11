@@ -512,10 +512,12 @@ never on the step's labels, so every step of the flow looks the same.
   right under the content, and on a longer page it stays there while the
   Family scrolls, to the page's end (on Review, the page's own Cancel and
   sign out sits just above the row)
-  ([#2063](https://github.com/epiphany40223/parishkit/issues/2063)). It
-  never covers content: the page grows to fill the screen, and a focused
-  field scrolls clear of the row. A printed page leaves the row out, as it
-  leaves out every button.
+  ([#2063](https://github.com/epiphany40223/parishkit/issues/2063)). The
+  row never covers content: the page grows to fill the screen, and a
+  focused field scrolls clear of the row. The session-ending warning that
+  shows above the row in the same bar does cover the page while it shows,
+  the [named exception](#no-layout-shift) to no layout shift. A printed
+  page leaves the row out, as it leaves out every button.
 - **Admin wizards.** Back is Back (Return to *step* on a step's sub-page).
   Next holds the step's one primary control
   ([wizards](#wizards) rule 2): Continue to *next step*, Save and continue,
@@ -1371,6 +1373,39 @@ requests' About this page and By Ministry,
 [#1653](https://github.com/epiphany40223/parishkit/issues/1653)) is such a
 row: the heading and the controls share it, and each opened content is a
 full-width band below it, in source order.
+
+Named exception ([#3086](https://github.com/epiphany40223/parishkit/issues/3086)): the Family form's
+[session-ending warning](../parishioner-portal/spec.md#form-state-and-navigation).
+Five minutes before a Family's session ends, the warning appears in the bar
+along the screen's bottom, above the [stepper button row](#stepper-button-row),
+and grows that bar upwards over the page until it closes: about a third of a
+390 px phone's screen, and about half of a 320 px one. It moves no control
+and not the page: the row's buttons, the fields and the scroll position stay
+put, and the page's scroll padding grows with the bar, so a focused field is
+never hidden under it. But the band itself appears, and later closes, under
+whatever the pointer rests on. As a [toggletip](#page-help) may cover the
+field while open, this is allowed, because:
+
+- the warning must come in time and be in view wherever the Family has
+  scrolled (WCAG 2.2.1, Timing adjustable), and no place both stays in view
+  and moves nothing: a strip kept free in the bar on every page would cost
+  two or three lines of every phone screen for an event most Families never
+  see, and a band at the top or a dialog also appears under the pointer,
+  farther from the Family's next action or taking focus mid-form;
+- its one control, Stay signed in, only extends the session, and it closes
+  as soon as a keepalive renews the session, from that button or from the
+  Family's own typing;
+- its working and error lines appear above Stay signed in, so the button
+  never moves; and
+- a pointer press that starts inside the band's box within half a second
+  after it appears or closes is ignored, so a click aimed at the page as it
+  appears, or the second tap of a double tap on Stay signed in, never lands
+  on the wrong thing.
+
+On the load-failure and maintenance screens, which have no button row, the
+band also moves the site footer down by its height while it shows. **Shared
+code.** `.family-dock` in `stewardship-family-form.css` and the press guard
+in `family-session-v1.js`.
 
 Recorded exception (Administrator, 2026-10-11, on
 [#1015](https://github.com/epiphany40223/parishkit/issues/1015)): on the
