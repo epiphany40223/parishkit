@@ -104,13 +104,15 @@
 .schedule-page .email-summary p { margin: var(--s1) 0 0; }
 
 /* Edit of a series' reminder: Apply this edit to, its "Part of" line and
-   choices, then Change the repeat (#469, #1808). */
+   choices, then Change the repeat (#469, #1808). The box around the
+   scope's refusal (.schedule-series-error) is a plain block, not a choice
+   row (#3048). */
 .schedule-page fieldset.schedule-series { display: block; max-width: none; margin: 0 0 var(--s4); padding: var(--s3) var(--s4); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-subtle); }
 .schedule-page .schedule-delete fieldset { display: block; max-width: none; margin: 0 0 var(--s3); }
 .schedule-page :is(fieldset.schedule-series, .schedule-delete fieldset) > legend { float: left; margin: 0 var(--s2) var(--s2) 0; padding: 0; }
 .schedule-page :is(fieldset.schedule-series, .schedule-delete fieldset) > legend + .toggletip + * { clear: both; }
 .schedule-page :is(fieldset.schedule-series, .schedule-delete fieldset) > p { margin: 0 0 var(--s2); font-size: var(--text-md); }
-.schedule-page :is(fieldset.schedule-series, .schedule-delete fieldset) > div { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); margin: var(--s1) 0; }
+.schedule-page :is(fieldset.schedule-series, .schedule-delete fieldset) > div:not(.schedule-series-error) { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); margin: var(--s1) 0; }
 .schedule-page :is(fieldset.schedule-series, .schedule-delete fieldset) > div > label { margin: 0; font-weight: 400; }
 .schedule-page .schedule-series-rule { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--s2); }
 .schedule-page .schedule-series-rule > input { margin-top: .2rem; }

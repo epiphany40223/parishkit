@@ -47,6 +47,8 @@ PAGES = {
     schedules.NEW: "New scheduled email",
     schedules.EDIT: "Edit scheduled email",
     schedules.EDIT_SERIES_RULE: "Edit scheduled email",
+    # Its series scope refused (#3048): the marked group still fits.
+    schedules.EDIT_SERIES_REFUSED: "Edit scheduled email",
     schedules.NEW_INVALID: "New scheduled email",
     schedules.DATES: LIST,
     schedules.DATES_INVALID: LIST,

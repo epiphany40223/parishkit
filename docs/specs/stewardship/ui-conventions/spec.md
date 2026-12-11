@@ -1658,8 +1658,25 @@ message, the same markup Django forms render on the settings and setup
 pages), with the shared error mark and error-coloured message: on converted
 pages those of `stewardship-parts.css`, whose mark doubles the error edge
 so it is never colour alone (#2944), and on classic pages those of
-`ui-v1.css`. An error that concerns two fields (a date and a time) marks
-both and shows its message once, after them. Where a page also shows the error
+`ui-v1.css`. A checkbox or radio draws no border colour, so on converted
+pages its group carries that mark: a group with its own edge (Edit
+scheduled email's Apply this edit to) takes a
+[binary choice's](#binary-choices) doubled edge and forced-colours
+outline, and a group with none (a repeat rule's days and every
+`data-require-one` group of checkboxes, such as the report email editor's
+Charts) is outlined, 1 px outside a box's focus ring, which forced colours
+keep (a require-one group holding the days is left to their outline).
+Neither mark moves anything, and Apply this edit to keeps the room its
+refusal took once the first choice clears it
+([UI-A-006](../../ui-conventions/spec.md#accessibility),
+[UI-R-011](../../ui-conventions/spec.md#controls-and-saving),
+[#3048](https://github.com/epiphany40223/parishkit/issues/3048)). Two
+refusals mark no group yet: Create the campaign's Basic Families choice,
+whose radios no message describes, and the campaign modules' "at least
+one", said only as the form's error
+([#3065](https://github.com/epiphany40223/parishkit/issues/3065)). An error
+that concerns two fields (a date and a time) marks both and shows its
+message once, after them. Where a page also shows the error
 summary, the summary links to the first marked field and takes focus, as
 every Admin refusal summary does (#592). A review dialog's pane with its own
 status line says the refusal in that line instead

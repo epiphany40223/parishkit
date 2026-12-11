@@ -1020,7 +1020,10 @@ def test_an_unavailable_scope_says_why_and_a_refusal_shows_at_the_choice(
     page, component_origin, axe_source
 ):
     """A scope the server would refuse is unavailable with its reason
-    (prerequisite gates); a refusal of the typed time stays on the form."""
+    (prerequisite gates); a refusal of the typed time stays on the form.
+    Choosing another scope clears it, and its room stays, so the radios
+    keep their place in the group, which keeps its size (UI-R-011,
+    #3048)."""
     page.set_viewport_size({"width": 1280, "height": 900})
     page.goto(component_origin + EDIT_SERIES_GATED)
     failures = watch(page)
@@ -1046,6 +1049,22 @@ def test_an_unavailable_scope_says_why_and_a_refusal_shows_at_the_choice(
         "dialog", name="Review scheduled email change"
     ).is_visible()
     assert axe_violations(page, axe_source) == []
+    group = page.locator("fieldset.schedule-series")
+    radios = group.locator("input[type=radio]")
+
+    def places():
+        """The group's size and each radio's place in it."""
+        box = group.bounding_box()
+        return [box["width"], box["height"]] + [
+            [radio["x"] - box["x"], radio["y"] - box["y"]]
+            for radio in (radios.nth(index).bounding_box() for index in range(3))
+        ]
+
+    before = places()
+    group.get_by_role("radio", name="This reminder only").check()
+    hidden(error)
+    has_count(group.locator('input[aria-invalid="true"]'), 0)
+    assert same_place(places(), before)
     assert not failures
 
 
