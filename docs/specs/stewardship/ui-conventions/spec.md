@@ -218,7 +218,14 @@ for sighted readers, such as an error link, uses the shown name only. The
 field's own hint for a missing or invalid amount is unchanged. The prefix
 takes no extra width a narrow screen lacks: the field still fits a 320 px
 window and its dialog without sideways scrolling. The "$" box takes its
-field's border color when the field is hovered or refused. **Why.**
+field's border color when the field is refused. It also follows the
+field's hover and focus colors on classic pages (`ui-v1.css`) and on the
+Reports pages that load `stewardship-reports.css` (Financial
+stewardship); on the Family form and other converted pages it keeps its
+own border while the field is hovered or focused. Refused, on converted Admin pages and the Family
+form, it also takes the field's doubled edge on its three outer sides, so
+the two still read as one control and the mark is never color alone
+([UI-A-006](../../ui-conventions/spec.md#accessibility), #2944). **Why.**
 One look tells the reader the unit, the same way on every page, without
 lengthening the label (Administrator decision, 2026-10-25). **Shared code.**
 The `money-input` field container and its `money-prefix` element, drawn
@@ -1640,10 +1647,12 @@ live no-save checks such as `refresh_schedule_check` in
 
 A field error is shown at that field: its message sits directly beside it,
 and the field is marked in error (`aria-invalid="true"`, described by the
-message, with the shared error border and error-coloured message of
-`ui-v1.css`, the same markup Django forms render on the settings and setup
-pages). An error that concerns two fields (a date and a time) marks both and
-shows its message once, after them. Where a page also shows the error
+message, the same markup Django forms render on the settings and setup
+pages), with the shared error mark and error-coloured message: on converted
+pages those of `stewardship-parts.css`, whose mark doubles the error edge
+so it is never colour alone (#2944), and on classic pages those of
+`ui-v1.css`. An error that concerns two fields (a date and a time) marks
+both and shows its message once, after them. Where a page also shows the error
 summary, the summary links to the first marked field and takes focus, as
 every Admin refusal summary does (#592). A review dialog's pane with its own
 status line says the refusal in that line instead
@@ -2531,7 +2540,11 @@ Testing rehearsal.
   A segment that cannot be chosen in the page's present state stays where
   it is, unavailable, with the reason in a tip beside the legend. Its
   server refusal marks both radios and is shown in a reserved line after
-  the pair. **Shared code.** `components/choice-pair.html` and the shared
+  the pair; on converted Admin pages the pair's options also take a
+  doubled error edge and, in forced colours, an outline inside their
+  border, so the mark is never colour alone
+  ([UI-A-006](../../ui-conventions/spec.md#accessibility), #2944).
+  **Shared code.** `components/choice-pair.html` and the shared
   segmented style in `ui-v1.css` (Administrator, R42 review of
   [#1962](https://github.com/epiphany40223/parishkit/pull/1962)).
 - **Not this pattern.** A binary filter among several applied together

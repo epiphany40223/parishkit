@@ -165,14 +165,14 @@ details.filter-panel[open] > summary::before { transform: rotate(45deg); }
    phone. */
 
 /* A money field (#2192): its "$" attached before the box, in the box's
-   border and height, following its border colour as it is hovered,
-   focused or refused (colour only, so nothing moves). stewardship-parts.css
-   places the box and its lines and squares the box's start corners. */
+   border and height, following its border colour as it is hovered or
+   focused (colour only, so nothing moves). stewardship-parts.css places
+   the box and its lines, squares the box's start corners and marks a
+   refused amount's $, over these colours (#2944). */
 .money-input { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: stretch; }
 .money-prefix { display: flex; align-items: center; padding-inline: var(--s3); border: 1px solid var(--border-control); border-inline-end: 0; border-start-start-radius: var(--radius); border-end-start-radius: var(--radius); background: var(--surface-sunken); color: var(--text-muted); font-weight: 600; }
 .money-input:has(> input:hover) > .money-prefix { border-color: var(--text-muted); }
 .money-input:has(> input:focus-visible) > .money-prefix { border-color: var(--focus); }
-.money-input:has(> input[aria-invalid=true]) > .money-prefix { border-color: var(--danger); }
 
 /* A refusal's reserved line (filter_line, #1332): one line kept, sized by
    an invisible copy of the longest message, so a message shown or cleared

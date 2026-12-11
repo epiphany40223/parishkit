@@ -11,7 +11,8 @@ two of the three Participation charts, in a campaign with financial
 stewardship, draws its Charts boxes (#1956), and New as a Review refused
 for a weekly rule with no day and a Charts block with no chart draws both
 refusals at their groups (#2009). New embeds Start from's starting points
-(#2037).
+(#2037). New is also served refused for As of left unchosen, which marks
+that binary choice (#2944).
 """
 
 import re
@@ -29,6 +30,8 @@ EDIT_SKIPPED = "/report-email-edit-skipped"
 NEW_REFUSED = "/report-email-new-refused"
 EDIT_CHARTS = "/report-email-edit-charts"
 NEW_GROUPS_REFUSED = "/report-email-new-groups-refused"
+# New refused for As of left unchosen: a binary choice refused (#2944).
+NEW_AS_OF_REFUSED = "/report-email-new-as-of-refused"
 # New drawn from the Daily report starting point (``?start=daily``, #2779).
 NEW_DAILY = "/report-email-new-daily"
 # A refused Review of New: a one-time send whose time has passed, so the
@@ -59,6 +62,10 @@ NO_DAY_NO_CHART = PASSED | {
     "time": "08:00",
     "block": ["participation_charts"],
 }
+# A refused Review of New: a one-time send still to come, with neither As
+# of chosen.
+NO_AS_OF = PASSED | {"once_date": "2054-10-25"}
+del NO_AS_OF["as_of"]
 NOW = datetime(2054, 10, 20, 12, 0, tzinfo=UTC)
 CAMPAIGN = {
     "timezone": "America/New_York",
@@ -323,8 +330,8 @@ def components(context, admin):
     """The editor's New and Edit pages, Edit opened from the calendar for
     its second send (``?send=``, served as its own exact address), Edit with
     a skipped send, New drawn from the Daily report starting point, and New
-    refused for a passed one-time send or for no
-    day and no chart ticked."""
+    refused for a passed one-time send, for As of unchosen or for no day
+    and no chart ticked."""
     edit = _page(context, admin, WEEKLY)
     return {
         NEW: ("text/html", _page(context, admin, None)),
@@ -334,6 +341,7 @@ def components(context, admin):
             "text/html",
             _page(context, admin, None, NO_DAY_NO_CHART),
         ),
+        NEW_AS_OF_REFUSED: ("text/html", _page(context, admin, None, NO_AS_OF)),
         EDIT: ("text/html", edit),
         EDIT_SKIPPED: ("text/html", _page(context, admin, skipped())),
         EDIT_CHARTS: ("text/html", _page(context, admin, CHARTED, campaign=FINANCIAL)),
