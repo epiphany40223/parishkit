@@ -266,6 +266,7 @@ def test_fast_feedback_precedes_full_candidate_suites():
     import yaml
 
     from .test_quality_paths import (
+        EXTRA,
         GATES,
         HEAVY,
         assert_gate_truth_table,
@@ -294,7 +295,7 @@ def test_fast_feedback_precedes_full_candidate_suites():
         # A draft, failed, cancelled or unexpected skip still fails the gate;
         # only an intentional path skip (in a ready PR or an explicitly
         # "affected" dispatch) may pass without success.
-        assert_gate_truth_table(gate["steps"][0], GATES[name])
+        assert_gate_truth_table(gate["steps"][0], GATES[name], EXTRA.get(name))
 
 
 @pytest.mark.parametrize("count", [1, 2, 8, 12, 32])

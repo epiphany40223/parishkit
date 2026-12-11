@@ -3083,6 +3083,14 @@ def test_a_full_run_fits_one_page_of_jobs():
                 "runs": "${{ fromJSON(needs.validate.outputs.browser_jobs) }}"
             }
             matrix = {"runs": list(BROWSER_JOBS)}
+        # The shard matrix leaves jobs out only for a ready pull request's
+        # empty own-diff selection (#2844); validate's output is empty in
+        # every full run, so a full run leaves none out.
+        if name == "stewardship-postgresql-shard":
+            matrix = dict(matrix)
+            assert matrix.pop("exclude") == (
+                "${{ fromJSON(needs.validate.outputs.database_skip_jobs || '[]') }}"
+            )
         # Only list-valued axes, as every other matrix here is; include/exclude
         # or another expression would need GitHub's expansion rules to count.
         assert isinstance(matrix, dict)

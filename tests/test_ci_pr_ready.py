@@ -523,3 +523,114 @@ def test_module_aware_shadow_selection_follows_the_template_aware_ones():
         )
         is None
     )
+
+
+APPLIED_OWN = (
+    "CI_DATABASE_SHADOW_OWN subset: 0 of 8,840 known tests in 0 of 680 "
+    "files, about 0 of 27,900 estimated seconds, about 2 of 11 jobs; strict "
+    "rules: all; own diff added 0 s"
+)
+APPLIED = (
+    "CI_DATABASE_APPLY carriers only: the pull request's own diff selects "
+    "no database test and changes no Python under src/ and no template, so "
+    "only shard jobs 1-2 (the non-database baseline) run and jobs 3-11 "
+    "never start; complete pull-request evidence, never release evidence"
+)
+
+
+def carriers_only_run(apply_line=APPLIED):
+    """The green fixture as a carriers-only run (#2844): its non-carrier
+    shard jobs never started, so the API lists none of them, and validate
+    logged the own-diff and CI_DATABASE_APPLY lines."""
+    number, responses = load("green")
+    log = next(path for path in responses if path.endswith("/logs"))
+    responses[log] = [
+        *responses[log],
+        *(f"2026-12-11T10:00:00Z {line}" for line in (APPLIED_OWN, apply_line)),
+    ]
+    body = next(body for path, body in responses.items() if "/jobs?" in path)
+    body["jobs"] = [
+        job
+        for job in body["jobs"]
+        if not job["name"].startswith("stewardship-postgresql-shard (")
+        or job["name"]
+        in ("stewardship-postgresql-shard (1)", "stewardship-postgresql-shard (2)")
+    ]
+    body["total_count"] = len(body["jobs"])
+    return number, responses
+
+
+def test_a_carriers_only_run_is_complete_pull_request_evidence():
+    """A run that applied the empty own-diff selection (#2844) ran only the
+    carrier shard jobs; with its aggregate passed it is READY, and the
+    report names the own-diff decision as applied and says the missing
+    shard jobs are by design."""
+    number, responses = carriers_only_run()
+    lines, verdict = judge(responses=responses, number=number)
+    assert verdict == "READY"
+    text = "\n".join(lines)
+    assert "missing" not in text
+    shards = [line for line in lines if "stewardship-postgresql-shard (" in line]
+    assert len(shards) == 2
+    assert (
+        "database selection, own diff (APPLIED: carrier shard jobs only): "
+        + APPLIED_OWN.split(" ", 1)[1]
+    ) in lines
+    # Only the own-diff decision applied; the others stay shadow.
+    assert "database selection (shadow, not applied): none" in lines
+    assert (
+        "database selection, own diff, template rule (shadow, not applied): none"
+        in (lines)
+    )
+    at = lines.index(f"database shard jobs: {APPLIED.split(' ', 1)[1]}")
+    assert "complete pull-request evidence" in lines[at + 1]
+    assert "never release evidence" in lines[at + 1]
+
+
+def test_a_carriers_only_run_still_needs_its_aggregate():
+    """The applied decision explains the missing jobs; it never overrides
+    the stewardship-postgresql aggregate, which judges them."""
+    number, responses = carriers_only_run()
+    body = next(body for path, body in responses.items() if "/jobs?" in path)
+    gate = next(job for job in body["jobs"] if job["name"] == "stewardship-postgresql")
+    gate["conclusion"] = "failure"
+    _, verdict = judge(responses=responses, number=number)
+    assert verdict.startswith("NOT READY: stewardship-postgresql failure")
+
+
+def test_a_whole_group_decision_is_reported_without_the_note():
+    """A CI_DATABASE_APPLY whole-group line is reported as it is; the
+    own-diff decision stays shadow, and no note excuses missing jobs. A
+    run without the line (older, or its database group skipped) reports
+    none."""
+    whole = (
+        "CI_DATABASE_APPLY whole group: the own diff changes "
+        "src/parishkit/stewardship/forms.py, Python under src/; every shard job runs"
+    )
+    number, responses = carriers_only_run(whole)
+    lines, _ = judge(responses=responses, number=number)
+    assert f"database shard jobs: {whole.split(' ', 1)[1]}" in lines
+    assert (
+        "database selection, own diff (shadow, not applied): "
+        + APPLIED_OWN.split(" ", 1)[1]
+    ) in lines
+    assert not [line for line in lines if "by design" in line]
+    lines, _ = judge("green")
+    assert "database shard jobs: none" in lines
+
+
+def test_the_apply_line_is_told_apart_from_the_shadow_lines():
+    """Only the selector's own CI_DATABASE_APPLY line counts, and no shadow
+    pattern matches it nor it a shadow line."""
+    assert (
+        pr_ready.report_line(f"T {APPLIED}", pr_ready.APPLY_LINE)
+        == (APPLIED.split(" ", 1)[1])
+    )
+    for pattern, _ in pr_ready.SHADOW_LINES:
+        assert pr_ready.report_line(f"T {APPLIED}", pattern) is None
+    for text in (
+        APPLIED_OWN,
+        f"echo {APPLIED}",
+        "CI_DATABASE_APPLY maybe: x",
+    ):
+        assert pr_ready.report_line(f"T {text}", pr_ready.APPLY_LINE) is None
