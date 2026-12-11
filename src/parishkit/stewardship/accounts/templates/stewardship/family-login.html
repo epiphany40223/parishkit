@@ -1,15 +1,16 @@
 {% extends 'stewardship/family-base.html' %}{% load i18n static stewardship %}
 {% comment %}
-  The first page a Family sees: only the title, the code entry and any short
-  instructions the parish configured. Contact details live on the
+  The first page a Family sees: only the title, the code entry, any short
+  instructions the parish configured and one fixed line for a Family that
+  can't find its code (#3089). Contact details live on the
   access-denied page, where a Family who is stuck actually needs them.
   The script prefills the code from a #code= fragment when staff open a
   Family's form from the Admin directory; the page works without it.
 {% endcomment %}
-{% block title %}{{ login_title|default:_("Family login") }}{% endblock %}
+{% block title %}{{ login_title|default:_("Family sign-in") }}{% endblock %}
 {% block head %}<script src="{% static 'stewardship/family-login-v1.js' %}" defer></script>{% endblock %}
 {% block content %}
-  <h1>{{ login_title|default:_("Family login") }}</h1>
+  <h1>{{ login_title|default:_("Family sign-in") }}</h1>
   {% if login_help %}<div class="content-block">{{ login_help|safe }}</div>{% endif %}
   <form method="post" action="/">
     {% csrf_token %}
@@ -20,4 +21,5 @@
     </div>
     {% button type="submit" class="fam-block" %}{% translate "Continue" %}{% endbutton %}
   </form>
+  <p class="help">{% translate "Can't find your code? It's in your invitation email. Or use the personal link in that email." %}</p>
 {% endblock %}

@@ -119,8 +119,9 @@ def existing_answers(raw, sources, *, today):
         raise InvalidMemberAnswers(
             {
                 "death_date": (
-                    "Enter a valid death date, not before birth or in the future, "
-                    "or leave blank."
+                    # The Family's words for the field, "Date of death" (#3089).
+                    "Enter a valid date of death, not before the birth date or "
+                    "in the future, or leave it blank."
                 )
             }
         ) from None

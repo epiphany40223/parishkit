@@ -88,17 +88,17 @@ def test_terminal_confirmation_skips_ordinary_fields_review_back_and_submit(
     household(page, "deceased_status")
     answer(page)
     expect(page.locator("#member-3-email")).to_have_count(0)
-    show(page, page.get_by_label("Death date (optional)")).fill("2026-01-01")
+    show(page, page.get_by_label("Date of death (optional)")).fill("2026-01-01")
     assert_accessible(page, axe_source)
     review(page)
     expect(
-        show(page, page.get_by_text("Requested change: deceased.", exact=False))
+        show(page, page.get_by_text("Requested change: has passed away.", exact=False))
     ).to_be_visible()
     # Review shows the date in the parish format, like every other date.
-    assert "Death date: January 1, 2026" in page.locator("main").inner_text()
+    assert "Date of death: January 1, 2026" in page.locator("main").inner_text()
     assert submitted == []
     page.get_by_role("button", name="Back to edit").click()
-    expect(page.get_by_label("Death date (optional)")).to_have_value("2026-01-01")
+    expect(page.get_by_label("Date of death (optional)")).to_have_value("2026-01-01")
     review(page)
     page.get_by_role("button", name="Submit to Sample Parish").click()
     expect(
@@ -171,7 +171,7 @@ def test_terminal_request_stale_competition_requires_choice(page, component_orig
     group = page.locator('[data-conflict="members.3.request"]')
     expect(group).to_be_visible()
     # The chooser shows the date in the parish format, too.
-    assert "Deceased, date: January 1, 2026" in group.inner_text()
+    assert "Passed away, date: January 1, 2026" in group.inner_text()
     review(page)
     assert len(submitted) == 1
     group.get_by_role("button", name="Use the updated response", exact=False).click()
@@ -218,6 +218,13 @@ def test_proposed_concurrent_withdrawal_does_not_silently_revive_edit(
     assert submitted[-1]["proposed_members"] == {}
 
 
+# The server's own birth/death ordering message (member_requests.py, #3089).
+DEATH_ERROR = (
+    "Enter a valid date of death, not before the birth date or in the future, "
+    "or leave it blank."
+)
+
+
 def test_death_date_error_maps_to_control_and_future_is_inline(page, component_origin):
     def submit(route):
         """Return a server-owned birth/death ordering error without private dates."""
@@ -225,25 +232,27 @@ def test_death_date_error_maps_to_control_and_future_is_inline(page, component_o
             status=422,
             json={
                 "error": "validation",
-                "fields": {"members.3.death_date": "Death date cannot precede birth."},
+                "fields": {"members.3.death_date": DEATH_ERROR},
             },
         )
 
     start(page, component_origin, submit=submit)
     household(page, "deceased_status")
     answer(page)
-    show(page, page.get_by_label("Death date (optional)")).fill("2026-09-14")
+    show(page, page.get_by_label("Date of death (optional)")).fill("2026-09-14")
     assert not review(page)
     expect(page.locator("#member-3-death_date-inline-error")).to_contain_text("future")
-    show(page, page.get_by_label("Death date (optional)")).fill("1950-01-01")
+    show(page, page.get_by_label("Date of death (optional)")).fill("1950-01-01")
     review(page)
     page.get_by_role("button", name="Submit to Sample Parish").click()
-    expect(page.locator("#member-3-death_date-error")).to_contain_text("precede birth")
+    expect(page.locator("#member-3-death_date-error")).to_contain_text(
+        "not before the birth date"
+    )
     show(
         page,
         page.get_by_role(
             "link",
-            name="Death date (optional): Death date cannot precede birth.",
+            name="Date of death (optional): " + DEATH_ERROR,
             include_hidden=True,
         ),
     ).click()

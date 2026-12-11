@@ -106,7 +106,7 @@ def _login_title():
     read falls back to the neutral title rather than an error page."""
     from parishkit.stewardship.responses.availability import family_login_title
 
-    title = _("Family login")
+    title = _("Family sign-in")
     service = getattr(settings, "STEWARDSHIP_FAMILY_RUNTIME", None)
     if isinstance(service, FamilyRuntime):
         with suppress(ConfigError, DatabaseError, ValueError), transaction.atomic():
@@ -175,6 +175,7 @@ def _availability(request, page, *, status=200):
             "availability_message": page.message,
             "availability_content": page.content,
             "availability_ended": page.ended,
+            "availability_opens": page.opens,
         },
         status=status,
     )

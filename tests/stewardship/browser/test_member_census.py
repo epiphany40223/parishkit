@@ -302,9 +302,8 @@ def test_unknown_birth_copy_explains_removal_request(page, component_origin):
         show(
             page,
             page.get_by_text(
-                "Choosing Unknown clears and turns off the birth date field. It "
-                "requests removal of any recorded birth date, subject to parish "
-                "review.",
+                "Check this box if you don't know the birth date. The parish "
+                "office will remove any date it has after checking.",
                 exact=True,
             ),
         )
@@ -315,7 +314,8 @@ def test_unknown_birth_copy_explains_removal_request(page, component_origin):
         show(
             page,
             page.get_by_text(
-                "Unknown — request parish review of removing any recorded birth date",
+                "Unknown — the parish office will remove any date it has after "
+                "checking",
                 exact=False,
             ),
         )

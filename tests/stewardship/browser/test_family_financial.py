@@ -290,7 +290,10 @@ def test_financial_validation_zero_and_unavailable(page, component_origin):
 
     begin(page, component_origin, financial_form(available=False), submit)
     expect(
-        show(page, page.get_by_text("Financial records are unavailable", exact=False))
+        show(
+            page,
+            page.get_by_text("We can't show your giving history", exact=False),
+        )
     ).to_be_visible()
     assert "$0.00" not in page.locator("main").inner_text()
     for invalid in ("", "-1", "1e2", "1.001", "1,23", "1000000000"):
@@ -399,7 +402,7 @@ def test_financial_stale_response_preserves_edits_and_requires_resolution(
         # An unresolved conflict has no error line of its own, so the note
         # beside the buttons still explains the block (#295).
         expect(page.locator("[data-nav-error]")).to_have_text(
-            "Please choose a value for each changed record."
+            "Make a choice above first."
         )
         show(
             page,
@@ -599,7 +602,7 @@ def test_financial_page_reads_history_checkbox_period_then_pledge(
         "Because of financial limitations",
         "This pledge is for the stewardship period of January 1, 2055 – "
         "December 31, 2055. This form records your intention only. It does not "
-        "take a payment or request bank or card credentials.",
+        "take a payment or ask for bank or card details.",
         "Annual pledge",
     ]
     positions = [text.index(part) for part in order]

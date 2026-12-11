@@ -480,7 +480,7 @@ def test_a_death_date_error_moves_nothing(page, component_origin, axe_source, wi
     before = page.evaluate(PLACES)
     death.fill("2999-01-01")
     death.dispatch_event("change")
-    assert_error(page, death, "Death date cannot be in the future.")
+    assert_error(page, death, "Date of death cannot be in the future.")
     assert_unmoved(page, before)
     assert_axe(page, axe_source)
     death.fill("2026-01-01")
