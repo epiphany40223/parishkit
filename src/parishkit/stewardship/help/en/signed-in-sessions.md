@@ -21,7 +21,7 @@ they still have access, so to stop that, delete their user on
 [Users](page:users).
 
 Your session in this browser has no Sign out icon here; use Sign out at the
-top of the page.
+foot of the menu (on a phone, open the menu first).
 
 Every sign-in and sign-out is recorded in [System logs](page:logs), under
 Sign-in activity.
