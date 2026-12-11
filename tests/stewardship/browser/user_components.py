@@ -65,6 +65,8 @@ The browser checks need no database:
   ``REVIEW_STALE``, which answers 409 with a refusal in the server's words;
   ``NEW_REFUSED``: Apply posts to ``APPLY_REFUSED``, which answers 400 with
   the request's own refusal (``APPLY_REFUSAL``), as a self-demotion is.
+  ``NEW_REFUSED_FORM`` serves ``REVIEW_INVALID``'s page as a page of its
+  own (#3073).
 - ``EDIT_ONLY``: Edit user for the only Administrator: the lower roles are
   unavailable with the reason; ``EDIT_OWN``: the reader's own Edit user
   while another Administrator remains, the same; ``EDIT``: Edit user for
@@ -151,6 +153,10 @@ NEW_PENDING = "/user-new-pending"
 NEW_INVALID = "/user-new-invalid"
 NEW_STALE = "/user-new-stale"
 NEW_REFUSED = "/user-new-refused"
+# New user drawn again with the Name's error and the summary, as
+# REVIEW_INVALID answers it, served as a page of its own for the fit test
+# (#3073).
+NEW_REFUSED_FORM = "/user-new-refused-form"
 APPLY_REFUSED = "/users/apply-refused"
 APPLY_REFUSAL = "You can't remove your own Administrator role."
 APPLY = "/users/apply"
@@ -662,6 +668,13 @@ def components(context, admin):
         NEW_INVALID: _entry(values, records, post=REVIEW_INVALID),
         NEW_STALE: _entry(values, records, post=REVIEW_STALE),
         NEW_REFUSED: _entry(values, records, apply=APPLY_REFUSED),
+        NEW_REFUSED_FORM: _entry(
+            values,
+            records,
+            post=REVIEW_INVALID,
+            form=invalid,
+            errors=[{"message": "Enter a name.", "field_id": "id_name"}],
+        ),
         EDIT_ONLY: _entry(values, [ADMIN, STAFF], record=ADMIN, post=EDIT_ONLY),
         EDIT_OWN: _entry(values, records, record=ADMIN, post=EDIT_OWN),
         LIST_PLEDGES: _list(

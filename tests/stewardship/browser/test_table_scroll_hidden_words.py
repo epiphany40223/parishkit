@@ -30,6 +30,9 @@ CHROMIUM = pytest.mark.parametrize("browser_engine", ["chromium"], indirect=True
 PAGES = {
     # Pages and emails.
     "/content-catalog": "Pages and emails",
+    # Users: the users, the ParishSoft Ministry leaders without a user and
+    # Email Ministry leaders, sorted by heading (#3073).
+    "/users": "Users",
     # The schedule pages: the schedule list, its dates pane and Edit, the
     # table of sends, and the wizard's Suggested report emails.
     "/schedule-list-long-names": "Dates and mail schedules",

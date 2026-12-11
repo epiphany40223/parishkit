@@ -7,7 +7,10 @@ moves this fragment's content into the dialog's body. It is a full review,
 since the page does not show what each email will say: each leader who will
 be emailed, with their Ministries in the campaign and each one's open
 requests, read now, then anyone skipped and why. In Testing it says that
-every email goes to the Testing recipient instead. The signed review
+every email goes to the Testing recipient instead. That line and the
+at-most-100 line are family warnings with no icon (as a review's Testing
+line is in report-email-preview.html): Users, the only page that draws
+this, is a converted page (#3073). The signed review
 (data-review-preview) is what the dialog's Apply posts back, which records
 one request; once recorded the page's regions are redrawn in place and the
 section's status line is data-review-done, "2 leaders emailed at 3:43 PM."
@@ -34,7 +37,7 @@ or a Send whose answer was lost), and the status line says both times
 {% endif %}
 <h3 id="leader-emails-title">{% if emailed %}{% blocktranslate count count=emailed|length %}{{ count }} email{% plural %}{{ count }} emails{% endblocktranslate %}{% else %}{% translate "Nobody to email" %}{% endif %}</h3>
 {% if emailed %}<p>{% translate "Each leader below gets one email saying they can sign in, which address to sign in with, and the open requests in their Ministries, as listed. It names no parishioner." %}</p>
-{% if testing_recipient %}<p class="notice" id="leader-emails-testing">{% blocktranslate with recipient=testing_recipient %}Testing mode: every email goes to the Testing recipient, {{ recipient }}, instead of the leader.{% endblocktranslate %}</p>{% endif %}
+{% if testing_recipient %}<p class="notice notice-warning" id="leader-emails-testing">{% blocktranslate with recipient=testing_recipient %}Testing mode: every email goes to the Testing recipient, {{ recipient }}, instead of the leader.{% endblocktranslate %}</p>{% endif %}
 <div class="table-scroll" tabindex="0" role="region" aria-labelledby="leader-emails-caption">
 <table class="data-table leader-emails-review">
   <caption id="leader-emails-caption" class="visually-hidden">{% translate "Emails to send" %}</caption>
@@ -48,7 +51,7 @@ or a Send whose answer was lost), and the status line says both times
   </tbody>
 </table>
 </div>
-{% if remaining %}<p class="notice">{% blocktranslate count count=remaining %}One Apply emails at most 100 leaders, so {{ count }} more chosen leader is left for another Apply.{% plural %}One Apply emails at most 100 leaders, so {{ count }} more chosen leaders are left for another Apply.{% endblocktranslate %}</p>{% endif %}
+{% if remaining %}<p class="notice notice-warning">{% blocktranslate count count=remaining %}One Apply emails at most 100 leaders, so {{ count }} more chosen leader is left for another Apply.{% plural %}One Apply emails at most 100 leaders, so {{ count }} more chosen leaders are left for another Apply.{% endblocktranslate %}</p>{% endif %}
 {% else %}<p>{% translate "None of the chosen leaders can be emailed now. Closing this brings the lists up to date." %}</p>{% endif %}
 {% if skipped %}<h3 id="leader-emails-skipped-title">{% translate "Skipped" %}</h3>
 <p>{% translate "These were chosen but get no email." %}</p>

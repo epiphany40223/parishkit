@@ -453,8 +453,12 @@ def test_a_classic_sheet_that_shows_a_hidden_element_is_bridged():
     over every classic one, so the bridge's first layer repeats each classic
     rule that shows a hidden element: a new one must be bridged too."""
     found = {}
+    # A converted page's sheets never stand round a classic body, so a rule
+    # there that shows a hidden element needs no bridging (Edit user's
+    # Family pledges lines, stewardship-users.css, #3073).
+    skipped = {"classic-bridge.css", "stewardship-admin.css"} | CONVERTED_SHEETS
     for path in sorted(STATIC.glob("*.css")):
-        if path.name in {"classic-bridge.css", "stewardship-admin.css"}:
+        if path.name in skipped:
             continue
         for selectors, body in RULE.findall(read(path)):
             shown = re.search(r"display:\s*([\w-]+)", body)

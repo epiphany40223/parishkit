@@ -1,6 +1,8 @@
-{% extends 'stewardship/admin-base.html' %}{% load i18n static stewardship %}
-{% block head %}<script src="{% static 'stewardship/live-status-v1.js' %}" defer></script>{% endblock %}
+{% extends 'stewardship/admin-page.html' %}{% load i18n static stewardship %}
+{% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-users.css' %}">
+<script src="{% static 'stewardship/live-status-v1.js' %}" defer></script>{% endblock %}
 {% block title %}{% translate "Users" %}{% endblock %}
+{% block heading %}{% translate "Users" %}{% endblock %}
 {% block content %}{% comment %}
 The Users page (#952; user_views.users, admin-portal spec "Portal user
 management"). New user above one table of users; each row is one line, a long
@@ -45,8 +47,16 @@ laptop environment shows it only when it offers Google sign-in.
 Last successful sign-in uses the compact parish date format in the browser's
 time zone (data-compact, date-format-v1.js), as other dense tables do
 (Administrator, 2026-10-11); the server sorts by the timestamp itself.
+A converted page (#3073, A7 of #2420): the family look on admin-page.html,
+which draws the heading. The About panel comes first; the rest is wrapped in
+.users-page, laid out by the page sheet stewardship-users.css, linked from
+the Users pages only. Each table region is a family panel (its heading in
+the panel's header, the rest in its body); the region's id, its redraw and
+every reserved line are as on the classic base. The shared partials drawn
+here (the table navigator, sort headings, row actions, the selection bar,
+the confirmation and review dialogs and their outcome lines, the part
+status notice) keep their markup, drawn by stewardship-parts.css.
 {% endcomment %}
-<h1>{% translate "Users" %}</h1>
 {% aboutpage "users" %}<p>{% if local_environment %}{% translate "Everyone who may sign in to the Admin portal. Each user is one email address with a Name and one role; an address that is not a user can't sign in." %}{% else %}{% translate "Everyone who may sign in to the Admin portal with Google. Each user is one email address with a Name and one role; an address that is not a user can't sign in." %}{% endif %}</p>
 <p>{% translate "Roles are levels, and each includes everything below it. A Ministry leader sees only the Ministries they lead in ParishSoft. Staff also see every Ministry. An Administrator can see and change everything, including this page." %}</p>
 <p>{% translate "New user adds someone; Edit changes a user's Name or role. Either shows what would change before you apply it, and nothing takes effect until the status says Applied. Delete asks first; the person can no longer sign in, and their open sessions end on their next request. To change an address, delete the user and add the new address." %}</p>
@@ -57,12 +67,13 @@ time zone (data-compact, date-format-v1.js), as other dense tables do
 {% if google_sign_in or not local_environment %}<p>{% translate "Users sign in with a Google Account for their own address. It need not be a Gmail address, but many Ministry leaders' addresses have no Google Account yet, and Import alone doesn't tell them anything, so let them know:" %}</p>
 {% google_account_help %}{% endif %}
 <p>{% translate "The line under the users table counts the Ministry leaders who have never signed in; their Last successful sign-in reads Never." %}</p>{% endaboutpage %}
+<div class="users-page">
 <p id="users-sign-in-activity"><a href="{% url 'admin:logs' %}?applied=yes&amp;audit=yes&amp;activity=sign_in">{% translate "See sign-in activity in System logs" %}</a></p>
 <p>{% button href=new_url %}{% translate "New user" %}{% endbutton %}</p>
 {% include "stewardship/components/review-outcome.html" with outcome_id="users-outcome" %}
 {% translate "User pages" as navigator_label %}{% translate "Users" as caption %}
 <section id="{{ table.anchor }}" class="panel" data-table-region data-refresh-url="{{ refresh_url }}" aria-labelledby="users-table-title">
-<h2 id="users-table-title" tabindex="-1">{% translate "Users" %}</h2>
+<div class="panel-header"><h2 id="users-table-title" tabindex="-1">{% translate "Users" %}</h2></div><div class="panel-body">
 {% include "stewardship/table-navigator.html" with table=table label=navigator_label %}
 <form method="post" action="{{ delete_url }}" id="user-actions" data-row-actions>{% csrf_token %}<input type="hidden" name="base_digest" value="{{ base_digest }}"></form>
 <div class="table-scroll" tabindex="0" role="region" aria-labelledby="users-table-caption">
@@ -91,7 +102,7 @@ time zone (data-compact, date-format-v1.js), as other dense tables do
 <p class="help" id="users-never-signed-in">{% if never_signed_in %}{% blocktranslate count count=never_signed_in %}{{ count }} Ministry leader has never signed in.{% plural %}{{ count }} Ministry leaders have never signed in.{% endblocktranslate %}{% else %}{% translate "Every Ministry leader has signed in." %}{% endif %}</p>
 {% translate "Delete {name}?" as title_one %}{% translate "Delete {count} users?" as title_many %}{% translate "This person can no longer sign in to the Admin portal, and their open sessions end on their next request. The address can be added again later as a new user." as body %}{% translate "Delete" as accept %}
 {% include "stewardship/components/confirm-dialog.html" with dialog_id="user-delete" form_id="user-actions" fallback="users-table-title" title_one=title_one title_many=title_many body=body accept=accept done_one=_("Deleted {name}.") done_many=_("Deleted {count} users.") %}
-</section>
+</div></section>
 {% comment %}
 ParishSoft Ministry leaders without a user (#952 slice 6;
 leader_import_views.leaders_context, admin-portal spec "ParishSoft Ministry
@@ -116,7 +127,7 @@ list wraps only between names; the numeric Member DUID never wraps.
 {% translate "Leader pages" as leader_navigator_label %}
 {% include "stewardship/components/review-outcome.html" with outcome_id="leaders-outcome" action=True %}
 <section id="{{ leaders.anchor|default:'leaders-table' }}" class="panel" data-table-region data-refresh-url="{{ refresh_url }}" aria-labelledby="leaders-table-title">
-<h2 id="leaders-table-title" tabindex="-1">{% translate "ParishSoft Ministry leaders without a user" %}</h2>
+<div class="panel-header"><h2 id="leaders-table-title" tabindex="-1">{% translate "ParishSoft Ministry leaders without a user" %}</h2></div><div class="panel-body">
 <p class="help">{% translate "People ParishSoft lists as leaders of this campaign's Ministries who can't sign in yet. Importing makes each one a user with the role Ministry leader named as the Member column shows; you can change the Name later with Edit." %}</p>
 <p id="leaders-all-link">{# Greyed out, with the menu's reason, while the menu greys Ministries (navigation rule 6). #}{% menu_link "ministries" _("See every leader, users included, with the Ministries they lead") "?tab=leaders" control_id="leaders-all-ministries-link" %}</p>
 {% if leaders_unavailable %}{% include "stewardship/components/part-status.html" with part_status=leaders_status %}{% else %}
@@ -153,7 +164,7 @@ list wraps only between names; the numeric Member DUID never wraps.
 </form>
 {% include "stewardship/table-navigator.html" with table=leaders label=leader_navigator_label %}
 {% if leaders_unreachable %}<p class="help" id="leaders-unreachable">{% blocktranslate count count=leaders_unreachable %}{{ count }} ParishSoft Ministry leader has no email address in ParishSoft, so can't sign in and isn't listed here. The Ministries page's Leaders tab names them.{% plural %}{{ count }} ParishSoft Ministry leaders have no email address in ParishSoft, so can't sign in and aren't listed here. The Ministries page's Leaders tab names them.{% endblocktranslate %}</p>{% endif %}{% endif %}
-</section>
+</div></section>
 {# Outside the leaders region, so the tables redrawn behind it between its two steps keep it open (#2419). #}
 {% translate "Import Ministry leaders" as review_title %}{% include "stewardship/components/confirm-dialog.html" with review=True dialog_id="leader-review" steps=True title=review_title apply_url=apply_url outcome_id="leaders-outcome" fallback="leaders-table-title" %}
 {% comment %}
@@ -176,9 +187,9 @@ automatically.
 {% translate "Ministry leader email pages" as emails_navigator_label %}
 {% include "stewardship/components/review-outcome.html" with outcome_id="emails-outcome" %}
 <section id="{{ emails.anchor|default:'emails-table' }}" class="panel" data-table-region data-refresh-url="{{ refresh_url }}" aria-labelledby="emails-table-title">
-<h2 id="emails-table-title" tabindex="-1">{% translate "Email Ministry leaders" %}</h2>
+<div class="panel-header"><h2 id="emails-table-title" tabindex="-1">{% translate "Email Ministry leaders" %}</h2></div><div class="panel-body">
 <p class="help">{% translate "Send each chosen Ministry leader user one email saying they can sign in, which address to sign in with, and how many requests are open in the Ministries they lead. You review it first; nothing is sent automatically." %}</p>
-{% if emails_unavailable %}<p class="notice" id="emails-unavailable">{{ emails_unavailable }}</p>{% else %}
+{% if emails_unavailable %}<div class="notice notice-info" id="emails-unavailable"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-info"/></svg><p class="notice-body">{{ emails_unavailable }}</p></div>{% else %}
 {% include "stewardship/table-navigator.html" with table=emails label=emails_navigator_label %}
 <form method="post" action="{{ emails_url }}" id="leader-emails" data-review-open="emails-review" data-select-table data-missing-hint="{% translate 'Select at least one leader to use Email selected.' %}">{% csrf_token %}
   <div class="bulk-bar">
@@ -210,5 +221,5 @@ automatically.
 {% include "stewardship/table-navigator.html" with table=emails label=emails_navigator_label %}
 {% translate "Email Ministry leaders" as emails_title %}{% include "stewardship/components/confirm-dialog.html" with review=True dialog_id="emails-review" title=emails_title apply_url=emails_url outcome_id="emails-outcome" fallback="emails-table-title" %}
 {% endif %}
-</section>
-{% endblock %}
+</div></section>
+</div>{% endblock %}

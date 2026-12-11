@@ -14,6 +14,7 @@ import pytest
 
 from parishkit.stewardship.web.design_tokens import COLORS, DARK_COLORS
 
+from .integration_dialog_components import SLACK
 from .keyboard import tab_to_next, tab_to_previous
 from .shell_components import BARE_PATH, HELP, PATH
 from .system_health_components import PAGE as SYSTEM_HEALTH
@@ -235,11 +236,23 @@ def test_the_js_panel_shows_without_javascript(browser_engine, component_origin)
 
 # Classic pages of different kinds, each now in the shell (#2662): a page
 # of tabs, a form, a dense table, a dashboard, and a confirmation dialog's
-# worth of buttons. None is a page the revamp's groups convert next (#2420),
-# so the samples stay classic as those groups land.
-# Parish settings (/parish-dialog) took Share options' place as the form
-# once Share options converted (#2774).
-CLASSIC = ("/ministries", "/parish-dialog", "/logs", SYSTEM_HEALTH, "/users")
+# worth of buttons. Each is swapped for a page still classic when the
+# revamp's group that holds it converts (#2420); each line names its group.
+CLASSIC = (
+    # Ministries, the tabs: Parish data (A6, #3072).
+    "/ministries",
+    # Parish settings, the form: Parish data (A6, #3072). It took Share
+    # options' place once Share options converted (#2774).
+    "/parish-dialog",
+    # System logs, the dense table: System (A8, #3074).
+    "/logs",
+    # System health, the dashboard: System (A8, #3074).
+    SYSTEM_HEALTH,
+    # Slack's Integration settings, the review dialog with its form's Save
+    # and Remove Slack: System (A8, #3074). It took Users' place once Users
+    # converted (#3073).
+    SLACK,
+)
 
 # The layout of each element of the classic body, its box measured from the
 # body's own corner. Colours, shadows and the corner radius change by design,
