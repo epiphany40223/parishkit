@@ -295,7 +295,7 @@ emails at the next mail window", so:
   other checks, for a Sync-only change), CI's `help-check` job lists the
   topics that the pull request's own diff covers. The pull request must
   change each of them, or name it in a `Help checked:` line of its
-  description. If it does neither, the job fails. It is a small job of its
+  description. If it does neither, the job fails (advisory: see below). It is a small job of its
   own that no other job waits for, so a missing line never holds back the
   other jobs, and it reports even when validate fails. It reads the
   description when it runs, so rerunning that job after adding the line is
@@ -335,6 +335,12 @@ emails at the next mail window", so:
   change the topic covers.
 - **Reviewer duty.** The independent review of each pull request reads the
   topics the check lists, and checks that they still say what the code does.
+- **Stale help noticed in passing.** Whoever notices help that no longer
+  matches the code, outside the change at hand (an author, a reviewer, the
+  help check's list, or a user), files a `stewardship` issue naming the
+  topic, what it says and what is now true, rather than leaving it for the
+  next audit (Administrator, 2026-12-11). The help check stays advisory: it
+  reports, but it is not a required check, so it never blocks a merge.
 - **The help audit is a backstop, not the plan.** Run the
   [help audit](../../../guides/stewardship-help-audit.md) before each
   campaign and after each batch of UI revamp work. It is run when needed,
