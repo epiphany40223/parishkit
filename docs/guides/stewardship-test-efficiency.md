@@ -636,7 +636,14 @@ per-job load (never fewer than the two baseline carriers), the strict
 decision, the selector's own time and the age of the map's commit. The
 `stewardship-database-shadow` artifact (kept 14 days) holds the full report,
 `database-shadow.json`, and the refined selection itself,
-`database-shadow-selection.json`. Because the step runs in `validate`
+`database-shadow-selection.json`. A whole-group reason about one changed
+path names that path before any other file, such as the test module that
+names or imports it (`tools/x.sh: tests/stewardship/test_y.py is imported
+by shared test code ...`); some name it later in their text, but never
+after another file (`cannot trace which test modules import
+tests/stewardship/test_z.py`), so a report or a replay can tell which change ran the whole
+group. Doubts about the whole diff, such as a rule's spent budget or
+error, name no path. Because the step runs in `validate`
 before any shard can start, a shadow run's gh and git calls share a
 two-minute budget (`SHADOW_BUDGET_SECONDS`) rather than six; a spent budget
 reports `all: shadow skipped: ...`, and a failed artifact upload never fails
