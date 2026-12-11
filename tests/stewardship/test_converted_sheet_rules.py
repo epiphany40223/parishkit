@@ -878,3 +878,147 @@ def test_the_tightened_checks_catch_each_kind_of_copy(monkeypatch):
         )
         == []
     )
+
+
+# The refused marks stewardship-parts.css draws (#2944), each a key as
+# rules() spells it: the plain, focused and forced-colours rule of a bare
+# control and of the HTML content editor's pane, the money field's "$",
+# and a binary choice's options.
+BARE = (
+    ".page :where(input:not([type=checkbox], [type=radio]), select, textarea)"
+    '[aria-invalid="true"]'
+)
+MONEY = 'body .money-input:has(> input[aria-invalid="true"]) > .money-prefix'
+PAIR = 'fieldset.choice-pair:has(input[aria-invalid="true"]) > .choice-pair-options'
+PANE = '.panel.content-editor[aria-invalid="true"]'
+FORCED = "@media (forced-colors: active)"
+DOUBLED = "inset 0 0 0 1px var(--danger)"
+CANVAS_OUTLINE = {"outline": "1px solid CanvasText", "outline-offset": "-2px"}
+REFUSED_MARKS = {
+    BARE: {"border-color": "var(--danger)", "box-shadow": DOUBLED},
+    f"{BARE}:focus-visible": {"outline-offset": "2px"},
+    f"{FORCED} {BARE}:not(:focus-visible)": CANVAS_OUTLINE,
+    MONEY: {
+        "border-color": "var(--danger)",
+        "box-shadow": "inset 0 1px 0 var(--danger), inset 0 -1px 0 var(--danger),"
+        " inset 1px 0 0 var(--danger)",
+    },
+    PAIR: {"border-color": "var(--danger)", "box-shadow": DOUBLED},
+    f"{FORCED} {PAIR}": CANVAS_OUTLINE,
+    PANE: {"border-color": "var(--danger)", "box-shadow": DOUBLED},
+    f"{PANE}:focus-visible": {"outline-offset": "2px"},
+    f"{FORCED} {PANE}:not(:focus-visible)": CANVAS_OUTLINE,
+}
+# What a refused mark must never set: each changes a control's size, so a
+# refusal coming or going would move what follows (UI-R-011).
+SIZE_PROPERTY = re.compile(
+    r"border(-(top|right|bottom|left|block|inline)(-(start|end))?)?(-width)?"
+    r"|padding.*|margin.*|(min-|max-)?(width|height)|(block|inline)-size"
+)
+
+
+def refused_mark_problems(css):
+    """Name each way the shared sheet's refused marks fall short: a mark
+    missing or set otherwise (never colour alone, UI-A-006), or one that
+    changes a control's size (UI-R-011)."""
+    found = {key: dict(declarations) for key, declarations in rules(css)}
+    problems = []
+    for key, wanted in REFUSED_MARKS.items():
+        have = found.get(key, {})
+        problems += [
+            f"{key}: {name} is {have.get(name)!r}"
+            for name, value in wanted.items()
+            if have.get(name) != value
+        ]
+        problems += [
+            f"{key}: sets {name}" for name in have if SIZE_PROPERTY.fullmatch(name)
+        ]
+    return problems
+
+
+def test_the_shared_sheet_marks_a_refused_field_without_colour_alone():
+    """UI-A-006, UI-R-022: a refused bare control, content editor pane,
+    money field "$" and binary choice each double their error edge, and in
+    forced colours (which drop shadows and repaint borders) the control,
+    the pane and the choice show an outline inside the border; a focused
+    control's or pane's ring stands outside its edge. UI-R-011: none of it
+    changes a size (#2944)."""
+    assert refused_mark_problems(SHARED) == []
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "problem"),
+    [
+        (
+            f" box-shadow: {DOUBLED}; }}\n.page :where(input:not",
+            " }\n.page :where(input:not",
+            f"{BARE}: box-shadow is None",
+        ),
+        (
+            "outline: 1px solid CanvasText; outline-offset: -2px; }\n}\n.page",
+            "outline-offset: -2px; }\n}\n.page",
+            f"{FORCED} {BARE}:not(:focus-visible): outline is None",
+        ),
+        (
+            "inset 1px 0 0 var(--danger); }",
+            "inset 1px 0 0 var(--danger); padding-inline: 0; }",
+            f"{MONEY}: sets padding-inline",
+        ),
+        (
+            "body .money-input:has(> input[aria-invalid",
+            ".money-input:has(> input[aria-invalid",
+            f"{MONEY}: border-color is None",
+        ),
+        (
+            f"options {{ border-color: var(--danger); box-shadow: {DOUBLED}",
+            "options { border-color: var(--danger); border-width: 2px",
+            f"{PAIR}: sets border-width",
+        ),
+        (
+            f'invalid="true"] {{ border-color: var(--danger); box-shadow: {DOUBLED}; }}'
+            '\n.panel.content-editor[aria-invalid="true"]:focus',
+            'invalid="true"] { border-color: var(--danger); }'
+            '\n.panel.content-editor[aria-invalid="true"]:focus',
+            f"{PANE}: box-shadow is None",
+        ),
+        (
+            '.panel.content-editor[aria-invalid="true"]:focus-visible '
+            "{ outline-offset: 2px; }",
+            '.panel.content-editor[aria-invalid="true"]:focus-visible { }',
+            f"{PANE}:focus-visible: outline-offset is None",
+        ),
+        (
+            '.panel.content-editor[aria-invalid="true"]:not(:focus-visible) '
+            "{ outline: 1px solid CanvasText;",
+            '.panel.content-editor[aria-invalid="true"]:not(:focus-visible) {',
+            f"{FORCED} {PANE}:not(:focus-visible): outline is None",
+        ),
+    ],
+)
+def test_a_missing_refused_mark_is_caught(old, new, problem):
+    """Mutation check: a dropped shadow or forced-colours outline, a "$"
+    rule that no longer wins over a page sheet's colours, or a mark that
+    changes a size, is named."""
+    assert SHARED.count(old) == 1
+    assert problem in refused_mark_problems(SHARED.replace(old, new))
+
+
+def refusing_page_rules(sheets):
+    """The page sheets' rules that draw a refused field (#2944), as (sheet,
+    key) pairs: the shared sheet's marks are the only ones."""
+    return sorted(
+        (sheet, key)
+        for sheet, css in sheets.items()
+        for key, _ in rules(css)
+        if "aria-invalid" in key
+    )
+
+
+def test_no_page_sheet_marks_a_refused_field():
+    """A refused field is marked by stewardship-parts.css alone (and the
+    family layer's parishkit.css): a page sheet's copy, however spelt,
+    drifts from it (#2944, #2804)."""
+    assert refusing_page_rules(PAGE_CSS) == []
+    copy = ".money-input:has(> input[aria-invalid=true]) > .money-prefix"
+    found = refusing_page_rules({"stewardship-new.css": f"{copy} {{ color: red }}"})
+    assert found == [("stewardship-new.css", copy)]

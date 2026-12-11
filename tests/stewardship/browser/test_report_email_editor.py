@@ -32,6 +32,7 @@ from .report_email_editor_components import (
     EDIT_CHARTS,
     EDIT_SKIPPED,
     NEW,
+    NEW_AS_OF_REFUSED,
     NEW_DAILY,
     NEW_GROUPS_REFUSED,
     NEW_REFUSED,
@@ -64,7 +65,16 @@ def send_time(page, key):
 @pytest.mark.parametrize("scheme", ["light", "dark"])
 @pytest.mark.parametrize("width", [320, 1280])
 @pytest.mark.parametrize(
-    "path", [NEW, NEW_DAILY, EDIT, EDIT_SKIPPED, NEW_REFUSED, NEW_GROUPS_REFUSED]
+    "path",
+    [
+        NEW,
+        NEW_DAILY,
+        EDIT,
+        EDIT_SKIPPED,
+        NEW_REFUSED,
+        NEW_GROUPS_REFUSED,
+        NEW_AS_OF_REFUSED,
+    ],
 )
 def test_the_editor_fits_and_passes_axe(
     page, component_origin, axe_source, width, scheme, path
