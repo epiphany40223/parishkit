@@ -5,6 +5,10 @@ summary: Check the public key that seals every backup, and replace it with a key
 pages: [integration_settings/backup_key]
 roles: [administrator]
 phase: any
+covers:
+  - src/parishkit/stewardship/accounts/templates/stewardship/backup-key.html
+  - src/parishkit/stewardship/accounts/templates/stewardship/components/key-computer.html
+  - src/parishkit/stewardship/accounts/templates/stewardship/components/copy-command.html
 ---
 
 Backups are encrypted with the parish's public key; only its private key, kept

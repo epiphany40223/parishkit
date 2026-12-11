@@ -5,6 +5,8 @@ summary: See the emails about the campaign that go to Administrators, Staff and 
 pages: [report_emails, report_email_send, report_email_send_item, daily_digest_snapshot, weekly_digest_snapshot, weekly_digest_item]
 roles: [administrator, staff]
 phase: any
+covers:
+  - src/parishkit/stewardship/accounts/templates/stewardship/components/report-copy/
 ---
 
 A report email tells Administrators, Staff and others how the campaign is

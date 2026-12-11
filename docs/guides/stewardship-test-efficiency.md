@@ -227,7 +227,9 @@ rest:
 - `stewardship` is false only for a change to Sync's own paths or
   documentation alone, which then skips
   `validate`'s fast contracts, complete non-database suite and migration
-  drift check as well as every heavy group.
+  drift check as well as every heavy group and the pull request
+  [help check](../specs/stewardship/ui/spec.md#keeping-help-accurate)
+  (`help-check`, a small job that nothing needs).
 - `sync` runs Sync's test jobs, `sync-tests`, `sync-process` and
   `sync-podman`, for Sync's paths, infrastructure, shared non-Python files,
   and shared Python inside the static import closure of Sync's test run.
@@ -1328,7 +1330,9 @@ where `tools/ci/affected.py` and the browser plan print them, for the
 report only: the aggregates, Stewardship's three and `sync` (#2814), judge
 their own jobs' skips, and a run without one of them (such as a run from
 before `sync` existed) is not ready; `sync-podman`, which no aggregate
-gates, may skip with Sync's jobs. It reports the browser engines and the
+gates, may skip with Sync's jobs, and `help-check` for a Sync-only change.
+It prints the help check's `CI_HELP_CHECK` line from that job's log; that
+job's failure is the reason. It reports the browser engines and the
 `ci: all-engines` label without judging them, and the
 [shadow database selection](#shadow-selection-on-pull-requests) lines (from
 the map's commit and from the pull request's own diff, each also with the

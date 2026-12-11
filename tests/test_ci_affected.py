@@ -1576,6 +1576,45 @@ def test_a_sync_only_change_runs_only_lint_and_sync_jobs():
     assert runners == set(gated) - {"Select database tests"}
 
 
+def test_the_help_check_is_a_pull_request_job_nothing_needs():
+    """The help check (#3017) reads a pull request's description, which a
+    dispatch has none of: run there it would fail every nightly and release
+    evidence run. It is a job of its own that no job needs, so a missing
+    description line never skips the heavy jobs; it follows validate's
+    Stewardship output, reports even when validate failed, and never goes
+    advisory. The pull request's number comes through env, never
+    interpolated into its script."""
+    jobs = workflow_jobs()
+    job = jobs["help-check"]
+    assert jobs["validate"]["outputs"]["stewardship"] == (
+        "${{ steps.paths.outputs.stewardship }}"
+    )
+    assert job["needs"] == "validate"
+    assert job["if"] == (
+        "${{ !cancelled() && github.event_name == 'pull_request' "
+        "&& needs.validate.outputs.stewardship != 'false' }}"
+    )
+    assert needed_by(jobs, "help-check") == []
+    assert job["timeout-minutes"] <= 10
+    assert job["permissions"] == {"contents": "read", "pull-requests": "read"}
+    assert "pull-requests" not in jobs["validate"]["permissions"]
+    assert "continue-on-error" not in job
+    assert not [step for step in job["steps"] if "continue-on-error" in step]
+    (check,) = [step for step in job["steps"] if step.get("id") == "help"]
+    assert "if" not in check
+    assert check["env"]["NUMBER"] == "${{ github.event.pull_request.number }}"
+    assert "${{" not in check["run"]
+    assert "--base HEAD^1 --body-file" in check["run"]
+    assert check["run"].rstrip().endswith('exit "$status"')
+    assert job["steps"][0]["with"]["fetch-depth"] == 2
+    # The same installation as validate.
+    validate = validate_steps()
+    setup = {step["name"]: step for step in job["steps"]}
+    for name in ("Set up Python", "Install dependencies"):
+        assert setup[name] == validate[name], name
+    assert not any("help.coverage" in step.get("run", "") for step in validate.values())
+
+
 # The sync aggregate's (#2814) result variables and the validate output
 # variable that may skip each job on purpose.
 SYNC_GATE = {

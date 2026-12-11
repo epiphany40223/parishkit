@@ -369,10 +369,8 @@ def test_shadow_database_selection_is_reported_not_judged():
         "2026-12-08T10:00:01Z E   assert 'CI_DATABASE_SHADOW all: x'",
         "2026-12-08T10:00:01Z FAILED t - CI_DATABASE_SHADOW subset: 1 of 2",
     ):
-        assert pr_ready.database_shadow(other) is None, other
-    assert pr_ready.database_shadow(f"T0 {line}\nT1 x CI_DATABASE_SHADOW all: y") == (
-        shown
-    )
+        assert pr_ready.report_line(other) is None, other
+    assert pr_ready.report_line(f"T0 {line}\nT1 x CI_DATABASE_SHADOW all: y") == (shown)
 
 
 def test_own_diff_shadow_selection_is_printed_next_to_the_other():
@@ -403,14 +401,43 @@ def test_own_diff_shadow_selection_is_printed_next_to_the_other():
     lines, verdict = judge("green")
     assert "database selection, own diff (shadow, not applied): none" in lines
     own_line = pr_ready.SHADOW_OWN_LINE
-    assert pr_ready.database_shadow(f"T {own}") is None
-    assert pr_ready.database_shadow(f"T {shadow}", own_line) is None
-    assert pr_ready.database_shadow(f"T echo {own}", own_line) is None
+    assert pr_ready.report_line(f"T {own}") is None
+    assert pr_ready.report_line(f"T {shadow}", own_line) is None
+    assert pr_ready.report_line(f"T echo {own}", own_line) is None
     assert (
-        pr_ready.database_shadow(
-            "T CI_DATABASE_SHADOW_OWN misses: 1 of 2 failed", own_line
-        )
+        pr_ready.report_line("T CI_DATABASE_SHADOW_OWN misses: 1 of 2 failed", own_line)
         is None
+    )
+
+
+def test_help_check_line_is_reported_for_the_reviewer():
+    """The help-check job's CI_HELP_CHECK line (#3017) is printed with the
+    topics it names; the job's failure is the reason, so the line itself
+    judges nothing, and its skip (a Sync-only change) is fine. Only the line
+    right after the timestamp counts, not the hint or test output quoting
+    it."""
+    number, responses = load("green")
+    jobs = jobs_of(responses)
+    line = "CI_HELP_CHECK ok: changed or checked: mail-queue, sent-mail"
+    jobs.append(
+        {"id": 7, "name": "help-check", "status": "completed", "conclusion": "success"}
+    )
+    responses[f"{REPO}/actions/jobs/7/logs"] = [
+        "2026-12-11T10:00:00Z E   assert 'CI_HELP_CHECK fail: x'",
+        f"2026-12-11T10:00:00Z {line}",
+    ]
+    lines, verdict = judge(responses=responses, number=number)
+    assert verdict == "READY"
+    assert "help check: ok: changed or checked: mail-queue, sent-mail" in lines
+    jobs[-1]["conclusion"] = "failure"
+    lines, verdict = judge(responses=responses, number=number)
+    assert verdict == "NOT READY: help-check failure"
+    jobs[-1]["conclusion"] = "skipped"
+    lines, verdict = judge(responses=responses, number=number)
+    assert verdict == "READY"
+    assert "help check: none" in lines
+    assert "skipped     help-check  (not gated; skipped for a Sync-only change)" in (
+        "\n".join(lines)
     )
 
 
@@ -451,7 +478,7 @@ def test_template_aware_shadow_selections_follow_the_others():
     )
     patterns = [pattern for pattern, _ in pr_ready.SHADOW_LINES]
     for text in (shadow, own, template, own_template):
-        found = [p for p in patterns if pr_ready.database_shadow(f"T {text}", p)]
+        found = [p for p in patterns if pr_ready.report_line(f"T {text}", p)]
         assert len(found) == 1, text
 
 
@@ -487,10 +514,10 @@ def test_module_aware_shadow_selection_follows_the_template_aware_ones():
     )
     patterns = [pattern for pattern, _ in pr_ready.SHADOW_LINES]
     for text in (own_template, module):
-        found = [p for p in patterns if pr_ready.database_shadow(f"T {text}", p)]
+        found = [p for p in patterns if pr_ready.report_line(f"T {text}", p)]
         assert len(found) == 1, text
     assert (
-        pr_ready.database_shadow(
+        pr_ready.report_line(
             "T CI_DATABASE_SHADOW_OWN_MODULE misses: 1 of 2 failed",
             pr_ready.SHADOW_OWN_MODULE_LINE,
         )

@@ -449,6 +449,57 @@ def _fresh_yaml_parse_cache():
     config._parse_cache.clear()
 
 
+@pytest.fixture(autouse=True)
+def _restore_parishkit_loggers():
+    """Undo what a test's ``setup_logging`` did to the ``parishkit`` loggers.
+
+    A tool's ``main`` that calls ``setup_logging(logger_name="parishkit...")``
+    gives the ``parishkit`` logger a console handler on the test's captured
+    stderr and stops it propagating. Left in place, a later test that logs
+    through any ``parishkit.*`` logger writes to that closed capture instead
+    ("--- Logging error ---" on stderr), so its output assertions fail
+    depending on which shard ran which test first. Restore each such logger's
+    handlers, level and propagation after every test.
+
+    The root logger needs a gentler repair: a test that first sets Django up
+    (or calls ``configure_logging``) leaves Django's console ``StreamHandler``
+    there, pointing at that test's captured stderr. The handler itself is
+    wanted (Sync's tests check it), so only its stream is repaired: a plain
+    console handler whose stream is now closed is pointed at the current
+    ``sys.stderr`` (pytest's session capture). The level is restored.
+    """
+    import logging
+
+    def loggers():
+        """The ``parishkit`` logger and every ``parishkit.*`` logger so far."""
+        names = [
+            name
+            for name in list(logging.root.manager.loggerDict)
+            if name == "parishkit" or name.startswith("parishkit.")
+        ]
+        return [logging.getLogger(name) for name in ["parishkit", *names]]
+
+    saved = {
+        logger.name: (list(logger.handlers), logger.level, logger.propagate)
+        for logger in loggers()
+    }
+    root = logging.getLogger()
+    root_level = root.level
+    yield
+    for logger in loggers():
+        handlers, level, propagate = saved.get(logger.name, ([], logging.NOTSET, True))
+        logger.handlers[:] = handlers
+        logger.setLevel(level)
+        logger.propagate = propagate
+    for handler in root.handlers:
+        if type(handler) is logging.StreamHandler and getattr(
+            handler.stream, "closed", False
+        ):
+            # Assigned directly: setStream would flush the closed stream.
+            handler.stream = sys.stderr
+    root.setLevel(root_level)
+
+
 def pytest_addoption(parser):
     """Expose collection evidence without changing normal test selection."""
     parser.addoption(

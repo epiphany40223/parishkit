@@ -5,6 +5,9 @@ summary: Look up Family codes, see how campaign mail reaches each Family, and pr
 pages: [family_directory]
 roles: [administrator, staff]
 phase: during
+covers:
+  - src/parishkit/stewardship/accounts/templates/stewardship/open-form-handoff.html
+  - src/parishkit/stewardship/accounts/templates/stewardship/open-form-refused.html
 ---
 
 Each row is a Family, with its [Family code](help:glossary#family-code). The

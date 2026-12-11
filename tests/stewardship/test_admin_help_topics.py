@@ -105,6 +105,18 @@ def test_a_topic_is_read_with_its_fields_and_sections():
     }
     assert [section.anchor for section in topic.sections] == [None, "add"]
     assert topic.steps == {}
+    assert (topic.covers, topic.specs) == ((), ())
+
+
+def test_what_a_topic_covers_is_read_as_lists_of_text():
+    """The help check's ``covers`` and ``specs`` (#3017); their paths are
+    checked in test_admin_help_coverage.py, beside the repository."""
+    front = FRONT.replace(
+        "phase: any", "phase: any\ncovers: [jobs/, a.py]\nspecs: [d/spec.md#x]"
+    )
+    topic, problems = topics.parse_topic("users", front + "W.\n")
+    assert problems == []
+    assert (topic.covers, topic.specs) == (("jobs/", "a.py"), ("d/spec.md#x",))
 
 
 def test_a_guides_steps_are_read_by_their_anchors():
@@ -185,6 +197,14 @@ def test_a_guides_steps_are_read_by_their_anchors():
         (FRONT.replace(": it", ": geek"), "users.md:3: 'audience' must be one of"),
         (FRONT.replace("any", "now"), "users.md:7: 'phase' must be one of before"),
         (FRONT.replace("[users]", "users"), "users.md:5: 'pages' must be a list"),
+        (
+            FRONT.replace("phase: any", "phase: any\ncovers: jobs/"),
+            "users.md:8: 'covers' must be a list",
+        ),
+        (
+            FRONT.replace("phase: any", "phase: any\nspecs: [[a]]"),
+            "users.md:8: 'specs' must be a list",
+        ),
         (
             FRONT.replace("[users]", "[users, users]"),
             "users.md:5: 'pages' names something twice",

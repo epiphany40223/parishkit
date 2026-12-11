@@ -5,6 +5,9 @@ summary: Follow up what Families wrote when they asked for more information.
 pages: [information_queue, information_item]
 roles: [administrator, staff]
 phase: during
+covers:
+  - src/parishkit/stewardship/accounts/templates/stewardship/information-worklist-export.html
+  - src/parishkit/stewardship/accounts/templates/stewardship/information-worklist-filters.html
 ---
 
 Each row is what one Family wrote on its form, with its
