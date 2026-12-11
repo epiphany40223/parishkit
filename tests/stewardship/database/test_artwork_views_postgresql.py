@@ -25,7 +25,7 @@ from parishkit.stewardship.deployment import ServiceRole
 from .auth_builders import signed_in, unguarded
 from .campaign_builders import add_draft, change, command
 from .task_logins import task_login
-from .test_admin_navigation_postgresql import STEPS, flow_steps
+from .test_admin_navigation_postgresql import wizard_steps_only
 from .test_branding_views_postgresql import post, preview_token
 from .test_campaign_views_postgresql import apply, requested
 from .test_content_views_postgresql import values as content_values
@@ -137,7 +137,8 @@ def test_images_belong_to_the_campaign_publish_and_clear(auth_service, google, m
     browser, _ = signed_in()
     page = browser.get(path)
     assert page.status_code == 200 and b"No image is set." in page.content
-    assert flow_steps(page.content) == (STEPS, "Make changes")
+    # Inside the Campaign setup wizard the stepper is the one step indicator (#2976).
+    assert wizard_steps_only(page)
     with task_login(ServiceRole.WEB):
         review = staged(browser, auth_service, path, "banner", image(1625, 345))
     assert b"This image is uploaded but not yet in use." in review.content

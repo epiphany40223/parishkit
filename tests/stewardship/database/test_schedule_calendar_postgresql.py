@@ -32,7 +32,7 @@ from ..policy_factory import address
 from .auth_builders import signed_in
 from .campaign_builders import change
 from .report_builders import add_digest
-from .test_admin_navigation_postgresql import flow_steps
+from .test_admin_navigation_postgresql import placed_steps
 from .test_campaign_series_postgresql import FIRST, RULE, reminder, series_deployment
 from .test_campaign_views_postgresql import apply, post
 from .test_parish_views_postgresql import token
@@ -82,7 +82,9 @@ def test_calendar_lists_each_send_and_changes_nothing(auth_service, google):
         for tag in post_forms(page)
         if 'action="/admin/campaign/' in tag
     ] == [LIST]
-    assert flow_steps(response.content) is None
+    # Not a step of a change: read what the view places, since inside the
+    # Campaign setup wizard no page draws the flow steps (#2976).
+    assert placed_steps(response) is None
     # The trail is the way back (navigation rule 3), not a link of its own
     # (#521).
     assert f'<li><a href="{LIST}">Dates and mail schedules</a></li>' in page

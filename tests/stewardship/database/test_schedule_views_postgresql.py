@@ -32,7 +32,11 @@ from .campaign_builders import (
 )
 from .report_builders import add_digest
 from .task_logins import task_login
-from .test_admin_navigation_postgresql import STEPS, flow_steps
+from .test_admin_navigation_postgresql import (
+    flow_steps,
+    placed_steps,
+    wizard_steps_only,
+)
 from .test_campaign_views_postgresql import apply, post
 from .test_parish_views_postgresql import token
 
@@ -107,16 +111,20 @@ def test_shortened_draft_requires_every_stranded_mailing_to_be_reconciled(
     page = browser.get(path)
     assert page.status_code == 200
     # The list is not a step of a change (#878); the date-change review is.
-    assert flow_steps(page.content) is None
+    # Inside the wizard no page draws the flow steps (#2976), so this reads
+    # what each view places.
+    assert placed_steps(page) is None
     review = browser.get(f"{path}?end_date=2054-10-20")
-    assert flow_steps(review.content) == (STEPS, "Make changes")
+    # Inside the Campaign setup wizard the stepper is the one step
+    # indicator (#2976), on the review page and the refused one alike.
+    assert wizard_steps_only(review)
     data, indexes = fields(store, campaign)
     data["window-end_date"] = "2054-10-20"
     before = ConfigurationChangeRequest.objects.count()
     refused = post(browser, path, data)
     assert refused.status_code == 400
     # A refused review returns to the first step (#196).
-    assert flow_steps(refused.content) == (STEPS, "Make changes")
+    assert wizard_steps_only(refused)
     assert ConfigurationChangeRequest.objects.count() == before
     data[f"schedules-{indexes['reminder']}-DELETE"] = "on"
     preview = post(browser, path, data)
