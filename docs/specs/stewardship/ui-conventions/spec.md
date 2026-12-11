@@ -6200,7 +6200,9 @@ a number (money, a count, a DUID) is right-aligned (`numeric`) in tabular
 figures; money inside a mixed text cell stays left-aligned with its text. **Why.** A page that scrolls sideways hides
 its own controls; tall rows make a table unscannable; a sum or a date broken
 across two lines is easy to misread. **Shared code.** The `table-scroll`
-class in `ui-v1.css`, and the `data-table whole-words` classes with their
+class in `ui-v1.css` (on a converted page, in `stewardship-parts.css`,
+which positions the box so a cell's visually hidden words stay inside its
+clip, #2960), and the `data-table whole-words` classes with their
 `numeric` and `nowrap` cell classes (a table gets the rule from the shared
 classes, not from a copy of them; `nowrap` works in any table, #2179, so
 a table with a `nowrap` cell sits, like any table that may not fit a

@@ -48,13 +48,6 @@
 .content-page #email-templates .panel-body > h3 { margin: var(--s6) 0 var(--s2); font-size: var(--text-base); }
 .content-page #email-templates .panel-body > h3:first-child { margin-top: 0; }
 .content-page .content-create { margin: var(--s2) 0 0; }
-/* A table's region holds its rows' visually hidden words (a test link's
-   email name): those spans are absolutely positioned, and with no
-   positioned ancestor they escaped the region's overflow clip and widened
-   a phone's page. Positioning the region makes it their containing block,
-   so its clip holds them. Kept to this page until the shared .table-scroll
-   rule takes it. */
-.content-page .table-scroll { position: relative; }
 .content-page #email-templates .panel-body > .help { margin-top: var(--s5); }
 
 /* ---- The editor ---------------------------------------------------------- */
