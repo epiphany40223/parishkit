@@ -4659,7 +4659,8 @@ code.** The
 `components/stage-boxes.html` include, `accounts/stages.py` (`rows`, which
 marks the stages before the current one done, and the state words;
 `START`, `QUEUED` and `queued_index` for the Start the load box) and
-`.stage-boxes` in `ui-v1.css`. **Precedent.** Setup's Loading parish data
+`.stage-boxes` in `ui-v1.css` (on a converted page, in
+`stewardship-parts.css`). **Precedent.** Setup's Loading parish data
 and Finishing setup (#1354), Load ParishSoft data
 ([#1404](https://github.com/epiphany40223/parishkit/issues/1404) PR 5),
 the [Go live page](../admin-portal/spec.md#go-live-page)'s Prepare step

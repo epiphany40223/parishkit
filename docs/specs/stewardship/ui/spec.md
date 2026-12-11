@@ -58,6 +58,19 @@ decides by a page's base template:
   [stepper button row](../ui-conventions/spec.md#stepper-button-row)
   rules. The current step is a soft fill with a full outline, never a
   side stripe.
+- **Refresh from ParishSoft is the wizard's Load step.** The Campaign setup
+  wizard visits Refresh from ParishSoft, a Parish data page, as its Load
+  ParishSoft data step, so the page is converted ahead of its menu group
+  ([#3071](https://github.com/epiphany40223/parishkit/issues/3071)) and
+  draws the stepper as every other step does. On the step, its state (the
+  summary line, the [stage boxes](../ui-conventions/spec.md#stage-boxes),
+  the records checked or the Family count, and the load button) is one
+  family panel that keeps its reserved lines and button slot in every
+  state, and the action row keeps an invisible copy of Continue until
+  Continue comes, so a live update moves nothing
+  ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)). Outside
+  the wizard, the data's age and the connection are a panel, with Refresh
+  now and the requested run's status below it.
 - **The schedule pages keep Stewardship's date and time entry.** On the
   converted base, Dates and mail schedules, New and Edit scheduled email,
   the date-change review and the Campaign calendar
@@ -100,7 +113,8 @@ decides by a page's base template:
   cards, the binary choice, the export row, the About panel, the review
   worklist, the table selection bar, sort headings, the time entry's
   reading line, the repeat rule, the schedule preview, the HTML content
-  editor and the email sample) keeps its classic classes. On a converted
+  editor, the email sample and the [stage boxes](../ui-conventions/spec.md#stage-boxes))
+  keeps its classic classes. On a converted
   page `stewardship-parts.css`, which only `admin-page.html` loads, draws it in
   the family look from family tokens; a classic page never loads that
   sheet. The toggletip is the exception: both draw the shared toggletip's
