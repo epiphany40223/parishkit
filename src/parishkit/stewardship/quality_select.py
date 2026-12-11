@@ -48,6 +48,37 @@ Python change coverage cannot attribute to every test that depends on it
 a changed cached function, a changed ``ready()``, a changed function
 the file's import-time code calls, or a changed method of a class that
 code builds or otherwise runs (and a function such a method calls, #3023).
+That import-time code includes other files' (#3031): a changed method of
+a class, or a function a class's method calls, when another checkout
+file's module-level code or class bodies (a function's default values,
+what annotations run, such as ``G[int]``, and a simple value's calls,
+such as a ``sorted`` key, included) can run the class (an instance built
+there, a subclass, or a call of a function that builds one, followed
+through aliases, re-exports and other modules' functions), in ``src`` or
+the test tree (a test-tree module imported by any bare name pytest's
+import path can give it too, ``from rule_helpers import make``). It also
+includes an Enum's ``__init__``, ``__new__`` and
+``_generate_next_value_``, a class with any decorator but
+``dataclass``, a nested class an outer class body builds, a
+function decorated with the file's own code, and every def sharing a
+qualified name (a property getter and setter). Known limits: a changed function
+counts across modules only through a class of its own file (owning it or
+calling it), so a top-level function another file's import-time code
+calls, directly or through that file's own class (``helper`` in A, a
+class in B calling it, C building that class), gives no reason (left
+out by design, ``_used_elsewhere``); a name used in a way the scan
+cannot see (a computed ``getattr``, key or import, ``globals()``, a
+class named only in a settings string, a relative ``import_module``, or
+one whose module is stored other than under plain names, such as
+``a, b = ...``); an imported decorator that calls what it decorates; and
+an imported Enum base or metaclass whose local name does not end in
+``Enum``, ``Flag`` or ``Choices`` (``from enum import EnumMeta as M``).
+A literal name counts: ``getattr(module, "Name")`` (``builtins.getattr``
+too), ``vars(module)["Name"]`` and ``module.__dict__["Name"]``, and a
+literal ``importlib.import_module("a.b")`` under any name ``from
+importlib import import_module as im`` gives it, assigned to one or
+several plain names (annotated too) or read from straight away
+(``import_module("a.b").Rule()``).
 Full runs and release evidence never use a selection;
 ``quality_ci.combine`` refuses one.
 
@@ -327,6 +358,8 @@ STORING_CALLS = frozenset({"path", "re_path"})
 # A star import (``from x import *``) rebinds every public name of ``x``,
 # so the module rule follows its file whatever names its text spells.
 STAR_IMPORT = re.compile(r"\bimport\s+\*")
+# A word of a Python file's text, for CheckoutScan.users's index (#3031).
+WORD = re.compile(r"\w+")
 
 
 def _matches(path, patterns):
@@ -1529,28 +1562,61 @@ def _skeleton(tree):
     return ast.dump(tree)
 
 
-def _functions(node, prefix=""):
-    """Map qualified names to the dumps and nodes of every function."""
-    found = {}
+def _functions(node, prefix="", found=None):
+    """Map each qualified name to ``(dumps, nodes)`` of every function with it.
+
+    Several defs can share a qualified name: a property's getter and
+    setter, defs in an ``if``/``else`` of a class body, a redefinition.
+    Each counts, in source order, so a change to any of them changes the
+    name's ``dumps`` (#3031).
+    """
+    found = {} if found is None else found
     for child in ast.iter_child_nodes(node):
         if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             name = f"{prefix}{child.name}"
             if not isinstance(child, ast.ClassDef):
-                found[name] = (ast.dump(child), child)
-            found |= _functions(child, f"{name}.")
+                dumps, nodes = found.setdefault(name, ([], []))
+                dumps.append(ast.dump(child))
+                nodes.append(child)
+            _functions(child, f"{name}.", found)
         else:
-            found |= _functions(child, prefix)
+            _functions(child, prefix, found)
     return found
 
 
 def _names(nodes):
-    """Every bare and attribute name the given nodes reference."""
-    return {
-        node.id if isinstance(node, ast.Name) else node.attr
-        for item in nodes
-        for node in ast.walk(item)
-        if isinstance(node, (ast.Name, ast.Attribute))
-    }
+    """Every bare and attribute name the given nodes reference.
+
+    A ``getattr(x, "name")`` (or ``builtins.getattr``) with a literal name
+    reads ``x.name``, so the string counts as an attribute name too
+    (#3031: ``getattr(rules, "Rule")()`` at import builds ``Rule``), and so
+    does a literal key of ``vars(x)[...]`` or ``x.__dict__[...]``; a
+    computed name is not seen.
+    """
+    found = set()
+    for item in nodes:
+        for node in ast.walk(item):
+            if isinstance(node, ast.Name):
+                found.add(node.id)
+            elif isinstance(node, ast.Attribute):
+                found.add(node.attr)
+            elif (
+                isinstance(node, ast.Call)
+                and _decorator_name(node.func) == "getattr"
+                and len(node.args) >= 2
+                and isinstance(node.args[1], ast.Constant)
+                and isinstance(node.args[1].value, str)
+            ):
+                found.add(node.args[1].value)
+            elif (
+                isinstance(node, ast.Subscript)
+                and isinstance(node.slice, ast.Constant)
+                and isinstance(node.slice.value, str)
+                # ``vars(x)`` or ``x.__dict__``: its keys are x's names.
+                and _decorator_name(node.value) in ("vars", "__dict__")
+            ):
+                found.add(node.slice.value)
+    return found
 
 
 def _is_main_guard(node):
@@ -1563,13 +1629,94 @@ def _is_main_guard(node):
     )
 
 
-def _import_time_roots(body):
+def _root_name(node):
+    """The name a decorator expression starts from: ``a`` for ``a``,
+    ``a.b.c`` or ``a.b(...)``, else None."""
+    if isinstance(node, ast.Call):
+        node = node.func
+    while isinstance(node, ast.Attribute):
+        node = node.value
+    return node.id if isinstance(node, ast.Name) else None
+
+
+def _local_callables(body):
+    """The names ``body`` binds to code of its own (#3031).
+
+    That is each ``def`` or ``class`` outside function bodies (in an ``if``
+    or ``try`` too), and each assignment target whose value names one of
+    these (``run = make_runner()``), followed until none is left. A
+    decorator spelled with one of them runs this file's code, which may
+    call what it decorates.
+    """
+    local, assignments, pending = set(), [], list(body)
+    while pending:
+        node = pending.pop()
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            local.add(node.name)
+        elif isinstance(node, (ast.Assign, ast.AnnAssign)):
+            assignments.append(node)
+        else:
+            pending.extend(
+                child
+                for child in ast.iter_child_nodes(node)
+                if isinstance(child, (ast.stmt, ast.excepthandler, ast.match_case))
+            )
+    grown = True
+    while grown:
+        grown = False
+        for node in assignments:
+            if node.value is None or not _names([node.value]) & local:
+                continue
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            for target in targets:
+                for item in ast.walk(target):
+                    if isinstance(item, ast.Name) and item.id not in local:
+                        local.add(item.id)
+                        grown = True
+    return local
+
+
+# A property's own accessors: ``@x.setter`` is the built-in property's
+# method, even though ``x`` names a def of the file.
+PROPERTY_ACCESSORS = frozenset({"setter", "getter", "deleter"})
+
+
+def _runs_its_function(decorator, local):
+    """Whether a function decorator is the file's own code (``local``),
+    which may call what it decorates (``@run_now``), other than a
+    property's accessor (#3031)."""
+    accessor = isinstance(decorator, ast.Attribute) and (
+        decorator.attr in PROPERTY_ACCESSORS
+    )
+    return not accessor and _root_name(decorator) in local
+
+
+def _runs_its_class(decorator, local):
+    """Whether a class decorator may run the class's code (#3031).
+
+    Any decorator but the standard ``dataclass`` (bare or called) may
+    build the class or call its methods (``@register`` keeping an
+    instance, Django's ``@admin.register(Model)``), so only ``dataclass``,
+    when no code of the file's own has that name, is left out.
+    """
+    return _decorator_name(decorator) != "dataclass" or _root_name(decorator) in local
+
+
+def _import_time_roots(body, local=None):
     """Names module or class code references while the module is imported.
 
-    That is every statement outside function bodies, plus decorators and
-    default values (evaluated when a ``def`` runs) and class bases. A main
-    guard never runs on import and is left out.
+    That is every statement outside function bodies, plus decorators,
+    default values and what annotations run (``_annotation_roots``), all
+    evaluated when a ``def`` runs, and class bases. A main guard never runs
+    on import and is left out.
+
+    A decorated definition's own name counts too when its decorator may
+    run it (#3031): a function decorated with the file's own code
+    (``_runs_its_function``, with ``local`` by default
+    ``_local_callables(body)``: ``@run_now`` may call it) and a class with
+    any decorator but ``dataclass`` (``_runs_its_class``).
     """
+    local = _local_callables(body) if local is None else local
     roots = set()
     for node in body:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -1581,9 +1728,15 @@ def _import_time_roots(body):
                     *(item for item in arguments.kw_defaults if item is not None),
                 ]
             )
+            roots |= _annotation_roots(_annotations(node))
+            if any(_runs_its_function(item, local) for item in node.decorator_list):
+                roots.add(node.name)
         elif isinstance(node, ast.ClassDef):
             roots |= _names([*node.decorator_list, *node.bases, *node.keywords])
-            roots |= _import_time_roots(node.body)
+            if any(_runs_its_class(item, local) for item in node.decorator_list):
+                roots.add(node.name)
+            # A class body's own defs can decorate its methods.
+            roots |= _import_time_roots(node.body, local | _local_callables(node.body))
         elif not _is_main_guard(node):
             roots |= _names([node])
     return roots
@@ -1629,21 +1782,26 @@ def _function_change(before, after):
     """
     old_functions, new_functions = _functions(before), _functions(after)
     import_time = import_time_functions(before) | import_time_functions(after)
-    for name, (dump, node) in new_functions.items():
-        if old_functions.get(name, (None,))[0] == dump:
+    for name, (dumps, nodes) in new_functions.items():
+        if old_functions.get(name, (None,))[0] == dumps:
             continue
-        if node.name == "ready":
+        # Every def sharing the name shares its leaf name; any decorated
+        # one counts (a cached getter beside a plain setter).
+        leaf = nodes[0].name
+        if leaf == "ready":
             return f"changes {name}(), which runs once per process"
-        if node.name in import_time:
+        if leaf in import_time:
             return f"changes {name}, which runs when the module is imported"
         if any(
-            _decorator_name(item) in CACHE_DECORATORS for item in node.decorator_list
+            _decorator_name(item) in CACHE_DECORATORS
+            for node in nodes
+            for item in node.decorator_list
         ):
             return f"changes cached {name}, which runs once per process"
     return None
 
 
-def import_time_method(before, after, clock=None):
+def import_time_method(before, after, clock=None, elsewhere=None):
     """Why a changed function runs through a class at import, or None (#3023).
 
     ``_function_change`` follows only calls between the file's functions,
@@ -1655,12 +1813,18 @@ def import_time_method(before, after, clock=None):
     ``module_summary``, whose ``reached`` follows classes too: reaching one
     reaches every method it has and its local bases' methods, through
     their names (``_import_bodies``). A changed, added or removed function
-    whose top-level owner either version reaches returns a reason
-    (``_changed_method``); a top-level function whose name a reached method
-    shares counts as reached. Known misses (#3031): a method reached only
-    by its bare name through an instance built inside another function,
-    and one of several defs sharing a qualified name (a property setter,
-    an if/else def), since ``_functions`` keeps only the last.
+    whose top-level owner, or any class or function it is nested in,
+    either version reaches returns a reason (``_changed_method``); a
+    top-level function whose name a reached method shares counts as
+    reached. So do an Enum's creation methods, a class with a decorator
+    other than ``dataclass`` and a function decorated with the file's own
+    code (#3031).
+
+    ``elsewhere(names, deadline)``, when given, is the cross-module half
+    (#3031, ``_used_elsewhere``): the first of the file's top-level
+    ``names`` that another checkout file's import-time code can run
+    (``CheckoutScan.run_at_import``), as ``(name, file, local name)``, or
+    None. Past ``deadline`` it raises ``ModuleBudget``.
 
     ``clock`` (``{"seconds": ...}``) totals the time this check spends over
     one diff's files. Past ``IMPORT_BUDGET_SECONDS`` it returns a reason
@@ -1669,9 +1833,9 @@ def import_time_method(before, after, clock=None):
     """
     clock = {"seconds": 0.0} if clock is None else clock
 
-    def spent():
+    def spent(force=False):
         """The over-budget reason, once the cap has been passed."""
-        if clock["seconds"] > IMPORT_BUDGET_SECONDS:
+        if force or clock["seconds"] > IMPORT_BUDGET_SECONDS:
             return (
                 "was not checked for code run at import: its "
                 f"{IMPORT_BUDGET_SECONDS} s cap was spent after "
@@ -1682,22 +1846,100 @@ def import_time_method(before, after, clock=None):
     if over := spent():
         return over
     began = time.monotonic()
+    # The cross-module scan stops itself once the cap is spent.
+    deadline = began + IMPORT_BUDGET_SECONDS - clock["seconds"]
+    capped, reason = False, None
     try:
-        reached = module_summary(before)["reached"] | module_summary(after)["reached"]
-        name = _changed_method(before, after, reached)
+        first, second = module_summary(before), module_summary(after)
+        name = _changed_method(before, after, first["reached"] | second["reached"])
+        if name is not None:
+            reason = f"changes {name}, which can run when the module is imported"
+        elif elsewhere is not None:
+            reason = _used_elsewhere(
+                before, after, first, second, lambda names: elsewhere(names, deadline)
+            )
+    except ModuleBudget:
+        capped = True
+    except ScanError as error:
+        # Its text names only files and a name, never source.
+        return f"cannot be checked for code run at import: {error}"
     except Exception as error:
         # Only the type: the text could carry source.
         return f"cannot be checked for code run at import ({type(error).__name__})"
     finally:
         clock["seconds"] += time.monotonic() - began
-    if over := spent():
+    if over := spent(capped):
         return over
-    if name is None:
+    return reason
+
+
+def _used_elsewhere(before, after, first, second, run_at_import):
+    """Why a changed function can run while another file builds or
+    otherwise runs one of this file's classes at import, or None (#3031).
+
+    ``first`` and ``second`` are the two versions' ``module_summary``.
+    The classes are those owning a changed, added or removed function, or
+    reading one's top-level owner (``_derived``: a class whose method calls
+    a changed helper). They, and every top-level function, class or simple
+    assignment of the file reading one (a factory building the class, a
+    subclass, a table holding it), are the starts. ``run_at_import(starts)``
+    returns the first start another file's import-time code can run
+    (``CheckoutScan.run_at_import``): content_forms.py's class body
+    building field_rules.py's ``RuleField``, parishsoft_source.py's
+    module-level ``RetryPolicy(...)``, or a function another module calls
+    at import that builds the class. The reason then names the changed
+    function that start reaches.
+
+    A changed function counts only through a class of its own file: one
+    owning it, or one whose methods call it here. A changed top-level
+    function no class of this file reads is left out, though another file
+    may call it at import, directly or through a class there: with
+    ``helper`` in A, a class in B whose method calls ``helper``, and C
+    building B's class at import, a change to ``helper`` gives no reason.
+    Replayed over 300 merged pull requests, following functions too ran
+    the whole group for 82 of 243 otherwise narrow files, nearly all
+    views a URL module wraps or functions a test decorator receives,
+    which import never calls. Classes alone: 4 files.
+    """
+    old_functions, new_functions = _functions(before), _functions(after)
+    changed = sorted(
+        name
+        for name in old_functions.keys() | new_functions.keys()
+        if old_functions.get(name, (None,))[0] != new_functions.get(name, (None,))[0]
+    )
+    if not changed:
         return None
-    return f"changes {name}, which can run when the module is imported"
+    values, bodies = (
+        {
+            name: first[kind].get(name, set()) | second[kind].get(name, set())
+            for name in first[kind].keys() | second[kind].keys()
+        }
+        for kind in ("values", "bodies")
+    )
+    owners = {name.partition(".")[0] for name in changed}
+    classes = {
+        node.name
+        for tree in (before, after)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ClassDef)
+    }
+    touched = _derived(owners, values, bodies) & classes
+    if not touched:
+        return None
+    top = first["top"] | second["top"]
+    starts = touched | (_derived(touched, values, bodies) & top)
+    hit = run_at_import(starts)
+    if hit is None:
+        return None
+    start, item, local = hit
+    reached = _reached({**values, **bodies}, {start}) | {start}
+    # The start reads an owner, so one changed function is always reached;
+    # the first changed name is only a fallback.
+    name = _changed_method(before, after, reached) or changed[0]
+    return f"changes {name}, which {item} can run at import (as {local})"
 
 
-def global_change(old, new, since="the map", clock=None):
+def global_change(old, new, since="the map", clock=None, elsewhere=None):
     """Why a Python change cannot be credited to the tests coverage recorded.
 
     Coverage records code that runs once per process only under the first
@@ -1708,6 +1950,9 @@ def global_change(old, new, since="the map", clock=None):
     method of a class module code builds or otherwise runs, or a function
     such a method calls (``import_time_method``, which shares ``clock``
     across one diff's files), returns a reason, which runs the whole group.
+    With ``elsewhere`` (``import_time_method``), so does a change to a
+    method of a class that another file's import-time code can run, or to a
+    function such a class's methods call (#3031).
     Only a change confined to ordinary function bodies returns None.
     ``since`` names where ``old`` came from, for the added-or-deleted
     reason.
@@ -1727,7 +1972,7 @@ def global_change(old, new, since="the map", clock=None):
         # none. It runs after the skeleton check, which wins anyway, so it
         # spends the shared cap only where its verdict counts; _skeleton
         # stripped the bodies it needs, so it gets fresh trees.
-        function = import_time_method(ast.parse(old), ast.parse(new), clock)
+        function = import_time_method(ast.parse(old), ast.parse(new), clock, elsewhere)
     return function
 
 
@@ -1819,6 +2064,67 @@ def _simple_targets(node, constructors):
     return []
 
 
+# Bases (or metaclasses) of a class whose members are built while the
+# class is created: an Enum, a Flag or a Django Choices.
+ENUM_BASE = re.compile(r"(Enum|Flag|Choices)(Meta|Type)?$")
+# The methods Enum creation runs for each member (#3031).
+CREATION_METHODS = frozenset({"__init__", "__new__", "_generate_next_value_"})
+
+
+def _creation_methods(tree):
+    """``(qualified names, names used)`` of the methods that run when an
+    Enum-like class is created (#3031).
+
+    Creating an Enum builds each member, which runs its class's
+    ``__new__`` and ``__init__``, and ``auto()`` calls
+    ``_generate_next_value_``, though no code names the class. A class is
+    Enum-like when a base or keyword's last name ends in ``Enum``, ``Flag``
+    or ``Choices`` (``StrEnum``, ``IntFlag``, ``TextChoices``, ``EnumMeta``)
+    or names an Enum-like class of the file. An imported Enum base named
+    otherwise is not seen. The names the methods use let what they call
+    count as reached too.
+    """
+    classes = []
+
+    def walk(node, prefix):
+        """Collect each class with its qualified name, as ``_functions``
+        names them."""
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                if isinstance(child, ast.ClassDef):
+                    classes.append((f"{prefix}{child.name}", child))
+                walk(child, f"{prefix}{child.name}.")
+            else:
+                walk(child, prefix)
+
+    walk(tree, "")
+    enums, grown = set(), True
+    while grown:
+        grown = False
+        for _, node in classes:
+            parents = {
+                _decorator_name(item)
+                for item in [*node.bases, *(word.value for word in node.keywords)]
+            }
+            if node.name not in enums and any(
+                name in enums or (name and ENUM_BASE.search(name)) for name in parents
+            ):
+                enums.add(node.name)
+                grown = True
+    names, uses = set(), set()
+    for qualified, node in classes:
+        if node.name not in enums:
+            continue
+        for item in node.body:
+            if (
+                isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))
+                and item.name in CREATION_METHODS
+            ):
+                names.add(f"{qualified}.{item.name}")
+                uses |= _names(item.body)
+    return names, uses
+
+
 def _import_bodies(tree):
     """``_function_bodies`` plus each class: the names its whole body uses
     (methods included) and its bases and keywords.
@@ -1857,6 +2163,64 @@ def _value_roots(node):
             found |= _names([value]) if key is None else _value_roots(value)
         return found
     return _names([node])
+
+
+def _annotations(node):
+    """A function's argument and return annotations."""
+    arguments = node.args
+    every = [
+        *arguments.posonlyargs,
+        *arguments.args,
+        arguments.vararg,
+        *arguments.kwonlyargs,
+        arguments.kwarg,
+    ]
+    found = [item.annotation for item in every if item and item.annotation]
+    return [*found, node.returns] if node.returns else found
+
+
+def _annotation_roots(annotations):
+    """The names annotations can run code of when evaluated (#3031).
+
+    Without ``from __future__ import annotations``, Python 3.12 evaluates a
+    ``def``'s annotations when it runs and a module-level ``X: G[int] = 1``'s
+    at import. A subscript runs ``G.__class_getitem__`` and a call runs its
+    callee, so their names count (``G`` of ``G[int]``, a call's every
+    name); a bare or dotted name (``a: Rule``) is only read, and a
+    subscript's arguments only passed to it. A file evaluating none (the
+    ``__future__`` import, a string) only follows more.
+    """
+    found = set()
+    for item in annotations:
+        for node in ast.walk(item):
+            if isinstance(node, ast.Subscript):
+                found |= _names([node.value])
+            elif isinstance(node, ast.Call):
+                found |= _names([node])
+    return found
+
+
+def _passed(nodes, pure):
+    """The names default values or a simple value hand to code at import
+    (second review of #3031).
+
+    That is every name in a call other than a ``pure`` builder's
+    (``PURE_CALLS`` and the module's plain data classes), which runs no
+    code of the file's, and in a pure builder's given a ``key``
+    (``sorted([LIMIT], key=register)`` calls ``register(LIMIT)``). So
+    ``def page(size=register(LIMIT))`` reads a changed ``LIMIT`` at import
+    (``register`` may keep it in a registry), while ``def f(y=LIMIT)``,
+    ``Y = LIMIT + 1`` and ``timedelta(seconds=LIMIT)`` only copy it.
+    """
+    found = set()
+    for item in nodes:
+        for node in ast.walk(item):
+            if isinstance(node, ast.Call) and (
+                _decorator_name(node.func) not in pure
+                or any(keyword.arg == "key" for keyword in node.keywords)
+            ):
+                found |= _names([node])
+    return found
 
 
 def _stored_views(node):
@@ -1910,17 +2274,24 @@ def module_summary(tree):
       from one, which may be a submodule; a relative spec keeps its dots;
     * ``bodies``: ``_import_bodies``;
     * ``reached``: the functions and classes import-time code can run:
-      those the other statements (``_import_time_roots``), a default value
-      or a simple value's evaluation (``_value_roots``: a ``sorted`` key or
-      an instance's ``__format__`` runs code without a direct call) name,
+      those the other statements (``_import_time_roots``), a default value,
+      what an annotation runs (``_annotation_roots``: ``G[int]``) or a
+      simple value's evaluation (``_value_roots``: a ``sorted`` key or an
+      instance's ``__format__`` runs code without a direct call) name,
       followed through ``bodies`` and through the simple values reached
-      (a table of functions that module code calls);
+      (a table of functions that module code calls), plus the qualified
+      names of an Enum's methods run while it is created
+      (``_creation_methods``, #3031);
     * ``reads``: names import-time code reads, other than through a simple
       assignment: what the other statements reference (so their own
-      bindings count too) and what the ``reached`` bodies use;
+      bindings count too), what the ``reached`` bodies use, and what a
+      default value or a simple value hands to code (``_passed``);
     * ``calls``: ``reads`` with every view argument of a ``STORING_CALLS``
-      call (a URL pattern) left out, for the names only calling can change
-      (the readers ``ModuleRules`` follows into other files);
+      call (a URL pattern) left out, plus the names default values,
+      annotations and simple values' evaluation can run (``reached``'s
+      roots: ``def f(a=C())``, a ``sorted`` key), for the names only calling can
+      change (the readers ``ModuleRules`` follows into other files, and
+      ``CheckoutScan.run_at_import``'s classes);
     * ``top``: every name the module binds at top level.
     """
     body = tree.body
@@ -1932,8 +2303,9 @@ def module_summary(tree):
     ):
         body = body[1:]
     constructors = _plain_data_classes(body)
+    pure = PURE_CALLS | constructors
     bindings, values, defs, others = {}, {}, {}, []
-    twice, roots, modules = set(), set(), set()
+    twice, roots, modules, passed = set(), set(), set(), set()
 
     def bind(name, dump):
         """Record one binding, noting a name bound before."""
@@ -1949,11 +2321,13 @@ def module_summary(tree):
             if node.name in bindings or node.name in defs:
                 twice.add(node.name)
             defs[node.name] = _signature(node)
-            # A default value runs at import: what it calls is reached.
+            # A default value runs at import: what it calls is reached, and
+            # so is what an annotation runs (``G[int]``).
             arguments = node.args
-            roots |= _names(
-                [*arguments.defaults, *(i for i in arguments.kw_defaults if i)]
-            )
+            defaults = [*arguments.defaults, *(i for i in arguments.kw_defaults if i)]
+            roots |= _names(defaults)
+            roots |= _annotation_roots(_annotations(node))
+            passed |= _passed(defaults, pure)
         elif isinstance(node, ast.Import):
             for alias in node.names:
                 modules.add(("module", alias.name))
@@ -1983,14 +2357,21 @@ def module_summary(tree):
                 bind(name, dump)
                 values[name] = _names([node.value])
             roots |= _value_roots(node.value)
+            passed |= _passed([node.value], pure)
+            if isinstance(node, ast.AnnAssign):
+                roots |= _annotation_roots([node.annotation])
         else:
             others.append(node)
     bodies = _import_bodies(tree)
+    # The file's own code, which decorates (#3031); taken from the whole
+    # body, as "others" leaves undecorated functions out.
+    local = _local_callables(body)
+    creation, creation_uses = _creation_methods(tree)
 
     def read_at_import(statements):
         """What ``statements`` and the functions they reach read, and the
         functions and classes reached."""
-        found = _import_time_roots(statements)
+        found = _import_time_roots(statements, local) | creation_uses
         reached = _reached({**values, **bodies}, roots | found) & bodies.keys()
         for name in reached:
             found |= bodies[name]
@@ -1999,6 +2380,17 @@ def module_summary(tree):
     reads, reached = read_at_import(others)
     stored = [_stored_views(node) for node in others]
     calls = reads if stored == others else read_at_import(stored)[0]
+    # ``roots`` (undecorated functions' defaults and annotations, simple
+    # values' calls) run at import too, as ``reached`` counts: without
+    # them another file's ``def f(a=C())`` or ``X = sorted(items, key=C)``
+    # would escape ``run_at_import`` and ``ModuleRules``' callers check
+    # (first review of #3031). ``reads`` (constants) takes only the names
+    # handed to code there (``_passed``: ``def page(size=register(LIMIT))``
+    # may keep LIMIT in a registry); a default or simple value that only
+    # copies a changed constant (``def f(y=LIMIT)``, ``Y = LIMIT + 1``)
+    # stays narrow, as the file's own tests see the copy.
+    calls = calls | roots
+    reads = reads | passed
     top = bindings.keys() | defs.keys()
     top |= {
         node.name
@@ -2013,7 +2405,7 @@ def module_summary(tree):
         "twice": twice,
         "modules": modules,
         "bodies": bodies,
-        "reached": reached,
+        "reached": reached | creation,
         "reads": reads,
         "calls": calls,
         "top": top,
@@ -2094,15 +2486,26 @@ def _changed_method(before, after, reached):
 
     A top-level function counts too: one a reached class's method calls
     (``Throttle.__init__`` calling ``compute()``) runs at import, though
-    no module statement names it (#3023).
+    no module statement names it (#3023). So does a nested class's method
+    when any class or function it is defined in is reached
+    (``_owner_reached``, #3031).
     """
     old_functions, new_functions = _functions(before), _functions(after)
     for name in sorted(old_functions.keys() | new_functions.keys()):
-        owner = name.partition(".")[0]
         old, new = old_functions.get(name, (None,)), new_functions.get(name, (None,))
-        if owner in reached and old[0] != new[0]:
+        if old[0] != new[0] and _owner_reached(name, reached):
             return name
     return None
+
+
+def _owner_reached(name, reached):
+    """Whether a function's qualified name is reached (an Enum's
+    ``__init__``, ``_creation_methods``) or a class or function it is
+    defined in is: every non-leaf part counts, so a nested class an outer
+    class body builds counts as well as the outer class (#3031). A
+    top-level function is its own owner."""
+    parts = name.split(".")
+    return name in reached or any(part in reached for part in parts[:-1] or parts)
 
 
 def module_change(old, new, path=None, exists=None):
@@ -2206,15 +2609,21 @@ def module_references(path, text):
 
     Returns its tree; its imports, anywhere in the file (``("import",
     name, alias)`` or ``("from", resolved module, imported name, alias)``,
-    relative imports resolved from the file's package); its attribute
-    uses as ``(owner, attribute)``, the owner being the dotted name the
-    attribute is read from (``nav.MENU`` is ``("nav", "MENU")``) or ``""``;
-    and the bare names and string constants it uses. Raises SyntaxError or
+    relative imports resolved from the file's package, and each name a
+    literal ``importlib.import_module("a.b")`` is assigned to as ``import
+    a.b as m``); its attribute uses as ``(owner, attribute)``, the owner
+    being the dotted name the attribute is read from (``nav.MENU`` is
+    ``("nav", "MENU")``) or ``""``; as ``loaded``, each ``(module,
+    attribute)`` read straight from such a call
+    (``importlib.import_module("a.b").Rule`` is ``("a.b", "Rule")``); and
+    the bare names and string constants it uses. Raises SyntaxError or
     ValueError for unparsable source.
     """
     tree = ast.parse(text)
     package = _package(path)
+    loaders = _loaders(tree) if "import_module" in text else frozenset()
     imports, attributes, names, strings = [], set(), set(), set()
+    loaded = set()
     for node in ast.walk(tree):
         kind = type(node)
         if kind is ast.Import:
@@ -2229,8 +2638,22 @@ def module_references(path, text):
             imports.extend(
                 ("from", base, alias.name, alias.asname) for alias in node.names
             )
+        elif kind in (ast.Assign, ast.AnnAssign) and (
+            spec := _literal_module(node.value, loaders)
+        ):
+            # ``m = importlib.import_module("a.b")`` binds ``m`` to ``a.b``
+            # as ``import a.b as m`` does (#3031); so does each name of
+            # ``m = n = ...`` and ``m: ModuleType = ...``.
+            targets = node.targets if kind is ast.Assign else [node.target]
+            imports.extend(
+                ("import", spec, spec, target.id)
+                for target in targets
+                if isinstance(target, ast.Name)
+            )
         elif kind is ast.Attribute:
             attributes.add((_dotted(node.value), node.attr))
+            if owner := _loaded_owner(node.value, loaders):
+                loaded.add((owner, node.attr))
         elif kind is ast.Name:
             names.add(node.id)
         elif kind is ast.Constant and isinstance(node.value, str):
@@ -2239,9 +2662,51 @@ def module_references(path, text):
         "tree": tree,
         "imports": imports,
         "attributes": attributes,
+        "loaded": loaded,
         "names": names,
         "strings": strings,
     }
+
+
+def _loaders(tree):
+    """The names ``importlib.import_module`` goes by in a file: its own
+    (``import_module``, ``importlib.import_module``) and each alias ``from
+    importlib import import_module as im`` binds."""
+    return frozenset({"import_module"}) | {
+        alias.asname
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom) and node.module == "importlib"
+        for alias in node.names
+        if alias.name == "import_module" and alias.asname
+    }
+
+
+def _literal_module(value, loaders):
+    """The module a call ``importlib.import_module("a.b")`` (under any of
+    ``loaders``' names) loads, or None: a computed or relative module name,
+    or any other value (None included), is not seen."""
+    if (
+        isinstance(value, ast.Call)
+        and _decorator_name(value.func) in loaders
+        and value.args
+        and isinstance(value.args[0], ast.Constant)
+        and isinstance(value.args[0].value, str)
+        and not value.args[0].value.startswith(".")
+    ):
+        return value.args[0].value
+    return None
+
+
+def _loaded_owner(node, loaders):
+    """The dotted module an attribute chain spells from a literal
+    ``import_module`` call (``import_module("a").b`` is ``a.b``), or
+    ``""``."""
+    parts = []
+    while isinstance(node, ast.Attribute):
+        parts.append(node.attr)
+        node = node.value
+    spec = _literal_module(node, loaders) if loaders else None
+    return ".".join([spec, *reversed(parts)]) if spec else ""
 
 
 def _dotted(node):
@@ -2255,9 +2720,33 @@ def _dotted(node):
     return ".".join([node.id, *reversed(parts)])
 
 
-def local_names(references, module, name):
+def local_names(references, module, name, where=None):
     """The names by which a file (``module_references``) refers to
-    ``module``'s ``name``; empty when it does not.
+    ``module``'s ``name``; empty when it does not (``_names_for``).
+
+    ``where`` is the module's own file. A test-tree module is also found
+    under each bare name pytest's import path can give it (#2981): every
+    dotted suffix of its name, as each ``quality_paths.pytest_path`` entry
+    holding it is one of its parent directories, so ``from rule_helpers
+    import make`` and ``from stewardship.rule_helpers import make`` both
+    refer to ``tests/stewardship/rule_helpers.py``'s ``make``. Counting a
+    suffix no entry gives only follows more. A bare name counts only in
+    imports, never as a string: a short one (``export``) is a common word,
+    and a string holding it with the name beside it (``["export",
+    "download"]``) would match files that never import the module.
+    """
+    forms = [module]
+    if where is not None and where.startswith("tests/"):
+        parts = module.split(".")
+        forms = [".".join(parts[index:]) for index in range(len(parts))]
+    return set().union(
+        *(_names_for(references, form, name, form == module) for form in forms)
+    )
+
+
+def _names_for(references, module, name, spelled=True):
+    """``local_names`` for one dotted name of the module; unless
+    ``spelled``, strings naming the module do not count.
 
     ``from module import name [as alias]`` refers by the alias. Every other
     import binds a local name to a module path: ``import a.b`` binds ``a``
@@ -2269,10 +2758,12 @@ def local_names(references, module, name):
     way, or naming the module's dotted name in a string (``importlib``),
     refers by the name when it names it in a string (``getattr``,
     ``monkeypatch.setattr``); a string naming ``module.name``
-    (``mock.patch``) refers by the name too. A star import always refers by
-    the bare name: it rebinds every public name (and ``__all__`` decides
-    which), so the importer is followed as a re-export. Other dynamic access
-    (a computed name or module name, ``globals()``) is not seen.
+    (``mock.patch``) refers by the name too. An attribute read straight
+    from a literal ``importlib.import_module("module")`` call refers by the
+    name (``loaded``). A star import always refers by the bare name: it
+    rebinds every public name (and ``__all__`` decides which), so the
+    importer is followed as a re-export. Other dynamic access (a computed
+    name or module name, ``globals()``) is not seen.
     """
     bound, local, star = {}, set(), False
     for kind, base, imported, alias in references["imports"]:
@@ -2288,7 +2779,8 @@ def local_names(references, module, name):
     if star:
         local.add(name)
     strings = references["strings"]
-    if f"{module}.{name}" in strings:
+    named = strings if spelled else frozenset()
+    if f"{module}.{name}" in named or (module, name) in references["loaded"]:
         local.add(name)
     for owner, attribute in references["attributes"]:
         if attribute != name:
@@ -2304,7 +2796,7 @@ def local_names(references, module, name):
         for targets in bound.values()
         for target in targets
     )
-    if (holds or module in strings) and name in strings:
+    if (holds or module in named) and name in strings:
         local.add(name)
     return local
 
@@ -2313,7 +2805,183 @@ class ModuleBudget(Exception):
     """The module-aware decision spent ``MODULE_BUDGET_SECONDS``."""
 
 
-class ModuleRules:
+class ScanError(Exception):
+    """A checkout file could not be scanned for who uses a name (#3031);
+    the text names files (the one followed, and any it cannot parse) and
+    the name only, never source."""
+
+
+class CheckoutScan:
+    """The checkout's Python files and who uses whose names, scanned once.
+
+    Shared by the module rule (``ModuleRules``, #2844 proposal 4) and
+    ``global_change``'s cross-module import-time check (``run_at_import``,
+    #3031). ``sources()`` returns the test-tree modules a database test can
+    reach (path to text), or None. The scans are kept in ``cache``. Past
+    ``deadline`` (a ``time.monotonic`` value), a scan raises
+    ``ModuleBudget``.
+    """
+
+    def __init__(self, root, sources, deadline=None, cache=None):
+        """Keep the checkout, the test sources and a scan cache."""
+        self.root = Path(root)
+        self.sources = sources
+        self.deadline = deadline
+        self.cache = {} if cache is None else cache
+        self.unparsable = None
+
+    def _check(self):
+        """Raise ``ModuleBudget`` once the deadline has passed."""
+        if self.deadline is not None and time.monotonic() > self.deadline:
+            raise ModuleBudget
+
+    def texts(self):
+        """Every checkout Python file a changed name can reach, to its text.
+
+        That is every ``src`` file but Sync's, and every test-tree module
+        a database test can reach (``sources``). None when the tree cannot
+        be read.
+        """
+        if "module_texts" not in self.cache:
+            found = {}
+            try:
+                for item in _python_files(self.root / "src"):
+                    relative = item.relative_to(self.root).as_posix()
+                    if not _matches(relative, SYNC_OWN):
+                        found[relative] = item.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError):
+                found = None
+            tests = self.sources()
+            self.cache["module_texts"] = (
+                None if found is None or tests is None else {**found, **tests}
+            )
+        return self.cache["module_texts"]
+
+    def references(self, item):
+        """``module_references`` of one checkout file, parsed once."""
+        parsed = self.cache.setdefault("module_references", {})
+        if item not in parsed:
+            parsed[item] = module_references(item, self.texts()[item])
+        return parsed[item]
+
+    def summary(self, item):
+        """``module_summary`` of one checkout file, made once."""
+        made = self.cache.setdefault("module_summaries", {})
+        if item not in made:
+            made[item] = module_summary(self.references(item)["tree"])
+        return made[item]
+
+    def users(self, where, name):
+        """Each other checkout file referring to ``where``'s ``name``, to
+        the names it refers to it by (``local_names``); None when the tree
+        cannot be read or a candidate cannot be parsed (kept as
+        ``unparsable`` for ``unscannable``). Only files whose text holds the
+        module's last part, and the name (as a word) or a star import, are
+        parsed."""
+        texts = self.texts()
+        if texts is None:
+            return None
+        module, found = module_name(where), {}
+        if "module_stars" not in self.cache:
+            self.cache["module_stars"] = {
+                item for item, text in texts.items() if STAR_IMPORT.search(text)
+            }
+        stars = self.cache["module_stars"]
+        if "module_words" not in self.cache:
+            # Each word to the files holding it, so a name's candidates are
+            # found without searching every text again (#3031's reader
+            # walk asks about many names). Every reference local_names
+            # sees (an identifier, "module.name" or the name as a string)
+            # holds the name as a word.
+            words = {}
+            for item, text in texts.items():
+                for word in set(WORD.findall(text)):
+                    words.setdefault(word, set()).add(item)
+            self.cache["module_words"] = words
+        words = self.cache["module_words"]
+        # Every way to reach a module's name spells the module's last part
+        # as a word (``.status``, ``import status``, "a.status.name") but
+        # relative imports (``from . import name``, ``from .. import
+        # name``), which reach a package's names and spell "from .".
+        # The old substring test also let through files holding the stem
+        # only inside a longer word, or (for a package, whose stem it left
+        # empty) any file; local_names' parent-package rule then matched
+        # some of them by a string equal to the name. Those were false
+        # positives (no such file refers to the name), so the index drops
+        # them and the module rule can come out narrower than before.
+        stem = module.rpartition(".")[2]
+        package = where.endswith("/__init__.py")
+        candidates = (words.get(name, set()) | stars) - {where}
+        for item in sorted(candidates):
+            self._check()
+            if item not in words.get(stem, ()) and not (
+                package and "from ." in texts[item]
+            ):
+                continue
+            try:
+                local = local_names(self.references(item), module, name, where)
+            except (SyntaxError, ValueError):
+                self.unparsable = item
+                return None
+            if local:
+                found[item] = local
+        return found
+
+    def unscannable(self, where, name):
+        """Why ``users(where, name)`` returned None: it names the candidate
+        that cannot be parsed, when that was the cause."""
+        why = f"cannot scan which files use {name} of {where}"
+        return f"{why}: {self.unparsable} cannot be parsed" if self.unparsable else why
+
+    def run_at_import(self, where, names):
+        """The first of ``where``'s top-level ``names`` that another
+        checkout file's import-time code can run, as ``(name, file, the
+        name it is read as there)``, or None (#3031).
+
+        This is the module rule's reader walk (``ModuleRules``): every file
+        referring to a name (``users``, through aliases, re-exports, star
+        imports and the module object) is a hit when its import-time code
+        (``module_summary``'s ``calls``: module-level code, class bodies,
+        decorators, every function's default values, what annotations run,
+        a simple value's calls such as a ``sorted`` key, and every function
+        or class they reach) reads the name or a function, class or simple
+        assignment of that file reading it. Otherwise those, and the name
+        under each local alias, are followed into their own users in turn,
+        so an instance built inside a function that another module calls
+        at import is found as well (``V = K(make_c())`` with ``make_c``
+        returning ``C()``). A test-tree module counts like a ``src`` one:
+        its import-time code runs while pytest collects it, and it is found
+        under its bare names too (``local_names``). Literal ``getattr``,
+        ``vars`` and ``__dict__`` names and literal ``importlib.import_module``
+        modules count (``module_references``); a name used in a way the scan
+        cannot see (a computed ``getattr`` or import) is not followed.
+        Raises ``ScanError``, naming the file it cannot parse, when a file
+        cannot be scanned.
+        """
+        pending = [(where, name, name) for name in sorted(names, reverse=True)]
+        seen = set()
+        while pending:
+            self._check()
+            at, name, origin = pending.pop()
+            if (at, name) in seen:
+                continue
+            seen.add((at, name))
+            users = self.users(at, name)
+            if users is None:
+                raise ScanError(self.unscannable(at, name))
+            for item, local in sorted(users.items()):
+                summary = self.summary(item)
+                every = _derived(local, summary["values"], summary["bodies"])
+                if early := sorted(every & summary["calls"]):
+                    # Name the use itself when import-time code reads it.
+                    direct = sorted(local & summary["calls"])
+                    return origin, item, (direct or early)[0]
+                followed = local | (every & summary["top"])
+                pending.extend((item, alias, origin) for alias in sorted(followed))
+        return None
+
+
+class ModuleRules(CheckoutScan):
     """The module rule (#2844 proposal 4), shadow-measured only.
 
     ``select`` calls it, when given one, for each mapped file whose change
@@ -2365,17 +3033,10 @@ class ModuleRules:
         map_text=None,
     ):
         """Keep the map's files, the scanners and a scan cache."""
-        self.root = Path(root)
+        super().__init__(root, sources, deadline, cache)
         self.files = test_map["files"]
-        self.versions, self.reach, self.sources = versions, reach, sources
-        self.deadline = deadline
-        self.cache = {} if cache is None else cache
+        self.versions, self.reach = versions, reach
         self.map_text = map_text
-
-    def _check(self):
-        """Raise ``ModuleBudget`` once the deadline has passed."""
-        if self.deadline is not None and time.monotonic() > self.deadline:
-            raise ModuleBudget
 
     def __call__(self, path):
         """Judge one mapped file's change outside function bodies.
@@ -2388,6 +3049,21 @@ class ModuleRules:
         self._check()
         names, reason = module_change(*self.versions(path), path, self.exists)
         if names is None:
+            return None, None, f"{path} {reason}"
+        # A changed function body another file's import-time code can run
+        # (#3031), as global_change judges one.
+        before, after = (ast.parse(text) for text in self.versions(path))
+        try:
+            reason = _used_elsewhere(
+                before,
+                after,
+                module_summary(before),
+                module_summary(after),
+                lambda starts: self.run_at_import(path, starts),
+            )
+        except ScanError as error:
+            return None, None, f"{path}: {error}"
+        if reason:
             return None, None, f"{path} {reason}"
         indexes, tests = set(self.files[path]), set()
         importers, unmapped, sql_rules = set(), set(), False
@@ -2404,7 +3080,7 @@ class ModuleRules:
             seen[(where, name)] = reader
             users = self.users(where, name)
             if users is None:
-                return None, None, f"cannot scan which files use {name} of {where}"
+                return None, None, self.unscannable(where, name)
             for item, local in sorted(users.items()):
                 summary = self.summary(item)
                 full = set() if reader else _derived(local, summary["values"])
@@ -2477,74 +3153,6 @@ class ModuleRules:
                 text.splitlines() == self.texts()[item].splitlines()
             )
         return known[item]
-
-    def texts(self):
-        """Every checkout Python file a changed name can reach, to its text.
-
-        That is every ``src`` file but Sync's, and every test-tree module
-        a database test can reach (``sources``). None when the tree cannot
-        be read.
-        """
-        if "module_texts" not in self.cache:
-            found = {}
-            try:
-                for item in _python_files(self.root / "src"):
-                    relative = item.relative_to(self.root).as_posix()
-                    if not _matches(relative, SYNC_OWN):
-                        found[relative] = item.read_text(encoding="utf-8")
-            except (OSError, UnicodeDecodeError):
-                found = None
-            tests = self.sources()
-            self.cache["module_texts"] = (
-                None if found is None or tests is None else {**found, **tests}
-            )
-        return self.cache["module_texts"]
-
-    def references(self, item):
-        """``module_references`` of one checkout file, parsed once."""
-        parsed = self.cache.setdefault("module_references", {})
-        if item not in parsed:
-            parsed[item] = module_references(item, self.texts()[item])
-        return parsed[item]
-
-    def summary(self, item):
-        """``module_summary`` of one checkout file, made once."""
-        made = self.cache.setdefault("module_summaries", {})
-        if item not in made:
-            made[item] = module_summary(self.references(item)["tree"])
-        return made[item]
-
-    def users(self, where, name):
-        """Each other checkout file referring to ``where``'s ``name``, to
-        the names it refers to it by (``local_names``); None when the tree
-        cannot be read or a candidate cannot be parsed. Only files whose
-        text holds the module's last part, and the name or a star import,
-        are parsed."""
-        texts = self.texts()
-        if texts is None:
-            return None
-        module, found = module_name(where), {}
-        if "module_stars" not in self.cache:
-            self.cache["module_stars"] = {
-                item for item, text in texts.items() if STAR_IMPORT.search(text)
-            }
-        stars = self.cache["module_stars"]
-        # Every way to reach a module's name but a package's own relative
-        # imports (``from . import name``) spells the module's last part.
-        stem = "" if where.endswith("/__init__.py") else module.rpartition(".")[2]
-        for item, text in texts.items():
-            self._check()
-            if item == where or stem not in text:
-                continue
-            if name not in text and item not in stars:
-                continue
-            try:
-                local = local_names(self.references(item), module, name)
-            except (SyntaxError, ValueError):
-                return None
-            if local:
-                found[item] = local
-        return found
 
 
 def bounded(tool, budget=BUDGET_SECONDS):
@@ -2721,7 +3329,10 @@ def decide_shadow(root, directory, count, tool=None, own=False, base_ref=None):
     if paths is None:
         return doubted((None, f"cannot diff against the map's commit {commit}"))
     graph = []  # Parsed once, and only when a test module changed.
-    sources = {}  # Read once, and only when a data file changed.
+    sources = {}  # Read once, and only when a data file or src file changed.
+    # The checkout's scans, shared by global_change's cross-module check
+    # (#3031) and the template and module rules.
+    cache = {}
     closure = []  # The database tests' closure, likewise.
 
     def database():
@@ -2777,6 +3388,10 @@ def decide_shadow(root, directory, count, tool=None, own=False, base_ref=None):
         wanted = needles(path)
         return {name for name, text in texts.items() if any(n in text for n in wanted)}
 
+    # global_change's cross-module import-time check (#3031) scans the
+    # checkout; each call sets its deadline from its diff's clock.
+    scan = CheckoutScan(root, test_sources, cache=cache)
+
     def changed_since(base, since):
         """A memoized ``global_change`` of base's version against the checkout's.
 
@@ -2804,7 +3419,14 @@ def decide_shadow(root, directory, count, tool=None, own=False, base_ref=None):
         def changed(path):
             """Compare base's version of a mapped file with the checkout's."""
             if path not in verdicts:
-                verdicts[path] = global_change(*versions(path), since, clock)
+
+                def elsewhere(names, deadline):
+                    """Which of the file's names another checkout file's
+                    import-time code runs (#3031), within the cap."""
+                    scan.deadline = deadline
+                    return scan.run_at_import(path, names)
+
+                verdicts[path] = global_change(*versions(path), since, clock, elsewhere)
             return verdicts[path]
 
         changed.versions = versions
@@ -2923,7 +3545,6 @@ def decide_shadow(root, directory, count, tool=None, own=False, base_ref=None):
 
     began = time.monotonic()
     deadline = began + TEMPLATE_BUDGET_SECONDS
-    cache = {}  # The checkout's scans, shared by the last two sections.
     try:
         rules = TemplateRules(
             root, test_map, reach, mentions, test_sources, None, cache, deadline

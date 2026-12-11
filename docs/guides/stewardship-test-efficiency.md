@@ -509,10 +509,40 @@ ReadLimits()`, whose `__post_init__` runs), formatted (`format(Money(),
 "")`) or named by other import-time code reaches every method it has and
 its local bases' methods, so a change to any of them, or to a function
 they call, runs the whole group. It errs toward more tests: a class named
-only as a base or an annotation counts as run. Its work is capped at 30
-seconds over one diff's files (`IMPORT_BUDGET_SECONDS`); a spent cap or an
-error in it runs the whole group, and the logged reason names the cap and
-the time spent, or the error's type.
+only as a base or an annotation counts as run. Other files' import-time
+code counts too
+([#3031](https://github.com/epiphany40223/parishkit/issues/3031)): the
+check scans the checkout, as the module rule's reader analysis does (see
+the module-aware decision below), for a `src` or test-tree file whose
+module-level code, class bodies, function default values, what
+annotations run (`def f(a: G[int])` runs `G.__class_getitem__`) or simple
+values' calls (a `sorted` key) can run a class of the changed file
+owning a changed method or calling a changed function, or a function or
+class of the changed file reading that class (a factory). An instance
+built there (`content_forms.py`'s class body
+building `field_rules.py`'s `RuleField`, `parishsoft_source.py`'s
+module-level `RetryPolicy(...)`), a subclass, or a call there of a
+function that builds one runs the whole group, followed through aliases,
+re-exports, star imports and simple assignments, and through other
+files' functions and classes reading the name (so an instance a function
+of another module builds, which import-time code then calls, counts). A
+test-tree module is also found under every bare name pytest's import path
+can give it (`from rule_helpers import make`, as
+[#2981](https://github.com/epiphany40223/parishkit/issues/2981) does for
+the test import graph), in imports only: a string still has to spell its
+full dotted name, as a short bare name is a common word.
+The same-file check also counts a class with any decorator but
+`dataclass` (one may build it), a nested class an outer class's body
+builds, an `Enum`'s `__init__`, `__new__` and `_generate_next_value_`
+(run as the class is created, with the functions they call), a function
+decorated with the file's own code (`@run_now` may call it), and every
+def sharing a qualified name (a property's getter beside its setter,
+`if`/`else` defs, a redefinition). Its work is capped at 30 seconds over
+one diff's files (`IMPORT_BUDGET_SECONDS`), the cross-module scan
+included; a spent cap, a file the scan cannot parse, or an error in it
+runs the whole group, and the logged reason names the cap and the time
+spent, the file followed and the one it cannot parse, or the error's
+type.
 Every git and gh call has a one-minute limit and the whole selection a
 six-minute budget, inside the step's ten minutes; a kill or a spent budget
 is logged with its limit and elapsed time and runs the whole group, as does
@@ -520,23 +550,32 @@ a failure of the step itself (its output is then empty).
 
 Known limits: a selection trusts that a test which executed none of a
 changed function's lines cannot observe the change. Code an ordinary
-function runs only once per process, for example a function another file's
-import-time code calls, a method of a class another file builds at import
-(an instance in its module-level code or a class body, such as
-`content_forms.py`'s `RuleField` form fields, whose `__init__` calls
-`apply()`, or `parishsoft_source.py`'s module-level `RetryPolicy`, whose
-`__post_init__` runs), a session-scoped fixture or a hand-written memo, is
-credited only to the first test that ran it (or to none); code run in a subprocess (such as the upgrade-parity test's) carries no
-test context at all. The same-file import-time check also misses a few
-rarer cases, none in `src` today: a class decorator that instantiates its
-class (`@register` on `class Plugin`), a nested class its outer class's
-body instantiates (only the top-level owner is checked), an `Enum`
-subclass's `__init__`, `__new__` or `_generate_next_value_`, which run at
-class creation, and a decorated function its decorator calls (`@run_now`).
-[#3031](https://github.com/epiphany40223/parishkit/issues/3031) tracks the
-cross-module and same-file cases. Full runs still execute every test, so
-such a miss surfaces at the next train or release run, never in release
-evidence.
+function runs only once per process, for example a session-scoped fixture
+or a hand-written memo, is credited only to the first test that ran it (or
+to none); code run in a subprocess (such as the upgrade-parity test's)
+carries no test context at all. The cross-module check follows classes
+only ([#3031](https://github.com/epiphany40223/parishkit/issues/3031)): a
+changed function counts only through a class in its own file, one owning
+it or one whose methods call it. A top-level function another file's
+import-time code calls, directly or through that file's own class, keeps
+a narrow verdict: with `helper` in A, a class in B whose method calls
+`helper`, and C building B's class at import, a change to `helper` gives
+no reason. Following functions too ran the whole group for about a third
+of the otherwise narrow files in 300 merged pull requests, nearly all
+views a URL module wraps or functions a test decorator receives, which
+import never calls. The check also follows names only, so it misses code
+run at import through a use the scan cannot see: a computed `getattr`, key
+or import (literal names count: `getattr(module, "Name")`, also as
+`builtins.getattr`, a literal key of `vars(module)` or `module.__dict__`,
+and `importlib.import_module("a.b")` under any alias, assigned to plain names
+or read from straight away; a relative `import_module`, or one stored
+other than under plain names, does not), `globals()`, a class named only
+in a settings string Django loads (an `AppConfig` or middleware path), an
+imported decorator that calls what it decorates, and an imported `Enum`
+base or metaclass whose local name does not end in `Enum`, `Flag` or
+`Choices` (also one imported under another name, `from enum import
+EnumMeta as M`). Full runs still execute every test, so such a miss
+surfaces at the next train or release run, never in release evidence.
 
 Coverage is evaluated only for full runs and release evidence, so an
 `affected` dispatch runs its shards without coverage and the gate skips the
@@ -803,11 +842,18 @@ code passes it on. The whole group runs when:
   models, signal receivers, system checks or template tags;
 - a changed name is read by code that runs at import outside a simple
   assignment: the other statements, or the body of a function or class
-  they, a default value or a simple value reach;
+  they, a default value or a simple value reach; or a default value or a
+  simple value hands it to code (`def page(size=register(LIMIT))`,
+  `sorted([LIMIT], key=register)`), which may keep it in a registry,
+  while one only copying it (`def f(y=LIMIT)`, `Y = LIMIT + 1`,
+  `timedelta(seconds=LIMIT)`) leaves the copy to the file's own tests;
 - a function or method that runs at import was added, removed, re-signed
   or changed: one module code calls, a method of a class that runs or of
   its local bases, or a function such a method calls; or any of
-  `global_change`'s per-function reasons holds.
+  `global_change`'s per-function reasons holds;
+- a changed function or method is one another file's import-time code can
+  run, as `global_change` judges it
+  ([#3031](https://github.com/epiphany40223/parishkit/issues/3031)).
 
 Otherwise it selects the file's mapped tests. For each changed import or
 simple assignment, with every simple assignment reading one, and each
