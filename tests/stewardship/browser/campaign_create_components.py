@@ -10,6 +10,8 @@ The browser checks need no database. Every page is the real
   ``REFUSED`` (the page drawn again with the name's error, status 400).
   ``REFUSED_TWICE`` is the page refused for two fields, the name and the
   start date, both left empty, so its error summary lists two links.
+  ``ROLES_REFUSED`` is the page refused for Ministry stewardship with no
+  leader role ticked (#3048), its require-one group of roles marked.
 - Apply posts to ``PAGE``, which the fixture server redirects to
   ``APPLIED``: the page naming its change, already applied, so the dialog
   stops following at once and redraws the page's region from that address:
@@ -47,6 +49,7 @@ PAGE = "/campaign-create-confirm"
 REVIEW = "/campaign-create-confirm-review"
 REFUSED = "/campaign-create-confirm-refused"
 REFUSED_TWICE = "/campaign-create-confirm-refused-twice"
+ROLES_REFUSED = "/campaign-create-confirm-roles-refused"
 ONWARD = "/campaign-create-confirm-onward"
 REQUEST = UUID("13560000-0000-4000-8000-000000001356")
 APPLIED = f"{PAGE}?request={REQUEST}"
@@ -60,8 +63,10 @@ POSTS = {PAGE: (303, APPLIED, "")}
 ROLES = ["Chairperson", "Staff"]
 
 
-def _form(data=None):
-    """The creation form as the view builds it, bound to ``data`` if given."""
+def _form(data=None, families=None):
+    """The creation form as the view builds it, bound to ``data`` if given,
+    with the Families section's fields over ``families`` (a Source) if
+    given."""
     form = setup_help.apply(
         CampaignSettingsForm(
             data,
@@ -81,6 +86,10 @@ def _form(data=None):
         setup_help.ADMIN_CAMPAIGN,
         replace=True,
     )
+    if families is not None:
+        from parishkit.stewardship.accounts import families_choice as choice
+
+        choice.add_fields(form, families)
     if data is not None:
         form.is_valid()
     return form
@@ -161,6 +170,9 @@ def components(context, admin):
         ),
         REFUSED: page(_form(sent)),
         REFUSED_TWICE: page(_form(sent | {"start_date": ""})),
+        # Ministry stewardship on with no leader role: the form's own
+        # refusal at the roles (CampaignSettingsForm.clean).
+        ROLES_REFUSED: page(_form(sent | VALUES | {"ministry": "on"})),
         APPLIED: page(_form(), applied, created=True),
     }
 
@@ -171,6 +183,10 @@ def components(context, admin):
 # facts, so the page shows exactly what the server would count.
 FAMILIES = "/campaign-create-families"
 FAMILIES_PREVIEW = "/admin/campaign/first/families/"
+# The section refused at a field as Review's 400 draws the page
+# (campaign_create_views.families_rule, #3048): Advanced with no Family
+# group ticked.
+FAMILIES_GROUPS_REFUSED = "/campaign-create-families-groups-refused"
 
 
 def families_source():
@@ -246,14 +262,15 @@ def families_answer(posted):
 
 
 def families_page(context, admin):
-    """Create the campaign with its Families section, as the view draws it."""
+    """Create the campaign with its Families section, as the view draws it,
+    and refused for its Family groups."""
 
     from parishkit.stewardship.accounts import families_choice as choice
+    from parishkit.stewardship.accounts.campaign_create_views import families_rule
 
-    form = _form()
-    choice.add_fields(form, families_source())
-    return {
-        FAMILIES: (
+    def draw(form):
+        """The page around ``form``, with its error summary once refused."""
+        return (
             "text/html",
             render_to_string(
                 "stewardship/campaign-create.html",
@@ -269,8 +286,32 @@ def families_page(context, admin):
                     "families": choice.section_context(form),
                     "created": False,
                     "page_url": FAMILIES,
-                    "errors": [],
+                    "errors": summary_errors(form) if form.is_bound else [],
                 },
             ),
         )
+
+    def refused(posted):
+        """The page as a Review of ``posted`` Families fields draws it."""
+        sent = {
+            "timezone": "America/New_York",
+            "census": "on",
+            "additional_information": "on",
+            "base_digest": "a" * 64,
+            **VALUES,
+            **posted,
+        }
+        form = _form(sent, families=families_source())
+        assert families_rule(form) is None
+        return draw(form)
+
+    return {
+        FAMILIES: draw(_form(families=families_source())),
+        FAMILIES_GROUPS_REFUSED: refused(
+            {
+                choice.MODE: "advanced",
+                choice.REGISTERED: "required",
+                choice.STATUSES: ["Active"],
+            }
+        ),
     }

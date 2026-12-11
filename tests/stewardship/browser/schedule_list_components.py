@@ -50,6 +50,8 @@ checks need no database:
   unavailable (``GATED_REASON``), whose Review answers 400 with the page
   drawn again with "This and following" refused at the choice
   (``DAY_MOVED``), as the view refuses a time that moves a day.
+  ``EDIT_SERIES_REFUSED`` serves that refused page itself, so a check of
+  the refused choice's mark opens it at once (#3048).
   ``EDIT_PASSED``: Edit for Reminder 1 whose Apply posts to
   ``APPLY_PASSED``, which answers 409 with the server's refusal of a
   reviewed send time that has since passed (``send_time_passed``, #1464).
@@ -237,6 +239,8 @@ EDIT_INITIAL = "/schedule-edit-initial"
 EDIT_CLOSED = "/schedule-edit-closed"
 EDIT_SERIES = "/schedule-edit-series"
 EDIT_SERIES_GATED = "/schedule-edit-series-gated"
+# The same Edit as its refused Review draws it again (#3048).
+EDIT_SERIES_REFUSED = "/schedule-edit-series-refused"
 EDIT_SERIES_RULE = "/schedule-edit-series-rule"
 EDIT_PASSED = "/schedule-edit-passed"
 APPLY_PASSED = "/schedule-list/apply-passed"
@@ -1239,6 +1243,17 @@ def components(context, admin):
             post_url=f"{EDIT_SERIES_GATED}/review",
             series=series,
             refusals={"series": GATED_REASON},
+        ),
+        EDIT_SERIES_REFUSED: _entry(
+            values,
+            owner,
+            emails,
+            rows,
+            schedule_row=first,
+            post_url=f"{EDIT_SERIES_GATED}/review",
+            series=series,
+            refusals={"series": GATED_REASON},
+            scope_error=DAY_MOVED_TEXT,
         ),
         EDIT_PASSED: _entry(
             values,

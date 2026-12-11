@@ -881,7 +881,10 @@ def test_the_tightened_checks_catch_each_kind_of_copy(monkeypatch):
 # The refused marks stewardship-parts.css draws (#2944), each a key as
 # rules() spells it: the plain, focused and forced-colours rule of a bare
 # control and of the HTML content editor's pane, the money field's "$",
-# and a binary choice's options.
+# a binary choice's options and the refused groups of boxes (#3048): the
+# schedule entry's series scope, which has its own edge, and the outlined
+# groups with none (the repeat rule's days and the require-one groups, the
+# latter only where they do not hold the days, so they are marked once).
 BARE = (
     ".page :where(input:not([type=checkbox], [type=radio]), select, textarea)"
     '[aria-invalid="true"]'
@@ -889,6 +892,12 @@ BARE = (
 MONEY = 'body .money-input:has(> input[aria-invalid="true"]) > .money-prefix'
 PAIR = 'fieldset.choice-pair:has(input[aria-invalid="true"]) > .choice-pair-options'
 PANE = '.panel.content-editor[aria-invalid="true"]'
+SERIES = 'fieldset.schedule-series:has(input[type=radio][aria-invalid="true"])'
+OUTLINED = (
+    ':is(.repeat-days:has(> label > input[aria-invalid="true"]),'
+    " [data-require-one]:not(:has(.repeat-days))"
+    ':has(input[type=checkbox][aria-invalid="true"]))'
+)
 FORCED = "@media (forced-colors: active)"
 DOUBLED = "inset 0 0 0 1px var(--danger)"
 CANVAS_OUTLINE = {"outline": "1px solid CanvasText", "outline-offset": "-2px"}
@@ -906,6 +915,14 @@ REFUSED_MARKS = {
     PANE: {"border-color": "var(--danger)", "box-shadow": DOUBLED},
     f"{PANE}:focus-visible": {"outline-offset": "2px"},
     f"{FORCED} {PANE}:not(:focus-visible)": CANVAS_OUTLINE,
+    SERIES: {"border-color": "var(--danger)", "box-shadow": DOUBLED},
+    f"{FORCED} {SERIES}": CANVAS_OUTLINE,
+    OUTLINED: {
+        "outline": "2px solid var(--danger)",
+        # 1 px outside a box's focus ring (2 px wide, 2 px out).
+        "outline-offset": "calc(var(--s1) + 1px)",
+        "border-radius": "var(--radius-sm)",
+    },
 }
 # What a refused mark must never set: each changes a control's size, so a
 # refusal coming or going would move what follows (UI-R-011).
@@ -936,11 +953,13 @@ def refused_mark_problems(css):
 
 def test_the_shared_sheet_marks_a_refused_field_without_colour_alone():
     """UI-A-006, UI-R-022: a refused bare control, content editor pane,
-    money field "$" and binary choice each double their error edge, and in
-    forced colours (which drop shadows and repaint borders) the control,
-    the pane and the choice show an outline inside the border; a focused
-    control's or pane's ring stands outside its edge. UI-R-011: none of it
-    changes a size (#2944)."""
+    money field "$", binary choice and series scope each double their error
+    edge, and in forced colours (which drop shadows and repaint borders) the
+    control, the pane, the choice and the scope show an outline inside the
+    border; a focused control's or pane's ring stands outside its edge. A
+    refused group of boxes with no edge (the repeat rule's days, a
+    require-one group) is outlined, which forced colours keep. UI-R-011:
+    none of it changes a size (#2944, #3048)."""
     assert refused_mark_problems(SHARED) == []
 
 
@@ -991,12 +1010,39 @@ def test_the_shared_sheet_marks_a_refused_field_without_colour_alone():
             '.panel.content-editor[aria-invalid="true"]:not(:focus-visible) {',
             f"{FORCED} {PANE}:not(:focus-visible): outline is None",
         ),
+        (
+            f"{SERIES} {{ border-color: var(--danger); box-shadow: {DOUBLED}; }}",
+            f"{SERIES} {{ border-color: var(--danger); }}",
+            f"{SERIES}: box-shadow is None",
+        ),
+        (
+            f"  {SERIES} {{ outline: 1px solid CanvasText; outline-offset: -2px; }}",
+            f"  {SERIES} {{ outline-offset: -2px; }}",
+            f"{FORCED} {SERIES}: outline is None",
+        ),
+        (
+            "[data-require-one]:not(:has(.repeat-days)):has(",
+            "[data-require-one]:has(",
+            f"{OUTLINED}: outline is None",
+        ),
+        (
+            "outline-offset: calc(var(--s1) + 1px); border-radius: var(--radius-sm); }",
+            "outline-offset: calc(var(--s1) + 1px); border-radius: var(--radius-sm);"
+            " padding: 2px; }",
+            f"{OUTLINED}: sets padding",
+        ),
+        (
+            "outline-offset: calc(var(--s1) + 1px); border-radius: var(--radius-sm); }",
+            "outline-offset: var(--s1); border-radius: var(--radius-sm); }",
+            f"{OUTLINED}: outline-offset is 'var(--s1)'",
+        ),
     ],
 )
 def test_a_missing_refused_mark_is_caught(old, new, problem):
     """Mutation check: a dropped shadow or forced-colours outline, a "$"
-    rule that no longer wins over a page sheet's colours, or a mark that
-    changes a size, is named."""
+    rule that no longer wins over a page sheet's colours, a group outline
+    that would also mark a group holding the days, or a mark that changes
+    a size, is named."""
     assert SHARED.count(old) == 1
     assert problem in refused_mark_problems(SHARED.replace(old, new))
 

@@ -9142,6 +9142,18 @@
   // field's default (filled in this browser's zone above). An input event
   // lets the change gate look again; a greyed field does not count anyway.
   document.querySelectorAll("[data-series-scope]").forEach((group) => {
+    // The scope's refusal (#3048) stands between "Part of" and the radios,
+    // drawn by the page or filled in place by a refused Review
+    // (showFieldErrors), and the first choice clears it (clearFieldError
+    // hides the list). Its box keeps the room the words took, so the
+    // radios under the pointer stay where they are (UI-R-011); a later
+    // refusal fills that room again. The capture phase holds the room
+    // before the radio's own input or change listener clears the words.
+    const refusal = group.querySelector("[data-series-scope-error]");
+    const hold = () => {
+      refusal.style.minHeight = `${refusal.getBoundingClientRect().height}px`;
+    };
+    if (refusal) ["input", "change"].forEach((type) => group.addEventListener(type, hold, true));
     const form = group.closest("form");
     const date = form?.querySelector('[data-schedule-field="date"] input');
     if (!date) return;
