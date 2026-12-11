@@ -8,15 +8,27 @@
   - title_one / title_many and done_one / done_many are the title and the
     announcement after success, with {name} (the row's data-confirm-name) or
     {count} filled in by the script.
-  - body and caution say what the action does and what it cannot undo.
+  - body says what the action does.
+  - caution is only for what the action cannot undo: the family's
+    irreversible caution (parishkit/irreversible-caution.html, UI-R-024),
+    the one look of every caution about what cannot be undone. The guard
+    (tests/test_ui_irreversible_caution.py) checks each caution= says so.
+  - plain_note is any other line beside the action, such as what can
+    still be done afterwards (Sign out sessions) or what stays as it was
+    (Delete email): a plain notice, so the warning icon keeps its meaning
+    (UI-R-024). Not plain ``note``: a page's own ``note`` would reach the
+    dialog through the include's context.
   - warning=True reserves an error notice under the body for an opener's
     data-confirm-warning: a consequence said on its own, never run on from
     the body (a census Accept that withdraws the parish's addition, #2041).
     It is hidden while the opener carries none.
-    With caution_marked=True the caution is said only while some chosen
+  - With caution_marked=True the caution is said only while some chosen
     row's control (its Delete, or its ticked box) carries
     data-confirm-caution: Delete scheduled email's "Email already sent is
-    never recalled", only for a schedule that has sent email (R40b).
+    never recalled", only for a schedule that has sent email (R40b). Its
+    wrapper (data-confirm-caution-marked) is what ui-v1.js hides and shows
+    as the dialog opens, before it is shown, so nothing moves in an open
+    dialog (UI-R-011).
   - form_id names the table's form: confirming posts its fields (CSRF and any
     base version) plus the chosen rows, without a page load. A dialog whose
     accept is destructive (not plain_accept) marks that form
@@ -153,7 +165,8 @@
 <h2 id="{{ dialog_id }}-title" data-confirm-title>{{ title_many }}</h2>
 <p id="{{ dialog_id }}-body" data-confirm-body>{{ body }}</p>
 {% if warning %}<p id="{{ dialog_id }}-warning" class="notice notice-error" data-confirm-warning hidden></p>{% endif %}
-{% if caution %}<p class="notice"{% if caution_marked %} data-confirm-caution-marked hidden{% endif %}>{{ caution }}</p>{% endif %}
+{% if caution and caution_marked %}<div data-confirm-caution-marked hidden>{% include "parishkit/irreversible-caution.html" %}</div>{% elif caution %}{% include "parishkit/irreversible-caution.html" %}{% endif %}
+{% if plain_note %}<p class="notice">{{ plain_note }}</p>{% endif %}
 {% if fields_template %}{% include fields_template %}{% endif %}
 <div class="dialog-actions">{% if plain_accept %}{% button type=accept_type|default:"button" aria-describedby=accept_hint data-confirm-accept %}{{ accept }}{% endbutton %}{% else %}{% button type=accept_type|default:"button" class="button-danger" aria-describedby=accept_hint data-confirm-accept %}{{ accept }}{% endbutton %}{% endif %}{% button type="button" variant="secondary" data-confirm-cancel %}{% if cancel %}{{ cancel }}{% else %}{% translate "Cancel" %}{% endif %}{% endbutton %}</div>
 <p class="dialog-status" role="status" data-confirm-status></p>

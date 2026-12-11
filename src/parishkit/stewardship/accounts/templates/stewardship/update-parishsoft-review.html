@@ -8,11 +8,13 @@
   - ``update.preview``: Update's confirmation (UX conventions, "A
     confirmation when Review would only repeat the page"): the table behind
     the dialog shows every value, so it says in one sentence what Apply
-    does (update-review-summary, the dialog's description), with the
-    Members held back, and its title asks the question with the plan's
-    counts (data-review-title). Apply posts the plan, the counts shown,
-    which the confirmation binds, and the review's key (data-review-preview),
-    so a repeated Apply returns the same run.
+    does (update-review-summary), with the Members held back, then that it
+    cannot be undone from here, in the family's irreversible caution
+    (update-review-caution, UI-R-024). Both are the dialog's description,
+    so the caution is heard as it opens. Its title asks the question with
+    the plan's counts (data-review-title). Apply posts the plan, the counts
+    shown, which the confirmation binds, and the review's key
+    (data-review-preview), so a repeated Apply returns the same run.
   - ``rerun.preview``: Run again's confirmation, naming how many Members
     the run did not finish; Apply posts the plan and the review's key, the
     rerun's command id.
@@ -25,8 +27,9 @@
     the run was queued (AUTO-R-018), when posted with --out (the route
     shows personal data, so only then is its answer read).
   A refusal is the closed JSON refusal the dialog shows below its buttons.
-{% endcomment %}{% if update.preview %}{% with counts=update.counts %}<div data-review-answer data-review-done="{% translate 'Update started.' %}" data-review-title="{{ update.title }}" data-review-describedby="update-review-summary">
-<p id="update-review-summary">{% translate "Each Member's contact record in ParishSoft is read again, and only these changes are written; nothing else changes." %}{% if counts.blocked_entities %} {% blocktranslate count held=counts.blocked_entities with held_text=counts.blocked_entities|number trimmed %}{{ held_text }} Member is held back.{% plural %}{{ held_text }} Members are held back.{% endblocktranslate %}{% endif %} {% translate "This cannot be undone from here." %}</p>
+{% endcomment %}{% if update.preview %}{% with counts=update.counts %}<div data-review-answer data-review-done="{% translate 'Update started.' %}" data-review-title="{{ update.title }}" data-review-describedby="update-review-summary update-review-caution">
+<p id="update-review-summary">{% translate "Each Member's contact record in ParishSoft is read again, and only these changes are written; nothing else changes." %}{% if counts.blocked_entities %} {% blocktranslate count held=counts.blocked_entities with held_text=counts.blocked_entities|number trimmed %}{{ held_text }} Member is held back.{% plural %}{{ held_text }} Members are held back.{% endblocktranslate %}{% endif %}</p>
+{% translate "This cannot be undone from here." as caution %}{% include "parishkit/irreversible-caution.html" with caution=caution caution_id="update-review-caution" %}
 {% reviewapply id="update-review-apply" confirm="privileged" %}<input type="hidden" name="plan" value="{{ update.plan.pk }}">
 <input type="hidden" name="write_entities" value="{{ counts.write_entities }}">
 <input type="hidden" name="write_fields" value="{{ counts.write_fields }}">

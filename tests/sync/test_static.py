@@ -266,14 +266,40 @@ def test_a_drifted_sync_fallback_is_named():
 
 
 def test_the_shared_app_holds_only_the_family_layer():
-    """The family layer's app is neither product's: static files only, with
-    no models, templates or migrations, under a label of its own (#2600)."""
+    """The family layer's app is neither product's: static files and the
+    family's shared partials, with no models or migrations, under a label
+    of its own (#2600). Its templates are the family's alone, under
+    templates/parishkit/ (the irreversible caution, UI-R-024, #3050)."""
     config = apps.get_app_config("parishkit_ui")
     assert config.name == "parishkit.ui"
     assert list(config.get_models()) == []
     package = Path(config.path)
-    for name in ("models.py", "migrations", "templates"):
+    for name in ("models.py", "migrations"):
         assert not (package / name).exists(), name
+    # Dot files (a stray .DS_Store) are not the app's.
+    found = [
+        path.name
+        for path in (package / "templates").iterdir()
+        if not path.name.startswith(".")
+    ]
+    assert found == ["parishkit"]
+
+
+def test_sync_can_draw_the_familys_irreversible_caution():
+    """Sync has no caution about what cannot be undone yet; when it gains
+    one it draws the family's partial (UI-R-024), which its template loader
+    finds, with the warning icon from Sync's own static files."""
+    from django.template.loader import render_to_string
+    from django.templatetags.static import static
+
+    html = render_to_string(
+        "parishkit/irreversible-caution.html", {"caution": "Removed for good."}
+    )
+    assert html == (
+        '<p class="notice notice-warning" data-irreversible-caution><svg '
+        f'class="icon" aria-hidden="true"><use href="{static("parishkit/icons.svg")}'
+        '#i-warning"/></svg><span class="notice-body">Removed for good.</span></p>'
+    )
 
 
 def test_the_family_layer_declares_no_accent():

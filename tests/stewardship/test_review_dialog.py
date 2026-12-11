@@ -27,6 +27,12 @@ TEMPLATES = (
 DIALOG = "stewardship/components/confirm-dialog.html"
 
 
+def caution(text):
+    """The family's irreversible caution saying ``text`` (UI-R-024), as the
+    shared partial draws it."""
+    return render_to_string("parishkit/irreversible-caution.html", {"caution": text})
+
+
 def only_apply_form(text):
     """Whether an answer's one form is its own Apply ({% reviewapply %}).
 
@@ -430,14 +436,15 @@ def test_only_a_schedule_that_has_sent_says_sent_email_is_not_recalled():
             "preview": "signed",
         },
     )
-    assert f'<p class="notice">{notice}</p>' in sent
+    assert caution(notice) in sent
 
 
 def test_delete_marks_only_a_schedule_that_has_sent_for_its_caution():
     """Delete scheduled email's caution is for sent email only (R40b): a
     row's Delete is marked data-confirm-caution only with sent email, and
     the dialog's caution starts hidden for ui-v1.js to show for marked
-    rows. Without caution_marked, a dialog's caution is always said."""
+    rows. Without caution_marked, a dialog's caution is always said. Either
+    way it is the family's irreversible caution (UI-R-024)."""
     from django.template import Context, Template
 
     actions = Template(
@@ -450,12 +457,30 @@ def test_delete_marks_only_a_schedule_that_has_sent_for_its_caution():
         DIALOG,
         {"dialog_id": "schedule-delete", "caution": "Never.", "caution_marked": True},
     )
-    assert '<p class="notice" data-confirm-caution-marked hidden>Never.</p>' in marked
+    wrapped = f"<div data-confirm-caution-marked hidden>{caution('Never.')}</div>"
+    assert wrapped in marked
     plain = render_to_string(DIALOG, {"dialog_id": "x", "caution": "Never."})
-    assert '<p class="notice">Never.</p>' in plain
+    assert caution("Never.") in plain and "data-confirm-caution-marked" not in plain
     source = (TEMPLATES / "schedule-settings.html").read_text(encoding="utf-8")
     assert "{% if row.delivered %} data-confirm-caution{% endif %}" in source
     assert "caution=row.delivered %}" in source
+
+
+def test_a_dialogs_plain_note_is_a_plain_notice():
+    """A note that is not about what cannot be undone (Sign out sessions'
+    "They can sign in again…", Delete email's "Email already sent is never
+    changed…") is the dialog's plain_note: the plain notice it was before
+    #3050, never the irreversible caution's warning look (UI-R-024)."""
+    html = render_to_string(DIALOG, {"dialog_id": "x", "plain_note": "Still fine."})
+    assert '<p class="notice">Still fine.</p>' in html
+    assert "data-irreversible-caution" not in html
+    for page, words in (
+        ("signed-in-sessions.html", "They can sign in again with Google"),
+        ("content-catalog.html", "Email already sent is never changed."),
+    ):
+        source = (TEMPLATES / page).read_text(encoding="utf-8")
+        assert words in source and "plain_note=plain_note" in source, page
+        assert "caution=" not in source, page
 
 
 def test_a_blocked_schedule_review_offers_no_apply():

@@ -1,0 +1,19 @@
+{% load static %}{% comment %}
+  The family's irreversible caution (UI conventions, UI-R-024; #3050): the
+  one look of every caution about what cannot be undone, in every ParishKit
+  product. It is the family's warning notice with the warning icon: its
+  words, the icon's shape and the warning colour, never colour alone
+  (UI-R-022). It has no title; the caution's words are its body.
+
+  - caution: the caution's words, which say what cannot be undone. Each
+    caller keeps its own wording.
+  - caution_id (optional): the notice's id, for a dialog that names the
+    caution in its accessible description. Not plain ``id``: an include
+    sees its caller's whole context, where an ``id`` of the caller's own
+    would otherwise become this notice's.
+
+  A caution said only some of the time is hidden by a wrapper of the
+  caller's own (Stewardship's confirmation dialog's marked caution), so
+  this markup is the same wherever it is drawn. The icon is the family's
+  sprite, which every product serves from its static files.
+{% endcomment %}<p{% if caution_id %} id="{{ caution_id }}"{% endif %} class="notice notice-warning" data-irreversible-caution><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><span class="notice-body">{{ caution }}</span></p>

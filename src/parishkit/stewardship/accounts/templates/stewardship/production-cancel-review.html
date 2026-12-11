@@ -23,7 +23,7 @@
 <dt>{% translate "Unsent messages to cancel" %}</dt><dd>{{ inventory.messages|number }}</dd>
 <dt>{% translate "Failed mail runs kept in history" %}</dt><dd>{{ inventory.failed|number }}</dd>
 <dt>{% translate "Delivered messages kept in history" %}</dt><dd>{{ inventory.delivered|number }}</dd></dl>
-<p class="notice">{% translate "Testing data deleted earlier is not restored; going live again starts from Check." %}</p>
+{% translate "Testing data deleted earlier is not restored; going live again starts from Check." as caution %}{% include "parishkit/irreversible-caution.html" with caution=caution %}
 <p><label for="production-cancel-reason">{% translate "Reason for cancelling go-live" %}</label><br><input id="production-cancel-reason" name="reason" form="production-cancel-review-apply" required maxlength="{{ reason_max }}" pattern=".*\S.*" autocomplete="off" data-review-require data-missing-hint="{% translate 'Enter the reason for cancelling go-live.' %}"></p>
 {% url 'admin:production_progress' as apply_url %}{% reviewapply id="production-cancel-review-apply" url=apply_url action="cancel" confirm="irreversible" %}<input type="hidden" name="review" value="{{ review }}" data-review-preview>{% endreviewapply %}
 </div>
