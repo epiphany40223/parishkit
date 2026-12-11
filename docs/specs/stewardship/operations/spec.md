@@ -199,6 +199,25 @@ with `Cache-Control: no-cache`: browsers may keep a copy but revalidate it
 against the file server's `ETag` on every use, and a mid-campaign fix to a
 script or stylesheet reaches returning Families on their next page load.
 
+Static text files (CSS, JavaScript, SVG, JSON, plain text and HTML) are
+sent gzip-compressed to every browser that accepts gzip
+([#3095](https://github.com/epiphany40223/parishkit/issues/3095)), without
+Caddy compressing anything itself. `collect-static` writes a `.gz` copy
+beside each such file of at least 1 KB that compression shrinks by at least
+a tenth. It does so in the same run and the same empty directory as the
+originals, so a copy can never be older than its file. The copies are
+deterministic (gzip level 9, no file name or time in the header), so the
+same release always collects the same bytes. Caddy's `file_server` serves
+them through its `precompressed gzip` option: it sends a copy's stored
+bytes with `Content-Encoding: gzip` when the request's `Accept-Encoding`
+admits gzip, and the original otherwise. Every static response carries
+`Vary: Accept-Encoding`, the two forms have different `ETag`s, and both keep
+the `Cache-Control: no-cache` above. The Caddyfile still has no `encode`
+directive, which would compress at runtime with the compression library
+whose findings the Security scan ignores as unreachable
+([#2450](https://github.com/epiphany40223/parishkit/issues/2450)); the
+`precompressed` option only picks a file and reaches none of that code.
+
 Caddy has explicit highest-priority matchers that return the ordinary public
 not-found response for `/health/live`, `/health/ready`, and `/metrics` before
 the catch-all application reverse proxy. Container health checks and authorized

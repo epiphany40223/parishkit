@@ -386,6 +386,20 @@ page are one document) and 40 KB for any other page. The form weighed
 `test_family_page_weight.py` checks the budgets. Raising one is a reviewed
 decision that names what grew.
 
+Phones download these files gzip-compressed
+([production ingress](../operations/spec.md#production-ingress-and-tls),
+[#3095](https://github.com/epiphany40223/parishkit/issues/3095)), so what
+they transfer is far less than the raw weight. The budgets above stay in
+raw bytes, which is what a phone parses. The same test also checks each
+page's compressed weight, counted as Caddy sends it, against a second
+budget about 8 percent over the weight measured when compression shipped:
+100 KB for the Family form and 14 KB for any other page. The form then sent
+92 KB (310 KB raw), of which `family-v1.js` was 57 KB (208 KB raw). Growth
+in ordinary code reaches the raw budget first, which then had only 2 to 3
+percent left, so the raw budgets stay the binding ones. The compressed
+budgets are a backstop against losing compression: a file sent without its
+copy, or content that compresses far worse.
+
 ## Prototypes
 
 The mockups the Administrator approved on 2026-12-03

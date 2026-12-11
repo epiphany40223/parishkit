@@ -263,6 +263,10 @@ def _caddyfile(configuration, *, site, global_options, tls):
     Static files keep fixed names (``ui-v1.js``), so they are sent with
     ``Cache-Control: no-cache``: browsers revalidate each use against the
     file server's ETag, and a mid-campaign fix reaches returning Families.
+    A browser that accepts gzip gets the ``.gz`` copy that collect-static
+    wrote beside a text file (#3095); ``precompressed`` only picks that file
+    and sends its stored bytes, with ``Vary: Accept-Encoding`` and its own
+    ETag, and never compresses or decompresses anything.
     Hosted files (#346): only their upload route admits a body over 6 MB,
     and Caddy buffers each served file so a slow phone download never holds
     a web thread. Past campaigns (#1018): only the archive Review admits a
@@ -278,8 +282,16 @@ def _caddyfile(configuration, *, site, global_options, tls):
     The Security scan's ``.grype.yaml`` ignores Caddy image findings that
     this Caddyfile cannot reach (#2450, #2497): it relies on ``admin off``
     and on there being no ``encode``, ``tracing``, ``templates``,
-    ``metrics`` or ``acme_server`` directive. Adding one means re-checking
-    those entries; test_local_topology fails until then.
+    ``metrics`` or ``acme_server`` directive, and on ``precompressed``
+    naming only ``gzip``. Adding a directive or a precompressed format means
+    re-checking those entries; test_local_topology fails until then.
+
+    ``precompressed gzip`` (#3095) is safe for those entries, though
+    ``.grype.yaml`` does not name it: its Caddy module
+    (``http.precompressed.gzip``) only names the ``.gz`` suffix, and
+    ``file_server`` sends the stored bytes collect-static wrote, so no
+    compression code runs, gzip or zstd, and nothing is decoded. A bare
+    ``precompressed`` would mean ``br zstd gzip``, hence the explicit list.
     """
     budget = configuration.runtime_budget
     upstreams = " ".join(
@@ -351,7 +363,9 @@ def _caddyfile(configuration, *, site, global_options, tls):
         handle_path /static/* {{
             header Cache-Control "no-cache"
             root * /srv/static
-            file_server
+            file_server {{
+                precompressed gzip
+            }}
         }}
         @hosted_file path /files/*
         reverse_proxy @hosted_file {upstreams} {{

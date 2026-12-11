@@ -699,6 +699,30 @@ def test_static_files_are_revalidated_on_every_use(tmp_path):
     assert output.count("Cache-Control") == 3
 
 
+def test_static_files_are_sent_precompressed_never_encoded(tmp_path):
+    """#3095: Caddy sends collect-static's .gz copies and compresses nothing.
+
+    The static block's ``file_server`` names ``precompressed gzip`` and
+    nothing else, and no ``encode`` appears anywhere: runtime compression
+    would reach the compression code whose scan findings .grype.yaml
+    ignores as unreachable (#2450). The Cache-Control header is unchanged.
+    LOCAL keeps this body unchanged (test_local_topology).
+    """
+    output = render_caddy(configuration_at(tmp_path, production=True))
+    start = output.index("handle_path /static/* {")
+    block = output[start : output.index("\n        }\n", start)]
+    assert block.split("\n")[1:] == [
+        '            header Cache-Control "no-cache"',
+        "            root * /srv/static",
+        "            file_server {",
+        "                precompressed gzip",
+        "            }",
+    ]
+    assert output.count("precompressed") == 1
+    assert output.count("file_server") == 1
+    assert not re.search(r"^\s*encode\b", output, re.MULTILINE)
+
+
 # The service list before #336. The source consumer is a second process inside
 # the worker container, so the topology (and retarget-image's rendering of an
 # existing deployment) gains no service, mount, login or broker credential.

@@ -16,6 +16,12 @@ loads no further stylesheet or script.
 The budgets are the measured weights (December 2026) with about 10 percent
 headroom, below the revamp's target of 350 KB for the form. Raising one is a
 reviewed decision, not a fix for a red test: say in the change what grew.
+
+Caddy sends phones the gzip copies that collect-static writes (#3095), so
+each page's compressed weight, counted with the same ``gzip_sidecar`` rule
+(the raw file where it writes none), has a budget too, about 8 percent over
+its weight when compression shipped. Ordinary growth reaches the raw budget
+first, so the compressed one is a backstop against losing compression.
 """
 
 import re
@@ -28,6 +34,7 @@ from django.template.loader import render_to_string
 from django.test import RequestFactory
 
 from parishkit.stewardship.accounts import public_pages
+from parishkit.stewardship.static_assets import gzip_sidecar
 from parishkit.stewardship.web.security import login_denial
 
 from .test_converted_pages import parents
@@ -41,11 +48,18 @@ FORM = {
     "date_format": "iso",
     "parish_branding": {"name": "Saint Example Parish"},
 }
-# Raw bytes (1 KB = 1,000 bytes). Measured: the form 293,221 bytes (961,716
-# on main before the revamp), of which family-v1.js is 201,499; a page
-# without the form at most 36,225 (sign-in, with its prefill script).
+# Raw bytes (1 KB = 1,000 bytes). Measured when the dark scheme shipped
+# (when the budgets were set): the form 293,221 bytes (961,716 on main
+# before the revamp), of which family-v1.js is 201,499; a page without the
+# form at most 36,225 (sign-in, with its prefill script). The compressed
+# budgets' measurement below has the current raw weights.
 FORM_BUDGET = 320_000
 PAGE_BUDGET = 40_000
+# Bytes as sent gzip-compressed (#3095). Measured 2026-12-11: the form
+# 92,090 (309,553 raw), of which family-v1.js is 57,269 (207,902 raw); a
+# page without the form at most 12,991 (sign-in; 39,305 raw).
+FORM_GZIP_BUDGET = 100_000
+PAGE_GZIP_BUDGET = 14_000
 # A stylesheet link or a script element, and the static path it names.
 ASSET = re.compile(
     r'<link rel="stylesheet" href="/static/([^"]+)">|<script src="/static/([^"]+)"'
@@ -87,14 +101,21 @@ def assets(html):
     return [sheet or script for sheet, script in ASSET.findall(html)]
 
 
-def weight(paths):
-    """The raw bytes of the named static files, found as collectstatic would."""
+def weight(paths, *, compressed=False):
+    """The bytes of the named static files, found as collectstatic would.
+
+    Raw by default; ``compressed`` counts each file as Caddy sends it to a
+    browser that accepts gzip: its collected ``.gz`` copy, or the file itself
+    when collect-static writes none.
+    """
     total = 0
     for path in paths:
         found = finders.find(path)
         assert found, f"{path} is not a static file"
         with open(found, "rb") as handle:
-            total += len(handle.read())
+            data = handle.read()
+        packed = gzip_sidecar(path, data) if compressed else None
+        total += len(data if packed is None else packed)
     return total
 
 
@@ -116,6 +137,22 @@ def family_pages():
 def test_every_family_page_is_weighed():
     """A page that moves onto family-base.html gets a budget with it."""
     assert set(PAGES) == family_pages()
+
+
+@pytest.mark.parametrize("name", PAGES)
+def test_the_page_keeps_its_compressed_budget(name):
+    """What a phone downloads, gzip-compressed, stays within its budget.
+
+    Each of the form's own large files must be sent compressed: one that
+    lost its copy (renamed to a type collect-static skips, say) would cost
+    the form its whole raw size again without failing the budget at once.
+    """
+    paths = assets(PAGES[name]())
+    budget = FORM_GZIP_BUDGET if name == "family.html" else PAGE_GZIP_BUDGET
+    assert weight(paths, compressed=True) <= budget
+    for path in paths:
+        if weight([path]) >= 10_000:
+            assert weight([path], compressed=True) < weight([path]), path
 
 
 @pytest.mark.parametrize("name", PAGES)
