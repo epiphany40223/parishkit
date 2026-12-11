@@ -1,5 +1,7 @@
 """Compiled producer/worker tests using actual SQL roles and owned execution."""
 
+import threading
+import time
 from datetime import timedelta
 from unittest.mock import patch
 from uuid import uuid4
@@ -7,9 +9,10 @@ from uuid import uuid4
 import pytest
 from django.db import IntegrityError, transaction
 
+from parishkit.stewardship.audit.models import OperationalLog
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.jobs.dispatch import execute_hint
-from parishkit.stewardship.jobs.models import TaskRun
+from parishkit.stewardship.jobs.models import TaskRun, TaskRunEvent
 from parishkit.stewardship.jobs.ownership import database_now
 from parishkit.stewardship.jobs.queues import WorkQueue
 from parishkit.stewardship.jobs.scanning import collect_hints
@@ -51,6 +54,51 @@ def execute(run_id):
         worker_id=uuid4(),
         handlers={TASK_TYPE: fact_handler()},
     )
+
+
+def critical_failures(root):
+    """The contexts of the CRITICAL task_failed entries naming ``root``."""
+    return [
+        entry.context
+        for entry in OperationalLog.objects.filter(
+            event="task_failed", level="CRITICAL", context__task_id=str(root)
+        )
+    ]
+
+
+def pause_past_retry(seconds=1):
+    """Wait out a retry delay of ``seconds`` on the database's own clock."""
+    from django.db import connection
+
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT pg_sleep(%s)", [seconds + 0.05])
+
+
+def competing_build(root):
+    """Begin ``root``'s exact window under another live task, as a rival would.
+
+    A real running task freezes the demand's requested inputs through the
+    real begin_fact_set, as a report email's capture can for the same
+    inputs, and keeps the generation building. claim_rebuild then finds it
+    building under a live owner and cannot claim the window (#3061).
+    Returns the generation and its owner's claim.
+    """
+    from parishkit.stewardship.campaigns.work_locks import work_transaction
+    from parishkit.stewardship.jobs.ownership import TaskClaim
+    from parishkit.stewardship.reports.demand import requested_inputs
+    from parishkit.stewardship.reports.facts import begin_fact_set
+
+    from .source_builders import running_source_task
+
+    demand = CampaignFactRebuildDemand.objects.get(
+        pk=TaskRun.objects.get(pk=root).domain_request_id
+    )
+    values = running_source_task()
+    claim = TaskClaim(values["task_id"], values["task_fence"], values["worker_id"])
+    with work_transaction():
+        record = begin_fact_set(requested_inputs(demand), claim, admit=permit)
+    assert (record.state, record.task_id) == ("building", claim.run_id)
+    return record, claim
 
 
 def test_real_producer_and_worker_publish_both_scopes(response_service):
@@ -340,6 +388,16 @@ def test_retry_exhaustion_preserves_explicit_retry_and_pending_window(
             handlers={TASK_TYPE: fact_handler()},
         )
     assert TaskRun.objects.get(pk=root).state == "failed"
+    # An Administrator is told (#3061): one CRITICAL entry, which opens the
+    # Background task failed incident.
+    assert critical_failures(root) == [
+        {
+            "failure": "report_facts",
+            "task_id": str(root),
+            "attempt": 5,
+            "outcome": "failed",
+        }
+    ]
     assert produce() == ()
     assert TaskRun.objects.filter(task_type=TASK_TYPE).count() == 2
     if freeze:
@@ -605,3 +663,203 @@ def test_worker_cannot_build_facts_with_an_unrelated_live_task(response_service)
     ):
         begin_fact_set(requested_inputs(demand), claim, admit=permit)
     assert not CampaignDailyFactSet.objects.exists()
+
+
+def test_a_lock_held_across_the_claim_step_cannot_stall_it_past_its_lease(
+    response_service, monkeypatch
+):
+    """A contended claim step gives its claim back and retries cleanly (#3061).
+
+    Another transaction, outside the work order, holds the demand row the
+    claim step locks, as a writer finishing its own work would. The step
+    holds the worker's control lock, so the lease renewal thread waits
+    behind it: before #3061 the step waited for as long as the row stayed
+    locked, and a wait past the 60-second lease lost the claim with no
+    heartbeat. Now the wait stops at CLAIM_LOCK_SECONDS (1 here), the
+    attempt rolls back and goes straight to retry_wait (not abandoned or
+    failed) with a timeout entry, and the retry builds once the row is free.
+    """
+    from django.db import connection
+
+    from parishkit.stewardship.reports import fact_tasks
+
+    root = produce()[0]
+    demand_id = TaskRun.objects.get(pk=root).domain_request_id
+    monkeypatch.setattr(fact_tasks, "CLAIM_LOCK_SECONDS", 1)
+    monkeypatch.setattr(fact_tasks, "_retry_delay", lambda attempt: 1)
+    held, release = threading.Event(), threading.Event()
+
+    def hold():
+        """Lock the demand row on this thread's own connection until released."""
+        try:
+            with transaction.atomic():
+                CampaignFactRebuildDemand.objects.select_for_update().get(pk=demand_id)
+                held.set()
+                # Without the bound the claim step waits all of this.
+                release.wait(10)
+        finally:
+            connection.close()
+
+    holder = threading.Thread(target=hold)
+    holder.start()
+    try:
+        assert held.wait(10)
+        started = time.monotonic()
+        with task_login(ServiceRole.WORKER, exact=True):
+            assert execute(root)
+        elapsed = time.monotonic() - started
+    finally:
+        release.set()
+        holder.join(15)
+    assert elapsed < 5
+    run = TaskRun.objects.get(pk=root)
+    assert (run.state, run.action, run.attempt) == (
+        "retry_wait",
+        "retryable_failure",
+        1,
+    )
+    assert run.lease_expires_at is None
+    # The attempt rolled back: nothing frozen, nothing published.
+    assert not CampaignDailyFactSet.objects.exists()
+    assert CampaignFactRebuildDemand.objects.get(pk=demand_id).claimed_task_id is None
+    entry = OperationalLog.objects.get(event="task_timed_out")
+    assert entry.level == "WARNING"
+    assert entry.context["what"] == "lock_timeout"
+    assert entry.context["limit_seconds"] == 1
+    assert entry.context["outcome"] == "retry"
+    assert entry.context["task_id"] == str(root)
+    assert critical_failures(root) == []
+    pause_past_retry()
+    with task_login(ServiceRole.WORKER, exact=True):
+        assert execute(root)
+    run.refresh_from_db()
+    assert (run.state, run.attempt) == ("succeeded", 2)
+    assert FactBuildReceipt.objects.filter(task_id=root).exists()
+    # The successful attempt renewed its lease after its claim step.
+    assert TaskRun.objects.get(pk=root).heartbeat_at is not None
+    assert "heartbeat" in set(
+        TaskRunEvent.objects.filter(run_id=root, attempt=2).values_list(
+            "action", flat=True
+        )
+    )
+
+
+def test_a_live_rival_build_delays_the_retry_a_lease_then_is_reused(
+    response_service, monkeypatch
+):
+    """A window another live builder holds retries as late as it used to.
+
+    No mock: a real running task holds the exact generation building, so
+    the real claim_rebuild cannot claim the window (#3061, the analysed
+    cause). The attempt goes straight to retry_wait, never lease_expired,
+    and waits its backoff plus CONTENTION_SECONDS (a lease), so the rival
+    gets as long to finish as when each attempt sat out its lease (review
+    M1). Once the rival finishes, the retry reuses its generation.
+    """
+    from parishkit.stewardship.jobs.lifetime import LEASE_SECONDS
+    from parishkit.stewardship.reports import fact_tasks
+    from parishkit.stewardship.reports.materialization import materialize_fact_set
+
+    root = produce()[0]
+    record, rival = competing_build(root)
+    contention = getattr(fact_tasks, "CONTENTION_SECONDS", 0)
+    # Short stand-ins: a 1-second backoff plus a 2-second "lease".
+    monkeypatch.setattr(fact_tasks, "_retry_delay", lambda attempt: 1)
+    monkeypatch.setattr(fact_tasks, "CONTENTION_SECONDS", 2, raising=False)
+    with task_login(ServiceRole.WORKER, exact=True):
+        assert execute(root)
+    run = TaskRun.objects.get(pk=root)
+    assert (run.state, run.action, run.attempt) == (
+        "retry_wait",
+        "retryable_failure",
+        1,
+    )
+    assert run.not_before - run.updated_at == timedelta(seconds=3)
+    assert not TaskRunEvent.objects.filter(run_id=root, action="lease_expired").exists()
+    assert critical_failures(root) == []
+    record.refresh_from_db()
+    assert (record.state, record.task_id) == ("building", rival.run_id)
+    # In production the extra wait is a whole lease.
+    assert contention == LEASE_SECONDS
+    materialize_fact_set(record.pk, rival, admit=permit)
+    pause_past_retry(3)
+    with task_login(ServiceRole.WORKER, exact=True):
+        assert execute(root)
+    run.refresh_from_db()
+    assert (run.state, run.attempt) == ("succeeded", 2)
+    assert FactBuildReceipt.objects.get(task_id=root).fact_set_id == record.pk
+
+
+def test_an_unclaimable_window_retries_cleanly_then_fails_visibly(
+    response_service, monkeypatch
+):
+    """A claim step that cannot freeze its window never waits out its lease.
+
+    A real rival task holds the exact generation building for the whole
+    test, so the real claim_rebuild finds nothing to claim. Each attempt
+    goes straight to retry_wait (the history says retryable_failure, not
+    lease_expired) and the fifth fails the run for good with one CRITICAL
+    entry, so an Administrator is told (#3061).
+    """
+    from parishkit.stewardship.reports import fact_tasks
+
+    root = produce()[0]
+    competing_build(root)
+    monkeypatch.setattr(fact_tasks, "_retry_delay", lambda attempt: 1)
+    monkeypatch.setattr(fact_tasks, "CONTENTION_SECONDS", 0)
+    for attempt in range(1, 6):
+        if attempt > 1:
+            pause_past_retry()
+        with task_login(ServiceRole.WORKER, exact=True):
+            assert execute(root)
+        run = TaskRun.objects.get(pk=root)
+        assert run.attempt == attempt
+        if attempt < 5:
+            assert (run.state, run.action) == ("retry_wait", "retryable_failure")
+            assert critical_failures(root) == []
+    assert (run.state, run.action) == ("failed", "permanent_failure")
+    assert critical_failures(root) == [
+        {
+            "failure": "report_facts",
+            "task_id": str(root),
+            "attempt": 5,
+            "outcome": "failed",
+        }
+    ]
+    assert not TaskRunEvent.objects.filter(run_id=root, action="lease_expired").exists()
+    assert not FactBuildReceipt.objects.filter(task_id=root).exists()
+
+
+def test_give_back_admission_binds_failing_for_good_to_the_last_attempt(
+    response_service,
+):
+    """Only the last allowed attempt fails for good, and it never retries.
+
+    The claim step's give-back cannot spend the root's budget early or
+    stretch it past MAX_ATTEMPTS (#3061 review L1), as the catch-up
+    handler's admission already binds its own.
+    """
+    from dataclasses import replace
+
+    from parishkit.stewardship.campaigns.work_locks import work_transaction
+    from parishkit.stewardship.jobs.dispatch import claim_hint
+    from parishkit.stewardship.jobs.storage import _status
+    from parishkit.stewardship.reports.fact_tasks import MAX_ATTEMPTS
+
+    root = produce()[0]
+    with task_login(ServiceRole.WORKER, exact=True):
+        claim_hint(
+            root,
+            queue=WorkQueue.GENERAL,
+            worker_id=uuid4(),
+            handlers={TASK_TYPE: fact_handler()},
+        )
+    admit = fact_handler().admit
+    with work_transaction():
+        first = _status(TaskRun.objects.get(pk=root))
+        last = replace(first, attempt=MAX_ATTEMPTS)
+        assert first.attempt == 1
+        assert admit("retryable_failure", first)
+        assert not admit("permanent_failure", first)
+        assert admit("permanent_failure", last)
+        assert not admit("retryable_failure", last)

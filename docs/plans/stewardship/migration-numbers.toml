@@ -98,3 +98,9 @@ number = 228
 issue = 3018
 branch = "pr/family-pledges-designation"
 status = "reserved"
+
+[[reservation]]
+number = 229
+issue = 3061
+branch = "pr/report-facts-stall"
+status = "reserved"
