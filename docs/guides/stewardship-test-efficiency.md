@@ -57,7 +57,7 @@ output per group:
 | Documentation (see below) | none, `validate` only |
 | Templates under `src/` | `postgresql`, `browser`, `compose` |
 | Static assets under `src/` | `browser`, `compose` |
-| Help topics (`src/parishkit/stewardship/help/*.md`) | `compose` |
+| Help topics (`src/parishkit/stewardship/help/*.md`) | `postgresql`, `browser`, `compose` |
 | Python the browser tests can reach (see below) | all |
 | Other application Python | all but `browser` |
 | `tests/stewardship/*.py` the browser tests can reach | all but `compose` |

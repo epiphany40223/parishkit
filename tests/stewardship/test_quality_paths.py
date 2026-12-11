@@ -413,8 +413,12 @@ DATABASE = frozenset({SHARED_SOURCE, "tests/stewardship/database/test_x.py"})
         (["docs/specs/stewardship/operations/spec.md"], COMPOSE),
         # A guide one of compose-core's host-side tests reads.
         (["docs/development/stewardship.md"], COMPOSE),
-        # A help topic is checked by the non-database suite, also in the image.
-        (["src/parishkit/stewardship/help/en/users.md"], COMPOSE),
+        # A help topic is checked by the non-database suite, also in the
+        # image, and the database and browser tests read every topic.
+        (
+            ["src/parishkit/stewardship/help/en/users.md"],
+            {**NONE, "postgresql": True, "browser": True, "compose": True},
+        ),
         (["src/parishkit/stewardship/DECISIONS.md"], ALL),
         # A guide whose SQL a database test executes keeps the shards.
         (
@@ -1262,6 +1266,37 @@ def test_database_and_browser_test_checkout_inputs_are_pinned():
             group = "postgresql" if "/database/" in reader else "browser"
             assert (ROOT / input_path).exists(), input_path
             assert paths.classify([input_path], reachable())[group] is True
+
+
+# A help topic, and the test trees whose tests may read the topics.
+HELP_TOPIC = "src/parishkit/stewardship/help/en/users.md"
+HELP_READERS = {
+    "postgresql": "tests/stewardship/database",
+    "browser": "tests/stewardship/browser",
+}
+
+
+def test_help_topic_readers_keep_their_groups():
+    """A help topic runs each group whose tests read the topics, and no other.
+
+    Tests read the topics at run time (``topics.load_topics``, or a path
+    through ``help/en``), so no import edge or coverage record ties a topic
+    to them: the help rule must name their group. A new reader in a tree
+    fails here until the rule gains its group, and the last one leaving
+    fails until the rule drops it (#2844 verification).
+    """
+    groups = paths.needs(HELP_TOPIC, frozenset())
+    for group, tree in HELP_READERS.items():
+        readers = [
+            path
+            for path in (ROOT / tree).rglob("*.py")
+            if "node_modules" not in path.parts
+            and any(
+                word in path.read_text(encoding="utf-8")
+                for word in ("load_topics", "help/en")
+            )
+        ]
+        assert (group in groups) == bool(readers), (group, readers)
 
 
 def fake_git(parents, diff, base=None, show=None):
