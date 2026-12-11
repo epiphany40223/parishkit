@@ -1420,10 +1420,10 @@ def test_global_change_spends_no_cap_outside_function_bodies(monkeypatch):
     calls = []
     check = qs.import_time_method
 
-    def recorded(before, after, clock=None):
+    def recorded(before, after, clock=None, elsewhere=None):
         """Note each run of the class check."""
         calls.append(clock)
-        return check(before, after, clock)
+        return check(before, after, clock, elsewhere)
 
     monkeypatch.setattr(qs, "import_time_method", recorded)
     clock = {"seconds": 0.0}
@@ -1465,10 +1465,10 @@ def test_decisions_share_one_import_check_clock_per_diff(tmp_path, monkeypatch):
     clocks = []
     check = qs.import_time_method
 
-    def recorded(before, after, clock=None):
+    def recorded(before, after, clock=None, elsewhere=None):
         """Note the clock each verdict was given."""
         clocks.append(clock)
-        return check(before, after, clock)
+        return check(before, after, clock, elsewhere)
 
     monkeypatch.setattr(qs, "import_time_method", recorded)
     # forms.py sorts first, so both files are judged before views.py's
@@ -1491,6 +1491,298 @@ def test_decisions_share_one_import_check_clock_per_diff(tmp_path, monkeypatch):
     # One clock per diff (the map's and the base parent's), each shared by
     # the verdicts on that diff's files.
     assert len({id(clock) for clock in clocks}) == 2 < len(clocks)
+
+
+# Same-file import-time cases (#3031): a decorator that may run its class
+# or function, a nested class, an Enum's creation methods and defs that
+# share a qualified name.
+PLUGIN = "class Plugin:\n    def __init__(self):\n        self.rate = 1\n"
+RUN_NOW = "def run_now(fn):\n    fn()\n    return fn\n\n\n"
+SETUP = "def setup():\n    return 1\n"
+ENUM = "from enum import Enum, StrEnum, auto\n\n\n"
+PROPERTY = (
+    "class K:\n    @property\n    def x(self):\n        return 1\n\n"
+    "    @x.setter\n    def x(self, value):\n        self.v = value\n"
+)
+RUNS_AT_IMPORT = "which runs when the module is imported"
+
+
+def edited(text, old, new):
+    """``(text, text with old replaced once by new)``, old being in it."""
+    assert text.count(old) == 1
+    return text, text.replace(old, new)
+
+
+@pytest.mark.parametrize(
+    "texts,reason",
+    [
+        # A class decorator may build its class: a local function, a call
+        # or an imported name ...
+        (
+            edited(
+                "def register(cls):\n    cls()\n    return cls\n\n\n@register\n"
+                + PLUGIN,
+                "rate = 1",
+                "rate = 2",
+            ),
+            f"changes Plugin.__init__, {AT_IMPORT}",
+        ),
+        (
+            edited(
+                "from x import registry\n\n\n@registry.add()\n" + PLUGIN,
+                "rate = 1",
+                "rate = 2",
+            ),
+            f"changes Plugin.__init__, {AT_IMPORT}",
+        ),
+        (
+            edited(
+                "from x import register\n\n\n@register\n" + PLUGIN,
+                "rate = 1",
+                "rate = 2",
+            ),
+            f"changes Plugin.__init__, {AT_IMPORT}",
+        ),
+        # ... but the standard dataclass never does, bare, called or
+        # dotted, unless the file defines its own "dataclass".
+        (
+            edited(
+                "from dataclasses import dataclass\n\n\n@dataclass(frozen=True)\n"
+                + PLUGIN,
+                "rate = 1",
+                "rate = 2",
+            ),
+            None,
+        ),
+        (
+            edited(
+                "import dataclasses\n\n\n@dataclasses.dataclass\n" + PLUGIN,
+                "rate = 1",
+                "rate = 2",
+            ),
+            None,
+        ),
+        (
+            edited(
+                "def dataclass(cls):\n    cls()\n    return cls\n\n\n@dataclass\n"
+                + PLUGIN,
+                "rate = 1",
+                "rate = 2",
+            ),
+            f"changes Plugin.__init__, {AT_IMPORT}",
+        ),
+        # A nested class its outer class's body builds; one nothing builds
+        # stays attributable.
+        (
+            edited(
+                "class Outer:\n    class Inner:\n        def __init__(self):\n"
+                "            self.rate = 1\n\n    item = Inner()\n",
+                "rate = 1",
+                "rate = 2",
+            ),
+            f"changes Outer.Inner.__init__, {AT_IMPORT}",
+        ),
+        (
+            edited(
+                "class Outer:\n    class Inner:\n        def __init__(self):\n"
+                "            self.rate = 1\n",
+                "rate = 1",
+                "rate = 2",
+            ),
+            None,
+        ),
+        # An Enum's creation methods run while the class is created, as do
+        # the functions they call; its other methods stay attributable.
+        (
+            edited(
+                ENUM + "class Color(Enum):\n    RED = 1\n\n"
+                "    def __init__(self, value):\n        self.rate = 1\n",
+                "rate = 1",
+                "rate = 2",
+            ),
+            f"changes Color.__init__, {AT_IMPORT}",
+        ),
+        (
+            edited(
+                ENUM + "class Color(StrEnum):\n    RED = 'r'\n\n"
+                "    def __new__(cls, value):\n"
+                "        return str.__new__(cls, value)\n",
+                "str.__new__(cls, value)",
+                "str.__new__(cls, value * 2)",
+            ),
+            f"changes Color.__new__, {AT_IMPORT}",
+        ),
+        (
+            edited(
+                ENUM + "class Base(StrEnum):\n    pass\n\n\n"
+                "class Color(Base):\n    RED = auto()\n\n    @staticmethod\n"
+                "    def _generate_next_value_(name, start, count, last):\n"
+                "        return name.lower()\n",
+                ".lower()",
+                ".upper()",
+            ),
+            f"changes Color._generate_next_value_, {AT_IMPORT}",
+        ),
+        (
+            edited(
+                "def shade():\n    return 1\n\n\n"
+                + ENUM
+                + "class Color(Enum):\n    RED = 1\n\n"
+                "    def __init__(self, value):\n        self.rate = shade()\n",
+                "return 1",
+                "return 2",
+            ),
+            f"changes shade, {AT_IMPORT}",
+        ),
+        (
+            edited(
+                ENUM + "class Color(Enum):\n    RED = 1\n\n"
+                "    def label(self):\n        return 'r'\n",
+                "'r'",
+                "'s'",
+            ),
+            None,
+        ),
+        # A function decorated with the file's own code, which may call it:
+        # a decorator, a decorator factory, a name bound from one, or a
+        # class body's own def; not a property accessor or an imported
+        # decorator.
+        (
+            edited(RUN_NOW + "@run_now\n" + SETUP, "return 1", "return 2"),
+            f"changes setup, {RUNS_AT_IMPORT}",
+        ),
+        (
+            edited(
+                "def every(n):\n    def apply(fn):\n        fn()\n        return fn\n\n"
+                "    return apply\n\n\n@every(2)\n" + SETUP,
+                "return 1",
+                "return 2",
+            ),
+            f"changes setup, {RUNS_AT_IMPORT}",
+        ),
+        (
+            edited(
+                RUN_NOW + "run = run_now\n\n\n@run\n" + SETUP, "return 1", "return 2"
+            ),
+            f"changes setup, {RUNS_AT_IMPORT}",
+        ),
+        (
+            edited(
+                "if True:\n\n    def run_now(fn):\n        fn()\n        return fn\n"
+                "\n\n@run_now\n" + SETUP,
+                "return 1",
+                "return 2",
+            ),
+            f"changes setup, {RUNS_AT_IMPORT}",
+        ),
+        (
+            edited(
+                "class K:\n    def hook(fn):\n        fn(None)\n        return fn\n\n"
+                "    @hook\n    def m(self):\n        return 1\n",
+                "return 1",
+                "return 2",
+            ),
+            f"changes K.m, {RUNS_AT_IMPORT}",
+        ),
+        # (A property setter under its own name, "@x.setter" on "def
+        # set_x", is the built-in property's, so set_x is not run.)
+        (
+            edited(
+                PROPERTY.replace("def x(self, value)", "def set_x(self, value)"),
+                "self.v = value",
+                "self.v = value * 2",
+            ),
+            None,
+        ),
+        (
+            edited(
+                "from x import receiver\n\n\n@receiver(1)\n" + SETUP,
+                "return 1",
+                "return 2",
+            ),
+            None,
+        ),
+        # Defs sharing a qualified name each count: a property getter beside
+        # its setter (whose "@x.setter" names x at import), if/else defs in
+        # a reached class's body, and an earlier module-level definition.
+        (
+            edited(PROPERTY, "return 1", "return 2"),
+            f"changes K.x, {RUNS_AT_IMPORT}",
+        ),
+        (
+            edited(
+                "import os\n\n\nclass K:\n    if os.environ:\n\n"
+                "        def f(self):\n            return 1\n\n    else:\n\n"
+                "        def f(self):\n            return 2\n\n\nV = K()\n",
+                "return 1",
+                "return 3",
+            ),
+            f"changes K.f, {AT_IMPORT}",
+        ),
+        (
+            edited(
+                "def f():\n    return 1\n\n\nX = f()\n\n\ndef f():\n    return 2\n",
+                "return 1",
+                "return 3",
+            ),
+            f"changes f, {RUNS_AT_IMPORT}",
+        ),
+        # A cached def counts beside a plain one of the same name, before or
+        # after it.
+        (
+            edited(
+                "from functools import cache\n\n\n@cache\ndef f():\n    return 1\n"
+                "\n\ndef f():\n    return 2\n",
+                "return 2",
+                "return 3",
+            ),
+            "changes cached f, which runs once per process",
+        ),
+        (
+            edited(
+                "from functools import cache\n\n\ndef f():\n    return 1\n\n\n"
+                "@cache\ndef f():\n    return 2\n",
+                "return 1",
+                "return 3",
+            ),
+            "changes cached f, which runs once per process",
+        ),
+    ],
+)
+def test_global_change_runs_same_file_code_run_at_import(texts, reason):
+    """Each same-file case of #3031 is a global change: a class a decorator
+    may build, a nested class built in its outer class's body, an Enum's
+    creation methods and what they call, a function decorated with the
+    file's own code, and any of several defs sharing a qualified name."""
+    assert qs.global_change(*texts) == reason
+
+
+def test_creation_methods_find_enum_like_classes():
+    """Enum-like bases are found by name (Enum, Flag, Choices and their
+    metaclasses) or through a local Enum-like base, nested ones too; a
+    plain class's __init__ is not a creation method (#3031)."""
+    tree = ast.parse(
+        "from django.db import models\nimport enum\n\n\n"
+        "class Kind(models.TextChoices):\n    def __init__(self, *a):\n"
+        "        self.v = helper()\n\n\n"
+        "class Bits(enum.IntFlag):\n    def __new__(cls, v):\n        return 1\n\n\n"
+        "class Meta(metaclass=enum.EnumMeta):\n    def __init__(self, v):\n"
+        "        pass\n\n\n"
+        "class Sub(Kind):\n    def __init__(self, *a):\n        pass\n\n\n"
+        "class Outer:\n    class Mode(enum.Enum):\n        def __init__(self, v):\n"
+        "            pass\n\n\n"
+        "class Plain:\n    def __init__(self):\n        pass\n\n\n"
+        "class Other(Plain):\n    def __init__(self):\n        pass\n"
+    )
+    names, uses = qs._creation_methods(tree)
+    assert names == {
+        "Kind.__init__",
+        "Bits.__new__",
+        "Meta.__init__",
+        "Sub.__init__",
+        "Outer.Mode.__init__",
+    }
+    assert "helper" in uses
 
 
 def test_mapped_global_change_runs_the_whole_group():
@@ -3347,12 +3639,13 @@ def test_module_rule_judges_imported_names_with_the_checkout():
             "X = 2\ntry:\n    import y\nexcept ImportError:\n    X = None\n",
             "changes X, which code",
         ),
-        # A removed function module code still calls, or a default value.
+        # A removed function module code still calls, or a default value
+        # (which calls it at import, so reads it: second review of #3031).
         ("def _a():\n    return 1\nX = [_a()]\n", "X = [_a()]\n", "changes _a"),
         (
             "def s():\n    return 1\ndef f(y=s()):\n    return y\n",
             "def f(y=s()):\n    return y\n",
-            "changes s, which runs when the module is imported",
+            "changes s, which code run at import reads",
         ),
         # Code that runs without a direct call (#2844 review M1): a sorted
         # key, an instance's __init__, __format__ or __str__, an inherited
@@ -3540,6 +3833,45 @@ TEST_FILE = f"{DB}/test_menu.py"
             f"m = import_module('{NAV_MODULE}')\ngetattr(m, 'MENU')\n",
             {"MENU"},
         ),
+        # A literal import_module under an alias, assigned to several or an
+        # annotated name, or read from straight away, through a parent
+        # package too (second review of #3031).
+        (
+            ELSEWHERE,
+            "from importlib import import_module as im\n"
+            f"m = im('{NAV_MODULE}')\nm.MENU\n",
+            {"MENU"},
+        ),
+        (
+            ELSEWHERE,
+            f"import importlib\na = m = importlib.import_module('{NAV_MODULE}')\n"
+            "m.MENU\n",
+            {"MENU"},
+        ),
+        (
+            ELSEWHERE,
+            f"import importlib\nm: object = importlib.import_module('{NAV_MODULE}')\n"
+            "m.MENU\n",
+            {"MENU"},
+        ),
+        (
+            ELSEWHERE,
+            f"import importlib\nimportlib.import_module('{NAV_MODULE}').MENU\n",
+            {"MENU"},
+        ),
+        (
+            ELSEWHERE,
+            "import importlib\n"
+            "importlib.import_module('parishkit.stewardship.accounts').nav.MENU\n",
+            {"MENU"},
+        ),
+        (
+            ELSEWHERE,
+            "import importlib\n"
+            "importlib.import_module('parishkit.stewardship.reports').MENU\n",
+            set(),
+        ),
+        (ELSEWHERE, f"im('{NAV_MODULE}').MENU\n", set()),
         (ELSEWHERE, f"from {NAV_MODULE} import *\nX = MENU\n", {"MENU"}),
         # A star import rebinds every name, used or not, so it is followed
         # as a re-export (#2844 review M3).
@@ -3591,6 +3923,42 @@ def test_local_names_find_every_static_reference(path, source, expected):
     module attribute, string (getattr, monkeypatch, mock.patch) or star."""
     references = qs.module_references(path, source)
     assert qs.local_names(references, NAV_MODULE, "MENU") == expected
+
+
+def test_local_names_find_a_test_tree_module_by_bare_name():
+    """pytest's import path gives a test-tree module bare names too
+    (#2981), each a dotted suffix of its name, so every one refers to it;
+    a ``src`` module is found by its full name only (second review of
+    #3031)."""
+    helper = "tests/stewardship/rule_helpers.py"
+    module = qs.module_name(helper)
+    for source in (
+        "from tests.stewardship.rule_helpers import make\n",
+        "from stewardship.rule_helpers import make\n",
+        "from rule_helpers import make\n",
+        "import rule_helpers\nrule_helpers.make()\n",
+    ):
+        references = qs.module_references(TEST_FILE, source)
+        assert qs.local_names(references, module, "make", helper) == {"make"}
+        assert qs.local_names(references, module, "make") == (
+            {"make"} if source.startswith("from tests.") else set()
+        )
+    references = qs.module_references(TEST_FILE, "from other_helpers import make\n")
+    assert qs.local_names(references, module, "make", helper) == set()
+    # A bare name counts in imports only: strings holding it beside the
+    # name (#2871's ["export", "download"]) do not refer to the module,
+    # while its full dotted name in a string still does.
+    for source, expected in (
+        ('ARGS = ["rule_helpers", "make"]\n', set()),
+        ('patch("rule_helpers.make")\n', set()),
+        ('ARGS = ["tests.stewardship.rule_helpers", "make"]\n', {"make"}),
+        ('patch("tests.stewardship.rule_helpers.make")\n', {"make"}),
+    ):
+        references = qs.module_references(TEST_FILE, source)
+        assert qs.local_names(references, module, "make", helper) == expected
+    references = qs.module_references(ELSEWHERE, "from accounts.nav import MENU\n")
+    nav = "src/parishkit/stewardship/accounts/nav.py"
+    assert qs.local_names(references, NAV_MODULE, "MENU", nav) == set()
 
 
 def test_star_imports_follow_the_modules_all():
@@ -3745,6 +4113,19 @@ def test_module_rule_selects_the_tests_of_every_file_using_a_changed_name(tmp_pa
             {CHARTS: "from .views import DOUBLE\nregister(DOUBLE)\n"},
             f"{NAV}: {CHARTS} reads DOUBLE (as DOUBLE) at import",
         ),
+        # A function reading it runs at import as a default value or a
+        # sorted key there (first review of #3031).
+        (
+            {
+                NAV_USER: "from .nav import menu\n\n\ndef page(size=menu()):\n"
+                "    return size\n"
+            },
+            f"{NAV}: {NAV_USER} reads menu (as menu) at import",
+        ),
+        (
+            {NAV_USER: "from .nav import menu\n\nORDER = sorted([1], key=menu)\n"},
+            f"{NAV}: {NAV_USER} reads menu (as menu) at import",
+        ),
         # Shared test code uses it, or imports a helper that does.
         (
             {f"{DB}/conftest.py": f"from {NAV_MODULE} import LIMIT\n"},
@@ -3757,7 +4138,7 @@ def test_module_rule_selects_the_tests_of_every_file_using_a_changed_name(tmp_pa
         # A candidate that cannot be parsed.
         (
             {UNMAPPED: "# nav\nLIMIT = (\n"},
-            f"cannot scan which files use LIMIT of {NAV}",
+            f"cannot scan which files use LIMIT of {NAV}: {UNMAPPED} cannot be parsed",
         ),
         # The change itself is not attributable.
         (
@@ -3772,6 +4153,43 @@ def test_module_rule_keeps_every_doubt(tmp_path, changes, reason):
     numbers, files, why = module_rules(root, {NAV: NAV_TEXT})(NAV)
     assert numbers is None and files is None
     assert why.startswith(reason)
+
+
+REGISTER = "from .nav import LIMIT\nfrom .tools import register\n\n"
+
+
+@pytest.mark.parametrize(
+    "user,whole",
+    [
+        # Copied at import, also through a value builder: the user's own
+        # tests see the copy.
+        ("from .nav import LIMIT\n\n\ndef page(size=LIMIT):\n    return size\n", False),
+        ("from .nav import LIMIT\n\nY = LIMIT + 1\n", False),
+        ("from .nav import LIMIT\n\nT = timedelta(seconds=LIMIT)\n", False),
+        (
+            "from .nav import LIMIT\n\n\n"
+            "def page(size=timedelta(seconds=LIMIT)):\n    return size\n",
+            False,
+        ),
+        # Handed to code that may keep it, such as a registry (second
+        # review of #3031): a default's call, keyword-only too, or a
+        # sorted key.
+        (REGISTER + "\ndef page(size=register(LIMIT)):\n    return size\n", True),
+        (REGISTER + "\ndef page(*, size=register(LIMIT)):\n    return size\n", True),
+        (REGISTER + "ORDER = sorted([LIMIT], key=register)\n", True),
+    ],
+)
+def test_module_rule_judges_a_constant_passed_at_import(tmp_path, user, whole):
+    """A default or simple value copying a changed constant keeps the
+    module rule narrow; one handing it to code at import runs the whole
+    group, as a module-level ``register(LIMIT)`` does."""
+    root = checkout(tmp_path, {**MODULE_FILES, NAV_USER: user})
+    numbers, _, why = module_rules(root, {NAV: NAV_TEXT})(NAV)
+    if whole:
+        assert numbers is None
+        assert why == f"{NAV}: {NAV_USER} reads LIMIT (as LIMIT) at import"
+    else:
+        assert numbers == {0, 1, 2, 3, 4}
 
 
 def test_module_rule_doubts_an_unreadable_tree_and_stops_at_its_deadline(tmp_path):
@@ -4365,3 +4783,531 @@ def test_real_tree_module_rule_with_a_synthetic_map():
     )
     numbers, files, why = rules(tags)
     assert numbers is None and "other than undecorated functions" in why
+
+
+# Classes and functions another file's import-time code runs (#3031).
+RULES = "src/parishkit/stewardship/web/rules.py"
+RULES_MODULE = "parishkit.stewardship.web.rules"
+RULES_TEXT = (
+    "def compute():\n    return 1\n\n\n"
+    "class Rule:\n    def __init__(self):\n        self.rate = compute()\n\n\n"
+    "def make_rule():\n    return Rule()\n"
+)
+RULE_INIT = RULES_TEXT.replace("compute()\n", "compute() + 1\n")
+RULE_USER = "src/parishkit/stewardship/accounts/rule_forms.py"
+RULE_TEST = f"{DB}/test_rules_postgresql.py"
+RULE_HELPER = "tests/stewardship/rule_helpers.py"
+IMPORT_RULE = f"from {RULES_MODULE} import Rule\n"
+
+
+def cross_module(root, path, old, new, clock=None):
+    """``global_change`` of ``path`` with the cross-module check over the
+    checkout at ``root``, wired as ``decide_shadow`` wires it."""
+    texts = {
+        item.relative_to(root).as_posix(): item.read_text()
+        for item in qs._graph_files(root)
+    }
+    scan = qs.CheckoutScan(root, lambda: texts)
+
+    def elsewhere(names, deadline):
+        """The scan of ``path``'s names, within the deadline."""
+        scan.deadline = deadline
+        return scan.run_at_import(path, names)
+
+    return qs.global_change(old, new, clock=clock, elsewhere=elsewhere)
+
+
+def used_at_import(user, name):
+    """The reason for a Rule.__init__ change ``user`` runs as ``name``."""
+    return f"changes Rule.__init__, which {user} can run at import (as {name})"
+
+
+@pytest.mark.parametrize(
+    "files,new,reason",
+    [
+        # Built in another module's class body (content_forms' RuleField) ...
+        (
+            {RULE_USER: IMPORT_RULE + "\n\nclass Form:\n    field = Rule()\n"},
+            RULE_INIT,
+            used_at_import(RULE_USER, "Rule"),
+        ),
+        # ... at its module level, through a relative import's alias or the
+        # module object ...
+        (
+            {RULE_USER: "from ..web.rules import Rule as R\n\nDEFAULT = R()\n"},
+            RULE_INIT,
+            used_at_import(RULE_USER, "R"),
+        ),
+        (
+            {
+                RULE_USER: "from parishkit.stewardship.web import rules\n\n"
+                "DEFAULT = rules.Rule()\n"
+            },
+            RULE_INIT,
+            used_at_import(RULE_USER, "Rule"),
+        ),
+        # ... subclassed, or built through a re-export ...
+        (
+            {RULE_USER: IMPORT_RULE + "\n\nclass Strict(Rule):\n    pass\n"},
+            RULE_INIT,
+            used_at_import(RULE_USER, "Rule"),
+        ),
+        (
+            {
+                "src/parishkit/stewardship/web/__init__.py": (
+                    "from .rules import Rule\n"
+                ),
+                RULE_USER: "from parishkit.stewardship.web import Rule\n\n"
+                "DEFAULT = Rule()\n",
+            },
+            RULE_INIT,
+            used_at_import(RULE_USER, "Rule"),
+        ),
+        (
+            {
+                "src/parishkit/stewardship/web/__init__.py": (
+                    "from .rules import *  # noqa: F403\n"
+                ),
+                RULE_USER: "from parishkit.stewardship.web import Rule\n\n"
+                "DEFAULT = Rule()\n",
+            },
+            RULE_INIT,
+            used_at_import(RULE_USER, "Rule"),
+        ),
+        # ... under a name a simple assignment binds ...
+        (
+            {RULE_USER: IMPORT_RULE + "\nKind = Rule\nDEFAULT = Kind()\n"},
+            RULE_INIT,
+            used_at_import(RULE_USER, "Kind"),
+        ),
+        # ... through the file's own factory another module calls at import,
+        # or a factory of its own that a third module calls there.
+        (
+            {
+                RULE_USER: f"from {RULES_MODULE} import make_rule\n\n"
+                "DEFAULT = make_rule()\n"
+            },
+            RULE_INIT,
+            used_at_import(RULE_USER, "make_rule"),
+        ),
+        (
+            {
+                RULE_USER: IMPORT_RULE + "\n\ndef build():\n    return Rule()\n",
+                "src/parishkit/stewardship/reports/rows.py": (
+                    "from ..accounts.rule_forms import build\n\nROW = build()\n"
+                ),
+            },
+            RULE_INIT,
+            used_at_import("src/parishkit/stewardship/reports/rows.py", "build"),
+        ),
+        # A test module building it while pytest collects it.
+        (
+            {RULE_TEST: IMPORT_RULE + "\nCASES = [Rule()]\n"},
+            RULE_INIT,
+            used_at_import(RULE_TEST, "Rule"),
+        ),
+        # A top-level function's default value and a simple value's call
+        # (a sorted key) run at import too (first review of #3031): directly,
+        # sync or async, under an alias, through a re-export, through a
+        # third file's factory, and in a database test module. The key is
+        # the bare callable, so the value stays simple (a call there would
+        # make it module-level code, which was already read).
+        *(
+            (files, RULE_INIT, used_at_import(user, name))
+            for form in (
+                "def f(a={}()):\n    return a\n",
+                "async def f(*, a={}()):\n    return a\n",
+                "ORDER = sorted([1, 2], key={})\n",
+            )
+            for files, user, name in (
+                (
+                    {RULE_USER: IMPORT_RULE + "\n\n" + form.format("Rule")},
+                    RULE_USER,
+                    "Rule",
+                ),
+                (
+                    {
+                        RULE_USER: IMPORT_RULE
+                        + "\nKind = Rule\n\n\n"
+                        + form.format("Kind")
+                    },
+                    RULE_USER,
+                    "Kind",
+                ),
+                (
+                    {
+                        "src/parishkit/stewardship/web/__init__.py": (
+                            "from .rules import Rule\n"
+                        ),
+                        RULE_USER: "from parishkit.stewardship.web import Rule\n\n\n"
+                        + form.format("Rule"),
+                    },
+                    RULE_USER,
+                    "Rule",
+                ),
+                (
+                    {
+                        RULE_USER: IMPORT_RULE
+                        + "\n\ndef build():\n    return Rule()\n",
+                        "src/parishkit/stewardship/reports/rows.py": (
+                            "from ..accounts.rule_forms import build\n\n\n"
+                            + form.format("build")
+                        ),
+                    },
+                    "src/parishkit/stewardship/reports/rows.py",
+                    "build",
+                ),
+                (
+                    {RULE_TEST: IMPORT_RULE + "\n\n" + form.format("Rule")},
+                    RULE_TEST,
+                    "Rule",
+                ),
+            )
+        ),
+        # A literal getattr of the module, and a module a literal
+        # import_module binds, are read like an attribute.
+        (
+            {
+                RULE_USER: "from parishkit.stewardship.web import rules\n\n"
+                'DEFAULT = getattr(rules, "Rule")()\n'
+            },
+            RULE_INIT,
+            used_at_import(RULE_USER, "Rule"),
+        ),
+        (
+            {
+                RULE_USER: "import importlib\n\n"
+                f'rules = importlib.import_module("{RULES_MODULE}")\n'
+                "DEFAULT = rules.Rule()\n"
+            },
+            RULE_INIT,
+            used_at_import(RULE_USER, "Rule"),
+        ),
+        # Second review of #3031: import_module under an alias, read from
+        # straight away, or assigned to an annotated or several names; a
+        # builtins.getattr, vars() or __dict__ key.
+        *(
+            ({RULE_USER: user}, RULE_INIT, used_at_import(RULE_USER, "Rule"))
+            for user in (
+                "from importlib import import_module as im\n\n"
+                f'rules = im("{RULES_MODULE}")\nDEFAULT = rules.Rule()\n',
+                "import importlib\n\n"
+                f'DEFAULT = importlib.import_module("{RULES_MODULE}").Rule()\n',
+                "import importlib\n\n"
+                f'rules: object = importlib.import_module("{RULES_MODULE}")\n'
+                "DEFAULT = rules.Rule()\n",
+                "import importlib\n\n"
+                f'first = rules = importlib.import_module("{RULES_MODULE}")\n'
+                "DEFAULT = rules.Rule()\n",
+                "import builtins\n\nfrom parishkit.stewardship.web import rules\n\n"
+                'DEFAULT = builtins.getattr(rules, "Rule")()\n',
+                "from parishkit.stewardship.web import rules\n\n"
+                'DEFAULT = vars(rules)["Rule"]()\n',
+                "from parishkit.stewardship.web import rules\n\n"
+                'DEFAULT = rules.__dict__["Rule"]()\n',
+            )
+        ),
+        # A test-tree helper building it, which a database test calls at
+        # collection, imported by its tests.… name or by a bare one pytest
+        # resolves (second review of #3031, as #2981 does for the graph).
+        *(
+            (
+                {
+                    RULE_HELPER: IMPORT_RULE + "\n\ndef make():\n    return Rule()\n",
+                    RULE_TEST: f"from {spec} import make\n\nCASES = [make()]\n",
+                },
+                RULE_INIT,
+                used_at_import(RULE_TEST, "make"),
+            )
+            for spec in (
+                "tests.stewardship.rule_helpers",
+                "stewardship.rule_helpers",
+                "rule_helpers",
+            )
+        ),
+        # What an annotation runs (Rule[int]: Rule.__class_getitem__) when
+        # a def runs, or a module-level annotated value is bound, reaches
+        # the class (second review of #3031) ...
+        *(
+            (
+                {RULE_USER: IMPORT_RULE + "\n\n" + form},
+                RULE_INIT,
+                used_at_import(RULE_USER, "Rule"),
+            )
+            for form in (
+                "def f(a: Rule[int]):\n    return a\n",
+                "def f(*args: Rule[int]) -> None:\n    return None\n",
+                "def f() -> Rule[int]:\n    return 1\n",
+                "class K:\n    def m(self, *, a: Rule[int]):\n        return a\n",
+                "X: Rule[int] = 1\n",
+            )
+        ),
+        # ... while a bare annotation only reads the name.
+        *(
+            ({RULE_USER: IMPORT_RULE + "\n\n" + form}, RULE_INIT, None)
+            for form in (
+                "def f(a: Rule) -> Rule:\n    return a\n",
+                "class K:\n    def m(self, a: Rule):\n        return a\n",
+                "def f(a: list[Rule]):\n    return a\n",
+            )
+        ),
+        # A function a class built elsewhere calls runs the whole group; a
+        # top-level function another module calls at import, which no class
+        # reads, is left out by design (see _used_elsewhere).
+        (
+            {RULE_USER: IMPORT_RULE + "\nDEFAULT = Rule()\n"},
+            RULES_TEXT.replace("return 1", "return 2"),
+            f"changes compute, which {RULE_USER} can run at import (as Rule)",
+        ),
+        (
+            {RULE_USER: f"from {RULES_MODULE} import compute\n\nLIMIT = compute()\n"},
+            RULES_TEXT.replace("return 1", "return 2"),
+            None,
+        ),
+        # Nothing runs it at import: a function body, a table storing it, a
+        # URL pattern's view, or no other file at all.
+        (
+            {RULE_USER: IMPORT_RULE + "\n\ndef build():\n    return Rule()\n"},
+            RULE_INIT,
+            None,
+        ),
+        ({RULE_USER: IMPORT_RULE + "\nKINDS = {'a': Rule}\n"}, RULE_INIT, None),
+        (
+            {
+                RULE_USER: "from django.urls import path\n\n"
+                f"from {RULES_MODULE} import make_rule\n\n"
+                "urlpatterns = [path('x', make_rule)]\n"
+            },
+            RULE_INIT,
+            None,
+        ),
+        ({}, RULE_INIT, None),
+    ],
+)
+def test_global_change_runs_what_other_files_run_at_import(
+    tmp_path, files, new, reason
+):
+    """A changed function whose class or top-level function another file's
+    import-time code can run, directly, through any rebinding or through a
+    function it calls there, is a global change; one only function bodies
+    or stored references reach is not (#3031)."""
+    root = checkout(tmp_path, {RULES: new, **files})
+    assert qs.global_change(RULES_TEXT, new) is None
+    assert cross_module(root, RULES, RULES_TEXT, new) == reason
+
+
+def test_global_change_follows_an_instance_built_in_another_module(tmp_path):
+    """The second #3023 review's case 1: K's __init__ calls c.m() on an
+    instance another module's function builds, and module code passes it
+    to K. Not by C.m's bare name: C is reached because the factory reading
+    C is called at import (#3031)."""
+    text = (
+        "from .factory import make\n\n\n"
+        "class C:\n    def m(self):\n        return 1\n\n\n"
+        "class K:\n    def __init__(self, c):\n        self.v = c.m()\n\n\n"
+        "V = K(make())\n"
+    )
+    factory = "def make():\n    from .rules import C\n\n    return C()\n"
+    new = text.replace("return 1", "return 2")
+    root = checkout(
+        tmp_path, {RULES: new, "src/parishkit/stewardship/web/factory.py": factory}
+    )
+    assert qs.global_change(text, new) is None
+    assert cross_module(root, RULES, text, new) == (
+        f"changes C.m, which {RULES} can run at import (as make)"
+    )
+
+
+def test_cross_module_check_doubts_and_budget_run_the_whole_group(
+    tmp_path, monkeypatch
+):
+    """An unscannable checkout, a spent cap and an unexpected error each run
+    the whole group, with a reason; the scan gets the cap left on the
+    diff's clock as its deadline (#3031)."""
+    root = checkout(tmp_path, {RULES: RULE_INIT})
+    before, after = ast.parse(RULES_TEXT), ast.parse(RULE_INIT)
+    scan = qs.CheckoutScan(root, lambda: None)
+
+    def unreadable(names, deadline):
+        """A scan whose test sources cannot be read."""
+        return scan.run_at_import(RULES, names)
+
+    assert qs.import_time_method(before, after, elsewhere=unreadable) == (
+        "cannot be checked for code run at import: cannot scan which files "
+        f"use Rule of {RULES}"
+    )
+    # A candidate that cannot be parsed.
+    root = checkout(
+        tmp_path / "broken", {RULES: RULE_INIT, RULE_USER: "# rules\nRule = (\n"}
+    )
+    assert cross_module(root, RULES, RULES_TEXT, RULE_INIT) == (
+        "cannot be checked for code run at import: cannot scan which files "
+        f"use Rule of {RULES}: {RULE_USER} cannot be parsed"
+    )
+    # The scan's deadline is what the diff's clock leaves of the cap.
+    deadlines = []
+
+    def spent(names, deadline):
+        """Note the deadline, then find it passed."""
+        deadlines.append(deadline)
+        raise qs.ModuleBudget
+
+    ticks = iter([100.0, 101.0])
+    monkeypatch.setattr(qs.time, "monotonic", lambda: next(ticks))
+    clock = {"seconds": 10.0}
+    why = qs.import_time_method(before, after, clock, spent)
+    assert deadlines == [100.0 + qs.IMPORT_BUDGET_SECONDS - 10.0]
+    assert why == (
+        "was not checked for code run at import: its "
+        f"{qs.IMPORT_BUDGET_SECONDS} s cap was spent after 11.0 s"
+    )
+    monkeypatch.undo()
+
+    def broken(names, deadline):
+        """An unexpected error."""
+        raise RuntimeError("source text")
+
+    assert qs.global_change(RULES_TEXT, RULE_INIT, elsewhere=broken) == (
+        "cannot be checked for code run at import (RuntimeError)"
+    )
+    # The scan itself stops at its deadline.
+    scan = qs.CheckoutScan(root, lambda: {}, deadline=time.monotonic() - 1)
+    with pytest.raises(qs.ModuleBudget):
+        scan.run_at_import(RULES, ["Rule"])
+
+
+def test_cross_module_check_runs_only_for_changed_functions(tmp_path):
+    """No changed function, or none a class owns or reads, means no scan;
+    a same-file reason needs none (#3031)."""
+    calls = []
+
+    def recorded(names, deadline):
+        """Note each scan."""
+        calls.append(sorted(names))
+
+    text = RULES_TEXT + "\nX = make_rule()\n"
+    assert qs.global_change(RULES_TEXT, RULES_TEXT + "\n", elsewhere=recorded) is None
+    assert (
+        qs.global_change(
+            text, text.replace("compute()\n", "compute() + 1\n"), elsewhere=recorded
+        )
+        == f"changes Rule.__init__, {AT_IMPORT}"
+    )
+    changed = RULES_TEXT.replace("return Rule()", "return Rule() or None")
+    assert qs.global_change(RULES_TEXT, changed, elsewhere=recorded) is None
+    assert calls == []
+    # The starts: each class owning or reading a changed function, and the
+    # file's top-level names reading one.
+    assert qs.global_change(RULES_TEXT, RULE_INIT, elsewhere=recorded) is None
+    changed = RULES_TEXT.replace("return 1", "return 2")
+    assert qs.global_change(RULES_TEXT, changed, elsewhere=recorded) is None
+    assert calls == [["Rule", "make_rule"]] * 2
+
+
+def test_module_rule_runs_what_other_files_run_at_import(tmp_path):
+    """The module rule shares the cross-module check: a changed constant
+    beside a body change to a class another file builds at import runs the
+    whole group (#3031)."""
+    old = "LIMIT = 1\n" + RULES_TEXT
+    new = "LIMIT = 2\n" + RULE_INIT
+    user = IMPORT_RULE + "\n\nclass Form:\n    field = Rule()\n"
+    root = checkout(tmp_path, {RULES: new, RULE_USER: user})
+    test_map = {**MODULE_MAP, "files": {RULES: [0], RULE_USER: [1]}}
+    assert module_rules(root, {RULES: old}, test_map)(RULES) == (
+        None,
+        None,
+        f"{RULES} {used_at_import(RULE_USER, 'Rule')}",
+    )
+    root = checkout(tmp_path / "unread", {RULES: new, RULE_USER: user})
+    rules = module_rules(root, {RULES: old}, test_map, sources=lambda: None)
+    assert rules(RULES) == (
+        None,
+        None,
+        f"{RULES}: cannot scan which files use Rule of {RULES}",
+    )
+    # Built only in a function body: the constant's own rule applies.
+    root = checkout(
+        tmp_path / "idle",
+        {RULES: new, RULE_USER: IMPORT_RULE + "\n\ndef build():\n    return Rule()\n"},
+    )
+    numbers, _, entry = module_rules(root, {RULES: old}, test_map)(RULES)
+    assert numbers == {0} and entry["names"] == ["LIMIT"]
+
+
+def test_decisions_run_the_whole_group_for_a_class_another_file_builds(tmp_path):
+    """decide_shadow wires the cross-module check into the applied (strict)
+    and every shadow decision, over the checkout (#3031)."""
+    text = RULES_TEXT
+    user = "src/parishkit/stewardship/accounts/rule_forms.py"
+    built = "from parishkit.stewardship.forms import Rule\n\nDEFAULT = Rule()\n"
+    root, mapped, base = pull_request(
+        tmp_path,
+        {},
+        {FORMS: RULE_INIT},
+        {FORMS: text, user: built},
+    )
+    row = {**run(7), "headSha": mapped}
+    tools = RepoTools([row], maps={"7": MAP})
+    strict, refined, _, own, _ = qs.decide_shadow(
+        root, tmp_path / "maps", 14, tools, own=True
+    )
+    for decision in (strict, refined, own["strict"], own["refined"], own["module"]):
+        assert decision[0] is None
+        assert decision[1].endswith(f"{FORMS} {used_at_import(user, 'Rule')}")
+    # Built only in a function body, the change stays narrow.
+    idle = built.replace("DEFAULT = Rule()", "def f():\n    return Rule()")
+    root, mapped, base = pull_request(
+        tmp_path / "idle", {}, {FORMS: RULE_INIT}, {FORMS: text, user: idle}
+    )
+    row = {**run(7), "headSha": mapped}
+    strict = qs.decide(
+        root, tmp_path / "maps-idle", 14, RepoTools([row], maps={"7": MAP})
+    )
+    assert strict[0] is not None and strict[0]["tests"] == [TESTS[0]]
+
+
+def test_real_classes_other_files_build_at_import():
+    """On the real tree, the issue's three examples run the whole group
+    through the cross-module check and only through it (#3031):
+    content_forms.py's class body builds RuleField, campaign_forms.py's
+    TimezoneField, and parishsoft_source.py's module level a RetryPolicy."""
+    cases = [
+        (
+            "src/parishkit/stewardship/web/field_rules.py",
+            '        """Build the text field, then give it the rule\'s '
+            'attributes."""\n',
+            "RuleField.__init__",
+            "src/parishkit/stewardship/accounts/content_forms.py",
+        ),
+        (
+            "src/parishkit/stewardship/accounts/timezone_field.py",
+            "        super().__init__(choices=canonical_choices, **kwargs)\n",
+            "TimezoneField.__init__",
+            "src/parishkit/stewardship/accounts/campaign_forms.py",
+        ),
+        (
+            "src/parishkit/retry.py",
+            '            raise ValueError("attempts must be at least 1")\n',
+            "RetryPolicy.__post_init__",
+            "src/parishkit/parishsoft_source.py",
+        ),
+    ]
+    texts = {
+        item.relative_to(ROOT).as_posix(): item.read_text()
+        for item in qs._graph_files(ROOT)
+    }
+    scan = qs.CheckoutScan(ROOT, lambda: texts)
+    for path, line, name, user in cases:
+        text = (ROOT / path).read_text()
+        assert text.count(line) == 1
+        new = text.replace(line, line + line.replace(line.strip(), "pass"))
+        assert qs.global_change(text, new) is None
+        why = cross_module(ROOT, path, text, new)
+        assert why.startswith(f"changes {name}, which src/") and why.endswith(
+            "can run at import (as " + name.partition(".")[0] + ")"
+        )
+        # The issue's user reads the class at import itself.
+        local = qs.local_names(
+            scan.references(user), qs.module_name(path), name.partition(".")[0]
+        )
+        assert local & scan.summary(user)["calls"]
