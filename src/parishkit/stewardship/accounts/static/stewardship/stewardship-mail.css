@@ -88,14 +88,26 @@
 .send-progress-review { margin: var(--s4) 0 0; padding-inline-start: var(--s5); }
 .send-progress-last { font-weight: 500; }
 
-/* Stop this send's region and Send to the rest's offer line, last on the
-   page. The line's space always holds a button and a line of words, or
-   three lines of words (Send to the rest being applied has no button but the
-   longest words, three lines at laptop width in Linux's wide DejaVu font),
-   so its coming or going never moves what is above it (UI-R-011); words that
-   wrap at phone width only grow it downward, under the region's hover hold. */
+/* Stop this send's region and Send to the rest's offer line, last in
+   #send-stop (only the site footer is below it). The line's space is
+   reserved at its tallest state's height, so at the default text size it
+   is one height in every state, and its coming, going or changing state
+   moves nothing (UI-R-011, #2956). The tallest states (changing, notdue,
+   rule) are words, then a button's line. Measured in Linux's wide DejaVu
+   font with the widest times the line shows, their words take up to two
+   lines on a window wider than 40rem, three down to 30rem, four down to
+   26rem, five down to 22rem and six below that; each band's narrow edge
+   is at least 7px wider than where its words would take another line.
+   With larger text the words wrap further than any reservation that is
+   not mostly blank at the default size, so there the line can still
+   change height, but only its bottom edge moves: it never moves what is
+   above it, and its words change only under the region's hover hold. */
 .send-stop-offer p { margin: 0 0 var(--s2); }
-.send-rest-slot { min-height: max(calc(var(--control-h) + 1.75rem), 3lh); }
+.send-rest-slot { min-height: calc(2lh + var(--control-h)); }
+@media (max-width: 40rem) { .send-rest-slot { min-height: calc(3lh + var(--control-h)); } }
+@media (max-width: 30rem) { .send-rest-slot { min-height: calc(4lh + var(--control-h)); } }
+@media (max-width: 26rem) { .send-rest-slot { min-height: calc(5lh + var(--control-h)); } }
+@media (max-width: 22rem) { .send-rest-slot { min-height: calc(6lh + var(--control-h)); } }
 .send-rest-slot p { margin: 0; }
 .send-rest-slot p .btn { margin-inline-start: var(--s2); vertical-align: middle; }
 #send-stop ul { padding-inline-start: var(--s5); }

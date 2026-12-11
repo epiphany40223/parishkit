@@ -631,18 +631,63 @@ def test_send_to_the_rest_passes_axe_and_fits_the_phone(
         visible(preview.get_by_role("button", name="Keep it stopped"))
 
 
-@pytest.mark.parametrize("browser_engine", ["chromium"], indirect=True)
-def test_the_offer_lines_space_is_kept_whether_or_not_it_offers(page, component_origin):
-    """No layout shift (UI-R-011): at laptop width the offer line's space is
-    the same height with no stopped send, with the button, and while Send
-    to the rest is being applied (no button), so the line coming or going
-    moves nothing. (It is last on the page, so at a phone's width longer
-    words only grow it downward.)"""
-    page.set_viewport_size({"width": 1280, "height": 900})
-    heights = {}
-    for path in (REST_NONE, REST_PAGE, REST_OFFERS["pending"], REST_OFFERS["nobody"]):
-        page.goto(component_origin + path)
-        heights[path] = page.locator("#send-stop [data-rest-slot]").evaluate(
-            "node => Math.round(node.getBoundingClientRect().height)"
-        )
-    assert len(set(heights.values())) == 1, heights
+# The offer line in every state: no stopped send, ready, then each other
+# state (being applied, another change waits, not due yet, still sending,
+# not sure it arrived, nobody left, the first-minute rule).
+REST_LINES = {"none": REST_NONE, "ready": REST_PAGE, **REST_OFFERS}
+# The slot's height and its top on the page.
+SLOT = """() => {
+  const slot = document.querySelector('#send-stop [data-rest-slot]');
+  const box = slot.getBoundingClientRect();
+  return {height: box.height, top: box.top + scrollY};
+}"""
+
+
+def slot_in_each_state(page, origin, font="100%"):
+    """The offer line's slot in each of REST_LINES, with the root text size
+    ``font``.
+
+    200% set inline on the root stands in for a reader's larger default
+    text only roughly: rem in a media query is the browser's default size,
+    not the root's, so the slot's reserved lines still follow the window's
+    breakpoints at their default-size widths. The top-never-moves check
+    holds whatever the reservation is, so the stand-in is enough for it.
+    """
+    drawn = {}
+    for state, path in REST_LINES.items():
+        page.goto(origin + path)
+        page.evaluate(f"document.documentElement.style.fontSize = '{font}'")
+        drawn[state] = page.evaluate(SLOT)
+    return drawn
+
+
+@ENGINES
+@pytest.mark.parametrize(
+    "width", [320, 352, 353, 390, 416, 417, 480, 481, 640, 641, 960, 1280]
+)
+def test_the_offer_lines_space_is_one_height_in_every_state(
+    page, component_origin, width
+):
+    """No layout shift (UI-R-011, #2956): at the default text size the offer
+    line's space is the same height in every state, at a phone's width and
+    on either side of each breakpoint (22rem, 26rem, 30rem, 40rem) as at a
+    laptop's, so its coming, going or changing state moves nothing, not
+    even the site footer below it. Measured in Linux's wide DejaVu font,
+    with the widest times the line shows; the changing, notdue and rule
+    states have the longest words, so they wrap the most."""
+    page.set_viewport_size({"width": width, "height": 900})
+    drawn = slot_in_each_state(page, component_origin)
+    assert len({round(slot["height"], 1) for slot in drawn.values()}) == 1, drawn
+    assert len({round(slot["top"], 1) for slot in drawn.values()}) == 1, drawn
+
+
+@ENGINES
+@pytest.mark.parametrize("width", [320, 1280])
+def test_larger_text_moves_nothing_above_the_offer_line(page, component_origin, width):
+    """With 200% text the words wrap further than the space reserves (a
+    reservation for them would be mostly blank at the default size), so the
+    line's height still changes with its state (#2956), but only its bottom
+    edge moves: the line's top, and so everything above it, stays put."""
+    page.set_viewport_size({"width": width, "height": 900})
+    drawn = slot_in_each_state(page, component_origin, "200%")
+    assert len({round(slot["top"], 1) for slot in drawn.values()}) == 1, drawn
