@@ -637,9 +637,9 @@ def test_expiry_after_definite_rejection_warns_changes_were_not_saved(
     expect(page.locator(".family-nav")).to_be_visible()
     page.clock.fast_forward(3_700_000)
     expect(page.locator("#session-expired")).to_contain_text(
-        "Unsubmitted changes have not been saved"
+        "Answers you had not submitted were not sent to the parish."
     )
-    assert "check your last submission time" not in page.locator("main").inner_text()
+    expect(page.get_by_text("check your last submission time")).to_be_hidden()
 
 
 @pytest.mark.parametrize("retry", ["forbidden", "validation"])
@@ -676,10 +676,9 @@ def test_uncertain_submit_survives_a_definitely_rejected_retry(
     expect(page.locator("#session-expired")).to_contain_text(
         "check your last submission time"
     )
-    assert (
-        "Unsubmitted changes have not been saved"
-        not in page.locator("main").inner_text()
-    )
+    expect(
+        page.get_by_text("Answers you had not submitted were not sent to the parish.")
+    ).to_be_hidden()
 
 
 @pytest.mark.parametrize("testing", [True, False])
@@ -698,11 +697,11 @@ def test_form_load_failure_offers_a_retry(page, component_origin, testing):
     prepare(page, component_origin, testing=testing, load=load)
     retry = page.get_by_role("button", name="Try again")
     expect(retry).to_be_visible()
-    expect(page.locator("#family-flow-message")).to_contain_text("could not be loaded")
-    # The screen still has exactly one h1, the campaign's name (#2648)...
+    expect(page.locator("#family-flow-message")).to_contain_text("couldn't be loaded")
+    # The screen still has exactly one h1, saying what happened (#2648, #3086)...
     title = page.get_by_role("heading", level=1)
     expect(title).to_have_count(1)
-    expect(title).to_have_text(page.locator(".fam-campaign").inner_text())
+    expect(title).to_have_text("The form didn't load")
     retry.click()
     expect(page.locator("[data-step-link]").first).to_be_attached()
     expect(page.locator("#family-entry")).to_be_hidden()
@@ -722,16 +721,16 @@ def test_session_timeout_shows_one_notice_under_the_testing_banner(
     page.clock.fast_forward(3_700_000)
     notice = page.locator("#session-expired")
     expect(notice).to_be_visible()
-    expect(notice).to_contain_text("Your session has ended.")
+    expect(notice).to_contain_text("after an hour without activity")
     links = page.get_by_role("link", name="Sign in again")
     expect(links).to_have_count(1)
     expect(links).to_have_attribute("href", "/")
     expect(page.locator("#family-flow-message")).to_be_hidden()
     assert page.locator("#session-warning").is_hidden()
-    # The emptied screen keeps exactly one h1, the campaign's name (#2648).
+    # The emptied screen keeps exactly one h1, saying so (#2648, #3086).
     title = page.get_by_role("heading", level=1)
     expect(title).to_have_count(1)
-    expect(title).to_have_text(page.locator(".fam-campaign").inner_text())
+    expect(title).to_have_text("Your session has ended")
     banner = page.get_by_text("Testing mode:", exact=False)
     if testing:
         # The Testing banner comes before (above) the session notice.
@@ -792,7 +791,9 @@ def test_a_refused_beat_ends_the_tab_at_once(page, component_origin, endpoint):
     page.clock.fast_forward(6 * 60 * 1000 if endpoint == "keepalive" else 31_000)
     recorded(page, refused, 1)
     expect(notice).to_be_visible()
-    expect(notice).to_contain_text("Unsubmitted changes have not been saved")
+    expect(notice).to_contain_text(
+        "Answers you had not submitted were not sent to the parish."
+    )
     expect(page.get_by_label("First name (required)")).to_have_count(0)
     expect(page.locator("#session-warning")).to_be_hidden()
     expect(page.get_by_role("link", name="Sign in again")).to_have_count(1)
@@ -827,9 +828,9 @@ def test_temporary_outage_on_submit_keeps_answers_and_is_not_uncertain(
     # A later expiry must not suggest that the refused Submit may have landed.
     page.clock.fast_forward(3_700_000)
     expect(page.locator("#session-expired")).to_contain_text(
-        "Unsubmitted changes have not been saved"
+        "Answers you had not submitted were not sent to the parish."
     )
-    assert "check your last submission time" not in page.locator("main").inner_text()
+    expect(page.get_by_text("check your last submission time")).to_be_hidden()
 
 
 def test_form_opened_in_second_tab_keeps_first_tab_edits(page, component_origin):

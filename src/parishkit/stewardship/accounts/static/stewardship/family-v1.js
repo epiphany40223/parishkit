@@ -20,12 +20,21 @@
   // The family's icon sprite (parishkit/icons.svg), named by family.html so
   // its static address is the server's.
   const ICONS = root.dataset.icons || "";
-  // The screen's h1 (the campaign's name, family.html) while no page of the
-  // form is drawn (#2648): every drawn screen brings its own h1 (frame()
-  // hides this one); the session-ended, load-failure and maintenance
-  // screens show it, so each screen has exactly one.
+  // The screen's h1 (family.html) while no page of the form is drawn
+  // (#2648): every drawn screen brings its own h1 (frame() hides this one);
+  // the session-ended, load-failure and maintenance screens show it, each
+  // with its own words (data-*-text, #3086), so each screen has one.
   const screenTitle = document.getElementById("family-title");
-  const showTitle = (shown) => { if (screenTitle) screenTitle.hidden = !shown; };
+  function showTitle(shown, kind = null) {
+    // Show or hide the screen's h1; shown, it has ``kind``'s words (ended,
+    // failed or maintenance) and focus, so the reader starts there.
+    if (!screenTitle) return;
+    screenTitle.hidden = !shown;
+    if (!shown) return;
+    const words = kind && screenTitle.dataset[kind + "Text"];
+    if (words) screenTitle.textContent = words;
+    focusTop(screenTitle);
+  }
   let form = null, answers = null, initial = null, busy = false, finished = false;
   let accepted = false, submissionAttempted = false;
   let uncertainSubmission = false;
@@ -109,14 +118,17 @@
   // Family's financial records or choices.
   const REFRESHED_FINANCIAL = "Financial records or choices changed. " +
     "Review the updated information before submitting again.";
-  function say(text) {
+  function say(text, kind = null) {
     // The flow's one message, as a family notice: its icon, then the words
     // (and, for refused fields, the list fieldErrors adds). Its text is
     // exactly the words, as before (#2648). Emptied by textContent, which
     // even a browser too old for the form has, so its Try again still shows.
+    // A ``kind`` ("warning" for a failed load, #3086) gives the notice its
+    // colour and icon (UI-R-022); else it is neutral, with the info icon.
     message.textContent = "";
+    message.className = kind ? "notice notice-" + kind : "notice";
     if (text) {
-      icon("info", message);
+      icon(kind || "info", message);
       node("p", text, node("div", null, message, {class: "notice-body"}));
     }
     message.hidden = !text;
@@ -329,22 +341,22 @@
     actions.replaceChildren();
   }
   function expired() {
+    // The session-ended screen (#3086): the form emptied, its focused h1,
+    // and family.html's block, whose notice has the reason
+    // family-session-v1.js showed and either the unsent line or, after an
+    // uncertain submission, the check-it line.
     if (accepted) return;
     clear();
     finished = true;
     cancel.hidden = true;
-    // The single red notice (family.html) says so and links to sign-in; a
-    // server rejection can end the session before the timer does. Only an
-    // uncertain submission changes its wording.
     say("");
-    showTitle(true);
-    const notice = document.getElementById("session-expired");
-    notice.querySelector("[data-session-expired-text]").textContent = submissionAttempted ?
-      "Your session has ended. If you just submitted, sign in again to check your last submission time." :
-      "Your session has ended. Unsubmitted changes have not been saved.";
-    notice.dataset.expired = "";
-    notice.hidden = false;
+    const screen = document.getElementById("session-expired");
+    screen.querySelector("[data-session-unsent]").hidden = submissionAttempted;
+    screen.querySelector("[data-session-uncertain]").hidden = !submissionAttempted;
+    screen.dataset.expired = "";
+    screen.hidden = false;
     document.getElementById("session-warning").hidden = true;
+    showTitle(true, "ended");
   }
   // Set when the server says an Administrator closed the portal for maintenance.
   let closedForMaintenance = false;
@@ -355,7 +367,14 @@
       headers: {"Content-Type": "application/json", "X-CSRFToken": csrf,
         "Accept": "application/json"}, body: JSON.stringify(body)
     });
-    if (response.status === 403) { submissionAttempted = uncertainSubmission; expired(); return null; }
+    if (response.status === 403) {
+      // family-session-v1.js marks why and announces the end (calling
+      // expired() once); expired() then words the screen for this request.
+      submissionAttempted = uncertainSubmission;
+      document.dispatchEvent(new Event("stewardship:family-refused"));
+      expired();
+      return null;
+    }
     if (response.status === 503 && response.headers.get("Content-Type")?.includes("application/json")) {
       // An Administrator closed the Family portal for maintenance. The server
       // refused the request before any view ran, so nothing was saved and a
@@ -575,6 +594,7 @@
     root.replaceChildren();
     actions.replaceChildren();
     showTitle(false);
+    quietCancel(false);
     session.dataset.presenceSection = section;
   }
   function heading(text, section) {
@@ -3467,6 +3487,12 @@
   }
   const start = document.getElementById("family-start");
   const entry = document.getElementById("family-entry");
+  function quietCancel(quiet) {
+    // On the load-failure and maintenance screens Cancel and sign out is a
+    // quiet link under Try again, the one emphasized action (#3086).
+    cancelButton.classList.toggle("btn-quiet", quiet);
+    cancel.classList.toggle("family-cancel-quiet", quiet);
+  }
   async function begin() {
     // Load the Family's form. Both modes open it as soon as the page loads;
     // a Family following a real invitation should not meet an extra click
@@ -3474,26 +3500,27 @@
     // the Try again button so the Family isn't left with nothing.
     if (busy) return;
     busy = true; start.disabled = true;
-    const retry = () => {
-      // Show Try again and move keyboard focus to the message beside it, so
-      // a keyboard or screen-reader user lands where the problem is explained.
-      // No page is drawn, so the screen's own h1 shows (#2648).
-      showTitle(true);
+    const retry = (kind) => {
+      // No page is drawn, so the screen's own h1 shows (#2648), saying what
+      // happened, with focus; Try again is the one full-width action (#3086).
       entry.hidden = false;
-      if (!message.hidden) message.focus();
+      quietCancel(true);
+      showTitle(true, kind);
     };
-    const failed = (text) => { say(text); retry(); };
+    const failed = (text) => { say(text, "warning"); retry("failed"); };
     try {
       const result = await send("/family/form", {});
       if (!result && closedForMaintenance && !finished) {
         // Closed for maintenance: keep the notice and offer a retry.
-        retry();
+        retry("maintenance");
         return;
       }
       if (!result || finished) return;
       if (result.form) { say(""); accept(result.form, false); }
-      else failed("The campaign form is not available. Please try again later.");
-    } catch { failed("The campaign form could not be loaded. Please try again."); }
+      else failed("Your form isn't available right now. Please try again later.");
+    } catch {
+      failed("Your form couldn't be loaded. Check your internet connection, then try again.");
+    }
     finally { busy = false; start.disabled = false; }
   }
   start.addEventListener("click", begin);

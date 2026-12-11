@@ -68,11 +68,66 @@ def test_the_testing_banner_and_session_notices_are_family_notices():
     for notice in (
         'class="notice notice-warning family-testing" role="status"',
         'id="browser-unsupported" class="notice notice-danger" role="alert" hidden',
-        'id="session-warning" class="notice notice-warning" role="status"',
-        'id="session-expired" class="notice notice-danger" role="alert" hidden',
+        'id="session-warning" class="family-warning" hidden>\n'
+        '    <div class="notice notice-warning">',
+        'id="session-expired" class="family-ended" hidden>\n'
+        '    <div class="notice notice-danger" role="alert">',
     ):
         assert notice in html, notice
     assert html.count('<svg class="icon icon-lg" aria-hidden="true">') == 5
+
+
+def test_the_status_screens_words_and_actions():
+    """#3086: the screens' headings, the ended reasons, and their actions."""
+    html = page()
+    for words in (
+        'data-ended-text="Your session has ended"',
+        'data-failed-text="The form didn\'t load"',
+        "You were signed out after an hour without activity.",
+        "Your session reached its four-hour limit, so you were signed out.",
+        "You may have signed out in another tab or window.",
+        "Answers you had not submitted were not sent to the parish.",
+        "check your last submission time",
+        "use the personal link in your invitation email, or your Family code.",
+        "unless you keep working. Your answers aren't sent until you submit.",
+        "when your session reaches its four-hour limit.",
+        'data-left-text="{time} left."',
+        "Keeping you signed in…",
+        "Your session couldn't be extended. Check your connection, then try again.",
+    ):
+        assert words in html, words
+    # Sign in again is one full-width primary link to the sign-in page; Stay
+    # signed in is a button in the warning, which is in the bar with the
+    # button row, after the flow; the warning's words have a polite status.
+    sign_in = '<a class="button fam-block btn btn-primary" href="/">Sign in again</a>'
+    assert sign_in in html
+    assert re.search(
+        r'<button type="button" class="[^"]*\bnotice-action\b[^"]*\bbtn\b[^"]*"'
+        r"[^>]* data-session-stay>Stay signed in</button>",
+        html,
+    )
+    dock = html.index('<div class="family-dock">')
+    assert html.index("</form>", html.index('id="family-cancel"')) < dock
+    assert (
+        dock
+        < html.index('id="session-warning"')
+        < html.index("data-session-announce")
+        < html.index('id="family-actions"')
+    )
+    assert '<p class="visually-hidden" role="status" data-session-announce>' in html
+    # Stay signed in's working line (the shared spinner and words) and its
+    # error line sit above the button, in the notice's words (#3086).
+    working = html.index("data-session-stay-working hidden>")
+    assert (
+        html.index("data-session-warning-text")
+        < working
+        < html.index('<span class="spinner" aria-hidden="true"></span>', working)
+        < html.index("Keeping you signed in…")
+        < html.index("data-session-stay-error hidden>")
+        < html.index("data-session-stay>")
+    )
+    assert re.search(r'id="family-start">Try again', html)
+    assert 'class="btn btn-primary fam-block" id="family-start"' in html
 
 
 def test_the_family_session_moved_out_of_the_admin_script():

@@ -28,21 +28,37 @@
   <noscript><h1 class="fam-subject">{{ portal_title|default:_("Stewardship") }}</h1><div class="notice notice-warning"><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><div class="notice-body"><p>{% translate "To complete the Family response flow, enable JavaScript in a current or previous major version of Chrome, Edge, Firefox or Safari." %}</p></div></div></noscript>
   {% comment %}The screen's one h1 while the form draws no page of its own (#2648):
   family-v1.js shows it on the session-ended, load-failure and maintenance
-  screens and hides it whenever it draws a page, which carries its own h1.{% endcomment %}
-  <h1 class="fam-subject" id="family-title" hidden>{{ portal_title|default:_("Stewardship") }}</h1>
+  screens, with the words for each (#3086, the parishioner-portal spec), and
+  focuses it; it hides it whenever it draws a page, which carries its own h1.{% endcomment %}
+  <h1 class="fam-subject" id="family-title" tabindex="-1" hidden data-ended-text="{% translate "Your session has ended" %}" data-failed-text="{% translate "The form didn't load" %}" data-maintenance-text="{% translate "Sorry, the site is temporarily unavailable" %}">{{ portal_title|default:_("Stewardship") }}</h1>
   {% comment %}Revealed by family-support-v1.js only when this browser lacks what
   family-v1.js needs (#384); the form itself is left as it is.{% endcomment %}
   <div id="browser-unsupported" class="notice notice-danger" role="alert" hidden><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg><div class="notice-body"><p>{% translate "This browser is too old to use this form. Please update your device’s software, or use another device or browser." %}</p></div></div>
-  <div id="session-warning" class="notice notice-warning" role="status" aria-live="polite" hidden><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-clock"/></svg><div class="notice-body"><p>{% translate "Your session ends in less than five minutes. Changes that have not been submitted will be lost. The session cannot extend beyond its four-hour limit." %}</p></div></div>
-  <div id="session-expired" class="notice notice-danger" role="alert" hidden><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg><div class="notice-body"><p><span data-session-expired-text>{% translate "Your session has ended." %}</span> <a href="/">{% translate "Sign in again" %}</a></p></div></div>
+  {% comment %}The session-ended screen (#3086): under the h1 above, a notice
+  with the reason family-session-v1.js found (one data-session-ended
+  paragraph shows) and what happened to unsubmitted answers (family-v1.js
+  shows one of the two), how to sign in again, and the way there. Open form
+  sessions show the same screen for now.{% endcomment %}
+  <div id="session-expired" class="family-ended" hidden>
+    <div class="notice notice-danger" role="alert"><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg><div class="notice-body">
+      <p data-session-ended="idle" hidden>{% translate "You were signed out after an hour without activity." %}</p>
+      <p data-session-ended="limit" hidden>{% translate "Your session reached its four-hour limit, so you were signed out." %}</p>
+      <p data-session-ended="other" hidden>{% translate "You are no longer signed in. You may have signed out in another tab or window." %}</p>
+      <p data-session-unsent>{% translate "Answers you had not submitted were not sent to the parish." %}</p>
+      <p data-session-uncertain hidden>{% translate "If you just submitted, sign in again to check your last submission time." %}</p>
+    </div></div>
+    <p>{% translate "To continue, use the personal link in your invitation email, or your Family code." %}</p>
+    <p>{% button variant="primary" href="/" class="fam-block" %}{% translate "Sign in again" %}{% endbutton %}</p>
+  </div>
   <div id="family-flow-message" class="notice" role="status" aria-live="polite" tabindex="-1" hidden></div>
   <div id="family-flow" data-testing="{{ testing|yesno:'true,false' }}" data-icons="{% static 'parishkit/icons.svg' %}">
     {% comment %}There is no entry page in either mode: family-v1.js loads the
     form as soon as the page opens (#466). This panel is only the fallback it
-    reveals when that load fails or the site is closed for maintenance.{% endcomment %}
-    <div class="panel" id="family-entry" hidden>
-      <button type="button" class="btn btn-primary" id="family-start">{% translate "Try again" %}</button>
-    </div>
+    reveals when that load fails or the site is closed for maintenance: the
+    screen's one full-width action, under the notice (#3086).{% endcomment %}
+    <p id="family-entry" hidden>
+      <button type="button" class="btn btn-primary fam-block" id="family-start">{% translate "Try again" %}</button>
+    </p>
   </div>
   <form method="post" action="{% url 'family:logout' %}" id="family-cancel">{% csrf_token %}<button type="submit" class="btn">{% translate "Cancel and sign out" %}</button></form>
   {% comment %}The shared working spinner (components/spinner.html, #1847), which
@@ -50,6 +66,27 @@
   spinner markup of their own (test_spinner_guard.py).{% endcomment %}
   <template data-busy-mark>{% include 'stewardship/components/spinner.html' %}</template>
 </section>
-{% comment %}family-v1.js draws the button row here, as main's last child, so it
-stays along the bottom of the screen on every page, short or long (#2063).{% endcomment %}
-<div id="family-actions"></div>{% endblock %}
+{% comment %}The bar along the bottom of the screen, main's last child, so it
+stays there on every page, short or long (#2063): family-v1.js draws the
+button row in #family-actions, and family-session-v1.js shows the
+session-ending warning above it (#3086), so a Family sees the warning
+wherever they have scrolled. The warning grows the bar upwards over the
+page; the page and the buttons do not move, but the band itself appears and
+closes over what lies under it: the named exception to No layout shift in
+the Stewardship UI conventions spec (Stepper button row), which
+family-session-v1.js makes safe by ignoring presses on the band just after
+it appears or closes. Its words are said whole once by the polite status
+below it, which is always in the page, so a screen reader hears it
+although the warning itself was hidden, then only the minutes left. The
+working and error lines sit above Stay signed in, so neither moves it.{% endcomment %}
+<div class="family-dock">
+  <div id="session-warning" class="family-warning" hidden>
+    <div class="notice notice-warning"><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-clock"/></svg><div class="notice-body">
+      <p data-session-warning-text data-idle-text="{% translate "You'll be signed out in {time} unless you keep working. Your answers aren't sent until you submit." %}" data-absolute-text="{% translate "You'll be signed out in {time}, when your session reaches its four-hour limit. Your answers aren't sent until you submit." %}" data-left-text="{% translate "{time} left." %}"></p>
+      <p class="family-warning-working" data-session-stay-working hidden>{% include 'stewardship/components/spinner.html' %}{% translate "Keeping you signed in…" %}</p>
+      <p class="family-warning-error" data-session-stay-error hidden>{% translate "Your session couldn't be extended. Check your connection, then try again." %}</p>
+    </div>{% button type="button" variant="secondary" class="notice-action" data-session-stay %}{% translate "Stay signed in" %}{% endbutton %}</div>
+  </div>
+  <p class="visually-hidden" role="status" data-session-announce></p>
+  <div id="family-actions"></div>
+</div>{% endblock %}
