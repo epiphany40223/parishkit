@@ -1,8 +1,10 @@
-{% extends 'stewardship/admin-base.html' %}{% load i18n %}
+{% extends 'stewardship/admin-page.html' %}{% load i18n static %}{# A converted page (#3072): its heading on the base's heading line; the refusal in one family notice, a warning while the list is only unavailable for now (503) and an error for a bad address, its sentence still the page's role="alert" line. #}
 {% block title %}{% translate "Families the form cannot open: unavailable" %}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-parishsoft.css' %}">{% endblock %}
+{% block heading %}{% translate "Families the form cannot open: unavailable" %}{% endblock %}
 {% block content %}
-<h1>{% translate "Families the form cannot open: unavailable" %}</h1>
+<div class="parishsoft-page"><div class="notice {% if status == 503 %}notice-warning{% else %}notice-danger{% endif %}"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-{% if status == 503 %}warning{% else %}error{% endif %}"/></svg><div class="notice-body">
 {% if status == 503 %}<p role="alert">{% translate "This list is temporarily unavailable. Please retry later." %}</p>
-{% else %}<p role="alert">{% translate "Check the address, then try again." %}</p>{% endif %}
-<p><a href="{% url 'admin:system_health' %}">{% translate "Return to System health" %}</a></p>
+{% else %}<p role="alert">{% translate "Check the address, then try again." %}</p>{% endif %}</div></div>
+<p><a href="{% url 'admin:system_health' %}">{% translate "Return to System health" %}</a></p></div>
 {% endblock %}

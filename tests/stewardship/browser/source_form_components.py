@@ -16,7 +16,8 @@ ROWS = 30
 
 
 def components(context, admin):
-    """The list, its second page, and the list sorted by Family, Z-A."""
+    """The list, its second page, the list sorted by Family, Z-A, its
+    empty state, the page with no current campaign and its two refusals."""
     rows = [
         {
             "family_duid": 1000 + index,
@@ -27,8 +28,9 @@ def components(context, admin):
         for index in range(ROWS)
     ]
 
-    def page(paging, rows=rows):
-        """Render the list with ``paging``'s table choices."""
+    def page(paging, rows=rows, no_campaign=False):
+        """Render the list with ``paging``'s table choices, or with no
+        current campaign if ``no_campaign``."""
         table = paginate(rows, paging, sorting=SORTING)
         return table, (
             "text/html",
@@ -41,6 +43,7 @@ def components(context, admin):
                     "rows": rows,
                     "families": len(rows),
                     "eligible": 1200,
+                    "no_campaign": no_campaign,
                 },
             ),
         )
@@ -55,4 +58,19 @@ def components(context, admin):
         f"{PATH}?{first.heading_query('family')}": reversed_,
         # Every Family can open the form: the good-news empty state (#227).
         "/source-form-none": page({"size": "25"}, rows=[])[1],
+        # No current campaign: the page says so in place of the list.
+        "/source-form-no-campaign": page({"size": "25"}, no_campaign=True)[1],
+    } | {
+        # The list's refusal (source_form_views._error): a bad address
+        # (400) and the list unavailable for now (503). The view renders it
+        # with its status alone, no request, so the base draws it bare: no
+        # sidebar, breadcrumbs or notices.
+        f"/source-form-error-{status}": (
+            "text/html",
+            render_to_string(
+                "stewardship/source-form-error.html",
+                context | {"status": status},
+            ),
+        )
+        for status in (400, 503)
     }

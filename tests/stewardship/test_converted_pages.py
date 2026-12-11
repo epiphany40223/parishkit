@@ -160,7 +160,14 @@ CONVERTED_GROUPS = {
     ),
     # Parish data: Refresh from ParishSoft, which the Campaign setup wizard
     # visits as its Load step (#3071).
-    "parish": ("source-refresh.html",),
+    "parish": (
+        "source-refresh.html",
+        # A6 slice 1, the ParishSoft pages: Update ParishSoft, and Families
+        # the form cannot open with its refusal (#3072).
+        "update-parishsoft.html",
+        "source-form.html",
+        "source-form-error.html",
+    ),
 }
 CONVERTED = tuple(page for pages in CONVERTED_GROUPS.values() for page in pages)
 # Partials that converted pages alone draw, so they may use the family's
