@@ -308,6 +308,7 @@ NOT_ADMIN_HELP = (
     "family-assist-refused.html",
     "family-base.html",
     "family-denied.html",
+    "family-error.html",
     "family-login.html",
     "family-maintenance.html",
     "family-unavailable.html",

@@ -3,7 +3,8 @@
   Browser rendering of a typed error response. Every message is a closed,
   server-owned string; nothing submitted or raised is ever shown here.
   Admin errors (admin is true) extend the JavaScript-gated Admin base
-  (#565); Family errors extend the ungated base. An ended Admin session's
+  (#565); any other address outside /family/ (which has
+  family-error.html, #3083) extends the ungated base. An ended Admin session's
   page has no back or home link (home is empty): only signing in helps.
 {% endcomment %}
 {% block title %}{{ title }}{% endblock %}

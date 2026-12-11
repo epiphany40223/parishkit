@@ -1,6 +1,7 @@
 """Typed errors: HTML pages for browser requests, JSON for scripts."""
 
 import json
+import re
 
 import pytest
 from django.db import DatabaseError
@@ -161,13 +162,14 @@ def test_lookup_errors_render_not_found_pages():
     assert page.status_code == 404 and "Page unavailable" in page.content.decode()
 
 
-def test_family_pages_link_only_to_the_family_home():
-    """Outside /admin/ no Admin link or sign-in is offered."""
+def test_family_pages_link_only_to_the_family_sign_in():
+    """Outside /admin/ no Admin link or sign-in is offered: a Family page's
+    one way on is the Family sign-in page (#3083)."""
     request = RequestFactory().get("/family/section", **PAGE)
     response = error_response(PermissionError())
     body = through(request, response).content.decode()
     assert "/admin/" not in body
-    assert 'href="/"' in body
+    assert re.findall(r'<a [^>]*href="([^"]*)"', _main(body)) == ["/"]
 
 
 @pytest.mark.parametrize(
@@ -369,7 +371,11 @@ def _assert_no_page(response, *, admin=True):
     assert response["Cache-Control"] == "no-store"
     assert "<h1>Page not found</h1>" in body
     assert "There is no page at this address." in body
-    assert "Check the address, or use the links below to continue." in body
+    assert (
+        "Check the address, or use the links below to continue."
+        if admin
+        else "Check the address, or go to the sign-in page to continue."
+    ) in body
     assert "private" not in body
     assert "Check this value." not in body
     assert ('class="admin-document js-required"' in body) is admin
@@ -481,10 +487,11 @@ def test_chrome_check_is_read_only_and_needs_a_session(monkeypatch):
 
 
 def test_unknown_family_address_shows_the_family_page(client):
-    """A Family address gets the same page in the Family layout, linking home."""
+    """A Family address gets the Family card (#3083), its one way on the
+    sign-in page."""
     response = client.get("/family/no-such-page-private?code=private", **PAGE)
     body = _assert_no_page(response, admin=False)
-    assert 'href="/">Family portal home</a>' in body
+    assert FAMILY_CARD in body and SIGN_IN_BUTTON in body
     assert "/admin/" not in body
     script = client.get("/family/no-such-page-private", **JSON)
     assert script.status_code == 404
@@ -895,3 +902,329 @@ def test_a_typed_denial_page_whose_session_ended_keeps_sign_in(recheck, answer):
     assert recheck.calls == [("store", True)]
     assert not hasattr(request, "principal")
     assert not hasattr(request, "portal_session")
+
+
+# The Family error pages (#3083; the Stewardship UI spec, "Family error
+# pages"): the Family card, in Family words, with one way on.
+FAMILY_CARD = '<body class="fam fam-card">'
+SIGN_IN_BUTTON = (
+    '<p><a href="/" class="button fam-block btn btn-primary">'
+    "Go to the sign-in page</a></p>"
+)
+DANGER = '<div class="notice notice-danger" role="alert">'
+WARNING = '<div class="notice notice-warning" role="status">'
+# Admin words a Family page never uses: it has no menu, no Administrator
+# and no mode.
+ADMIN_WORDS = re.compile(r"\bmenu\b|Administrator|\bmode\b", re.I)
+
+
+def _main(body):
+    """The page's <main> element, where the card's own content is."""
+    return re.search(r"<main\b.*?</main>", body, re.S)[0]
+
+
+@pytest.mark.parametrize(
+    "code,status,title,message,guidance,level",
+    [
+        (
+            ErrorCode.INVALID,
+            400,
+            "Check your answers",
+            "Some of what was sent could not be accepted.",
+            "Go back, check your answers, and send them again.",
+            DANGER,
+        ),
+        (
+            ErrorCode.REQUIRED,
+            422,
+            "Check your answers",
+            "Something that is needed was missing.",
+            "Go back, fill in what is needed, and send your answers again.",
+            DANGER,
+        ),
+        (
+            ErrorCode.STALE,
+            409,
+            "This information changed",
+            "This information changed after you opened the page.",
+            "open your form again to see the current information",
+            DANGER,
+        ),
+        (
+            ErrorCode.UNAVAILABLE,
+            503,
+            "Temporarily unavailable",
+            "This page is temporarily unavailable.",
+            "Wait a moment, then go to the sign-in page to try again.",
+            WARNING,
+        ),
+        (
+            ErrorCode.DENIED,
+            403,
+            "Access unavailable",
+            "You may have been signed out, or this page is not open to your "
+            "Family code or link.",
+            "Sign in again with your Family code or the link in your email.",
+            DANGER,
+        ),
+        (
+            ErrorCode.NOT_AVAILABLE,
+            409,
+            "Not available right now",
+            "This is not available right now.",
+            "The campaign may not be open at the moment.",
+            DANGER,
+        ),
+        (
+            ErrorCode.GONE,
+            410,
+            "Page unavailable",
+            "This link no longer works.",
+            "Go to the sign-in page to start again.",
+            DANGER,
+        ),
+        (
+            # A view's own 404 (a LookupError's), whatever its code.
+            ErrorCode.UNAVAILABLE,
+            404,
+            "Page unavailable",
+            "This item may have been removed, or the link may be incomplete.",
+            "Go to the sign-in page to continue.",
+            DANGER,
+        ),
+    ],
+)
+@pytest.mark.parametrize("method", ["get", "post"])
+def test_each_family_error_is_the_family_card(
+    code, status, title, message, guidance, level, method
+):
+    """Every typed error on a Family address is family-error.html: the
+    family layer with no Admin asset, the case's heading, one notice at
+    #3100's level (a 503 a warning, anything else an error), its next
+    step and one full-width sign-in button. The refusal's status,
+    Retry-After, no-store and safe-error marking stay; nothing Admin."""
+    request = getattr(RequestFactory(), method)("/family/form", **PAGE)
+    original = validation_response([FieldError(code, "name")], status=status)
+    response = through(request, original)
+    body = response.content.decode()
+    main = _main(body)
+    assert response.status_code == status
+    assert response["Content-Type"].startswith("text/html")
+    assert response["Cache-Control"] == "no-store"
+    assert response.stewardship_safe_error
+    assert (response.get("Retry-After") == "5") is (status == 503)
+    assert "Sec-Fetch-Mode" in response["Vary"]
+    assert FAMILY_CARD in body and 'data-density="comfortable"' in body
+    assert "ui-v1" not in body and "admin-" not in body and "<script" not in body
+    assert f"<title>{title}</title>" in body
+    assert f"<h1>{title}</h1>" in main
+    assert main.count('class="notice ') == 1 and level in main
+    assert f"<p>{message}</p>" in main and guidance in main
+    assert main.count("<a ") == 1 and SIGN_IN_BUTTON in main
+    assert not ADMIN_WORDS.search(main)
+    # No session cookie or CSRF cookie of the page's own.
+    assert not response.cookies
+
+
+def test_a_family_page_never_shows_an_admin_refusal():
+    """A reviewed refusal is written for the Admin portal: on a Family
+    address the page keeps its Family words, and drops the refusal's
+    title and link. Scripts still get the refusal in the JSON."""
+    from parishkit.stewardship.web.refusals import UserFacingDenied
+
+    def refused():
+        """A denial carrying an Admin-worded refusal and fix link."""
+        return error_response(
+            UserFacingDenied(
+                "Choose another page from the menu.",
+                fix="Ask a parish Administrator.",
+                link="/admin/users",
+                link_label="Go to Users",
+                title="Users are unavailable",
+            )
+        )
+
+    body = through(RequestFactory().get("/family/form", **PAGE), refused())
+    main = _main(body.content.decode())
+    assert "<h1>Access unavailable</h1>" in main
+    for text in ("menu", "Administrator", "/admin/", "Go to Users", "Users are"):
+        assert text not in main
+    script = through(RequestFactory().get("/family/form", **SCRIPT), refused())
+    assert json.loads(script.content)["refusal"]["link"]["url"] == "/admin/users"
+
+
+def test_a_family_page_checks_no_session_and_keeps_cookie_changes(monkeypatch):
+    """A Family error page reads no Admin session (no read-only admission,
+    no live-principal check, no chrome) and sets no CSRF cookie, but a
+    cookie change the refused view made still reaches the browser."""
+
+    def refuse(*args, **kwargs):
+        """A Family page must never reach the Admin session checks."""
+        raise AssertionError("Admin session check on a Family page")
+
+    for name in ("_read_only_admission", "_live_principal", "_admit_for_chrome"):
+        monkeypatch.setattr(error_pages, name, refuse)
+    monkeypatch.setattr(error_pages, "get_token", refuse)
+    for original in (
+        validation_response([FieldError(ErrorCode.DENIED)], status=403),
+        error_pages.not_found_response(),
+    ):
+        original.delete_cookie("pk_family")
+        response = through(RequestFactory().get("/family/", **PAGE), original)
+        assert FAMILY_CARD in response.content.decode()
+        assert list(response.cookies) == ["pk_family"]
+        assert response.cookies["pk_family"]["max-age"] == 0
+
+
+BRANDING = {
+    "parish_branding": {
+        "name": "Saint Example Parish",
+        "menu": "/branding/menu.png",
+        "menu_width": 64,
+        "menu_height": 64,
+    }
+}
+CONTACT = '<div class="content-block"><p>Call the parish office.</p></div>'
+
+
+class _Slots(list):
+    """The contact slots read, and the branding the stub returns."""
+
+    branding = None
+
+
+@pytest.fixture
+def lookups(monkeypatch):
+    """Stub the two campaign-wide lookups; returns the contact slots read.
+
+    ``lookups.branding`` is what ``parish_branding`` returns (the fixture
+    parish, or ``{}`` for no parish shown).
+    """
+    from parishkit.stewardship.accounts import branding_context, family_authentication
+
+    slots = _Slots()
+    monkeypatch.setattr(
+        branding_context,
+        "parish_branding",
+        lambda request: BRANDING if slots.branding is None else slots.branding,
+    )
+    monkeypatch.setattr(
+        family_authentication,
+        "optional_public_help",
+        lambda slot: slots.append(slot) or "<p>Call the parish office.</p>",
+    )
+    return slots
+
+
+def _denied(path="/family/form"):
+    """The Family page for a typed denial on ``path``."""
+    response = through(
+        RequestFactory().get(path, **PAGE),
+        validation_response([FieldError(ErrorCode.DENIED)], status=403),
+    )
+    return response.content.decode()
+
+
+def test_a_family_denial_shows_the_parishs_branding_and_contact_text(lookups):
+    """The header names the parish with its logo, as on sign-in, and on a
+    denial the parish's access-denied contact text follows the next step;
+    both are the campaign-wide lookups the refused-code page makes."""
+    body = _denied()
+    assert '<img src="/branding/menu.png" alt="" width="64" height="64">' in body
+    assert "Saint Example Parish" in body and "Parish campaign" not in body
+    assert CONTACT in body
+    assert lookups == ["access_denied"]
+
+
+@pytest.mark.parametrize(
+    "code,status",
+    [
+        (None, 404),
+        (ErrorCode.UNAVAILABLE, 404),
+        (ErrorCode.INVALID, 400),
+        (ErrorCode.REQUIRED, 422),
+        (ErrorCode.STALE, 409),
+        (ErrorCode.UNAVAILABLE, 503),
+        (ErrorCode.NOT_AVAILABLE, 409),
+        (ErrorCode.GONE, 410),
+    ],
+)
+def test_only_a_family_denial_reads_the_contact_text(lookups, code, status):
+    """Parishes write the access-denied text for a refused code or link
+    ("If you still can't get in, …"): every other Family card keeps the
+    parish's header but neither shows nor reads that text."""
+    original = (
+        error_pages.not_found_response()
+        if code is None
+        else validation_response([FieldError(code)], status=status)
+    )
+    response = through(RequestFactory().get("/family/missing", **PAGE), original)
+    body = response.content.decode()
+    assert "Saint Example Parish" in body
+    assert "content-block" not in body
+    assert lookups == []
+
+
+def test_without_a_parish_shown_no_contact_text_is_read(lookups):
+    """No parish in the header (no campaign yet, a restore under review, or
+    a failed read: ``display_parish`` returns None, so ``parish_branding``
+    returns nothing) means no contact text either, not even on a denial:
+    during a restore review it would be the restored campaign's, not yet
+    reviewed (#3083 review M1)."""
+    lookups.branding = {}
+    body = _denied()
+    assert "Parish campaign" in body and "content-block" not in body
+    assert lookups == []
+
+
+def test_without_a_parish_the_family_page_stays_neutral():
+    """No configured parish or campaign (these settings have no runtime):
+    the header says "Parish campaign" and there is no contact text, and the
+    page still renders."""
+    response = through(
+        RequestFactory().get("/family/missing", **PAGE),
+        error_pages.not_found_response(),
+    )
+    body = response.content.decode()
+    assert response.status_code == 404
+    assert "Parish campaign" in body and "content-block" not in body
+
+
+def test_a_local_family_page_carries_the_local_banner():
+    """LOCAL's banner shows on the Family card too (#476), though it
+    renders without the context processors."""
+    with override_settings(STEWARDSHIP_DEPLOYMENT_PROFILE=DeploymentProfile.LOCAL):
+        response = through(
+            RequestFactory().get("/family/missing", **PAGE),
+            error_pages.not_found_response(),
+        )
+    assert "This is the local laptop environment" in response.content.decode()
+
+
+def test_only_family_addresses_get_the_family_card():
+    """Admin errors keep error.html on the Admin base, and an address
+    outside both portals keeps the classic page; "/family" without its
+    slash, or a path that only contains it, is no Family address."""
+    for path, family in [
+        ("/family/form", True),
+        ("/family/", True),
+        ("/admin/family/", False),
+        ("/familyx", False),
+        ("/admin/integrations", False),
+    ]:
+        response = through(
+            RequestFactory().get(path, **PAGE),
+            validation_response([FieldError(ErrorCode.GONE)], status=410),
+        )
+        body = response.content.decode()
+        assert (FAMILY_CARD in body) is family, path
+        assert ("<h1>Page unavailable</h1>" in body) is True
+        assert ('class="admin-document js-required"' in body) is path.startswith(
+            "/admin/"
+        )
+        # The classic page outside both portals offers the Family sign-in page
+        # in the card's words; "Family portal home" is gone with its portal.
+        assert ('<a href="/">Go to the sign-in page</a>' in body) is (
+            path == "/familyx"
+        )
+        assert "Family portal home" not in body
