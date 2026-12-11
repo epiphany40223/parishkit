@@ -120,11 +120,15 @@ RULES = (
     # Static assets are served to browsers, never rendered by a database test.
     (("src/*/static/*",), frozenset({"browser", "compose"})),
     # Help topics (#2606): validate's non-database suite checks them, and
-    # compose-core runs it in the image that ships them. No page shows one
-    # yet; the rule gains the browser engines when one does.
+    # compose-core runs it in the image that ships them. Since the help
+    # centre (#2614), pages show them: the browser tests render every topic
+    # (help_components.py), and test_admin_help_postgresql.py checks each
+    # topic's links and audience through the portal. Both read the topics
+    # at run time (``topics.load_topics``), so no import edge or coverage
+    # record ties a topic to them (#2844 verification).
     (
         ("src/parishkit/stewardship/help/*.md",),
-        frozenset({"compose"}),
+        frozenset({"postgresql", "browser", "compose"}),
     ),
     # Browser-only and database-only tests keep the operational scenarios,
     # as before #2800, which only narrowed compose-core.

@@ -129,6 +129,28 @@ and tables. It selects the file's mapped tests plus those of every file
 importing a changed name, and keeps every other module-level change
 whole-group. It is reported and checked for would-be misses like the
 others, and nothing applies it.
+
+One own-diff decision does apply on pull requests (``carriers_only``, the
+third shadow report's first step): a refined selection that selects no
+database test at all, from an own diff that changes no Python or help
+topic under ``src/`` and no template. Then only the carrier shard jobs
+run, for the non-database baseline they hold, and the other jobs never
+start (``database_skip_jobs``). Every path of such a diff is one the
+group rules leave out of the PostgreSQL group (styles, scripts,
+documentation, browser tests), a test-tree module no database test file
+imports, or a file outside ``src/`` that no database test names (the
+named-file scan), such as an ops script or a README. The refined rules
+judge test-tree Python by import edges alone, and the named-file scan
+reads only paths in the PostgreSQL group and no test-tree Python file, so
+a helper a database test runs by path (a subprocess script, say), or a
+file it reads that the group rules leave out, looks unreachable to them.
+``carriers_only`` therefore refuses every changed path that the database
+tests' modules or a test-tree helper name, test-tree helpers outside the
+browser tree, the database tests' own modules, deleted test-tree Python
+and symlinks (``path_refusals``). A quoted or unprintable path keeps
+every job too. Any doubt, error or other decision runs every job, and
+pushes and dispatches never apply it: full runs and release evidence
+still run every test.
 """
 
 import argparse
@@ -348,6 +370,41 @@ SHADOW_OWN_TEMPLATE_SELECTION = "database-shadow-own-template-selection.json"
 # is only reported; nothing applies it.
 SHADOW_OWN_MODULE_LINE = "CI_DATABASE_SHADOW_OWN_MODULE"
 SHADOW_OWN_MODULE_SELECTION = "database-shadow-own-module-selection.json"
+# The one selection a pull request applies (#2844, the third shadow report's
+# first step): an empty own-diff refined selection, when the own diff
+# changes no Python under src/ and no template (``carriers_only``). Its log
+# line, which tools/ci/pr_ready.py reads, says whether it applied, and the
+# event it needs: a push or a dispatch (full runs, nightly and release
+# evidence, "affected" dispatches) never applies it.
+APPLY_LINE = "CI_DATABASE_APPLY"
+APPLY_EVENT = "pull_request"
+# Own-diff paths that keep every shard job, even when the selection is
+# empty: application code runs or reads them, and nothing attributes that
+# to tests. Coverage cannot attribute Python run at import (a mapped file
+# no test executes maps to no test); help topics (topics.load_topics reads
+# them, and database tests check every one) and templates have no
+# coverage at all (``_template_file`` covers templates).
+APPLY_BLOCKERS = ("src/*.py", "src/parishkit/stewardship/help/*")
+# The browser tests' tree, which only the browser job runs: no module the
+# database tests load imports it or reads a path in it, so carriers_only
+# lets a change there through, even a helper's, unless one names it
+# (``path_refusals``).
+BROWSER_TREE = "tests/stewardship/browser/"
+# How the selector lists a diff's paths (``diff_paths``): NUL-separated
+# and never quoted. By default git prints a path holding a non-ASCII
+# byte, a '"' or a backslash C-quoted inside double quotes
+# ("src/.../caf\303\251.py"), which no pattern here matches, so it
+# would escape APPLY_BLOCKERS and fall to the named-file scan (#2844
+# review 1).
+DIFF_PATHS = (
+    "git",
+    "-c",
+    "core.quotePath=false",
+    "diff",
+    "--name-only",
+    "--no-renames",
+    "-z",
+)
 # Inputs that decide database grants and roles: a change here also runs the
 # sql_rules tests. (Schema and migrations already run everything.)
 SQL_RULE_INPUTS = ("src/*grants*.py", "src/*provisioning*.py")
@@ -3259,6 +3316,22 @@ def own_base(root, tool):
     return merge_parent(root, lambda where, *args: tool(where, "git", *args))
 
 
+def diff_paths(root, tool, base):
+    """List the paths HEAD changes from ``base``, unquoted, or None on failure.
+
+    ``DIFF_PATHS`` asks git for raw paths separated by NUL. ``tool``
+    returns its output split at line ends (``run_tool``), so the lines are
+    joined with a newline again before splitting at NUL: that restores the
+    output exactly unless a path itself holds a line end other than a
+    newline (``\\r``, ``\\f`` and the like), which then reads as a newline,
+    still unprintable, so ``carriers_only`` refuses it.
+    """
+    lines = tool(root, *DIFF_PATHS, base, "HEAD")
+    if lines is None:
+        return None
+    return [path for path in "\n".join(lines).split("\0") if path]
+
+
 def decide_both(root, directory, count, tool=None):
     """Return ``(strict, refined, found)`` for the checked-out branch head.
 
@@ -3277,12 +3350,15 @@ def decide_shadow(root, directory, count, tool=None, own=False, base_ref=None):
     ``own`` asks for the shadow decisions (#2844 step 2), and then a dict:
     ``strict``, ``refined`` and ``template`` pairs from the same map but
     only the pull request's own diff (``own_base``), the ``base`` commit
-    (None when there was none) and the ``seconds`` its strict and refined
-    decisions took. It is made after the map-commit decisions, so it can
-    never change them or take their budget first, and an exception in it
-    becomes an ``own diff error`` decision instead. ``base_ref`` is the pull
-    request's base branch (``GITHUB_BASE_REF``): any but ``main`` makes the
-    own decision ``base is not main``.
+    (None when there was none), the own diff's ``paths`` (None likewise),
+    its ``refused_paths`` (``path_refusals``: the own-diff paths
+    ``carriers_only`` refuses, None when unknown or without an own diff)
+    and the ``seconds`` its strict and refined decisions took. It is made
+    after the map-commit decisions, so it can never change them or take
+    their budget first, and an exception in it becomes an ``own diff
+    error`` decision instead. ``base_ref`` is the
+    pull request's base branch (``GITHUB_BASE_REF``): any but ``main``
+    makes the own decision ``base is not main``.
 
     ``template`` is None unless ``own`` asks, and then the map-commit
     diff's template-aware decision (the refined rules plus
@@ -3317,6 +3393,8 @@ def decide_shadow(root, directory, count, tool=None, own=False, base_ref=None):
             "template": doubt,
             "module": doubt,
             "base": None,
+            "paths": None,
+            "refused_paths": None,
             "seconds": 0.0,
             "module_seconds": 0.0,
         }
@@ -3326,7 +3404,7 @@ def decide_shadow(root, directory, count, tool=None, own=False, base_ref=None):
     if found is None:
         return doubted((None, "no usable test map from a recent full run"))
     test_map, commit, identifier = found
-    paths = tool(root, "git", "diff", "--name-only", "--no-renames", commit, "HEAD")
+    paths = diff_paths(root, tool, commit)
     if paths is None:
         return doubted((None, f"cannot diff against the map's commit {commit}"))
     graph = []  # Parsed once, and only when a test module changed.
@@ -3504,9 +3582,7 @@ def decide_shadow(root, directory, count, tool=None, own=False, base_ref=None):
         base = own_base(root, tool)
         mine = None
         if base is not None:
-            mine = tool(
-                root, "git", "diff", "--name-only", "--no-renames", base, "HEAD"
-            )
+            mine = diff_paths(root, tool, base)
         if mine is None:
             why = (
                 f"cannot diff the pull request's own changes from {base}"
@@ -3521,20 +3597,31 @@ def decide_shadow(root, directory, count, tool=None, own=False, base_ref=None):
         return base, both(mine, changed, prefix), mine, changed, prefix
 
     began = time.monotonic()
+    refused = None
     try:
         base, pair, mine, on_base, prefix = own_pass()
+        if mine is not None:
+            listed = [path for path in mine if path]
+            refused = path_refusals(root, listed, database)
     except Exception as error:
         # Shadow only: a bug here must never cost the map-commit decision
         # its outputs, report and artifact, which main() writes afterwards.
         # Only the exception's type is kept; its text could carry paths.
         doubt = (None, f"own diff error: {type(error).__name__}")
         base, pair, mine, on_base, prefix = None, (doubt, doubt), None, None, None
+        refused = None
     decision = {
         "strict": pair[0],
         "refined": pair[1],
         "template": pair[1],
         "module": pair[1],
         "base": base,
+        # The own diff's paths, for the empty selection a pull request
+        # applies (carriers_only); None when there was no own diff.
+        "paths": None if mine is None else [path for path in mine if path],
+        # Its paths carriers_only refuses (path_refusals); None when
+        # unknown.
+        "refused_paths": refused,
         "seconds": time.monotonic() - began,
         "module_seconds": 0.0,
     }
@@ -3919,6 +4006,227 @@ def write_shadow(
             (directory / name).write_text(json.dumps(chosen_tests), encoding="utf-8")
 
 
+def empty_selection(selection):
+    """Whether a selection runs no database test the map knew, and no file.
+
+    That is no mapped test, no changed or importing test file (a new test
+    file the map does not know is in ``files``) and no ``sql_rules``
+    widening. Tests added on main since the map, which a selection would
+    still run, are left to the carriers' share: the own diff changed
+    nothing they can reach (``carriers_only``).
+    """
+    return (
+        selection is not None
+        and not selection["tests"]
+        and not selection["files"]
+        and selection["sql_rules"] is not True
+    )
+
+
+def _literals(text):
+    """A Python source's string constants, joined by NULs, docstrings left out.
+
+    Code names a file other than a module in a string (a path, a file name,
+    a glob); a docstring, a bare string statement or a comment names one
+    only in prose, as ``docs/specs/.../spec.md`` does in many test
+    docstrings. A NUL never occurs in a path, so no name spans two strings.
+    """
+    tree = ast.parse(text)
+    prose = {
+        id(node.value)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)
+    }
+    return "\0".join(
+        node.value
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Constant)
+        and isinstance(node.value, str)
+        and id(node) not in prose
+    )
+
+
+def _link_targets(root):
+    """Repository-relative targets of the symlinks under ``tests/``.
+
+    pytest collects and reads a linked file or directory under its link's
+    name, which no rule here follows, so ``path_refusals`` refuses a link's
+    target as it refuses the link. A target outside the checkout is left
+    out: no diff path can be it.
+    """
+    top, found = root.resolve(), set()
+    for parent, directories, files in os.walk(root / "tests"):
+        directories[:] = [
+            name for name in directories if name not in ("node_modules", "__pycache__")
+        ]
+        for name in (*directories, *files):
+            if Path(parent, name).is_symlink():
+                try:
+                    found.add(Path(parent, name).resolve().relative_to(top).as_posix())
+                except ValueError:
+                    continue
+    return found
+
+
+def path_refusals(root, paths, closure):
+    """The own-diff paths ``carriers_only`` refuses, each with why, or None.
+
+    The refined rules judge test-tree Python by import edges alone, and
+    their named-file scan reads only paths the group rules send to the
+    PostgreSQL group, and no test-tree Python file. So a file a database
+    test loads by a name or path the import graph does not record
+    (``importlib.import_module("test_x")``, ``spec_from_file_location``),
+    runs by path (``fake_gmail_helper.py``, a subprocess script) or reads
+    (a data file, a browser-tree file, a guide) may get an empty
+    selection, though changing it changes what that test does (#2844
+    reviews 1 and 2, and the verification of the fix). So every own-diff
+    path outside Sync's own (``SYNC_OWN``) keeps every shard job when:
+
+    - it is a symlink, or a symlink under ``tests/`` points at it or at a
+      directory above it (``_link_targets``);
+    - it is test-tree Python (``TEST_CODE``) that is deleted, that the
+      database tests' closure holds (``closure()``, which is
+      ``quality_paths.database_modules``), or that is a helper outside the
+      browser tree (any file not named ``test_*.py``: helpers are what
+      tests run by path);
+    - it is Python whose stem appears in the source of a closure module or
+      a test-tree helper (an import, a module name, a path);
+    - its file name appears in a string of such a source (``_literals``).
+
+    A test-tree helper is any ``tests/**.py`` file not named ``test_*.py``
+    or ``conftest.py``: pytest loads a conftest only for the tests under
+    it, and the database tests' conftests are in their closure. A stem or
+    name matched inside a longer one refuses more, never less. A path the
+    sources only build from pieces (``"test_" + name``, a directory and a
+    glob) is not seen.
+
+    Returns each refused path with why, in diff order; None, which refuses
+    them all, when the closure is unknown or a source cannot be read or
+    parsed.
+    """
+    judged = [path for path in paths if not _matches(path, SYNC_OWN)]
+    if not judged:
+        return []
+    loads = closure()
+    if loads is None:
+        return None
+    try:
+        helpers = {
+            item.relative_to(root).as_posix()
+            for item in _python_files(root / "tests")
+            if not item.name.startswith("test_") and item.name != "conftest.py"
+        }
+        texts = {
+            item: (root / item).read_text(encoding="utf-8")
+            for item in sorted(loads | helpers)
+        }
+        strings = {item: _literals(text) for item, text in texts.items()}
+        links = _link_targets(root)
+    except (OSError, SyntaxError, UnicodeDecodeError, ValueError):
+        return None
+    refused = []
+    for path in judged:
+        pure = PurePosixPath(path)
+        test_code = _matches(path, TEST_CODE)
+        namer = None
+        if pure.suffix == ".py":
+            namer = next((item for item in texts if pure.stem in texts[item]), None)
+        namer = namer or next(
+            (item for item in strings if pure.name in strings[item]), None
+        )
+        if (root / path).is_symlink() or any(
+            path == link or path.startswith(f"{link}/") for link in links
+        ):
+            refused.append(f"{path}, a symlink or a symlink's target")
+        elif test_code and not (root / path).is_file():
+            refused.append(f"{path}, a deleted test-tree file")
+        elif test_code and path in loads:
+            refused.append(f"{path}, which the database tests load")
+        elif (
+            test_code
+            and not pure.name.startswith("test_")
+            and not path.startswith(BROWSER_TREE)
+        ):
+            refused.append(f"{path}, a test-tree helper (tests may run it by path)")
+        elif namer is not None:
+            refused.append(f"{path}, which {namer} names")
+    return refused
+
+
+def carriers_only(own, event, count):
+    """Return ``(skipped jobs, reason)``: may a pull request skip shard jobs?
+
+    The one selection a pull request applies (#2844): when the own-diff
+    refined decision (``decide_shadow``'s ``own["refined"]``) is a subset
+    that selects nothing (``empty_selection``), and the own diff changes no
+    Python or help topic under ``src/`` (``APPLY_BLOCKERS``) and no
+    template, only the
+    carrier shard jobs run: they hold the non-database baseline, beside
+    their partitions' share of the empty selection. The other jobs are
+    returned, by number, to be left out of the shard matrix; an empty list
+    keeps every job, and the reason says why. Only ``APPLY_EVENT`` applies
+    it, so a push or a dispatch never does.
+
+    Two more refusals keep paths the selector may have misjudged (#2844
+    reviews 1 and 2, and the fix's verification): a path that is quoted
+    (it starts with '"', as git's C-quoting does, which ``diff_paths``
+    turns off) or unprintable, which no pattern can be trusted to match;
+    and a path the database tests may load, run or read by a name or path
+    the refined rules do not follow (``refused_paths``, from
+    ``path_refusals``; also when unknown), whose empty selection proves
+    nothing.
+    """
+    if event != APPLY_EVENT:
+        return [], f"not a {APPLY_EVENT} run ({event or 'no event'})"
+    if own is None:
+        return [], "no own-diff decision was made"
+    selection = own["refined"][0]
+    if selection is None:
+        return [], "the own-diff decision is all"
+    if not empty_selection(selection):
+        return [], (
+            f"the own-diff selection is not empty ({len(selection['tests']):,} "
+            f"mapped tests, {len(selection['files']):,} test files, unmapped "
+            f"sql_rules tests {'included' if selection['sql_rules'] else 'skipped'})"
+        )
+    paths = own.get("paths")
+    if not paths:
+        return [], "the own diff lists no paths"
+    for path in paths:
+        if path.startswith('"') or not path.isprintable():
+            return [], f"the own diff lists {path!r}, a quoted or unprintable path"
+        if _matches(path, APPLY_BLOCKERS):
+            kind = "Python under src/" if path.endswith(".py") else "a help topic"
+            return [], f"the own diff changes {path}, {kind}"
+        if _template_file(path):
+            return [], f"the own diff changes {path}, a template"
+    refused = own.get("refused_paths")
+    if refused is None:
+        return [], "cannot tell which changed files the database tests load or name"
+    if refused:
+        return [], f"the own diff changes {refused[0]}"
+    light, jobs = carriers(count), job_count(count)
+    if light >= jobs:
+        return [], "every shard job carries the non-database baseline"
+    return list(range(light + 1, jobs + 1)), (
+        "the pull request's own diff selects no database test and changes "
+        "no Python under src/ and no template"
+    )
+
+
+def apply_message(skipped, reason, count):
+    """The ``CI_DATABASE_APPLY`` line: which shard jobs run, and why."""
+    if not skipped:
+        return f"{APPLY_LINE} whole group: {reason}; every shard job runs"
+    light = carriers(count)
+    left = f"{skipped[0]}-{skipped[-1]}" if len(skipped) > 1 else f"{skipped[0]}"
+    return (
+        f"{APPLY_LINE} carriers only: {reason}, so only shard jobs 1-{light} "
+        f"(the non-database baseline) run and jobs {left} never start; "
+        "complete pull-request evidence, never release evidence"
+    )
+
+
 def failed_tests(directory):
     """The database tests the partitions under ``directory`` recorded failing.
 
@@ -4008,6 +4316,12 @@ def main(argv=None):
     ``--own-selection``, ``--template-selection``,
     ``--own-template-selection`` and ``--own-module-selection``, when
     given) instead.
+
+    ``--apply-empty`` (with ``--shadow``, on a pull request only) applies
+    the empty own-diff selection (``carriers_only``): it then writes that
+    selection, ``database_selection=subset`` and ``database_skip_jobs``,
+    the shard jobs the matrix leaves out, and always logs the
+    ``CI_DATABASE_APPLY`` line saying whether it applied and why.
     """
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--count", type=int)
@@ -4023,6 +4337,14 @@ def main(argv=None):
         "--refine",
         action="store_true",
         help="apply the refined rules rather than the strict ones",
+    )
+    parser.add_argument(
+        "--apply-empty",
+        action="store_true",
+        help=(
+            "with --shadow, on a pull request: apply an empty own-diff "
+            "selection, so only the carrier shard jobs run (#2844)"
+        ),
     )
     parser.add_argument("--misses", type=Path, help="a shard's partitions")
     parser.add_argument("--shadow-selection", type=Path)
@@ -4067,9 +4389,12 @@ def main(argv=None):
         _append(args.summary, [block[-1] for block in blocks])
         return 0
     if None in (args.count, args.map_directory) or (
-        args.selection is None and not args.shadow
+        args.selection is None and (args.apply_empty or not args.shadow)
     ):
         parser.error("selecting needs --count, --map-directory and --selection")
+    if args.apply_empty and not args.shadow:
+        # Only a shadow run makes the own-diff decision it applies.
+        parser.error("--apply-empty needs --shadow")
     start = time.monotonic()
     budget = SHADOW_BUDGET_SECONDS if args.shadow else BUDGET_SECONDS
     # Only a shadow run makes the own-diff decision, so an affected
@@ -4151,11 +4476,39 @@ def main(argv=None):
             messages.append(own_message(report))
         outputs.extend(template_lines[0] + module_lines[0])
         messages.extend(template_lines[1] + module_lines[1])
-        if args.shadow:
-            messages.append(
-                "Database tests: shadow only (#2844); every database test still runs."
+    skipped = []
+    if args.apply_empty:
+        skipped, why = carriers_only(
+            own, os.environ.get("GITHUB_EVENT_NAME"), args.count
+        )
+        if skipped and not empty_selection(own["refined"][0]):
+            # carriers_only checks this already. Checked again where the
+            # file is written, so no later change here can leave shard jobs
+            # out beside a selection that names tests: partitions 3 and up
+            # would hold some of them, and they would never run (#2844
+            # review 2).
+            skipped, why = (
+                [],
+                ("selector fault: shard jobs left out of a non-empty selection"),
             )
+        if skipped:
+            # The selection file first: if writing it fails, no output
+            # names a selection and every shard job runs.
+            args.selection.write_text(json.dumps(own["refined"][0]), encoding="utf-8")
+            skip = json.dumps([{"job": job} for job in skipped], separators=(",", ":"))
+            outputs += ["database_selection=subset", f"database_skip_jobs={skip}"]
+        messages.append(apply_message(skipped, why, args.count))
+    if args.shadow and args.report is not None:
+        messages.append(
+            "Database tests: the empty own-diff selection applies (#2844); the "
+            "shadow decisions above are only reported."
+            if skipped
+            else "Database tests: shadow only (#2844); every database test still runs."
+        )
     print("\n".join([*outputs, *messages]))
+    # Outputs before the summary: a failure only before the outputs are
+    # written leaves them empty (every shard job runs); a failed summary
+    # write after them fails the step with a consistent decision set.
     _append(args.output, outputs)
     _append(args.summary, messages)
     return 0

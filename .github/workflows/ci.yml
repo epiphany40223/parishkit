@@ -32,7 +32,12 @@ name: CI
 # Sync's browser jobs test every engine whenever they run. A ready pull
 # request also computes the database test selection an "affected" dispatch
 # applies, in shadow mode: it reports what the selection would run, and every
-# database test still runs (#2844).
+# database test still runs (#2844), with one exception: when its own diff
+# selects no database test and changes no Python or help topic under src/,
+# no template and no file the database tests may load, run or read by a name
+# or path the selection does not follow, only the shard jobs that carry the
+# non-database baseline run, and the other shard jobs never start
+# (quality_select.carriers_only). No push or dispatch does that.
 
 # A dispatch names its product and job selection: "CI (jobs: all)" for every
 # product, as before products existed, and "CI (stewardship: all)" or
@@ -105,9 +110,15 @@ jobs:
       actions: read
     outputs:
       postgresql: ${{ steps.paths.outputs.postgresql }}
-      # "subset" only on an "affected" dispatch with a usable test map;
-      # empty or "all" runs every database test (quality_select, #858).
+      # "subset" only on an "affected" dispatch with a usable test map, or
+      # for a ready pull request's applied empty own-diff selection
+      # (quality_select.carriers_only, #2844); empty or "all" runs every
+      # database test (quality_select, #858).
       database_selection: ${{ steps.select.outputs.database_selection }}
+      # The shard jobs a ready pull request leaves out of the matrix, as
+      # its exclude entries, when it applies its empty own-diff selection
+      # (quality_select.carriers_only, #2844); empty runs every job.
+      database_skip_jobs: ${{ steps.select.outputs.database_skip_jobs }}
       # What the refined selection would run, reported but never applied
       # (shadow mode, #2844): "subset", "all", or empty when not computed.
       database_shadow: ${{ steps.select.outputs.database_shadow }}
@@ -218,13 +229,25 @@ jobs:
       # the own diff with the module rule added too
       # (CI_DATABASE_SHADOW_OWN_MODULE), which no setting below applies.
       # Each of those degrades to "all" on its own error or spent cap, so
-      # this step never fails for them. To apply the selection to
-      # pull requests, set SHADOW to false (and pass --refine for the
-      # refined rules rather than the strict ones): the shards and the gate
-      # already treat a pull request's selection like an affected
-      # dispatch's, skipping coverage and the map. Any
-      # doubt, including this step failing, leaves database_selection empty,
-      # which runs the whole group.
+      # this step never fails for them. A pull request applies one decision
+      # (--apply-empty): when the own-diff refined selection selects no
+      # database test and the own diff changes no Python or help topic under
+      # src/, no template and no file the database tests may load, run or
+      # read by a name or path the selection does not follow
+      # (quality_select.carriers_only has every condition), it
+      # writes that empty selection, database_selection=subset
+      # and database_skip_jobs, so only the shard jobs that carry the
+      # non-database baseline run; its CI_DATABASE_APPLY line, in the log
+      # and the job summary, says whether it applied and why. To apply
+      # every selection to pull requests, set SHADOW to false (and pass
+      # --refine for the refined rules rather than the strict ones): the
+      # shards and the gate already treat a pull request's selection like
+      # an affected dispatch's, skipping coverage and the map. Any doubt,
+      # including this step failing before it writes its outputs, leaves
+      # database_selection and database_skip_jobs empty, which runs the
+      # whole group. (It writes the selection file, then its outputs, then
+      # the job summary: a failure after the outputs leaves a consistent
+      # applied decision.)
       - name: Select database tests
         id: select
         if: ${{ steps.paths.outputs.postgresql == 'true' && ((github.event_name == 'workflow_dispatch' && inputs.jobs == 'affected') || (github.event_name == 'pull_request' && github.event.pull_request.draft == false)) }}
@@ -236,9 +259,14 @@ jobs:
           SHADOW: ${{ github.event_name == 'pull_request' }}
         run: |
           set --
-          if test "$SHADOW" = true; then set -- --shadow; fi
+          if test "$SHADOW" = true; then set -- --shadow --apply-empty; fi
           python -m parishkit.stewardship.quality_select --count 29 --map-directory "$RUNNER_TEMP/test-maps" --selection "$RUNNER_TEMP/database-selection.json" --report "$RUNNER_TEMP/database-shadow" --output "$GITHUB_OUTPUT" --summary "$GITHUB_STEP_SUMMARY" "$@"
 
+      # A "re-run all jobs" attempt runs validate again and may decide
+      # again (a newer map); overwrite replaces an earlier attempt's
+      # artifact rather than failing on its name, so the shards of every
+      # attempt read the selection their own validate made. "Re-run
+      # failed jobs" reuses validate, its outputs and this artifact (#2844).
       - name: Retain the database test selection
         if: ${{ steps.select.outputs.database_selection == 'subset' }}
         uses: actions/upload-artifact@v4
@@ -246,6 +274,7 @@ jobs:
           name: stewardship-database-selection
           path: ${{ runner.temp }}/database-selection.json
           if-no-files-found: error
+          overwrite: true
           retention-days: 7
 
       # The shadow report (quality_select.shadow_report) and, when the
@@ -1329,6 +1358,10 @@ jobs:
       fail-fast: false
       matrix:
         job: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+        # A ready pull request's empty own-diff selection leaves out every
+        # job but the carriers, which hold the non-database baseline, so
+        # those jobs never start (#2844); otherwise nothing is left out.
+        exclude: ${{ fromJSON(needs.validate.outputs.database_skip_jobs || '[]') }}
     # Services start before any step, so they cannot use the daemon mirror
     # that tools/ci-docker-mirror.sh configures. Name Google's Docker Hub
     # mirror directly (#892): the digest pins the same bytes as Docker Hub's
@@ -1448,6 +1481,8 @@ jobs:
           JOBS: ${{ inputs.jobs }}
           PRODUCT: ${{ inputs.product }}
           REF: ${{ github.ref }}
+          SKIP_JOBS: ${{ needs.validate.outputs.database_skip_jobs }}
+          SELECTION: ${{ needs.validate.outputs.database_selection }}
         run: |
           echo 'Full validation requires successful preflight and all database shards.'
           # A ready PR, or a dispatch that asked for affected jobs only, may
@@ -1465,6 +1500,44 @@ jobs:
           fi
           if test "$PRODUCT" = sync && test "$REF" != refs/heads/main; then
             allowed=false
+          fi
+          # A shard matrix without its non-carrier jobs is complete only
+          # for a ready pull request that applied its empty own-diff
+          # selection (quality_select.carriers_only, #2844); anywhere else
+          # missing shard jobs fail the gate. A failed preflight says so
+          # first: validate exports the select step's outputs even when a
+          # later step of it fails.
+          if test -n "$SKIP_JOBS"; then
+            if test "$VALIDATE_RESULT" != success; then
+              echo "The preflight (validate) did not pass ($VALIDATE_RESULT); fix it first. The shard jobs it left out ($SKIP_JOBS) are not the cause."
+              exit 1
+            fi
+            if test "$allowed" != true || test "$EVENT" != pull_request ||
+              test "$PATH_RUN" != true || test "$SELECTION" != subset; then
+              echo "Shard jobs were left out ($SKIP_JOBS) outside a ready pull request's applied empty selection."
+              exit 1
+            fi
+            # The selector writes one value: every job but carrier jobs 1
+            # and 2, which hold the non-database baseline, so jobs 3 to 11
+            # (quality_sharding.carriers and job_count for --count 29), each
+            # as {"job": N} with N a JSON integer. Parse it, keeping each
+            # object's key-value pairs so a repeated key cannot hide, and
+            # refuse anything else (#2844 review 2): a carrier, a float, a
+            # string or another shape is a selector fault.
+            if ! python3 - "$SKIP_JOBS" <<'EOF'
+          import json
+          import sys
+
+          jobs = json.loads(sys.argv[1], object_pairs_hook=list)
+          expected = [[("job", job)] for job in range(3, 12)]
+          exact = jobs == expected and all(type(job[0][1]) is int for job in jobs)
+          sys.exit(0 if exact else 1)
+          EOF
+            then
+              echo "Shard jobs were left out ($SKIP_JOBS), but not exactly jobs 3 to 11 as JSON integers: a selector fault. Carrier jobs 1 and 2 hold the non-database baseline and must run."
+              exit 1
+            fi
+            echo "Only the carrier shard jobs ran: the pull request's own diff selects no database test (#2844). Their success is complete pull-request evidence, never release evidence."
           fi
           # Name why a job was skipped: a Sync-only run is no Stewardship
           # evidence, whatever its gates say.

@@ -740,8 +740,10 @@ class Tools:
             return []
         if command[:2] == ("git", "fetch"):
             return []
-        if command[:2] == ("git", "diff"):
-            return list(self.diff)
+        if command[: len(qs.DIFF_PATHS)] == qs.DIFF_PATHS:
+            # git's NUL-separated listing, split at line ends as run_tool
+            # splits every answer.
+            return "".join(f"{path}\0" for path in self.diff).splitlines()
         if command[:2] == ("git", "show"):
             text = self.old.get(command[2].split(":", 1)[1])
             return None if text is None else text.splitlines()
@@ -813,9 +815,7 @@ def test_decide_diffs_against_the_map_commit(tmp_path):
     selection, why = qs.decide(root, tmp_path / "maps", 14, tools)
     assert selection["tests"] == [TESTS[0]]
     assert "run 7" in why
-    assert ("git", "diff", "--name-only", "--no-renames", f"{7:040d}", "HEAD") in (
-        tools.calls
-    )
+    assert (*qs.DIFF_PATHS, f"{7:040d}", "HEAD") in tools.calls
     assert ("git", "show", f"{7:040d}:{forms}") in tools.calls
     # A module-level change, or an unreadable old version, runs everything.
     (root / forms).write_text("LIMIT = 3\ndef f():\n    return 2\n")
@@ -824,7 +824,7 @@ def test_decide_diffs_against_the_map_commit(tmp_path):
     assert selection is None and "outside function bodies" in why
     tools = Tools([run(7)], maps={"7": MAP}, diff=(forms,))
     assert qs.decide(root, tmp_path / "unread", 14, tools)[0] is None
-    tools = Tools([run(7)], fail=[("git", "diff")], maps={"7": MAP})
+    tools = Tools([run(7)], fail=[qs.DIFF_PATHS], maps={"7": MAP})
     assert qs.decide(root, tmp_path / "again", 14, tools)[0] is None
     assert qs.decide(root, tmp_path / "none", 14, Tools([]))[0] is None
 
@@ -903,7 +903,8 @@ def workflow():
 
 def test_workflow_selects_only_on_affected_dispatches():
     """Only an "affected" dispatch applies a selection or skips coverage; a
-    ready pull request only reports one (#2844); full runs map."""
+    ready pull request only reports one (#2844), but for its empty own-diff
+    selection (--apply-empty, carriers_only); full runs map."""
     jobs = workflow()
     validate = {step.get("name"): step for step in jobs["validate"]["steps"]}
     step = validate["Select database tests"]
@@ -914,11 +915,26 @@ def test_workflow_selects_only_on_affected_dispatches():
         "github.event.pull_request.draft == false)) }}"
     )
     assert step["continue-on-error"] is True
-    # Shadow mode is one switch: a pull request reports, never applies.
+    # Shadow mode is one switch: a pull request reports, and applies only
+    # an empty own-diff selection; nothing else ever passes --apply-empty.
     assert step["env"]["SHADOW"] == "${{ github.event_name == 'pull_request' }}"
-    assert 'if test "$SHADOW" = true; then set -- --shadow; fi' in step["run"]
+    assert (
+        'if test "$SHADOW" = true; then set -- --shadow --apply-empty; fi'
+        in step["run"]
+    )
+    assert step["run"].count("--apply-empty") == 1
+    assert '--selection "$RUNNER_TEMP/database-selection.json"' in step["run"]
     assert '--report "$RUNNER_TEMP/database-shadow"' in step["run"]
     assert step["run"].rstrip().endswith('"$@"')
+    # The applied selection's artifact, which the shards download. A "re-run
+    # all jobs" attempt runs validate again; overwrite replaces the earlier
+    # attempt's artifact rather than failing validate on its name (#2844
+    # review 1).
+    retain = validate["Retain the database test selection"]
+    assert retain["if"] == "${{ steps.select.outputs.database_selection == 'subset' }}"
+    assert retain["with"]["name"] == "stewardship-database-selection"
+    assert retain["with"]["overwrite"] is True
+    assert retain["with"]["if-no-files-found"] == "error"
     # A map records its partition count; selecting with another count would
     # never find a usable map (quality_select.load_map).
     combine = next(
@@ -2122,9 +2138,9 @@ class RepoTools(Tools):
         return None if result.returncode else result.stdout.splitlines()
 
 
-def own_decisions(tmp_path, main_files, pr_files, base_ref=None):
+def own_decisions(tmp_path, main_files, pr_files, base_ref=None, mapped_files=None):
     """Run ``decide_shadow`` with the own-diff decision on a test merge."""
-    root, mapped, base = pull_request(tmp_path, main_files, pr_files)
+    root, mapped, base = pull_request(tmp_path, main_files, pr_files, mapped_files)
     row = {**run(7), "headSha": mapped}
     tools = RepoTools([row], maps={"7": MAP})
     strict, refined, found, own, template = qs.decide_shadow(
@@ -2278,7 +2294,7 @@ def test_own_diff_needs_a_test_merge_and_a_map(tmp_path):
     assert own["base"] is None and own["refined"] == own["strict"]
     assert "HEAD is not a pull request test merge commit" in own["refined"][1]
     git(root, "checkout", "-q", "--detach", merge)
-    failing = ("git", "diff", "--name-only", "--no-renames", base)
+    failing = (*qs.DIFF_PATHS, base)
     tools = RepoTools([row], fail=[failing], maps={"7": MAP})
     strict, refined, found, own, template = qs.decide_shadow(
         root, tmp_path / "again", 14, tools, own=True
@@ -2554,6 +2570,818 @@ def test_main_refuses_incomplete_arguments(capsys):
         with pytest.raises(SystemExit):
             qs.main(arguments)
     assert "needs" in capsys.readouterr().err
+
+
+# The empty own-diff selection a pull request applies (#2844, the third
+# shadow report's first step): nothing selected, nothing to widen.
+EMPTY = {"schema": 1, "tests": [], "known": TESTS, "files": [], "sql_rules": False}
+# An own diff that changes no Python under src/ and no template: styles,
+# scripts, documentation, browser tests and a non-database test module.
+NO_SOURCE = [
+    "src/parishkit/stewardship/static/stewardship/site.css",
+    "src/parishkit/ui/static/parishkit/toggletip.js",
+    "docs/guides/stewardship-test-efficiency.md",
+    "tests/stewardship/browser/test_toggletip.py",
+    "tests/stewardship/test_converted_sheet_rules.py",
+]
+
+
+def own_with(selection, paths=NO_SOURCE, reason="own why", refused=()):
+    """An own-diff decision shaped as decide_shadow returns it."""
+    return {
+        "strict": (None, "own strict"),
+        "refined": (selection, reason),
+        "template": (None, "own template why"),
+        "module": (None, "own module why"),
+        "base": "b" * 40,
+        "paths": paths,
+        "refused_paths": None if refused is None else list(refused),
+        "seconds": 0.0,
+        "module_seconds": 0.0,
+    }
+
+
+def test_an_empty_own_selection_without_source_runs_only_the_carriers():
+    """A pull request whose own-diff refined selection selects nothing,
+    from a diff without Python under src/ or templates, leaves out every
+    shard job but the carriers, which run the non-database baseline."""
+    skipped, reason = qs.carriers_only(own_with(EMPTY), "pull_request", 29)
+    assert skipped == list(range(3, 12))
+    assert [job for job in range(1, 12) if job not in skipped] == list(
+        range(1, qs.carriers(29) + 1)
+    )
+    assert "selects no database test" in reason
+    line = qs.apply_message(skipped, reason, 29)
+    assert line.startswith("CI_DATABASE_APPLY carriers only: ")
+    assert "only shard jobs 1-2 (the non-database baseline) run" in line
+    assert "jobs 3-11 never start" in line and "never release evidence" in line
+    # The fewest partitions with an ordinary job leave out just that one.
+    skipped, reason = qs.carriers_only(own_with(EMPTY), "pull_request", 2)
+    assert skipped == [2] and "jobs 2 never start" in qs.apply_message(
+        skipped, reason, 2
+    )
+    # One partition is its own carrier: there is nothing to leave out.
+    skipped, reason = qs.carriers_only(own_with(EMPTY), "pull_request", 1)
+    assert skipped == [] and "every shard job carries" in reason
+
+
+@pytest.mark.parametrize(
+    ("event", "own", "why"),
+    [
+        # Only a pull request applies it: never a push or a dispatch (full
+        # runs, nightly and release evidence, "affected" dispatches).
+        ("push", own_with(EMPTY), "not a pull_request run (push)"),
+        ("workflow_dispatch", own_with(EMPTY), "(workflow_dispatch)"),
+        (None, own_with(EMPTY), "(no event)"),
+        ("", own_with(EMPTY), "(no event)"),
+        # No own decision, or an own decision of all for any reason: a
+        # stacked base, an own-pass error, a spent budget, no map.
+        ("pull_request", None, "no own-diff decision"),
+        ("pull_request", own_with(None), "the own-diff decision is all"),
+        (
+            "pull_request",
+            own_with(None, reason="own diff error: RuntimeError"),
+            "the own-diff decision is all",
+        ),
+        # A selection that runs anything: a mapped test, a changed or
+        # importing test file (a new one the map does not know), or the
+        # unmapped sql_rules tests.
+        (
+            "pull_request",
+            own_with({**EMPTY, "tests": [TESTS[0]]}),
+            "not empty (1 mapped tests, 0 test files",
+        ),
+        (
+            "pull_request",
+            own_with({**EMPTY, "files": [f"{DB}/test_new_postgresql.py"]}),
+            "not empty (0 mapped tests, 1 test files",
+        ),
+        (
+            "pull_request",
+            own_with({**EMPTY, "sql_rules": True}),
+            "sql_rules tests included",
+        ),
+        # Python under src/ or a template in the own diff, even when the
+        # selection is empty: coverage cannot vouch for either.
+        (
+            "pull_request",
+            own_with(EMPTY, [*NO_SOURCE, "src/parishkit/stewardship/forms.py"]),
+            "changes src/parishkit/stewardship/forms.py, Python under src/",
+        ),
+        (
+            "pull_request",
+            own_with(EMPTY, ["src/parishkit/sync/views.py"]),
+            "Python under src/",
+        ),
+        (
+            "pull_request",
+            own_with(EMPTY, ["src/parishkit/__init__.py"]),
+            "Python under src/",
+        ),
+        (
+            "pull_request",
+            own_with(
+                EMPTY,
+                [
+                    *NO_SOURCE,
+                    "src/parishkit/stewardship/accounts/templates/stewardship/x.html",
+                ],
+            ),
+            "stewardship/x.html, a template",
+        ),
+        (
+            "pull_request",
+            own_with(EMPTY, ["src/parishkit/ui/templates/parishkit/caution.html"]),
+            "a template",
+        ),
+        # No own diff to judge.
+        ("pull_request", own_with(EMPTY, None), "the own diff lists no paths"),
+        ("pull_request", own_with(EMPTY, []), "the own diff lists no paths"),
+        # A non-ASCII module under src/ is still Python under src/ (#2844
+        # review 1).
+        (
+            "pull_request",
+            own_with(EMPTY, [*NO_SOURCE, "src/parishkit/stewardship/café.py"]),
+            "café.py, Python under src/",
+        ),
+        # A path git still quoted, or one with a control character, matches
+        # no pattern reliably, whatever it names.
+        (
+            "pull_request",
+            own_with(
+                EMPTY, [*NO_SOURCE, '"src/parishkit/stewardship/caf\\303\\251.py"']
+            ),
+            "a quoted or unprintable path",
+        ),
+        (
+            "pull_request",
+            own_with(EMPTY, ['"docs/a\\"b.md"']),
+            "a quoted or unprintable path",
+        ),
+        (
+            "pull_request",
+            own_with(EMPTY, ["docs/a\nb.md"]),
+            "a quoted or unprintable path",
+        ),
+        (
+            "pull_request",
+            own_with(EMPTY, ["docs/a\rb.md"]),
+            "a quoted or unprintable path",
+        ),
+        # Changed test-tree Python the database tests may load or run by
+        # path (path_refusals), or not knowing which that is (#2844
+        # reviews 1 and 2).
+        (
+            "pull_request",
+            own_with(
+                EMPTY,
+                [*NO_SOURCE, "tests/x_helper.py"],
+                refused=["tests/x_helper.py, a test-tree helper (why)"],
+            ),
+            "changes tests/x_helper.py, a test-tree helper (why)",
+        ),
+        (
+            "pull_request",
+            own_with(EMPTY, [*NO_SOURCE, "tests/test_dyn.py"], refused=None),
+            "cannot tell which changed files the database tests load or name",
+        ),
+    ],
+)
+def test_every_other_case_runs_every_shard_job(event, own, why):
+    """Each condition the empty selection needs, and each fallback, keeps
+    every shard job and says why in the CI_DATABASE_APPLY line."""
+    skipped, reason = qs.carriers_only(own, event, 29)
+    assert skipped == []
+    assert why in reason
+    assert qs.apply_message(skipped, reason, 29) == (
+        f"CI_DATABASE_APPLY whole group: {reason}; every shard job runs"
+    )
+
+
+def test_the_carriers_and_the_skipped_jobs_make_the_workflow_matrix():
+    """The jobs carriers_only leaves out, at the workflow's partition count,
+    and the carriers it keeps are exactly the shard matrix's jobs, so the
+    carriers, which run the non-database baseline, are never left out."""
+    jobs = workflow()
+    select = {step.get("name"): step for step in jobs["validate"]["steps"]}
+    run = select["Select database tests"]["run"]
+    count = int(run.split("--count ", 1)[1].split()[0])
+    matrix = jobs["stewardship-postgresql-shard"]["strategy"]["matrix"]["job"]
+    skipped, _ = qs.carriers_only(own_with(EMPTY), "pull_request", count)
+    kept = list(range(1, qs.carriers(count) + 1))
+    assert sorted(kept + skipped) == matrix
+    assert not set(kept) & set(skipped)
+
+
+def apply_arguments(tmp_path, *extra):
+    """The workflow's pull-request selector arguments, with --apply-empty."""
+    return shadow_arguments(tmp_path, "--shadow", "--apply-empty", *extra)
+
+
+def test_main_applies_the_empty_own_selection_on_a_pull_request(
+    tmp_path, monkeypatch, capsys
+):
+    """--apply-empty on a pull request writes the empty selection, the
+    database_selection and database_skip_jobs outputs and a carriers-only
+    line, and keeps every shadow output, line and artifact file."""
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "pull_request")
+    fake_decisions(monkeypatch, (None, "strict"), (None, "drift"), own_with(EMPTY))
+    assert qs.main(apply_arguments(tmp_path)) == 0
+    skip = ",".join(f'{{"job":{job}}}' for job in range(3, 12))
+    assert (tmp_path / "output").read_text() == (
+        "database_shadow=all\ndatabase_shadow_own=subset\n"
+        "database_shadow_template=all\ndatabase_shadow_own_template=all\n"
+        "database_shadow_own_module=all\n"
+        f"database_selection=subset\ndatabase_skip_jobs=[{skip}]\n"
+    )
+    assert json.loads((tmp_path / "selection.json").read_text()) == EMPTY
+    shadow = tmp_path / "shadow"
+    assert json.loads((shadow / qs.SHADOW_OWN_SELECTION).read_text()) == EMPTY
+    assert json.loads((shadow / qs.SHADOW_REPORT).read_text())["own"]["decision"] == (
+        "subset"
+    )
+    summary = (tmp_path / "summary").read_text()
+    assert "CI_DATABASE_SHADOW all: drift" in summary
+    assert "CI_DATABASE_SHADOW_OWN subset: 0 of 3 known tests" in summary
+    assert "CI_DATABASE_APPLY carriers only: " in summary
+    assert "jobs 3-11 never start" in summary
+    assert "the empty own-diff selection applies" in summary
+    assert "every database test still runs" not in summary
+    out = capsys.readouterr().out
+    assert "CI_DATABASE_APPLY carriers only: " in out
+
+
+@pytest.mark.parametrize(
+    ("event", "own", "why"),
+    [
+        ("push", own_with(EMPTY), "not a pull_request run (push)"),
+        ("workflow_dispatch", own_with(EMPTY), "(workflow_dispatch)"),
+        ("pull_request", own_with(SELECTION), "not empty"),
+        (
+            "pull_request",
+            own_with(EMPTY, ["src/parishkit/stewardship/forms.py"]),
+            "Python under src/",
+        ),
+        (
+            "pull_request",
+            own_with(None, reason="own diff error: RuntimeError"),
+            "the own-diff decision is all",
+        ),
+    ],
+)
+def test_main_keeps_every_shard_job_otherwise(tmp_path, monkeypatch, event, own, why):
+    """Anything else writes no selection, database_selection or
+    database_skip_jobs, and its CI_DATABASE_APPLY line says why."""
+    monkeypatch.setenv("GITHUB_EVENT_NAME", event)
+    fake_decisions(monkeypatch, (None, "strict"), (None, "drift"), own)
+    assert qs.main(apply_arguments(tmp_path)) == 0
+    output = (tmp_path / "output").read_text()
+    assert "database_selection" not in output and "database_skip_jobs" not in output
+    assert "database_shadow_own=" in output
+    assert not (tmp_path / "selection.json").exists()
+    summary = (tmp_path / "summary").read_text()
+    assert "CI_DATABASE_APPLY whole group: " in summary and why in summary
+    assert "every database test still runs" in summary
+
+
+@pytest.mark.parametrize(
+    "selection",
+    [SELECTION, {**EMPTY, "files": [f"{DB}/test_a.py"]}, {**EMPTY, "sql_rules": True}],
+)
+def test_main_never_leaves_jobs_out_beside_a_selection_that_runs_tests(
+    tmp_path, monkeypatch, selection
+):
+    """Should carriers_only ever leave shard jobs out for a selection that
+    runs tests, main still writes no skipped job and no selection: the
+    tests in partitions 3 and up would never run (#2844 review 2)."""
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "pull_request")
+    fake_decisions(monkeypatch, (None, "strict"), (None, "drift"), own_with(selection))
+    monkeypatch.setattr(qs, "carriers_only", lambda *a: ([3, 4], "a future fault"))
+    assert qs.main(apply_arguments(tmp_path)) == 0
+    output = (tmp_path / "output").read_text()
+    assert "database_selection" not in output and "database_skip_jobs" not in output
+    assert not (tmp_path / "selection.json").exists()
+    summary = (tmp_path / "summary").read_text()
+    assert "CI_DATABASE_APPLY whole group: selector fault: " in summary
+
+
+def test_main_without_apply_empty_never_applies(tmp_path, monkeypatch):
+    """Without --apply-empty (an affected dispatch, or --shadow alone) no
+    CI_DATABASE_APPLY decision is made, even for an empty own selection."""
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "pull_request")
+    fake_decisions(monkeypatch, (None, "strict"), (None, "drift"), own_with(EMPTY))
+    assert qs.main(shadow_arguments(tmp_path, "--shadow")) == 0
+    assert "database_skip_jobs" not in (tmp_path / "output").read_text()
+    assert qs.APPLY_LINE not in (tmp_path / "summary").read_text()
+    assert not (tmp_path / "selection.json").exists()
+
+
+def test_apply_empty_needs_shadow_and_a_selection_file(tmp_path, capsys):
+    """--apply-empty applies the own-diff decision only a shadow run makes,
+    and needs somewhere to write the selection."""
+    with pytest.raises(SystemExit):
+        qs.main(shadow_arguments(tmp_path, "--apply-empty"))
+    assert "--apply-empty needs --shadow" in capsys.readouterr().err
+    arguments = apply_arguments(tmp_path)
+    at = arguments.index("--selection")
+    del arguments[at : at + 2]
+    with pytest.raises(SystemExit):
+        qs.main(arguments)
+    assert "needs" in capsys.readouterr().err
+
+
+def test_a_selection_that_cannot_be_written_names_no_skipped_job(tmp_path, monkeypatch):
+    """The selection file is written before any output: if that fails the
+    step fails (continue-on-error), its outputs stay empty, and every shard
+    job runs."""
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "pull_request")
+    fake_decisions(monkeypatch, (None, "strict"), (None, "drift"), own_with(EMPTY))
+    arguments = apply_arguments(tmp_path)
+    arguments[arguments.index("--selection") + 1] = str(tmp_path / "gone" / "s.json")
+    with pytest.raises(OSError):
+        qs.main(arguments)
+    assert not (tmp_path / "output").exists()
+
+
+def test_the_own_decision_carries_its_diffs_paths(tmp_path):
+    """decide_shadow's own decision lists the own diff's paths, so a
+    pull request changing only a non-database test module applies the
+    empty selection, and one changing src Python does not."""
+    plain = {"tests/stewardship/test_plain.py": "def test_x():\n    pass\n"}
+    _, own, _, _ = own_decisions(tmp_path / "plain", {}, plain)
+    assert own["paths"] == ["tests/stewardship/test_plain.py"]
+    assert qs.empty_selection(own["refined"][0])
+    skipped, _ = qs.carriers_only(own, "pull_request", 29)
+    assert skipped == list(range(3, 12))
+    change = {FORMS: FORMS_TEXT.replace("return 1", "return 2"), **plain}
+    _, own, _, _ = own_decisions(tmp_path / "forms", {}, change)
+    assert sorted(own["paths"]) == sorted([FORMS, *plain])
+    assert qs.carriers_only(own, "pull_request", 29)[0] == []
+    # No usable map: no own diff, so no paths and every job.
+    tools = Tools([], maps={})
+    own = qs.decide_shadow(tmp_path, tmp_path / "none", 14, tools, own=True)[3]
+    assert own["paths"] is None
+    assert qs.carriers_only(own, "pull_request", 29)[0] == []
+
+
+def test_diff_paths_reads_git_unquoted_and_nul_separated():
+    """The selector asks git for raw paths separated by NUL, and splits
+    them back exactly, whatever run_tool's line splitting did (#2844
+    review 1)."""
+    calls = []
+
+    def tool(root, *command, answer=None):
+        """Answer with git's -z listing, split at line ends like run_tool."""
+        calls.append(command)
+        return answer
+
+    names = ["src/parishkit/stewardship/café.py", "docs/a b.md", "docs/a\nb.md"]
+    listing = "".join(f"{name}\0" for name in names)
+    assert (
+        qs.diff_paths(ROOT, lambda *a: tool(*a, answer=listing.splitlines()), "b" * 40)
+        == names
+    )
+    assert calls[-1] == (*qs.DIFF_PATHS, "b" * 40, "HEAD")
+    assert calls[-1][:4] == ("git", "-c", "core.quotePath=false", "diff")
+    assert "-z" in calls[-1]
+    # Another line end in a path reads back as a newline: unprintable, so
+    # carriers_only still refuses it.
+    odd = qs.diff_paths(ROOT, lambda *a: ["docs/a", "b.md\0"], "b" * 40)
+    assert odd == ["docs/a\nb.md"]
+    assert not odd[0].isprintable()
+    assert qs.diff_paths(ROOT, lambda *a: [], "b" * 40) == []
+    assert qs.diff_paths(ROOT, lambda *a: None, "b" * 40) is None
+
+
+def test_a_non_ascii_src_module_is_read_unquoted_and_runs_every_job(tmp_path):
+    """git C-quotes a non-ASCII path by default; the selector reads it raw,
+    so a pull request editing src/.../café.py is judged as Python under
+    src/ (no coverage record here) rather than as a data file the
+    named-file scan narrows, and never applies the empty selection (#2844
+    review 1)."""
+    module = "src/parishkit/stewardship/admin_urls/café.py"
+    css = "src/parishkit/stewardship/static/stewardship/site.css"
+    _, own, base, _ = own_decisions(
+        tmp_path,
+        {},
+        {module: "def view():\n    return 2\n", css: "a { color: red; }\n"},
+        mapped_files={module: "def view():\n    return 1\n", css: "a {}\n"},
+    )
+    # The default listing quotes it: what the selector read before.
+    root = tmp_path / "repo"
+    quoted = git(root, "diff", "--name-only", "--no-renames", base, "HEAD")
+    assert '"src/parishkit/stewardship/admin_urls/caf\\303\\251.py"' in quoted
+    assert sorted(own["paths"]) == sorted([module, css])
+    assert own["refined"][0] is None
+    assert f"{module} has no coverage record" in own["refined"][1]
+    skipped, reason = qs.carriers_only(own, "pull_request", 29)
+    assert skipped == [] and "the own-diff decision is all" in reason
+    # Even an empty selection keeps every job for that path.
+    own["refined"] = (EMPTY, "empty")
+    skipped, reason = qs.carriers_only(own, "pull_request", 29)
+    assert skipped == [] and f"changes {module}, Python under src/" in reason
+
+
+@pytest.mark.parametrize(
+    "loader",
+    [
+        'import importlib\n\n\ndef test_x():\n    importlib.import_module("test_dyn")',
+        "def test_x():\n    __import__('test_dyn')\n",
+        (
+            "import importlib.util\n\n\ndef test_x():\n"
+            '    importlib.util.spec_from_file_location("m", "tests/test_dyn.py")\n'
+        ),
+    ],
+)
+def test_a_top_level_module_a_database_test_loads_by_name_keeps_every_job(
+    tmp_path, loader
+):
+    """A top-level test module a database test loads only by a quoted name
+    or path has no importer in the import graph, so its refined own-diff
+    selection is empty; but the database tests' closure has it, so the
+    empty selection never applies (#2844 review 1, M1). A top-level module
+    no database test can load still applies it."""
+    mapped = {
+        f"{DB}/test_dyn_postgresql.py": loader,
+        "tests/test_dyn.py": "VALUE = 1\n",
+        "tests/test_plain.py": "VALUE = 1\n",
+    }
+    _, own, _, _ = own_decisions(
+        tmp_path, {}, {"tests/test_dyn.py": "VALUE = 2\n"}, mapped_files=mapped
+    )
+    assert qs.empty_selection(own["refined"][0]), "the graph cannot see the load"
+    assert own["refused_paths"] == ["tests/test_dyn.py, which the database tests load"]
+    skipped, reason = qs.carriers_only(own, "pull_request", 29)
+    assert skipped == []
+    assert "changes tests/test_dyn.py, which the database tests load" in reason
+    _, own, _, _ = own_decisions(
+        tmp_path / "plain",
+        {},
+        {"tests/test_plain.py": "VALUE = 2\n"},
+        mapped_files=mapped,
+    )
+    assert own["refused_paths"] == []
+    assert qs.carriers_only(own, "pull_request", 29)[0] == list(range(3, 12))
+
+
+# A database test's fake that runs a test-tree script by path, as
+# tests/stewardship/family_mail_session_fakes.py runs fake_gmail_helper.py
+# (#2844 review 2, H1).
+RUNS_BY_PATH = """import subprocess
+import sys
+from pathlib import Path
+
+SCRIPT = Path(__file__).with_name("{name}")
+
+
+def start():
+    return subprocess.Popen([sys.executable, str(SCRIPT)])
+"""
+
+
+@pytest.mark.parametrize(
+    ("changed", "why"),
+    [
+        # The script itself: a helper, which tests may run by path.
+        (
+            "tests/stewardship/x_helper.py",
+            "tests/stewardship/x_helper.py, a test-tree helper "
+            "(tests may run it by path)",
+        ),
+        # A test module the database tests' fake names, though nothing
+        # imports it.
+        (
+            "tests/stewardship/test_scripted.py",
+            "tests/stewardship/test_scripted.py, which "
+            "tests/stewardship/mail_fakes.py names",
+        ),
+        # A test module only a helper outside the closure names: that
+        # helper may be one a database test runs by path, and load it in
+        # turn.
+        (
+            "tests/stewardship/test_two_hop.py",
+            "tests/stewardship/test_two_hop.py, which "
+            "tests/stewardship/x_helper.py names",
+        ),
+    ],
+)
+def test_test_tree_python_a_database_test_runs_by_path_keeps_every_job(
+    tmp_path, changed, why
+):
+    """The refined rules judge test-tree Python by import edges alone, and
+    the named-file scan reads no test-tree Python, so a script a database
+    test's fake runs by path, or a test module such code names, gets an
+    empty own-diff selection; carriers_only refuses it all the same (#2844
+    review 2, H1)."""
+    mapped = {
+        f"{DB}/test_mail_postgresql.py": (
+            "from tests.stewardship.mail_fakes import start\n\n\n"
+            "def test_mail():\n    start()\n"
+        ),
+        "tests/stewardship/mail_fakes.py": RUNS_BY_PATH.format(name="x_helper.py")
+        + '\nSCRIPTED = "test_scripted.py"\n',
+        "tests/stewardship/x_helper.py": 'TWO_HOP = "test_two_hop.py"\n',
+        "tests/stewardship/test_scripted.py": "VALUE = 1\n",
+        "tests/stewardship/test_two_hop.py": "VALUE = 1\n",
+    }
+    _, own, _, _ = own_decisions(
+        tmp_path, {}, {changed: "VALUE = 2\n"}, mapped_files=mapped
+    )
+    assert qs.empty_selection(own["refined"][0]), "no import edge reaches it"
+    assert own["refused_paths"] == [why]
+    skipped, reason = qs.carriers_only(own, "pull_request", 29)
+    assert skipped == [] and reason == f"the own diff changes {why}"
+
+
+def test_path_refusals_lets_only_unnamed_paths_through(tmp_path):
+    """Outside the database tests' closure, a browser-tree file, a test
+    module and any other path that no closure module or test-tree helper
+    names pass: another test module or a conftest naming one does not
+    count, nor does a name in a docstring or a comment, nor a stem inside a
+    path the sources do not name. A helper outside the browser tree, a
+    closure file, a named or deleted test module, a named browser-tree file
+    and a named data file refuse, and so do an unknown closure and an
+    unreadable or unparsable source (#2844 review 2 and the fix's
+    verification). Sync's own paths are never judged."""
+    files = {
+        f"{DB}/test_a_postgresql.py": (
+            '"""Reads docs/specs/x/spec.md, in prose only."""\n'
+            "# Also prose: stewardship-parts.css\n"
+            "from tests.stewardship.fakes import X\n\n"
+            'Y = "test_db_named"\nZ = f"{X}/data/cases.json"\n'
+        ),
+        "tests/stewardship/fakes.py": 'X = "test_named"\nW = "fake_server.py"\n',
+        "tests/stewardship/test_named.py": "",
+        "tests/stewardship/test_db_named.py": "",
+        "tests/stewardship/test_plain.py": "",
+        "tests/stewardship/test_mentions.py": 'PLAIN = "test_plain.py"\n',
+        "tests/stewardship/browser/conftest.py": (
+            'PAGES = ("waits.py", "site.css", "test_page")\n'
+        ),
+        "tests/stewardship/browser/waits.py": "",
+        "tests/stewardship/browser/fake_server.py": "",
+        "tests/stewardship/browser/test_page.py": "",
+        "tests/stewardship/helper.py": 'CANNED = "reply.json"\n',
+        "tests/stewardship/canned/reply.json": "{}",
+        "tests/sync/runner.py": "VALUE = 1\n",
+        "src/parishkit/x.py": 'NAMED = "test_plain"\n',
+    }
+    for name, text in files.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(text)
+    closure = frozenset({f"{DB}/test_a_postgresql.py", "tests/stewardship/fakes.py"})
+    calls = []
+
+    def known():
+        """The closure, counting the calls."""
+        calls.append(1)
+        return closure
+
+    passing = [
+        "tests/stewardship/test_plain.py",
+        "tests/stewardship/browser/waits.py",
+        "tests/stewardship/browser/test_page.py",
+        "docs/specs/x/spec.md",
+        "src/parishkit/stewardship/static/stewardship/site.css",
+        "src/parishkit/stewardship/static/stewardship/stewardship-parts.css",
+    ]
+    assert qs.path_refusals(tmp_path, passing, known) == []
+    sync = ["tests/sync/runner.py", "src/parishkit/sync/spec.md"]
+    assert qs.path_refusals(tmp_path, sync, lambda: None) == []
+    assert calls == [1], "the closure is read only for a path it judges"
+    refused = [
+        "tests/stewardship/helper.py",
+        "tests/stewardship/fakes.py",
+        "tests/stewardship/test_named.py",
+        "tests/stewardship/test_db_named.py",
+        "tests/stewardship/test_gone.py",
+        "tests/stewardship/browser/gone.py",
+        "tests/stewardship/browser/fake_server.py",
+        "tests/stewardship/canned/reply.json",
+        "tests/stewardship/browser/data/cases.json",
+    ]
+    assert qs.path_refusals(tmp_path, refused, known) == [
+        "tests/stewardship/helper.py, a test-tree helper (tests may run it by path)",
+        "tests/stewardship/fakes.py, which the database tests load",
+        "tests/stewardship/test_named.py, which tests/stewardship/fakes.py names",
+        f"tests/stewardship/test_db_named.py, which {DB}/test_a_postgresql.py names",
+        "tests/stewardship/test_gone.py, a deleted test-tree file",
+        "tests/stewardship/browser/gone.py, a deleted test-tree file",
+        "tests/stewardship/browser/fake_server.py, which "
+        "tests/stewardship/fakes.py names",
+        "tests/stewardship/canned/reply.json, which tests/stewardship/helper.py names",
+        "tests/stewardship/browser/data/cases.json, which "
+        f"{DB}/test_a_postgresql.py names",
+    ]
+    # The closure holds a browser file: the database tests load it.
+    browser = frozenset({*closure, "tests/stewardship/browser/waits.py"})
+    assert qs.path_refusals(
+        tmp_path, ["tests/stewardship/browser/waits.py"], lambda: browser
+    ) == ["tests/stewardship/browser/waits.py, which the database tests load"]
+    # Unknown: no closure, or a source that cannot be read or parsed.
+    assert qs.path_refusals(tmp_path, ["docs/a.md"], lambda: None) is None
+    (tmp_path / "tests/stewardship/helper.py").write_text("def (:\n")
+    assert qs.path_refusals(tmp_path, passing, known) is None
+    (tmp_path / "tests/stewardship/helper.py").write_bytes(b"\xff")
+    assert qs.path_refusals(tmp_path, passing, known) is None
+
+
+def test_path_refusals_refuse_symlinks_and_their_targets(tmp_path):
+    """pytest collects a linked file under the link's name, which no rule
+    follows: a database-tree link to a non-database test module runs that
+    module in the shards. So a changed symlink, a changed link target and
+    a path under a linked directory all refuse; a link pointing outside the
+    checkout is ignored (#2844 fix verification, F6)."""
+    files = {
+        f"{DB}/test_a_postgresql.py": "",
+        "tests/stewardship/test_target.py": "",
+        "tests/stewardship/test_plain.py": "",
+        "docs/guides/data/cases.md": "",
+    }
+    for name, text in files.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(text)
+    closure = frozenset({f"{DB}/test_a_postgresql.py"})
+    plain = ["tests/stewardship/test_plain.py", "docs/guides/data/cases.md"]
+    assert qs.path_refusals(tmp_path, plain, lambda: closure) == []
+    os.symlink("../test_target.py", tmp_path / f"{DB}/test_alias_postgresql.py")
+    os.symlink("../../docs/guides", tmp_path / "tests/stewardship/guides")
+    os.symlink("/", tmp_path / "tests/stewardship/outside")
+    changed = [
+        "tests/stewardship/test_target.py",
+        "docs/guides/data/cases.md",
+        f"{DB}/test_alias_postgresql.py",
+        "tests/stewardship/test_plain.py",
+    ]
+    why = "a symlink or a symlink's target"
+    assert qs.path_refusals(tmp_path, changed, lambda: closure) == [
+        f"tests/stewardship/test_target.py, {why}",
+        f"docs/guides/data/cases.md, {why}",
+        f"{DB}/test_alias_postgresql.py, {why}",
+    ]
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [
+        # Paths the group rules leave out of the PostgreSQL group, so the
+        # refined rules' named-file scan never reads them (F2).
+        "tests/stewardship/browser/data/shared_cases.json",
+        "tools/stewardship-x-numbers.py",
+        "docs/guides/stewardship-x-report.md",
+        "src/parishkit/stewardship/static/stewardship/stewardship-x.css",
+    ],
+)
+def test_a_left_out_path_a_database_test_names_keeps_every_job(tmp_path, changed):
+    """A database test that names a file the group rules leave out of the
+    PostgreSQL group (a browser-tree data file, a tool, a guide, a static
+    file) gets an empty own-diff selection, because the named-file scan
+    reads only paths in the group; carriers_only refuses it (#2844 fix
+    verification, F2)."""
+    name = changed.rpartition("/")[2]
+    mapped = {
+        f"{DB}/test_x_postgresql.py": f'NAMED = "{name}"\n',
+        changed: "1\n",
+    }
+    _, own, _, _ = own_decisions(tmp_path, {}, {changed: "2\n"}, mapped_files=mapped)
+    assert qs.empty_selection(own["refined"][0]), "the scan never reads it"
+    why = f"{changed}, which {DB}/test_x_postgresql.py names"
+    assert own["refused_paths"] == [why]
+    skipped, reason = qs.carriers_only(own, "pull_request", 29)
+    assert skipped == [] and reason == f"the own diff changes {why}"
+
+
+@pytest.mark.parametrize(
+    ("changed", "why"),
+    [
+        # A browser-tree script a database test's fake runs by path (F3).
+        (
+            "tests/stewardship/browser/fake_server.py",
+            "tests/stewardship/browser/fake_server.py, which "
+            "tests/stewardship/mail_fakes.py names",
+        ),
+        # A data file only the helper the fake runs by path names (F4).
+        (
+            "tests/stewardship/canned/reply.json",
+            "tests/stewardship/canned/reply.json, which "
+            "tests/stewardship/x_helper.py names",
+        ),
+    ],
+)
+def test_a_file_a_run_by_path_script_reaches_keeps_every_job(tmp_path, changed, why):
+    """A browser-tree script a database test's fake runs by path, and a data
+    file only a helper run by path names, get an empty own-diff selection:
+    nothing imports either. carriers_only refuses both (#2844 fix
+    verification, F3 and F4)."""
+    mapped = {
+        f"{DB}/test_mail_postgresql.py": (
+            "from tests.stewardship.mail_fakes import start\n\n\n"
+            "def test_mail():\n    start()\n"
+        ),
+        "tests/stewardship/mail_fakes.py": RUNS_BY_PATH.format(name="x_helper.py")
+        + '\nSERVER = Path(__file__).parent / "browser" / "fake_server.py"\n',
+        "tests/stewardship/x_helper.py": (
+            "from pathlib import Path\n\n"
+            'REPLY = Path(__file__).with_name("canned") / "reply.json"\n'
+        ),
+        "tests/stewardship/browser/fake_server.py": "VALUE = 1\n",
+        "tests/stewardship/canned/reply.json": "{}\n",
+    }
+    _, own, _, _ = own_decisions(
+        tmp_path, {}, {changed: "VALUE = 2\n"}, mapped_files=mapped
+    )
+    assert qs.empty_selection(own["refined"][0]), "no import edge reaches it"
+    assert own["refused_paths"] == [why]
+    skipped, reason = qs.carriers_only(own, "pull_request", 29)
+    assert skipped == [] and reason == f"the own diff changes {why}"
+
+
+class RealTreeTools(Tools):
+    """gh and git for the real checkout, as a pull request test merge whose
+    own diff (and diff from the map's commit) is ``diff``."""
+
+    def __call__(self, root, *command, timeout=None):
+        """A two-parent HEAD; everything else as ``Tools``."""
+        if command[:3] == ("git", "rev-list", "--parents"):
+            self.calls.append(command)
+            return [f"{'c' * 40} {'a' * 40} {'b' * 40}"]
+        return super().__call__(root, *command, timeout=timeout)
+
+
+def real_tree_own(tmp_path, diff):
+    """decide_shadow's own decision for ``diff`` on the real checkout."""
+    tools = RealTreeTools([run(7)], maps={"7": MAP}, diff=diff)
+    own = qs.decide_shadow(ROOT, tmp_path, 14, tools, own=True)[3]
+    assert own["paths"] == list(diff)
+    return own
+
+
+def test_real_tree_fake_gmail_helper_keeps_every_shard_job(tmp_path):
+    """On the real tree: three database tests run fake_gmail_helper.py as a
+    subprocess through family_mail_session_fakes.py, which only names it,
+    so the refined own-diff selection of a change to it alone is empty.
+    The empty selection must not apply: every shard job runs (#2844 review
+    2, H1)."""
+    helper = "tests/stewardship/fake_gmail_helper.py"
+    fakes = (ROOT / "tests/stewardship/family_mail_session_fakes.py").read_text()
+    assert 'with_name("fake_gmail_helper.py")' in fakes
+    own = real_tree_own(tmp_path, [helper])
+    assert qs.empty_selection(own["refined"][0]), "the import graph cannot see it"
+    assert own["refused_paths"] == [
+        f"{helper}, a test-tree helper (tests may run it by path)"
+    ]
+    skipped, reason = qs.carriers_only(own, "pull_request", 29)
+    assert skipped == [] and helper in reason
+
+
+def test_real_tree_measured_qualifying_diff_runs_only_the_carriers(tmp_path):
+    """On the real tree, the third shadow report's qualifying diffs (#3047,
+    #3049: styles, a spec, browser tests and the non-database test module
+    test_converted_sheet_rules.py, which only test_quality_select.py names)
+    still run only the carriers (#2844 review 2), but for #3049's
+    test_report_email_editor.py: its stem is part of four database test
+    modules' text, so it keeps every job (the fix's verification)."""
+    diff = [
+        "docs/specs/stewardship/ui-conventions/spec.md",
+        "src/parishkit/stewardship/accounts/static/stewardship/stewardship-parts.css",
+        "tests/stewardship/browser/test_refused_admin_fields.py",
+        "tests/stewardship/test_converted_sheet_rules.py",
+    ]
+    for path in diff:
+        assert (ROOT / path).is_file(), path
+    own = real_tree_own(tmp_path, diff)
+    assert qs.empty_selection(own["refined"][0])
+    assert own["refused_paths"] == []
+    assert qs.carriers_only(own, "pull_request", 29)[0] == list(range(3, 12))
+    editor = "tests/stewardship/browser/test_report_email_editor.py"
+    own = real_tree_own(tmp_path / "editor", [*diff, editor])
+    assert qs.empty_selection(own["refined"][0])
+    assert [why.partition(",")[0] for why in own["refused_paths"]] == [editor]
+    assert qs.carriers_only(own, "pull_request", 29)[0] == []
+
+
+def test_real_tree_help_topic_keeps_every_shard_job(tmp_path):
+    """On the real tree, test_admin_help_postgresql.py checks every help
+    topic through the portal (topics.load_topics reads them all), so a
+    help topic runs the PostgreSQL group, the refined rules cannot narrow
+    it (no coverage record, and the database test never names a topic
+    file), and carriers_only refuses it, alone or beside a path that would
+    pass (#2844 fix verification, F1)."""
+    topic = "src/parishkit/stewardship/help/en/before-the-campaign.md"
+    reader = ROOT / "tests/stewardship/database/test_admin_help_postgresql.py"
+    assert "topics.load_topics()" in reader.read_text()
+    assert "postgresql" in qs.needs(topic, frozenset())
+    for diff in ([topic], [topic, "README.md"]):
+        own = real_tree_own(tmp_path / str(len(diff)), diff)
+        selection, why = own["refined"]
+        assert selection is None and f"{topic} has no coverage record" in why
+        skipped, reason = qs.carriers_only(own, "pull_request", 29)
+        assert skipped == []
+    own = own_with(EMPTY, [*NO_SOURCE, topic])
+    assert qs.carriers_only(own, "pull_request", 29) == (
+        [],
+        f"the own diff changes {topic}, a help topic",
+    )
 
 
 def write_failures(directory, index, nodes):
