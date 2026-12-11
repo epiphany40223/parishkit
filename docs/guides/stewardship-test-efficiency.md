@@ -602,9 +602,11 @@ products is not run in full just because of its Sync files.
 A ready pull request whose `postgresql` group runs also computes the
 selection, in shadow mode
 ([#2844](https://github.com/epiphany40223/parishkit/issues/2844)), without
-applying it: every database test still runs. The point is to measure how
-often a selection would narrow the group, by how much, and whether it would
-ever have skipped a failing test, before any pull request relies on one.
+applying it: every database test still runs, apart from the one case in
+[Applied empty own-diff selection](#applied-empty-own-diff-selection). The
+point is to measure how often a selection would narrow the group, by how
+much, and whether it would ever have skipped a failing test, before any
+pull request relies on one.
 
 The selector computes two decisions from the same map and diff:
 
@@ -710,14 +712,180 @@ needs an explanation (a flaky test, or a selector gap to fix with a rule
 and a regression test in `test_quality_select.py`) before pull requests
 apply a selection. A test the map did not know counts as selected.
 
-Applying the selection to pull requests is one switch in `ci.yml`: set the
-"Select database tests" step's `SHADOW` to `false` for the strict rules, and
-add `--refine` to apply the refined ones. The shards then partition only the
-selection, and, as for an `affected` dispatch, they keep no coverage
+Applying every selection to pull requests is one switch in `ci.yml`: set
+the "Select database tests" step's `SHADOW` to `false` for the strict rules,
+and add `--refine` to apply the refined ones. The shards then partition only
+the selection, and, as for an `affected` dispatch, they keep no coverage
 evidence and the gate builds no coverage report or map. The merge
 checklist and `pr-ready` must say then that a narrowed database selection
 is enough. Release evidence never changes: dispatched full runs never
 select, and `quality_ci combine` refuses selected evidence.
+
+##### Applied empty own-diff selection
+
+One own-diff decision is applied on pull requests, not only reported
+([#2844](https://github.com/epiphany40223/parishkit/issues/2844), the third
+shadow report's first step, `quality_select.carriers_only`). In 88 own-diff
+decisions the refined rules selected no database test at all 9 times. Those
+diffs changed only styles, scripts, documentation, browser tests and the
+non-database test module `tests/stewardship/test_converted_sheet_rules.py`.
+The `postgresql` group still ran for those pull requests because the shard
+jobs also carry the non-database baseline, and its eleven jobs cost about
+150 runner-minutes more than the two carriers alone.
+
+The "Select database tests" step passes `--apply-empty` on pull requests
+only. It applies when all of these hold, and otherwise every shard job runs
+as before:
+
+- the run is a `pull_request` run (`GITHUB_EVENT_NAME`; the step itself
+  runs only for a ready one), never a push or a dispatch;
+- the own-diff refined decision (`CI_DATABASE_SHADOW_OWN`) is a subset that
+  selects nothing: no mapped test, no changed or importing test file (a new
+  database test file is one) and no unmapped `sql_rules` tests;
+- the own diff lists at least one path, and none of them is Python under
+  `src/` (coverage cannot credit code run at import, so a mapped file no test
+  executes maps to no test), a help topic
+  (`src/parishkit/stewardship/help/*`: `topics.load_topics` reads them, and
+  `test_admin_help_postgresql.py` checks every one) or a template (coverage
+  cannot see help topics or templates);
+- no path is quoted or unprintable: the selector lists the diff with
+  `git -c core.quotePath=false diff --name-only -z`, because git's default
+  C-quoting (`"src/.../caf\303\251.py"`) matches no pattern, and any path
+  that still starts with `"` keeps every job;
+- no path but Sync's own is one the database tests may load, run or read
+  by a name or path the refined rules do not follow
+  (`quality_select.path_refusals`, which needs the database tests' closure,
+  `quality_paths.database_modules`, to be known). It refuses:
+  - a symlink, and a path that a symlink under `tests/` points at or into;
+  - test-tree Python (`tests/**.py`) that is deleted, that the database
+    tests load, or that is a helper (not named `test_*.py`) outside
+    `tests/stewardship/browser/`;
+  - Python whose stem appears in the source of a module the database tests
+    load or of a test-tree helper, which is any `tests/**.py` file not
+    named `test_*.py` or `conftest.py`;
+  - any path whose file name appears in a string in one of those sources.
+
+The last condition is there because the refined rules judge test-tree
+Python by import edges alone, and their named-file scan reads only paths
+the group rules send to the PostgreSQL group, and no test-tree Python. A
+file that a database test runs, loads or reads by path, or by a name the
+import graph does not record, therefore gets an empty selection, though
+changing it changes what that test does. One case exists today:
+`tests/stewardship/family_mail_session_fakes.py` runs
+`tests/stewardship/fake_gmail_helper.py` as a subprocess for three
+database tests. The verification of this rule also built cases that do
+not exist today: a database test naming a browser-tree data file, a tool,
+a guide or a static file the group rules leave out; a closure module
+running a browser-tree script; a data file that only a helper run by path
+names; and a database-tree symlink to a non-database test module.
+
+Helpers are what tests run by path, and a helper may load a module or read
+a file in turn, so the rule refuses every changed helper outside the
+browser tree and every path that the database tests' modules or any
+helper names. A name inside a longer one counts, which refuses more, never
+less. Strings count, but docstrings and comments do not: many test
+docstrings cite `docs/specs/.../spec.md`, which would otherwise refuse
+every specification change. A conftest is not read as a helper: pytest
+loads one only for the tests under it, and the database tests' conftests
+are in their closure. A browser-tree file that nothing names is let
+through, because only the browser job runs that tree.
+
+The scan cannot see a path that the sources build only from pieces
+(`"test_" + name`, a directory and a glob, a directory in a variable). No
+text scan can; the next full run of `main` covers it.
+
+In the third report's window, 4 of the 6 qualifying runs still qualify.
+The two #3049 runs changed `tests/stewardship/browser/test_report_email_editor.py`,
+whose stem is part of four database test modules' text
+(`test_report_email_editor_postgresql`), so they now run every shard job.
+The second report's 3 changed `tests/shared_ui` helpers, which the rule
+refuses.
+
+So every path of a qualifying diff is one that no module the database
+tests load and no test-tree helper names, and one of these:
+
+- a path the group rules leave out of the PostgreSQL group: Sync's own
+  paths, and paths `quality_paths.needs` does not send to it, such as
+  static files, documentation and browser tests;
+- a browser-tree file, or a test module no database test file imports;
+- a file outside `src/` that is not test-tree Python and that no database
+  test names (the named-file scan), including files the group rules do not
+  recognise and send to every group, such as `README.md`, `.gitignore`,
+  `.grype.yaml`, an image or a new file at the repository root.
+
+Then the step writes that empty selection as the
+`stewardship-database-selection` artifact, sets `database_selection` to
+`subset` and sets `database_skip_jobs` to the non-carrier shard jobs as the
+shard matrix's `exclude` entries, so those jobs never start. Before it
+writes them, the step checks again that the selection is empty; if not,
+it names a selector fault and every shard job runs. Shard jobs 1 and 2,
+the carriers, run the complete non-database baseline as always, beside
+their partitions' share of the empty selection (tests added on `main`
+since the map, which any selection runs).
+
+Like any applied selection, such a run skips checks that only a full run
+makes. The carriers measure no coverage, and the gate does not run
+`quality_ci combine`. So these checks do not run for a qualifying pull
+request:
+
+- the coverage floor (80% of lines and of branches);
+- the checks that every partition reported, from an unchanged source
+  tree, and that every database test was accounted for;
+- the check that the baseline split's parts cover the whole non-database
+  baseline (`verify_baseline_split`).
+
+The next full run of `main` (the nightly run or a train's) makes all three
+again. A pull request that, say, deletes the only tests of some code and
+pulls coverage under the floor therefore fails that full run, not its own.
+
+The own pass decides nothing, and both outputs stay empty, which runs
+every job, in these cases:
+
+- a stacked pull request;
+- an own-pass error;
+- a budget spent before the own pass has listed its diff. After that, an
+  empty selection needs no further git or gh call, so a decision made past
+  the budget still applies;
+- a failure of the step before it writes its outputs.
+
+The step writes the selection file, then its outputs, then the job
+summary, so a failure after the outputs still leaves a consistent
+decision.
+
+"Re-run failed jobs" reuses validate, its outputs and its artifact, so the
+matrix and the gate agree with the first attempt. "Re-run all jobs" runs
+validate again, which may decide again with a newer map; its upload uses
+`overwrite: true`, so it replaces the earlier attempt's artifact instead
+of failing on the name, and the shards read the new decision.
+
+The step logs a `CI_DATABASE_APPLY carriers only: ...` or
+`CI_DATABASE_APPLY whole group: reason` line after the shadow lines, in the
+job summary too, and `pr-ready` prints it. The shadow decisions, their lines
+and the `stewardship-database-shadow` artifact are unchanged. Would-be-miss
+checks still run on the carriers' failures, but they cannot catch a miss
+of the applied decision itself: the database tests outside the selection
+never run in a carriers-only run, so nothing there can fail. Such a miss
+shows up only as a database test failure on a later full run of `main`,
+and nothing links that failure to the pull request that caused it. The
+`CI_DATABASE_APPLY carriers only` lines identify the carriers-only merges
+since the last green full run, which are the candidates.
+
+`stewardship-postgresql` accepts a matrix without its non-carrier jobs only
+for a ready pull request whose `postgresql` group ran, whose preflight
+passed and whose `database_selection` is `subset`, and only when
+`database_skip_jobs` parses as the one value the selector writes: jobs 3 to
+11, each `{"job": N}` with `N` a JSON integer. Anything else is a selector
+fault and fails the gate: a carrier (job 1 or 2), another set of jobs, a
+float, a string, an extra or repeated key, or text that is not JSON. When
+the matrix passes, the gate says that only the carriers ran and that the
+run is pull-request evidence, never release evidence. A
+`database_skip_jobs` output in any other run fails the gate. When validate
+itself failed, the gate says that the preflight failed rather than blaming
+the left-out jobs. Release evidence is unchanged: it needs a dispatched
+`CI (jobs: all)` (or `CI (stewardship: all)`) run, which never selects, and
+`quality_ci combine` refuses selected evidence. Other own-diff selections,
+and the template-aware and module-aware decisions, stay shadow-only until
+their measurements support applying them.
 
 ##### Template-aware shadow decisions
 
@@ -1270,14 +1438,18 @@ job's group classified `false`, and the job `skipped`.
 separately, so a template change can run one and skip the other.
 `stewardship-browser` also fails any run but a pull request's whose browser
 plan lacks an engine (#2788), so a dispatch's browser success always means
-every engine passed. Drafts,
+every engine passed. `stewardship-postgresql` accepts shard jobs left out of
+the matrix only in a ready pull request that applied its empty own-diff
+selection
+([Applied empty own-diff selection](#applied-empty-own-diff-selection)), and
+fails any other run that leaves one out. Drafts,
 failed or skipped preflight, missing classification, `jobs=all` dispatches
 of `product=all` or `product=stewardship`, a `product=sync` dispatch of any
 other ref (even with `jobs=affected`), failures and cancellations still
 fail. A skip in a `product=sync` run logs that the run is no Stewardship
 evidence. The PostgreSQL gate combines coverage, and keeps the database
 test map, only when the shards ran and measured every test, never on an
-`affected` dispatch.
+`affected` dispatch or a run that applied a selection.
 
 Sync's gate, `sync` (#2814), applies the same rule to `sync-tests`,
 `sync-process`, `sync-browser` and `sync-image`, each judged by its own
@@ -1337,7 +1509,12 @@ job's failure is the reason. It reports the browser engines and the
 [shadow database selection](#shadow-selection-on-pull-requests) lines (from
 the map's commit and from the pull request's own diff, each also with the
 template rule, and the own diff with the module rule), which never change
-the verdict while every database test still runs.
+the verdict. It also prints validate's `CI_DATABASE_APPLY` line as
+`database shard jobs: ...`. When that says `carriers only`, the report names
+the own-diff decision as applied and says that only the carrier shard jobs
+ran by design: with `stewardship-postgresql` passed, the run is complete
+pull-request evidence
+([Applied empty own-diff selection](#applied-empty-own-diff-selection)).
 Reviews and `gh pr merge --match-head-commit` stay manual. It never merges,
 dispatches, cancels or edits.
 
@@ -1354,7 +1531,13 @@ items 2 to 6, 9 and part of 10; the rest stay manual.
    needed job. The aggregates prove this themselves: Stewardship's three for
    theirs, `sync` (#2814) for Sync's.
 4. The aggregates are `success`, and every shard under them ran or was
-   filter-skipped.
+   filter-skipped. A run whose `CI_DATABASE_APPLY` line says `carriers only`
+   ran only shard jobs 1 and 2 by design; with `stewardship-postgresql`
+   passed it is complete merge evidence (`pr-ready` says so). Such a run
+   does not check the coverage floor, that every partition reported or
+   that the baseline split covers the whole baseline; the next full run of
+   `main` does
+   ([Applied empty own-diff selection](#applied-empty-own-diff-selection)).
 5. The run is on the current head; a cancelled, superseded or other-SHA run
    does not count.
 6. A green PR run that selected every relevant group is enough. A CI,
