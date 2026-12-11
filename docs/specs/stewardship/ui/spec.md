@@ -86,7 +86,17 @@ decides by a page's base template:
   line: the delete and import outcome lines with their Email them now
   action, the never-signed-in count, the roles' reason, the name lookup
   and Save's gate hint. A user's Timeline draws its summary, filter bar
-  and table as a Family's Timeline does.
+  and table as a Family's Timeline does. Signed-in sessions, Automation
+  access and its approval page (part 2) keep their in-place table
+  regions, row actions and confirmations, the automation notices region
+  (drawn empty, and taking no room, when nothing is pending), every
+  approval state and its fields, and the code's reserved gate hint; the
+  review's warning to approve only a code you started is a danger
+  notice, as it was an error notice. Their session tables fit beside the
+  sidebar at laptop width: Approved and Expires share one cell, one over
+  the other, under a heading with both sort controls, a long
+  Administrator address or session label is cut short, whole in its
+  title, as on Users, and How it ended wraps between words.
 - **Share options, Campaign images and the WorkGroup keep their reviews
   and fixed slots.** On the converted base, Share options, Campaign
   images and the No-reminders WorkGroup
