@@ -5340,10 +5340,12 @@ orders offers that selection's sort orders on the columns they order and its
 page sizes; its other columns do not sort, since the schema owns those
 orders. In v1 that covers:
 
-- the active parishioner family directory (Family, Family DUID and the
+- the active parishioner family directory (Family, Family DUID, the
   response columns
-  ([#933](https://github.com/epiphany40223/parishkit/issues/933)), 50 rows;
-  Family code would need every code decrypted per view);
+  ([#933](https://github.com/epiphany40223/parishkit/issues/933)),
+  Envelope number, Campaign email deliverable and Responded
+  ([#2996](https://github.com/epiphany40223/parishkit/issues/2996)), 50
+  rows; Family code would need every code decrypted per view);
 - Financial stewardship detail (Family, Family DUID, Annual pledge and
   latest response);
 - the Ministry requests follow-up selection (Member and Ministry; newest

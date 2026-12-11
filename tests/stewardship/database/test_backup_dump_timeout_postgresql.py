@@ -67,7 +67,7 @@ def test_a_database_without_0221_refuses_the_entry_and_nothing_raises():
     A scheduled backup while a users swap is pending, or a pre-upgrade
     backup before ``migrate``, meets this database; the dump's refusal
     must still follow. The timeout log writes on its own connection, so
-    the older body is committed here and the newest one (0225's, #2919)
+    the older body is committed here and the newest one (0227's, #2996)
     put back afterwards.
     """
     with connection.cursor() as cursor:
@@ -77,7 +77,7 @@ def test_a_database_without_0221_refuses_the_entry_and_nothing_raises():
             backup.record_dump_timeout(backup.DUMP_SECONDS, backup.DUMP_SECONDS)
     finally:
         with connection.cursor() as cursor:
-            cursor.execute(body("0225_cancel_event_author.sql"))
+            cursor.execute(body("0227_directory_column_sorts.sql"))
     assert not OperationalLog.objects.exists()
 
 

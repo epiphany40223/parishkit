@@ -179,13 +179,17 @@ def response_columns(response):
 # The installed selection (stewardship_directory_report_v2) orders and pages
 # the directory itself, 50 rows at a time, so its closed ``sort`` vocabulary
 # is the whole list of column sorts: Family by the shown name (surname
-# first), DUID (both sort, #932) and each response column, each either way
-# (#933; times and counts newest or largest first on the first click, as the
-# response lists sorted them). The other columns cannot be sorted without
-# changing that frozen SQL: Family code would also mean decrypting every
-# Family's code per page view, and email deliverability, response, addressee,
-# mailing address and contact details are computed per row inside the
-# selection.
+# first), DUID (both sort, #932), each response column (#933; times and
+# counts newest or largest first on the first click, as the response lists
+# sorted them), and envelope number, Campaign email deliverable and
+# Responded (#2996, migration 0227), each either way. The envelope number
+# sorts as a number, a Family without one last either way; deliverable by
+# state (No, grouped in the Email availability filter's reason order, then
+# No longer in this campaign, then Yes); Responded No before Yes. Rows equal
+# in a chosen column keep the name order. The other columns cannot be sorted
+# without changing that frozen SQL: Family code would also mean decrypting
+# every Family's code per page view, and addressee, mailing address and
+# contact details are built only for the page's rows.
 DIRECTORY_SORTING = Sorting(
     {
         "name": ("family", False),
@@ -196,6 +200,11 @@ DIRECTORY_SORTING = Sorting(
             token: (key, descending)
             for key in RESPONSE_COLUMNS
             for token, descending in ((f"{key}_desc", True), (key, False))
+        },
+        **{
+            token: (key, descending)
+            for key in ("envelope", "deliverable", "responded")
+            for token, descending in ((key, False), (f"{key}_desc", True))
         },
     },
     "name",
@@ -285,14 +294,31 @@ class DirectoryQuery:
 
         A response column shows only with Include response columns ticked and
         only for the Response choices whose list had it
-        (``RESPONSE_COLUMN_SETS``). ``parse`` falls back to the name order
-        otherwise, so the page, the export and the audit entry never order
-        by a column nobody can see (#933).
+        (``RESPONSE_COLUMN_SETS``), and Responded only for Production
+        responses (a Testing page leaves it out, #933). ``parse`` and
+        ``in_mode`` fall back to the name order otherwise, so the page and
+        the audit entry never order by a column the page does not show
+        (#933, #2996). An export follows the page's order even where its
+        own fixed columns leave the sorted one out: the code list has no
+        Campaign email deliverable or Responded column, and the postal mail
+        merge none of those three (#2996).
         """
         column = self.sort.removesuffix("_desc")
+        if column == "responded":
+            return self.mode != "testing"
         return column not in RESPONSE_COLUMNS or (
             self.responses == "yes" and column in RESPONSE_COLUMN_SETS[self.response]
         )
+
+    def in_mode(self, mode):
+        """These filters reading ``mode``'s responses (the page's site mode).
+
+        The page learns its mode after ``parse``, so a sort by a column that
+        mode hides (Responded, on a Testing page) falls back to the name
+        order here, as ``parse`` does for a hidden response column.
+        """
+        query = replace(self, mode=mode)
+        return query if query.sorted_column_shown() else replace(query, sort="name")
 
     def active_only(self):
         """Whether the Response choice lists active Families only (#933)."""

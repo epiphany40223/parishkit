@@ -695,6 +695,10 @@ def test_the_swap_check_refuses_each_old_definition(tmp_path, name):
 # 0224 (#2922) creates nothing: it widens 0142's participation capture guard
 # in place, which 0142's whole rerun brings back older, so
 # ``CLOSURE_REPLACED`` runs 0224's file again after it.
+# 0227 (#2996) creates nothing: it replaces the directory selection (v2) and
+# the safe context in place, which earlier files' reruns bring back older,
+# so its ``CLOSURE_REPLACED_ONLY`` entries take the place of 0194's and
+# 0225's and restore 0227's bodies.
 # The columns 0185 (#2202) adds, by table.
 SERIES_IN_FORCE_COLUMNS = (
     ("stewardship_daily_fact_set", "pledge_edits"),
@@ -1805,11 +1809,13 @@ CLOSURE_REPLACED_ONLY = {
     # with a generic command's page, and 0221 (#2889) widens 0220's with
     # the backup dump's timeout name, and 0222 (#2911) widens 0221's with a
     # shifted read's check, collection and record, and 0225 (#2919) widens
-    # 0222's with a cancelled change's author, so 0225's replacement, whose
-    # body holds every other earlier key, runs alone.
+    # 0222's with a cancelled change's author, and 0227 (#2996) widens
+    # 0225's directory sorts with the envelope number, deliverable and
+    # Responded, so 0227's replacement, whose body holds every other
+    # earlier key, runs alone.
     "stewardship_safe_context_v1": (
-        ("stewardship_audit", "0014_cancel_event_author"),
-        "'author_id',",
+        ("stewardship_reports", "0061_directory_column_sorts"),
+        "'responded','responded_desc'",
     ),
     # 0109 also lets each capture trigger, the export history trigger and
     # the request guard admit the discard; the reruns of the files that made
@@ -2068,21 +2074,25 @@ CLOSURE_REPLACED_ONLY = {
         ("stewardship_audit", "0009_backup_key_openssl"),
         "('failure','backup_key_unusable','CRITICAL')",
     ),
-    # 0194 (#2320) replaces both directory selections last, on 0094's
-    # bodies, so they build the shown Family name with the shared function;
-    # 0094's rerun (CLOSURE_REPLACED) puts the inline name back, so only
-    # 0194's replacements run again. It also replaces the Financial and both
-    # Additional information selections last, on 0182's and 0175's bodies
-    # (these keys' values replace those entries above, in their place), so
-    # they name a Family with a blank lastName by its heads and search the
-    # Family surname. The name functions it also replaces come from 0045,
-    # which no closure reruns.
-    **dict.fromkeys(
-        ("stewardship_directory_report_v1", "stewardship_directory_report_v2"),
-        (
-            ("stewardship_reports", "0054_mixed_surname_names"),
-            "stewardship_family_heads_name_v2(family_name,surname_recorded,n.parts)",
-        ),
+    # 0194 (#2320) replaces both directory selections, on 0094's bodies, so
+    # they build the shown Family name with the shared function; 0094's
+    # rerun (CLOSURE_REPLACED) puts the inline name back, so only 0194's
+    # replacements run again: v1's, its last, here. 0227 (#2996) replaces
+    # v2 last, on 0194's body, adding the envelope number, deliverable and
+    # Responded sorts, so v2's entry restores 0227's body instead. 0194
+    # also replaces the Financial and both Additional information
+    # selections last, on 0182's and 0175's bodies (these keys' values
+    # replace those entries above, in their place), so they name a Family
+    # with a blank lastName by its heads and search the Family surname. The
+    # name functions it also replaces come from 0045, which no closure
+    # reruns.
+    "stewardship_directory_report_v1": (
+        ("stewardship_reports", "0054_mixed_surname_names"),
+        "stewardship_family_heads_name_v2(family_name,surname_recorded,n.parts)",
+    ),
+    "stewardship_directory_report_v2": (
+        ("stewardship_reports", "0061_directory_column_sorts"),
+        "'responded','responded_desc'",
     ),
     **dict.fromkeys(
         (

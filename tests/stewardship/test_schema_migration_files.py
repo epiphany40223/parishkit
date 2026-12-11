@@ -713,6 +713,9 @@ FROZEN = {
     "0226_alert_repeat_backoff.sql": (
         "3730e289869f18c0e399b6e4351d5a930288e4e8ab88cfa3d0bac4fc0b2584f9"
     ),
+    "0227_directory_column_sorts.sql": (
+        "1ac52a51ad4a45cb548d9f7f5e325dce79e5740424bd95eed7c9b16740cc1600"
+    ),
 }
 
 

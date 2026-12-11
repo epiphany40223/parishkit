@@ -1471,20 +1471,26 @@ _SORT_COLUMNS = {
     "staff_entered": _("Entered by Staff"),
 }
 # The directory's sort columns (#933), by the sort token's column part: "name"
-# is the Family column; the rest are the response lists' headings.
-_DIRECTORY_SORT_COLUMNS = {"name": _("Family")} | {
-    key: _SORT_COLUMNS[key]
-    for key in (
-        "duid",
-        "invited",
-        "link",
-        "opened",
-        "progressed",
-        "submitted",
-        "last",
-        "submissions",
-    )
-}
+# is the Family column; the rest are the response lists' headings, then the
+# directory's own Campaign email deliverable and Responded headings (#2996).
+_DIRECTORY_SORT_COLUMNS = (
+    {"name": _("Family")}
+    | {
+        key: _SORT_COLUMNS[key]
+        for key in (
+            "duid",
+            "invited",
+            "link",
+            "opened",
+            "progressed",
+            "submitted",
+            "last",
+            "submissions",
+            "envelope",
+        )
+    }
+    | {"deliverable": _("Campaign email deliverable"), "responded": _("Responded")}
+)
 # Recorded closed values shown in words, by field (#556): each report's own
 # menu wording (the removed response lists' and the Limitations report's Show
 # menu). "option" and ``talent_option_id`` appear only on rows recorded before

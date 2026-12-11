@@ -196,9 +196,10 @@ def test_0194_check_refuses_each_older_definition():
     older body: 0045's head part, heads name (the inline "Surname, A and B
     Smith" form) and display name lookup, 0094's directory selections, and
     0182's and 0175's Financial and Additional information selections; it
-    passes again once 0194's statements are run over them. The baseline
-    directory selection is 0194's; the Financial and Additional information
-    ones are 0197's."""
+    passes again once 0194's statements are run over them. The baseline's
+    v1 directory selection is 0194's and its v2 is 0227's (#2996, which keeps
+    the shared name); the Financial and Additional information ones are
+    0197's."""
     frozen = "migrations/0194_mixed_surname_names.sql"
     text = (MIGRATIONS / frozen).read_text(encoding="utf-8")
     acl = re.search(

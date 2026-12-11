@@ -193,14 +193,16 @@ def test_the_do_block_refuses_a_body_that_loosens_the_author(old, new):
         cursor.execute(CHECK)
 
 
-def test_the_installed_body_is_the_files():
-    """The migrated database runs this file's body, which the fresh-install
-    baseline matches (test_schema_migration_files)."""
+def test_the_installed_body_keeps_the_author_rule():
+    """The migrated database runs the newest file's body (0227's, #2996,
+    which widens this one's directory sorts and keeps its author rule), which
+    the fresh-install baseline matches (test_schema_migration_files)."""
     with connection.cursor() as cursor:
         cursor.execute(
             "SELECT prosrc FROM pg_proc WHERE oid="
             "to_regprocedure('public.stewardship_safe_context_v1(text,jsonb)')"
         )
         installed = cursor.fetchone()[0]
-    statement = body("0225_cancel_event_author.sql")
+    statement = body("0227_directory_column_sorts.sql")
     assert installed == statement[statement.index("AS $_$") + 6 : -len("$_$;")]
+    assert "            'author_id',\n" in installed

@@ -86,3 +86,9 @@ number = 226
 issue = 2986
 branch = "pr/alert-repeat-backoff"
 status = "reserved"
+
+[[reservation]]
+number = 227
+issue = 2996
+branch = "pr/directory-sorts"
+status = "reserved"
