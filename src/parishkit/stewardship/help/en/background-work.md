@@ -5,6 +5,8 @@ summary: See the tasks the system runs behind the scenes, and why one is waiting
 pages: [background, background_task_page]
 roles: [administrator]
 phase: any
+covers:
+  - src/parishkit/stewardship/accounts/templates/stewardship/export-cleanup-error.html
 ---
 
 The work the system does behind the scenes, such as ParishSoft refreshes,

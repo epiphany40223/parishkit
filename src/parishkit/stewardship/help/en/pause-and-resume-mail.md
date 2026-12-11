@@ -5,6 +5,7 @@ summary: Hold the campaign's email while something is wrong with it, then let it
 pages: [delivery_control]
 roles: [administrator]
 phase: any
+specs: [docs/specs/stewardship/admin-portal/spec.md#live-delivery-pause]
 ---
 
 Pausing holds the campaign's email to Families, its report emails and

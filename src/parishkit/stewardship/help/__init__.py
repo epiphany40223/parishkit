@@ -10,7 +10,11 @@ give the rules. A topic is one file, ``en/<topic>.md``:
   ``any``). A page that one address pattern serves several of is named with
   its argument: ``integration_settings/parishsoft``. ``steps`` is optional,
   for a guide: the anchors of ``##`` headings, each with one sentence that the
-  help centre shows under that step.
+  help centre shows under that step. ``covers`` and ``specs`` are optional
+  too: the repository paths (a file, or a folder ending in ``/``) and the
+  Stewardship spec sections
+  (``docs/specs/stewardship/<spec>/spec.md#<anchor>``) whose change can make
+  the topic wrong, beyond its pages' own files (``coverage``, #3017).
 - A CommonMark body with ``##`` and ``###`` headings, each ending in its
   anchor: ``## Decide a request {#decide}``. A ``##`` heading may keep its
   section to some of the topic's roles: ``{#enter roles=administrator,staff}``.
@@ -28,6 +32,7 @@ give the rules. A topic is one file, ``en/<topic>.md``:
 
 ``topics`` reads and checks the files, ``access`` decides who sees what,
 ``rendering`` draws a topic as sanitized HTML and ``centre`` gathers them for
-the help centre (``accounts/help_views.py``).
+the help centre (``accounts/help_views.py``). ``coverage`` is the pull
+request help check, which names the topics a change can make wrong.
 ``tests/stewardship/test_admin_help_topics.py`` checks the topics themselves.
 """

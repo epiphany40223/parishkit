@@ -306,6 +306,8 @@ def skipped_on_push(condition):
                 (
                     "${{ github.event_name != 'push' && ",
                     "${{ always() && github.event_name != 'push' && ",
+                    # The help check (#3017) runs on pull requests only.
+                    "${{ !cancelled() && github.event_name == 'pull_request' && ",
                 )
             )
         )
@@ -317,6 +319,7 @@ def skipped_on_push(condition):
     [
         "${{ github.event_name != 'push' && x || y }}",
         "${{ always() && github.event_name != 'push' && x || y }}",
+        "${{ !cancelled() && github.event_name == 'pull_request' && x || y }}",
         "${{ always() }}",
         "${{ needs.validate.outputs.sync != 'false' }}",
     ],

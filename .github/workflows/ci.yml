@@ -130,6 +130,8 @@ jobs:
       browser_engines: ${{ steps.browser.outputs.browser_engines }}
       compose: ${{ steps.paths.outputs.compose }}
       operational: ${{ steps.paths.outputs.operational }}
+      # Whether Stewardship's validate steps and the help check run (#3017).
+      stewardship: ${{ steps.paths.outputs.stewardship }}
       # Whether sync-tests, sync-process and sync-podman run
       # (tools/ci/affected.py, #2207); docs no Sync test reads do not
       # (#2665).
@@ -333,6 +335,67 @@ jobs:
         run: |
           python -m django check --fail-level WARNING
           python -m django makemigrations --check --dry-run
+
+  # The pull request help check (#3017): its rules are in
+  # docs/specs/stewardship/ui/spec.md, "Keeping help accurate". A small job
+  # that nothing needs, so a missing "Help checked:" line never holds back
+  # the heavy jobs, and rerunning it alone after adding the line is quick
+  # (it reads the description when it runs, with three tries for an API
+  # blip). Pull requests only, since a dispatch has no description, and not
+  # for a Sync-only change; !cancelled() lets it report even when validate
+  # failed (lint, say). tests/test_ci_affected.py pins it.
+  help-check:
+    needs: validate
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.validate.outputs.stewardship != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          # The pull request test merge commit and its base-branch parent.
+          fetch-depth: 2
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          tools/ci-pip-install.sh -r requirements/stewardship-build.txt
+          tools/ci-pip-install.sh --no-build-isolation -r requirements.txt
+
+      - name: Help check
+        id: help
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          for try in 1 2 3; do
+            gh api "repos/$GH_REPO/pulls/$NUMBER" --jq '.body // ""' > "$RUNNER_TEMP/description.md" && break
+            if [ "$try" = 3 ]; then
+              echo "::error::Help check: GitHub did not return the pull request's description; rerun this job."
+              exit 1
+            fi
+            sleep 15
+          done
+          status=0
+          python -m parishkit.stewardship.help.coverage --base HEAD^1 --body-file "$RUNNER_TEMP/description.md" > "$RUNNER_TEMP/help.txt" 2>&1 || status=$?
+          cat "$RUNNER_TEMP/help.txt"
+          if [ "$status" != 0 ]; then
+            if grep -q '^CI_HELP_CHECK fail:' "$RUNNER_TEMP/help.txt"; then
+              echo "::error::Help check: change each topic NOT CHECKED above, or name it in a \"Help checked:\" line of the description, then rerun this job."
+            else
+              echo "::error::Help check: the check itself failed (exit $status); see its error above."
+            fi
+          fi
+          exit "$status"
 
   # Sync's tests (#2207) run in their own process under Sync's settings,
   # which tests/conftest.py limits to tests/sync and the shared tests Sync

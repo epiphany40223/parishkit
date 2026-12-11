@@ -228,6 +228,8 @@ def test_heavy_jobs_follow_their_group_and_validate_exports_every_group():
         "database_shadow_own_module": (
             "${{ steps.select.outputs.database_shadow_own_module }}"
         ),
+        # Whether Stewardship changed, for the help-check job (#3017).
+        "stewardship": "${{ steps.paths.outputs.stewardship }}",
         # tools/ci/affected.py's switch for the sync-tests job (#2207).
         "sync": "${{ steps.paths.outputs.sync }}",
         # ... for Sync's browser jobs (#2665) ...
