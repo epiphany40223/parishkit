@@ -37,7 +37,9 @@ decides by a page's base template:
   Family refusals (`family-denied.html`; `denied.html` is the Admin
   portal's), the campaign's availability, maintenance, Open form refused, a
   hosted file that is gone, and About this site, Privacy policy and Terms of
-  use ([#2633](https://github.com/epiphany40223/parishkit/issues/2633)), and
+  use ([#2633](https://github.com/epiphany40223/parishkit/issues/2633)), the
+  [Family error pages](#family-error-pages)
+  ([#3083](https://github.com/epiphany40223/parishkit/issues/3083)), and
   the Family form, whose chrome, fields and confirmations are the family's
   ([#2648](https://github.com/epiphany40223/parishkit/issues/2648)), with
   its Member pages grouped in family panels
@@ -201,6 +203,62 @@ audiences under [help](#help).
   - The parish's logo keeps its reserved box
     ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)); without
     a known parish the header says "Parish campaign".
+
+### Family error pages
+
+A failed page load on a Family address (`/family/…`), which
+[UI-R-003](../../ui-conventions/spec.md#pages-and-navigation) turns into a
+page, is a Family card (`family-error.html`), never the Admin portal's
+error page (`error.html`), which keeps every Admin address
+([#3083](https://github.com/epiphany40223/parishkit/issues/3083)). The
+general rule, the not-found case and what scripts get are in the
+[UX conventions](../ui-conventions/spec.md#accessibility-and-client-behavior);
+this is the Family page's own shape.
+
+- **The card.** The parish's logo and name at its top, as on sign-in, so
+  the header says "Parish campaign" only when no parish is known; a heading
+  that names what happened; one notice saying it; a sentence saying what
+  to do next; on a denial (`denied`) only, the parish's access-denied
+  contact text (the same Pages and emails text the refused-code page
+  shows), when the campaign has one; and one full-width **Go to the sign-in
+  page** button. Parishes write that text for a refused code or link ("If
+  you still can't get in, …"), so it would not fit a missing page, a
+  changed record or an outage. No other link, so the page needs no menu
+  and no account.
+- **Its level** follows the refusal levels of
+  [#3100](https://github.com/epiphany40223/parishkit/issues/3100)
+  ([UI-R-022](../../ui-conventions/spec.md#buttons-and-status)): a
+  temporary outage (503) is a warning notice with `role="status"`; every
+  other refusal is an error notice with `role="alert"`. Neither has a
+  coloured side bar.
+- **Family words for each closed error code.** The page never says "menu",
+  "Administrator" or "mode": the Family portal has none of them. It shows
+  only its own fixed text for the code: an Admin refusal's explanation,
+  fix and link (`web.refusals`) are written for the Admin portal and never
+  appear on it, though a script still gets them in the JSON.
+
+  | Case | Heading | Notice | Next step |
+  |---|---|---|---|
+  | No page at the address | Page not found | There is no page at this address. | The link may be incomplete or out of date. Check the address, or go to the sign-in page to continue. |
+  | Not found (a view's own 404) | Page unavailable | This item may have been removed, or the link may be incomplete. | Go to the sign-in page to continue. |
+  | `invalid` | Check your answers | Some of what was sent could not be accepted. | Go back, check your answers, and send them again. If this keeps happening, go to the sign-in page and open your form again. |
+  | `required` | Check your answers | Something that is needed was missing. | Go back, fill in what is needed, and send your answers again. |
+  | `stale_version` | This information changed | This information changed after you opened the page. | Go to the sign-in page and open your form again to see the current information, then make your change again. |
+  | `unavailable` | Temporarily unavailable | This page is temporarily unavailable. | Wait a moment, then go to the sign-in page to try again. |
+  | `denied` | Access unavailable | You may have been signed out, or this page is not open to your Family code or link. | Sign in again with your Family code or the link in your email. |
+  | `not_available` | Not available right now | This is not available right now. | The campaign may not be open at the moment. Go to the sign-in page to see what you can do now. |
+  | `gone` | Page unavailable | This link no longer works. | Go to the sign-in page to start again. |
+
+- **What it reads.** Nothing about the Family, the session or the address:
+  only the parish's branding and the campaign-wide contact text, both
+  rendered without the request, the same lookups the refused-code page
+  makes. The contact text is read only when the header shows a parish:
+  with no campaign yet, during a restore review or after a failed read it
+  is left out too, so a restore under review shows Families nothing of the
+  restored campaign. A failure of either just leaves it out, so
+  presentation never turns a refusal into a different error. It checks no
+  Admin session, sets no cookie of its own and keeps the refusal's status,
+  `no-store`, `Retry-After` and cookie changes.
 
 ## Help
 

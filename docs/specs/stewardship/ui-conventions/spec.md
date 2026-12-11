@@ -374,7 +374,10 @@ navigation or HTML form submission (`Sec-Fetch-Mode: navigate`, or an
 explicit `text/html` Accept) instead receives an ordinary page in the site
 layout with the same status code. That page shows the message, the next step
 (correct and resubmit, reload, sign in again, or try later), a link back to
-the same-origin Admin page the person came from, and the home link. Forms that
+the same-origin Admin page the person came from, and the home link. On a
+Family address (`/family/…`) it is the Family card instead, in Family words
+with the sign-in page as its one way on
+([Family error pages](../ui/spec.md#family-error-pages)). Forms that
 can re-render with inline field errors still do so.
 
 A form posted with a field it does not have, a field repeated, an unknown
@@ -407,7 +410,8 @@ fixed text, never anything from the address. A signed-in Admin sees the usual
 header and menu, from a read-only session check that renews nothing; a
 signed-out visitor sees the layout without the menu, and so does everyone
 during a restore review, when every real Admin page is closed. A Family address
-gets the Family layout and its home link. A script gets the closed JSON error.
+gets the [Family error page](../ui/spec.md#family-error-pages). A script gets
+the closed JSON error.
 A not-found error a view reports itself keeps its own, more specific title and
 message. Every other unknown address, including static assets, images, hosted
 files and health probes, keeps the plain not-found response.
@@ -3060,8 +3064,9 @@ layout ("Page not found") with a next step and a way back, never the plain
 text of the security middleware; nothing from the address is shown. Scripts
 get the closed JSON error. **Why.** A bare "Not Found" in a fixed-width font
 looks like a broken site. **Shared code.** `web/error_pages.py`
-(`BrowserErrorMiddleware`, and `not_found_response` (#930)) and
-`error.html`. **Precedent.** #927, #930. The general error-page rule is under
+(`BrowserErrorMiddleware`, and `not_found_response` (#930)), `error.html`
+and, for Family addresses, `family-error.html` (#3083).
+**Precedent.** #927, #930. The general error-page rule is under
 [accessibility and client behavior](#accessibility-and-client-behavior).
 
 ### Unavailable menu pages
