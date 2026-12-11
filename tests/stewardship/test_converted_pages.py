@@ -158,6 +158,9 @@ CONVERTED_GROUPS = {
         "help-centre.html",
         "help-topic.html",
     ),
+    # Parish data: Refresh from ParishSoft, which the Campaign setup wizard
+    # visits as its Load step (#3071).
+    "parish": ("source-refresh.html",),
 }
 CONVERTED = tuple(page for pages in CONVERTED_GROUPS.values() for page in pages)
 # Partials that converted pages alone draw, so they may use the family's
@@ -189,6 +192,9 @@ CONVERTED_PARTS_GROUPS = {
     "campaign": {"share-fields.html"},
     # H2.
     "help": {"help-leaders.html"},
+    # Parish data: the Load step's status region, drawn only by Refresh
+    # from ParishSoft and the polled fragments that redraw it (#3071).
+    "parish": {"campaign-load-status.html"},
 }
 CONVERTED_PARTS = set().union(*CONVERTED_PARTS_GROUPS.values())
 # The templates that may name the family's icons (parishkit/icons.svg): the

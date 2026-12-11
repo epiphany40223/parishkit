@@ -1,0 +1,64 @@
+/*
+ * Refresh from ParishSoft, and the Campaign setup wizard's Load ParishSoft
+ * data step it draws, on the converted Admin base, in the family look
+ * (#3071; the Parish data page the wizard visits, converted after A5c of
+ * #2420).
+ *
+ * The page wraps its content in .refresh-page, and every rule here but the
+ * action row's Continue copy is held to it, so nothing reaches another
+ * converted page. That copy (.campaign-load-ghost in
+ * campaign-step-actions.html) stands in the base's action row, outside
+ * the wrapper, and only the Load step draws it. The Load step's state is
+ * one family panel holding its status region (campaign-load-status.html)
+ * and its button slot; outside the wizard the data's age is a panel, with
+ * Refresh now and the requested run's status below it. The stage boxes,
+ * the Background task's status, the full refresh status and the
+ * still-running line are shared partials, drawn by stewardship-parts.css;
+ * the step bar and the action row are stewardship-stepper.css's. This
+ * sheet draws the Load step's reserved lines and slots, which keep their
+ * room in every state so a live update moves nothing (UI-R-011). Linked
+ * from this page's head block only; tokens only (test_converted_pages.py).
+ * Specification: docs/specs/stewardship/ui/spec.md, "Which pages this
+ * governs".
+ */
+
+/* ---- The page ------------------------------------------------------------ */
+
+/* The page's parts, and those of its in-place regions, a step apart. */
+.refresh-page > * + *, .refresh-page [data-in-place-region] > * + * { margin-top: var(--s4); }
+.refresh-page form { margin: 0; }
+
+/* ---- Load ParishSoft data (the wizard's Load step) ------------------------- */
+
+/* The summary line above the boxes and the line after them (records
+   checked, or the Family count and the data's age) are each one grid cell
+   shared with invisible, aria-hidden copies of every wording the cell can
+   hold, so each is as tall as its longest wording at every width, zoom and
+   engine's text metrics, and a change of state moves nothing below it
+   (#1618, #1916). The count line keeps two lines on a phone, where the
+   Family count with the data's age wraps, so the button slot below never
+   moves down when the load ends. */
+.refresh-page :is(.campaign-load-summary-slot, .campaign-load-count-slot) { display: grid; }
+.refresh-page :is(.campaign-load-summary-slot, .campaign-load-count-slot) > * { grid-area: 1 / 1; margin: 0; }
+.refresh-page .campaign-load-summary-slot { margin-bottom: var(--s3); }
+.refresh-page .campaign-load-count-slot { margin-top: var(--s3); }
+.refresh-page .campaign-load-summary-ghost { visibility: hidden; }
+.refresh-page .campaign-load-count { min-height: 1lh; }
+@media (max-width: 40rem) { .refresh-page .campaign-load-count { min-height: 2lh; } }
+/* The button's slot is one grid cell holding the button, when there is
+   one, over invisible copies of both its labels (Load and Try again), so
+   it is as tall as the taller button in every state: when the pressed
+   button goes, the action row below never moves up under the pointer
+   (#1517). A long label wraps inside its button on a phone. */
+.refresh-page .campaign-load-action { display: grid; justify-items: start; }
+.refresh-page .campaign-load-action > * { grid-area: 1 / 1; }
+.refresh-page .campaign-load-action > form { display: flex; max-width: 100%; }
+.refresh-page .campaign-load-action .btn { max-width: 100%; height: auto; white-space: normal; text-align: center; }
+
+/* The invisible copies of a button: the load button's two labels in its
+   slot, and, until Continue comes, Continue's in the action row
+   (campaign-step-actions.html), each with a button's box and type so it
+   is as tall as the button it stands for. In the action row the copy may
+   wrap, as the row's buttons do (stewardship-stepper.css). */
+.campaign-load-ghost { visibility: hidden; display: inline-flex; align-items: center; justify-content: center; max-width: 100%; min-height: var(--control-h); padding: 0 var(--s4); border: 1px solid transparent; font-size: var(--text-md); font-weight: 500; white-space: normal; text-align: center; }
+.campaign-load-ghost::before { content: attr(data-label); }
