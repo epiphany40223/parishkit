@@ -47,12 +47,12 @@ alternative (Continue without schedules for now) centered on every step.
   page's own Load the campaign's ParishSoft data (or Try again) is the
   step's primary, and while the load runs there is none. Until Continue
   comes, its slot holds an invisible, aria-hidden copy of its label
-  (campaign-load-ghost, ui-v1.css), so the row is already as tall as
-  Continue makes it: on a phone that label wraps to two lines, and a row
-  growing when the load ends pushes down what follows it; a reader at the
-  page's foot then saw the browser's scroll anchoring move the whole page
-  up under the pointer (no layout shift). The in-place re-read once the
-  load ends redraws this row.
+  (campaign-load-ghost, stewardship-refresh.css, #3071), so the row is
+  already as tall as Continue makes it: on a phone that label wraps to two
+  lines, and a row growing when the load ends pushes down what follows it;
+  a reader at the page's foot then saw the browser's scroll anchoring move
+  the whole page up under the pointer (no layout shift). The in-place
+  re-read once the load ends redraws this row.
 - Go live, the last step: nothing here. Its Check step draws its own
   action row and only the Go live step bar (go-live-check.html, #1585); its
   Back opens this stepper's ``previous`` step.
