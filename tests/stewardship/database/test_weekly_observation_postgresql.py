@@ -9,7 +9,7 @@ from django.db import DatabaseError, connection
 
 from parishkit.stewardship.deployment import ServiceRole
 
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_response_submission_postgresql import form_and_answers, submit
 
 pytestmark = pytest.mark.django_db(transaction=True)

@@ -17,7 +17,7 @@ from parishkit.stewardship.accounts.policy import Principal
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.reports.ministry_followup import my_ministries
 
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_live_ministries_postgresql import applied, select
 from .test_ministry_exports_postgresql import leader
 from .test_ministry_followup_postgresql import requests

@@ -13,11 +13,10 @@ from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.family_delivery import FamilyDeliveryResult
 from parishkit.stewardship.family_delivery import FamilyDeliveryStatus as Status
-from parishkit.stewardship.jobs.dispatch import Handler, claim_hint
+from parishkit.stewardship.jobs.dispatch import claim_hint
 from parishkit.stewardship.jobs.family_mail_dispatch import (
     TASK_TYPE,
     begin_submission,
-    bound_dispatch,
     finish_submission,
 )
 from parishkit.stewardship.jobs.family_mail_tasks import TASK_TYPE as PREPARE
@@ -26,8 +25,9 @@ from parishkit.stewardship.jobs.outbox_models import OutboxMessage
 from parishkit.stewardship.jobs.queues import WorkQueue
 
 from .campaign_builders import campaign_clock, complete_empty_catchup
+from .family_mail_builders import claim
 from .response_builders import activate_response_service
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_family_mail_preparation_postgresql import (  # noqa: F401
     allocate,
     family_mail,
@@ -56,24 +56,6 @@ def prepare(harness):
         with maintain_execution(execution):
             owner.execute(execution)
     return OutboxMessage.objects.get()
-
-
-def claim(message):
-    """Exercise storage ownership independently of external Workspace credentials."""
-
-    def admitted(action, status):
-        bound_dispatch(status)
-        return True
-
-    owner = Handler(
-        WorkQueue.MAIL, admitted, lambda execution: None, scope=work_transaction
-    )
-    return claim_hint(
-        message.task_id,
-        queue=WorkQueue.MAIL,
-        worker_id=uuid4(),
-        handlers={TASK_TYPE: owner},
-    )
 
 
 @pytest.mark.parametrize("production", [False, True])
@@ -183,7 +165,8 @@ def test_abandoned_submission_records_unknown_and_does_not_resend(
     from parishkit.stewardship.jobs.models import TaskRun
     from parishkit.stewardship.jobs.storage import _status
 
-    from .test_taskrun_postgresql import act, expire
+    from .taskrun_builders import act
+    from .test_taskrun_postgresql import expire
 
     monkeypatch.setattr(
         "parishkit.stewardship.jobs.family_mail_dispatch.PROVIDER_SECONDS", 1

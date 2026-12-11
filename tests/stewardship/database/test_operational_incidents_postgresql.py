@@ -33,7 +33,7 @@ from parishkit.stewardship.jobs.operational_storage import (
 )
 from parishkit.stewardship.jobs.ownership import database_now
 
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 
 KIND = IncidentKind.LIMITER_UNAVAILABLE
 POLICY = IncidentPolicy()
@@ -330,7 +330,7 @@ def test_other_runtime_roles_have_no_incident_mutation_authority():
 @pytest.mark.django_db(transaction=True)
 def test_web_can_only_observe_and_resolve_authentication_kinds():
     """Raw web SQL cannot spoof or clear worker-owned operational episodes."""
-    from .test_runtime_auth_grants_postgresql import web_login
+    from .role_grants import web_login
 
     worker_kind = IncidentKind.STORAGE_INTEGRITY
     worker_incident = record_observation(

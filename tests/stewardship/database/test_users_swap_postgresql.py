@@ -38,16 +38,10 @@ from parishkit.stewardship.runtime_grants import (
 from parishkit.stewardship.source.source_status import NAME_NOT_RECORDED
 
 from .campaign_builders import initialized
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_portal_identity_guards_postgresql import forge, refused
-from .test_users_upgrade_postgresql import (
-    ADMINS,
-    _offline,
-    active_users,
-    arguments,
-    identity,
-    rules,
-)
+from .test_users_upgrade_postgresql import active_users, identity, rules
+from .user_builders import ADMINS, _offline, arguments
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -3654,7 +3648,7 @@ def base_recovery_login(monkeypatch):
     exists (``pending_functions``), so the login's fixture grants skip each
     one the database lacks; otherwise this is ``task_login``.
     """
-    from . import test_background_grants_postgresql as background
+    from . import task_logins as background
 
     real = background.runtime_functions
 
@@ -3681,7 +3675,7 @@ def base_backup_login(monkeypatch):
     (``pending_tables``), so the login's fixture grants skip each one the
     database lacks; otherwise this is ``backup_login``.
     """
-    from . import test_background_grants_postgresql as background
+    from . import task_logins as background
     from .test_backup_postgresql import backup_login
 
     real = background.runtime_grants

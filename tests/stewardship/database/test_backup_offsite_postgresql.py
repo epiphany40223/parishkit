@@ -43,9 +43,9 @@ from parishkit.stewardship.jobs.ownership import database_now
 from ..drive_fakes import FakeDrive, write_sealed_set
 from . import campaign_builders
 from .auth_builders import signed_in
-from .test_background_grants_postgresql import task_login
+from .role_grants import target_login
+from .task_logins import task_login
 from .test_integration_views_postgresql import hidden, post
-from .test_setup_exchange_postgresql import target_login
 
 pytestmark = pytest.mark.django_db(transaction=True)
 FOLDER = "1AbCdEfGhIjKlMnOpQrStUv"

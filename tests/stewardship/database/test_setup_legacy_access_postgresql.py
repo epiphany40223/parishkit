@@ -25,8 +25,8 @@ from parishkit.stewardship.accounts.setup_drafts import save_section
 
 from ..configuration_factory import configuration_version
 from ..policy_factory import legacy_bootstrap_document
-from ..test_setup_forms import VALUES
-from .test_runtime_auth_grants_postgresql import web_login
+from ..setup_samples import VALUES
+from .role_grants import web_login
 from .test_setup_preview_postgresql import complete_draft
 from .test_setup_views_postgresql import setup_http  # noqa: F401
 

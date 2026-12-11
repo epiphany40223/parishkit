@@ -24,16 +24,15 @@ from parishkit.stewardship.reports.ministry_worklist import WorklistQuery, read_
 from parishkit.stewardship.responses.models import ProposedChange
 from parishkit.stewardship.workflows.roster import can_tick
 
-from .response_builders import activate_response_service
-from .test_background_grants_postgresql import task_login
-from .test_census_changes_postgresql import ADMIN, LEADER, STAFF, submit_live, worklist
+from .response_builders import activate_response_service, start, submit_live
+from .task_logins import task_login
+from .test_census_changes_postgresql import ADMIN, LEADER, STAFF, worklist
 from .test_census_conflict_postgresql import conflicted
 from .test_census_pipeline_review_postgresql import decide, prepared
 from .test_census_review_postgresql import fresh
 from .test_ministry_exports_postgresql import leader
 from .test_ministry_followup_postgresql import _menu_count, edit, member_gone
 from .test_ministry_reports_postgresql import actor
-from .test_ministry_responses_postgresql import start
 from .test_report_workspace_postgresql import read
 from .test_roster_entries_postgresql import resolved, tick
 
@@ -262,9 +261,9 @@ def test_roster_count_keeps_a_change_for_a_member_who_is_gone(response_service):
 def test_roster_count_ignores_the_request_a_resubmission_adds(response_service):
     """A Family answering again adds an open request for the same join; the
     resolved one stays, and only it counts, as on the page."""
-    from .test_ministry_responses_postgresql import respond, revisit
-    from .test_response_http_postgresql import answers_for
-    from .test_runtime_auth_grants_postgresql import web_login
+    from .response_builders import answers_for, respond
+    from .role_grants import web_login
+    from .test_ministry_responses_postgresql import revisit
 
     harness, _, join, _ = resolved(response_service)
     counts = agree(harness)

@@ -17,73 +17,11 @@ from parishkit.stewardship.web.presentation import parish_instant
 
 from .campaign_builders import campaign_clock
 from .campaign_builders import change as change_configuration
-from .response_builders import response_source
-from .test_family_auth_postgresql import login
-from .test_runtime_auth_grants_postgresql import web_login
-from .test_source_families_postgresql import prepare, promote
+from .response_builders import answers_for, load_form, login, post, response_source
+from .role_grants import web_login
+from .source_builders import prepare, promote
 
 pytestmark = pytest.mark.django_db(transaction=True)
-
-
-def post(client, path, payload):
-    """Use the real disjoint cookie and CSRF token, not a bypassed request."""
-    return client.post(
-        path,
-        payload,
-        content_type="application/json",
-        HTTP_X_CSRFTOKEN=client.cookies["pk_family_csrf"].value,
-    )
-
-
-def load_form(harness):
-    """The baseline request contains only entry consent, never response fields."""
-    response = post(harness.client, "/family/form", {})
-    assert response.status_code == 200, response.content
-    return response.json()["form"]
-
-
-def answers_for(form):
-    """Construct the complete declared aggregate exactly as the in-memory UI does."""
-    return {
-        "family": {
-            **{field["name"]: field["value"] for field in form["household"]["fields"]},
-            "mailing_same_as_home": form["household"]["mailing_same_as_home"],
-        }
-        if form["household"]
-        else {},
-        "members": {
-            member["id"]: member["request"]
-            or {field["name"]: field["value"] for field in member["fields"]}
-            for member in form["members"]
-        },
-        "proposed_members": {
-            member["id"]: {field["name"]: field["value"] for field in member["fields"]}
-            for member in form["proposed_members"]
-        },
-        "additional_information": form["additional_information"],
-        "ministries": {
-            group: {
-                key: {
-                    action: value
-                    for action, value in entry.items()
-                    if action != "current"
-                }
-                for key, entry in form["ministries"][group].items()
-                if group == "proposed_members"
-                or not next(
-                    member["request"]
-                    for member in form["members"]
-                    if member["id"] == key
-                )
-            }
-            for group in ("members", "proposed_members")
-        }
-        if form["ministries"] is not None
-        else {},
-        **(
-            {"financial": form["financial"]["answers"]} if form.get("financial") else {}
-        ),
-    }
 
 
 def test_census_submit_recipient_change_requires_review(response_service):

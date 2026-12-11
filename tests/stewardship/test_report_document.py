@@ -47,8 +47,8 @@ from parishkit.stewardship.reports.weekly_digest import (
 )
 from parishkit.stewardship.web import dates
 
-from .test_daily_digest_content import document as daily_document
-from .test_daily_digest_content import funnel_metrics
+from .digest_samples import document as daily_document
+from .digest_samples import funnel_metrics
 from .test_report_blocks import (  # noqa: F401
     ORIGIN,
     recovery,

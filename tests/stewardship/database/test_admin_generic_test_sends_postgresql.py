@@ -26,9 +26,9 @@ from parishkit.stewardship.jobs.family_mail_models import FamilyMailTest
 from parishkit.stewardship.source.refresh_models import SourceRefreshRequest
 
 from ..source_samples import source
+from .admin_cli_helpers.generic import runner
 from .automation_builders import paired
 from .credential_builders import TestKeys
-from .test_admin_generic_postgresql import runner
 from .test_campaign_mail_postgresql import campaign_test  # noqa: F401
 from .test_family_mail_test_postgresql import family_test  # noqa: F401
 from .test_source_families_postgresql import (  # noqa: F401

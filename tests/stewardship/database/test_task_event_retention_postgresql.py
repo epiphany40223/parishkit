@@ -14,9 +14,9 @@ from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.jobs.dispatch import Handler, WorkQueue, execute_hint
 from parishkit.stewardship.jobs.models import TaskRunEvent
 
-from .test_background_grants_postgresql import task_login
+from .role_grants import web_login
+from .task_logins import task_login
 from .test_dispatch_postgresql import queued
-from .test_runtime_auth_grants_postgresql import web_login
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

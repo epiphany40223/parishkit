@@ -28,7 +28,7 @@ from parishkit.stewardship.reports.leader_coverage import (
 
 from ..policy_factory import address
 from .auth_builders import signed_in
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_leader_import_postgresql import leaders_source, live_key
 from .test_report_workspace_postgresql import read
 from .user_builders import add_rules, convert

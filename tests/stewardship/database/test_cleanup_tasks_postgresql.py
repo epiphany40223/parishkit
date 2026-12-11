@@ -1,16 +1,13 @@
 """Actual dispatcher exercises the compiled cleanup owner without real providers."""
 
-from datetime import timedelta
 from uuid import uuid4
 
 import pytest
 from django.db import DatabaseError, connection
-from django.utils import timezone
 
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 from parishkit.stewardship.audit.models import OperationalLog
 from parishkit.stewardship.campaigns import cleanup_tasks
-from parishkit.stewardship.campaigns.cleanup_requests import begin_cleanup
 from parishkit.stewardship.campaigns.cleanup_tasks import TASK_TYPE, cleanup_handler
 from parishkit.stewardship.campaigns.credential_models import (
     FamilyAccessToken,
@@ -28,41 +25,14 @@ from parishkit.stewardship.jobs.models import TaskRun
 from parishkit.stewardship.jobs.queues import WorkQueue
 from parishkit.stewardship.jobs.storage import _status as task_status
 
-from .test_background_grants_postgresql import task_login
+from .cleanup_builders import queued, run
+from .task_logins import task_login
+from .taskrun_builders import act as task_act
 from .test_cleanup_batches_postgresql import make_testing_mail
-from .test_cleanup_inventory_postgresql import settle_test_receipts
 from .test_response_submission_postgresql import form_and_answers, submit
-from .test_taskrun_postgresql import act as task_act
 from .test_taskrun_postgresql import expire
 
 pytestmark = pytest.mark.django_db(transaction=True)
-
-
-def queued(harness):
-    """Admit only synthetic readiness, with actual inventory and gate ownership."""
-    now = timezone.now()
-    with work_transaction():
-        settle_test_receipts(harness)
-    return begin_cleanup(
-        campaign_id=harness.campaign.pk,
-        request_key=uuid4(),
-        actor_id=uuid4(),
-        correlation_id=uuid4(),
-        readiness_digest="b" * 64,
-        acknowledged_at=now,
-        reauthenticated_at=now - timedelta(seconds=1),
-        admit=lambda *args: True,
-    )
-
-
-def run(status, *, handlers=None):
-    """Run a maintained general worker, not the test journal's admission bypass."""
-    return execute_hint(
-        status.task_id,
-        queue=WorkQueue.GENERAL,
-        worker_id=uuid4(),
-        handlers=handlers or {TASK_TYPE: cleanup_handler()},
-    )
 
 
 @pytest.mark.parametrize("restricted", [False, True])
@@ -111,8 +81,8 @@ def test_cleanup_preserves_production_and_operational_mail(response_service):
         OutboxRender,
     )
 
+    from .outbox_builders import change
     from .test_cleanup_inventory_postgresql import mixed_mail
-    from .test_outbox_postgresql import change
 
     messages = mixed_mail(response_service)
     change(messages["testing_override"], DeliveryAction.CANCEL_UNSENT)

@@ -45,17 +45,17 @@ from parishkit.stewardship.responses.models import PublicationConfirmation
 from ..backup_keys import proof_code
 from . import test_go_live_cleanup_postgresql as cleanup_tests
 from .admin_cli_helpers.census import approved as census_approved
+from .admin_cli_helpers.generic import form, runner
 from .admin_cli_helpers.go_live import approved
 from .auth_builders import signed_in
 from .credential_builders import keys
-from .test_admin_generic_postgresql import form, runner
+from .snapshots import db_snapshots  # noqa: F401
 from .test_backup_key_postgresql import keypair
 from .test_publication_plans_postgresql import owner, ready  # noqa: F401
 from .test_publication_tasks_postgresql import world  # noqa: F401
 from .test_withdrawal_postgresql import (  # noqa: F401
     bootstrapped,
     config_role,
-    db_snapshots,
     ready_cleanup,
     ready_links,
     scheduled,

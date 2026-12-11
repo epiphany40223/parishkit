@@ -8,7 +8,7 @@ from django.template.loader import render_to_string
 
 from parishkit.stewardship.reports.digest_funnel import funnel_context
 
-from ..test_daily_digest_content import funnel_metrics
+from ..digest_samples import funnel_metrics
 
 
 def components(context, admin):

@@ -19,7 +19,7 @@ from parishkit.stewardship.deployment import ServiceRole
 from .credential_builders import family_campaign
 from .report_builders import WEEKLY_INSTANT as INSTANT
 from .report_builders import add_digest, add_report
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_weekly_observation_postgresql import respond
 
 pytestmark = pytest.mark.django_db(transaction=True)

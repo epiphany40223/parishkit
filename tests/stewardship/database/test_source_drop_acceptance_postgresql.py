@@ -55,16 +55,11 @@ from parishkit.stewardship.source.refreshing import (
 )
 
 from .auth_builders import unguarded
-from .test_background_grants_postgresql import task_login
+from .source_builders import fake_provider, pages
+from .task_logins import task_login
 from .test_portal_identity_guards_postgresql import forge
 from .test_source_attempts_postgresql import setup
-from .test_source_refreshing_postgresql import (
-    fake_provider,
-    next_full,
-    pages,
-    run,
-    seed_full,
-)
+from .test_source_refreshing_postgresql import next_full, run, seed_full
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

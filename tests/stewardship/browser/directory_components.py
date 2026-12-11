@@ -31,8 +31,8 @@ from parishkit.stewardship.source.family_names import family_heads_name
 from parishkit.stewardship.web.filter_errors import FilterError, error_context
 from parishkit.stewardship.web.tables import report_table
 
-from ..test_directories import RESPONSE_LIST_PRESETS
-from ..test_family_link import STAFF as VIEWER
+from ..directory_samples import RESPONSE_LIST_PRESETS
+from ..directory_samples import STAFF as VIEWER
 
 
 def _table(rows, total, mailing, query=None):

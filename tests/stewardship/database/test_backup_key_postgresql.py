@@ -24,8 +24,8 @@ from ..backup_keys import (
 from ..policy_factory import address
 from .auth_builders import signed_in, stale_sign_in
 from .campaign_builders import change
+from .task_logins import task_login
 from .test_admin_navigation_postgresql import STEPS, flow_steps
-from .test_background_grants_postgresql import task_login
 from .test_backup_offsite_postgresql import apply
 from .test_backup_postgresql import (
     backup_login,

@@ -30,7 +30,8 @@ from parishkit.stewardship.accounts.setup_credential_views import (
 )
 from parishkit.stewardship.accounts.setup_wizard import BY_KEY
 
-from .test_setup_final_steps import actions, page, wizard
+from .setup_samples import wizard
+from .test_setup_final_steps import actions, page
 
 BLOCKED = ("Save the outgoing email settings first.", "/admin/setup/mail")
 

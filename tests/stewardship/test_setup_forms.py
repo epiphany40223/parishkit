@@ -11,28 +11,7 @@ from parishkit.stewardship.accounts.setup_forms import (
     validate_values,
 )
 
-VALUES = {
-    "parish": {
-        "name": "Sample Parish",
-        "website": "https://parish.example.org/",
-        "timezone": "America/New_York",
-        "phone": "+12125551234",
-        "online_giving_url": "",
-    },
-    "access": {
-        "staff_addresses": ["staff@example.net"],
-        "ministry_addresses": ["chair@example.net"],
-        "admin_addresses": ["another@example.net"],
-    },
-    "mail": {
-        "delegated_email": "mail@example.org",
-        "sender": "mail@example.org",
-        "sender_name": "St. Example Stewardship",
-        "reply_to": "office@example.org",
-    },
-    "slack": {"enabled": False, "channel_id": ""},
-    "testing": {"testing_recipient": "testing@example.org"},
-}
+from .setup_samples import VALUES
 
 
 @pytest.mark.parametrize("step", VALUES)

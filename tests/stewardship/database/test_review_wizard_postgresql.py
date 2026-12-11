@@ -18,7 +18,7 @@ from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.reports import review_wizard
 from parishkit.stewardship.reports.review_run_models import ReviewRun
 
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_census_pipeline_review_postgresql import prepared
 from .test_census_worklist_page_postgresql import staff_browser
 from .test_information_followup_postgresql import search
@@ -426,8 +426,8 @@ def test_information_and_limitations_runs(response_service, google):
     from parishkit.stewardship.responses.models import AdditionalInformationItem
 
     from .response_builders import activate_response_service
+    from .response_builders import start as started
     from .test_ministry_exports_postgresql import leader
-    from .test_ministry_responses_postgresql import start as started
     from .test_review_work_postgresql import submit
 
     harness = response_service

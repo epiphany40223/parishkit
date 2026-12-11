@@ -26,7 +26,7 @@ from parishkit.stewardship.reports.census_changes import (
     status,
 )
 
-SUBMITTED = datetime(2054, 10, 5, 14, 30, tzinfo=UTC)
+from .census_factory import SUBMITTED, row
 
 
 def workbook(result, zone):
@@ -39,35 +39,6 @@ def workbook(result, zone):
         as_of=SUBMITTED,
     )
     return load_workbook(io.BytesIO(body))
-
-
-def row(**values):
-    """One proposal row as the query returns it, with overrides."""
-    return {
-        "id": "1",
-        "entity_kind": "member",
-        "entity_key": "41",
-        "field": "mobile_phone",
-        "baseline_available": True,
-        "baseline_value": "555-0100",
-        "submitted_value": "555-0199",
-        "current_available": True,
-        "current_value": "555-0100",
-        "admin_value_set": False,
-        "admin_value": None,
-        "handling": "api",
-        "decision": "unreviewed",
-        "execution": "pending",
-        "submitted_at": SUBMITTED,
-        "family_duid": 7001,
-        "family_name": "Sample",
-        "member_name": "Pat Sample",
-        "version": 1,
-        "resolution_action": None,
-        "resolution_note": None,
-        "resolution_at": None,
-        "resolution_by": None,
-    } | values
 
 
 @pytest.mark.parametrize(
@@ -222,7 +193,7 @@ def test_stage_counts_count_what_each_stage_choice_lists():
         CensusQuery(stage="all", search="nobody"),
     ):
         counts = select(rows(), query, administrator=True)["stage_counts"]
-        for stage in {row["stage"] for row in rows()}:
+        for stage in {item["stage"] for item in rows()}:
             chosen = select(rows(), replace(query, stage=stage), administrator=True)
             assert counts.get(stage, 0) == len(chosen["rows"]), (query, stage)
     narrowed = select(rows(), CensusQuery(route="by_hand"), administrator=True)

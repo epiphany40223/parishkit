@@ -27,12 +27,12 @@ from parishkit.stewardship.reports.export_tasks import export_handler
 
 from ..export_urls import export_action
 from .retained_export_builders import create_exact_export
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
+from .taskrun_builders import act
 from .test_export_cleanup_postgresql import expire_publication
 from .test_export_views_postgresql import post
 from .test_family_mail_preparation_postgresql import family_mail  # noqa: F401
 from .test_report_workspace_postgresql import http_scenario, read  # noqa: F401
-from .test_taskrun_postgresql import act
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

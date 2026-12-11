@@ -5,7 +5,7 @@ from dataclasses import replace
 from uuid import uuid4
 
 import pytest
-from test_parishsoft_source import page
+from parishsoft_samples import page
 from test_parishsoft_source import source as client_factory
 
 from parishkit.parishsoft_pagination import (

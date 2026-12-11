@@ -6,11 +6,6 @@ from uuid import uuid4
 import pytest
 from django.db import IntegrityError, connection, transaction
 
-from parishkit.stewardship.accounts.authority import AuthorityStore
-from parishkit.stewardship.accounts.configuration_installation import (
-    prepare_initial_configuration,
-)
-from parishkit.stewardship.accounts.configuration_schema import validate_sections
 from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.source.attempts import (
     _scope,
@@ -36,12 +31,9 @@ from parishkit.stewardship.source.snapshots import (
     stage_entities,
 )
 
-from ..configuration_factory import configuration_document, configuration_version
-from ..policy_factory import address
 from .campaign_builders import add_draft, change
-from .source_builders import source_corpus
-from .test_source_requests_postgresql import claim, command
-from .test_source_snapshots_postgresql import permit
+from .source_builders import command, configured, permit, source_corpus
+from .test_source_requests_postgresql import claim
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -50,26 +42,6 @@ pytestmark = pytest.mark.django_db(transaction=True)
 def source_singletons():
     SourceMutationLease.objects.get_or_create(singleton=True)
     SourceCurrent.objects.get_or_create(singleton=True)
-
-
-def configured(tmp_path):
-    """Install a real nonsecret document matching the synthetic private file bytes."""
-    credential = SourceCredential(b"SYNTHETIC-PRIVATE-KEY")
-    document = configuration_document()
-    document["sections"]["login_rules"] = [address()]
-    document["sections"]["integrations"][0]["values"]["credential_fingerprint"] = (
-        credential.fingerprint
-    )
-    version = configuration_version(document)
-    store, actor = AuthorityStore(tmp_path, validate_sections), uuid4()
-    prepare_initial_configuration(
-        store,
-        version,
-        testing_recipient="test@example.org",
-        actor_id=actor,
-        correlation_id=uuid4(),
-    )
-    return credential, store, version, actor
 
 
 def setup(tmp_path):

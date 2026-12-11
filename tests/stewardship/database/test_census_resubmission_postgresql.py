@@ -16,14 +16,14 @@ from parishkit.stewardship.reports.census_worklist import worklist_rows
 from parishkit.stewardship.responses import effective
 from parishkit.stewardship.responses.models import ProposedChange
 
-from .test_background_grants_postgresql import task_login
+from .response_builders import answers_for, respond
+from .role_grants import web_login
+from .task_logins import task_login
 from .test_census_conflict_postgresql import conflicted
 from .test_census_pipeline_review_postgresql import decide, mark, prepared
 from .test_census_review_postgresql import fresh
-from .test_ministry_responses_postgresql import respond, revisit
+from .test_ministry_responses_postgresql import revisit
 from .test_publication_plans_postgresql import owner
-from .test_response_http_postgresql import answers_for
-from .test_runtime_auth_grants_postgresql import web_login
 
 # These test the rule before the reviewed Family form (#1705): forms drawn
 # before its release, as one open across the deploy is.
@@ -159,10 +159,10 @@ def test_a_real_parishsoft_change_brings_the_conflict_back_held(
     row is a Conflict that shows the earlier Accepted, not in force, and why
     it is back. A different answer is a new request, with no such line."""
     from .response_builders import response_source
+    from .source_builders import prepare, promote
     from .test_census_conflict_postgresql import accept
     from .test_response_revisit_postgresql import revisit as revisit_form
     from .test_response_submission_postgresql import form_and_answers, submit
-    from .test_source_families_postgresql import prepare, promote
 
     harness = live_response_service
     earlier, claim = prepare(response_source())

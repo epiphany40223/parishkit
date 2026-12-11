@@ -50,6 +50,8 @@ from .credential_builders import keys, rehearse, sign_in_testing
 from .dated_setup import PATCHES as DATED_PATCHES
 from .dated_setup import dated_variant
 from .preview_builders import previews_aged
+from .role_grants import target_login
+from .setup_builders import key, pages
 from .setup_request_budgets import short_request_budgets
 from .snapshots import (  # noqa: F401
     Pin,
@@ -59,19 +61,16 @@ from .snapshots import (  # noqa: F401
     definition_key,
     earlier_patches,
 )
+from .source_builders import fake_provider
+from .task_logins import web_login
 from .test_admin_navigation_postgresql import flow_steps
 from .test_bootstrap_postgresql import bootstrapped  # noqa: F401
 from .test_campaign_mail_postgresql import deliver
 from .test_configuration_service_postgresql import config_role  # noqa: F401
-from .test_handoff_discovery_postgresql import key
 from .test_setup_credential_installation_postgresql import MATERIAL
-from .test_setup_exchange_postgresql import target_login
 from .test_setup_final_loading_postgresql import load, prepared, queued
-from .test_setup_loading_postgresql import pages
-from .test_setup_mail_views_postgresql import web_login
 from .test_setup_preview_postgresql import before_142
 from .test_setup_staging_postgresql import setup_service  # noqa: F401
-from .test_source_refreshing_postgresql import fake_provider
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -206,34 +205,6 @@ def replay_ready_cleanup(recipe, monkeypatch, tmp_path, settings, since):
         configured=setup_is_complete,
     )
     return login, service, recipe["campaign"], calls
-
-
-def current_recipe(state):
-    """The chain's recipe with the login and provider calls as they stand now.
-
-    A level above ``ready_cleanup`` extends this with its own part before
-    it freezes: the login object it shares has moved on (a fresh sign-in
-    replaces its session), and the provider may have served more calls.
-    The campaign stays the object ``ready_cleanup`` returned.
-    """
-    login = state.live["login"]
-    return dict(
-        state.recipe,
-        session=(login.session.session_key, login.session.modified),
-        portal_session=login.portal_session,
-        principal=login.principal,
-        calls=list(state.live["calls"]),
-    )
-
-
-def patch_names(monkeypatch, settings, since):
-    """The names of the patches and settings made after ``since``, no values.
-
-    A chained level's settings hold objects (an ``AuthRuntime``) whose text
-    differs in every test, so only the names can be compared.
-    """
-    _, changes = applied_patches(monkeypatch, settings, since)
-    return [change.partition("=")[0] for change in changes]
 
 
 # The build inputs that wrapper fixtures patch before they request
@@ -397,8 +368,8 @@ def test_admin_cancels_queued_or_completed_cleanup_without_activation(
     """A web request never impersonates a worker; finished deletions stay finished."""
     from parishkit.stewardship.deployment import ServiceRole
 
-    from .test_background_grants_postgresql import task_login
-    from .test_cleanup_tasks_postgresql import run
+    from .cleanup_builders import run
+    from .task_logins import task_login
 
     request, service, campaign = ready_cleanup
     with web_login():
@@ -637,9 +608,9 @@ def test_admin_retry_resumes_failed_cleanup_without_recreating_inventory(
     from parishkit.stewardship.jobs.models import TaskRun
     from parishkit.stewardship.jobs.storage import _status
 
-    from .test_background_grants_postgresql import task_login
-    from .test_cleanup_tasks_postgresql import run
-    from .test_taskrun_postgresql import act
+    from .cleanup_builders import run
+    from .task_logins import task_login
+    from .taskrun_builders import act
 
     request, service, campaign = ready_cleanup
     with web_login():
@@ -819,7 +790,7 @@ def test_web_cancellation_waits_for_running_worker_safe_boundary(ready_cleanup):
     from parishkit.stewardship.jobs.models import TaskRun
     from parishkit.stewardship.jobs.queues import WorkQueue
 
-    from .test_background_grants_postgresql import task_login
+    from .task_logins import task_login
 
     request, service, campaign = ready_cleanup
     with web_login():
@@ -878,7 +849,7 @@ def test_cancel_control_survives_committed_worker_progress(ready_cleanup):
     from parishkit.stewardship.jobs.lifetime import maintain_execution
     from parishkit.stewardship.jobs.queues import WorkQueue
 
-    from .test_background_grants_postgresql import task_login
+    from .task_logins import task_login
 
     request, service, campaign = ready_cleanup
     with web_login():
@@ -955,9 +926,9 @@ def test_chosen_family_test_blocks_cleanup_until_settled_then_is_deleted(
     from parishkit.stewardship.jobs.family_mail_models import FamilyMailTest
     from parishkit.stewardship.jobs.outbox_models import OutboxMessage
 
-    from .test_background_grants_postgresql import task_login
-    from .test_cleanup_tasks_postgresql import run
-    from .test_family_mail_dispatch_postgresql import claim
+    from .cleanup_builders import run
+    from .family_mail_builders import claim
+    from .task_logins import task_login
     from .test_family_mail_test_postgresql import ORIGIN, prepare_tests
 
     request, service, campaign = ready_cleanup

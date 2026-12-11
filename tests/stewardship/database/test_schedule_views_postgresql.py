@@ -19,7 +19,8 @@ from parishkit.stewardship.campaigns.work_locks import WORK_ORDER_LOCK
 from parishkit.stewardship.deployment import ServiceRole
 
 from ..campaign_factory import schedule
-from ..test_schedule_forms import data_for, window_data
+from ..schedule_rows import data_for
+from ..test_schedule_forms import window_data
 from .auth_builders import signed_in
 from .campaign_builders import (
     add_draft,
@@ -30,8 +31,8 @@ from .campaign_builders import (
     occurrence,
 )
 from .report_builders import add_digest
+from .task_logins import task_login
 from .test_admin_navigation_postgresql import STEPS, flow_steps
-from .test_background_grants_postgresql import task_login
 from .test_campaign_views_postgresql import apply, post
 from .test_parish_views_postgresql import token
 

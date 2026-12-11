@@ -32,11 +32,12 @@ from parishkit.stewardship.source.pins import pin_snapshot
 from parishkit.stewardship.web.review_worklist import ALREADY_HELD
 from parishkit.stewardship.workflows.models import MinistryRequest, RefreshCheck
 
-from .test_background_grants_postgresql import task_login
+from .response_builders import ministry_source
+from .source_builders import prepare, promote
+from .task_logins import task_login
 from .test_census_pipeline_review_postgresql import decide as census_decide
 from .test_census_review_postgresql import fresh
 from .test_ministry_reports_postgresql import actor, setup
-from .test_ministry_responses_postgresql import ministry_source
 from .test_ministry_review_postgresql import decide as ministry_decide
 from .test_ministry_review_postgresql import requests
 from .test_refresh_checks_postgresql import (
@@ -47,7 +48,6 @@ from .test_refresh_checks_postgresql import (
     refresh,
     view,
 )
-from .test_source_families_postgresql import prepare, promote
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

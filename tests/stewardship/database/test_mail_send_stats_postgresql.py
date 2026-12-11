@@ -21,6 +21,7 @@ from parishkit.stewardship.jobs.family_mail_results import event_result
 from parishkit.stewardship.jobs.outbox_models import OutboxEvent
 
 from .campaign_builders import campaign_clock
+from .family_mail_builders import deliver
 from .test_family_mail_dispatch_postgresql import prepare
 from .test_family_mail_preparation_postgresql import family_mail  # noqa: F401
 from .test_family_mail_session_postgresql import (  # noqa: F401
@@ -29,10 +30,7 @@ from .test_family_mail_session_postgresql import (  # noqa: F401
     task,
     wait_past,
 )
-from .test_family_mail_worker_postgresql import (  # noqa: F401
-    deliver,
-    dispatch_worker,
-)
+from .test_family_mail_worker_postgresql import dispatch_worker  # noqa: F401
 
 pytestmark = pytest.mark.django_db(transaction=True)
 WORKER_KEYS = {"transport", "wait_ms", "request_ms", "submit_ms", "total_ms"}

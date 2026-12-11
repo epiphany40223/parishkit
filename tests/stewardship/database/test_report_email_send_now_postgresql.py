@@ -36,7 +36,7 @@ from .campaign_builders import campaign_clock, complete_empty_catchup
 from .report_builders import WEEKLY_INSTANT as INSTANT
 from .report_builders import add_digest, execute, produce, settle_messages
 from .report_builders import weekly_allocated as allocated
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_policy_postgresql import user
 
 pytestmark = pytest.mark.django_db(transaction=True)

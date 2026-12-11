@@ -24,14 +24,10 @@ from parishkit.stewardship.source.attempts import begin_refresh_attempt
 from parishkit.stewardship.source.models import SourceSnapshot
 
 from .refresh_harness import Refreshes
-from .test_background_grants_postgresql import task_login
+from .source_builders import fake_provider, pages  # noqa: F401
+from .task_logins import task_login
 from .test_source_attempts_postgresql import setup, stage
-from .test_source_refreshing_postgresql import (  # noqa: F401
-    fake_provider,
-    pages,
-    run,
-    source_singletons,
-)
+from .test_source_refreshing_postgresql import run, source_singletons  # noqa: F401
 from .test_source_step_lock_postgresql import (
     Holder,
     holds_work_order,

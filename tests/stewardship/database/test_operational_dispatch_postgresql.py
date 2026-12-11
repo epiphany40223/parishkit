@@ -35,7 +35,7 @@ from parishkit.stewardship.operational_delivery import OperationalMail
 
 from ..policy_factory import address
 from .campaign_builders import change
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_family_mail_preparation_postgresql import family_mail as family_mail_fixture
 from .test_family_mail_worker_postgresql import (
     dispatch_worker as dispatch_worker_fixture,
@@ -488,7 +488,8 @@ def test_abandoned_operational_submission_becomes_uncertain(routing, monkeypatch
 
     from parishkit.stewardship.jobs.dispatch import recover_hint
 
-    from .test_taskrun_postgresql import act, expire
+    from .taskrun_builders import act
+    from .test_taskrun_postgresql import expire
 
     store, _, _, _ = routing
     recipient = allocated(routing)[0]

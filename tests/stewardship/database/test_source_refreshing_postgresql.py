@@ -30,12 +30,11 @@ from parishkit.stewardship.source.snapshots import (
 )
 from parishkit.stewardship.storage import StorageInvariantError
 
-from ..source_samples import provider_pages, with_contact_list
+from ..source_samples import with_contact_list
 from .campaign_builders import add_draft
+from .source_builders import command, fake_provider, pages, permit
 from .test_source_attempts_postgresql import setup
 from .test_source_requests_postgresql import claim as claim_request
-from .test_source_requests_postgresql import command
-from .test_source_snapshots_postgresql import permit
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -45,28 +44,6 @@ def source_singletons():
     """Recreate only the disposable database's idle migration seeds."""
     SourceMutationLease.objects.get_or_create(singleton=True)
     SourceCurrent.objects.get_or_create(singleton=True)
-
-
-def pages(**options):
-    """Scope the complete shared loader fixture to the configured synthetic tenant."""
-    values = provider_pages(**options)
-    values[0][0]["organizationID"] = 12345
-    values[1][0]["registeredOrganizationID"] = 12345
-    return values
-
-
-def fake_provider(monkeypatch, values):
-    """Every actual transport preflight still runs, including closed-SQL checks."""
-    remaining, calls = list(values), []
-
-    def exchange(payload, **kwargs):
-        """Only this private pipe exchange is faked; no real API credential is used."""
-        assert connection.connection is None and not connection.in_atomic_block
-        calls.append(json.loads(payload)["url"])
-        return b"200\n" + json.dumps(remaining.pop(0)).encode()
-
-    monkeypatch.setattr(parishsoft_transport, "_exchange", exchange)
-    return remaining, calls
 
 
 def run(credential, execution, lease):
@@ -690,7 +667,7 @@ def test_a_gift_naming_an_unlisted_family_no_longer_fails_the_refresh(
     import logging
     from uuid import uuid4
 
-    from test_parishsoft_source import page
+    from parishsoft_samples import page
 
     from parishkit.stewardship.observability import SafeJsonFormatter
     from parishkit.stewardship.source.loading import (

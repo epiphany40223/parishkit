@@ -32,7 +32,8 @@ from parishkit.stewardship.source.send_windows import Window
 from parishkit.stewardship.source.slot_decisions import prune_slot_decisions
 
 from .campaign_builders import change
-from .test_background_grants_postgresql import task_login
+from .source_builders import command
+from .task_logins import task_login
 from .test_family_mail_prepare_ahead_postgresql import (  # noqa: F401
     dispatch_worker,
     families,
@@ -40,7 +41,6 @@ from .test_family_mail_prepare_ahead_postgresql import (  # noqa: F401
     invited,
 )
 from .test_refresh_frequency_postgresql import forged_tick, scope_of, with_schedule
-from .test_source_requests_postgresql import command
 
 pytestmark = pytest.mark.django_db(transaction=True)
 ZONE = "America/New_York"

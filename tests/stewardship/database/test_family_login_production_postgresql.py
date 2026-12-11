@@ -27,10 +27,10 @@ from parishkit.stewardship.campaigns.link_tokens import rotate_token, token_cont
 
 from .auth_builders import unguarded
 from .campaign_builders import campaign_clock, close_campaign
-from .test_family_auth_postgresql import login
+from .response_builders import login
+from .role_grants import web_login
 from .test_family_code_lookup_postgresql import production_codes  # noqa: F401
 from .test_family_login_sql_postgresql import fresh_key, mint
-from .test_runtime_auth_grants_postgresql import web_login
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

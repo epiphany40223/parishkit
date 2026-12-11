@@ -10,7 +10,7 @@ from parishkit.stewardship.accounts import delivery_forecast
 from parishkit.stewardship.storage import StorageInvariantError
 
 from .campaign_factory import campaign, schedule
-from .test_report_schedule import report
+from .report_samples import report
 
 
 def forecast(monkeypatch, kinds, now):

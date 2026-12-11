@@ -15,12 +15,11 @@ from parishkit.stewardship.accounts.setup_staging import cancel_setup
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.readiness_delivery import DeliveryOutcome
 
-from .test_background_grants_postgresql import task_login
+from .role_grants import target_login
+from .setup_builders import key, login
+from .task_logins import task_login
 from .test_bootstrap_postgresql import bootstrapped  # noqa: F401
-from .test_handoff_discovery_postgresql import key
-from .test_setup_exchange_postgresql import target_login
 from .test_setup_notifications_postgresql import ready
-from .test_setup_staging_postgresql import login
 from .test_setup_views_postgresql import post, setup_http  # noqa: F401
 
 pytestmark = pytest.mark.django_db(transaction=True)

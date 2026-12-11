@@ -21,12 +21,10 @@ from parishkit.stewardship.provider_checks import ProviderCheckOwnershipLost
 from parishkit.stewardship.readiness_delivery import DeliveryOutcome
 from parishkit.stewardship.storage import StaleRecordError
 
-from .test_background_grants_postgresql import task_login
+from .role_grants import target_login, web_login
+from .setup_builders import key, publish
+from .task_logins import task_login
 from .test_bootstrap_postgresql import bootstrapped  # noqa: F401
-from .test_handoff_discovery_postgresql import key
-from .test_runtime_auth_grants_postgresql import web_login
-from .test_setup_credentials_postgresql import publish
-from .test_setup_exchange_postgresql import target_login
 from .test_setup_mail_postgresql import signed_test
 from .test_setup_preview_postgresql import complete_draft
 from .test_setup_staging_postgresql import setup_service  # noqa: F401

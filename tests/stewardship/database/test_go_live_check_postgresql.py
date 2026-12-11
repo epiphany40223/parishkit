@@ -27,18 +27,17 @@ from parishkit.stewardship.jobs.models import TaskRun
 from parishkit.stewardship.jobs.queues import WorkQueue
 from parishkit.stewardship.jobs.storage import _status
 
+from .snapshots import db_snapshots  # noqa: F401
+from .task_logins import task_login, web_login
+from .taskrun_builders import act
 from .test_activation_views_postgresql import ready_links  # noqa: F401
-from .test_background_grants_postgresql import task_login
 from .test_go_live_cleanup_postgresql import (  # noqa: F401
     bootstrapped,
     config_role,
-    db_snapshots,
     ready_cleanup,
     setup_service,
 )
-from .test_setup_mail_views_postgresql import web_login
 from .test_setup_views_postgresql import post
-from .test_taskrun_postgresql import act
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

@@ -23,7 +23,7 @@ from parishkit.stewardship.responses.census_resolution import InvalidMemberId
 from parishkit.stewardship.responses.models import ProposalResolution, ProposedChange
 
 from ..census_factory import member
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_census_refresh_sources_postgresql import answered, refresh
 from .test_census_review_postgresql import fresh
 from .test_census_worklist_page_postgresql import ROUTE, decide, staff_browser
@@ -218,9 +218,9 @@ def test_an_entered_member_field_takes_no_correction(response_service):
 def test_a_replaced_new_member_is_not_corrected(response_service):
     """A later response that answers the New Member again makes a change of
     its own; the earlier one is history and takes no correction."""
-    from .test_ministry_responses_postgresql import respond, revisit
-    from .test_response_http_postgresql import answers_for
-    from .test_runtime_auth_grants_postgresql import web_login
+    from .response_builders import answers_for, respond
+    from .role_grants import web_login
+    from .test_ministry_responses_postgresql import revisit
 
     harness, staff, rows = answered(response_service, new_member)
     old = mark(harness, staff, rows["new_member"], str(WRONG))

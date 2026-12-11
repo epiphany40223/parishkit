@@ -27,12 +27,11 @@ from parishkit.stewardship.reports import source_form
 from .admin_cli_helpers.generic import from_browser, generic, out
 from .auth_builders import signed_in
 from .automation_builders import paired
-from .response_builders import activate_response_service, response_source
+from .response_builders import activate_response_service, response_source, start
+from .source_builders import prepare, promote
 from .test_limitations_report_postgresql import submit_live
 from .test_log_views_postgresql import diagnostics
-from .test_ministry_responses_postgresql import start
 from .test_roster_entries_postgresql import resolved
-from .test_source_families_postgresql import prepare, promote
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

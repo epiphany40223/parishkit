@@ -22,7 +22,7 @@ from parishkit.stewardship.responses.models import Submission
 
 from .credential_builders import family_link
 from .response_builders import response_service  # noqa: F401 - fixture
-from .test_runtime_auth_grants_postgresql import web_login
+from .role_grants import web_login
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

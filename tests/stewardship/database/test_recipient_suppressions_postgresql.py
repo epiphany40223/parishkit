@@ -40,11 +40,12 @@ from .campaign_builders import (
     close_campaign,
     command,
 )
+from .outbox_builders import change, permit
 from .response_builders import activate_response_service, response_source
-from .test_background_grants_postgresql import task_login
-from .test_outbox_postgresql import change, permit, provider_evidence, submit
-from .test_source_families_postgresql import prepare, reconcile
-from .test_taskrun_postgresql import act
+from .source_builders import prepare, reconcile
+from .task_logins import task_login
+from .taskrun_builders import act
+from .test_outbox_postgresql import provider_evidence, submit
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

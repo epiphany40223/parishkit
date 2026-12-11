@@ -20,11 +20,11 @@ from parishkit.stewardship.accounts.setup_models import SetupAttempt
 from parishkit.stewardship.accounts.setup_staging import begin_setup
 from parishkit.stewardship.jobs.models import TaskRun
 
+from .setup_builders import login, pages, prepared, run
+from .source_builders import fake_provider
 from .test_bootstrap_postgresql import bootstrapped  # noqa: F401
 from .test_setup_expiry_postgresql import sweep
-from .test_setup_loading_postgresql import pages, prepared, run
-from .test_setup_staging_postgresql import login, setup_service  # noqa: F401
-from .test_source_refreshing_postgresql import fake_provider
+from .test_setup_staging_postgresql import setup_service  # noqa: F401
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

@@ -18,7 +18,7 @@ import pytest
 from django.urls import reverse
 from openpyxl import load_workbook
 
-from ..test_daily_digest_content import document
+from ..digest_samples import document
 from .response_dashboard_components import dashboard_metrics
 
 pytestmark = pytest.mark.parametrize("browser_engine", ["chromium"], indirect=True)

@@ -34,7 +34,8 @@ from parishkit.stewardship.web.digest_content import (
     MAX_CHART_BYTES,
 )
 
-from .test_daily_digest_content import document, render
+from .digest_samples import document
+from .test_daily_digest_content import render
 from .test_family_delivery import SETTINGS, delivery
 from .test_family_delivery import sample as family_sample
 

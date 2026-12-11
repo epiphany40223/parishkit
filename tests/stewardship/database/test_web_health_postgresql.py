@@ -27,7 +27,7 @@ from parishkit.stewardship.jobs.web_health import (
 from parishkit.stewardship.jobs.web_health_models import WebHealth
 from parishkit.stewardship.observability import Event, FailureKind
 
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_operational_collection_postgresql import consume, schedule
 
 pytestmark = pytest.mark.django_db(transaction=True)

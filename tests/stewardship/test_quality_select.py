@@ -1001,7 +1001,7 @@ def test_import_graph_follows_relative_and_transitive_imports(tmp_path):
 def test_real_suite_import_graph_traces_shared_test_helpers():
     """The checkout's own graph parses, and task_login's importers are found."""
     graph = qs.import_graph(ROOT)
-    importers = qs.importing_tests(f"{DB}/test_background_grants_postgresql.py", graph)
+    importers = qs.importing_tests(f"{DB}/task_logins.py", graph)
     assert f"{DB}/test_family_dispatch_grants_postgresql.py" in importers
     assert f"{DB}/test_boundary_grants_postgresql.py" in importers
 
@@ -1058,20 +1058,22 @@ def test_top_level_test_modules_follow_the_database_closure():
 
 
 def test_real_test_parishsoft_source_change_selects_its_database_tests():
-    """The concrete miss of #2981: database tests and the shared source
-    sample builders import tests/test_parishsoft_source.py by its bare
-    name, so a change to it is never skipped, and the tests reaching it are
-    selected (here, the whole group: a shared builder reaches it)."""
+    """The concrete miss of #2981: database tests import
+    tests/test_parishsoft_source.py by its bare name, so a change to it is
+    never skipped, and the tests reaching it are selected. Since #3068 no
+    shared builder reaches it: the sample rows they borrow live in
+    tests/parishsoft_samples.py, which the shared source samples import."""
     graph = qs.import_graph(ROOT)
     shared = "tests/test_parishsoft_source.py"
     importers = qs.importing_tests(shared, graph)
     assert {
-        f"{DB}/test_delivery_workgroup_recovery_postgresql.py",
         f"{DB}/test_source_corpus_postgresql.py",
-        f"{DB}/test_source_organizations_postgresql.py",
+        f"{DB}/test_source_refreshing_postgresql.py",
     } <= importers
     reach = qs.importers_of(shared, graph)
-    assert "tests/stewardship/source_samples.py" in reach
+    assert all(Path(path).name.startswith("test_") for path in reach), reach
+    samples = qs.importers_of("tests/parishsoft_samples.py", graph)
+    assert "tests/stewardship/source_samples.py" in samples
     loads = qs.database_modules(ROOT)
     assert loads is not None and shared in loads
 
@@ -1117,6 +1119,17 @@ def test_real_source_test_modules_stay_out_of_shared_test_code():
     helper = "tests/stewardship/source_samples.py"
     selection, why = qs.select([helper], MAP, reach=reach)
     assert selection is None and "is imported by shared test code" in why
+
+
+def test_real_database_test_modules_stay_out_of_shared_test_code():
+    """Only test modules import the database test modules shared builders
+    once borrowed from (#3068), so an edit to one selects its own importers,
+    not the whole group as "imported by shared test code"."""
+    graph = qs.import_graph(ROOT)
+    for name in ("content_views", "admin_navigation", "family_mail_dispatch"):
+        path = f"{DB}/test_{name}_postgresql.py"
+        reach = qs.importers_of(path, graph)
+        assert all(Path(item).name.startswith("test_") for item in reach), path
 
 
 BODY_ONLY = "def f(x):\n    return x + 1\n"

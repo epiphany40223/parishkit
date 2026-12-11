@@ -55,14 +55,14 @@ from parishkit.stewardship.runtime_web import google_provider_settings
 from parishkit.stewardship.source.version_models import SourceFamily, SourceMember
 
 from . import test_go_live_cleanup_postgresql as cleanup
+from .admin_cli_helpers.generic import runner
 from .admin_cli_helpers.go_live import approved
 from .credential_builders import family_code
-from .test_admin_generic_postgresql import runner
+from .snapshots import db_snapshots  # noqa: F401
 from .test_setup_credential_installation_postgresql import MATERIAL
 from .test_withdrawal_postgresql import (  # noqa: F401
     bootstrapped,
     config_role,
-    db_snapshots,
     ready_cleanup,
     ready_links,
     scheduled,

@@ -39,8 +39,8 @@ so it cannot drift from the tests.
 
 Test code imports other test code by bare names too, because pytest puts
 ``tests/`` on the import path (``from test_parishsoft_source import
-family``, ``import shared_ui.toggletip``). Every closure here resolves those
-names the way pytest's ``sys.path`` does (``pytest_path``, #2981). A
+initialized``, ``import shared_ui.toggletip``). Every closure here resolves
+those names the way pytest's ``sys.path`` does (``pytest_path``, #2981). A
 top-level ``tests/test_*.py`` module needs only the operational scenarios
 unless a database test or a browser test can load it (``database_modules``,
 ``browser_modules``); one they can load runs their group too.
@@ -261,8 +261,8 @@ def pytest_path(root):
     directory of every module pytest imports itself (``PYTEST_FILES``):
     the first directory above it without an ``__init__.py``, which the
     default "prepend" import mode puts on ``sys.path``. For this checkout
-    that is ``tests/``, so ``from test_parishsoft_source import family``
-    loads ``tests/test_parishsoft_source.py`` and ``import
+    that is ``tests/``, so ``from test_parishsoft_source import
+    initialized`` loads ``tests/test_parishsoft_source.py`` and ``import
     shared_ui.toggletip`` loads ``tests/shared_ui/toggletip.py``.
     """
     bases = set()

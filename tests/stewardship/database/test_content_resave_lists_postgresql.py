@@ -12,10 +12,10 @@ from parishkit.config import ConfigError
 from ..content_factory import content
 from .auth_builders import signed_in
 from .campaign_builders import add_draft, change
+from .task_logins import web_login
 from .test_campaign_mail_postgresql import campaign_test  # noqa: F401
 from .test_content_views_postgresql import plant_stale
 from .test_report_workspace_postgresql import read as get
-from .test_setup_mail_views_postgresql import web_login
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

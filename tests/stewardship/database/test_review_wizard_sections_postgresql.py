@@ -21,16 +21,16 @@ from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.reports.review_run_models import ReviewRun
 
 from ..census_factory import address
-from .test_background_grants_postgresql import task_login
+from .response_builders import answers_for, respond
+from .role_grants import web_login
+from .task_logins import task_login
 from .test_census_pipeline_review_postgresql import decide, prepared, state
 from .test_census_worklist_page_postgresql import ROUTE, staff_browser
 from .test_hub_actions_postgresql import dialog_fields, icon
 from .test_information_followup_postgresql import search
-from .test_ministry_responses_postgresql import respond, revisit
+from .test_ministry_responses_postgresql import revisit
 from .test_report_workspace_postgresql import read
-from .test_response_http_postgresql import answers_for
 from .test_review_wizard_postgresql import START, location, start
-from .test_runtime_auth_grants_postgresql import web_login
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -176,8 +176,8 @@ def test_information_and_limitations_family_pages(response_service, google):
     from parishkit.stewardship.responses.models import AdditionalInformationItem
 
     from .response_builders import activate_response_service
+    from .response_builders import start as started
     from .test_ministry_exports_postgresql import leader
-    from .test_ministry_responses_postgresql import start as started
     from .test_review_work_postgresql import submit
 
     harness = response_service
@@ -238,10 +238,10 @@ def test_a_leader_who_loses_the_ministry_sees_no_name(response_service, google):
     Ministry; once ParishSoft no longer lists them as its leader (they still
     lead another), the page names no one and says the Member is no longer
     listed, with Previous and Next kept."""
+    from .response_builders import ministry_source
+    from .source_builders import promote
     from .test_ministry_exports_postgresql import leader
     from .test_ministry_reports_postgresql import LEADERS, prepare, setup
-    from .test_ministry_responses_postgresql import ministry_source
-    from .test_source_families_postgresql import promote
 
     harness = setup(response_service)  # A join for Ministry 9, a leave for 4.
     browser, *_ = leader(harness, google)  # The leader of Ministry 9.
@@ -275,12 +275,11 @@ def test_a_limitations_family_page_draws_cannot_contribute(response_service, goo
     from dataclasses import asdict
 
     from ..test_financial_answers import OPTIONS
-    from .response_builders import activate_response_service
+    from .response_builders import activate_response_service, load_form
     from .test_financial_report_postgresql import pledge
     from .test_financial_source_postgresql import financial_source
     from .test_pledge_refresh_postgresql import refresh
     from .test_pledge_review_postgresql import staff_browser as pledge_staff
-    from .test_response_http_postgresql import load_form
 
     harness = response_service
     financial_source(

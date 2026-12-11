@@ -13,14 +13,11 @@ from parishkit.stewardship.jobs.task_wording import (
 from parishkit.stewardship.source.leases import release_source
 
 from .auth_builders import signed_in
-from .source_builders import source_corpus
-from .test_background_grants_postgresql import task_login
-from .test_source_snapshots_postgresql import (
-    prepared,
-    publish,
-    source_singletons,  # noqa: F401
-)
-from .test_taskrun_postgresql import act, expire, new
+from .source_builders import prepared, publish, source_corpus
+from .task_logins import task_login
+from .taskrun_builders import act, new
+from .test_source_snapshots_postgresql import source_singletons  # noqa: F401
+from .test_taskrun_postgresql import expire
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

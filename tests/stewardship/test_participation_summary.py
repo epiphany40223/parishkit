@@ -27,8 +27,9 @@ from parishkit.stewardship.reports.participation_summary import (
 from parishkit.stewardship.reports.response_metrics import Stage
 from parishkit.stewardship.reports.spreadsheets import participation_xlsx
 
-from .test_daily_digest_content import document as digest_document
-from .test_participation_rendering import csv_table, document, summary
+from .digest_samples import document as digest_document
+from .participation_samples import document
+from .test_participation_rendering import csv_table, summary
 
 STAGES = (
     Stage("invited", 10),

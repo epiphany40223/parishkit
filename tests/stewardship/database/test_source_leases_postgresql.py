@@ -6,7 +6,7 @@ from threading import Barrier
 from uuid import uuid4
 
 import pytest
-from django.db import IntegrityError, connection, connections, transaction
+from django.db import IntegrityError, connections, transaction
 from django.db.models import F
 
 from parishkit.stewardship.source.leases import (
@@ -20,6 +20,7 @@ from parishkit.stewardship.source.leases import (
 )
 from parishkit.stewardship.source.models import SourceMutationLease
 
+from .source_builders import delay
 from .source_builders import running_source_task as running_task
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -29,12 +30,6 @@ pytestmark = pytest.mark.django_db(transaction=True)
 def idle_lease():
     """Test flush truncates seeded singletons; recreate only an idle record."""
     return SourceMutationLease.objects.get_or_create(singleton=True)[0]
-
-
-def delay(seconds):
-    """Exercise server-clock expiry without weakening persistent SQL guards."""
-    with connection.cursor() as cursor:
-        cursor.execute("SELECT pg_sleep(%s)", (seconds,))
 
 
 def test_claim_heartbeat_release_and_monotonic_fence():

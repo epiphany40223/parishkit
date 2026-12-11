@@ -27,8 +27,7 @@ from parishkit.stewardship.source.snapshots import (
 )
 from parishkit.stewardship.source.version_models import ENTITY_MODELS
 
-from .source_builders import running_source_task
-from .test_source_snapshots_postgresql import permit, prepared
+from .source_builders import permit, prepared, running_source_task
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

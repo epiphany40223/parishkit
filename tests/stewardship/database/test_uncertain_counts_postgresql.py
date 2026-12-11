@@ -41,7 +41,7 @@ from parishkit.stewardship.system_health import _retries
 
 from .auth_builders import signed_in, unguarded
 from .response_builders import activate_response_service
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_sent_mail_postgresql import family_message, notices
 
 pytestmark = pytest.mark.django_db(transaction=True)

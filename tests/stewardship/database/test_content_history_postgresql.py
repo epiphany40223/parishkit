@@ -15,7 +15,7 @@ from .archive_builders import archived_campaign
 from .auth_builders import signed_in
 from .campaign_builders import change, restored_runtime
 from .retained_content_urls import RETAINED
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_branding_postgresql import branding_patch, ready
 
 pytestmark = pytest.mark.django_db(transaction=True)

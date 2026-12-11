@@ -35,7 +35,7 @@ from parishkit.stewardship.jobs.security_routing import event_alert
 from ..policy_factory import address
 from .campaign_builders import change
 from .role_grants import seed_user
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_operational_routing_postgresql import routing as routing_fixture
 
 routing = routing_fixture

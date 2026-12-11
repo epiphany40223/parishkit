@@ -3,8 +3,12 @@
 from collections import defaultdict
 from contextlib import contextmanager
 
-from django.db import transaction
+from django.db import connection, transaction
+from django.db.backends.signals import connection_created
 from psycopg import sql
+
+from parishkit.stewardship.deployment import ServiceRole
+from parishkit.stewardship.runtime_grants import runtime_functions, runtime_grants
 
 
 def grant_runtime(cursor, role_name, tables, columns, functions=()):
@@ -98,3 +102,63 @@ def seed_user(**fields):
 
     with schema_owner(), transaction.atomic():
         return PortalUser.objects.create(**({"verified_at": database_now()} | fields))
+
+
+@contextmanager
+def web_login():
+    """Create a disposable exact login, never impersonate through inherited roles."""
+    role = "pk_stewardship_web"
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT 1 FROM pg_roles WHERE rolname=%s", [role])
+        assert cursor.fetchone() is None
+        cursor.execute(f'CREATE ROLE "{role}" LOGIN NOINHERIT')
+    try:
+        with connection.cursor() as cursor:
+            tables, columns = runtime_grants(ServiceRole.WEB)
+            grant_runtime(
+                cursor, role, tables, columns, runtime_functions(ServiceRole.WEB)
+            )
+            cursor.execute(f'SET SESSION AUTHORIZATION "{role}"')
+        yield
+    finally:
+        with connection.cursor() as cursor:
+            cursor.execute("RESET SESSION AUTHORIZATION")
+            cursor.execute(f'DROP OWNED BY "{role}"')
+            cursor.execute(f'DROP ROLE "{role}"')
+
+
+@contextmanager
+def target_login(target="parishsoft", *, reconnect=False):
+    """Use the exact provisioned target grants, not a broad test-table bypass."""
+    assert target in {"parishsoft", "slack", "google_workspace"}
+    role = "pk_stewardship_credential_" + target
+    with connection.cursor() as cursor:
+        cursor.execute(f'CREATE ROLE "{role}" LOGIN NOINHERIT')
+
+    def restrict_connection(sender, connection, **kwargs):
+        """Reconnects after private IO retain the same restricted fixture identity."""
+        with connection.cursor() as cursor:
+            cursor.execute(f'SET SESSION AUTHORIZATION "{role}"')
+
+    try:
+        tables, columns = runtime_grants(
+            ServiceRole.CREDENTIAL_INSTALLER, target=target
+        )
+        with connection.cursor() as cursor:
+            grant_runtime(
+                cursor,
+                role,
+                tables,
+                columns,
+                runtime_functions(ServiceRole.CREDENTIAL_INSTALLER, target=target),
+            )
+            cursor.execute(f'SET SESSION AUTHORIZATION "{role}"')
+        if reconnect:
+            connection_created.connect(restrict_connection, weak=False)
+        yield
+    finally:
+        connection_created.disconnect(restrict_connection)
+        with connection.cursor() as cursor:
+            cursor.execute("RESET SESSION AUTHORIZATION")
+            cursor.execute(f'DROP OWNED BY "{role}"')
+            cursor.execute(f'DROP ROLE "{role}"')

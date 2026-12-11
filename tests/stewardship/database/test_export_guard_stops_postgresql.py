@@ -16,9 +16,9 @@ from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.observability import Event
 from parishkit.stewardship.reports.export_tasks import guard_stops
 
-from .test_background_grants_postgresql import task_login
+from .role_grants import web_login
+from .task_logins import task_login
 from .test_export_jobs_postgresql import scenario  # noqa: F401 (fixture)
-from .test_runtime_auth_grants_postgresql import web_login
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -115,8 +115,9 @@ def abandoned_export(scenario):  # noqa: F811
     from parishkit.stewardship.jobs.storage import _status
     from parishkit.stewardship.reports.export_tasks import export_handler
 
+    from .taskrun_builders import act
     from .test_export_jobs_postgresql import request_export
-    from .test_taskrun_postgresql import act, expire
+    from .test_taskrun_postgresql import expire
 
     store, _, _, root = scenario
     request = request_export(scenario)

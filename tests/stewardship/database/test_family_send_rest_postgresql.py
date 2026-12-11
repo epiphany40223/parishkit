@@ -44,7 +44,7 @@ from . import response_builders
 from .auth_builders import auth_service, google, signed_in, unguarded  # noqa: F401
 from .automation_builders import paired
 from .campaign_builders import campaign_clock
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_family_mail_bulk_postgresql import (
     EXTRA,
     Provider,
@@ -1041,8 +1041,9 @@ def test_pk_admin_post_sends_to_the_rest_as_the_page_does(
     ``--yes`` (a privileged action), passes the fresh gate and records the
     change and the page's event once; the same form again records nothing
     more (#2780)."""
-    from .test_admin_generic_postgresql import form, page_out
-    from .test_admin_generic_postgresql import runner as generic_runner
+    from .admin_cli_helpers.generic import form
+    from .admin_cli_helpers.generic import runner as generic_runner
+    from .test_admin_generic_postgresql import page_out
 
     harness, path = families
     signed_in()

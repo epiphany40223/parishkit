@@ -33,7 +33,7 @@ from ..source_samples import source
 from .auth_builders import signed_in
 from .automation_builders import as_staff
 from .leader_builders import grant_role, leader
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_leader_import_postgresql import (  # noqa: F401
     LISTED,
     deployment,

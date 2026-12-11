@@ -7,8 +7,7 @@ one. The database
 reads are covered by ``database/test_hub_streams_postgresql.py``.
 """
 
-from datetime import date, timedelta
-from uuid import UUID
+from datetime import timedelta
 
 from django.template.loader import render_to_string
 
@@ -25,35 +24,21 @@ from parishkit.stewardship.reports.money import MoneyAmount
 from parishkit.stewardship.reports.timeline_views import page_context
 from parishkit.stewardship.web.dates import using
 
-from .test_hub_census import ANSWERS, NAMES, ROWS
-from .test_response_metrics import START
-from .test_timelines import CAMPAIGN, FAMILY, IDENTITY, TIMELINE
-
-ADDED = "6f1c1b6e-0000-4000-8000-000000000001"
-ITEM = UUID("00000000-0000-4000-8000-0000000000aa")
-
-
-def request(ministry, action="join", state="new", outcome=None, **flags):
-    """One ``MINISTRY_REQUESTS`` row, open and unticked unless told."""
-    return {
-        "ministry": ministry,
-        "action": action,
-        "state": state,
-        "outcome": outcome,
-        "resolved": flags.get("resolved", False),
-        "entered": flags.get("entered", False),
-    }
-
-
-NAMES_BY_DUID = {4: "Ushers", 9: "Adult Choir", 11: "Altar Servers", 12: "Lectors"}
-REQUESTS = [
-    request(9),
-    request(4, "leave", "resolved", "declined"),
-    request(11, state="resolved", outcome="joined"),
-    request(12, state="resolved", outcome="joined", entered=True),
-    # Superseded or cancelled: history, never shown.
-    request(13, state="cancelled"),
-]
+from .hub_samples import (
+    ADDED,
+    ANSWERS,
+    ITEM,
+    METADATA,
+    NAMES,
+    NAMES_BY_DUID,
+    REQUESTS,
+    ROWS,
+    other,
+    request,
+    shaped_pledge,
+)
+from .response_samples import START
+from .timeline_samples import CAMPAIGN, FAMILY, IDENTITY, TIMELINE
 
 
 def test_ministry_rows_follow_the_ministry_stage_mapping():
@@ -111,30 +96,6 @@ def test_a_ministry_state_with_no_stage_is_shown_without_one(caplog):
     assert any("hub_ministry_stage" in str(vars(item)) for item in caplog.records)
 
 
-def shaped_pledge(**values):
-    """One Financial stewardship row as ``financial.shape_result`` words it."""
-    row = {
-        "annual": MoneyAmount(120000),
-        "installment": MoneyAmount(10000),
-        "frequency_label": "Monthly",
-        "cannot_give": False,
-        "shares": [
-            {"label": "Online giving", "short": "Online", "text": ""},
-            {"label": "Other", "short": "Other", "text": "Stock gift"},
-        ],
-        "source_pledge": MoneyAmount(100000),
-        "source_contributions": MoneyAmount(90000),
-    }
-    return row | values
-
-
-METADATA = {
-    "comparison_start": "2026-01-01",
-    "comparison_end": "2026-12-31",
-    "giving_through": date(2026, 9, 30),
-}
-
-
 def test_the_financial_tab_is_one_pledge_item():
     """The pledge's one stage, its amount against ParishSoft's, and the rest."""
     tab = financial_tab(shaped_pledge(), METADATA)
@@ -173,26 +134,6 @@ def test_the_financial_tab_is_one_pledge_item():
         ("Frequency", "", "Cannot contribute"),
         ("Share methods", "", "None chosen"),
     ]
-
-
-SERVICE = {
-    "members": {"3": {"cannot_serve": True}, "12": {"cannot_serve": False}},
-    "proposed_members": {ADDED: {"cannot_serve": True}},
-}
-
-
-def other(**values):
-    """One ``OTHER`` row: cannot attend, the service answers, no item."""
-    row = {
-        "cannot_attend": False,
-        "service": SERVICE,
-        "item": None,
-        "text": None,
-        "disposition": None,
-        "follow_up_needed": None,
-        "followed_up": None,
-    }
-    return row | values
 
 
 def test_the_last_tab_stages_each_yes_and_the_current_item():

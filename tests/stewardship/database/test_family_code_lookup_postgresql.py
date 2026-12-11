@@ -21,7 +21,7 @@ from parishkit.stewardship.campaigns.models import Campaign
 
 from .campaign_builders import add_draft, campaign_clock, command
 from .credential_builders import keys, populate
-from .test_runtime_auth_grants_postgresql import web_login
+from .role_grants import web_login
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

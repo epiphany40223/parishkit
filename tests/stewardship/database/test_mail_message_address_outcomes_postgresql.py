@@ -33,9 +33,10 @@ from ..policy_factory import address
 from ..test_outbox_validation import rendering
 from .auth_builders import signed_in
 from .campaign_builders import change as change_policy
+from .outbox_builders import change, permit
 from .response_builders import activate_response_service
-from .test_background_grants_postgresql import task_login
-from .test_outbox_postgresql import change, permit, provider_evidence, submit
+from .task_logins import task_login
+from .test_outbox_postgresql import provider_evidence, submit
 
 FROZEN = (
     Path(__file__).resolve().parents[3]

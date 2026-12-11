@@ -29,8 +29,6 @@ def next_sends(identifier, count=2):
 
     from parishkit.stewardship.reports import report_email_list as rows
 
-    from ..test_report_emails_page_postgresql import report_values
-
     campaign = (
         SystemConfiguration.objects.select_related(
             "current_campaign__active_configuration"
@@ -49,3 +47,16 @@ def next_sends(identifier, count=2):
         sends.append(slot.key)
         after = slot.due_at
     return sends
+
+
+def report_values(identifier):
+    """One report's applied values, or None once it is removed."""
+    document = SystemConfiguration.objects.get().active_configuration.canonical_document
+    return next(
+        (
+            row["values"]
+            for row in document["sections"]["schedules"]
+            if row["id"] == str(identifier)
+        ),
+        None,
+    )

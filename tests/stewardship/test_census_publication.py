@@ -17,7 +17,7 @@ from parishkit.stewardship.reports import census_publication as publication
 from parishkit.stewardship.reports.census_changes import shape
 from parishkit.stewardship.web.tables import paginate
 
-from .test_census_changes import row
+from .census_factory import row
 
 CHECKED = datetime(2054, 10, 6, 15, 0, tzinfo=UTC)
 

@@ -346,7 +346,7 @@ def report_day(**changes):
     """The digest fixture with its report day (the last day) changed."""
     from dataclasses import replace
 
-    from .test_daily_digest_content import document
+    from .digest_samples import document
 
     value = document()
     chart = value.participation
@@ -358,7 +358,7 @@ def test_saved_daily_report_totals_read_as_emailed():
     """The saved page's Campaign totals take the email's text word for word
     (#1639): the Families value is its count, with "out of …" as its line
     and a share bar, as Home draws a share; the rest are the email's text."""
-    from .test_daily_digest_content import document
+    from .digest_samples import document
 
     value = document()
     day = value.report_day

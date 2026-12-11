@@ -5,7 +5,8 @@ from decimal import Decimal
 from uuid import uuid4
 
 import pytest
-from test_parishsoft_source import initialized, page
+from parishsoft_samples import page
+from test_parishsoft_source import initialized
 
 from parishkit.parishsoft_pagination import ShiftedSourceScan
 from parishkit.stewardship.source.canonical import (

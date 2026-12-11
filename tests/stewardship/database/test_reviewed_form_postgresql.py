@@ -21,12 +21,12 @@ from parishkit.stewardship.responses.models import (
 )
 from parishkit.stewardship.workflows.models import MinistryRequest
 
-from .test_background_grants_postgresql import task_login
+from .response_builders import answers_for, post, respond
+from .role_grants import web_login
+from .task_logins import task_login
 from .test_census_pipeline_review_postgresql import decide, mark, prepared
 from .test_census_review_postgresql import fresh
-from .test_ministry_responses_postgresql import respond, revisit
-from .test_response_http_postgresql import answers_for, post
-from .test_runtime_auth_grants_postgresql import web_login
+from .test_ministry_responses_postgresql import revisit
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -225,7 +225,7 @@ def test_a_moved_request_entered_by_hand_is_still_shown_and_kept(
 
     from parishkit.stewardship.campaigns.work_locks import work_transaction
 
-    from .test_response_http_postgresql import load_form
+    from .response_builders import load_form
 
     harness = live_response_service
     with web_login():
@@ -255,7 +255,7 @@ def test_an_ignored_move_is_shown_as_parishsoft_has_the_member(
 
     from parishkit.stewardship.campaigns.work_locks import work_transaction
 
-    from .test_response_http_postgresql import load_form
+    from .response_builders import load_form
 
     harness = live_response_service
     with web_login():
@@ -280,8 +280,8 @@ def test_a_refresh_while_open_keeps_an_untouched_items_shown_value(
     """A refresh while the form is open asks the Family to review; the fresh
     form keeps the value an untouched item showed, though Staff edited it
     meanwhile, and sending it keeps the newer decision."""
-    from .test_ministry_responses_postgresql import ministry_source
-    from .test_source_families_postgresql import prepare, promote
+    from .response_builders import ministry_source
+    from .source_builders import prepare, promote
 
     harness, _, staff, rows = prepared(response_service)
     with web_login():
@@ -355,11 +355,14 @@ def test_the_database_refuses_an_absence_the_form_did_not_show(
 def ministry_setup(response_service):
     """Member 3 asks to join Food pantry (9) and leave Ministry 4; Choir (11)
     is offered too, for an Edit to carry a join into."""
-    from .response_builders import activate_response_service
+    from .response_builders import (
+        activate_response_service,
+        configure,
+        load_form,
+        ministry_source,
+    )
+    from .source_builders import prepare, promote
     from .test_ministry_reports_postgresql import actor
-    from .test_ministry_responses_postgresql import configure, ministry_source
-    from .test_response_http_postgresql import load_form
-    from .test_source_families_postgresql import prepare, promote
 
     harness = response_service
     data = ministry_source()

@@ -36,10 +36,10 @@ from parishkit.stewardship.reports.participation import SCOPE_LABELS
 from ..test_request_patch import parish_patch
 from .campaign_builders import change
 from .fact_builders import fact_fixture, staged_facts
-from .test_background_grants_postgresql import task_login
+from .role_grants import web_login
+from .source_builders import permit
+from .task_logins import task_login
 from .test_policy_postgresql import user
-from .test_runtime_auth_grants_postgresql import web_login
-from .test_source_snapshots_postgresql import permit
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

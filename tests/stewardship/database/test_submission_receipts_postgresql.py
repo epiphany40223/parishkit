@@ -15,11 +15,10 @@ from parishkit.stewardship.responses.models import (
     SubmissionReceiptOccurrence,
 )
 
-from .response_builders import response_source
-from .test_family_auth_postgresql import login
+from .response_builders import login, response_source
+from .role_grants import web_login
+from .source_builders import prepare, promote
 from .test_response_submission_postgresql import form_and_answers, submit
-from .test_runtime_auth_grants_postgresql import web_login
-from .test_source_families_postgresql import prepare, promote
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

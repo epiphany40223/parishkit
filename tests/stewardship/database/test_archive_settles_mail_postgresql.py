@@ -30,8 +30,8 @@ from parishkit.stewardship.jobs.family_mail_dispatch import finish_submission
 
 from .auth_builders import unguarded
 from .campaign_builders import close_campaign
-from .test_background_grants_postgresql import task_login
-from .test_family_mail_dispatch_postgresql import claim
+from .family_mail_builders import claim
+from .task_logins import task_login
 from .test_receipt_dispatch_postgresql import begin, receipt
 
 pytestmark = pytest.mark.django_db(transaction=True)

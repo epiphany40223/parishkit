@@ -18,10 +18,9 @@ from parishkit.stewardship.source.snapshot_models import SourceCurrent, SourceSn
 from ..policy_factory import address
 from .auth_builders import signed_in
 from .campaign_builders import change
-from .source_builders import source_corpus
-from .test_background_grants_postgresql import task_login
+from .source_builders import prepared, publish, source_corpus
+from .task_logins import task_login
 from .test_source_compaction_postgresql import cleanup
-from .test_source_snapshots_postgresql import prepared, publish
 
 CAMPAIGN = UUID("00000000-0000-4000-8000-000000000342")
 

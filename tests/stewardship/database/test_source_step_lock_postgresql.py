@@ -49,10 +49,9 @@ from parishkit.stewardship.storage import StorageInvariantError
 
 from .activation_builders import activation_window, recorded_holds
 from .campaign_builders import add_draft
-from .test_source_attempts_postgresql import configured, setup
+from .source_builders import command, configured, fake_provider, pages  # noqa: F401
+from .test_source_attempts_postgresql import setup
 from .test_source_refreshing_postgresql import (  # noqa: F401
-    fake_provider,
-    pages,
     run,
     seed_full,
     source_singletons,
@@ -60,7 +59,6 @@ from .test_source_refreshing_postgresql import (  # noqa: F401
     with_extra_funds,
 )
 from .test_source_requests_postgresql import claim as claim_request
-from .test_source_requests_postgresql import command
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -370,7 +368,7 @@ def installed_key_change(store):
     from parishkit.stewardship.deployment import ServiceRole
     from parishkit.stewardship.service_boundaries import ALLOWED_SECRETS
 
-    from .test_background_grants_postgresql import task_login
+    from .task_logins import task_login
 
     consumers = [
         role for role, names in ALLOWED_SECRETS.items() if "parishsoft" in names

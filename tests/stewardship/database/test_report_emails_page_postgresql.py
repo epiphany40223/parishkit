@@ -17,6 +17,7 @@ from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.reports.report_email_models import ReportEmailManualRequest
 
+from .admin_cli_helpers.report_email import report_values
 from .auth_builders import signed_in
 from .campaign_builders import campaign_clock, complete_empty_catchup
 from .report_builders import WEEKLY_INSTANT as INSTANT
@@ -29,7 +30,7 @@ from .report_builders import (
     settle_messages,
 )
 from .report_builders import weekly_allocated as allocated
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -51,19 +52,6 @@ def apply_requests(store):
         install_request(store, request_id=identifier, correlation_id=uuid4())
         settled.append(identifier)
     return settled
-
-
-def report_values(identifier):
-    """One report's applied values, or None once it is removed."""
-    document = SystemConfiguration.objects.get().active_configuration.canonical_document
-    return next(
-        (
-            row["values"]
-            for row in document["sections"]["schedules"]
-            if row["id"] == str(identifier)
-        ),
-        None,
-    )
 
 
 def weekly(harness):

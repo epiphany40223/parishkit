@@ -16,9 +16,9 @@ from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.jobs.ownership import TaskClaim
 
-from .test_background_grants_postgresql import task_login
+from .cleanup_builders import queued
+from .task_logins import task_login
 from .test_cleanup_batches_postgresql import running_request
-from .test_cleanup_tasks_postgresql import queued
 from .test_production_journal_postgresql import act
 
 pytestmark = pytest.mark.django_db(transaction=True)

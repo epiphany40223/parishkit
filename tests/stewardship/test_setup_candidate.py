@@ -22,7 +22,7 @@ from parishkit.stewardship.accounts.setup_configuration import request_schema_fo
 from .campaign_factory import campaign, schedule
 from .content_factory import content
 from .policy_factory import legacy_bootstrap_document
-from .test_setup_forms import VALUES
+from .setup_samples import VALUES
 
 
 def compilation():

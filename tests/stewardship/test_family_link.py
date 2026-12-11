@@ -17,21 +17,14 @@ from django.template import Context, Template
 
 from parishkit.stewardship.accounts.policy import Principal
 
+from .directory_samples import STAFF, viewer
+
 FAMILY = UUID(int=81)
 LINK = f'<a href="/admin/reports/families/{FAMILY}/">'
 TEMPLATES = (
     Path(__file__).parents[2]
     / "src/parishkit/stewardship/accounts/templates/stewardship"
 )
-
-
-def viewer(*roles):
-    """A request whose admitted principal holds ``roles``."""
-    return SimpleNamespace(principal=Principal(UUID(int=1), frozenset(roles)))
-
-
-# The page's viewer for template tests that expect Family names to link.
-STAFF = viewer("staff")
 
 
 def draw(source, request=STAFF, **values):

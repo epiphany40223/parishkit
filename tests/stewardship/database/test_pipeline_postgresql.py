@@ -14,13 +14,13 @@ from parishkit.stewardship.responses.models import ProposedChange
 from parishkit.stewardship.workflows.models import MinistryRequest
 from parishkit.stewardship.workflows.roster import roster_marks
 
+from .response_builders import ministry_source
+from .source_builders import prepare, promote
 from .test_census_resolution_postgresql import prepared, resolve
 from .test_census_review_postgresql import review
 from .test_ministry_followup_postgresql import edit, requests
 from .test_ministry_reports_postgresql import setup
-from .test_ministry_responses_postgresql import ministry_source
 from .test_roster_entries_postgresql import resolved, tick
-from .test_source_families_postgresql import prepare, promote
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

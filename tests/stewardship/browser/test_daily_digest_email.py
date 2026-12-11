@@ -36,7 +36,7 @@ def worst_case_html(*, styles=True):
     from parishkit.stewardship.mail_layout import REPORT_WIDTH, email_document
     from parishkit.stewardship.reports.daily_digest import render_daily_digest
 
-    from ..test_daily_digest_content import document, funnel_metrics
+    from ..digest_samples import document, funnel_metrics
 
     value = document()
     chart = value.participation

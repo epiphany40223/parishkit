@@ -1,7 +1,7 @@
 """The Response dashboard as its view renders it, from synthetic values (#477, #1537).
 
 The page is the real template with the Admin chrome, shaped as the view
-shapes it (``test_response_dashboard.page_context``) from the
+shapes it (``digest_samples.page_context``) from the
 response-metrics test rows plus one Family that follows its link three hours
 later, and the digest test document's statistics and daily chart. Its real
 address and the addresses its choices lead to are served by
@@ -22,9 +22,8 @@ from parishkit.stewardship.reports.response_metrics import (
 from parishkit.stewardship.reports.workspace import ReportQuery
 from parishkit.stewardship.web.dates import using
 
-from ..test_chart_specs import NEW_YORK, metrics
-from ..test_response_dashboard import page_context
-from ..test_response_metrics import ROWS, START
+from ..digest_samples import page_context
+from ..response_samples import NEW_YORK, ROWS, START, metrics
 
 
 def dashboard_metrics():

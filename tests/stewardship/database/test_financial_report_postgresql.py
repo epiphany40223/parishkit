@@ -43,21 +43,25 @@ from ..financial_factory import record
 from ..test_financial_answers import CHECK, OPTIONS, OTHER
 from .auth_builders import signed_in, unguarded
 from .campaign_builders import campaign_clock, change, close_campaign, command
-from .response_builders import activate_response_service, response_source
+from .family_mail_builders import claim
+from .response_builders import (
+    activate_response_service,
+    answers_for,
+    load_form,
+    respond,
+    response_source,
+)
+from .response_builders import login as family_login
+from .role_grants import web_login
+from .source_builders import permit, prepare
+from .task_logins import task_login
+from .taskrun_builders import act
 from .test_admin_refusal_log_postgresql import entries as refusals
-from .test_background_grants_postgresql import task_login
-from .test_family_auth_postgresql import login as family_login
-from .test_family_mail_dispatch_postgresql import claim
 from .test_financial_source_postgresql import financial_source
 from .test_information_followup_postgresql import search
-from .test_ministry_responses_postgresql import respond, revisit
+from .test_ministry_responses_postgresql import revisit
 from .test_receipt_dispatch_postgresql import begin
 from .test_report_workspace_postgresql import read as get
-from .test_response_http_postgresql import answers_for, load_form
-from .test_runtime_auth_grants_postgresql import web_login
-from .test_source_families_postgresql import prepare
-from .test_source_snapshots_postgresql import permit
-from .test_taskrun_postgresql import act
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

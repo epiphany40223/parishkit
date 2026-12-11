@@ -18,13 +18,12 @@ from parishkit.stewardship.accounts.admin_session_store import SessionStore
 from parishkit.stewardship.accounts.confirmation_commands import (
     SALT,
     confirm,
-    verify_preview,
 )
 from parishkit.stewardship.accounts.installation_lock import (
     ConfigurationBusy,
     installation_lock,
 )
-from parishkit.stewardship.accounts.sessions import database_now, issue_admin
+from parishkit.stewardship.accounts.sessions import database_now
 from parishkit.stewardship.campaigns.confirmation_models import ProductionConfirmation
 from parishkit.stewardship.campaigns.credential_models import (
     CampaignCredentialState,
@@ -39,31 +38,19 @@ from parishkit.stewardship.responses.models import FamilyFormBaseline, Submissio
 from parishkit.stewardship.storage import StaleRecordError
 
 from .auth_builders import unguarded
+from .confirmation_builders import fresh, prepare
+from .snapshots import db_snapshots  # noqa: F401
+from .task_logins import web_login
 from .test_activation_sql_races_postgresql import wait_for_work_lock
 from .test_confirmation_readiness_postgresql import (  # noqa: F401
     bootstrapped,
     config_role,
-    db_snapshots,
-    prepare,
     ready_cleanup,
     ready_links,
     setup_service,
 )
-from .test_setup_mail_views_postgresql import web_login
 
 pytestmark = pytest.mark.django_db(transaction=True)
-
-
-def fresh(arguments):
-    """Use the actual session issuer, then obtain current signed preview evidence."""
-    login, service = arguments[:2]
-    issue_admin(
-        login,
-        login.portal_session.principal_id,
-        store=service.store,
-        authenticated_at=database_now(),
-    )
-    return verify_preview(*arguments)
 
 
 def confirmation_values(transition, login, preview, token):

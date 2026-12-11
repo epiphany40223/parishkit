@@ -49,11 +49,11 @@ from parishkit.stewardship.source.refresh_status import (
 )
 
 from .campaign_builders import change
-from .test_background_grants_postgresql import task_login
+from .source_builders import command, configured
+from .task_logins import task_login
 from .test_refresh_frequency_postgresql import with_schedule
-from .test_source_attempts_postgresql import configured
 from .test_source_health_postgresql import publish
-from .test_source_requests_postgresql import claim, command
+from .test_source_requests_postgresql import claim
 
 pytestmark = pytest.mark.django_db(transaction=True)
 FULL_TIMES = ["00:00", "08:00", "10:00", "12:00", "14:00", "16:00", "18:00", "20:00"]

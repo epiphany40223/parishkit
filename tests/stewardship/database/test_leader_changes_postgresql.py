@@ -23,11 +23,11 @@ from parishkit.stewardship.campaigns import leader_changes
 from parishkit.stewardship.deployment import ServiceRole
 
 from .leader_builders import leader, promote_leaders
-from .test_background_grants_postgresql import task_login
+from .response_builders import configure
+from .task_logins import task_login
 from .test_live_ministries_postgresql import changed
 from .test_ministry_leaders_postgresql import LEADERS as EVERY_KIND
 from .test_ministry_leaders_postgresql import set_roles, source
-from .test_ministry_responses_postgresql import configure
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

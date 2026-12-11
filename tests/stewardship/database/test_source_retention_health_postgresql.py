@@ -14,7 +14,7 @@ from parishkit.stewardship.source import compaction, retention_health
 from parishkit.stewardship.source.snapshot_models import SourceCompactionBatch
 
 from .source_builders import running_source_task
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_source_compaction_postgresql import _Execution, history  # noqa: F401
 
 pytestmark = pytest.mark.django_db(transaction=True)

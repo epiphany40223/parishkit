@@ -16,8 +16,8 @@ from .auth_builders import signed_in
 from .campaign_builders import change
 from .family_link_checks import link_reads, timeline_link
 from .response_builders import response_source
+from .source_builders import prepare, promote
 from .test_report_workspace_postgresql import read as get
-from .test_source_families_postgresql import prepare, promote
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -105,7 +105,7 @@ def test_the_page_and_the_command_agree(response_service):
     from parishkit.stewardship.deployment import ServiceRole
     from parishkit.stewardship.reports import source_form
 
-    from .test_background_grants_postgresql import task_login
+    from .task_logins import task_login
 
     harness = response_service
     data = response_source()

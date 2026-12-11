@@ -15,66 +15,20 @@ from parishkit.stewardship.responses.models import (
 from parishkit.stewardship.workflows.models import MinistryRequest
 
 from ..census_factory import member
-from .campaign_builders import change as change_configuration
-from .response_builders import response_source
-from .test_family_auth_postgresql import login
-from .test_response_http_postgresql import answers_for, load_form, post
-from .test_runtime_auth_grants_postgresql import web_login
-from .test_source_families_postgresql import prepare, promote
+from .response_builders import (
+    answers_for,
+    configure,
+    load_form,
+    login,
+    ministry_source,
+    post,
+    respond,
+    start,
+)
+from .role_grants import web_login
+from .source_builders import prepare, promote
 
 pytestmark = pytest.mark.django_db(transaction=True)
-
-
-def ministry_source():
-    """One current Ministry and one offered join, with deterministic labels."""
-    data = response_source()
-    data.ministry_types[9] = {"id": 9, "name": "Food pantry"}
-    data.ministry_type_memberships[9] = {"membership": []}
-    return data
-
-
-def configure(harness, *, census=True, selected=(4, 9), patches=()):
-    """Use actual journaled configuration application, never direct projections."""
-    store = harness.service.store
-    result = change_configuration(
-        store,
-        store.active(),
-        uuid4(),
-        [
-            {
-                "operation": "update",
-                "section": "campaigns",
-                "id": str(harness.campaign.pk),
-                "values": {
-                    "modules": ["census", "ministry"] if census else ["ministry"],
-                    "ministry_duids": list(selected),
-                },
-            },
-            *patches,
-        ],
-    )
-    assert result.state == "applied"
-    harness.campaign.refresh_from_db()
-
-
-def start(harness, *, census=True):
-    """Promote complete Ministry inputs, then admit a newly issued exact form."""
-    snapshot, claim = prepare(ministry_source())
-    harness.snapshot = promote(snapshot, claim, harness.campaign, harness.rings)
-    configure(harness, census=census)
-    return load_form(harness)
-
-
-def respond(harness, form, answers):
-    """A real CSRF-protected definitive submission ends its Family session."""
-    result = post(
-        harness.client,
-        "/family/submit",
-        {"baseline": form["baseline"], "answers": answers},
-    )
-    assert result.status_code == 200, result.content
-    assert result.json()["accepted"]
-    return Submission.objects.order_by("-family_version").first()
 
 
 def revisit(harness):
@@ -187,7 +141,7 @@ def test_source_roster_catchup_keeps_the_request_open(
     snapshot, claim = prepare(data)
     from parishkit.stewardship.deployment import ServiceRole
 
-    from .test_background_grants_postgresql import task_login
+    from .task_logins import task_login
 
     with task_login(ServiceRole.WORKER, exact=True) if restricted else nullcontext():
         snapshot = promote(snapshot, claim, harness.campaign, harness.rings)
@@ -385,7 +339,7 @@ def test_scope_loss_cannot_prove_leave_completion(response_service, scope):
     snapshot, claim = prepare(data)
     from parishkit.stewardship.deployment import ServiceRole
 
-    from .test_background_grants_postgresql import task_login
+    from .task_logins import task_login
 
     with task_login(ServiceRole.WORKER, exact=True):
         promote(snapshot, claim, harness.campaign, harness.rings)
@@ -395,7 +349,7 @@ def test_scope_loss_cannot_prove_leave_completion(response_service, scope):
 
 def test_rehearsal_cleanup_removes_request_chains_and_source_proof(response_service):
     """Only explicit invalidated-epoch cleanup deletes test Ministry history."""
-    from .test_cleanup_tasks_postgresql import queued, run
+    from .cleanup_builders import queued, run
 
     harness = response_service
     form = start(harness)

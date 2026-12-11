@@ -6,7 +6,7 @@ from parishkit.stewardship.accounts.sessions import cleanup_family_sessions
 from parishkit.stewardship.campaigns.credential_models import FamilySession
 from parishkit.stewardship.responses.models import FamilyFormBaseline
 
-from .test_cleanup_tasks_postgresql import queued, run
+from .cleanup_builders import queued, run
 from .test_response_submission_postgresql import form_and_answers
 
 pytestmark = pytest.mark.django_db(transaction=True)

@@ -23,7 +23,7 @@ from parishkit.stewardship.responses.census_additions import (
 from parishkit.stewardship.responses.census_review import WITHDRAWN_BY_ACCEPT
 from parishkit.stewardship.responses.models import open_additions
 
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_census_add_page_postgresql import rows_of, worklist
 from .test_census_additions_postgresql import add, campaign_of, member_form
 from .test_census_pipeline_review_postgresql import decide, prepared

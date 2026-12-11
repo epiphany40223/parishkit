@@ -99,17 +99,8 @@ services:
         source: ../../tests/stewardship/test_chart_rendering.py
         target: /app/tests/stewardship/test_chart_rendering.py
       - <<: *test-bind
-        source: ../../tests/stewardship/test_chart_specs.py
-        target: /app/tests/stewardship/test_chart_specs.py
-      - <<: *test-bind
-        source: ../../tests/stewardship/test_comparison_charts.py
-        target: /app/tests/stewardship/test_comparison_charts.py
-      - <<: *test-bind
-        source: ../../tests/stewardship/test_participation_rendering.py
-        target: /app/tests/stewardship/test_participation_rendering.py
-      - <<: *test-bind
-        source: ../../tests/stewardship/test_response_metrics.py
-        target: /app/tests/stewardship/test_response_metrics.py
+        source: ../../tests/stewardship/response_samples.py
+        target: /app/tests/stewardship/response_samples.py
       - <<: *test-bind
         source: ../../tests/stewardship/fixtures/throwaway_backup_keys
         target: /app/tests/stewardship/fixtures/throwaway_backup_keys

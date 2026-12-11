@@ -19,14 +19,15 @@ from parishkit.stewardship.source.setup_disposal import dispose_batch
 from parishkit.stewardship.source.snapshot_models import SourceSnapshot
 from parishkit.stewardship.source.version_models import ENTITY_MODELS
 
+from .role_grants import web_login
+from .setup_builders import pages, prepared, run
 from .setup_request_budgets import short_request_budgets
-from .test_background_grants_postgresql import task_login
+from .source_builders import fake_provider
+from .task_logins import task_login
+from .taskrun_builders import act, new
 from .test_bootstrap_postgresql import bootstrapped  # noqa: F401
-from .test_runtime_auth_grants_postgresql import web_login
-from .test_setup_loading_postgresql import pages, prepared, queued, run
+from .test_setup_loading_postgresql import queued
 from .test_setup_staging_postgresql import setup_service  # noqa: F401
-from .test_source_refreshing_postgresql import fake_provider
-from .test_taskrun_postgresql import act, new
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

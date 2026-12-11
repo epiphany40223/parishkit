@@ -17,8 +17,8 @@ from parishkit.stewardship.reports.retention import (
 )
 
 from .lock_observer import backend_pid, wait_for_lock
+from .source_builders import permit
 from .test_fact_retention_postgresql import superseded
-from .test_source_snapshots_postgresql import permit
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

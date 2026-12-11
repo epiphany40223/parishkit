@@ -12,9 +12,9 @@ from parishkit.stewardship.responses.effective import proposal_index
 from parishkit.stewardship.responses.models import ProposedChange, Submission
 
 from .credential_builders import rehearse
+from .response_builders import answers_for, load_form
+from .role_grants import web_login
 from .test_member_requests_postgresql import revisit, send
-from .test_response_http_postgresql import answers_for, load_form
-from .test_runtime_auth_grants_postgresql import web_login
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

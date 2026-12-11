@@ -16,13 +16,13 @@ from uuid import uuid4
 from parishkit.stewardship.accounts import users_upgrade
 from parishkit.stewardship.accounts.configuration_installation import install_request
 from parishkit.stewardship.accounts.request_models import ConfigurationChangeRequest
+from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 from parishkit.stewardship.audit.models import AuditEvent
 from parishkit.stewardship.deployment import ServiceRole
 
 from .campaign_builders import change
 from .role_grants import seed_user
-from .test_background_grants_postgresql import task_login
-from .test_users_upgrade_postgresql import arguments as upgrade_arguments
+from .task_logins import task_login
 
 USERS = "/admin/users/"
 
@@ -81,7 +81,7 @@ def convert(store):
         if record["values"]["kind"] == "address"
         and "administrator" in record["values"]["roles"]
     )
-    receipt = users_upgrade.upgrade_users(store, **upgrade_arguments(administrators))
+    receipt = users_upgrade.upgrade_users(store, **arguments(administrators))
     assert receipt.state == "applied"
 
 
@@ -162,3 +162,26 @@ def user_change(store, browser, path, values):
     with web():
         response = post(browser, USERS, {"action": "confirm", "preview": signed})
     return installed(store, response)
+
+
+ADMINS = ["admin@example.org", "second@example.org"]
+
+
+def arguments(administrators=ADMINS, operation_id=None):
+    """Bind one operation to a synthetic operator and confirmed deployment."""
+    return dict(
+        operation_id=uuid4() if operation_id is None else operation_id,
+        operator_name="Test operator",
+        reason="Users revamp",
+        deployment_id=SystemConfiguration.objects.get().pk,
+        confirmed_administrators=administrators,
+        correlation_id=uuid4(),
+        offline_interlock=_offline,
+    )
+
+
+def _offline():
+    """No application services run against this disposable test deployment."""
+    from contextlib import nullcontext
+
+    return nullcontext()

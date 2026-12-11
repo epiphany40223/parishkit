@@ -24,10 +24,10 @@ from parishkit.stewardship.reports.report_email_cohort import frozen_cohort
 from parishkit.stewardship.reports.report_email_inputs import recorded_inputs
 from parishkit.stewardship.responses.models import AdditionalInformationItem
 
-from ..test_report_schedule import report
+from ..report_samples import report
 from .auth_builders import signed_in
 from .response_builders import follow_up
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_leader_emails_postgresql import add_users
 from .test_weekly_observation_postgresql import respond
 from .user_builders import convert

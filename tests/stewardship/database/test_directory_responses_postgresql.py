@@ -59,13 +59,14 @@ from parishkit.stewardship.reports.response_metrics import MODES
 from parishkit.stewardship.source.leases import release_source
 from parishkit.stewardship.source.snapshots import promote_snapshot
 
+from ..directory_samples import RESPONSE_LIST_PRESETS
 from ..policy_factory import address
-from ..test_directories import RESPONSE_LIST_PRESETS
 from . import test_response_metrics_postgresql as metrics_tests
 from .auth_builders import signed_in
 from .campaign_builders import campaign_clock, change, complete_empty_catchup
 from .response_builders import activate_response_service
-from .test_background_grants_postgresql import task_login
+from .source_builders import permit, prepare, promote
+from .task_logins import task_login
 from .test_directories_postgresql import page
 from .test_export_views_postgresql import post
 from .test_information_followup_postgresql import search
@@ -82,8 +83,6 @@ from .test_response_metrics_postgresql import (
     read,
     respond,
 )
-from .test_source_families_postgresql import prepare, promote
-from .test_source_snapshots_postgresql import permit
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

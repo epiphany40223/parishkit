@@ -15,7 +15,7 @@ from parishkit.stewardship.responses.census_review import resolvable
 from parishkit.stewardship.responses.publication import Outcome, plan_entity
 from parishkit.stewardship.responses.reconciliation import resets_approval
 
-from .test_census_changes import row
+from .census_factory import row
 from .test_response_publication import outcomes, payload, proposal
 
 

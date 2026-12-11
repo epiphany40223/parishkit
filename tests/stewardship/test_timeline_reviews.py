@@ -21,7 +21,7 @@ from parishkit.stewardship.reports.timeline_reviews import (
     steps,
 )
 
-from .test_response_metrics import START
+from .response_samples import START
 
 MINUTE = timedelta(minutes=1)
 

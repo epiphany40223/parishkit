@@ -18,25 +18,9 @@ from parishkit.stewardship.accounts.setup_notification_views import (
 )
 from parishkit.stewardship.accounts.setup_wizard import build
 
-from .test_setup_forms import VALUES
-from .test_setup_wizard import draft
+from .setup_samples import VALUES, draft, wizard
 
 NOW = datetime(2026, 9, 27, 12, tzinfo=UTC)
-
-
-def wizard(current, *, slack=False, tests=frozenset()):
-    """The stepper of an otherwise complete draft on ``current``."""
-    sections = VALUES | {
-        "branding": {"bundle_id": str(uuid4())},
-        "slack": {"enabled": slack, "channel_id": "C0123456789" if slack else ""},
-    }
-    credentials = {"parishsoft": True, "google_workspace": True, "slack": True}
-    return build(
-        draft(sections, checked=True),
-        current,
-        credentials=credentials,
-        tests=tests,
-    )
 
 
 def page(template, current, **context):

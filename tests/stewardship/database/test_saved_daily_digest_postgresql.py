@@ -30,7 +30,7 @@ from .campaign_builders import campaign_clock
 from .digest_snapshot_builders import DAILY_AT, png, seed_daily
 from .report_builders import set_user
 from .response_builders import response_source
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_export_views_postgresql import restricted_download_pool
 from .test_family_mail_preparation_postgresql import family_mail  # noqa: F401
 from .test_recipient_suppressions_postgresql import refresh

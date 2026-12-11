@@ -211,7 +211,7 @@ from parishkit.stewardship.web.tables import whole_table
 
 from ..campaign_factory import campaign, schedule
 from ..content_factory import content
-from ..test_schedule_forms import data_for
+from ..schedule_rows import data_for
 from .automation_components import canonical
 
 # Between the invitation (October 1, 2054) and the reminders, so the list

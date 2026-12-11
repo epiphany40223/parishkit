@@ -30,7 +30,7 @@ from parishkit.stewardship.deployment import ServiceRole
 
 from .admin_cli_helpers.generic import form, generic, out
 from .automation_builders import paired
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_branding_views_postgresql import media  # noqa: F401
 from .test_leader_import_postgresql import deployment  # noqa: F401
 

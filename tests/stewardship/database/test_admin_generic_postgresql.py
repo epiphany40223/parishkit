@@ -11,17 +11,14 @@ are hidden, so the adapter installs its own, as the command process must
 
 # ruff: noqa: F811 -- imported pytest fixtures are injected by name.
 
-import contextlib
-import io
 import json
 import logging
 from uuid import uuid4
 
 import pytest
-from django.test import Client, override_settings
+from django.test import Client
 
 from parishkit.automation.document import validate
-from parishkit.stewardship import admin_cli
 from parishkit.stewardship.accounts import automation_sessions as automation
 from parishkit.stewardship.accounts.automation_models import (
     AutomationLogin,
@@ -32,18 +29,16 @@ from parishkit.stewardship.audit.models import AuditEvent
 from parishkit.stewardship.campaigns.delivery_control_models import (
     DeliveryControlCommand,
 )
-from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.observability import Event
 from parishkit.stewardship.runtime_web import FAMILY_RINGS
 
+from .admin_cli_helpers.generic import form, runner
 from .admin_cli_helpers.go_live import approved
 from .admin_cli_helpers.report_email import revoke
-from .admin_cli_helpers.status import without_web_runtimes
-from .test_background_grants_postgresql import task_login
+from .snapshots import db_snapshots  # noqa: F401
 from .test_withdrawal_postgresql import (  # noqa: F401
     bootstrapped,
     config_role,
-    db_snapshots,
     ready_cleanup,
     ready_links,
     scheduled,
@@ -52,129 +47,6 @@ from .test_withdrawal_postgresql import (  # noqa: F401
 from .test_withdrawal_work_postgresql import future_message
 
 pytestmark = pytest.mark.django_db(transaction=True)
-
-ORIGIN = "https://campaign.example.org"
-
-
-def runner(service, monkeypatch, tmp_path, ring):
-    """Run generic commands in this process; ``run`` returns (code, doc, stderr).
-
-    ``ring`` holds the test's Family keyrings, which stand in for the web's
-    (``admin_cli.load_keyrings``); ``run.loaded`` lists the names each
-    invocation loaded. ``run.save(document)`` writes a document to a file
-    for ``--from``.
-    """
-    rings = {
-        "general_encryption": ring.general,
-        "family_code_mac": ring.mac,
-        "token_public": ring.public,
-    }
-    loaded = []
-
-    def keyrings(names):
-        """The test's rings by name, as ``load_keyrings`` returns the web's."""
-        loaded.append(tuple(names))
-        return tuple(rings[name] for name in names)
-
-    monkeypatch.setattr(
-        "parishkit.stewardship.observability.configure_logging", lambda: None
-    )
-    monkeypatch.setattr(
-        "parishkit.stewardship.deployment.load_deployment", lambda path: object()
-    )
-
-    @contextlib.contextmanager
-    def admitted(configuration):
-        """The test's Django and Valkey stand in for the web's own assembly."""
-        yield admin_cli.AdminRuntime(
-            store=service.store,
-            pairing=automation.PairingStore(
-                service.limiter.client, service.limiter.namespace
-            ),
-            public_origin=ORIGIN,
-            setup_complete=service.setup_complete,
-            keyrings=keyrings,
-        )
-
-    monkeypatch.setattr(admin_cli, "ADMISSION", admitted)
-    media, reports = tmp_path / "media", tmp_path / "reports"
-    media.mkdir(exist_ok=True)
-    reports.mkdir(exist_ok=True)
-    outputs = []
-
-    @contextlib.contextmanager
-    def command_process():
-        """The command's process as the wrapper runs it, for every invocation.
-
-        The restricted web login, no web runtimes, the deployment's own
-        host (which its settings allow) and the web's private media and
-        reports roots, which the command's own assembly sets
-        (``admin_cli.configure_admin_process``).
-        """
-        with (
-            task_login(ServiceRole.WEB, exact=True, reconnect=True),
-            without_web_runtimes(),
-            override_settings(
-                ALLOWED_HOSTS=["campaign.example.org"],
-                STEWARDSHIP_MEDIA_ROOT=media,
-                STEWARDSHIP_REPORTS_ROOT=reports,
-            ),
-        ):
-            yield
-
-    def run(*argv, secret, answer=b""):
-        """One command as the wrapper runs it, on the restricted web login."""
-        out, err = io.StringIO(), io.StringIO()
-        with command_process():
-            code = admin_cli.main(
-                [*argv, "--config", "web.yaml", "--session-stdin"],
-                stdin=io.BytesIO(
-                    f"pk-admin-session/1 {secret} {'a' * 64}\n".encode() + answer
-                ),
-                stdout=out,
-                stderr=err,
-            )
-        outputs.append(out.getvalue() + err.getvalue())
-        [document] = [json.loads(line) for line in out.getvalue().splitlines()]
-        return code, document, err.getvalue()
-
-    def save(document, name):
-        """Write a page document for a later ``--from``."""
-        path = tmp_path / f"{name}.json"
-        path.write_text(json.dumps(document), encoding="utf-8")
-        return str(path)
-
-    def raw(*argv, secret, extra=b""):
-        """One command whose standard output is bytes (``--out``, ``--html``).
-
-        Returns (code, stdout bytes, stderr text).
-        """
-        data = io.BytesIO()
-        out, err = io.TextIOWrapper(data, encoding="utf-8"), io.StringIO()
-        with command_process():
-            code = admin_cli.main(
-                [*argv, "--config", "web.yaml", "--session-stdin"],
-                stdin=io.BytesIO(
-                    f"pk-admin-session/1 {secret} {'a' * 64}\n".encode() + extra
-                ),
-                stdout=out,
-                stderr=err,
-            )
-        out.flush()
-        outputs.append(data.getvalue().decode("utf-8", "replace") + err.getvalue())
-        return code, data.getvalue(), err.getvalue()
-
-    run.save = save
-    run.raw = raw
-    run.outputs = outputs
-    run.loaded = loaded
-    return run
-
-
-def form(document, identifier):
-    """The page's one form with this id."""
-    [found] = [item for item in document["forms"] if item["id"] == identifier]
-    return found
 
 
 def page_out(run, *argv, secret):

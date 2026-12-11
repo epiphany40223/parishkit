@@ -23,8 +23,9 @@ from parishkit.stewardship.responses.models import (
 
 from ..test_financial_answers import CHECK, OPTIONS, OTHER
 from .auth_builders import signed_in
-from .response_builders import activate_response_service
-from .test_background_grants_postgresql import task_login
+from .response_builders import activate_response_service, load_form
+from .role_grants import web_login
+from .task_logins import task_login
 from .test_census_pipeline_review_postgresql import prepared, state
 from .test_census_worklist_page_postgresql import ROUTE, staff_browser
 from .test_financial_report_postgresql import pledge
@@ -32,10 +33,8 @@ from .test_financial_source_postgresql import financial_source
 from .test_hub_streams_postgresql import answer
 from .test_information_followup_postgresql import search
 from .test_report_workspace_postgresql import read as get
-from .test_response_http_postgresql import load_form
 from .test_response_submission_postgresql import form_and_answers
 from .test_roster_entries_postgresql import resolved
-from .test_runtime_auth_grants_postgresql import web_login
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

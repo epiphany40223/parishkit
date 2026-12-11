@@ -16,9 +16,8 @@ from parishkit.stewardship.responses.models import ProposedChange, Submission
 from parishkit.stewardship.responses.submission import submit_family
 from parishkit.stewardship.workflows.models import MinistryRequest
 
-from .response_builders import activate_response_service
-from .test_ministry_responses_postgresql import start
-from .test_runtime_auth_grants_postgresql import web_login
+from .response_builders import activate_response_service, start
+from .role_grants import web_login
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

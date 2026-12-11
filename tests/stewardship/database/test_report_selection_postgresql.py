@@ -19,11 +19,11 @@ from parishkit.stewardship.reports.models import CampaignFactPointer
 from parishkit.stewardship.reports.selection import current_inputs, participation_report
 
 from ..policy_factory import address, assignment
-from .test_background_grants_postgresql import task_login
+from .source_builders import permit
+from .task_logins import task_login
 from .test_export_authorization_postgresql import add_policy
 from .test_export_jobs_postgresql import request_export, scenario  # noqa: F401
 from .test_policy_postgresql import user
-from .test_source_snapshots_postgresql import permit
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

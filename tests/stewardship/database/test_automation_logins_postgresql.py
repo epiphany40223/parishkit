@@ -29,7 +29,7 @@ from parishkit.stewardship.runtime_grants import admit_columns
 
 from .auth_builders import signed_in, unguarded
 from .automation_builders import approve_now, command, paired, start
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

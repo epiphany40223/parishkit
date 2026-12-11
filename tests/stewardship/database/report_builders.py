@@ -33,9 +33,9 @@ from parishkit.stewardship.reports.report_email_ownership import (
 )
 from parishkit.stewardship.reports.report_email_tasks import report_email_handler
 
-from ..test_report_schedule import report
+from ..report_samples import report
 from .campaign_builders import change
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 
 ORIGIN = "https://parish.example"
 WEEKLY_BLOCKS = [
@@ -175,7 +175,7 @@ def fake_provider(monkeypatch, *, status=Status.ACCEPTED):
 
 def deliver_all(harness, path):
     """Deliver every pending report message with the real mail dispatch."""
-    from .test_family_mail_worker_postgresql import deliver
+    from .family_mail_builders import deliver
 
     owner = None
     for message in messages().filter(state="pending"):
@@ -647,7 +647,7 @@ def fail_preparation(harness):
     Adds a report shaped as the converted Daily and lets the real
     producer allocate its send at the caller's clock.
     """
-    from .test_taskrun_postgresql import act
+    from .taskrun_builders import act
 
     add_digest(harness.service.store, harness.campaign)
     (status,) = produce()
@@ -682,7 +682,7 @@ def settle_messages():
     """
     from parishkit.stewardship.jobs.family_mail_dispatch import finish_submission
 
-    from .test_family_mail_dispatch_postgresql import claim
+    from .family_mail_builders import claim
 
     for message in messages().filter(state="pending"):
         with task_login(ServiceRole.MAIL_DISPATCH, exact=True):

@@ -1,5 +1,7 @@
 """Synthetic complete household values shared by pure, HTTP and browser tests."""
 
+from datetime import UTC, datetime
+
 from parishkit.stewardship.responses.census import HOUSEHOLD_FIELDS, blank_address
 from parishkit.stewardship.responses.member_census import MEMBER_FIELDS
 from parishkit.stewardship.responses.merge import KnownValue
@@ -44,3 +46,35 @@ def household(**changes):
 def sources(**changes):
     """Only the trusted source owner supplies availability, never the browser."""
     return {field: KnownValue(False) for field in HOUSEHOLD_FIELDS} | changes
+
+
+SUBMITTED = datetime(2054, 10, 5, 14, 30, tzinfo=UTC)
+
+
+def row(**values):
+    """One proposal row as the query returns it, with overrides."""
+    return {
+        "id": "1",
+        "entity_kind": "member",
+        "entity_key": "41",
+        "field": "mobile_phone",
+        "baseline_available": True,
+        "baseline_value": "555-0100",
+        "submitted_value": "555-0199",
+        "current_available": True,
+        "current_value": "555-0100",
+        "admin_value_set": False,
+        "admin_value": None,
+        "handling": "api",
+        "decision": "unreviewed",
+        "execution": "pending",
+        "submitted_at": SUBMITTED,
+        "family_duid": 7001,
+        "family_name": "Sample",
+        "member_name": "Pat Sample",
+        "version": 1,
+        "resolution_action": None,
+        "resolution_note": None,
+        "resolution_at": None,
+        "resolution_by": None,
+    } | values

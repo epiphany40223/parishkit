@@ -32,8 +32,11 @@ from parishkit.stewardship.responses.models import (
 
 from ..test_financial_answers import OTHER
 from .auth_builders import signed_in
+from .response_builders import answers_for
 from .response_builders import follow_up as information_step
-from .test_background_grants_postgresql import task_login
+from .response_builders import respond as ministry_respond
+from .role_grants import web_login
+from .task_logins import task_login
 from .test_census_add_page_postgresql import worklist
 from .test_census_additions_postgresql import add, campaign_of, member_form
 from .test_census_edit_postgresql import edit
@@ -44,19 +47,16 @@ from .test_member_requests_postgresql import revisit, send
 from .test_ministry_followup_postgresql import edit as follow_up
 from .test_ministry_reports_postgresql import actor as ministry_actor
 from .test_ministry_reports_postgresql import setup as ministry_setup
-from .test_ministry_responses_postgresql import respond as ministry_respond
 from .test_ministry_responses_postgresql import revisit as ministry_revisit
 from .test_ministry_review_postgresql import decide as ministry_decide
 from .test_ministry_review_postgresql import requests as ministry_requests
 from .test_report_workspace_postgresql import read as get
-from .test_response_http_postgresql import answers_for
 from .test_response_submission_postgresql import form_and_answers, submit
 from .test_reviewed_form_postgresql import again as reviewed_again
 from .test_reviewed_form_postgresql import current_requests as reviewed_requests
 from .test_reviewed_form_postgresql import decide_request, set_choices
 from .test_reviewed_form_postgresql import ministry_setup as reviewed_ministry_setup
 from .test_roster_entries_postgresql import resolved, tick
-from .test_runtime_auth_grants_postgresql import web_login
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -513,14 +513,13 @@ def test_limitation_decisions_reach_the_timeline(response_service, google):
     from parishkit.stewardship.pipeline import Action
     from parishkit.stewardship.responses.limitation_review import answer_id
 
-    from .response_builders import activate_response_service
+    from .response_builders import activate_response_service, start
     from .test_information_limitation_review_postgresql import (
         decide_answer,
         resubmit,
         staff_actor,
     )
     from .test_limitations_report_postgresql import submit_live
-    from .test_ministry_responses_postgresql import start
 
     harness = response_service
     start(harness)

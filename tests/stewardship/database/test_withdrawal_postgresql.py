@@ -14,7 +14,6 @@ from django.urls import reverse
 
 from parishkit.stewardship.accounts import confirmation_views as views
 from parishkit.stewardship.accounts import withdrawal_commands as commands
-from parishkit.stewardship.accounts.authentication import runtime
 from parishkit.stewardship.accounts.confirmation_commands import confirm
 from parishkit.stewardship.accounts.models import PortalUser
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
@@ -32,85 +31,23 @@ from parishkit.stewardship.campaigns.withdrawal_models import ProductionWithdraw
 from parishkit.stewardship.storage import StaleRecordError
 
 from .campaign_builders import campaign_clock
-from .dated_setup import dated_setup
+from .confirmation_builders import confirmed_campaign, fresh
 from .preview_builders import previews_aged
 from .refresh_harness import refresh_configured
-from .snapshots import applied_patches, chain
-from .test_activation_views_postgresql import freeze_level
+from .snapshots import (
+    db_snapshots,  # noqa: F401
+)
+from .task_logins import web_login
 from .test_confirmation_readiness_postgresql import (  # noqa: F401
     bootstrapped,
     config_role,
-    db_snapshots,
-    prepare,
     ready_cleanup,
     ready_links,
     setup_service,
 )
-from .test_confirmation_sql_postgresql import fresh
-from .test_go_live_cleanup_postgresql import current_recipe, patch_names
-from .test_setup_mail_views_postgresql import web_login
 from .test_setup_views_postgresql import post
 
 pytestmark = pytest.mark.django_db(transaction=True)
-
-
-def confirmed_campaign(request, monkeypatch, days):
-    """Install, clean, prepare and confirm a campaign starting ``days`` from now.
-
-    The one builder behind ``scheduled`` and the Admin go-live command
-    tests' ``confirmed`` (``admin_cli_helpers/go_live.py``): a future
-    start is confirmed as scheduled, a past one becomes active with a
-    catch-up preparation. Returns the ``ready_links`` tuple, the final
-    owners' arguments, the confirmation receipt, the signed preview token
-    it used and the refreshed campaign.
-
-    The top ``Chain`` level, ``confirmed`` (#2742): when ``ready_cleanup``
-    restored its snapshot this replays the confirmation's IDs and objects;
-    otherwise it confirms and, when the chain allows, freezes. Called from
-    a test body, it restores but never freezes (``Snapshots.in_setup``).
-    This level leaves no patch or setting of its own; a replay checks that
-    by name, as the levels below do.
-    """
-    dated_setup(monkeypatch, days)
-    state = chain(request.node)
-    joined = not state.ran
-    if joined:
-        state.wanted.append("confirmed")
-    links = request.getfixturevalue("ready_links")
-    settings = request.getfixturevalue("settings")
-    since, _ = applied_patches(monkeypatch, settings)
-    if joined and state.replays("confirmed"):
-        part = state.recipe["confirmed"]
-        arguments = (links[3], runtime(), *part["ids"])
-        receipt, token, campaign = part["receipt"], part["token"], part["campaign"]
-        patches = patch_names(monkeypatch, settings, since)
-        assert patches == part["patches"], patches
-    else:
-        transition, arguments = prepare(links)
-        with web_login():
-            _, _, token = fresh(arguments)
-            receipt = confirm(*arguments, token=token, typed="Production")
-        campaign = transition.campaign
-        campaign.refresh_from_db()
-        if joined and state.usable:
-            state.recipe = dict(
-                current_recipe(state),
-                confirmed={
-                    "ids": arguments[2:],
-                    "receipt": receipt,
-                    "token": token,
-                    "campaign": campaign,
-                    "patches": patch_names(monkeypatch, settings, since),
-                },
-            )
-            freeze_level(request, "confirmed", state.recipe)
-    return SimpleNamespace(
-        links=links,
-        arguments=arguments,
-        receipt=receipt,
-        token=token,
-        campaign=campaign,
-    )
 
 
 @pytest.fixture
@@ -448,9 +385,9 @@ def cleaned_again(item, tmp_path):
     from parishkit.stewardship.accounts.content_models import ContentVersion
     from parishkit.stewardship.deployment import ServiceRole
 
-    from .test_background_grants_postgresql import task_login
+    from .cleanup_builders import run
+    from .task_logins import task_login
     from .test_campaign_mail_postgresql import deliver
-    from .test_cleanup_tasks_postgresql import run
 
     login, service, campaign_id = item.arguments
     with web_login():
@@ -552,7 +489,7 @@ def test_next_go_live_requires_new_test_cleanup_and_confirmation_not_links(
 
     from .production_cycle_checks import reject_retired_cycle
     from .report_builders import add_digest, execute, prepare_due
-    from .test_background_grants_postgresql import task_login
+    from .task_logins import task_login
     from .test_withdrawal_work_postgresql import fail_retained, future_message
 
     item = scheduled

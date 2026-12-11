@@ -50,7 +50,7 @@ from parishkit.stewardship.runtime_web import (
     parse_google_client,
 )
 
-from .test_integration_candidates import account
+from .setup_samples import account
 from .test_local_profile import configuration_for
 
 LOCAL = DeploymentProfile.LOCAL

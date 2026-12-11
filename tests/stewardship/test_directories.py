@@ -31,22 +31,7 @@ from parishkit.stewardship.reports.directories import (
     selection_parameters,
 )
 
-from .test_family_link import STAFF
-
-# The directory's closed link presets for each list of Families (reports
-# spec, "Response filters"), which the Response dashboard's Lists of
-# Families panel linked to until #1537 removed it; saved links still open.
-RESPONSE_LIST_PRESETS = {
-    "submitted": {"response": "submitted", "responses": "yes", "sort": "submitted"},
-    "started": {"response": "started", "responses": "yes"},
-    "not-opened": {"response": "never-opened", "responses": "yes"},
-    "more-than-once": {
-        "response": "more-than-once",
-        "responses": "yes",
-        "sort": "submissions_desc",
-    },
-    "data-quality": {"check": "anything"},
-}
+from .directory_samples import RESPONSE_LIST_PRESETS, STAFF
 
 
 def test_directory_filters_preserve_private_post_state():

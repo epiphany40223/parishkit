@@ -24,8 +24,8 @@ from parishkit.stewardship.deployment import ServiceRole
 
 from .auth_builders import signed_in, unguarded
 from .campaign_builders import add_draft, change, command
+from .task_logins import task_login
 from .test_admin_navigation_postgresql import STEPS, flow_steps
-from .test_background_grants_postgresql import task_login
 from .test_branding_views_postgresql import post, preview_token
 from .test_campaign_views_postgresql import apply, requested
 from .test_content_views_postgresql import values as content_values

@@ -33,7 +33,7 @@ from parishkit.stewardship.uploader_commands import run_upload
 
 from ..drive_fakes import FakeDrive, write_sealed_set
 from . import test_backup_offsite_postgresql as offsite_tests
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_backup_offsite_postgresql import FOLDER
 
 pytestmark = pytest.mark.django_db(transaction=True)

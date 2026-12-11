@@ -15,7 +15,7 @@ the tests that can observe the change:
 * A changed database test module also runs every database test module that
   imports it, directly or through other test modules (``importing_tests``).
   Imports by bare names, which pytest resolves from ``tests/`` (``from
-  test_parishsoft_source import family``), count like ``tests.…`` ones
+  test_parishsoft_source import initialized``), count like ``tests.…`` ones
   (``quality_paths.pytest_path``, #2981).
 * A changed top-level test module (``tests/test_*.py``) is skipped only when
   no database test can load it (``quality_paths.database_modules``); one
@@ -1452,10 +1452,11 @@ def import_graph(root):
     the shared UI test helpers), so a chain through them is not lost. Every
     name pytest's import path resolves counts: ``tests.…`` names, relative
     imports, and bare names such as ``from test_parishsoft_source import
-    family`` or ``import shared_ui.toggletip`` (``quality_paths.pytest_path``,
-    #2981). Only direct imports are recorded; ``importing_tests`` follows
-    them. Any unreadable or unparsable module returns None, which runs the
-    whole group for a changed test module.
+    initialized`` or ``import shared_ui.toggletip``
+    (``quality_paths.pytest_path``, #2981). Only direct imports are
+    recorded; ``importing_tests`` follows them. Any unreadable or
+    unparsable module returns None, which runs the whole group for a
+    changed test module.
     """
     imported_by = {}
     entries = pytest_path(root)

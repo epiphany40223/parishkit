@@ -22,7 +22,6 @@ from parishkit.stewardship.family_delivery_process import FamilyMailSession
 from parishkit.stewardship.jobs import family_mail_delivery_tasks, family_mail_dispatch
 from parishkit.stewardship.jobs.delivery_states import DeliveryAction
 from parishkit.stewardship.jobs.dispatch import claim_hint
-from parishkit.stewardship.jobs.family_mail_delivery_tasks import delivery_handler
 from parishkit.stewardship.jobs.family_mail_dispatch import TASK_TYPE
 from parishkit.stewardship.jobs.lifetime import maintain_execution
 from parishkit.stewardship.jobs.models import TaskRun
@@ -33,8 +32,9 @@ from parishkit.stewardship.observability import FailureKind, failure_kind_of
 
 from . import campaign_builders
 from .campaign_builders import campaign_clock, complete_empty_catchup
+from .family_mail_builders import deliver, family_owner
 from .response_builders import activate_response_service
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_family_mail_dispatch_postgresql import prepare
 from .test_family_mail_preparation_postgresql import family_mail  # noqa: F401
 
@@ -68,16 +68,6 @@ def dispatch_worker(request, monkeypatch, tmp_path):
     return harness, path
 
 
-def family_owner(harness, path):
-    """The installed Family MAIL handler, with its own delivery circuit."""
-    return delivery_handler(
-        harness.service.store,
-        private=harness.rings.private,
-        public_origin="http://localhost:8000",
-        credential_path=path,
-    )
-
-
 def wait_until_due(message, limit=10):
     """Wait until PostgreSQL's own clock says the message's retry is due.
 
@@ -96,25 +86,6 @@ def wait_until_due(message, limit=10):
                 return
         Event().wait(0.1)
     pytest.fail(f"The retry was not due within {limit} s by the database clock.")
-
-
-def deliver(harness, path, message, owner=None):
-    """Execute the real maintained worker, including connection closure/rebinding.
-
-    Pass ``owner`` to share one handler (and its circuit) across deliveries,
-    as the long-lived worker process does.
-    """
-    owner = owner or family_owner(harness, path)
-    with task_login(ServiceRole.MAIL_DISPATCH, exact=True, reconnect=True):
-        execution = claim_hint(
-            message.task_id,
-            queue=WorkQueue.MAIL,
-            worker_id=uuid4(),
-            handlers={TASK_TYPE: owner},
-        )
-        with maintain_execution(execution):
-            owner.execute(execution)
-    return owner
 
 
 def hold_work_lock(ready, release, seconds):

@@ -25,7 +25,7 @@ from parishkit.stewardship.accounts.request_models import ConfigurationChangeReq
 from parishkit.stewardship.accounts.secret_models import SecretReplacementRequest
 from parishkit.stewardship.jobs.operational_models import OperationalIncident
 
-from . import test_admin_generic_postgresql as generic_tests
+from .admin_cli_helpers import generic as generic_tests
 from .admin_cli_helpers.generic import generic
 from .admin_cli_helpers.integration_keys import existing_web_login
 from .automation_builders import paired

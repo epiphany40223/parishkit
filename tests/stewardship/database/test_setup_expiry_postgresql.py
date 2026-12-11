@@ -19,9 +19,10 @@ from parishkit.stewardship.jobs.scheduler import scheduler_session
 from parishkit.stewardship.storage import StorageInvariantError
 
 from .campaign_builders import restored_runtime
-from .test_background_grants_postgresql import task_login
+from .setup_builders import login
+from .task_logins import task_login
 from .test_bootstrap_postgresql import bootstrapped  # noqa: F401
-from .test_setup_staging_postgresql import login, setup_service  # noqa: F401
+from .test_setup_staging_postgresql import setup_service  # noqa: F401
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

@@ -13,10 +13,10 @@ from parishkit.stewardship.accounts.setup_startup import initial_setup_hold
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.runtime_background import matching_authority
 
-from .test_background_grants_postgresql import task_login
+from .role_grants import web_login
+from .task_logins import task_login
 from .test_bootstrap_postgresql import bootstrapped  # noqa: F401
 from .test_configuration_service_postgresql import config_role  # noqa: F401
-from .test_runtime_auth_grants_postgresql import web_login
 from .test_setup_expiry_postgresql import sweep
 from .test_setup_final_loading_postgresql import prepared
 from .test_setup_staging_postgresql import setup_service  # noqa: F401

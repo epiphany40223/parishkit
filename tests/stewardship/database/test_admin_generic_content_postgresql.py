@@ -23,6 +23,7 @@ from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 from parishkit.stewardship.campaigns.models import Campaign
 
 from ..content_factory import content
+from .admin_cli_helpers.generic import form
 from .auth_builders import signed_in
 from .campaign_builders import add_draft
 from .test_admin_generic_campaign_postgresql import (
@@ -33,7 +34,7 @@ from .test_admin_generic_campaign_postgresql import (
     reviewed,
     saved_directly,
 )
-from .test_admin_generic_postgresql import form, page_out
+from .test_admin_generic_postgresql import page_out
 from .test_artwork_views_postgresql import artwork, image, media, select  # noqa: F401
 from .test_artwork_views_postgresql import draft as artwork_draft
 from .test_campaign_views_postgresql import apply as page_apply

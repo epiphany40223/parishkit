@@ -10,7 +10,8 @@ from datetime import UTC, datetime
 
 from parishkit.stewardship.reports import report_email_editor as editor
 
-from .test_report_schedule import NEW_YORK, report
+from .report_samples import report
+from .test_report_schedule import NEW_YORK
 
 NOW = datetime(2026, 10, 20, 16, 0, tzinfo=UTC)
 FINANCIAL = NEW_YORK | {"modules": ["financial"]}

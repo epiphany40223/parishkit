@@ -17,7 +17,7 @@ from parishkit.stewardship.deployment import DeploymentProfile
 from parishkit.stewardship.local.clock import FAKETIME_ENVIRONMENT
 from parishkit.stewardship.mail_catcher import MAIL_CATCHER_DOCUMENT
 
-from .test_integration_candidates import account
+from .setup_samples import account
 
 PROFILES = list(DeploymentProfile)
 LOCAL = DeploymentProfile.LOCAL

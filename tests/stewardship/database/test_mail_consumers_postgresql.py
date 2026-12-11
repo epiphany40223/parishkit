@@ -25,13 +25,11 @@ from parishkit.stewardship.jobs.queues import WorkQueue
 
 from ..family_mail_session_fakes import FakeGmailHelpers
 from .campaign_builders import campaign_clock
-from .test_background_grants_postgresql import task_login
+from .family_mail_builders import family_owner
+from .task_logins import task_login
 from .test_family_mail_dispatch_postgresql import prepare
 from .test_family_mail_preparation_postgresql import family_mail  # noqa: F401
-from .test_family_mail_worker_postgresql import (  # noqa: F401
-    dispatch_worker,
-    family_owner,
-)
+from .test_family_mail_worker_postgresql import dispatch_worker  # noqa: F401
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -239,8 +237,9 @@ def test_the_other_consumer_recovers_a_dead_consumers_message_as_unknown(
     from parishkit.stewardship.jobs.ownership import TaskOwnershipLost
     from parishkit.stewardship.jobs.storage import _status
 
+    from .taskrun_builders import act
     from .test_family_mail_session_postgresql import wait_past
-    from .test_taskrun_postgresql import act, expire
+    from .test_taskrun_postgresql import expire
 
     monkeypatch.setattr(family_mail_dispatch, "PROVIDER_SECONDS", 6)
     harness, path = dispatch_worker

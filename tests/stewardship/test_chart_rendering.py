@@ -26,7 +26,7 @@ from parishkit.stewardship.reports.chart_rendering import (
 from parishkit.stewardship.reports.chart_specs import WIDTH, funnel_chart
 from parishkit.stewardship.web.dates import using
 
-from .test_chart_specs import metrics
+from .response_samples import metrics
 
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 WHAT = "chart_test"

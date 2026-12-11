@@ -20,8 +20,9 @@ from parishkit.stewardship.jobs.recipient_models import RecipientRefusal
 
 from ..test_outbox_validation import rendering
 from .campaign_builders import campaign_clock
+from .outbox_builders import change, permit
 from .response_builders import activate_response_service
-from .test_outbox_postgresql import change, permit, submit
+from .test_outbox_postgresql import submit
 from .test_recipient_suppressions_postgresql import remember
 
 pytestmark = pytest.mark.django_db(transaction=True)

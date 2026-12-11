@@ -31,8 +31,8 @@ from parishkit.stewardship.reports.report_email_copy import (
 )
 from parishkit.stewardship.web import dates
 
-from ..test_daily_digest_content import document, funnel_metrics
-from ..test_digest_comparison import found as comparison_fixture
+from ..comparison_samples import found as comparison_fixture
+from ..digest_samples import document, funnel_metrics
 
 PAGE = "/report-email-copy"
 STAFF = "/report-email-copy-staff"

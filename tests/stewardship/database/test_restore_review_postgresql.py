@@ -48,7 +48,7 @@ from ..campaign_factory import campaign as campaign_record
 from .auth_builders import signed_in
 from .campaign_builders import add_draft, campaign_clock, command
 from .credential_builders import keys, populate
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_family_schedule_planning_postgresql import add_reminders
 
 pytestmark = pytest.mark.django_db(transaction=True)
