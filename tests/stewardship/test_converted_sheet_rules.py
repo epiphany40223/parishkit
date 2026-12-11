@@ -124,7 +124,6 @@ PLAIN_TEXT = "step 5: the plain-text editor, Pages and emails and report editor"
 SPACING = "step 5: a form page's and its panel body's spacing"
 SPLIT = "step 7: the Review work split, drawn by Home and My review work"
 STATUS_BADGE = "step 6: Reports' muted .status-badge, a parts :is() member"
-TABLE_SCROLL = "step 4: the positioned .table-scroll (#2960), page by page"
 TOGGLETIP = "step 6: Home's and Reports' older toggletip look"
 # Page rules that draw a shared selector only once read as forms(): a member
 # of a shared :is() or :where() list, or a shared selector behind a page
@@ -139,7 +138,6 @@ SHARED_COPIES = {
     "stewardship-content.css": {
         ".content-page .content-form .errorlist": FIELDS,
         ".content-page .label-row": FIELDS,
-        ".content-page .table-scroll": TABLE_SCROLL,
     },
     "stewardship-mail.css": {
         ".report-editor fieldset.choice-pair": FIELDS,

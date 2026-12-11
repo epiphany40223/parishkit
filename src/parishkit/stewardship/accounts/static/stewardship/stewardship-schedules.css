@@ -210,9 +210,7 @@
 .schedule-page .series-chip { position: relative; margin-top: var(--s1); }
 /* The wizard's Suggested report emails (#2038): each Time cell at least a
    short field wide, its reading taking the cell's width and keeping four
-   lines, so a reading or refusal appearing moves no row. Its region is
-   positioned, so a field's hidden live region is clipped by it. */
-.schedule-page .table-scroll:has(> .suggested-reports-table) { position: relative; }
+   lines, so a reading or refusal appearing moves no row. */
 .schedule-page .suggested-reports-table td:has(> .field > input[data-time-entry]) { width: 14rem; min-width: 14rem; }
 .schedule-page .suggested-reports-table .field { margin: 0; }
 .schedule-page .suggested-reports-table .time-reading { min-height: 4lh; width: 0; min-width: 100%; overflow-wrap: anywhere; }
@@ -238,7 +236,7 @@
    width and scrolls inside its own positioned region on a phone, so its
    hidden text never widens the page. */
 .schedule-page .calendar-months { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4); }
-.schedule-page .calendar-months .table-scroll { position: relative; margin: 0; }
+.schedule-page .calendar-months .table-scroll { margin: 0; }
 .schedule-page .calendar-month { width: 100%; min-width: 42rem; table-layout: fixed; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .schedule-page .calendar-month caption { padding: var(--s2) var(--s3); font-weight: 600; text-align: start; }
 .schedule-page .calendar-month :is(th, td) { padding: var(--s1) var(--s2); border: 1px solid var(--border); overflow-wrap: normal; }

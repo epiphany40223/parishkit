@@ -165,7 +165,12 @@ fieldset.choice-pair > .help { margin-top: var(--s1); }
 
 /* ---- Tables (the family's .table-wrap and .table) ------------------------ */
 
-.table-scroll { overflow-x: auto; margin: var(--s3) 0; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
+/* A wide table scrolls inside its own box (UI-R-030). The box is
+   positioned, so it is the containing block of a cell's visually hidden
+   words (absolutely positioned, as .visually-hidden is) and its overflow
+   clips them; with no positioned ancestor they escaped it and widened a
+   phone's page (#2960). */
+.table-scroll { position: relative; overflow-x: auto; margin: var(--s3) 0; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
 .table-scroll:focus-visible { outline-offset: 2px; }
 .data-table { width: 100%; border-collapse: collapse; font-size: var(--text-md); font-variant-numeric: tabular-nums; }
 .data-table caption { padding: var(--s2) var(--s4); font-size: var(--text-base); font-weight: 600; text-align: start; }
