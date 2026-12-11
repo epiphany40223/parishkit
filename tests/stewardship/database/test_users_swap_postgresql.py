@@ -1811,11 +1811,12 @@ CLOSURE_REPLACED_ONLY = {
     # shifted read's check, collection and record, and 0225 (#2919) widens
     # 0222's with a cancelled change's author, and 0227 (#2996) widens
     # 0225's directory sorts with the envelope number, deliverable and
-    # Responded, so 0227's replacement, whose body holds every other
+    # Responded, and 0229 (#3061) widens 0227's failure words with
+    # report_facts, so 0229's replacement, whose body holds every other
     # earlier key, runs alone.
     "stewardship_safe_context_v1": (
-        ("stewardship_reports", "0061_directory_column_sorts"),
-        "'responded','responded_desc'",
+        ("stewardship_audit", "0015_report_facts_failure"),
+        "'retry_refusal','report_facts'",
     ),
     # 0109 also lets each capture trigger, the export history trigger and
     # the request guard admit the discard; the reruns of the files that made

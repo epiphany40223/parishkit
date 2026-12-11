@@ -96,6 +96,11 @@ FAILURE_TEXT = {
         "discarded this time; it is tried again every minute."
     ),
     "fact_verification": gettext_lazy("Checking the report totals could not finish."),
+    "report_facts": gettext_lazy(
+        "Updating the report totals failed on every attempt, so reports "
+        "keep the totals from the last update that finished until a later "
+        "update succeeds. Report this entry with its correlation id."
+    ),
     "source_retention": gettext_lazy(
         "Removing old ParishSoft copies failed this time."
     ),
