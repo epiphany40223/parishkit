@@ -857,8 +857,7 @@ td > :last-child { margin-bottom: 0; }
    several values on its own line, and a dl.cell-pairs, labelled values in
    one cell, are drawn only on converted pages: stewardship-parts.css,
    #2766.)
-   .nowrap works in any table, as several plain tables (Signed-in sessions,
-   Automation access, the directory) carry it too (#2179). */
+   .nowrap works in any table, as plain tables carry it too (#2179). */
 .data-table.whole-words th, .data-table.whole-words td { overflow-wrap: normal; padding-inline: .6rem; }
 .data-table.whole-words tbody th, .data-table.whole-words tbody td { vertical-align: top; }
 table .nowrap { white-space: nowrap; }
@@ -1249,8 +1248,6 @@ details.log-more-filters > .filter-bar { margin-top: .5rem; }
 .log-link-campaign { grid-area: 2 / 1; }
 .log-link-task, .log-link-change { grid-area: 2 / 2; }
 .data-table .log-link-slots .icon-button { width: 2.25rem; margin: 0; }
-details.inline-help { margin: .35rem 0 0; padding: 0; border: 0; background: none; font-size: .875rem; }
-details.inline-help[open] { padding-bottom: 0; }
 
 [hidden] { display: none !important; }
 .content-sample, pre { overflow-wrap: anywhere; white-space: pre-wrap; }
