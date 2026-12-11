@@ -14,7 +14,7 @@ from parishkit.stewardship.jobs.scheduler import scheduler_session
 
 from ..test_boundary_context import IDENTIFIER, INVALID, context
 from .campaign_builders import campaign_clock
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_boundary_production_postgresql import scheduled  # noqa: F401
 from .test_boundary_tasks_postgresql import run
 

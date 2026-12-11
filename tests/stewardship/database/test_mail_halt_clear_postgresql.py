@@ -42,7 +42,7 @@ from parishkit.stewardship.service_status import ServiceStatusReporter
 from .auth_builders import signed_in, unguarded
 from .automation_builders import paired
 from .campaign_builders import campaign_clock
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_delivery_resolution_postgresql import failed_delivery
 from .test_family_mail_preparation_postgresql import family_mail  # noqa: F401
 
@@ -428,7 +428,7 @@ def as_dispatch(function, *args, **kwargs):
 @pytest.fixture
 def admin(auth_service, google, monkeypatch, tmp_path):
     """``pk-admin`` over the authentication service the page runs on."""
-    from .test_admin_generic_postgresql import runner
+    from .admin_cli_helpers.generic import runner
     from .test_admin_generic_test_sends_postgresql import rings
 
     run = runner(auth_service, monkeypatch, tmp_path, rings())
@@ -461,7 +461,8 @@ def test_the_consumers_share_record_and_lift_one_halt(admin, tmp_path, monkeypat
     the mailbox check through the helper, System health's preview and clear
     through ``pk-admin post``, and both consumers lifting it with one probe
     each."""
-    from .test_admin_generic_postgresql import form, page_out
+    from .admin_cli_helpers.generic import form
+    from .test_admin_generic_postgresql import page_out
 
     marker, (first, second) = circuits(tmp_path)
     assert first.observe(ProviderHealth.SYSTEMIC, uncertain=True) is True

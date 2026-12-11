@@ -13,6 +13,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from . import compose_commands
 from . import test_operational_compose as operational
 
 PROJECT = "parishkit-runtime-0123abcd"
@@ -73,11 +74,11 @@ def clock(monkeypatch):
         """Pass the time at once."""
         clock.now += seconds
 
-    monkeypatch.setattr(
-        operational,
-        "time",
-        SimpleNamespace(monotonic=lambda: clock.now, sleep=sleep),
-    )
+    fake = SimpleNamespace(monotonic=lambda: clock.now, sleep=sleep)
+    # Teardown waits in test_operational_compose; compose_commands times
+    # each Docker command.
+    for module in (operational, compose_commands):
+        monkeypatch.setattr(module, "time", fake)
     return clock
 
 
@@ -116,13 +117,13 @@ def test_compose_timeout_says_what_limit_and_elapsed(monkeypatch, tmp_path):
         )
 
     clock = iter([100.0, 191.5])
-    monkeypatch.setattr(operational.subprocess, "run", expire)
+    monkeypatch.setattr(subprocess, "run", expire)
     monkeypatch.setattr(
-        operational, "time", SimpleNamespace(monotonic=lambda: next(clock))
+        compose_commands, "time", SimpleNamespace(monotonic=lambda: next(clock))
     )
     compose_file = tmp_path / "c.json"
     with pytest.raises(subprocess.TimeoutExpired) as raised:
-        operational.compose_run(
+        compose_commands.compose_run(
             compose_file, PROJECT, "run", "--rm", "migration", timeout=90
         )
     assert str(raised.value) == (
@@ -137,16 +138,16 @@ def test_timed_out_scenario_is_torn_down_by_project(
 ):
     """After a timeout: containers by label, then down, volume, network check."""
     docker = FakeDocker(containers=("a1\nb2\n", ""))
-    monkeypatch.setattr(operational.subprocess, "run", docker)
+    monkeypatch.setattr(subprocess, "run", docker)
     keys = tmp_path / "keys"
     keys.mkdir()
     scenario = operational.torn_down(
         PROJECT, compose_file, volumes=(PROJECT + "-state",), private=(keys,)
     )
-    with pytest.raises(operational.ComposeTimeout), scenario:
-        operational.compose_run(compose_file, PROJECT, "up")
+    with pytest.raises(compose_commands.ComposeTimeout), scenario:
+        compose_commands.compose_run(compose_file, PROJECT, "up")
         docker.timeouts = ("migration",)
-        operational.compose_run(compose_file, PROJECT, "run", "migration")
+        compose_commands.compose_run(compose_file, PROJECT, "run", "migration")
     assert docker.commands[2:] == [
         ["docker", "ps", "--all", "--quiet", "--filter", LABEL],
         ["docker", "rm", "--force", "--volumes", "a1", "b2"],
@@ -161,7 +162,7 @@ def test_timed_out_scenario_is_torn_down_by_project(
 def test_teardown_problems_are_notes_on_the_failure(monkeypatch, compose_file):
     """A failing teardown step never replaces the scenario's own failure."""
     docker = FakeDocker(networks=("n1\n",), timeouts=("down",))
-    monkeypatch.setattr(operational.subprocess, "run", docker)
+    monkeypatch.setattr(subprocess, "run", docker)
     scenario = operational.torn_down(PROJECT, compose_file, volumes=("v",))
     with pytest.raises(AssertionError, match="scenario failed") as raised, scenario:
         raise AssertionError("scenario failed")
@@ -179,7 +180,7 @@ def test_teardown_problems_are_notes_on_the_failure(monkeypatch, compose_file):
 
 def test_teardown_problems_fail_a_passing_scenario(monkeypatch, compose_file):
     """A leak after a passing scenario fails it rather than the next one."""
-    monkeypatch.setattr(operational.subprocess, "run", FakeDocker(networks=("n1",)))
+    monkeypatch.setattr(subprocess, "run", FakeDocker(networks=("n1",)))
     scenario = operational.torn_down(PROJECT, compose_file)
     with pytest.raises(pytest.fail.Exception, match="networks left behind"), scenario:
         pass
@@ -188,7 +189,7 @@ def test_teardown_problems_fail_a_passing_scenario(monkeypatch, compose_file):
 def test_teardown_without_a_project_file_skips_down(monkeypatch, tmp_path):
     """No file means nothing started; Compose never searches the cwd for one."""
     docker = FakeDocker()
-    monkeypatch.setattr(operational.subprocess, "run", docker)
+    monkeypatch.setattr(subprocess, "run", docker)
     with operational.torn_down(PROJECT, tmp_path / "absent.json", volumes=("v",)):
         pass
     assert docker.commands == [
@@ -210,7 +211,7 @@ def test_containers_being_removed_are_awaited_before_down(
         containers=("a1\n", "a1\n", "a1\n", ""),
         exits={"docker rm": (1, "removal of container a1 is already in progress")},
     )
-    monkeypatch.setattr(operational.subprocess, "run", docker)
+    monkeypatch.setattr(subprocess, "run", docker)
     with operational.torn_down(PROJECT, compose_file):
         pass
     listing = ["docker", "ps", "--all", "--quiet", "--filter", LABEL]
@@ -230,7 +231,7 @@ def test_containers_that_outlive_the_wait_are_reported(
 ):
     """After 30 s the containers and the removal's error are teardown problems."""
     docker = FakeDocker(containers=("a1\n",), exits={"docker rm": (1, "stuck")})
-    monkeypatch.setattr(operational.subprocess, "run", docker)
+    monkeypatch.setattr(subprocess, "run", docker)
     problems = operational.teardown_project(PROJECT, compose_file)
     assert problems == [
         "remove containers exited 1: stuck",
@@ -244,7 +245,7 @@ def test_containers_that_outlive_the_wait_are_reported(
 def test_networks_kept_by_down_are_removed_by_id(monkeypatch, compose_file):
     """A network ``down`` kept is removed by the exact label's IDs; no leak."""
     docker = FakeDocker(networks=("n1\nn2\n", ""))
-    monkeypatch.setattr(operational.subprocess, "run", docker)
+    monkeypatch.setattr(subprocess, "run", docker)
     assert operational.teardown_project(PROJECT, compose_file) == []
     assert docker.commands[-3:] == [
         ["docker", "network", "ls", "--quiet", "--filter", LABEL],
@@ -256,7 +257,7 @@ def test_networks_kept_by_down_are_removed_by_id(monkeypatch, compose_file):
 def test_unexpected_teardown_error_is_a_note(monkeypatch, compose_file):
     """A non-timeout error in a step (here OSError) never masks the failure."""
     docker = FakeDocker(raises={"down": OSError("docker went away")})
-    monkeypatch.setattr(operational.subprocess, "run", docker)
+    monkeypatch.setattr(subprocess, "run", docker)
     scenario = operational.torn_down(PROJECT, compose_file, volumes=("v",))
     with pytest.raises(AssertionError, match="scenario failed") as raised, scenario:
         raise AssertionError("scenario failed")
@@ -270,9 +271,9 @@ def test_failed_diagnostic_rerun_keeps_the_original_failure(monkeypatch, compose
         exits={"migration migrate": (3, "migration failed")},
         timeouts=("--entrypoint",),
     )
-    monkeypatch.setattr(operational.subprocess, "run", docker)
+    monkeypatch.setattr(subprocess, "run", docker)
     with pytest.raises(AssertionError, match="migration failed") as raised:
-        operational.compose_run(
+        compose_commands.compose_run(
             compose_file, PROJECT, "run", "--rm", "migration", "migrate"
         )
     (note,) = raised.value.__notes__

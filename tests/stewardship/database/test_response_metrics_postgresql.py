@@ -71,18 +71,18 @@ from ..configuration_factory import PARISH_TIMEZONE
 from ..content_factory import content
 from .campaign_builders import campaign_clock, change, complete_empty_catchup
 from .credential_builders import family_code, keys, rehearse
+from .family_mail_builders import claim
 from .response_builders import (
     ResponseHarness,
     activate_response_service,
+    login,
     response_source,
 )
-from .test_background_grants_postgresql import task_login
-from .test_family_auth_postgresql import login
+from .source_builders import prepare, promote
+from .task_logins import task_login
 from .test_family_engagement_postgresql import age_presence, beat
-from .test_family_mail_dispatch_postgresql import claim
 from .test_family_mail_preparation_postgresql import handler
 from .test_response_submission_postgresql import form_and_answers, submit
-from .test_source_families_postgresql import prepare, promote
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

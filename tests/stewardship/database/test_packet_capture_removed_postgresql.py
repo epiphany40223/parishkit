@@ -22,7 +22,7 @@ from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.reports.export_models import MinistryExportSnapshot
 
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_ministry_exports_postgresql import create
 from .test_ministry_reports_postgresql import setup
 from .test_policy_postgresql import user

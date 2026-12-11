@@ -10,8 +10,8 @@ from parishkit.stewardship.responses.models import FamilyFormBaseline
 from parishkit.stewardship.source.models import SourceSnapshotPin
 
 from .response_builders import response_source
-from .test_background_grants_postgresql import task_login
-from .test_source_families_postgresql import prepare, promote
+from .source_builders import prepare, promote
+from .task_logins import task_login
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

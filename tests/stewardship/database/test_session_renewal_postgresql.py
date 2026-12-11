@@ -12,10 +12,10 @@ from parishkit.stewardship.accounts.models import PortalSession
 from parishkit.stewardship.accounts.session_policy import ADMIN_IDLE
 from parishkit.stewardship.accounts.setup_models import SetupAttempt
 
-from ..test_setup_forms import VALUES
+from ..setup_samples import VALUES
 from .auth_builders import signed_in, unguarded
+from .role_grants import web_login
 from .test_bootstrap_postgresql import bootstrapped  # noqa: F401
-from .test_runtime_auth_grants_postgresql import web_login
 from .test_setup_views_postgresql import post, setup_http, started  # noqa: F401
 
 pytestmark = pytest.mark.django_db(transaction=True)

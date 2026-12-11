@@ -57,12 +57,13 @@ from parishkit.stewardship.reports.verification_tasks import verification_handle
 from ..test_request_patch import parish_patch
 from .campaign_builders import campaign_clock, change, restored_runtime
 from .fact_builders import staged_facts
-from .test_background_grants_postgresql import task_login
+from .source_builders import permit
+from .task_logins import task_login
+from .taskrun_builders import act
 from .test_fact_materialization_postgresql import allocation
 from .test_fact_tasks_postgresql import execute as build
 from .test_fact_tasks_postgresql import produce as produce_builds
-from .test_source_snapshots_postgresql import permit
-from .test_taskrun_postgresql import act, expire
+from .test_taskrun_postgresql import expire
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

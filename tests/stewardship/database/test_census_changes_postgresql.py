@@ -19,38 +19,28 @@ from parishkit.stewardship.reports.census_changes import CensusQuery, census_cha
 from parishkit.stewardship.responses.models import ProposedChange
 from parishkit.stewardship.source.source_status import NAME_NOT_RECORDED
 
-from ..census_factory import address
 from ..policy_factory import address as rule_address
 from .auth_builders import signed_in, unguarded
 from .campaign_builders import change
 from .family_link_checks import link_reads, timeline_link
 from .family_name_cases import DEFAULT, NAME_CASES, seed_name_cases
 from .leader_builders import promote_leaders
-from .response_builders import activate_response_service
-from .test_background_grants_postgresql import task_login
+from .response_builders import (
+    activate_response_service,
+    ministry_source,
+    start,
+    submit_live,
+)
+from .task_logins import task_login
 from .test_export_views_postgresql import restricted_download_pool
 from .test_information_followup_postgresql import search
-from .test_ministry_responses_postgresql import ministry_source, respond, start
 from .test_report_workspace_postgresql import read as get
-from .test_response_http_postgresql import answers_for, load_form
-from .test_runtime_auth_grants_postgresql import web_login
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
 STAFF = Principal(uuid4(), frozenset({"staff"}), frozenset())
 ADMIN = Principal(uuid4(), frozenset({"administrator"}), frozenset())
 LEADER = Principal(uuid4(), frozenset({"ministry_leader"}), frozenset({4}))
-
-
-def submit_live(harness):
-    """One response that renames Member 3, an automatic change, and gives the
-    Family a new home address, a By-hand change (no verified address read)."""
-    with web_login():
-        form = load_form(harness)
-        answers = answers_for(form)
-        answers["members"]["3"]["first_name"] = "Requested"
-        answers["family"]["home_address"] = address(line1="9 Census Way")
-        return respond(harness, form, answers)
 
 
 def worklist(harness, principal=STAFF, **values):

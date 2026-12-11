@@ -47,11 +47,11 @@ from parishkit.stewardship.source.refresh_models import SourceRefreshCommand
 from parishkit.stewardship.storage import StaleRecordError
 
 from .auth_builders import signed_in
+from .cleanup_builders import run, settle_test_receipts
 from .credential_builders import without_draft_links
 from .leader_builders import grant_role
-from .test_background_grants_postgresql import task_login
-from .test_cleanup_inventory_postgresql import settle_test_receipts
-from .test_cleanup_tasks_postgresql import run
+from .task_logins import task_login, web_login
+from .taskrun_builders import act
 from .test_go_live_sequencing_postgresql import (
     current,
     refreshed,
@@ -60,9 +60,7 @@ from .test_go_live_sequencing_postgresql import (
 )
 from .test_scheduler_link_preparation_postgresql import cleaned_up, discard
 from .test_scheduler_link_preparation_postgresql import prepare as prepare_links
-from .test_setup_mail_views_postgresql import web_login
 from .test_setup_views_postgresql import post
-from .test_taskrun_postgresql import act
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

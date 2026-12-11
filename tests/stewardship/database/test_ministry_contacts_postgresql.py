@@ -34,7 +34,9 @@ from parishkit.stewardship.workflows.models import MinistryRequest
 
 from ..census_factory import member
 from .packet_projection import packet, sections
-from .test_background_grants_postgresql import task_login
+from .response_builders import answers_for, ministry_source, respond
+from .source_builders import promote
+from .task_logins import task_login
 from .test_export_views_postgresql import post
 from .test_information_followup_postgresql import search
 from .test_live_ministries_postgresql import installed
@@ -42,11 +44,9 @@ from .test_ministry_count_links_postgresql import signed_in_as
 from .test_ministry_exports_postgresql import create, leader
 from .test_ministry_followup_postgresql import requests
 from .test_ministry_reports_postgresql import actor, drop_leader, page, prepare, setup
-from .test_ministry_responses_postgresql import ministry_source, respond, revisit
+from .test_ministry_responses_postgresql import revisit
 from .test_ministry_review_postgresql import decide, view, withdraw_leave
 from .test_report_workspace_postgresql import read
-from .test_response_http_postgresql import answers_for
-from .test_source_families_postgresql import promote
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

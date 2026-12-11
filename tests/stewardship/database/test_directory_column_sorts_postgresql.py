@@ -42,7 +42,8 @@ from parishkit.stewardship.reports.export_models import DirectoryExportSnapshot
 from .auth_builders import signed_in
 from .campaign_builders import campaign_clock
 from .response_builders import activate_response_service, response_source
-from .test_background_grants_postgresql import task_login
+from .source_builders import prepare, promote
+from .task_logins import task_login
 from .test_directories_postgresql import page
 from .test_financial_exports_postgresql import staff_entered as mark_staff_entered
 from .test_information_followup_postgresql import search
@@ -57,7 +58,6 @@ from .test_response_metrics_postgresql import (  # noqa: F401
     open_form,
 )
 from .test_response_metrics_postgresql import respond as respond_counted
-from .test_source_families_postgresql import prepare, promote
 from .test_weekly_observation_postgresql import respond
 
 pytestmark = pytest.mark.django_db(transaction=True)

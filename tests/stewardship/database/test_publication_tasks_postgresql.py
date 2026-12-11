@@ -39,7 +39,7 @@ from parishkit.stewardship.responses.models import (
 from parishkit.stewardship.responses.publication_plans import confirmation_counts
 from parishkit.stewardship.responses.publication_worker import PublicationDisabled
 
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_census_review_postgresql import forge as forge_review
 from .test_census_review_postgresql import review
 from .test_publication_plans_postgresql import owner, ready  # noqa: F401

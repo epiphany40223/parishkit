@@ -9,7 +9,7 @@ from dataclasses import replace
 from parishkit.stewardship.accounts import admin_editing, sessions
 from parishkit.stewardship.reports import ministry_followup_views
 
-from ..test_ministry_responses_postgresql import ministry_source
+from ..response_builders import ministry_source
 
 
 def member_names():

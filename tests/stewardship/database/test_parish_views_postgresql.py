@@ -17,7 +17,7 @@ from parishkit.stewardship.deployment import ServiceRole
 from ..policy_factory import address
 from .auth_builders import signed_in
 from .campaign_builders import add_draft, change
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 
 pytestmark = pytest.mark.django_db(transaction=True)
 URL = "/admin/parish/settings/"

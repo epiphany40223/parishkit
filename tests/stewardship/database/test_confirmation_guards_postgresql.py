@@ -30,16 +30,16 @@ from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.storage import StaleRecordError
 
 from .campaign_builders import campaign_clock
+from .confirmation_builders import prepare
+from .snapshots import db_snapshots  # noqa: F401
+from .task_logins import web_login
 from .test_confirmation_readiness_postgresql import (  # noqa: F401
     bootstrapped,
     config_role,
-    db_snapshots,
-    prepare,
     ready_cleanup,
     ready_links,
     setup_service,
 )
-from .test_setup_mail_views_postgresql import web_login
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

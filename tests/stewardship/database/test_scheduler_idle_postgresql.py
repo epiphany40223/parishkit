@@ -36,7 +36,7 @@ from parishkit.stewardship.runtime_background import scheduler_handlers
 from .auth_builders import unguarded
 from .campaign_builders import campaign_clock, complete_empty_catchup
 from .response_builders import activate_response_service
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

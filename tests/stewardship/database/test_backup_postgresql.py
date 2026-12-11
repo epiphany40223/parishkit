@@ -22,7 +22,7 @@ from parishkit.stewardship.jobs.ownership import database_now
 
 from ..backup_keys import private_key, public_pem
 from ..test_backup import MIGRATIONS, deployment  # noqa: F401 (a fixture)
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_operational_collection_postgresql import schedule
 
 pytestmark = pytest.mark.django_db(transaction=True)

@@ -19,15 +19,7 @@ from django.urls import reverse
 
 from parishkit.stewardship import observability
 from parishkit.stewardship.reports import workspace_views
-from parishkit.stewardship.reports.chart_specs import participation_chart
-from parishkit.stewardship.reports.digest_presentation import (
-    participation_table_context,
-)
 from parishkit.stewardship.reports.facts import FactUnavailable
-from parishkit.stewardship.reports.participation import (
-    SCOPE_CHOICE_LABEL,
-    SCOPE_LABELS,
-)
 from parishkit.stewardship.reports.response_dashboard import (
     funnel_panels,
     scoped_metrics,
@@ -36,67 +28,18 @@ from parishkit.stewardship.reports.response_dashboard import (
 from parishkit.stewardship.reports.statistics import StatisticsUnavailable
 from parishkit.stewardship.reports.workspace import ReportQuery
 from parishkit.stewardship.reports.workspace_views import (
-    daily_table,
     figures_status,
     scope_links,
-    statistics_panel,
 )
 from parishkit.stewardship.web.dates import using
 
-from .test_chart_specs import metrics
-from .test_daily_digest_content import document
+from .digest_samples import document, page_context
+from .response_samples import metrics
 
 PATH = reverse("admin:response_dashboard")
 # The one region every choice of the page refreshes in place and lands on
 # (#519, #1537).
 REGION = "response-dashboard"
-
-
-def page_context(query=None, funnel=..., *, testing=False, value=None):
-    """The context the view gives the template, from synthetic values.
-
-    ``funnel`` is the mode's metrics (None: the rehearsal ended while the
-    page was read; by default the chart tests' metrics). ``testing`` is a
-    site in Testing mode with a rehearsal (#2324). A Production page also
-    carries the statistics, the daily chart and table, and the export.
-    """
-    query = query or ReportQuery()
-    value = value or document()
-    chart = value.participation
-    campaign = SimpleNamespace(
-        pk=chart.campaign_id,
-        active_configuration=SimpleNamespace(
-            name=chart.campaign_name, values=SimpleNamespace(modules=["financial"])
-        ),
-        state="active",
-    )
-    context = {
-        "campaign": campaign,
-        "query": query,
-        "testing": testing,
-        "metrics": None,
-        "scope_choice_label": SCOPE_CHOICE_LABEL,
-        "scope_labels": SCOPE_LABELS,
-        "scope_label": SCOPE_LABELS[query.scope],
-    }
-    funnel = metrics() if funnel is ... else funnel
-    if funnel is not None:
-        context |= funnel_panels(funnel)
-    if testing:
-        return context
-    presented = participation_table_context(chart)
-    return context | {
-        **presented,
-        "scope_links": scope_links(query),
-        "selection": SimpleNamespace(updating=False, expected=True),
-        "statistics": value.statistics,
-        **statistics_panel(value.statistics, query.scope),
-        "export_key": UUID(int=10),
-        "export_allowed": True,
-        "row_count": len(chart.days),
-        **daily_table(chart, presented, query),
-        "daily_chart": participation_chart(chart),
-    }
 
 
 def render(*args, **kwargs):

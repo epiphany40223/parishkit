@@ -22,12 +22,13 @@ from django.urls import reverse
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 from parishkit.stewardship.deployment import ServiceRole
 
+from .admin_cli_helpers.report_email import report_values
 from .auth_builders import signed_in
 from .campaign_builders import campaign_clock, complete_empty_catchup
 from .report_builders import WEEKLY_INSTANT as INSTANT
 from .report_builders import add_digest, add_report, set_user
-from .test_background_grants_postgresql import task_login
-from .test_report_emails_page_postgresql import apply_requests, report_values
+from .task_logins import task_login
+from .test_report_emails_page_postgresql import apply_requests
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

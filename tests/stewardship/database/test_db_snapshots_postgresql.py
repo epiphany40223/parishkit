@@ -17,8 +17,8 @@ from django.contrib.contenttypes.models import ContentType
 from django.db import connection
 from psycopg import sql
 
+from . import setup_inputs
 from . import snapshots as snapshot_module
-from . import test_setup_preparation_postgresql as setup_inputs
 from .dated_setup import dated_setup, dated_variant
 from .role_grants import grant_runtime
 from .schema_leak_guard import catalog_digest

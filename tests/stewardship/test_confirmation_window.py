@@ -8,7 +8,7 @@ from parishkit.stewardship.campaigns.confirmation_window import confirmation_dea
 from parishkit.stewardship.campaigns.domain import UTCInterval
 
 from .campaign_factory import campaign
-from .test_report_schedule import report
+from .report_samples import report
 from .test_schedule_evaluation import plan
 
 MINUTE = timedelta(minutes=1)
@@ -51,7 +51,7 @@ def test_a_report_email_send_expires_the_preview():
     from parishkit.stewardship.campaigns.schedule_evaluation import SchedulePlan
 
     from .campaign_factory import campaign
-    from .test_report_schedule import report
+    from .report_samples import report
 
     owner = campaign()
     rule = SchedulePlan.from_values(report(campaign_id=owner["id"]), owner["values"])

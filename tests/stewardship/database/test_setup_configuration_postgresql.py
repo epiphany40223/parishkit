@@ -35,12 +35,13 @@ from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.storage import StorageInvariantError
 
 from ..test_setup_configuration import build, setup_patch
+from .setup_builders import login
 from .test_bootstrap_postgresql import bootstrapped  # noqa: F401
 from .test_configuration_service_postgresql import (  # noqa: F401
     as_config_installer,
     config_role,
 )
-from .test_setup_staging_postgresql import login, setup_service  # noqa: F401
+from .test_setup_staging_postgresql import setup_service  # noqa: F401
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -365,7 +366,7 @@ def test_setup_logo_cleanup_waits_for_completed_manifest_restoration(
     from parishkit.stewardship.deployment import ServiceRole
     from parishkit.stewardship.jobs.dispatch import execute_hint
 
-    from .test_background_grants_postgresql import task_login
+    from .task_logins import task_login
     from .test_branding_cleanup_postgresql import arguments, produce
 
     browser, attempt, intent, _ = selected(setup_service)

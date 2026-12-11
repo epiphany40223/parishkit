@@ -39,7 +39,7 @@ from parishkit.stewardship.source.leases import acquire_source, release_source
 from parishkit.stewardship.source.models import SourceMutationLease
 
 from .source_builders import running_source_task
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_publication_plans_postgresql import (
     approve,
     confirm,

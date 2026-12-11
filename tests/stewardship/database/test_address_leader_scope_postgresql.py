@@ -28,7 +28,7 @@ from parishkit.stewardship.deployment import ServiceRole
 from .auth_builders import signed_in
 from .campaign_builders import change
 from .leader_builders import leader
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_leader_emails_postgresql import add_users
 from .test_leader_import_postgresql import leaders_source
 from .user_builders import convert, user_id, web

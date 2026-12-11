@@ -67,7 +67,9 @@ from parishkit.stewardship.reports.participation import participation_csv
 from parishkit.stewardship.reports.spreadsheets import participation_xlsx
 from parishkit.stewardship.web.exports import PAGE_DOWNLOADS
 
-from .test_census_changes import SUBMITTED
+from .census_factory import SUBMITTED
+from .participation_samples import document as participation
+from .pledge_samples import pledge_row
 from .test_census_changes import rows as census_rows
 from .test_comparison_exports import document as comparison
 from .test_directory_rendering import document as directory
@@ -79,9 +81,7 @@ from .test_information_rendering import document as information
 from .test_limitations_report import result as limitations_result
 from .test_ministry_exports import document as ministry
 from .test_ministry_followup_exports import document as followup_requests
-from .test_participation_rendering import document as participation
 from .test_participation_rendering import summary as participation_summary
-from .test_pledge_review import pledge_row
 from .test_timeline_exports import document as timeline
 
 # The export worker's report kinds, each with the cases below that render

@@ -14,7 +14,7 @@ from parishkit.stewardship.jobs.scheduler import scheduler_session
 
 from .campaign_builders import campaign_clock, complete_empty_catchup
 from .response_builders import activate_response_service, response_source
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_family_mail_preparation_postgresql import (
     allocate,
     claim,
@@ -135,7 +135,7 @@ def test_running_occurrence_rejects_null_task_domain(family_mail):  # noqa: F811
     from parishkit.stewardship.jobs.ownership import database_now
     from parishkit.stewardship.jobs.storage import enqueue
 
-    from .test_taskrun_postgresql import act
+    from .taskrun_builders import act
 
     due = ScheduleDefinition.objects.get().current_revision.due_at
     with campaign_clock(due):

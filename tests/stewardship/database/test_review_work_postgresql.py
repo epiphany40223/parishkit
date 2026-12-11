@@ -29,17 +29,21 @@ from parishkit.stewardship.pipeline import Stream
 from parishkit.stewardship.workflows.models import MinistryRequest
 
 from ..census_factory import address
-from .response_builders import activate_response_service
-from .test_background_grants_postgresql import task_login
+from .response_builders import (
+    activate_response_service,
+    answers_for,
+    load_form,
+    respond,
+    start,
+)
+from .role_grants import web_login
+from .task_logins import task_login
 from .test_ministry_exports_postgresql import leader
 from .test_ministry_followup_postgresql import edit
 from .test_ministry_reports_postgresql import actor, setup
-from .test_ministry_responses_postgresql import respond, start
 from .test_policy_postgresql import user
 from .test_report_workspace_postgresql import read as get
-from .test_response_http_postgresql import answers_for, load_form
 from .test_roster_entries_postgresql import tick
-from .test_runtime_auth_grants_postgresql import web_login
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

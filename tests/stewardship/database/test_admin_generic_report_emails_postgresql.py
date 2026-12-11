@@ -21,13 +21,14 @@ import pytest
 from parishkit.stewardship.audit.models import AuditEvent
 from parishkit.stewardship.reports.report_email_models import ReportEmailTest
 
+from .admin_cli_helpers.generic import form, runner
 from .admin_cli_helpers.task_retry import approved_by_browser
 from .auth_builders import signed_in
 from .campaign_builders import campaign_clock
 from .digest_snapshot_builders import DAILY_AT, WEEKLY_AT, seed_daily, seed_weekly
 from .report_builders import WEEKLY_INSTANT, settle_messages
 from .report_builders import weekly_allocated as allocated
-from .test_admin_generic_postgresql import form, page_out, runner
+from .test_admin_generic_postgresql import page_out
 from .test_admin_generic_test_sends_postgresql import rings
 from .test_family_mail_preparation_postgresql import family_mail  # noqa: F401
 from .test_report_email_editor_postgresql import started
@@ -266,8 +267,8 @@ def test_pause_resume_skip_and_delete_are_posted_and_applied(
     and record the change, which the installer applies; Edit's Skip and Send
     selected sends review several sends and apply through the review's own
     Apply form; a row that cannot be paused offers no Pause to post."""
-    from .admin_cli_helpers.report_email import next_sends
-    from .test_report_emails_page_postgresql import apply_requests, report_values
+    from .admin_cli_helpers.report_email import next_sends, report_values
+    from .test_report_emails_page_postgresql import apply_requests
 
     harness = live_response_service
     store = harness.service.store

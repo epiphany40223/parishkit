@@ -46,8 +46,8 @@ from parishkit.stewardship.accounts.setup_mail_views import SetupMailForm
 from parishkit.stewardship.accounts.setup_slack_step import SetupSlackStepForm
 from parishkit.stewardship.accounts.setup_wizard import BY_KEY
 
-from ..test_setup_final_steps import wizard as final_wizard
-from ..test_setup_forms import VALUES
+from ..setup_samples import VALUES
+from ..setup_samples import wizard as final_wizard
 from .setup_live_components import status_row
 
 FAILED = "/setup-mail-failed"

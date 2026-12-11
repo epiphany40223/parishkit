@@ -2,13 +2,12 @@
 
 # ruff: noqa: F811 -- imported pytest fixtures are injected by name.
 
-from contextlib import contextmanager, nullcontext
+from contextlib import nullcontext
 from dataclasses import replace
 from uuid import uuid4
 
 import pytest
 from django.db import DatabaseError, connection, transaction
-from django.db.backends.signals import connection_created
 from django.db.models import F
 
 from parishkit.stewardship.accounts.setup_exchange_models import SetupSourceExchange
@@ -16,7 +15,6 @@ from parishkit.stewardship.accounts.setup_staging import cancel_setup
 from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.jobs.ownership import TaskClaim
-from parishkit.stewardship.runtime_grants import runtime_functions, runtime_grants
 from parishkit.stewardship.source.leases import release_source
 from parishkit.stewardship.source.setup_handoff import (
     EphemeralSetupRecipient,
@@ -30,51 +28,13 @@ from .legacy_setup_exchange import (
     relay_pending,
 )
 from .legacy_setup_source import bind_load
-from .role_grants import grant_runtime
-from .test_background_grants_postgresql import task_login
+from .role_grants import target_login, web_login
+from .setup_builders import CANDIDATE, staged
+from .task_logins import task_login
 from .test_bootstrap_postgresql import bootstrapped  # noqa: F401
-from .test_runtime_auth_grants_postgresql import web_login
-from .test_setup_credentials_postgresql import CANDIDATE, staged
 from .test_setup_staging_postgresql import setup_service  # noqa: F401
 
 pytestmark = pytest.mark.django_db(transaction=True)
-
-
-@contextmanager
-def target_login(target="parishsoft", *, reconnect=False):
-    """Use the exact provisioned target grants, not a broad test-table bypass."""
-    assert target in {"parishsoft", "slack", "google_workspace"}
-    role = "pk_stewardship_credential_" + target
-    with connection.cursor() as cursor:
-        cursor.execute(f'CREATE ROLE "{role}" LOGIN NOINHERIT')
-
-    def restrict_connection(sender, connection, **kwargs):
-        """Reconnects after private IO retain the same restricted fixture identity."""
-        with connection.cursor() as cursor:
-            cursor.execute(f'SET SESSION AUTHORIZATION "{role}"')
-
-    try:
-        tables, columns = runtime_grants(
-            ServiceRole.CREDENTIAL_INSTALLER, target=target
-        )
-        with connection.cursor() as cursor:
-            grant_runtime(
-                cursor,
-                role,
-                tables,
-                columns,
-                runtime_functions(ServiceRole.CREDENTIAL_INSTALLER, target=target),
-            )
-            cursor.execute(f'SET SESSION AUTHORIZATION "{role}"')
-        if reconnect:
-            connection_created.connect(restrict_connection, weak=False)
-        yield
-    finally:
-        connection_created.disconnect(restrict_connection)
-        with connection.cursor() as cursor:
-            cursor.execute("RESET SESSION AUTHORIZATION")
-            cursor.execute(f'DROP OWNED BY "{role}"')
-            cursor.execute(f'DROP ROLE "{role}"')
 
 
 def preparing(service):

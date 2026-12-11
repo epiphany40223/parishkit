@@ -29,7 +29,7 @@ from parishkit.stewardship.workflows.review import undo_entered
 from parishkit.stewardship.workflows.roster import set_roster_entered
 
 from .auth_builders import signed_in
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_export_views_postgresql import restricted_download_pool
 from .test_information_followup_postgresql import search
 from .test_ministry_exports_postgresql import leader
@@ -427,9 +427,9 @@ def test_a_resubmitted_family_keeps_its_resolved_change_on_the_list(
     (#1684, "Family asked again"): the resolved one, not yet entered, stays
     on Ministry requests' To enter by hand and its download as the current
     request (#821 review)."""
-    from .test_ministry_responses_postgresql import respond, revisit
-    from .test_response_http_postgresql import answers_for
-    from .test_runtime_auth_grants_postgresql import web_login
+    from .response_builders import answers_for, respond
+    from .role_grants import web_login
+    from .test_ministry_responses_postgresql import revisit
 
     harness, _, join, _ = resolved(response_service)
     with web_login():

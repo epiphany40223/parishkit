@@ -22,8 +22,7 @@ from parishkit.stewardship.source.snapshot_models import (
 )
 
 from .fact_builders import fact_fixture, staged_facts
-from .source_builders import running_source_task
-from .test_source_snapshots_postgresql import permit, prepared, publish
+from .source_builders import permit, prepared, publish, running_source_task
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -133,7 +132,7 @@ def test_worker_login_compacts_superseded_facts(tmp_path, monkeypatch):
     """The real worker role may delete disposable fact generations."""
     from parishkit.stewardship.deployment import ServiceRole
 
-    from .test_background_grants_postgresql import task_login
+    from .task_logins import task_login
 
     inputs, owner, _ = fact_fixture(tmp_path)
     monkeypatch.setattr(
@@ -270,7 +269,7 @@ def test_worker_reclaims_superseded_and_rejected_corpora(tmp_path, monkeypatch):
     from parishkit.stewardship.source.snapshot_models import SourceCompactionBatch
     from parishkit.stewardship.source.version_models import ENTITY_MODELS
 
-    from .test_background_grants_postgresql import task_login
+    from .task_logins import task_login
 
     def members(snapshot_id):
         """Count one corpus's membership rows across every entity table."""

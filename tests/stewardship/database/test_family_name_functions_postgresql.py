@@ -27,7 +27,7 @@ from parishkit.stewardship.source.models import SourceCurrent
 from parishkit.stewardship.source.snapshot_names import snapshot_family_names
 
 from .family_name_cases import BASE, DEFAULT, NAME_CASES, member, seed_name_cases
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

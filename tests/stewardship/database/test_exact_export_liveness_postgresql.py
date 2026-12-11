@@ -29,13 +29,14 @@ from parishkit.stewardship.reports.models import (
 
 from ..policy_factory import address
 from .campaign_builders import restored_runtime
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
+from .taskrun_builders import act
 from .test_exact_export_recovery_postgresql import interrupt_build, terminal
 from .test_exact_exports_postgresql import request_exact, run_exact
 from .test_export_authorization_postgresql import add_policy
 from .test_fact_tasks_postgresql import execute, produce
 from .test_policy_postgresql import user
-from .test_taskrun_postgresql import act, expire
+from .test_taskrun_postgresql import expire
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

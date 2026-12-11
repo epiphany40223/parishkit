@@ -22,7 +22,7 @@ from parishkit.stewardship.accounts.campaign_family_test_views import (
     FamilyTestForm,
 )
 
-from ..test_family_link import STAFF as VIEWER
+from ..directory_samples import STAFF as VIEWER
 
 # Check is answered by a route, so this page's POST never reaches the server.
 CHECK = reverse("admin:campaign_mail_families", args=[UUID(int=704)])

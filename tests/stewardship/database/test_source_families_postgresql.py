@@ -9,7 +9,6 @@ import pytest
 from django.db import connections, transaction
 
 from parishkit.stewardship.accounts.cryptography import CryptographicError
-from parishkit.stewardship.campaigns import campaign_families
 from parishkit.stewardship.campaigns.credential_keys import key_set_lock
 from parishkit.stewardship.campaigns.credential_models import (
     CampaignCredentialState,
@@ -19,27 +18,20 @@ from parishkit.stewardship.campaigns.credential_models import (
 )
 from parishkit.stewardship.campaigns.family_identity import code_context
 from parishkit.stewardship.campaigns.work_locks import work_transaction
-from parishkit.stewardship.source.corpus import normalize_core
-from parishkit.stewardship.source.families import reconcile_source_families
 from parishkit.stewardship.source.leases import (
     SourceFenceLost,
-    acquire_source,
     release_source,
 )
 from parishkit.stewardship.source.models import SourceCurrent, SourceMutationLease
 from parishkit.stewardship.source.snapshots import (
-    begin_snapshot,
-    finish_snapshot,
     promote_snapshot,
-    stage_entities,
 )
 from parishkit.stewardship.storage import StorageInvariantError
 
-from ..source_samples import TODAY, source
+from ..source_samples import source
 from .campaign_builders import draft_campaign
 from .credential_builders import keys
-from .source_builders import running_source_task
-from .test_source_snapshots_postgresql import permit
+from .source_builders import permit, prepare, promote, reconcile
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -55,82 +47,6 @@ def setup(tmp_path):
     """Real campaign configuration and isolated keys, without earlier population."""
     _, campaign, _ = draft_campaign(tmp_path)
     return campaign, keys()
-
-
-def prepare(data=None, *, as_of=None, families=None):
-    """Stage actual normalized output for the configured synthetic tenant.
-
-    ``as_of`` normalizes the data as of that day and records it as the
-    load's ``as_of_date``, as a refresh made that day does; by default the
-    data is read as of ``TODAY`` and the cursor records no load.
-    ``families`` is the campaign's Families rule (#1393; ``None`` is the
-    legacy rule): the rows are normalized under it and the load records it,
-    as a refresh for that campaign does.
-    """
-    data = replace(source() if data is None else data, organization_id=12345)
-    for family in data.families.values():
-        if family.get("registeredOrganizationID") == 5:
-            family["registeredOrganizationID"] = 12345
-    corpus = normalize_core(
-        data, as_of=TODAY if as_of is None else as_of, families=families
-    )
-    claim = acquire_source(**running_source_task(), phase="full")
-    snapshot = begin_snapshot(claim, organization_id=12345, admit=permit)
-    for kind, values in corpus.items():
-        items = list(values.items())
-        for offset in range(0, len(items), 500):
-            stage_entities(
-                snapshot.pk,
-                claim,
-                kind=kind,
-                entities=dict(items[offset : offset + 500]),
-                admit=permit,
-            )
-    finish_snapshot(
-        snapshot.pk,
-        claim,
-        expected_counts={kind: len(rows) for kind, rows in corpus.items()},
-        cursor=_cursor(as_of, families, data.family_groups),
-        admit=permit,
-    )
-    return snapshot, claim
-
-
-def _cursor(as_of, families, family_groups):
-    """``prepare``'s cursor: its load's day and Families rule, when given."""
-    load = {} if as_of is None else {"as_of_date": as_of.isoformat()}
-    if families is not None:
-        load[campaign_families.KEY] = campaign_families.evidence(
-            families, family_groups
-        )
-    return {"load": load} if load else {}
-
-
-def reconcile(snapshot, claim, campaign, ring, **overrides):
-    """Call the source owner with a current explicit suppression evaluation."""
-    return reconcile_source_families(
-        snapshot.pk,
-        claim,
-        campaign_id=campaign.pk,
-        general=ring.general,
-        mac=ring.mac,
-        public=ring.public,
-        **dict(suppressed_addresses=frozenset(), admit=permit) | overrides,
-    )
-
-
-def promote(snapshot, claim, campaign, ring, **overrides):
-    """The real pointer owner invokes Family effects before its transaction commits."""
-
-    def effects(value):
-        """Other owning effects would also execute before reporting completion."""
-        reconcile(value, claim, campaign, ring, **overrides)
-        return True
-
-    with work_transaction():
-        result = promote_snapshot(snapshot.pk, claim, admit=permit, reconcile=effects)
-    release_source(claim)
-    return result
 
 
 def publish(data=None):

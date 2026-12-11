@@ -22,7 +22,7 @@ from ..policy_factory import address
 from ..test_content_forms import fields
 from .auth_builders import signed_in, unguarded
 from .campaign_builders import add_draft, change, command
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_campaign_views_postgresql import apply, post
 from .test_parish_views_postgresql import token
 

@@ -17,7 +17,7 @@ from parishkit.stewardship.source.snapshot_models import SourceCurrent
 from parishkit.stewardship.storage import StaleRecordError
 
 from .response_builders import activate_response_service
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_policy_postgresql import user
 from .test_recipient_suppressions_postgresql import refused, remember
 

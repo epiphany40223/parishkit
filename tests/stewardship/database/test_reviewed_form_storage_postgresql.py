@@ -21,9 +21,9 @@ from parishkit.stewardship.responses import baselines
 from parishkit.stewardship.responses.models import FamilyFormBaseline, Submission
 from parishkit.stewardship.runtime_grants import runtime_grants
 
-from .test_response_http_postgresql import load_form, post
+from .response_builders import load_form, post
+from .role_grants import web_login
 from .test_response_submission_postgresql import form_and_answers, submit
-from .test_runtime_auth_grants_postgresql import web_login
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

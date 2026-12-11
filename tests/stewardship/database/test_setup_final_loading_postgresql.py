@@ -32,19 +32,19 @@ from parishkit.stewardship.source.setup_final_tasks import (
 from parishkit.stewardship.source.snapshot_models import SourceCurrent, SourceSnapshot
 from parishkit.stewardship.storage import StorageInvariantError
 
+from .role_grants import web_login
+from .setup_builders import pages, wait_for_source
 from .setup_request_budgets import short_request_budgets
-from .test_background_grants_postgresql import task_login
+from .source_builders import fake_provider
+from .task_logins import task_login
 from .test_bootstrap_postgresql import bootstrapped  # noqa: F401
 from .test_configuration_service_postgresql import (
     as_config_installer,
     config_role,  # noqa: F401
 )
-from .test_runtime_auth_grants_postgresql import web_login
-from .test_setup_loading_postgresql import pages
 from .test_setup_preview_postgresql import before_142
 from .test_setup_staging_postgresql import setup_service  # noqa: F401
 from .test_setup_yaml_preparation_postgresql import install_inputs
-from .test_source_refreshing_postgresql import fake_provider
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -58,7 +58,7 @@ def prepared(service, monkeypatch, tmp_path, *, financial=False):
         from parishkit.stewardship.accounts.share_forms import default_share_options
 
         from ..campaign_factory import financial as periods
-        from . import test_setup_preparation_postgresql as preparation
+        from . import setup_inputs as preparation
 
         original = preparation.first_campaign
         monkeypatch.setattr(
@@ -88,26 +88,6 @@ def queued(service, identifier):
             == task
         )
         return task
-
-
-def wait_for_source():
-    """Respect the real catalog HTTP exclusion without rewriting clock or fences."""
-    from threading import Event
-
-    from parishkit.stewardship.jobs.ownership import database_now
-    from parishkit.stewardship.source.models import SourceMutationLease
-
-    # A catalog load's real HTTP deadline survives release. Never weaken that
-    # exclusion by rewriting the database clock or bypassing admission in
-    # tests. A setup checked with no load (#2201) has no deadline to wait for.
-    with work_transaction():
-        deadline = SourceMutationLease.objects.get().external_deadline
-        remaining = (
-            0 if deadline is None else (deadline - database_now()).total_seconds()
-        )
-    assert remaining < 60
-    if remaining > 0:
-        Event().wait(remaining + 0.05)
 
 
 def load(service, task, credential_path, *, finalize=None):
@@ -170,7 +150,7 @@ def test_final_load_has_new_fences_and_exact_selected_financial_coverage(
     assert len(scope.window.periods) == (2 if financial else 0)
     responses = pages()
     if financial:
-        from test_parishsoft_source import page
+        from parishsoft_samples import page
 
         from ..source_samples import contribution, pledge
 

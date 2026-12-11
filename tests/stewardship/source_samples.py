@@ -10,7 +10,7 @@ the shared database builders, which run the whole PostgreSQL group in CI
 from datetime import date
 from uuid import uuid4
 
-from test_parishsoft_source import family, member, page
+from parishsoft_samples import family, member, page
 
 from parishkit.parishsoft import ParishSoftData
 from parishkit.stewardship.source.windows import GivingPeriod, RefreshWindow

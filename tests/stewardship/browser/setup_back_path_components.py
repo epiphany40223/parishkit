@@ -17,8 +17,7 @@ from parishkit.stewardship.accounts.setup_credential_views import (
 from parishkit.stewardship.accounts.setup_views import check_page
 from parishkit.stewardship.accounts.setup_wizard import build
 
-from ..test_setup_forms import VALUES
-from ..test_setup_wizard import draft
+from ..setup_samples import VALUES, draft
 
 SOURCE_CHECKED = "/setup-source-checked"
 SOURCE_STALE = "/setup-source-stale"

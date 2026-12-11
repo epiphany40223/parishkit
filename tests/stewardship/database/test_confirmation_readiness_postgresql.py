@@ -16,7 +16,6 @@ from django.test import override_settings
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
-from parishkit.stewardship.accounts.authentication import runtime
 from parishkit.stewardship.accounts.confirmation_commands import confirm, verify_preview
 from parishkit.stewardship.accounts.confirmation_preview import collect_preview
 from parishkit.stewardship.accounts.confirmation_progress import PAGE_SALT
@@ -34,7 +33,6 @@ from parishkit.stewardship.campaigns.credential_models import (
 from parishkit.stewardship.campaigns.models import ActivationCatchUpDemand, Campaign
 from parishkit.stewardship.campaigns.production_models import (
     ProductionTransitionEvent,
-    ProductionTransitionRequest,
 )
 from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.deployment import ServiceRole
@@ -44,46 +42,25 @@ from parishkit.stewardship.jobs.queues import WorkQueue
 from parishkit.stewardship.jobs.storage import _status
 from parishkit.stewardship.storage import StaleRecordError
 
-from . import test_setup_preparation_postgresql as setup_inputs
+from . import setup_inputs
 from .auth_builders import unguarded
+from .confirmation_builders import prepare
 from .preview_builders import previews_aged
 from .refresh_harness import refresh_configured
+from .snapshots import db_snapshots  # noqa: F401
+from .task_logins import task_login, web_login
+from .taskrun_builders import act
 from .test_activation_views_postgresql import (  # noqa: F401
     bootstrapped,
     config_role,
-    db_snapshots,
     ready_cleanup,
     ready_links,
     setup_service,
 )
 from .test_admin_navigation_postgresql import flow_steps
-from .test_background_grants_postgresql import task_login
-from .test_setup_mail_views_postgresql import web_login
 from .test_setup_views_postgresql import post
-from .test_taskrun_postgresql import act
 
 pytestmark = pytest.mark.django_db(transaction=True)
-
-
-def prepare(ready_links):
-    """The newest go-live request and its final owners' arguments.
-
-    The draft's links are the ones setup's own promotion made (#205):
-    nothing prepares them for go-live.
-    """
-    login = ready_links[3]
-    transition = ProductionTransitionRequest.objects.select_related("campaign").latest(
-        "created_at"
-    )
-    generation = transition.campaign.active_token_generation_id
-    assert generation is not None
-    return transition, (
-        login,
-        runtime(),
-        transition.campaign_id,
-        transition.pk,
-        generation,
-    )
 
 
 @contextmanager

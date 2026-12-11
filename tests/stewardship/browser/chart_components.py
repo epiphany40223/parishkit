@@ -15,7 +15,7 @@ from django.template import engines
 from parishkit.stewardship.reports.chart_specs import activity_chart, funnel_chart
 from parishkit.stewardship.web.dates import using
 
-from ..test_chart_specs import metrics
+from ..response_samples import metrics
 
 # A send name an Administrator could type, made of markup: the tooltip, the
 # chart's text marks, the summary and the notes must all show it as text.

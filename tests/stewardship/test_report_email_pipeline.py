@@ -26,7 +26,7 @@ from parishkit.stewardship.reports.report_email_inputs import (
     report_days,
 )
 
-from .test_report_schedule import report
+from .report_samples import report
 
 ZONE = "America/New_York"
 START, END = date(2026, 10, 5), date(2026, 11, 6)

@@ -26,8 +26,9 @@ from .campaign_builders import (
     complete_empty_catchup,
     draft_campaign,
 )
-from .test_background_grants_postgresql import task_login
-from .test_taskrun_postgresql import act, expire
+from .task_logins import task_login
+from .taskrun_builders import act
+from .test_taskrun_postgresql import expire
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

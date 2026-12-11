@@ -27,9 +27,9 @@ from parishkit.stewardship.campaigns.rehearsals import (
 from parishkit.stewardship.storage import StaleRecordError
 
 from .credential_builders import family_campaign, rehearse
+from .taskrun_builders import new
 from .test_link_tokens_postgresql import begin
 from .test_rehearsals_postgresql import invalidate
-from .test_taskrun_postgresql import new
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

@@ -25,7 +25,7 @@ from parishkit.stewardship.pipeline import Stage
 from parishkit.stewardship.responses.models import ProposalResolution, ProposedChange
 from parishkit.stewardship.workflows.models import RefreshCheck
 
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_census_pipeline_review_postgresql import decide, mark
 from .test_census_review_postgresql import fresh
 from .test_refresh_checks_postgresql import (
@@ -349,9 +349,9 @@ def test_the_notice_says_again_only_for_a_mark_made_again(response_service):
 
 def answer_again(harness, **member):
     """The Family answers again, with Member 3's census answers changed."""
-    from .test_ministry_responses_postgresql import respond, revisit
-    from .test_response_http_postgresql import answers_for
-    from .test_runtime_auth_grants_postgresql import web_login
+    from .response_builders import answers_for, respond
+    from .role_grants import web_login
+    from .test_ministry_responses_postgresql import revisit
 
     with web_login():
         form = revisit(harness)

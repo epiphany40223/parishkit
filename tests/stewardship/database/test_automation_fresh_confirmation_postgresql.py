@@ -32,19 +32,18 @@ from parishkit.stewardship.campaigns.runtime import campaign_transaction
 
 from .auth_builders import unguarded
 from .automation_builders import HOST
+from .confirmation_builders import fresh, prepare
+from .snapshots import db_snapshots  # noqa: F401
+from .task_logins import web_login
 from .test_automation_fresh_guards_postgresql import age
 from .test_confirmation_readiness_postgresql import (  # noqa: F401
     bootstrapped,
     completion_hidden,
     config_role,
-    db_snapshots,
-    prepare,
     ready_cleanup,
     ready_links,
     setup_service,
 )
-from .test_confirmation_sql_postgresql import fresh
-from .test_setup_mail_views_postgresql import web_login
 
 pytestmark = pytest.mark.django_db(transaction=True)
 GUARD = "stewardship_production_confirmation_guard_v1"

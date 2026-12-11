@@ -28,11 +28,11 @@ from ..policy_factory import address
 from .auth_builders import signed_in
 from .campaign_builders import change
 from .response_builders import response_source
-from .test_background_grants_postgresql import task_login
+from .source_builders import prepare, promote
+from .task_logins import task_login
 from .test_information_followup_postgresql import search
 from .test_recipient_suppressions_postgresql import refused, remember
 from .test_report_workspace_postgresql import read
-from .test_source_families_postgresql import prepare, promote
 from .test_weekly_observation_postgresql import respond
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -582,8 +582,8 @@ def test_archived_directory_keeps_its_retained_source(response_service, google):
 
     from .campaign_builders import campaign_clock, close_campaign, command
     from .response_builders import activate_response_service
-    from .test_source_snapshots_postgresql import permit
-    from .test_taskrun_postgresql import act
+    from .source_builders import permit
+    from .taskrun_builders import act
 
     harness = activate_response_service(response_service)
     retained = page(harness)

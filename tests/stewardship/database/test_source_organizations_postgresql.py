@@ -6,7 +6,7 @@ show them. Only the provider exchange is replaced.
 """
 
 import pytest
-from test_parishsoft_source import member
+from parishsoft_samples import member
 
 from parishkit.stewardship.source import loading
 from parishkit.stewardship.source.loading import (
@@ -16,9 +16,10 @@ from parishkit.stewardship.source.loading import (
 from parishkit.stewardship.source.models import SourceCurrent, SourceMutationLease
 
 from .auth_builders import signed_in
+from .source_builders import fake_provider, pages
 from .test_integration_views_postgresql import URL
 from .test_source_attempts_postgresql import setup
-from .test_source_refreshing_postgresql import fake_provider, pages, run
+from .test_source_refreshing_postgresql import run
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -104,7 +105,7 @@ def test_a_full_load_records_the_organization_name_for_the_pages(tmp_path, monke
     )
     from parishkit.stewardship.source.snapshots import promote_snapshot
 
-    from .test_source_snapshots_postgresql import permit
+    from .source_builders import permit
 
     # No current snapshot yet: the ID alone.
     assert loaded_organization_label() is None

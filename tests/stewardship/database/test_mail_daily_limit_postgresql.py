@@ -36,13 +36,11 @@ from parishkit.stewardship.jobs.storage import _status
 from parishkit.stewardship.source.send_hold import working_messages
 
 from .campaign_builders import campaign_clock
-from .test_background_grants_postgresql import task_login
-from .test_family_mail_dispatch_postgresql import claim, prepare
+from .family_mail_builders import claim, deliver
+from .task_logins import task_login
+from .test_family_mail_dispatch_postgresql import prepare
 from .test_family_mail_preparation_postgresql import family_mail  # noqa: F401
-from .test_family_mail_worker_postgresql import (  # noqa: F401
-    deliver,
-    dispatch_worker,
-)
+from .test_family_mail_worker_postgresql import dispatch_worker  # noqa: F401
 from .test_operational_routing_postgresql import routing  # noqa: F401
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -775,8 +773,10 @@ def test_a_crash_after_a_limit_refusal_keeps_its_hold_marking(
     from parishkit.stewardship.jobs.family_mail_dispatch import TASK_TYPE
     from parishkit.stewardship.jobs.queues import WorkQueue
 
-    from .test_family_mail_worker_postgresql import family_owner, wait_until_due
-    from .test_taskrun_postgresql import act, expire
+    from .family_mail_builders import family_owner
+    from .taskrun_builders import act
+    from .test_family_mail_worker_postgresql import wait_until_due
+    from .test_taskrun_postgresql import expire
 
     harness, path = dispatch_worker
     results = [DAILY, FamilyDeliveryResult(Status.TRANSIENT, 1)]
@@ -900,7 +900,7 @@ def test_a_failed_renewal_never_rolls_back_a_family_limit_outcome(
     )
     from parishkit.stewardship.jobs.queues import WorkQueue
 
-    from .test_family_mail_worker_postgresql import family_owner
+    from .family_mail_builders import family_owner
 
     harness, path = dispatch_worker
     monkeypatch.setattr(f"{TASKS}.submit_family", lambda *args, **kwargs: DAILY)

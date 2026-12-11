@@ -22,95 +22,9 @@ from parishkit.stewardship.reports.timeline_views import page_context
 from parishkit.stewardship.responses.member_census import MEMBER_FIELDS
 from parishkit.stewardship.web.dates import using
 
-from .test_response_metrics import START
-from .test_timelines import CAMPAIGN, FAMILY, IDENTITY, TIMELINE
-
-HOME = {"line1": "1 Old Road", "city": "Town", "region": "IN", "country": "US"}
-NEW_HOME = HOME | {"line1": "9 Census Way"}
-UNKNOWN = object()
-
-
-def member(first, last, **values):
-    """A current Member's complete ordinary census answer."""
-    answer = {field.name: "" for field in MEMBER_FIELDS}
-    return answer | {"first_name": first, "last_name": last} | values
-
-
-def change(kind, key, field, submitted, baseline=UNKNOWN, **state):
-    """One change row in force, unreviewed and pending unless ``state`` says."""
-    row = {
-        "entity_kind": kind,
-        "entity_key": key,
-        "field": field,
-        "baseline_available": baseline is not UNKNOWN,
-        "baseline_value": None if baseline is UNKNOWN else baseline,
-        "submitted_value": submitted,
-        "admin_value_set": False,
-        "admin_value": None,
-        "handling": "manual",
-        "decision": "unreviewed",
-        "execution": "pending",
-    }
-    return row | state
-
-
-ANSWERS = {
-    "family": {
-        "home_address": NEW_HOME,
-        "mailing_address": None,
-        "email_opt_out": False,
-    },
-    "members": {
-        "3": member("Requested", "Adams", email="ann@example.org"),
-        "12": member("Bo", "Adams"),
-        "4": {"moved_household": True, "confirmed": True},
-        "5": {"deceased_status": True, "death_date": "2026-09-01", "confirmed": True},
-    },
-    "proposed_members": {
-        "6f1c1b6e-0000-4000-8000-000000000001": member("Zed", "Adams"),
-        "6f1c1b6e-0000-4000-8000-000000000002": member("Cy", "Adams"),
-    },
-}
-NAMES = {
-    "3": ["Ann", "Adams"],
-    "4": ["Dee", "Adams"],
-    "5": ["Eve", "Adams"],
-    "7": ["Gus", "Adams"],
-    "12": ["Bo", "Adams"],
-}
-ROWS = [
-    change("family", "1234", "home_address", NEW_HOME, HOME),
-    # Accepted with the reviewer's own value; the API can write it.
-    change(
-        "member",
-        "3",
-        "first_name",
-        "Requested",
-        "Ann",
-        handling="api",
-        decision="approved",
-        admin_value_set=True,
-        admin_value="Anne",
-    ),
-    # An older answer this response replaced: history, not a change.
-    change("member", "12", "nickname", "B", "", execution="superseded"),
-    change(
-        "member", "4", "moved_household", True, False, execution="resolved_external"
-    ),
-    change("member", "5", "deceased_status", True, False),
-    change("member", "5", "death_date", "2026-09-01"),
-    # A request an earlier response kept for a Member ParishSoft no longer
-    # lists in this Family.
-    change(
-        "member", "7", "moved_household", True, False, execution="resolved_upstream"
-    ),
-    change(
-        "proposed_member",
-        "6f1c1b6e-0000-4000-8000-000000000001",
-        "new_member",
-        ANSWERS["proposed_members"]["6f1c1b6e-0000-4000-8000-000000000001"],
-    ),
-]
+from .hub_samples import ANSWERS, HOME, NAMES, NEW_HOME, ROWS, change, member
+from .response_samples import START
+from .timeline_samples import CAMPAIGN, FAMILY, IDENTITY, TIMELINE
 
 
 def test_the_family_tab_compares_each_household_field():

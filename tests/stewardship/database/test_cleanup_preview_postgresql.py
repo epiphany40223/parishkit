@@ -27,9 +27,9 @@ from parishkit.stewardship.source.version_models import SnapshotFamily
 from parishkit.stewardship.web.contracts import PageWindow
 
 from .family_name_cases import DEFAULT, NAME_CASES, seed_name_cases
-from .test_background_grants_postgresql import task_login
+from .outbox_builders import change
+from .task_logins import task_login
 from .test_cleanup_inventory_postgresql import mixed_mail
-from .test_outbox_postgresql import change
 from .test_response_submission_postgresql import form_and_answers, submit
 
 pytestmark = pytest.mark.django_db(transaction=True)

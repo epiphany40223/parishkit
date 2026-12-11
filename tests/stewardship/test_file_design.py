@@ -36,11 +36,11 @@ from parishkit.stewardship.reports.information_rendering import (
 from parishkit.stewardship.reports.limitations import limitations_xlsx, shape_result
 from parishkit.stewardship.reports.spreadsheets import participation_xlsx
 
+from .participation_samples import document as participation
 from .test_directory_rendering import document as directory
 from .test_directory_rendering import item as family
 from .test_information_rendering import document as information
 from .test_limitations_report import result as limitations_result
-from .test_participation_rendering import document as participation
 from .test_participation_rendering import summary
 
 # --- XLSX -----------------------------------------------------------------

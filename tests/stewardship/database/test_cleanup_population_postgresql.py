@@ -11,8 +11,8 @@ from parishkit.stewardship.campaigns.production_models import (
 )
 
 from .campaign_builders import campaign_clock
+from .cleanup_builders import queued, run
 from .credential_builders import family_campaign, rehearse, sign_in_testing
-from .test_cleanup_tasks_postgresql import queued, run
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

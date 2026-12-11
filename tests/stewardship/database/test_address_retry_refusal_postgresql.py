@@ -37,6 +37,7 @@ from parishkit.stewardship.jobs.outbox_models import OutboxEvent
 from parishkit.stewardship.jobs.recipient_models import RecipientRefusal
 
 from .campaign_builders import campaign_clock, complete_empty_catchup
+from .family_mail_builders import deliver
 from .response_builders import activate_response_service, response_source
 from .test_address_retry_postgresql import (
     ADDRESSES,
@@ -47,10 +48,7 @@ from .test_address_retry_postgresql import (
 )
 from .test_family_mail_dispatch_postgresql import prepare
 from .test_family_mail_preparation_postgresql import family_mail  # noqa: F401
-from .test_family_mail_worker_postgresql import (  # noqa: F401
-    deliver,
-    dispatch_worker,
-)
+from .test_family_mail_worker_postgresql import dispatch_worker  # noqa: F401
 from .test_recipient_suppressions_postgresql import refresh
 
 pytestmark = pytest.mark.django_db(transaction=True)

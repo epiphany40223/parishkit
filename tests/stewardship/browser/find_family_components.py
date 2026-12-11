@@ -12,7 +12,7 @@ from uuid import UUID
 from django.template import engines
 from django.template.loader import render_to_string
 
-from ..test_family_link import STAFF as VIEWER
+from ..directory_samples import STAFF as VIEWER
 
 PATH = "/find-family"
 FIND = "/find-family/find"

@@ -22,8 +22,8 @@ from parishkit.stewardship.accounts.user_timeline_views import (
 )
 from parishkit.stewardship.web.dates import using
 
-from ..test_response_metrics import START
-from ..test_user_timelines import USER, timeline
+from ..response_samples import START
+from ..timeline_samples import USER, timeline
 from .automation_components import canonical
 
 PAGE = reverse("admin:user_timeline", args=[USER])

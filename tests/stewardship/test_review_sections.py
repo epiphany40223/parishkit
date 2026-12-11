@@ -22,8 +22,7 @@ from parishkit.stewardship.reports import review_sections
 from parishkit.stewardship.reports.hub_census import shape as hub_shape
 from parishkit.stewardship.reports.review_sections import Part, Section, read_section
 
-from .test_hub_actions import HOME_ID, census_worklist, hub_rows
-from .test_hub_census import ANSWERS, NAMES, change
+from .hub_samples import ANSWERS, HOME_ID, NAMES, census_worklist, change, hub_rows
 
 CAMPAIGN = SimpleNamespace(pk="campaign")
 FAMILY = SimpleNamespace(pk="family", family_duid=1234, campaign_id="campaign")
@@ -184,7 +183,7 @@ def cannot_give():
     """The Family's pledge, its answer Cannot contribute financially."""
     from dataclasses import replace
 
-    from .test_hub_actions import pledge_tab
+    from .hub_samples import pledge_tab
 
     return replace(pledge_tab(fresh=True), cannot_give=True)
 

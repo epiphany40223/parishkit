@@ -16,8 +16,8 @@ from parishkit.stewardship.jobs.outbox_models import OutboxMessage
 from parishkit.stewardship.responses.models import SubmissionReceiptOccurrence
 
 from .campaign_builders import campaign_clock, close_campaign
-from .test_background_grants_postgresql import task_login
-from .test_family_mail_dispatch_postgresql import claim
+from .family_mail_builders import claim
+from .task_logins import task_login
 from .test_outbox_boundaries_postgresql import control
 from .test_response_submission_postgresql import form_and_answers, submit
 
@@ -207,13 +207,13 @@ def test_paused_receipt_resend_is_held_until_resume(
     from parishkit.stewardship.jobs.models import TaskRun
     from parishkit.stewardship.jobs.storage import _status
 
+    from .taskrun_builders import act
     from .test_delivery_resolution_postgresql import (
         resolve,
         retry_admitted,
         unknown_inventory,
     )
     from .test_policy_postgresql import user
-    from .test_taskrun_postgresql import act
 
     harness = live_response_service
     message = receipt(harness, production=True)
@@ -403,9 +403,9 @@ def test_admin_receipt_resolution_is_keyless_and_preserves_attempt_history(
     from parishkit.stewardship.jobs.models import TaskRun
     from parishkit.stewardship.jobs.storage import _status
 
+    from .taskrun_builders import act
     from .test_delivery_resolution_postgresql import resolve
     from .test_policy_postgresql import user
-    from .test_taskrun_postgresql import act
 
     message = receipt(response_service)
     with task_login(ServiceRole.MAIL_DISPATCH, exact=True):
@@ -443,9 +443,9 @@ def test_admin_retry_cannot_inject_private_answer_text(response_service, monkeyp
     from parishkit.stewardship.jobs.models import TaskRun
     from parishkit.stewardship.jobs.storage import _status
 
+    from .taskrun_builders import act
     from .test_delivery_resolution_postgresql import resolve
     from .test_policy_postgresql import user
-    from .test_taskrun_postgresql import act
 
     message = receipt(response_service)
     with task_login(ServiceRole.MAIL_DISPATCH, exact=True):

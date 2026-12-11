@@ -16,10 +16,10 @@ from parishkit.stewardship.source.models import SourceSnapshotPin
 from parishkit.stewardship.workflows.models import MinistryRequest
 
 from ..census_factory import member
-from .test_background_grants_postgresql import task_login
-from .test_ministry_responses_postgresql import configure, respond, revisit, start
-from .test_response_http_postgresql import answers_for
-from .test_runtime_auth_grants_postgresql import web_login
+from .response_builders import answers_for, configure, respond, start
+from .role_grants import web_login
+from .task_logins import task_login
+from .test_ministry_responses_postgresql import revisit
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -62,7 +62,7 @@ def test_sql_revalidates_complete_ministry_aggregate(
     form = start(harness, census=setup_fault == "proposed_leave")
     if setup_fault == "unselected_ministry":
         configure(harness, census=False, selected=(4,))
-        from .test_response_http_postgresql import load_form
+        from .response_builders import load_form
 
         form = load_form(harness)
     answers = answers_for(form)

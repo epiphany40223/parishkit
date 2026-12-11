@@ -20,7 +20,7 @@ from parishkit.stewardship.accounts import admin_context, admin_navigation
 from parishkit.stewardship.accounts.policy import Principal
 from parishkit.stewardship.reports.directories import FIND_LIMIT
 
-from .test_family_link import STAFF
+from .directory_samples import STAFF
 
 CAMPAIGN = SimpleNamespace(
     pk=UUID(int=561),

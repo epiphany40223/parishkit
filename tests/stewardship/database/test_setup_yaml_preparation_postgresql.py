@@ -36,17 +36,16 @@ from parishkit.stewardship.accounts.setup_install_models import SetupPreparation
 from parishkit.stewardship.accounts.setup_readiness_models import SetupReadinessBinding
 from parishkit.stewardship.deployment import ServiceRole
 
-from .test_background_grants_postgresql import task_login
+from .role_grants import target_login, web_login
+from .setup_builders import key
+from .task_logins import task_login
 from .test_bootstrap_postgresql import bootstrapped  # noqa: F401
 from .test_configuration_service_postgresql import (
     as_config_installer,
     config_role,  # noqa: F401
 )
-from .test_handoff_discovery_postgresql import key
-from .test_runtime_auth_grants_postgresql import web_login
 from .test_setup_confirmation_postgresql import prepared
 from .test_setup_credential_installation_postgresql import MATERIAL
-from .test_setup_exchange_postgresql import target_login
 from .test_setup_staging_postgresql import setup_service  # noqa: F401
 
 pytestmark = pytest.mark.django_db(transaction=True)

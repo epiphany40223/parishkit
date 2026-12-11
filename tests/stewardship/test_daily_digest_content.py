@@ -22,56 +22,19 @@ from parishkit.stewardship.reports.charts import (
 )
 from parishkit.stewardship.reports.daily_digest import (
     CHART_ID,
-    DailyDigestDocument,
     render_daily_digest,
 )
 from parishkit.stewardship.reports.digest_presentation import chart_layout
-from parishkit.stewardship.reports.money import MoneyAmount
 from parishkit.stewardship.reports.report_blocks.day_by_day import digest_rows
 from parishkit.stewardship.reports.report_blocks.markup import bar
-from parishkit.stewardship.reports.statistics import (
-    CampaignStatistics,
-    PopulationStatistics,
-)
-from parishkit.stewardship.reports.unattributed_giving import UnattributedTotal
 from parishkit.stewardship.source.data_age import Connection, DataAge
 from parishkit.stewardship.web import dates
 from parishkit.stewardship.web.buttons import EMAIL_TABLE_STYLE
 from parishkit.stewardship.web.digest_content import validate_digest_body
 from parishkit.stewardship.web.report_markup import BLUE, STYLES, layout_attribute
 
-from .test_participation_rendering import document as participation
-
-
-def document():
-    """Different historical/current totals expose accidental population mixing."""
-    chart = participation()
-    chart = replace(chart, browser_timezone=chart.campaign_timezone)
-    statistics = CampaignStatistics(
-        campaign_id=chart.campaign_id,
-        configuration_id=UUID(int=3),
-        observed_at=chart.requested_at,
-        source_id=UUID(int=4),
-        source_generation=chart.source_generation,
-        source_as_of=chart.source_as_of,
-        submission_watermark=chart.submission_watermark,
-        active=PopulationStatistics(1000, 2345, 900, 800, 2, MoneyAmount(223456)),
-        financial_enabled=True,
-        financial=None,
-        giving=None,
-        comparison_pledge_all=MoneyAmount(100000),
-        # The line beside it (#2922): anonymous pledges and pledges naming a
-        # Family or Member the data does not list.
-        comparison_unattributed=UnattributedTotal(
-            {"anonymous": 120000, "unlisted": 30050},
-            {"anonymous": 3, "unlisted": 1},
-        ),
-        # The historical cohort's own figures (#2324): every Family ever in
-        # the campaign, so they differ from the current ones.
-        cohort=PopulationStatistics(1010, 2350, 905, 805, 3, MoneyAmount(233456)),
-    )
-    return DailyDigestDocument(UUID(int=5), chart, statistics, (chart.last_date,))
-
+from .digest_samples import document, funnel_metrics
+from .participation_samples import document as participation
 
 # Where the email's Response dashboard links go (#1532).
 DASHBOARD = "https://campaign.example.org/admin/reports/responses/"
@@ -899,42 +862,6 @@ def test_retained_reports_from_before_the_opening_line_still_validate():
     )
 
 
-def funnel_metrics():
-    """A funnel as response_metrics returns it, without the rows behind it."""
-    from datetime import UTC, datetime
-
-    from parishkit.stewardship.reports.response_metrics import (
-        LINK_FOLLOWED_NOTE,
-        ResponseMetrics,
-        ResponseScope,
-        Stage,
-    )
-
-    counts = (
-        ("invited", 1000),
-        ("link_followed", 640),
-        ("form_opened", 512),
-        ("progressed", 480),
-        ("submitted", 401),
-    )
-    return ResponseMetrics(
-        scope=ResponseScope(UUID(int=1)),
-        as_of=datetime(2026, 11, 3, 5, tzinfo=UTC),
-        timezone="America/New_York",
-        grain="hour",
-        families=(),
-        stages=tuple(
-            Stage(key, count, LINK_FOLLOWED_NOTE if key == "link_followed" else "")
-            for key, count in counts
-        ),
-        skipped_responded=12,
-        submitted_uninvited=3,
-        submitted_again=7,
-        activity=(),
-        sends=(),
-    )
-
-
 def test_a_production_digest_shows_the_response_funnel():
     """Four stages with counts and shares, and none of the side figures."""
     result = render(replace(document(), funnel=funnel_metrics(), mode="production"))
@@ -1018,7 +945,7 @@ def test_the_saved_page_shows_the_same_funnel():
 
 def charted_digest():
     """A Production digest whose funnel has activity and sends to chart."""
-    from .test_chart_specs import metrics
+    from .response_samples import metrics
 
     return replace(document(), funnel=metrics(), mode="production")
 

@@ -26,7 +26,7 @@ from parishkit.stewardship.responses.models import Submission
 from ..content_factory import content
 from .auth_builders import signed_in
 from .campaign_builders import add_draft, change
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_ministry_exports_postgresql import leader
 from .test_ministry_reports_postgresql import actor, setup
 from .test_report_workspace_postgresql import read
@@ -200,8 +200,8 @@ def test_home_and_go_live_count_the_rules_families_as_the_dashboard_does(
     )
 
     from .response_builders import response_source
+    from .source_builders import prepare, promote
     from .test_directories_postgresql import page
-    from .test_source_families_postgresql import prepare, promote
     from .test_weekly_observation_postgresql import respond
 
     harness = live_response_service

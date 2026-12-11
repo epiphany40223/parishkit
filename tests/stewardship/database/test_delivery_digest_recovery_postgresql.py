@@ -26,15 +26,14 @@ from parishkit.stewardship.reports.report_email_models import ReportEmailRecipie
 from parishkit.stewardship.storage import StaleRecordError
 
 from .campaign_builders import campaign_clock
+from .family_mail_builders import claim
 from .report_builders import add_digest, begin, execute, prepare_due, produce, set_user
-from .test_background_grants_postgresql import task_login
+from .snapshots import db_snapshots  # noqa: F401
+from .task_logins import task_login, web_login
 from .test_delivery_control_postgresql import accepted_sender_check
-from .test_family_mail_dispatch_postgresql import claim
-from .test_setup_mail_views_postgresql import web_login
 from .test_withdrawal_postgresql import (  # noqa: F401
     bootstrapped,
     config_role,
-    db_snapshots,
     ready_cleanup,
     ready_links,
     scheduled,

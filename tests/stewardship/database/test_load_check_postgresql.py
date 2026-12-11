@@ -14,7 +14,7 @@ from parishkit.stewardship.responses.models import FamilyFormBaseline
 from parishkit.stewardship.runtime_budget import RuntimeBudget
 from parishkit.stewardship.source.models import SourceSnapshotPin
 
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_financial_source_postgresql import financial_source
 
 pytestmark = pytest.mark.django_db(transaction=True)

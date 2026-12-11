@@ -26,7 +26,7 @@ from parishkit.stewardship.responses.census_resolution import NoteRequired
 from parishkit.stewardship.responses.models import ProposalResolution, ProposedChange
 from parishkit.stewardship.responses.publication_models import PublicationField
 
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_census_pipeline_review_postgresql import decide, mark
 from .test_census_refresh_sources_postgresql import answered
 from .test_census_refresh_sources_postgresql import refresh as refresh_family

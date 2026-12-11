@@ -20,7 +20,7 @@ from parishkit.stewardship.responses.models import (
 )
 
 from .auth_builders import signed_in
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_information_followup_postgresql import search
 from .test_report_workspace_postgresql import read
 from .test_weekly_observation_postgresql import respond

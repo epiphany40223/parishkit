@@ -26,15 +26,14 @@ from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.storage import StaleRecordError
 
 from ..content_factory import content
-from ..test_integration_candidates import account
-from ..test_setup_forms import VALUES
+from ..setup_samples import VALUES, account
+from .role_grants import web_login
+from .setup_builders import login, publish
 from .setup_check_builders import checked, checked_setup
+from .setup_inputs import with_schedules
 from .test_bootstrap_postgresql import bootstrapped  # noqa: F401
 from .test_branding_setup_postgresql import graphics
-from .test_runtime_auth_grants_postgresql import web_login
-from .test_setup_credentials_postgresql import publish
-from .test_setup_preparation_postgresql import with_schedules
-from .test_setup_staging_postgresql import login, setup_service  # noqa: F401
+from .test_setup_staging_postgresql import setup_service  # noqa: F401
 from .test_setup_views_postgresql import setup_http  # noqa: F401
 
 pytestmark = pytest.mark.django_db(transaction=True)

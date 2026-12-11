@@ -31,7 +31,7 @@ from parishkit.stewardship.jobs.operational_models import (
 )
 
 from .auth_builders import signed_in
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_backup_key_postgresql import URL, field
 from .test_backup_postgresql import key_episode, observe, recorded
 from .test_integration_views_postgresql import post

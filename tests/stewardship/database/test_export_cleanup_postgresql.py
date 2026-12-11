@@ -26,13 +26,13 @@ from parishkit.stewardship.reports.export_services import (
 )
 from parishkit.stewardship.reports.models import CampaignFactPin
 
-from .test_background_grants_postgresql import task_login
+from .role_grants import web_login
+from .task_logins import task_login
 from .test_export_jobs_postgresql import (  # noqa: F401
     request_export,
     run_export,
     scenario,
 )
-from .test_runtime_auth_grants_postgresql import web_login
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -149,7 +149,8 @@ def test_crashed_render_leaves_exact_attempt_for_cleanup(scenario, monkeypatch):
     from parishkit.stewardship.jobs.storage import _status
     from parishkit.stewardship.reports import export_tasks
 
-    from .test_taskrun_postgresql import act, expire
+    from .taskrun_builders import act
+    from .test_taskrun_postgresql import expire
 
     store, principal, _, root = scenario
     request = request_export(scenario)
@@ -208,7 +209,8 @@ def test_exhausted_cleanup_alerts_once_and_admin_can_retry(
     from parishkit.stewardship.jobs.storage import _status
     from parishkit.stewardship.reports import export_cleanup
 
-    from .test_taskrun_postgresql import act, expire
+    from .taskrun_builders import act
+    from .test_taskrun_postgresql import expire
 
     store, principal, _, root = scenario
     request = request_export(scenario)

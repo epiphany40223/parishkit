@@ -1,7 +1,6 @@
 """Durable request coalescing and current source-window admission on PostgreSQL."""
 
 from concurrent.futures import ThreadPoolExecutor
-from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
@@ -12,12 +11,10 @@ from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.jobs.dispatch import Handler, WorkQueue, claim_hint
 from parishkit.stewardship.jobs.models import TaskRun
 from parishkit.stewardship.jobs.storage import _status, enqueue
-from parishkit.stewardship.source import requests
 from parishkit.stewardship.source.canonical import canonical_payload
 from parishkit.stewardship.source.leases import acquire_source, release_source
 from parishkit.stewardship.source.models import SourceCurrent, SourceMutationLease
 from parishkit.stewardship.source.refresh_models import (
-    REFRESH_CAUSES,
     SourceRefreshCommand,
     SourceRefreshRequest,
 )
@@ -37,8 +34,7 @@ from .campaign_builders import (
     initialized,
     restored_runtime,
 )
-from .source_builders import source_corpus
-from .test_source_snapshots_postgresql import prepared, publish
+from .source_builders import command, prepared, publish, source_corpus
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -48,27 +44,6 @@ def source_singletons():
     """Disposable flush removes migration seeds; restore only their idle state."""
     SourceMutationLease.objects.get_or_create(singleton=True)
     SourceCurrent.objects.get_or_create(singleton=True)
-
-
-def command(**overrides):
-    """Explicit synthetic producer admission, with no browser/provider authority.
-
-    A ``delta`` cause stands for a request recorded before quick updates were
-    removed (#1147), which ``request_refresh`` now refuses; the records and
-    their guards remain, so these tests record one the old way, with the
-    removed cause allowed again for that one call.
-    """
-    with patch.object(requests, "NEW_CAUSES", REFRESH_CAUSES):
-        return request_refresh(
-            **dict(
-                command_id=uuid4(),
-                cause="manual",
-                actor_id=uuid4(),
-                correlation_id=uuid4(),
-                authorize=lambda scope: True,
-            )
-            | overrides
-        )
 
 
 def claim(receipt):

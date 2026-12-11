@@ -22,7 +22,7 @@ from parishkit.stewardship.source.source_status import NAME_NOT_RECORDED
 from parishkit.stewardship.source.version_models import SnapshotFamily
 
 from .family_name_cases import BASE, DEFAULT, NAME_CASES, seed_name_cases
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

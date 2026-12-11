@@ -17,9 +17,8 @@ from parishkit.stewardship.reports.recovery import (
 )
 
 from .fact_builders import fact_fixture, staged_facts
-from .source_builders import running_source_task
+from .source_builders import permit, running_source_task
 from .test_fact_demand_postgresql import due_demand
-from .test_source_snapshots_postgresql import permit
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

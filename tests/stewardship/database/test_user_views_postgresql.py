@@ -27,7 +27,7 @@ from parishkit.stewardship.deployment import ServiceRole
 from ..policy_factory import address
 from .auth_builders import signed_in, unguarded
 from .leader_builders import grant_role
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .user_builders import (
     USERS,
     add_rules,
@@ -575,7 +575,7 @@ def test_name_lookup_checks_the_address_and_suggests_names(converted):
     from .credential_builders import keys
     from .leader_builders import leader, with_leaders
     from .response_builders import response_source
-    from .test_source_families_postgresql import prepare, promote
+    from .source_builders import prepare, promote
 
     store, browser = converted
     add_draft(store, store.active(), uuid4())

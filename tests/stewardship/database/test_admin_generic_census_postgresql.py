@@ -30,10 +30,9 @@ from parishkit.stewardship.responses.models import (
 )
 
 from .admin_cli_helpers.census import approved
-from .admin_cli_helpers.generic import from_browser, generic, out
+from .admin_cli_helpers.generic import form, from_browser, generic, out
 from .auth_builders import signed_in
 from .credential_builders import keys
-from .test_admin_generic_postgresql import form
 from .test_census_additions_postgresql import member_form
 from .test_census_pipeline_review_postgresql import prepared, state
 from .test_publication_plans_postgresql import owner, ready  # noqa: F401

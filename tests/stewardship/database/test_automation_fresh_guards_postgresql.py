@@ -43,6 +43,7 @@ from parishkit.stewardship.storage import StorageInvariantError
 
 from .auth_builders import unguarded
 from .automation_builders import approve_now, command, paired, start
+from .role_grants import web_login
 from .test_automation_sessions_postgresql import owner
 from .test_credential_isolation_postgresql import (  # noqa: F401
     advance,
@@ -53,7 +54,6 @@ from .test_family_mail_test_postgresql import (  # noqa: F401
     family_test,
     review,
 )
-from .test_runtime_auth_grants_postgresql import web_login
 from .test_setup_views_postgresql import post
 
 pytestmark = pytest.mark.django_db(transaction=True)

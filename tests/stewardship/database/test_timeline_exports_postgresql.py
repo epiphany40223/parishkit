@@ -44,7 +44,8 @@ from .admin_cli_helpers.family_export import reports_root  # noqa: F401
 from .admin_cli_helpers.generic import from_browser, out
 from .auth_builders import signed_in, stale_sign_in
 from .campaign_builders import campaign_clock, change
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
+from .taskrun_builders import act
 from .test_export_views_postgresql import post, restricted_download_pool
 from .test_information_followup_postgresql import search
 from .test_report_workspace_postgresql import read as get
@@ -56,7 +57,6 @@ from .test_response_metrics_postgresql import (
     progress_to,
     respond,
 )
-from .test_taskrun_postgresql import act
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

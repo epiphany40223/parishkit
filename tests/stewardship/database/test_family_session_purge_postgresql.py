@@ -27,8 +27,8 @@ from parishkit.stewardship.responses.models import FamilyFormBaseline
 from parishkit.stewardship.source.models import SourceSnapshotPin
 
 from .auth_builders import unguarded
-from .test_background_grants_postgresql import task_login
-from .test_family_auth_postgresql import login
+from .response_builders import login
+from .task_logins import task_login
 from .test_response_baselines_postgresql import issue
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -263,7 +263,7 @@ def test_the_anonymous_purge_refuses_an_unbounded_batch(auth_service, batch):
 
 def test_a_sealed_go_live_inventory_keeps_its_testing_session(response_service):
     """The cleanup worker owns those; the purge skips them even when named."""
-    from .test_cleanup_tasks_postgresql import queued
+    from .cleanup_builders import queued
 
     form = issue(response_service).baseline
     session = response_service.request.family_session

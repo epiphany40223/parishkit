@@ -24,8 +24,8 @@ from parishkit.stewardship.reports.models import (
     FactBuildReceipt,
 )
 
-from .test_background_grants_postgresql import task_login
-from .test_source_snapshots_postgresql import permit
+from .source_builders import permit
+from .task_logins import task_login
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -174,7 +174,7 @@ def test_retry_preserves_frozen_inputs_and_newer_pending_window(
     from parishkit.stewardship.jobs.storage import _status, retry_failed
     from parishkit.stewardship.reports import materialization
 
-    from .test_taskrun_postgresql import act
+    from .taskrun_builders import act
 
     root = produce()[0]
     original = materialization.calculate_participation
@@ -251,7 +251,7 @@ def test_receipt_immutability_and_atomic_acknowledgment(response_service, monkey
     from parishkit.stewardship.jobs.storage import _status, retry_failed
     from parishkit.stewardship.reports import fact_tasks
 
-    from .test_taskrun_postgresql import act
+    from .taskrun_builders import act
 
     root = produce()[0]
     original = Execution.transition
@@ -312,7 +312,8 @@ def test_retry_exhaustion_preserves_explicit_retry_and_pending_window(
     from parishkit.stewardship.jobs.storage import _status, retry_failed
     from parishkit.stewardship.reports.demand import claim_rebuild
 
-    from .test_taskrun_postgresql import act, expire
+    from .taskrun_builders import act
+    from .test_taskrun_postgresql import expire
 
     root = produce()[1]
     status = _status(TaskRun.objects.get(pk=root))
@@ -383,7 +384,7 @@ def test_new_revision_supersedes_only_unfrozen_terminal_root(
     from parishkit.stewardship.jobs.storage import _status, retry_failed
     from parishkit.stewardship.reports.fact_production import hint_current_facts
 
-    from .test_taskrun_postgresql import act
+    from .taskrun_builders import act
 
     root = produce()[1]
     failed = act(
@@ -428,7 +429,7 @@ def test_retry_command_replay_reports_bound_run_after_supersession(response_serv
     from parishkit.stewardship.jobs.storage import _status, retry_failed
 
     from .campaign_builders import restored_runtime
-    from .test_taskrun_postgresql import act
+    from .taskrun_builders import act
 
     root = produce()[1]
     act(act(_status(TaskRun.objects.get(pk=root)), "claim"), "permanent_failure")
@@ -515,7 +516,8 @@ def test_restore_hold_fences_expired_work_without_spending_retry_budget(
     from parishkit.stewardship.reports import fact_tasks
 
     from .campaign_builders import restored_runtime
-    from .test_taskrun_postgresql import act, expire
+    from .taskrun_builders import act
+    from .test_taskrun_postgresql import expire
 
     root = produce()[0]
     running = act(_status(TaskRun.objects.get(pk=root)), "claim", lease_seconds=1)

@@ -414,7 +414,8 @@ def test_abandoned_execution_must_be_reconciled_before_schedule_replacement(tmp_
     from parishkit.stewardship.campaigns.schedules import recover_occurrence
     from parishkit.stewardship.jobs.storage import enqueue
 
-    from .test_taskrun_postgresql import act, expire
+    from .taskrun_builders import act
+    from .test_taskrun_postgresql import expire
 
     store, _, actor = draft_campaign(tmp_path)
     definition = ScheduleDefinition.objects.get()

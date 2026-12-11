@@ -89,8 +89,7 @@ def mail_ready(browser):
     """
     from parishkit.stewardship.accounts.setup_models import SetupAttempt
 
-    from ..test_integration_candidates import account
-    from ..test_setup_forms import VALUES
+    from ..setup_samples import VALUES, account
     from .test_setup_views_postgresql import post
 
     def version():
@@ -131,8 +130,8 @@ def test_the_email_test_needs_only_its_own_steps(setup_http, google):
     )
     from parishkit.stewardship.accounts.setup_models import SetupAttempt
 
-    from .test_runtime_auth_grants_postgresql import web_login
-    from .test_setup_credentials_postgresql import publish
+    from .role_grants import web_login
+    from .setup_builders import publish
     from .test_setup_views_postgresql import started
 
     publish("google_workspace", material=b"g" * 32)
@@ -161,10 +160,10 @@ def test_an_accepted_test_survives_later_steps_until_its_own_inputs_change(
     from parishkit.stewardship.deployment import ServiceRole
     from parishkit.stewardship.readiness_delivery import DeliveryOutcome
 
-    from ..test_setup_forms import VALUES
-    from .test_background_grants_postgresql import task_login
-    from .test_runtime_auth_grants_postgresql import web_login
-    from .test_setup_credentials_postgresql import publish
+    from ..setup_samples import VALUES
+    from .role_grants import web_login
+    from .setup_builders import publish
+    from .task_logins import task_login
     from .test_setup_mail_postgresql import claim
     from .test_setup_views_postgresql import post, started
 

@@ -28,7 +28,8 @@ from .report_builders import (
     produce,
 )
 from .response_builders import activate_response_service
-from .test_background_grants_postgresql import task_login
+from .source_builders import command
+from .task_logins import task_login
 from .test_family_mail_dispatch_postgresql import prepare as prepare_family_mail
 from .test_family_mail_preparation_postgresql import (
     allocate,
@@ -43,7 +44,6 @@ from .test_operational_dispatch_postgresql import allocated as operational_alloc
 from .test_operational_routing_postgresql import routing  # noqa: F401
 from .test_receipt_dispatch_postgresql import receipt
 from .test_security_dispatch_postgresql import allocated as security_allocated
-from .test_source_requests_postgresql import command
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

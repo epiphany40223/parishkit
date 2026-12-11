@@ -28,7 +28,7 @@ from parishkit.stewardship.accounts.setup_notification_views import (
     SetupNotificationForm,
 )
 
-from ..test_setup_final_steps import wizard as final_wizard
+from ..setup_samples import wizard as final_wizard
 
 # Each test page as its panel is re-read once a test settles: accepted (Send
 # another test and Continue) or of unknown delivery (the acknowledgement box).

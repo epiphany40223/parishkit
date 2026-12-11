@@ -21,8 +21,8 @@ from parishkit.stewardship.web.security import FILE_CSP
 from ..policy_factory import address
 from .auth_builders import signed_in
 from .campaign_builders import change
+from .task_logins import task_login
 from .test_admin_navigation_postgresql import STEPS, flow_steps
-from .test_background_grants_postgresql import task_login
 
 pytestmark = pytest.mark.django_db(transaction=True)
 URL = "/admin/parish/logos/"

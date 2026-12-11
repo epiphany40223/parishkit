@@ -40,7 +40,7 @@ from ..source_samples import source
 from .auth_builders import signed_in
 from .campaign_builders import change
 from .role_grants import schema_owner, seed_user
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_source_families_postgresql import (
     publish,
     source_singletons,  # noqa: F401

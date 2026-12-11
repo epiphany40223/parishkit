@@ -92,8 +92,8 @@ from parishkit.stewardship.web.time_entry_fields import (
 
 from ..campaign_factory import campaign, financial, schedule
 from ..content_factory import content
-from ..test_schedule_forms import data_for
-from ..test_setup_final_steps import wizard as final_wizard
+from ..schedule_rows import data_for
+from ..setup_samples import wizard as final_wizard
 from .artwork_components import POSTS as ARTWORK_POSTS
 from .artwork_components import components as artwork_components
 from .automation_components import POSTS as AUTOMATION_POSTS

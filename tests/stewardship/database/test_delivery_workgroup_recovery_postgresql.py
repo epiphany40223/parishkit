@@ -16,8 +16,8 @@ from uuid import uuid4
 
 import pytest
 from django.db import DatabaseError, connection, transaction
-from test_parishsoft_source import family as source_family
-from test_parishsoft_source import member as source_member
+from parishsoft_samples import family as source_family
+from parishsoft_samples import member as source_member
 
 from parishkit.stewardship.accounts import delivery_control_commands as commands
 from parishkit.stewardship.campaigns.credential_models import FamilyCampaign
@@ -41,17 +41,17 @@ from .campaign_builders import (
     change,
     claimed_task,
 )
+from .setup_builders import pages
+from .snapshots import db_snapshots  # noqa: F401
+from .task_logins import web_login
 from .test_delivery_control_postgresql import (  # noqa: F401
     accepted_sender_check,
     delivery_scheduled,
 )
 from .test_reminder_workgroup_postgresql import NAME, record
-from .test_setup_loading_postgresql import pages
-from .test_setup_mail_views_postgresql import web_login
 from .test_withdrawal_postgresql import (  # noqa: F401
     bootstrapped,
     config_role,
-    db_snapshots,
     ready_cleanup,
     ready_links,
     scheduled,

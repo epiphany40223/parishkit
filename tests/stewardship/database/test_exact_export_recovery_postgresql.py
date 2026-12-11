@@ -18,11 +18,11 @@ from parishkit.stewardship.reports.exact_tasks import exact_handler
 from parishkit.stewardship.reports.models import CampaignDailyFactSet
 
 from .campaign_builders import campaign_clock
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
+from .taskrun_builders import act
 from .test_exact_exports_postgresql import request_exact, run_exact
 from .test_fact_tasks_postgresql import produce
 from .test_policy_postgresql import user
-from .test_taskrun_postgresql import act
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

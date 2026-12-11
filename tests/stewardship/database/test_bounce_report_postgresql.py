@@ -37,9 +37,10 @@ from parishkit.stewardship.source.snapshot_models import SourceCurrent
 from parishkit.stewardship.storage import StaleRecordError
 
 from .auth_builders import signed_in
+from .outbox_builders import change
 from .response_builders import activate_response_service
-from .test_background_grants_postgresql import task_login
-from .test_outbox_postgresql import change, provider_evidence, submit
+from .task_logins import task_login
+from .test_outbox_postgresql import provider_evidence, submit
 from .test_policy_postgresql import user
 from .test_recipient_suppressions_postgresql import email
 

@@ -48,12 +48,13 @@ from parishkit.stewardship.source.refresh_models import SourceRefreshCommand
 from parishkit.stewardship.source.snapshot_models import SourceSnapshot
 
 from .auth_builders import signed_in, unguarded
+from .confirmation_builders import prepare
 from .leader_builders import grant_role
+from .snapshots import db_snapshots  # noqa: F401
+from .task_logins import web_login
 from .test_confirmation_readiness_postgresql import (  # noqa: F401
     bootstrapped,
     config_role,
-    db_snapshots,
-    prepare,
     ready_cleanup,
     ready_links,
     setup_service,
@@ -65,7 +66,6 @@ from .test_go_live_prepare_postgresql import (  # noqa: F401
     ready,
 )
 from .test_go_live_sequencing_postgresql import refreshed, start
-from .test_setup_mail_views_postgresql import web_login
 from .test_setup_views_postgresql import post
 
 pytestmark = pytest.mark.django_db(transaction=True)

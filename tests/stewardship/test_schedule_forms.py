@@ -20,21 +20,7 @@ from parishkit.stewardship.accounts.schedule_forms import (
 
 from .campaign_factory import campaign, financial, schedule
 from .content_factory import content
-
-
-def data_for(rows, *, total=None):
-    """Model ordinary posted form fields, including the explicit blank last row."""
-    data = {
-        "action": "preview",
-        "schedules-TOTAL_FORMS": str(len(rows) + 1 if total is None else total),
-        "schedules-INITIAL_FORMS": str(len(rows)),
-    }
-    for index, row in enumerate(rows):
-        values = row["values"] | {"id": row["id"]}
-        for name in ("id", "kind", "date", "time", "template_version"):
-            value = values.get(name)
-            data[f"schedules-{index}-{name}"] = "" if value is None else str(value)
-    return data
+from .schedule_rows import data_for
 
 
 def window_data(owner, **changes):

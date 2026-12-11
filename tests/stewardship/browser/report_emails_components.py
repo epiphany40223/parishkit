@@ -235,7 +235,7 @@ def _weekly_email(mode):
         ReportDocument,
     )
 
-    from ..test_daily_digest_content import funnel_metrics
+    from ..digest_samples import funnel_metrics
 
     document = ReportDocument(
         send_id=UUID(int=77),
@@ -271,7 +271,7 @@ def _daily_email(mode):
     from parishkit.stewardship.reports.daily_digest import DAILY_BLOCKS
     from parishkit.stewardship.reports.report_blocks.compiler import compile_report
 
-    from ..test_daily_digest_content import document, funnel_metrics
+    from ..digest_samples import document, funnel_metrics
 
     value = replace(document(), funnel=funnel_metrics(), mode=mode)
     keys = [key for key in DAILY_BLOCKS if key != "compared_with_past_campaigns"]

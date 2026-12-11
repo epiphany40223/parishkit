@@ -828,8 +828,9 @@ def test_pk_admin_post_stops_a_send_as_the_page_does(
     the page's review with its counts, changing nothing; its Stop needs
     ``--yes`` (a privileged action) and records the stop and the page's
     event once, and the same form again records nothing more (#2780)."""
-    from .test_admin_generic_postgresql import form, page_out
-    from .test_admin_generic_postgresql import runner as generic_runner
+    from .admin_cli_helpers.generic import form
+    from .admin_cli_helpers.generic import runner as generic_runner
+    from .test_admin_generic_postgresql import page_out
 
     harness, _ = families
     run = generic_runner(auth_service, monkeypatch, tmp_path, harness.rings)

@@ -17,12 +17,12 @@ from ..policy_factory import address
 from .auth_builders import signed_in
 from .campaign_builders import change
 from .response_builders import response_source
-from .test_background_grants_postgresql import task_login
+from .source_builders import prepare, promote
+from .task_logins import task_login
 from .test_export_views_postgresql import post
 from .test_information_followup_postgresql import search
 from .test_policy_postgresql import user
 from .test_report_workspace_postgresql import read
-from .test_source_families_postgresql import prepare, promote
 from .test_weekly_observation_postgresql import respond
 
 pytestmark = pytest.mark.django_db(transaction=True)

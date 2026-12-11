@@ -28,7 +28,7 @@ from parishkit.stewardship.jobs.scheduler import (
 from parishkit.stewardship.observability import Event as LogEvent
 
 from ..log_samples import sample as log_sample
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_operational_collection_postgresql import consume, schedule
 
 pytestmark = pytest.mark.django_db(transaction=True)

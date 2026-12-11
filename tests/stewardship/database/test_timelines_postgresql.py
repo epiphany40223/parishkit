@@ -36,7 +36,7 @@ from ..policy_factory import address
 from .auth_builders import signed_in
 from .campaign_builders import campaign_clock, change, complete_empty_catchup
 from .response_builders import activate_response_service
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_report_workspace_postgresql import read as get
 from .test_response_metrics_postgresql import (
     dispatch_all,
@@ -366,7 +366,7 @@ def test_a_family_is_refused_under_another_real_campaign(
 
     from ..campaign_factory import campaign as campaign_record
     from .campaign_builders import add_draft, admit_test_work, close_campaign, command
-    from .test_taskrun_postgresql import act
+    from .taskrun_builders import act
 
     harness = activate_response_service(response_service)
     family = FamilyCampaign.objects.filter(campaign=harness.campaign).first()

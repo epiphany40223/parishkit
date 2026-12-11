@@ -28,14 +28,13 @@ from parishkit.stewardship.reports.financial import FinancialQuery
 
 from ..test_financial_answers import CHECK, OPTIONS
 from .campaign_builders import campaign_clock
-from .response_builders import activate_response_service
-from .test_background_grants_postgresql import task_login
+from .response_builders import activate_response_service, load_form
+from .role_grants import web_login
+from .task_logins import task_login
 from .test_financial_exports_postgresql import capture
 from .test_financial_report_postgresql import family_session, head, pledge, report
 from .test_financial_source_postgresql import financial_source
 from .test_policy_postgresql import user
-from .test_response_http_postgresql import load_form
-from .test_runtime_auth_grants_postgresql import web_login
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

@@ -29,7 +29,7 @@ from .campaign_builders import campaign_clock
 from .digest_snapshot_builders import WEEKLY_AT, WEEKLY_CANARY, seed_weekly
 from .family_link_checks import link_reads
 from .report_builders import set_user
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_response_revisit_postgresql import revisit
 from .test_response_submission_postgresql import submit
 from .test_saved_daily_digest_postgresql import read

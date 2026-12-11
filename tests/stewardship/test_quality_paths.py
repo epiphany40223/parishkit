@@ -456,7 +456,7 @@ DATABASE = frozenset({SHARED_SOURCE, "tests/stewardship/database/test_x.py"})
         (["tests/stewardship/test_compose.py"], NO_BROWSER),
         (["tests/stewardship/runtime_setup_compose.py"], NO_BROWSER),
         (["tests/stewardship/runtime_setup_probe.py"], NO_BROWSER),
-        (["tests/stewardship/test_chart_specs.py"], NO_BROWSER),
+        (["tests/stewardship/test_chart_rendering.py"], NO_BROWSER),
         # Fixtures keep compose-core: its host-side tests read them by name.
         (["tests/stewardship/fixtures/x.py"], NO_BROWSER),
         (["tests/stewardship/fixtures/local-compose.golden.json"], ALL),
@@ -492,9 +492,8 @@ DATABASE = frozenset({SHARED_SOURCE, "tests/stewardship/database/test_x.py"})
         # Tools, wrappers and non-stewardship tests: the operational scenarios.
         (["tools/x.sh", "scripts/y/run.py", "tests/test_config.py"], OPERATIONAL),
         # A top-level test module a database or browser test imports by its
-        # bare name also runs that group (#2981). compose-core's host-side
-        # tests load this one too (runtime_setup_compose.py).
-        ([SHARED_SOURCE], {**CONTAINERS, "postgresql": True}),
+        # bare name also runs that group (#2981).
+        ([SHARED_SOURCE], {**OPERATIONAL, "postgresql": True}),
         ([SHARED_PAGE], {**OPERATIONAL, "browser": True}),
         # A CI helper the compose-core job runs.
         (["tools/ci-docker-mirror.sh"], CONTAINERS),
@@ -1141,8 +1140,10 @@ def test_real_database_tests_load_test_parishsoft_source(monkeypatch):
     for changed in ("tests/test_parishsoft_source.py", "tests/test_parishsoft.py"):
         assert paths.decide_paths([changed], ROOT)["postgresql"] is True, changed
     assert paths.decide_paths(["tests/test_config.py"], ROOT) == OPERATIONAL
-    # compose-core's host-side tests load it too (runtime_setup_compose.py).
-    assert "tests/test_parishsoft_source.py" in inputs()
+    # compose-core's host-side tests load the ParishSoft sample rows
+    # (runtime_setup_compose.py), which live in a helper since #3068.
+    assert "tests/parishsoft_samples.py" in inputs()
+    assert "tests/test_parishsoft_source.py" not in inputs()
 
 
 # Every tracked top-level entry, pinned so that a new one is a conscious

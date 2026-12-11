@@ -18,8 +18,8 @@ from parishkit.stewardship.jobs.models import TaskRun
 from parishkit.stewardship.jobs.storage import enqueue, retry_failed
 
 from ..test_task_creators import derived_creators
-from .test_background_grants_postgresql import task_login
-from .test_taskrun_postgresql import act, permit
+from .task_logins import task_login
+from .taskrun_builders import act, permit
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

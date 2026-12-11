@@ -80,9 +80,10 @@ from ..test_financial_answers import CHECK, OPTIONS
 from . import response_builders
 from .auth_builders import signed_in, unguarded
 from .campaign_builders import campaign_clock
-from .response_builders import activate_response_service, response_source
-from .source_builders import running_source_task
-from .test_background_grants_postgresql import task_login
+from .response_builders import activate_response_service, load_form, response_source
+from .role_grants import web_login
+from .source_builders import permit, promote, running_source_task
+from .task_logins import task_login
 from .test_directories_postgresql import page
 from .test_fact_materialization_postgresql import allocation
 from .test_financial_exports_postgresql import staff_entered
@@ -91,10 +92,6 @@ from .test_financial_source_postgresql import financial_source
 from .test_pledge_review_postgresql import admin
 from .test_pledge_share_methods_postgresql import edit
 from .test_report_workspace_postgresql import read
-from .test_response_http_postgresql import load_form
-from .test_runtime_auth_grants_postgresql import web_login
-from .test_source_families_postgresql import promote
-from .test_source_snapshots_postgresql import permit
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

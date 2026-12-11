@@ -28,8 +28,9 @@ from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.runtime_grants import runtime_functions, runtime_grants
 
 from .auth_builders import unguarded
-from .test_family_auth_postgresql import family_service, login  # noqa: F401
-from .test_runtime_auth_grants_postgresql import web_login
+from .response_builders import login
+from .role_grants import web_login
+from .test_family_auth_postgresql import family_service  # noqa: F401
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

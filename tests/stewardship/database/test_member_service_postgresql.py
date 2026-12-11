@@ -14,12 +14,8 @@ from django.db import IntegrityError, connection, transaction
 from parishkit.stewardship.responses.service import DEFAULT_TALENTS
 
 from .campaign_builders import change as change_configuration
-from .test_ministry_responses_postgresql import (
-    respond,
-    revisit,
-    start,
-)
-from .test_response_http_postgresql import answers_for, post
+from .response_builders import answers_for, post, respond, start
+from .test_ministry_responses_postgresql import revisit
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

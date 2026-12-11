@@ -28,14 +28,14 @@ from parishkit.stewardship.reports.hub_streams import read_hub_financial
 from ..sql_operators import bare_operators
 from ..test_financial_answers import CHECK, OTHER
 from .auth_builders import signed_in
-from .test_background_grants_postgresql import task_login
+from .role_grants import web_login
+from .task_logins import task_login
 from .test_financial_exports_postgresql import capture
 from .test_financial_report_postgresql import pledge, report
 from .test_ministry_responses_postgresql import revisit
 from .test_pledge_review_postgresql import admin, again, decide, pledged
 from .test_pledge_share_methods_postgresql import edit, rows
 from .test_report_workspace_postgresql import read as get
-from .test_runtime_auth_grants_postgresql import web_login
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

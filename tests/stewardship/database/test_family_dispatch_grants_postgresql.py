@@ -5,7 +5,7 @@ from django.db import DatabaseError, connection, transaction
 
 from parishkit.stewardship.deployment import ServiceRole
 
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 
 # Every test here asserts only a database grant or trigger property.
 pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.sql_rules]

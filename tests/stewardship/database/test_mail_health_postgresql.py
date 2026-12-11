@@ -28,12 +28,10 @@ from parishkit.stewardship.jobs.ownership import database_now
 from parishkit.stewardship.observability import Event
 
 from .campaign_builders import campaign_clock, change
-from .test_background_grants_postgresql import task_login
+from .family_mail_builders import deliver
+from .task_logins import task_login
 from .test_family_mail_dispatch_postgresql import prepare
 from .test_family_mail_preparation_postgresql import family_mail as family_mail_fixture
-from .test_family_mail_worker_postgresql import (
-    deliver,
-)
 from .test_family_mail_worker_postgresql import (
     dispatch_worker as dispatch_worker_fixture,
 )

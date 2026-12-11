@@ -12,7 +12,7 @@ from django.urls import reverse
 from parishkit.stewardship.accounts.sessions import database_now, issue_admin
 
 from ..automation_builders import approve_now, start
-from ..test_withdrawal_postgresql import confirmed_campaign
+from ..confirmation_builders import confirmed_campaign
 
 
 def approved(service, login, *, scope="full"):

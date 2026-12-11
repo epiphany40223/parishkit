@@ -5,6 +5,7 @@ import logging
 import time
 
 import pytest
+from parishsoft_samples import family, member, page
 from test_parishsoft import Session
 
 from parishkit import parishsoft_source
@@ -51,30 +52,6 @@ def initialized(tmp_path, values=(), **options):
     client = source(tmp_path, [[{"organizationID": 5}], *values], **options)
     assert client.validate_organization() == 5
     return client
-
-
-def family(identifier=1, *, total=1, row=1):
-    """Include the documented matching-total/row ordinal fields."""
-    return {"familyDUID": identifier, "totalResults": total, "rowNumber": row}
-
-
-def member(identifier=1, *, total=1, row=1):
-    """A member search row uses different count and ordinal field names."""
-    return {"memberDUID": identifier, "recordCount": total, "rowNum": row}
-
-
-def page(rows, *, position=1, size=500, total=None):
-    """Create a complete published paging envelope with no permissive defaults."""
-    total = len(rows) if total is None else total
-    return {
-        "data": rows,
-        "pagingInfo": {
-            "pageNumber": position,
-            "pageSize": size,
-            "totalRecords": total,
-            "totalPages": (total + size - 1) // size,
-        },
-    }
 
 
 def test_family_search_uses_actual_wire_names_and_disables_all_cache(tmp_path):

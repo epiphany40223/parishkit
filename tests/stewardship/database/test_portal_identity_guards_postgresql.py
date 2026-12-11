@@ -20,7 +20,7 @@ from parishkit.stewardship.accounts.sessions import database_now
 from parishkit.stewardship.audit.models import AuditEvent
 
 from .auth_builders import signed_in
-from .test_runtime_auth_grants_postgresql import web_login
+from .role_grants import web_login
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -261,7 +261,7 @@ def test_only_the_web_login_inserts_users():
 
     from parishkit.stewardship.deployment import ServiceRole
 
-    from .test_background_grants_postgresql import task_login
+    from .task_logins import task_login
 
     with (
         task_login(ServiceRole.WORKER),

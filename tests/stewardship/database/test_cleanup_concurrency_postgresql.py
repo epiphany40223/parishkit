@@ -16,9 +16,9 @@ from parishkit.stewardship.jobs.ownership import TaskClaim
 from parishkit.stewardship.responses.baselines import FamilyAdmissionDenied
 from parishkit.stewardship.responses.models import Submission
 
+from .cleanup_builders import queued, run
 from .test_cleanup_batches_postgresql import running_request
 from .test_cleanup_cancellation_postgresql import cancel
-from .test_cleanup_tasks_postgresql import queued, run
 from .test_response_concurrency_postgresql import contender, wait_for_work_lock
 from .test_response_submission_postgresql import form_and_answers, submit
 
@@ -101,7 +101,7 @@ def test_waiting_old_claim_cannot_delete_after_recovery(response_service):
     from parishkit.stewardship.jobs.ownership import TaskOwnershipLost
     from parishkit.stewardship.jobs.storage import _status
 
-    from .test_taskrun_postgresql import act as task_act
+    from .taskrun_builders import act as task_act
     from .test_taskrun_postgresql import expire
 
     status = running_request(response_service)
@@ -137,7 +137,7 @@ def test_lease_expiry_inside_delete_rolls_back_entire_batch(response_service):
     from parishkit.stewardship.jobs.models import TaskRun
     from parishkit.stewardship.jobs.storage import _status
 
-    from .test_taskrun_postgresql import act as task_act
+    from .taskrun_builders import act as task_act
 
     status = running_request(response_service)
     task = _status(TaskRun.objects.get(pk=status.task_id))

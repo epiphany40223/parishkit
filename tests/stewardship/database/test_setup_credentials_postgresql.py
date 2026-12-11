@@ -3,24 +3,20 @@
 # ruff: noqa: F811 -- imported pytest fixtures are injected by name.
 
 import json
-from datetime import timedelta
 from uuid import uuid4
 
 import pytest
 from django.db import DatabaseError, connection, transaction
 from django.db.models import F
 
-from parishkit.stewardship.accounts.handoff_discovery import publish_handoff
 from parishkit.stewardship.accounts.secret_models import SecretReplacementRequest
 from parishkit.stewardship.accounts.sessions import (
-    database_now,
     end_admin,
 )
 from parishkit.stewardship.accounts.setup_credentials import (
     credential_status,
     stage_credential,
 )
-from parishkit.stewardship.accounts.setup_drafts import save_section
 from parishkit.stewardship.accounts.setup_models import SetupAttempt
 from parishkit.stewardship.accounts.setup_secret_models import SetupSealedCredential
 from parishkit.stewardship.accounts.setup_staging import begin_setup, cancel_setup
@@ -29,111 +25,17 @@ from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.storage import StaleRecordError
 
-from ..test_integration_candidates import account
-from ..test_setup_forms import VALUES
+from ..setup_samples import account
 from .legacy_setup_source import bind_load
+from .role_grants import web_login
+from .setup_builders import CANDIDATE, login, staged
 from .setup_lookup_builders import answered_and_chosen
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_bootstrap_postgresql import bootstrapped  # noqa: F401
-from .test_handoff_discovery_postgresql import key
-from .test_runtime_auth_grants_postgresql import web_login
 from .test_setup_expiry_postgresql import sweep
-from .test_setup_staging_postgresql import login, setup_service  # noqa: F401
+from .test_setup_staging_postgresql import setup_service  # noqa: F401
 
 pytestmark = pytest.mark.django_db(transaction=True)
-CANDIDATE = b"synthetic-wizard-key-not-a-live-credential"
-
-
-def publish(target, *, material=b"s" * 32):
-    """Fixture publishes real derived public bytes; no decrypting key enters web."""
-    assert target in {"parishsoft", "google_workspace", "slack"}
-    private = key(target, material=material)
-    role = "pk_stewardship_credential_" + target
-    with connection.cursor() as cursor:
-        cursor.execute("SELECT 1 FROM pg_roles WHERE rolname=%s", [role])
-        assert cursor.fetchone() is None
-        cursor.execute(f'CREATE ROLE "{role}" LOGIN NOINHERIT')
-    try:
-        with connection.cursor() as cursor:
-            cursor.execute(f'GRANT USAGE ON SCHEMA public TO "{role}"')
-            cursor.execute(
-                "GRANT SELECT,INSERT ON stewardship_public_credential_handoff "
-                f'TO "{role}"'
-            )
-            # As database-grants does (runtime_functions: #1763's named
-            # automation session check and #530's debug-off switch read).
-            cursor.execute(
-                "GRANT EXECUTE ON FUNCTION public."
-                "stewardship_automation_request_live_v1(uuid, uuid, timestamptz), "
-                f'public.stewardship_debug_logging_off_v1() TO "{role}"'
-            )
-            if target == "google_workspace":
-                # The Test access re-check's backup destination read (#269).
-                cursor.execute(
-                    "GRANT EXECUTE ON FUNCTION public."
-                    f'stewardship_backup_destination_v1() TO "{role}"'
-                )
-            cursor.execute(f'SET SESSION AUTHORIZATION "{role}"')
-        publish_handoff(private)
-    finally:
-        with connection.cursor() as cursor:
-            cursor.execute("RESET SESSION AUTHORIZATION")
-            cursor.execute(f'DROP OWNED BY "{role}"')
-            cursor.execute(f'DROP ROLE "{role}"')
-    return private
-
-
-def staged(
-    service, target="parishsoft", *, age_minutes=0, choose=True, organization_id=1
-):
-    """Use real owner services and exact grants for the entire collecting path.
-
-    ``age_minutes`` models a Google sign-in that long ago. A ParishSoft key's
-    organization lookup is then answered and ``organization_id`` chosen
-    (#1554), unless ``choose`` is false; the attempt and receipt returned are
-    the latest.
-    """
-    private = publish(target)
-    with web_login():
-        request = login(
-            service, authenticated_at=database_now() - timedelta(minutes=age_minutes)
-        )
-        attempt = begin_setup(request, service)
-        for step in (
-            ["mail", "testing"]
-            if target == "google_workspace"
-            else ["slack"]
-            if target == "slack"
-            else []
-        ):
-            values = (
-                {"enabled": True, "channel_id": "C123"}
-                if step == "slack"
-                else VALUES[step]
-            )
-            attempt = save_section(
-                request,
-                service,
-                attempt.attempt_id,
-                step=step,
-                values=values,
-                expected_version=attempt.version,
-            )
-        attempt, receipt = stage_credential(
-            request,
-            service,
-            attempt.attempt_id,
-            target=target,
-            candidate=account() if target == "google_workspace" else CANDIDATE,
-            expected_version=attempt.version,
-        )
-    if target == "parishsoft" and choose:
-        attempt = answered_and_chosen(
-            request, service, attempt.attempt_id, private, organization_id
-        )
-        with web_login():
-            (receipt,) = credential_status(request, service, attempt.attempt_id)
-    return request, attempt, receipt, private
 
 
 @pytest.mark.parametrize("target", ["parishsoft", "google_workspace", "slack"])

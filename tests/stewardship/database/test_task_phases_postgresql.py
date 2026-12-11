@@ -6,7 +6,7 @@ from django.db import IntegrityError, connection, transaction
 from parishkit.stewardship.jobs.models import TaskRun
 from parishkit.stewardship.jobs.phases import TaskPhase
 
-from .test_taskrun_postgresql import act, new
+from .taskrun_builders import act, new
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

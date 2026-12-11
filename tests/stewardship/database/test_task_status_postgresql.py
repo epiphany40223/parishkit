@@ -19,8 +19,8 @@ from parishkit.stewardship.jobs.phases import TaskPhase
 from .activation_builders import activation_window, errors
 from .auth_builders import signed_in
 from .leader_builders import grant_role
-from .test_background_grants_postgresql import task_login
-from .test_taskrun_postgresql import act, new
+from .task_logins import task_login
+from .taskrun_builders import act, new
 
 pytestmark = pytest.mark.django_db(transaction=True)
 BASE = "/admin/background/tasks"

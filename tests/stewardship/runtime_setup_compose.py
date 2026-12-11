@@ -6,13 +6,12 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from pathlib import Path
 
-from test_parishsoft_source import page
+from parishsoft_samples import page
 
 from parishkit.stewardship.runtime_paths import RuntimeLayout
 
+from .setup_samples import VALUES, account
 from .source_samples import contribution, pledge, provider_pages
-from .test_integration_candidates import account
-from .test_setup_forms import VALUES
 
 # The completed setup's private integration invariants, read with operator
 # SQL; the restore test (runtime_backup_restore) checks they survive a restore.
@@ -70,7 +69,7 @@ def complete_setup(file, project, configuration, mountpoint, *, abort=False):
     consumer admitted without its key drains and exits once, and in
     Production Compose's restart policy brings it back with every credential.
     """
-    from .test_operational_compose import compose_run
+    from .compose_commands import compose_run
 
     layout = RuntimeLayout(configuration)
     if abort:
@@ -176,7 +175,7 @@ def complete_setup(file, project, configuration, mountpoint, *, abort=False):
 
 def operator_sql(file, project, configuration, query):
     """One read-only operator SQL answer, stripped."""
-    from .test_operational_compose import compose_run
+    from .compose_commands import compose_run
 
     return compose_run(
         file,
@@ -202,7 +201,7 @@ def readmitted(file, project):
     Compose's unless-stopped policy; the fresh process records no deferred
     key in its receipts (#2228).
     """
-    from .test_operational_compose import compose_run
+    from .compose_commands import compose_run
 
     deadline = time.monotonic() + 180
     for service in ("worker", "mail-dispatch"):
@@ -245,7 +244,7 @@ def restore_initial_consumers(file, project, configuration):
     Their directory mounts show the removal, so nothing is recreated before
     another attempt (#2228).
     """
-    from .test_operational_compose import compose_run
+    from .compose_commands import compose_run
 
     compose_run(file, project, "start", "config-installer")
     deadline = time.monotonic() + 120

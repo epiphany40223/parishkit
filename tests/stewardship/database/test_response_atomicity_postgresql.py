@@ -17,7 +17,7 @@ from parishkit.stewardship.responses.models import (
 from parishkit.stewardship.source.models import SourceSnapshotPin
 
 from ..census_factory import address, member
-from .test_family_auth_postgresql import login
+from .response_builders import login
 from .test_response_revisit_postgresql import revisit
 from .test_response_submission_postgresql import form_and_answers, submit
 
@@ -34,7 +34,7 @@ def test_partial_followup_replacement_cannot_forge_history(
 
     from parishkit.stewardship.responses import submission
 
-    from .test_runtime_auth_grants_postgresql import web_login
+    from .role_grants import web_login
 
     harness = live_response_service
     with web_login() if restricted else nullcontext():
@@ -104,7 +104,7 @@ def test_noop_derivation_owner_cannot_commit_incomplete_response(
     from parishkit.stewardship.campaigns.credential_models import FamilySession
     from parishkit.stewardship.responses import submission
 
-    from .test_runtime_auth_grants_postgresql import web_login
+    from .role_grants import web_login
 
     harness = live_response_service
     with web_login() if restricted else nullcontext():

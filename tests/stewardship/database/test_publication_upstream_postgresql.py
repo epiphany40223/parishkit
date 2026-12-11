@@ -34,7 +34,7 @@ from parishkit.stewardship.responses.models import (
 from parishkit.stewardship.responses.publication import Outcome, plan_entity
 from parishkit.stewardship.responses.publication_plans import confirmation_counts
 
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_publication_plans_postgresql import (
     confirm,
     owner,

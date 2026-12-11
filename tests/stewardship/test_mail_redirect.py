@@ -609,7 +609,7 @@ def test_production_gmail_envelope_and_message_are_unchanged(monkeypatch):
 
 def account():
     """A well-formed synthetic service account (the Gmail path's document)."""
-    from .test_integration_candidates import account as candidate
+    from .setup_samples import account as candidate
 
     return candidate()
 

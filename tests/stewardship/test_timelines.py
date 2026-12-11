@@ -47,31 +47,20 @@ from parishkit.stewardship.reports.timelines import (
 )
 from parishkit.stewardship.web.dates import using
 
-from .test_response_metrics import START
-
-CAMPAIGN = SimpleNamespace(
-    pk=UUID(int=477), active_configuration=SimpleNamespace(name="Sample campaign")
+from .response_samples import START
+from .timeline_samples import (
+    CAMPAIGN,
+    ENGAGEMENT,
+    FAMILY,
+    FIRST,
+    IDENTITY,
+    INVITATION,
+    MINUTE,
+    RECEIPT,
+    REMINDER,
+    SECOND,
+    TIMELINE,
 )
-FAMILY = UUID(int=6)
-MINUTE = timedelta(minutes=1)
-INVITATION = Email(UUID(int=1), "initial", "Invitation", "delivered", START, START)
-REMINDER = Email(
-    UUID(int=2), "reminder", "Reminder 1", "delivery_unknown", START + 60 * MINUTE
-)
-RECEIPT = Email(
-    UUID(int=3),
-    "receipt",
-    "Submission receipt",
-    "delivered",
-    START + 90 * MINUTE,
-    START + 91 * MINUTE,
-)
-FIRST = Submitted(UUID(int=10), START + 30 * MINUTE, no_receipt=True)
-SECOND = Submitted(UUID(int=11), START + 90 * MINUTE, RECEIPT)
-ENGAGEMENT = Engagement(
-    START + 25 * MINUTE, "ministry", START + 28 * MINUTE, START + 92 * MINUTE
-)
-IDENTITY = Identity(1234, "Adams, Ann", 101, "ABCD-EFGH", True, "deliverable")
 
 
 def test_emails_have_plain_names_and_outcomes():
@@ -314,13 +303,6 @@ def render(timeline, *, full=True, identity=IDENTITY, **options):
             **options,
         )
         return render_to_string("stewardship/timeline.html", context)
-
-
-TIMELINE = Timeline(
-    summary([INVITATION, REMINDER, RECEIPT], [FIRST, SECOND]),
-    events([INVITATION, REMINDER, RECEIPT], [FIRST, SECOND], engagement=ENGAGEMENT),
-    ENGAGEMENT,
-)
 
 
 def test_administrator_page_shows_summary_and_timeline():

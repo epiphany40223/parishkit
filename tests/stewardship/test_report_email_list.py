@@ -14,7 +14,8 @@ from parishkit.stewardship.reports import report_email_changes as changes
 from parishkit.stewardship.reports import report_email_list as rows
 from parishkit.stewardship.web.refusals import UserFacingError, UserFacingStale
 
-from .test_report_schedule import NEW_YORK, report
+from .report_samples import report
+from .test_report_schedule import NEW_YORK
 
 NOW = datetime(2026, 10, 20, 16, 0, tzinfo=UTC)
 ID = "00000000-0000-4000-8000-000000000001"

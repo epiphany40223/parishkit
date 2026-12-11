@@ -5,7 +5,7 @@ from urllib.parse import urlencode
 import pytest
 from django.urls import reverse
 
-from ..test_directories import RESPONSE_LIST_PRESETS
+from ..directory_samples import RESPONSE_LIST_PRESETS
 from .test_charts import assert_clean, watch
 from .waits import visible
 

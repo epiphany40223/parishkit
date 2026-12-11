@@ -55,9 +55,9 @@ from parishkit.stewardship.storage import StaleRecordError
 from .auth_builders import signed_in, unguarded
 from .credential_builders import without_draft_links
 from .response_builders import response_source
-from .test_background_grants_postgresql import task_login
+from .source_builders import prepare, promote
+from .task_logins import task_login
 from .test_scheduler_link_preparation_postgresql import cleaned_up
-from .test_source_families_postgresql import prepare, promote
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

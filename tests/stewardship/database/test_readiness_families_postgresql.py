@@ -24,7 +24,7 @@ from parishkit.stewardship.storage import StorageInvariantError
 
 from .campaign_builders import restored_runtime
 from .credential_builders import family_campaign, populate
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_family_mail_preparation_postgresql import family_mail  # noqa: F401
 from .test_family_schedule_planning_postgresql import add_reminders
 
@@ -181,8 +181,9 @@ def test_mixed_initial_evidence_matches_final_provider_guard(family_mail, delive
     from parishkit.stewardship.jobs.scheduler import scheduler_session
 
     from .campaign_builders import campaign_clock, complete_empty_catchup
+    from .family_mail_builders import claim
     from .response_builders import activate_response_service
-    from .test_family_mail_dispatch_postgresql import claim, prepare
+    from .test_family_mail_dispatch_postgresql import prepare
 
     actor = uuid4()
     harness = activate_response_service(family_mail)

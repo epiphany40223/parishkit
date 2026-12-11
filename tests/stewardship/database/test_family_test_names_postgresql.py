@@ -31,7 +31,7 @@ from ..policy_factory import address
 from .admin_cli_helpers.family_export import render, reports_root  # noqa: F401
 from .auth_builders import signed_in
 from .automation_builders import paired
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_export_authorization_postgresql import add_policy
 from .test_export_views_postgresql import restricted_download_pool
 from .test_family_mail_test_postgresql import family_test  # noqa: F401
