@@ -2632,16 +2632,17 @@ Testing rehearsal.
 
 **Rule.** A page that shows several views of one subject, each too large or
 too different to share one screen, draws them as **tabs**: a row of tabs
-above one panel area, the chosen tab filled. Choosing a tab shows its panel
+above one panel area, the chosen tab marked. Choosing a tab shows its panel
 in place. **Why.** One subject should stay on one page with one address,
 and every such page should look and work the same, so a reader learns it
 once; separate pages reload on every switch, and drawing every panel up front
 makes each open of the page pay for every panel. **Shared code.**
 `components/tabs.html` (the tab row and the panels), `web/tabs.py` (`Tab`
 and `tab_set`, which read the address and build each tab's link), the tab
-behaviour in `ui-v1.js` and the `.tabs-*` styles in `ui-v1.css` (on a
-[converted page](../ui/spec.md#which-pages-this-governs),
-`stewardship-parts.css`);
+behaviour in `ui-v1.js`, the family's `.tabs` look in `parishkit.css` and
+the component's `.tabs-*` rules in `stewardship-parts.css` (every page that
+draws tabs is a
+[converted page](../ui/spec.md#which-pages-this-governs));
 `test_tabs.py` (the component, the helper and the guards) and the browser
 tests in `browser/test_tabs.py`. **Precedent.**
 [#1712](https://github.com/epiphany40223/parishkit/issues/1712)
@@ -2695,21 +2696,25 @@ tests in `browser/test_tabs.py`. **Precedent.**
   greyed ([conditional fields](#conditional-fields)).
 - **Counts.** A tab may show a count after its label (a number of items in
   its panel), which is part of its accessible name.
-- **Look.** Every tab keeps one size and weight, so choosing one changes
-  only colours. The chosen tab is filled in the accent colour, which shows
+- **Look.** The row is the family's
+  [tabs](../../ui-conventions/spec.md#family-components). Every tab keeps
+  one size and weight, so choosing one changes only colours. The chosen
+  tab is marked by its accent underline and its stronger text, which show
   the choice in force, whatever the page's primary button is
   ([#1713](https://github.com/epiphany40223/parishkit/issues/1713)); the
-  focus ring sits inside the tab, drawn in the paper colour on the chosen
-  one; the colours are theme tokens, so the row follows the
-  [colour scheme](#colour-scheme). On a narrow screen the tab row scrolls
-  sideways inside its own container, and the page never does. On a
-  converted page the row is the family's
-  [tabs](../../ui-conventions/spec.md#family-components) instead: the
-  chosen tab is marked by its accent underline and its stronger text,
-  still with one size and weight for every tab, and the ring sits inside
-  the tab ([where each rule lives now](../ui/spec.md#where-each-rule-lives-now)).
-  Only the row carries the family's tab look, never the panels, so a link
-  inside a panel still looks like a link.
+  focus ring sits inside the tab, clear of the underline; the colours are
+  theme tokens, so the row follows the [colour scheme](#colour-scheme). In
+  forced colours, which draw every tab's text and underline in system
+  colours, only the chosen tab keeps an underline, in `Highlight`, so the
+  choice is never shown by colour alone. On a narrow screen the tab row
+  scrolls sideways inside its own container, and the page never does; a
+  load scrolls only that container to show the chosen tab. Only the row
+  carries the family's tab look, never the panels, so a link inside a
+  panel still looks like a link. The classic look (the chosen tab filled
+  in the accent colour) went once Ministries, the last classic page with
+  tabs, converted
+  ([#3072](https://github.com/epiphany40223/parishkit/issues/3072)): no
+  classic page draws tabs.
 - **Script.** Tabs need the script, as the whole Admin portal does
   ([JavaScript requirement](#javascript-requirement)); there is no
   no-script fallback.

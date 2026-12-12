@@ -85,6 +85,14 @@ decides by a page's base template:
   [the product layer contract](../../ui-conventions/spec.md#the-product-layer-contract).
   The refusal page is one family notice: a warning while the list is only
   unavailable for now, an error for a bad address.
+- **Ministries keeps its tabs.** On the converted base, Ministries
+  ([#3072](https://github.com/epiphany40223/parishkit/issues/3072)) draws
+  Catalog, Leaders and Leaders by Ministry with the family's
+  [tabs](../../ui-conventions/spec.md#family-components), as the Timeline
+  does: each tab still opens its panel in place, by pointer or keyboard,
+  with the chosen tab in the address. Its tables scroll inside their own
+  region, and a name or address cut short shows whole on hover
+  ([UI-R-030](../../ui-conventions/spec.md#tables)).
 - **The schedule pages keep Stewardship's date and time entry.** On the
   converted base, Dates and mail schedules, New and Edit scheduled email,
   the date-change review and the Campaign calendar
