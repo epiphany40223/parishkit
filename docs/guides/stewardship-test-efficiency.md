@@ -1799,7 +1799,7 @@ files:
 
 - `baseline_partition` deals test files rather than nodes, heaviest first by
   their tests' baseline hints. On the suite of December 2026 (1,614 files)
-  the six parts' estimates came out equal; the heaviest file is about a
+  the six parts' estimates came out equal; the heaviest file was about a
   fifth of a part.
 - CI's validate job collects the baseline once, beside its contract tests,
   and `quality_ci baseline-split` writes each part's files and the count and
@@ -1854,6 +1854,43 @@ new group belongs there only when its setup is measurably shared and
 expensive. A member that names no collected test is ignored, and
 `test_quality_ci` checks that each member still names a real module-level
 test and that no test file belongs to two groups.
+
+The script tests then filled one part
+([#3133](https://github.com/epiphany40223/parishkit/issues/3133)). Every case
+without a hint weighed 1/16 s, but each of `test_upgrade_script.py`'s 413
+cases took about 1.45 s, so on 2026-12-12 its part took 1,363 to 1,513 s in
+three runs while other parts took 296 to 1,045 s. In the carrier logs of 26
+runs of 2026-12-08 to 2026-12-12, seventeen files took two thirds of the
+baseline's time. So `quality_sharding.BASELINE_FILE_CASE_SECONDS` now gives
+files of many slow cases their own seconds per case. `BASELINE_CASE_SECONDS`
+still wins, and holds the few slow cases of `test_quality_select.py`, whose
+other cases are quick. Every other case weighs 1/32 s.
+
+In those runs the same files took 0.65 to 1.45 times their median, depending
+on the runner. The real split of that day's suite projects to these slowest
+parts, collection included:
+
+| Suite | Weights | Ordinary runner | Slowest runner seen |
+| --- | --- | --- | --- |
+| 55,700 tests | before | 1,581 s (88%) | 2,293 s (over) |
+| 55,700 tests | after | 786 s (44%) | 1,139 s (63%) |
+| 39 more upgrade cases | before | 1,457 s (81%) | 2,112 s (over) |
+| 39 more upgrade cases | after | 840 s (47%) | 1,218 s (68%) |
+
+Add up to a fifth for parts that used to finish alone on their runner: equal
+parts now share it to the end.
+
+To measure again, take both carrier jobs' logs (`gh api
+--allow-escape-sequences repos/OWNER/REPO/actions/jobs/ID/logs`) from ten or
+more runs. A part logs a line of dots as each file ends, or each time the line
+fills, so a file took the time from the line before its first to its last.
+Divide by the runner's factor, the median over all files of their time there
+against their median time, then by the file's cases. Correct a rate that is
+off by about 30% or 15 s in all.
+
+A file stays whole, so weights cannot help once one outgrows a part.
+`test_upgrade_script.py` is nearly there; at about 800 cases its part would
+reach 70% of the deadline on an ordinary runner, so split the file before then.
 
 ### Deadline margin warnings
 

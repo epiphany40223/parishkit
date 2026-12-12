@@ -581,10 +581,10 @@ def partition(
 # Scheduling hints for the non-database baseline's parts (#2508): the median
 # seconds of its slowest cases in the 46 job-one logs of 2026-11-30 and
 # 2026-12-01, keyed by exact case like CASE_SECONDS. Every other baseline
-# node, the database tests it only skips included, costs the measured
-# average of about 1/16 s. Unweighted, the first of these landed wherever
-# the node digest dealt it, and the slowest of three parts ran 4 to 14% over
-# their mean. Like the database hints, these change placement only. The
+# node costs its file's rate below, or else BASELINE_DEFAULT_SECONDS.
+# Unweighted, the first of these landed wherever the node digest dealt it,
+# and the slowest of three parts ran 4 to 14% over their mean. Like the
+# database hints, these change placement only. The
 # task-creator scans' 155 and 21 s hints went when #2675 made them share one
 # parse and one import index. #2739 refitted the hints off by more than
 # about 30% or 15 s from the slowest-20 durations of the nine full runs of
@@ -594,23 +594,66 @@ def partition(
 # and teardown, rounded up. After #2732, #2733 and #2734 the validation-code,
 # traceability and retired-word scans took about 5 s or less (when they
 # showed in their part's slowest 20 at all), so they lost their hints;
-# cases that took 15 s or more gained one.
+# cases that took 15 s or more gained one. #3133 refitted them by the same
+# rule from the runs named below, and added test_quality_select.py's eight
+# cases of 25 s or more, most of that file's time.
 BASELINE_CASE_SECONDS = {
-    "test_real_suite_import_graph_traces_shared_test_helpers": 22,
+    "test_real_tree_measured_qualifying_diff_runs_only_the_carriers": 106,
+    "test_real_tree_fake_gmail_helper_keeps_every_shard_job": 58,
+    "test_real_tree_help_topic_keeps_every_shard_job": 49,
+    "test_real_test_parishsoft_source_change_selects_its_database_tests": 45,
+    "test_real_suite_import_graph_traces_shared_test_helpers": 33,
+    "test_real_tree_template_rule_with_a_synthetic_map": 29,
+    "test_real_database_test_modules_stay_out_of_shared_test_code": 29,
+    "test_real_tree_module_rule_with_a_synthetic_map": 29,
+    "test_real_source_test_modules_stay_out_of_shared_test_code": 26,
     "test_the_scan_reads_every_kind_of_admin_text": 16,
     # #2794 stopped laying out every row of its 306-page PDF (95 s before).
     "test_annual_and_multi_year_documents_render_all_observations[3653]": 25,
-    "test_no_product_imports_another_and_shared_code_imports_neither": 34,
+    "test_no_product_imports_another_and_shared_code_imports_neither": 20,
     "test_reference_volume_preserves_latest_pledges_and_first_responses"
-    "[historical]": 18,
-    "test_reference_volume_preserves_latest_pledges_and_first_responses[current]": 17,
+    "[historical]": 13,
+    "test_reference_volume_preserves_latest_pledges_and_first_responses[current]": 12,
     "test_release_refuses_a_tree_that_needs_an_earlier_release": 16,
     "test_release_refuses_a_chosen_commit_before_the_previous_release": 16,
     "test_stewardship_python_starts_no_ssh": 16,
     "test_only_the_gateway_builds_the_put_session_and_only_the_worker_writes": 15,
     "test_share_wording_beyond_a_spreadsheet_cell_continues_in_later_rows": 15,
 }
-BASELINE_DEFAULT_SECONDS = Fraction(1, 16)
+# Seconds per case of the baseline files whose many cases are all slow, such
+# as those that run a real script (#3133): what the file's cases without a
+# hint above took on average. At the former 1/16 s each,
+# test_upgrade_script.py weighed 26 s and took 600, and its part took 84% of
+# its deadline. A rate, not a total, so a file's weight follows its size.
+# Fitted to 26 runs of 2026-12-08 to 2026-12-12 (full dispatches and pull
+# requests), each runner's speed divided out, for the files of 30 s or more
+# at twice the default or more; docs/guides/stewardship-test-efficiency.md
+# says how to measure again.
+BASELINE_FILE_CASE_SECONDS = {
+    f"tests/{name}.py": Fraction(seconds)
+    for name, seconds in {
+        "stewardship/test_backup": "2.2",
+        "stewardship/test_browser_ci": "0.2",
+        "stewardship/test_local_branch_inventory": "6.5",
+        "stewardship/test_local_script": "0.25",
+        "stewardship/test_local_topology": "0.7",
+        "stewardship/test_ops_scripts": "1.9",
+        "stewardship/test_participation_rendering": "0.3",
+        "stewardship/test_pk_admin": "0.4",
+        "stewardship/test_pk_restore": "0.7",
+        "stewardship/test_quality_ci": "0.5",
+        "stewardship/test_quality_paths": "0.6",
+        "stewardship/test_runtime_provisioning": "4.5",
+        "stewardship/test_runtime_retarget": "5",
+        "stewardship/test_source_cadence": "0.5",
+        "stewardship/test_upgrade_script": "1.5",
+        "test_ci_affected": "0.8",
+    }.items()
+}
+# Every other baseline node: the same runs' average, with the database tests
+# it only skips (about 5 ms each) counted in. It was 1/16 s before #3133 took
+# the slow files out.
+BASELINE_DEFAULT_SECONDS = Fraction(1, 32)
 
 # Baseline tests that share one expensive setup per process (#2801). Each
 # baseline part is its own pytest process, so a setup shared through
@@ -655,8 +698,10 @@ BASELINE_AFFINITY = {
 
 def baseline_seconds(nodeid):
     """Estimate one baseline node's seconds for the part split."""
-    case = nodeid.rsplit("::", 1)[-1]
-    return BASELINE_CASE_SECONDS.get(case, BASELINE_DEFAULT_SECONDS)
+    path, case = nodeid.split("::", 1)[0], nodeid.rsplit("::", 1)[-1]
+    return BASELINE_CASE_SECONDS.get(
+        case, BASELINE_FILE_CASE_SECONDS.get(path, BASELINE_DEFAULT_SECONDS)
+    )
 
 
 def affinity_group(nodeid, affinity):
@@ -683,9 +728,10 @@ def baseline_partition(nodeids: list[str], index: int, count: int) -> list[str]:
     the database hints above would misweight the database tests, which the
     baseline collects and only skips. Heaviest file first, each goes to the
     least-loaded part, ties dealt by the stable file-name digest, whatever
-    order pytest collected them in. In December 2026 the heaviest file was
-    about a fifth of a part, and the parts' estimates ended equal to the
-    second.
+    order pytest collected them in. On 2026-12-12 the heaviest file,
+    test_upgrade_script.py, was about four fifths of a part, and the parts'
+    estimates ended equal to the second; a file heavier than a part's share
+    would have to be split.
 
     Each BASELINE_AFFINITY group's files travel as one unit (#2801), named
     by its first file and weighed as the shared setup once plus its files'

@@ -625,6 +625,57 @@ def test_split_baseline_names_each_parts_files_and_tests(parts):
     assert split == split_baseline(BASELINE, parts)
 
 
+@pytest.mark.parametrize("grown", [-60, 0, 60, 120])
+def test_baseline_parts_weigh_files_of_slow_cases_by_their_size(grown):
+    """Files of many slow cases count at their own rate (#3133), so by the
+    seconds CI measured on 2026-12-12 no part takes much more than its
+    share, also after the heaviest file grows or shrinks by dozens of cases;
+    every test still runs in exactly one part."""
+    stewardship = "tests/stewardship/test_"
+    measured = {
+        # file: (cases, measured seconds per case)
+        f"{stewardship}upgrade_script.py": (413 + grown, 1.45),
+        f"{stewardship}ops_scripts.py": (156, 2.0),
+        "tests/test_ci_affected.py": (379, 0.76),
+        f"{stewardship}quality_paths.py": (242, 0.7),
+        f"{stewardship}pk_restore.py": (230, 0.69),
+        f"{stewardship}backup.py": (70, 2.18),
+    }
+    nodes = [
+        f"{path}::test_{n}" for path, (size, _) in measured.items() for n in range(size)
+    ]
+    nodes += [f"tests/test_{n % 1200}.py::test_{n}" for n in range(48000)]
+    shares = [baseline_partition(nodes, part, 4) for part in range(1, 5)]
+    assert sorted(node for share in shares for node in share) == sorted(nodes)
+    loads = [
+        sum(measured.get(file_of(node), (0, 0.03))[1] for node in share)
+        for share in shares
+    ]
+    assert max(loads) <= 1.1 * sum(loads) / len(loads)
+
+
+def test_a_baseline_file_rate_yields_to_a_case_hint(monkeypatch):
+    """A node costs its own case hint, else its file's rate, else the
+    default (#3133)."""
+    monkeypatch.setattr(sharding, "BASELINE_CASE_SECONDS", {"test_x[a]": 7})
+    monkeypatch.setattr(sharding, "BASELINE_FILE_CASE_SECONDS", {"tests/test_y.py": 2})
+    assert sharding.baseline_seconds("tests/test_y.py::test_x[b]") == 2
+    assert (
+        sharding.baseline_seconds("tests/test_z.py::test_y")
+        == sharding.BASELINE_DEFAULT_SECONDS
+    )
+    assert sharding.baseline_seconds("tests/test_y.py::test_x[a]") == 7
+
+
+def test_every_baseline_file_rate_names_a_real_test_file():
+    """A stale ``BASELINE_FILE_CASE_SECONDS`` path (a renamed or split file)
+    would silently weigh that file as an ordinary one again (#3133). A rate
+    near the default would be noise, so each is at least twice it."""
+    for path, seconds in sharding.BASELINE_FILE_CASE_SECONDS.items():
+        assert (ROOT / path).is_file(), path
+        assert seconds >= 2 * sharding.BASELINE_DEFAULT_SECONDS, path
+
+
 def test_split_baseline_refuses_an_empty_part():
     """Fewer files than parts would leave a part with nothing to collect;
     pytest given no files would collect the whole tree, so refuse."""
@@ -849,7 +900,7 @@ def test_baseline_affinity_groups_stay_together_and_balanced(monkeypatch, parts)
     function = [f"tests/test_fn.py::test_scan[{n}]" for n in range(25)]
     function.append("tests/test_fn.py::test_scan")
     siblings = [f"tests/test_fn.py::test_scanner_{n}" for n in range(40)]
-    ordinary = [f"tests/test_{n % 300}.py::test_{n}" for n in range(3000)]
+    ordinary = [f"tests/test_{n % 600}.py::test_{n}" for n in range(6000)]
     nodes = module + function + siblings + ordinary
     shares = [baseline_partition(nodes, part, parts) for part in range(1, parts + 1)]
     assert sorted(node for share in shares for node in share) == sorted(nodes)
@@ -1176,6 +1227,7 @@ def test_stack_dump_keeps_headroom_from_slow_tests_and_the_deadline():
         *sharding.CASE_SECONDS.values(),
         *sharding.MODULE_SECONDS.values(),
         *sharding.BASELINE_CASE_SECONDS.values(),
+        *sharding.BASELINE_FILE_CASE_SECONDS.values(),
     )
     assert 2 * slowest <= ci.STACK_DUMP_SECONDS <= ci.SHARD_TIMEOUT // 2, (
         f"slowest hint {slowest}s needs STACK_DUMP_SECONDS reconsidered"
