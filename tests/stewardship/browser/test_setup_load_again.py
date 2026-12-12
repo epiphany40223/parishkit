@@ -5,8 +5,12 @@ good, so its Load again form posts where the real one does; the fixture
 server answers with a Post/Redirect/Get redirect to the page as it is once
 the final load runs again (setup_live_components). The test then answers
 the page's polls with the new run working and failing again, and measures
-the boxes and the line above them after each swap: nothing moves.
+the boxes and the line above them after each swap: nothing moves. A Load
+again that is refused, or that never reaches the server, says so under the
+button, and nothing moves either.
 """
+
+import json
 
 import pytest
 
@@ -20,7 +24,7 @@ from .setup_live_components import (
 from .test_in_place import MARK, MARKED
 from .test_setup_live_status import answer
 from .test_setup_stage_no_shift import next_poll, places
-from .waits import focused, has_attribute, same_place
+from .waits import focused, has_attribute, same_place, visible
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -64,7 +68,8 @@ def test_load_again_runs_the_final_load_again_in_place(
     final = page.locator('[data-finishing-step="source"]')
     button = page.get_by_role("button", name="Load again")
     assert button.count() == 1 and final.get_by_role("button").count() == 1
-    assert page.locator(".notice-error", has_text="Setup could not finish").is_visible()
+    failure = page.locator(".notice-danger", has_text="Setup could not finish")
+    assert failure.is_visible()
     assert axe_violations(page, axe_source) == []
     boxes, parts = places(page, STEPS), places(page, PARTS)
     button.click()
@@ -88,3 +93,55 @@ def test_load_again_runs_the_final_load_again_in_place(
         assert same_place(places(page, PARTS), parts), state
     assert final.get_by_role("button", name="Load again").count() == 1
     assert page.evaluate(MARKED) == "kept"
+
+
+def unreachable(route):
+    """The server never answers."""
+    route.abort()
+
+
+def refused(route):
+    """The server's answer when another tab has already loaded again."""
+    body = json.dumps({"errors": [{"code": "stale_version"}]})
+    route.fulfill(status=409, content_type="application/json", body=body)
+
+
+@pytest.mark.parametrize("width", [320, 1366])
+@pytest.mark.parametrize(
+    "failure,message,words",
+    [
+        (unreachable, "[data-in-place-error]", "The server could not be reached"),
+        (refused, "[data-in-place-refusal]", "This was not done"),
+    ],
+    ids=["unreachable", "refused"],
+)
+def test_a_load_again_that_fails_says_so_clear_of_the_button(
+    page, component_origin, failure, message, words, width
+):
+    """The message comes after the button, at least 8 px from it and inside
+    the final load's box, in the room the box already reserves: the button,
+    the boxes and what follows them stay where they were (UI-R-011)."""
+    page.set_viewport_size({"width": width, "height": 900})
+    page.clock.install(time=NOW)
+    page.goto(component_origin + LOAD_AGAIN)
+    page.evaluate(MARK)
+    page.route(
+        "**" + LOAD_AGAIN,
+        lambda route: (
+            failure(route) if route.request.method == "POST" else route.fallback()
+        ),
+    )
+    button = page.get_by_role("button", name="Load again")
+    button.scroll_into_view_if_needed()
+    still = f"{STEPS}, {PARTS}, .setup-load-again form button, .setup-cancel"
+    before = places(page, still)
+    button.click()
+    note = page.locator(f'[data-finishing-step="source"] {message}')
+    visible(note)
+    assert words in note.inner_text()
+    assert page.evaluate(MARKED) == "kept"
+    assert same_place(places(page, still), before)
+    pressed, said = button.bounding_box(), note.bounding_box()
+    box = page.locator('[data-finishing-step="source"]').bounding_box()
+    assert said["y"] - (pressed["y"] + pressed["height"]) >= 7.9
+    assert said["y"] + said["height"] <= box["y"] + box["height"]

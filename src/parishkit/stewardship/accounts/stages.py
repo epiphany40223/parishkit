@@ -1,7 +1,8 @@
 """Stage boxes: one box per major stage of a long piece of work, in order.
 
 The shared component (``components/stage-boxes.html``, ``.stage-boxes`` in
-ui-v1.css) draws a row of boxes, left to right and wrapping on a phone,
+stewardship-parts.css, or in ui-v1.css on a page not yet converted to the
+new Admin base) draws a row of boxes, left to right and wrapping on a phone,
 each named with its stage and its state in words (UX conventions, "Stage
 boxes"). Loading parish data and Finishing setup (the setup wizard),
 Load ParishSoft data (the Campaign setup stepper, #1404 PR 5), the Go

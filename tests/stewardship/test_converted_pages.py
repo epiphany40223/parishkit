@@ -109,6 +109,9 @@ CONVERTED_GROUPS = {
         "report-export-error.html",
         "report-export-gone.html",
     ),
+    # A9: the initial setup wizard; slice 1, Finishing setup, the one page
+    # with no step bar (#3075).
+    "setup": ("setup-cancel.html",),
     # A5m: the Mail pages (#2766, #2770).
     "mail": (
         "delivery-control.html",
@@ -177,6 +180,8 @@ CONVERTED_PARTS_GROUPS = {
         "report-figures-status.html",
         "campaign-comparison-bands.html",
     },
+    # A9, slice 1: the status region the page polls, and a step's words.
+    "setup": {"setup-finishing-status.html", "setup-finishing-step.html"},
     # A5m.
     "mail": {
         "family-send-progress.html",

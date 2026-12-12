@@ -67,6 +67,22 @@ decides by a page's base template:
   date inputs (the UI-R-018 [exception](#exceptions)), and keep every
   reserved line: the time's reading, the repeat summary, the gate hints
   and the test status.
+- **Finishing setup is converted ahead of the setup wizard's steps.** The
+  page that follows a confirmed first setup
+  ([#3075](https://github.com/epiphany40223/parishkit/issues/3075)) draws
+  no step bar, so it converts first; the setup wizard's other pages, which
+  all draw the bar, convert together. Its
+  [stage boxes](../ui-conventions/spec.md#stage-boxes) are one Progress
+  panel and keep their equal rows and reserved words. The line above them
+  is the family's error notice when setup could not finish, and its
+  information notice while the final load runs again, in one reserved
+  place. Once setup is complete, the family's success notice takes the
+  boxes' place, with Continue at the right. Cancel setup is a panel of its
+  own below, with the page's only red button, and goes when setup is
+  complete. A recorded cancellation is a warning notice, since the original
+  settings are still being put back. Sign out is secondary: it is never the
+  page's next step
+  ([UI-R-020](../../ui-conventions/spec.md#buttons-and-status)).
 - **The Pages and emails pages keep the email as it is read.** On the
   converted base, Pages and emails, the page and email editor with its
   review, Content history and its earlier versions, Preview and test
@@ -100,7 +116,8 @@ decides by a page's base template:
   cards, the binary choice, the export row, the About panel, the review
   worklist, the table selection bar, sort headings, the time entry's
   reading line, the repeat rule, the schedule preview, the HTML content
-  editor and the email sample) keeps its classic classes. On a converted
+  editor, the email sample and the [stage boxes](../ui-conventions/spec.md#stage-boxes))
+  keeps its classic classes. On a converted
   page `stewardship-parts.css`, which only `admin-page.html` loads, draws it in
   the family look from family tokens; a classic page never loads that
   sheet. The toggletip is the exception: both draw the shared toggletip's

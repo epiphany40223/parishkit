@@ -1,18 +1,19 @@
-{% extends 'stewardship/admin-base.html' %}{% load i18n static stewardship %}
+{% extends 'stewardship/admin-page.html' %}{% load i18n static stewardship %}
 {% block title %}{% translate "Finishing setup" %}{% endblock %}
-{% block head %}{% include 'stewardship/setup-head.html' %}<script src="{% static 'stewardship/live-status-v1.js' %}" defer></script>{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-setup.css' %}"><script src="{% static 'stewardship/live-status-v1.js' %}" defer></script>{% endblock %}
+{% block heading %}{% translate "Finishing setup" %}{% endblock %}
 {% block content %}
-<h1>{% translate "Finishing setup" %}</h1>
 {% aboutpage "setup-finishing" %}{% if attempt.state != 'expired' %}<p>{% translate "You confirmed setup. The server is now installing the credentials and applying the configuration in the background. The system stays in Testing mode and no campaign opens to parishioners. This page updates by itself while setup finishes." %}</p>{% else %}<p>{% translate "Worker and mail containers: only if whoever manages the server recreated those containers by hand during this setup, for a key file at its own path, ask them to recreate them again after cleanup, as the “First database and application startup” section of the operator guide describes." %}</p>{% endif %}{% endaboutpage %}
+{% if attempt.state != 'expired' %}<p class="visually-hidden" role="status" data-live-announcer="setup-finishing"></p>{% endif %}
+<div class="setup-page">
 {% if attempt.state == 'expired' %}
-<p class="notice">{% translate "The worker and mail services let go of the setup keys by themselves once cleanup finishes, so there is nothing you need to do." %}</p>
-<p class="notice" role="status">{% translate "Cancellation is recorded. Background cleanup must restore the original configuration and remove temporary setup data before a new attempt can finish." %}</p>
-<p><a href="{% url 'admin:setup' %}">{% translate "Check setup status" %}</a></p>
+<div class="notice notice-info"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-info"/></svg><div class="notice-body"><p>{% translate "The worker and mail services let go of the setup keys by themselves once cleanup finishes, so there is nothing you need to do." %}</p></div></div>
+<div class="notice notice-warning" role="status"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><div class="notice-body"><p>{% translate "Cancellation is recorded. Background cleanup must restore the original configuration and remove temporary setup data before a new attempt can finish." %}</p></div></div>
+<p class="setup-way"><a href="{% url 'admin:setup' %}">{% translate "Check setup status" %}</a></p>
 {% else %}
-<p class="visually-hidden" role="status" data-live-announcer="setup-finishing"></p>
-
 {% include 'stewardship/setup-finishing-status.html' %}
-<div data-live-mirror-target="setup-cancel">{% include 'stewardship/setup-cancel-form.html' %}</div>
+<div class="panel setup-cancel" data-live-mirror-target="setup-cancel">{% include 'stewardship/setup-cancel-form.html' %}</div>
 {% endif %}
-<form method="post" action="{% url 'admin:logout' %}"{% if admin_chrome.setup_attempt %} data-signout-confirm="setup-signout-dialog" data-signout-attempt="{{ admin_chrome.setup_attempt }}"{% endif %}>{% csrf_token %}{% button type="submit" %}{% translate "Sign out" %}{% endbutton %}</form>
+<form method="post" action="{% url 'admin:logout' %}"{% if admin_chrome.setup_attempt %} data-signout-confirm="setup-signout-dialog" data-signout-attempt="{{ admin_chrome.setup_attempt }}"{% endif %}>{% csrf_token %}{% comment %}Sign out is never the next step, so it is secondary (UI-R-020).{% endcomment %}{% button type="submit" variant="secondary" %}{% translate "Sign out" %}{% endbutton %}</form>
+</div>
 {% endblock %}
