@@ -2,7 +2,10 @@
   The outcome of one Restore review or Held emails step (#537, #757), drawn
   at the end of the panel whose control was used, after its
   controls, so it never moves them. `step` is the view's answer: found
-  (listed), settled, or a refusal.
+  (listed), settled, or a refusal. On the Held emails page
+  (`after_release`) the settled line takes focus, since the send's button
+  is then unavailable; focus reads it out, so it is no live region there
+  and the confirm's form says nothing else (data-in-place-spoken, #3117).
 {% endcomment %}{% if step.refused == "signed_out" %}{% translate "Nothing was changed." as signed_out_outcome %}{% include 'stewardship/components/signed-out-refusal.html' with marker="restore-refused" outcome=signed_out_outcome %}
 {% elif step.refused == "changed" %}<p class="notice" data-restore-refused="changed">{% translate "Something changed since you looked (another Administrator, or more held emails were found). Nothing was changed; review the counts and try again." %}</p>
 {% elif step.refused == "superseded" %}<p class="notice notice-error" data-restore-refused="superseded">{% translate "A later reminder already reached some of these Families or is on its way, so sending this one again would arrive out of order. Nothing was changed; assume these were sent instead." %}</p>
@@ -10,5 +13,5 @@
 {% elif step.refused == "needs_holds" %}<p class="notice notice-error" data-restore-refused="needs_holds">{% blocktranslate count n=review.needed trimmed %}The site cannot be released yet: {{ n }} email still needs a hold. Nothing was changed; find the emails that may have gone out again, then release.{% plural %}The site cannot be released yet: {{ n }} emails still need a hold. Nothing was changed; find the emails that may have gone out again, then release.{% endblocktranslate %}</p>
 {% elif step.refused == "blocked" %}<p class="notice notice-error" data-restore-refused="blocked">{% translate "The site cannot be released yet: a campaign change or a purge is still running. Nothing was changed; ask the server operator." %}</p>
 {% elif step.refused == "invalid" %}<p class="notice notice-error" data-restore-refused="invalid">{% if step.refusal_text %}{{ step.refusal_text }}{% else %}{% translate "That request could not be read. Nothing was changed; try again." %}{% endif %}</p>
-{% elif step.settled %}<p class="notice" data-restore-settled role="status">{% blocktranslate count n=step.settled trimmed %}{{ n }} held email settled.{% plural %}{{ n }} held emails settled.{% endblocktranslate %}</p>
+{% elif step.settled %}<p class="notice" data-restore-settled{% if after_release %} tabindex="-1" data-in-place-focus{% else %} role="status"{% endif %}>{% blocktranslate count n=step.settled trimmed %}{{ n }} held email settled.{% plural %}{{ n }} held emails settled.{% endblocktranslate %}</p>
 {% elif step.listed is not None %}<p class="notice" data-restore-listed role="status">{% blocktranslate count n=step.listed trimmed %}Found {{ n }} more email that may have gone out.{% plural %}Found {{ n }} more emails that may have gone out.{% endblocktranslate %}</p>{% endif %}

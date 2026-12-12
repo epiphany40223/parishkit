@@ -18,6 +18,7 @@ from .held_emails_components import (
     SETTLED,
     SIGNED_OUT,
 )
+from .test_campaign_stepper import CHANGED_SPOKEN, SNAPSHOT_SPOKEN
 from .test_restore_review import (
     AXE,
     THE_FOOT,
@@ -195,6 +196,54 @@ def test_a_delivery_warning_above_moves_nothing(page, component_origin):
     painted(page)
     assert warning.bounding_box()["height"] > 20
     assert _on_screen(table) == pytest.approx(before, abs=1)
+
+
+@pytest.mark.parametrize("size", [(1280, 900), (1280, 660), (320, 640)])
+def test_confirm_focuses_the_outcome_and_says_it_once(page, component_origin, size):
+    """After Confirm the outcome line takes focus, in view, moving nothing.
+
+    The send's button is unavailable then, and focus on the region's hidden
+    heading scrolled the page up to it, the outcome sometimes out of view
+    (#3117). Focus reads the line, so no live region says it as well.
+    """
+    region, _ = _open(page, component_origin, size, PREVIEW, 0)
+    kept = _not_reloaded(page)
+    region.get_by_label("Why (kept in the System logs)").fill("In the log.")
+    confirm = region.get_by_role("button", name="Confirm: assume sent")
+    # Firefox scrolls the typed field into view at its next refresh (#1037).
+    painted(page)
+    confirm.scroll_into_view_if_needed()
+    painted(page)
+    table = region.locator("table")
+    before = _on_screen(table)
+    page.evaluate(SNAPSHOT_SPOKEN)
+    confirm.click()
+    outcome = region.get_by_text("12 held emails settled.", exact=True)
+    expect(outcome).to_be_focused()
+    expect(outcome).to_be_in_viewport(ratio=1)
+    painted(page)
+    if _on_screen(table) != pytest.approx(before, abs=1):
+        # Only on a phone, whose sticky top bar can cover the outcome's place:
+        # focus brings the line just below the bar, and no further.
+        assert size[0] == 320
+        bar = "parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop)"
+        assert _on_screen(outcome) == pytest.approx(page.evaluate(bar), abs=1)
+    # Past ui-v1.js's short announcement delay.
+    page.wait_for_timeout(300)
+    assert page.evaluate(CHANGED_SPOKEN) == []
+    assert kept()
+
+
+def test_a_refused_confirm_returns_focus_to_the_sends_button(page, component_origin):
+    """Nothing was settled, so the send's button, available again, has focus."""
+    region, assume = _open(
+        page, component_origin, (1280, 900), PREVIEW, 0, answer=(409, CHANGED)
+    )
+    region.get_by_label("Why (kept in the System logs)").fill("In the log.")
+    region.get_by_role("button", name="Confirm: assume sent").click()
+    expect(region.get_by_text("Something changed since you looked")).to_be_visible()
+    expect(assume).to_be_focused()
+    expect(assume).to_be_in_viewport(ratio=1)
 
 
 def test_refusals_answer_inside_the_region(page, component_origin):

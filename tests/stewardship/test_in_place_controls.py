@@ -221,6 +221,33 @@ def test_every_in_place_control_names_its_region_as_a_fragment():
     assert found >= 8
 
 
+def test_a_settled_send_is_said_once_on_each_page():
+    """The shared outcome line takes focus on Held emails, whose send button
+    is then unavailable, and is no live region there; on Restore review focus
+    returns to a button, so the line stays a status (#3117)."""
+    outcome = "stewardship/components/restore-review-outcome.html"
+    step = {"settled": 12}
+    held = render_to_string(outcome, {"step": step, "after_release": True})
+    assert (
+        '<p class="notice" data-restore-settled tabindex="-1" data-in-place-focus>'
+        in (held)
+    )
+    assert "role=" not in held
+    review = render_to_string(outcome, {"step": step})
+    assert '<p class="notice" data-restore-settled role="status">' in review
+    # Each page's include, and the confirm form that goes with it.
+    include = f'{{% include "{outcome}" with after_release=True %}}'
+    assert include in (TEMPLATES / "held-emails.html").read_text()
+    assert include not in (TEMPLATES / "restore-review.html").read_text()
+    groups = (TEMPLATES / "components/held-email-groups.html").read_text()
+    confirm = groups[groups.index('data-in-place="restore-group-confirm"') :]
+    assert (
+        "{% if after_release %}data-in-place-spoken{% else %}"
+        "data-in-place-message=\"{% translate 'Held emails settled.' %}\"{% endif %}"
+        in confirm
+    )
+
+
 def included_in_region(path, fragment):
     """Whether every template that includes ``path`` names ``fragment``.
 
