@@ -2791,9 +2791,10 @@ tests in `browser/test_tabs.py`. **Precedent.**
   browser fetches the page at that tab's address and swaps in only its
   panel ([in-place controls](#in-place-controls), `data-in-place-only`).
   A panel once drawn stays until the next load, so choosing its tab again
-  shows it with no request. When a panel cannot be fetched (no answer, or
-  a refusal), the page is reloaded at the tab's address, as an ordinary
-  load would draw it. Each panel is a region marked
+  shows it with no request, unless a change was applied since (below).
+  When a panel cannot be fetched (no answer, or a refusal), the page is
+  reloaded at the tab's address, as an ordinary load would draw it.
+  Each panel is a region marked
   `data-in-place-own`: a control inside a panel refreshes only the region it
   names, and another answer never empties a panel already drawn. While a
   save is in flight a tab is not switched, and the live region says "Still
@@ -2820,7 +2821,25 @@ tests in `browser/test_tabs.py`. **Precedent.**
   it does nothing. A tab that does not apply to this page is left out, not
   greyed ([conditional fields](#conditional-fields)).
 - **Counts.** A tab may show a count after its label (a number of items in
-  its panel), which is part of its accessible name.
+  its panel), which is part of its accessible name. Every answer the page
+  takes in place (an applied change, a sort, another tab's panel) brings the
+  counts of every tab up to date, whichever tab is shown, with nothing for
+  the page to do. A number that could not be read is left out, never shown
+  as 0 ([#3146](https://github.com/epiphany40223/parishkit/issues/3146)).
+- **After a change.** A change applied on one tab can make another tab's
+  panel out of date. The change redraws the shown panel's regions, and every
+  other panel already drawn is fetched again the next time its tab is
+  chosen, at the address it was last shown at: its table keeps its page,
+  size and sort, and a ticked row it still lists stays ticked. The shared
+  script does this for every page with tabs (#3146).
+- **Dialogs.** A dialog belongs to its tab and is never open on a tab that
+  is not shown, where it would hold the page unseen. While one is open,
+  Back and Forward leave the tab as it is; and a review whose tab the
+  reader left before it answered is dropped, having applied nothing
+  (#3146).
+- **Links to a tab.** A link to something on a tab names the tab in its
+  address (`?tab=<key>`); a fragment alone cannot open one, since the
+  panel it names is not drawn.
 - **Look.** The row is the family's
   [tabs](../../ui-conventions/spec.md#family-components). Every tab keeps
   one size and weight, so choosing one changes only colours. The chosen
@@ -6477,6 +6496,12 @@ Administrator asked for one-line rows on #952). A long email or Name is cut
 off with "…"; the full value stays the cell's text, appears in a `title`
 tooltip, and is shown whole on the user's Edit page
 ([Users table](../admin-portal/spec.md#users-table), #952, #963).
+The shared `cell-ellipsis` class draws such a value, alike in every table
+that has one: it takes the room its table has, and is cut short only when
+the table runs out of room. A value of up to 12rem is never cut to make
+room for another column (18rem in a narrow window, where the table scrolls
+inside its box). No page sets a width of its own for it
+([#3146](https://github.com/epiphany40223/parishkit/issues/3146)).
 On Ministry requests a Member name once did the same, with the shared
 `cell-ellipsis` class
 ([Follow-up workflows](../admin-portal/spec.md#follow-up-workflows), #932);

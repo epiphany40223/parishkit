@@ -2316,7 +2316,7 @@ which the access gate shows; "setup stepper" pages are the wizard's;
 | `past_campaigns` | Past campaigns | Menu: Past campaigns | Administrator | (new, [#1018](https://github.com/epiphany40223/parishkit/issues/1018)) | `/admin/parish/past-campaigns/` | (same) | Imports the archive workbooks of past campaigns ([campaign history](../campaign-history/spec.md#past-campaigns-page)). Its Review (`review/`, the one upload route), Apply (`imports/`) and Remove (`removal/`, the table's confirmation dialog) are POST-only form actions: Review answers the review dialog's card (or its refusal), Apply and Remove a redirect to the page ([#750](https://github.com/epiphany40223/parishkit/issues/750)). |
 | `source_refresh` | Refresh from ParishSoft | Menu: Refresh from ParishSoft | Administrator | ParishSoft refresh | `/admin/parish/parishsoft-refresh/` | (same) |  |
 | `parishsoft_fixes` | Data to fix in ParishSoft | Menu: Data to fix in ParishSoft | Administrator, Staff | (new, #1011) | (none) | `/admin/parish/data-to-fix/` | New page ([Data to fix in ParishSoft](#data-to-fix-in-parishsoft), #1011); no parent page, so its trail is Home, Parish data, as for the other Parish data entries. |
-| `users` | Users | Menu: Users | Administrator | Portal users; Sign-in rules | `/admin/users` | `/admin/users/` | One table of users (#952), which replaces the planned split into Sign-in rules, Ministry assignments and Chairpersons (decision 13). |
+| `users` | Users | Menu: Users | Administrator | Portal users; Sign-in rules | `/admin/users` | `/admin/users/` | Three tabs: Users, Leaders to add and Email leaders (#3146). Its table of users (#952) replaces the planned split into Sign-in rules, Ministry assignments and Chairpersons (decision 13). |
 | `user_new` | New user | Users | Administrator | (new, #952) | (none) | `/admin/users/new/` | Its review applies through Users. |
 | `user_edit` | Edit user | Users | Administrator | (new, #952) | (none) | `/admin/users/<user>/edit/` | The New page filled in; `<user>` is the user's stable ID. |
 | `user_timeline` | Timeline | Users | Administrator | (new, [#1866](https://github.com/epiphany40223/parishkit/issues/1866)) | (none) | `/admin/users/<user>/timeline/` | One user's [Timeline](#user-timeline): sign-ins, Admin actions, role changes and emails; opened from each user's Email on Users, from Edit user, and from a user's address on Sent mail and the Mail message page (#1885); `<user>` is the user's stable ID. |
@@ -4189,7 +4189,7 @@ sign-in, records no audit event and never reads a leader.
 
 The Administrator's open choices on #2418 were settled this way: the tabs
 sit on Ministries rather than on Users, because the subject is the
-campaign's Ministries and Users is already three tables long; they are for
+campaign's Ministries and Users already has three tables; they are for
 Administrators only, as the page is, since Staff see leader counts only on
 Ministry requests (#1594); and they cover only the current campaign's
 Ministries, the only ones the leaders definition covers. A download and a
@@ -9429,8 +9429,28 @@ repeat: [Admin tables](../ui-conventions/spec.md#admin-tables),
 and [no layout shift](../ui-conventions/spec.md#no-layout-shift). Nothing on it
 autosaves.
 
-A small "See sign-in activity in System logs" link beside the page heading
-opens [sign-in activity](#sign-in-activity) on System logs, with only the
+The page has three [tabs](../ui-conventions/spec.md#tabs)
+([#3146](https://github.com/epiphany40223/parishkit/issues/3146)), since its
+three tables were one long page whose first screen showed only the first:
+
+| Tab | Address | What it shows |
+| --- | --- | --- |
+| **Users** (the default) | `?tab=users` | New user, the sign-in activity link and the [users table](#users-table) |
+| **Leaders to add** | `?tab=leaders` | [ParishSoft Ministry leaders without a user](#parishsoft-ministry-leaders-without-a-user) and their import |
+| **Email leaders** | `?tab=emails` | [Email Ministry leaders](#email-ministry-leaders) |
+
+Each tab's label carries how many rows its table has in all, such as
+"Leaders to add 17". The page reads all three tables whichever tab is shown,
+so the counts are always those of one read; the leaders' count is left out
+while the leaders cannot be read, and Email leaders' while there is nothing
+to email. An import, a deletion or an email sent brings the three counts up
+to date in place, and each table keeps its own page, size and sort. The view
+is audited (`users_viewed`) with the number of rows the shown tab drew.
+Rejected on #3146: three pages in the menu, sections that fold, and one long
+page with links down it.
+
+A small "See sign-in activity in System logs" link after New user opens
+[sign-in activity](#sign-in-activity) on System logs, with only the
 closed link filters in its address
 ([#953](https://github.com/epiphany40223/parishkit/issues/953)). The table
 rows have no sign-in activity control (Administrator, 2026-10-11, after
@@ -9449,9 +9469,11 @@ preview before it.
 
 ### Users table
 
-The page opens with **New user** above one table of users. Its columns are
-Email (the row header, the most relevant column), Name, Role, Last successful
-sign-in and the row actions. A designated Staff user's Role cell adds a small
+The Users tab opens with **New user**, then the
+[sign-in activity](#sign-in-activity) link, above one table of users. Its
+columns are Email (the row header, the most relevant column), Name, Role,
+Last successful sign-in and the row actions. A designated Staff user's Role
+cell adds a small
 **Family pledges** chip after the role; an Administrator's has none, since
 every Administrator holds it. Email, Name, Role and Last successful sign-in
 sort on the server; Role sorts by level (Administrator first on the first
@@ -9478,8 +9500,9 @@ sign in with a Google Account for their address and repeats the
 Administrator can pass it on (in the local laptop environment, only while
 it offers Google sign-in beside its test sign-in links).
 
-Each row is one line. An email or Name too long for its column is cut short
-with an ellipsis; the full value stays the cell's text for screen readers and
+Each row is one line. An email or Name is shown whole while the table has
+room for it, and is otherwise cut short with an ellipsis; the full value
+stays the cell's text for screen readers and
 copying, the cell's `title` attribute shows it whole as a hover tooltip, and
 the Edit page shows it whole. This is a recorded exception to
 [table fit and row height](../ui-conventions/spec.md#table-fit-and-row-height),
@@ -9869,7 +9892,7 @@ and review pages are removed (#922); what became of their records is in the
 
 ### ParishSoft Ministry leaders without a user
 
-Below the users table, a second table lists the people ParishSoft counts as
+The **Leaders to add** tab's table lists the people ParishSoft counts as
 Ministry leaders ([#922](https://github.com/epiphany40223/parishkit/issues/922),
 the leaders definition of PR #939) who have no user yet, with a way to import
 them (Administrator, 2026-10-10). A leader is listed once for each usable
@@ -9892,9 +9915,11 @@ menu's reason
 
 The columns, in the [shared order](../ui-conventions/spec.md#table-column-order),
 are the selection checkbox, Member (the Member's name, worded as the
-default Name the new user gets), Member DUID, Email, Ministries led and
-Role, which is always Ministry leader. Ministries led shows every Ministry
-the leader leads, by name in alphabetical order and comma-separated, with
+default Name the new user gets), Member DUID, Email and Ministries led.
+There is no Role column, since it said Ministry leader on every row; the
+line under the heading says that importing gives that role (#3146).
+Ministries led shows every Ministry the leader leads, by name in
+alphabetical order and comma-separated, with
 no ellipsis or clamp: a long list wraps onto as many lines as it needs, so
 the row grows taller, breaking only between names (a name never breaks
 inside itself), in a column wide enough that it never shrinks to one name a
@@ -9927,7 +9952,9 @@ review. Either way the dialog's title asks "Import 2 Ministry leaders?"
 Ministry leaders", the review says so, and closing it brings the lists up
 to date in place. **Apply** records one
 configuration change for the whole batch, with one audit entry naming the
-count and one audit row per new user, and both tables then refresh in place.
+count and one audit row per new user. The tab's table then refreshes in
+place, and the other tabs'
+[counts and tables](../ui-conventions/spec.md#tabs) follow.
 Import never changes an existing user, never grants more than Ministry
 leader, and so raises no security alert; the last-Administrator guard is
 unaffected. Each imported Name stays editable on that user's Edit page.
@@ -9953,15 +9980,15 @@ decision, 2026-12-02, adopting a design critique of PR #2547 in full).
    after its own sentence, "Next, you can review an email telling them how
    to sign in." While the server can already tell that no email could be
    sent, the review promises none and says why instead, and there is no
-   second step: "Mail is paused, so email them from Email Ministry leaders
+   second step: "Mail is paused, so email them from the Email leaders tab
    once it resumes." while [Pause and resume mail](#live-delivery-pause)
    holds the current campaign's Production mail; "The campaign is
    archived, so no email follows." or "There is no current campaign with
    Ministries, so no email follows." while the email section shows nothing
    to email. Apply then imports only.
 2. **Between the steps.** Once the import is applied the dialog stays
-   open. Behind it the tables are redrawn in place and the status line
-   above the leaders table, where the Administrator acted, says "3 leaders
+   open. Behind it the leaders table is redrawn in place, and the status line
+   above it, where the Administrator acted, says "3 leaders
    imported at 3:42 PM." ("1 leader imported at 3:42 PM."); the leaders
    table's form stays inert until the step finishes, so a second import
    cannot race it. The dialog's own reserved status line says "Imported.
@@ -9994,8 +10021,9 @@ decision, 2026-12-02, adopting a design critique of PR #2547 in full).
    the same dialog, for the same leaders and through the same server
    checks. It stays until the next change applied on the page (any
    review's or table action's Apply redraws the page and clears it) or the
-   page is reloaded: by then the Email Ministry leaders table is the place
-   to email them. The page never jumps to the email table at its foot.
+   page is reloaded: by then the Email leaders tab is the place to email
+   them. The whole flow stays on the Leaders to add tab; the page never
+   changes tab by itself.
    While the step is read again, the page's other reviews (Import selected,
    Email selected) and confirmations do nothing.
    When Send's answer was lost ("The server could not be reached. Reload
@@ -10045,7 +10073,8 @@ while no row is ticked, its reserved reason line under the buttons says
 "Select at least one leader to use Import selected."; with no row at all,
 both buttons are unavailable and the same line says there is nothing to
 import. If the leaders cannot be read, the section says so in place of the
-table and the users table above stays usable. It never asks for a reload:
+table, the tab's count is left out, and the other two tabs stay usable. It
+never asks for a reload:
 the section
 [brings the leaders in by itself](../ui-conventions/spec.md#pages-that-update-themselves)
 ([#1863](https://github.com/epiphany40223/parishkit/issues/1863)). Its
@@ -10104,8 +10133,8 @@ Administrator sees and confirms who gets access).
 Importing leaders sends nothing, and nothing else tells a Ministry leader
 that they can sign in, where, with which Google Account, or that requests
 are waiting for them
-([#1592](https://github.com/epiphany40223/parishkit/issues/1592)). Below the
-leaders table, a third section, **Email Ministry leaders**, lets an
+([#1592](https://github.com/epiphany40223/parishkit/issues/1592)). The
+**Email leaders** tab, headed **Email Ministry leaders**, lets an
 Administrator send each chosen Ministry leader user one email that says so.
 It is sent **by hand only** (Administrator decision, 2026-10-17, on #1592):
 only when an Administrator applies this section's review (which an applied
