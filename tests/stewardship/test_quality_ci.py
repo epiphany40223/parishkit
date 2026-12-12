@@ -628,13 +628,13 @@ def test_split_baseline_names_each_parts_files_and_tests(parts):
 @pytest.mark.parametrize("grown", [-60, 0, 60, 120])
 def test_baseline_parts_weigh_files_of_slow_cases_by_their_size(grown):
     """Files of many slow cases count at their own rate (#3133), so by the
-    seconds CI measured on 2026-12-12 no part takes much more than its
+    seconds measured on 2026-12-12 no part takes much more than its
     share, also after the heaviest file grows or shrinks by dozens of cases;
     every test still runs in exactly one part."""
     stewardship = "tests/stewardship/test_"
     measured = {
         # file: (cases, measured seconds per case)
-        f"{stewardship}upgrade_script.py": (413 + grown, 1.45),
+        f"{stewardship}upgrade_script.py": (452 + grown, 2.1),
         f"{stewardship}ops_scripts.py": (156, 2.0),
         "tests/test_ci_affected.py": (379, 0.76),
         f"{stewardship}quality_paths.py": (242, 0.7),
@@ -645,7 +645,7 @@ def test_baseline_parts_weigh_files_of_slow_cases_by_their_size(grown):
         f"{path}::test_{n}" for path, (size, _) in measured.items() for n in range(size)
     ]
     nodes += [f"tests/test_{n % 1200}.py::test_{n}" for n in range(48000)]
-    shares = [baseline_partition(nodes, part, 4) for part in range(1, 5)]
+    shares = [baseline_partition(nodes, part, 3) for part in range(1, 4)]
     assert sorted(node for share in shares for node in share) == sorted(nodes)
     loads = [
         sum(measured.get(file_of(node), (0, 0.03))[1] for node in share)
@@ -668,9 +668,10 @@ def test_a_baseline_file_rate_yields_to_a_case_hint(monkeypatch):
 
 
 def test_every_baseline_file_rate_names_a_real_test_file():
-    """A stale ``BASELINE_FILE_CASE_SECONDS`` path (a renamed or split file)
-    would silently weigh that file as an ordinary one again (#3133). A rate
-    near the default would be noise, so each is at least twice it."""
+    """A stale ``BASELINE_FILE_CASE_SECONDS`` path (a renamed or deleted
+    file) would silently weigh that file as an ordinary one again (#3133).
+    A file split off under a new name is not caught here. A rate near the
+    default would be noise, so each is at least twice it."""
     for path, seconds in sharding.BASELINE_FILE_CASE_SECONDS.items():
         assert (ROOT / path).is_file(), path
         assert seconds >= 2 * sharding.BASELINE_DEFAULT_SECONDS, path
