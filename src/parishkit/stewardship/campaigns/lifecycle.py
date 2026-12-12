@@ -276,6 +276,48 @@ def staff_entry_admitted(facts: CampaignFacts, now: datetime) -> bool:
     )
 
 
+class StaffEntryRefusal(StrEnum):
+    """Why Open form is unavailable for a campaign now (#3142)."""
+
+    NOT_CURRENT = "not_current"
+    RESTORE_REVIEW = "restore_review"
+    ARCHIVED = "archived"
+    NOT_STARTED = "not_started"
+    DATES_PASSED = "dates_passed"
+    # Refused, with no reason these facts can name.
+    OTHER = "other"
+
+
+def staff_entry_refusal(facts: CampaignFacts, now: datetime):
+    """Why ``staff_entry_admitted`` says no, or None when it says yes.
+
+    The admission alone decides; this only names its refusal, so a change to
+    the admission needs none here: a case it starts to admit never gets to a
+    reason. A refusal the facts do not explain is ``OTHER``, never a guess.
+    """
+    if staff_entry_admitted(facts, now):
+        return None
+    if not facts.current:
+        return StaffEntryRefusal.NOT_CURRENT
+    if facts.restore_required:
+        return StaffEntryRefusal.RESTORE_REVIEW
+    if facts.state is State.ARCHIVED:
+        return StaffEntryRefusal.ARCHIVED
+    # Only a campaign whose mode and state are admitted once its dates allow
+    # is refused because of those dates.
+    draft = facts.mode is Mode.TESTING and facts.state is State.DRAFT
+    live = facts.mode is Mode.PRODUCTION and facts.state in {
+        State.SCHEDULED,
+        State.ACTIVE,
+        State.CLOSED,
+    }
+    if (draft or live) and now < facts.interval.start:
+        return StaffEntryRefusal.NOT_STARTED
+    if draft and now >= facts.interval.end:
+        return StaffEntryRefusal.DATES_PASSED
+    return StaffEntryRefusal.OTHER
+
+
 def campaign_work_admitted(facts: CampaignFacts, now: datetime, kind: CampaignWorkKind):
     """Decide ordinary/live versus explicit-test applicability, not authorization.
 

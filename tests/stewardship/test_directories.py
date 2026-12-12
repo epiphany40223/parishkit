@@ -461,6 +461,60 @@ def test_open_form_is_offered_in_both_modes_and_keeps_the_code_out_of_urls(testi
     assert ("These codes work now, in Testing" in html) is testing
 
 
+def test_the_directory_says_once_why_open_form_is_unavailable():
+    """#3142: one sentence above the table, and each row's button in its place,
+    focusable but unavailable and described by that sentence."""
+    from datetime import date
+    from uuid import UUID
+
+    from parishkit.stewardship.accounts.assisted_entry import Refusal
+    from parishkit.stewardship.web.dates import using
+
+    row = {
+        "family_name": "Example",
+        "display_name": "Example, Anna and John",
+        "family_duid": 1,
+        "family_id": str(UUID(int=81)),
+        "code": "ABCD-EFGH",
+    }
+    values = {
+        "campaign_id": UUID(int=80),
+        "metadata": {"source_generation": 1},
+        "total": 3,
+        "table": _table(
+            [
+                row,
+                row | {"family_duid": 2, "family_id": str(UUID(int=82))},
+                # No code: no button, available or not.
+                row | {"family_duid": 3, "code": None},
+            ]
+        ),
+        "query": DirectoryQuery(),
+        "request": STAFF,
+        "show_codes": True,
+        "open_form_refusal": Refusal("not_started", date(2027, 1, 5)),
+    }
+    sentence = "Not available until the campaign starts on January 5, 2027."
+    with using("us_long"):
+        html = render_to_string("stewardship/directory.html", values)
+        without = render_to_string(
+            "stewardship/directory.html", values | {"show_codes": False}
+        )
+    assert html.count(f'<span id="directory-open-form-reason">{sentence}</span>') == 1
+    assert html.index("directory-open-form-reason") < html.index("<table")
+    button = (
+        '<button type="button" class="button-secondary button-small btn btn-sm"'
+        ' aria-disabled="true"'
+        ' aria-describedby="directory-open-form-reason"'
+        f' data-unavailable-tip="{sentence}">'
+        'Open form<span class="visually-hidden"> for Example, Anna and John</span>'
+    )
+    assert html.count(button) == 2
+    assert "data-open-form " not in html and "/open-form/" not in html
+    # A reader who may not open forms is told nothing of it.
+    assert "campaign starts on" not in without and "open-form" not in without
+
+
 def test_a_reader_without_codes_sees_no_code_open_form_filter_or_download():
     """Staff without the Family pledges designation (#3018): the directory
     keeps its Families, with no Family code column, Exact Family code filter,
@@ -534,6 +588,39 @@ def test_testing_notice_links_the_test_page_only_when_given(administrator):
     assert ("Try the Family form as a chosen Family" in html) is administrator
     assert ("send yourself a test invitation" in html) is administrator
     assert ("ask an Administrator for a test invitation" in html) is not administrator
+
+
+@pytest.mark.parametrize("administrator", [False, True])
+def test_testing_notice_never_says_codes_work_while_open_form_is_refused(
+    administrator,
+):
+    """Before a Testing draft's start, and after its end, a Family's code is
+    refused as Open form is (#3142): the notice keeps its warning, and says
+    neither that codes work now nor how to try the form now."""
+    from datetime import date
+    from uuid import UUID
+
+    from parishkit.stewardship.accounts.assisted_entry import Refusal
+
+    html = render_to_string(
+        "stewardship/directory.html",
+        {
+            "campaign_id": UUID(int=80),
+            "metadata": {"source_generation": 1},
+            "total": 0,
+            "testing_codes": True,
+            "testing_codes_administrator": administrator,
+            "family_test_url": "/admin/test-send/" if administrator else None,
+            "table": _table([]),
+            "query": DirectoryQuery(),
+            "show_codes": True,
+            "open_form_refusal": Refusal("not_started", date(2027, 1, 5)),
+        },
+    )
+    notice = html[html.index("data-testing-codes") :].split("</p>")[0]
+    assert "give codes to Families before go-live." in notice
+    assert "work now" not in html and "test invitation" not in notice
+    assert "/admin/test-send/" not in html
 
 
 @pytest.mark.parametrize(

@@ -41,7 +41,8 @@ list's page.
 
 In the summary, choose **Open form** to fill in the form for the Family in a
 new tab. What you submit is marked as entered by Staff, and Late after the
-campaign closes.
+campaign closes. While **Open form** is greyed, the line beside it says why,
+such as the date the campaign starts.
 
 ## Download the timeline {#export}
 
