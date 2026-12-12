@@ -1075,6 +1075,22 @@ source check from every service. `caddy` keeps running and serves the
 maintenance page the whole time; the full stop adds a minute or two (PostgreSQL's shutdown and
 start). No volume is touched: every data path is a bind mount.
 
+The full stop cannot run while a one-off container does, and cron starts two
+every five minutes. The run waits up to two minutes for them to end, and tries
+the full stop again, three times in all, when one starts or ends in the middle
+of it. The log then shows either or both of:
+
+```text
+    waiting up to 120s for one-off containers to end: backup-worker
+    a one-off container most likely ran, started or ended meanwhile; trying the full stop again (2 of 3):
+    | FAILED: removing the containers (exit 1):
+    |     | Error response from daemon: No such container: ...
+```
+
+Neither needs any action, nor do the lines after a `|`, which only say why it
+tries again. Together they keep the site down at most five minutes longer than
+the full stop itself.
+
 **Success** is the usual last line, `Upgraded to IMAGE in Ns; all N online
 services healthy`, with exit status 0, and then one backup run by hand.
 The upgrade's own step-1 backup ran before the full stop, on the old
@@ -1152,11 +1168,17 @@ digest: a repeat finds the stopped or partly recreated project and, before
 anything else, prints `Finishing the full stop an earlier run began` and
 finishes it, so its checks and backup see a running database:
 
-- `One-off containers of stewardship are still running (backup-worker);
-  postgres and valkey were not stopped.` A cron backup was running. Wait for
-  it to finish (`docker ps` no longer lists it), then repeat the run. The same
-  line ending `postgres and valkey are stopped.` means one started during the
-  full stop; wait for it the same way and repeat.
+- `One-off containers of stewardship are still running (backup-worker)`, just
+  before `The full stop did not finish`, usually after `TIMEOUT: waiting for
+  one-off containers of stewardship to end`: a backup or an upload ran longer
+  than the run waits. Wait for it, then repeat the run; see
+  [A one-off container that does not end](#a-one-off-container-that-does-not-end).
+- `No such container`, `active endpoints` or `container is running` just
+  before `The full stop did not finish`: one-off containers started or ended in
+  the middle of every try. There is nothing to fix; repeat the run.
+- `TIMEOUT: trying the full stop again gave up after Ns (limit 300s)`: the
+  tries took too long to start another. The lines after it say what stopped
+  the last one; repeat the run.
 - `FAILED: ...` or `TIMEOUT: ... killed after Ns (limit Ns)`, then `The
   full stop did not finish`. The line names the step that failed
   (stopping, removing, a network, starting `postgres` and `valkey`). Look
@@ -1214,6 +1236,33 @@ release's checkout; it finishes the change.
 this release is restored with an image that has the rules (see the backup
 runbook's [Scripted same-host restore](stewardship-backup-runbook.md#scripted-same-host-restore)).
 
+#### A one-off container that does not end
+
+The full stop refuses while a one-off container runs, so the site stays down
+until that container ends and the run is repeated. Most end within minutes.
+
+1. Find its name, and how long it has run: `docker ps`.
+2. Know how long it may take. A backup takes a minute or so on a parish
+   database; its own limits end it after about two and a half hours at most,
+   the 30 minutes included that a scheduled one may wait for another backup. An
+   upload takes minutes, and starts nothing new after four hours.
+3. See whether it works. Both print their result only at the end, so
+   `docker logs NAME` shows little before that. Run
+   `docker stats --no-stream NAME` twice, a minute apart: while `NET I/O` or
+   `BLOCK I/O` grows, it works. Let it finish, then repeat the run.
+4. Treat it as hung only if neither number has moved for ten minutes and, for
+   a backup, no other backup runs that it could be waiting for. Then stop that
+   exact container by name, `docker stop NAME`, never by pattern:
+   - a `backup-uploader`, as
+     [Stopping a running uploader](stewardship-backup-runbook.md#stopping-a-running-uploader)
+     says: the next copy of that set starts again;
+   - a `backup-worker`: only that one set is lost. The upgrade's own backup
+     was taken before `web` stopped, a set without its manifest is never used,
+     and a later run writes a new one;
+   - anything else was started by a person: ask them first.
+
+   Then repeat the run, and look into why it hung before the next upgrade.
+
 ### Service images (#3126)
 
 A release pins the images of `postgres`, `valkey` and `caddy`. The
@@ -1249,7 +1298,7 @@ too; step 1 then says `1. Checking the release's image for SERVICE` and what is
 wrong. When PostgreSQL's image moves, step 3 says
 `3. Full stop: PostgreSQL's image changes` instead and recreates both, as in
 [Database connection sources](#database-connection-sources-2111): a minute or
-two, with the same refusal while a one-off container still runs.
+two, and at most five more while cron's one-off containers run.
 
 **The alert.** Recreating Valkey, alone or in a full stop, opens the alert
 "Login rate limiter state was lost" (`limiter_state_lost`): the sign-in limiter
@@ -1287,8 +1336,10 @@ page then stays. The run's last lines say which.
 **Refusals after `web` stopped.** The maintenance page stays up, no data is
 lost, and repeating the run with the same digest is safe:
 
-- `One-off containers of PROJECT are still running (...)`: a cron backup was
-  running. Wait a minute and repeat.
+- `One-off containers of PROJECT are still running (...)`, and then `The full
+  stop did not finish`: a backup or an upload ran longer than the run waits for
+  it (two minutes). See
+  [A one-off container that does not end](#a-one-off-container-that-does-not-end).
 - `Could not compare the images postgres and valkey run with the rendered
   ones`: Docker did not answer; the line before says what failed. Repeat.
 - `postgres and valkey were recreated but do not run the rendered images`: the
@@ -1298,8 +1349,8 @@ lost, and repeating the run with the same digest is safe:
   only in a run that finishes an earlier one: the Compose file names a
   PostgreSQL image of another version, most likely after a retarget by hand.
   Run `retarget-image` with the right digest (below), then repeat.
-- `postgres does not run` or `The full stop did not finish`: see the next
-  paragraph.
+- `postgres does not run`, or `The full stop did not finish` for any other
+  reason: see the next paragraph.
 
 In the final check, `NOT healthy:` with `SERVICE runs ...`: `web` is serving,
 but that service does not run the release's image. Repeat the run.
@@ -2029,8 +2080,8 @@ release, and a rollback past it, takes the full stop right after step 3,
 as in [Database connection sources](#database-connection-sources-2111),
 with the line `postgres runs a command other than the rendered one`; later
 upgrades skip it. As there, it stops every container but `caddy` (which
-serves the maintenance page), adds a minute or two, and refuses while a
-cron backup still runs; the failure cases and their fixes are the same.
+serves the maintenance page), adds a minute or two, and waits for a cron
+backup that still runs; the failure cases and their fixes are the same.
 Afterwards, check it read-only as the operator:
 
 ```sql
