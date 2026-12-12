@@ -1691,10 +1691,10 @@ request of that Family session is refused as an ended Family session's is,
 so nothing more can be submitted in it. Access is judged at each request,
 not when it changes: a loss undone before the session's next request (a
 designation removed by mistake and given back, say) ends nothing. The tab
-shows the standard "Your session has ended" notice, saying its unsubmitted
-changes are not saved, at its first refused request
-([when the session ends](../parishioner-portal/spec.md#form-state-and-navigation)):
-its presence beat (within 30 seconds while the tab is visible), a
+shows the "Your session has ended" screen, in its
+[words for Staff](../parishioner-portal/spec.md#form-state-and-navigation),
+at its first refused request: its presence beat (within 30 seconds while the
+tab is visible), a
 keepalive, a form load or Submit. The end is recorded (the session revoked,
 and "Session ended" on the Timeline) by the first refused Family page load,
 presence beat or keepalive. A refused form load or Submit records nothing,
@@ -1713,7 +1713,24 @@ created, replaced or cancelled, so emailed codes and links keep working.
 The Family-side refusal page names no reason ("This Open form request did
 not work. Choose Open form again in the Admin portal."), so it never
 misleads; the Timeline's disabled Open form, with its reason, is where a
-lasting reason shows.
+lasting reason shows. Under those words is the page's one action, a
+full-width **Return to the Admin portal** button to the Admin portal's Home
+([#3096](https://github.com/epiphany40223/parishkit/issues/3096)).
+
+The form in a session Open form started looks like the Family's own, so a
+notice at the top marks it: "Opened by parish staff with Open form.
+Responses submitted here are marked as entered by Staff."
+([#3096](https://github.com/epiphany40223/parishkit/issues/3096)). It
+follows the [Testing banner](../parishioner-portal/spec.md#testing-mode)'s
+rules: an icon beside its words, never colour alone, on every step, Review,
+the thank-you page and the form's status screens. It is an information
+notice, not a warning, and sits directly under the Testing banner when both
+show. The server draws it, and the ended screen's words for Staff, when the
+page is served, from the session's own record of who opened it
+(`assisted_by_id`), never from anything the browser sends. Both are display
+only: they decide nothing about who may open, see or submit the form. A
+Family's own page is served without them, not with them hidden, so it never
+holds a link to the Admin portal.
 
 Open form also works in Testing mode for the current draft
 campaign while the portal admits Testing sign-ins

@@ -3483,7 +3483,7 @@
       } catch {
         uncertainSubmission = submissionAttempted = true;
         if (finished) expired();
-        else say("We could not confirm submission. Keep this tab open and try again, or sign in again to check the last submission time.");
+        else say(`We could not confirm submission. Keep this tab open and try again, or ${session.querySelector("[data-assisted]") ? "choose Open form" : "sign in"} again to check the last submission time.`);
       } finally {
         busy = false; submit.disabled = back.disabled = false;
         sectionEdits.forEach((button) => { button.disabled = false; });

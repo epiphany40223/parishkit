@@ -383,7 +383,7 @@ label.limitation { margin-block: var(--s4); font-weight: 600; }
 
 /* The session-ended screen (#3086): notice, sign-in line, one button. */
 .family-ended > .notice { margin-bottom: var(--s4); }
-.family-ended .notice-body p + p { margin-top: var(--s2); }
+.family-ended .notice-body p:not([hidden]) ~ p { margin-top: var(--s2); }
 .family-ended > p { margin: 0 0 var(--s3); }
 /* A failed load: Try again, then a quiet, centred Cancel and sign out. */
 #family-entry { margin: 0; }

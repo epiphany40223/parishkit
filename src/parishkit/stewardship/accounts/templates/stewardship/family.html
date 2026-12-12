@@ -25,6 +25,11 @@
   {% comment %}The Testing banner is always the top-most bar, above the page title and
   every notice, as in the rest of the Family and Admin portals.{% endcomment %}
   {% if testing %}<div class="notice notice-warning family-testing" role="status"><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><div class="notice-body"><p>{% translate "Testing mode: this is a disposable rehearsal, not a live Family response." %}</p></div></div>{% endif %}
+  {% comment %}A session Open form started (#3096; the reports spec, "Open
+  form"): marked under the Testing banner's rules, and only then do the page
+  and its ended screen below name the Admin portal. ``assisted`` is the
+  session's own record of its opener; a Family's page never has it.{% endcomment %}
+  {% if assisted %}<div class="notice notice-info" role="status" data-assisted><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-info"/></svg><div class="notice-body"><p>{% translate "Opened by parish staff with Open form. Responses submitted here are marked as entered by Staff." %}</p></div></div>{% endif %}
   <noscript><h1 class="fam-subject">{{ portal_title|default:_("Stewardship") }}</h1><div class="notice notice-warning"><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><div class="notice-body"><p>{% translate "To complete the Family response flow, enable JavaScript in a current or previous major version of Chrome, Edge, Firefox or Safari." %}</p></div></div></noscript>
   {% comment %}The screen's one h1 while the form draws no page of its own (#2648):
   family-v1.js shows it on the session-ended, load-failure and maintenance
@@ -37,18 +42,21 @@
   {% comment %}The session-ended screen (#3086): under the h1 above, a notice
   with the reason family-session-v1.js found (one data-session-ended
   paragraph shows) and what happened to unsubmitted answers (family-v1.js
-  shows one of the two), how to sign in again, and the way there. Open form
-  sessions show the same screen for now.{% endcomment %}
+  shows one of the two), how to sign in again, and the way there. In an
+  Open form session the way back is the Admin portal's, not a Family code
+  (#3096).{% endcomment %}
   <div id="session-expired" class="family-ended" hidden>
     <div class="notice notice-danger" role="alert"><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg><div class="notice-body">
       <p data-session-ended="idle" hidden>{% translate "You were signed out after an hour without activity." %}</p>
       <p data-session-ended="limit" hidden>{% translate "Your session reached its four-hour limit, so you were signed out." %}</p>
-      <p data-session-ended="other" hidden>{% translate "You are no longer signed in. You may have signed out in another tab or window." %}</p>
+      <p data-session-ended="other" hidden>{% if assisted %}{% translate "You are no longer signed in to this form. You may have opened another Family's form or signed out in another tab or window, or you may no longer have access to Open form." %}{% else %}{% translate "You are no longer signed in. You may have signed out in another tab or window." %}{% endif %}</p>
       <p data-session-unsent>{% translate "Answers you had not submitted were not sent to the parish." %}</p>
-      <p data-session-uncertain hidden>{% translate "If you just submitted, sign in again to check your last submission time." %}</p>
+      <p data-session-uncertain hidden>{% if assisted %}{% translate "If you just submitted, choose Open form again to check the last submission time." %}{% else %}{% translate "If you just submitted, sign in again to check your last submission time." %}{% endif %}</p>
     </div></div>
-    <p>{% translate "To continue, use the personal link in your invitation email, or your Family code." %}</p>
-    <p>{% button variant="primary" href="/" class="fam-block" %}{% translate "Sign in again" %}{% endbutton %}</p>
+    {% if assisted %}<p>{% translate "To continue, choose Open form again in the Admin portal." %}</p>
+    {% url 'admin:index' as admin_home %}<p>{% button variant="primary" href=admin_home class="fam-block" %}{% translate "Return to the Admin portal" %}{% endbutton %}</p>
+    {% else %}<p>{% translate "To continue, use the personal link in your invitation email, or your Family code." %}</p>
+    <p>{% button variant="primary" href="/" class="fam-block" %}{% translate "Sign in again" %}{% endbutton %}</p>{% endif %}
   </div>
   <div id="family-flow-message" class="notice" role="status" aria-live="polite" tabindex="-1" hidden></div>
   <div id="family-flow" data-testing="{{ testing|yesno:'true,false' }}" data-icons="{% static 'parishkit/icons.svg' %}">

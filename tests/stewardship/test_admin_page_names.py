@@ -266,11 +266,14 @@ def test_title_and_heading_use_the_page_name(name):
 # the delivery error page for a refused form (#1401: the outgoing mail list,
 # a message, a refused address or a background task), and the export error
 # page, which reads nothing from the database, cannot name the export it
-# returns to.
+# returns to. The Family portal's Open form screens (#3096) return Staff to
+# /admin/, whose page depends on the role.
 UNNAMED_RETURNS = {
     ("error.html", "the previous page"),
     ("delivery-error.html", "the previous page"),
     ("report-export-error.html", "the export status page"),
+    ("family.html", "the Admin portal"),
+    ("family-assist-refused.html", "the Admin portal"),
 }
 # "Return to {{ … }}" links, by template, and the variable each names its
 # target with. Each variable holds a registry label: the trail's parent
