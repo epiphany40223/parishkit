@@ -338,11 +338,11 @@ def test_the_steps_give_the_fixed_commands_with_copy_buttons():
     it; the steps start closed."""
     html = backup_key_page(today="2026-12-03")
     assert re.search(
-        r'<details class="backup-key-make"><summary>Make a new key pair on your '
-        r"own computer</summary>",
+        r'<details class="backup-key-disclosure backup-key-make"><summary>Make a '
+        r"new key pair on your own computer</summary>",
         html,
     )
-    assert '<details class="backup-key-make" open' not in html
+    assert not re.search(r"<details[^>]*backup-key-make[^>]* open", html)
     expected = {}
     for name, rest in MAKE_LABELS.items():
         text = backup_sealing.KEY_COMMANDS[name].replace(
@@ -425,7 +425,8 @@ def test_the_passphrase_choice_is_one_step():
     closed disclosure (finding 7)."""
     html = backup_key_page(today="2026-12-03")
     steps = re.search(
-        r'<details class="backup-key-make">.*?<ol class="backup-key-steps">(.*?)</ol>',
+        r'<details class="backup-key-disclosure backup-key-make">.*?'
+        r'<ol class="backup-key-steps">(.*?)</ol>',
         html,
         re.S,
     ).group(1)
@@ -522,16 +523,26 @@ def test_only_continue_is_described_by_its_reason(key_error):
 def test_a_marked_key_field_keeps_its_mark_in_forced_colors():
     """Forced colors draw no box-shadow, so the inset invalid mark of the
     key and the code fields gets an outline there, as the other
-    inset-marked fields do (#2548 delta review, finding 3)."""
-    css = (Path(backup_key.__file__).parent / "static/stewardship/ui-v1.css").read_text(
-        encoding="utf-8"
+    inset-marked fields do (#2548 delta review, finding 3). On the converted
+    base (#3074) the shared sheet draws both for every field in the page
+    column, and the page's own sheet draws no mark that could win over it."""
+    sheets = Path(backup_key.__file__).parent / "static/stewardship"
+    css = (sheets / "stewardship-parts.css").read_text(encoding="utf-8")
+    field = (
+        ".page :where(input:not([type=checkbox], [type=radio]), select, textarea)"
+        '[aria-invalid="true"]'
     )
+    mark = "border-color: var(--danger); box-shadow: inset 0 0 0 1px var(--danger);"
+    assert f"{field} {{ {mark} }}" in css
     assert (
-        "@media (forced-colors: active) { :is(.backup-key-public,"
-        " .backup-key-code)[aria-invalid=true]"
-        ":not(:focus-visible) { outline: 1px solid CanvasText;"
-        " outline-offset: -2px; } }"
+        "@media (forced-colors: active) {\n"
+        f"  {field}:not(:focus-visible)"
+        " { outline: 1px solid CanvasText; outline-offset: -2px; }\n}"
     ) in css
+    own = (sheets / "stewardship-backup.css").read_text(encoding="utf-8")
+    assert "aria-invalid" not in own and "outline" not in own
+    html = backup_key_page(today="2026-12-03")
+    assert html.index('<div class="page">') < html.index('id="backup-key-public"')
 
 
 def test_the_challenge_step_orders_its_commands_and_challenge():
@@ -592,8 +603,9 @@ def test_the_challenge_step_orders_its_commands_and_challenge():
         < text.index("If the command above does not work")
     )
     assert (
-        '<details class="backup-key-file-route" data-computer-only="mac windows"'
-        " hidden><summary>If the command above does not work</summary>"
+        '<details class="backup-key-disclosure backup-key-file-route"'
+        ' data-computer-only="mac windows" hidden>'
+        "<summary>If the command above does not work</summary>"
     ) in html
     assert "The challenge works for 15 minutes." in text
     assert "the challenge was pasted into the terminal" in text
