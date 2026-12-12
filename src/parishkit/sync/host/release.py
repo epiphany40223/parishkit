@@ -25,8 +25,16 @@ only if it hashes to its pin; otherwise curl downloads it into the
 temporary file ``Durable.write_by`` makes beside it, and it is hashed
 against the pin before it is renamed into place.
 
+cosign's three checks of the release's image (``verify_calls``, task
+7.2e, R-OTH-5) are the release workflow's own: its signature, then its
+build provenance and SBOM attestations, each for the identity of the
+workflow's run of the release's tag (``identity``). Each is run quiet,
+as the workflow's ``> /dev/null`` is, with its ``HOME`` under the
+working directory, and through the descriptor of the cosign the run
+checked, not by its name.
+
 Pure logic over the run and durable store it is given, so all of it is
-tested against the fake curl of the tests' harness.
+tested against the fake curl and the fake cosign of the tests' harness.
 """
 
 import contextlib
@@ -37,6 +45,7 @@ import stat
 
 from . import download, durable, paths, state
 from .output import reason, shown
+from .supervise import Call
 
 # The repository's pages: a release's (its tag after it), where its
 # release.json is downloaded from (``url``), and its issues; each a whole
@@ -87,6 +96,30 @@ COSIGN_PINS = {
 COSIGN_LIMIT = download.COSIGN_LIMIT
 COSIGN_TOTAL = download.TOTAL_LIMIT
 HASH_LIMIT = 60
+# What cosign verifies the release's image against: the release
+# workflow's signer and its OIDC issuer (sync-release.yml's SIGNER and
+# OIDC_ISSUER, which a test holds these to). A release is signed by the
+# workflow's run of its tag (``identity``), never of a branch: the
+# rehearsal's, signed from main, is never installed. Then the two
+# attestations' types, as the workflow verifies them, and each check's
+# limit (the bash installer's) and grace, in seconds.
+SIGNER = "https://github.com/epiphany40223/parishkit/.github/workflows/sync-release.yml"
+OIDC_ISSUER = "https://token.actions.githubusercontent.com"
+IDENTITY = re.compile(re.escape(f"{SIGNER}@refs/tags/") + state.RELEASE.pattern)
+PROVENANCE = "https://slsa.dev/provenance/v1"
+SBOM = "https://spdx.dev/Document/v2.3"
+VERIFY_LIMIT = 300
+GRACE = 10.0
+# The three checks, in order: how each call is named, and what cosign is
+# given before the identity (``verify_calls``).
+CHECKS = (
+    ("cosign verify", ("verify",)),
+    (
+        "cosign verify-attestation (build provenance)",
+        ("verify-attestation", "--type", PROVENANCE),
+    ),
+    ("cosign verify-attestation (SBOM)", ("verify-attestation", "--type", SBOM)),
+)
 # What a write of cosign that failed with an ``OSError`` before its
 # rename says, by the stage ``write_by``'s callbacks had marked
 # (``unwritten``): before curl was started on the temporary file (its
@@ -235,6 +268,48 @@ def compare(image, target, installed, record):
                 "under the same version, which would change the portal's code "
                 f"with no snapshot taken. {REPORT_IT}"
             )
+
+
+def identity(version):
+    """The identity release ``version``'s image is signed with: the
+    release workflow's run of its tag."""
+    return f"{SIGNER}@refs/tags/{state.TAG}{version}"
+
+
+def verify_calls(image, signed_by, fd):
+    """cosign's three checks of ``image`` for the identity ``signed_by``
+    (``CHECKS``), exactly the release workflow's (R-OTH-5): each quiet,
+    as its ``> /dev/null``, bounded by ``VERIFY_LIMIT``, with ``HOME``
+    ``paths.COSIGN_HOME`` alone on top of the fixed environment, and run
+    through ``fd``, the descriptor of the cosign the run checked
+    (``Call.program_fd``), ``argv[0]`` still ``paths.COSIGN``.
+
+    ``image`` must be the release's own (``SYNC_IMAGE``), so that cosign
+    never reads it as an option (R-OTH-7), and ``signed_by`` a release's
+    identity (``IDENTITY``), never a branch's; either refused is
+    ``ValueError`` (R-REF-14). So is an ``fd`` that is not a descriptor
+    (None would run cosign by its name), as ``Call`` refuses one below 3."""
+    if not (isinstance(image, str) and SYNC_IMAGE.fullmatch(image)):
+        raise ValueError(f"{shown(str(image))} is not the release's image")
+    if not (isinstance(signed_by, str) and IDENTITY.fullmatch(signed_by)):
+        raise ValueError(f"{shown(str(signed_by))} is not a release's identity")
+    if not isinstance(fd, int):
+        raise ValueError(f"cosign's descriptor {fd!r} is not a descriptor")
+    named = ("--certificate-identity", signed_by)
+    issued = ("--certificate-oidc-issuer", OIDC_ISSUER, image)
+    home = (("HOME", str(paths.COSIGN_HOME)),)
+    return [
+        Call(
+            f"{what} of {image}",
+            (str(paths.COSIGN), *command, *named, *issued),
+            VERIFY_LIMIT,
+            GRACE,
+            env=home,
+            quiet=True,
+            program_fd=fd,
+        )
+        for what, command in CHECKS
+    ]
 
 
 def cosign_url(arch):

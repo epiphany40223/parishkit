@@ -47,6 +47,7 @@ from parishkit.sync.host import host as real_host
 from parishkit.sync.host import installer as tool
 from parishkit.sync.host.supervise import Supervisor
 
+from . import fakecosign
 from .fakecurl import scripted
 from .test_command import IMAGE, LEFT, installed, widened
 from .test_command import holder_arguments as command_holder_arguments
@@ -134,7 +135,7 @@ def published(version=RELEASE, image=IMAGE, **fields):
 # (``pinned``): its directory, 0755 as the installer makes it, and the
 # file, kept by every run that does not test cosign; a download of it,
 # when one is made, gives the same bytes.
-FAKE_COSIGN = b"\x7fELF the fakes' cosign v3.1.6"
+FAKE_COSIGN = fakecosign.BINARY
 FAKE_PIN = hashlib.sha256(FAKE_COSIGN).hexdigest()
 COSIGN_URL = release.cosign_url("amd64")
 

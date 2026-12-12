@@ -227,6 +227,31 @@ start goes through them, and nothing else in the package may import
   inherited are made so when it starts, so a child gets only the ones the
   spawn names. `subprocess.Popen` is never used: it reaps a
   child whenever it is signalled or waited for.
+- **Quiet calls:** a call may send its standard output to `/dev/null`
+  and only its standard error to its file (`Call.quiet`), as a shell's
+  `> /dev/null` does. cosign's checks are quiet, as the release
+  workflow's are: `verify-attestation` prints each attestation it
+  verifies, and the SBOM's, all of it base64-encoded, can pass
+  R-PROC-22's bound.
+- **Calls run through a held descriptor:** a call may name a descriptor
+  the tool holds open on its program (`Call.program_fd`). The spawn
+  places it at descriptor 3 and runs `/proc/self/fd/3`, `argv[0]` still
+  naming the program, so what runs is the file the tool checked through
+  that descriptor, whatever its name holds by then (cosign, R-OTH-5).
+  The child gets that one read-only descriptor of its own program more
+  (R-LCK-11); one the tool holds at 3 already is copied onto itself,
+  which glibc (2.29 and later; Ubuntu 24.04 ships 2.39) makes
+  inheritable, as the process tests prove. A held descriptor is allowed
+  only for a call naming cosign (`argv[0]` one of
+  `supervise.HELD_PROGRAMS`): every check of a call's program, such as
+  Podman's flags (R-OTH-2), reads `argv[0]`, which is then not what
+  runs. That guard is on the name; that the descriptor is the one the
+  run checked is its caller's to keep (task 7.2e2). The kernel names
+  such a child by what it ran, `/proc/self/fd/3`: its command name
+  (`comm`, which `ps -e`, `top` and a journal entry's `_COMM` show) is
+  `3`, while its argument list (`ps -f`, `/proc/PID/cmdline`) starts
+  with cosign's path, and `/proc/PID/exe` links to the file run.
+  Neither kind of call is a terminal's or a lock holder's.
 - **Downloads (R-OTH-8):** no module opens a socket. A download is
   `/usr/bin/curl`, a call like any other (`download.call`), in the base
   environment alone, with a fixed argument list: `-q` first (no curlrc),
@@ -310,7 +335,8 @@ start goes through them, and nothing else in the package may import
 - **Bounded output (R-PROC-22):** a call's output file is in `/run`, a
   RAM tmpfs (often 10 to 20 percent of memory) that systemd, Podman's
   runtime state and the tools' lock files share, so a runaway call must
-  not fill it, nor the tool's memory when it is read back. While
+  not fill it, nor the tool's memory when it is read back (a quiet
+  call's file holds its standard error alone). While
   anything in a call's group runs, its output file's size is looked at a
   poll (0.1 s) apart, a stop's grace included (a timeout's or an
   interrupt's, whose TERM a writer may ignore), and once more when its
@@ -1717,6 +1743,12 @@ tests give it endings that are not that.
     directory is one of the installer's own (`paths.OWN_DIRS`) and its
     leftovers are swept. Its pin is amd64's alone until arm64 is
     supported ([#2958](https://github.com/epiphany40223/parishkit/issues/2958)).
+  - **7.2-Q6** cosign's `HOME` is the working directory's `home`
+    (`paths.COSIGN_HOME`), which the installer makes root's, 0700; what
+    cosign makes in it is root's and writable by root alone. That keeps
+    every directory under the working directory root's alone, on which
+    7.2c2's accepted `rmdir` residual in `Durable.remove_tree_at`
+    rests, and no file of the host's is read for cosign's settings.
   - **7.2-Q7** The packages: podman, netavark, aardvark-dns,
     ca-certificates and curl (the downloader from 7.2c on), with
     `--no-install-recommends`.
@@ -2640,13 +2672,14 @@ makes unnecessary, kept so its number is not reused.
   systemd has a job queued or running for Sync's units, then refuses.
 - **R-PROC-21** *(New)* Children get a constructed environment and write
   their output to files, never to a pipe.
-- **R-PROC-22** *(New)* A call's output is bounded: its file is watched
-  while the call runs, a stop's grace included, looked at once more when
-  its leader ends, and by a held call's lock holder too; once it holds
-  more than 4 MiB the call is said and stopped (TERM, CONT and KILL with
-  no grace between, or KILL at once mid-grace) and fails; at most that
-  much is read back, with a line saying how much was cut. The cases left
-  unwatched are named in [Processes and signals](#processes-and-signals).
+- **R-PROC-22** *(New)* A call's output is bounded (a quiet call's is
+  its standard error alone): its file is watched while the call runs, a
+  stop's grace included, looked at once more when its leader ends, and
+  by a held call's lock holder too; once it holds more than 4 MiB the
+  call is said and stopped (TERM, CONT and KILL with no grace between,
+  or KILL at once mid-grace) and fails; at most that much is read back,
+  with a line saying how much was cut. The cases left unwatched are
+  named in [Processes and signals](#processes-and-signals).
 
 ### Refusals and state checks
 

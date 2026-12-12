@@ -289,3 +289,72 @@ E = "PARISHKIT_RUN_SYNC_E2E_TESTS"
 )
 def test_requires_first_reads_a_module(source, ok):
     assert requires_first(source, P) == ok
+
+
+def string_constants(tree):
+    """A module's top-level names bound to a string literal."""
+    return {
+        node.targets[0].id: node.value.value
+        for node in tree.body
+        if isinstance(node, ast.Assign)
+        and isinstance(node.targets[0], ast.Name)
+        and isinstance(getattr(node.value, "value", None), str)
+    }
+
+
+def embedded_scripts(source, known):
+    """The Python scripts a tier P file gives a child, by name: each
+    string passed to ``tool()`` or as its ``wrapper``, and each after
+    ``sys.executable, ..., "-c"`` in a tuple or list, read from the
+    syntax tree, a name resolved through the file's own string constants
+    and ``known`` (the harness's), a ``+`` of resolved parts joined. One
+    built at run time (an f-string, an argument) is left out."""
+    tree = ast.parse(source)
+    strings = known | string_constants(tree)
+
+    def resolved(node):
+        """``node``'s text, or None if it is built at run time."""
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            return node.value
+        if isinstance(node, ast.Name):
+            return strings.get(node.id)
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            left, right = resolved(node.left), resolved(node.right)
+            return None if None in (left, right) else left + right
+        return None
+
+    given = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "tool":
+            given += node.args[:1]
+            given += [k.value for k in node.keywords if k.arg == "wrapper"]
+        elif isinstance(node, ast.Tuple | ast.List):
+            texts = [ast.unparse(element) for element in node.elts]
+            if "sys.executable" in texts and "'-c'" in texts[:-1]:
+                given.append(node.elts[texts.index("'-c'") + 1])
+    return {ast.unparse(node): resolved(node) for node in given}
+
+
+def test_the_scripts_tier_p_runs_in_a_child_compile():
+    # Tier P runs only in its container, so a script it gives a child
+    # that does not even compile would fail there alone, before testing
+    # anything (review round 2, C1). Each is read from the source, never
+    # imported or run here.
+    process = HERE / "process"
+    harness = (process / "harness.py").read_text(encoding="utf-8")
+    known = string_constants(ast.parse(harness))
+    found = {}
+    for path in sorted(process.glob("*.py")):
+        scripts = embedded_scripts(path.read_text(encoding="utf-8"), known)
+        found |= {f"{path.name}:{name}": script for name, script in scripts.items()}
+    checked = {name for name, script in found.items() if script is not None}
+    for name in checked:
+        compile(found[name], name, "exec")
+    expected = {
+        "test_syscalls.py:LEAVES_DESCRIPTORS_OPEN",
+        "test_syscalls.py:STARTED_IGNORING",
+        "test_syscalls.py:MOVES_TO_ANOTHER_GROUP",
+        "test_syscalls.py:TOOL_HOLDS_ITS_PROGRAM_AT_3",
+        "test_syscalls.py:LOUD",
+    }
+    assert expected <= checked, sorted(checked)

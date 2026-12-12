@@ -64,7 +64,7 @@ PACKAGE_NAME = "parishkit.sync.host"
 HARNESS = Path(__file__).parent
 HARNESS_NAME = __package__
 HARNESS_MODULES = (
-    *("fakeapt", "fakecurl", "fakefs", "fakegetent", "fakehost"),
+    *("fakeapt", "fakecosign", "fakecurl", "fakefs", "fakegetent", "fakehost"),
     *("fakepodman", "fakesystemctl"),
 )
 
@@ -292,7 +292,8 @@ ALLOWED = {
             "relative1:fakefs.Tokens relative1:fakepodman.Container "
             "relative1:fakeapt.FakeApt "
             "relative1:fakepodman.FakePodman relative1:fakegetent.FakeGetent "
-            "relative1:fakesystemctl.FakeSystemctl relative1:fakecurl.FakeCurl"
+            "relative1:fakesystemctl.FakeSystemctl relative1:fakecurl.FakeCurl "
+            "relative1:fakecosign.FakeCosign"
         )
     ),
     # The fake programs: pure logic over their own state.
@@ -308,6 +309,12 @@ ALLOWED = {
     ),
     "harness.fakeapt": set(
         words("relative1:fakepodman.Outcome relative1:fakepodman.ended")
+    ),
+    "harness.fakecosign": set(
+        words(
+            "relative1:fakepodman.Outcome relative1:fakepodman.ended "
+            "pathlib.PurePosixPath"
+        )
     ),
     # runtime runs before any module of the package may be imported, so it
     # reads the kernel's name itself and writes its own refusal.

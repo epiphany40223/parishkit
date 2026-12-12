@@ -326,6 +326,13 @@ class Locks:
             )
         if call.locks:
             raise ValueError(f"{call.what}: a holder's program gets no lock")
+        # Never dropped in silence: the holder's program shares its output
+        # and is started by its own argv[0].
+        if call.quiet or call.program_fd is not None:
+            raise ValueError(
+                f"{call.what}: a holder's program is neither quiet nor run "
+                "through a held descriptor"
+            )
         arguments = (HOLD, call.what, repr(call.limit), repr(call.grace))
         return Call(
             call.what,

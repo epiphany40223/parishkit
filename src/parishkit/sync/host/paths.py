@@ -93,6 +93,10 @@ WORK_DIR = PurePosixPath("/run/parishkit-sync-install")
 # never into /run (``download.COSIGN_LIMIT``).
 LIB_DIR = PurePosixPath("/usr/local/lib/parishkit-sync")
 COSIGN = LIB_DIR / "cosign"
+# cosign's HOME while it verifies (7.2-Q6): a directory of root's, 0700,
+# under the working directory, so what cosign keeps there (sigstore's
+# trust root) goes with it, and no file of the host's is read for it.
+COSIGN_HOME = WORK_DIR / "home"
 
 # The installer's lookups before any change (``preflight``): accounts
 # and groups, and systemd's jobs.
