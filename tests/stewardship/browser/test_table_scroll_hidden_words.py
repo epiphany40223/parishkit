@@ -31,9 +31,12 @@ CHROMIUM = pytest.mark.parametrize("browser_engine", ["chromium"], indirect=True
 PAGES = {
     # Pages and emails.
     "/content-catalog": "Pages and emails",
-    # Users: the users, the ParishSoft Ministry leaders without a user and
-    # Email Ministry leaders, sorted by heading (#3073).
+    # Users: its tabs' three tables (#3146), the users, the ParishSoft
+    # Ministry leaders without a user and Email Ministry leaders, sorted by
+    # heading (#3073).
     "/users": "Users",
+    "/users?tab=leaders": "Users",
+    "/users?tab=emails": "Users",
     # Signed-in sessions and Automation access with its ended sessions,
     # each sort heading's order (#3073, part 2).
     "/admin/users/sessions/": "Signed-in sessions",

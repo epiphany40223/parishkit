@@ -1,6 +1,6 @@
 """The Users page's ParishSoft Ministry leaders table and its import (#952 slice 6).
 
-The table sits below the users table on ``users`` (``user_views.users``
+The table is the Users page's Leaders to add tab (#3146; ``user_views.users``
 draws it with ``leaders_context``); Import selected and Import all post the
 ticked addresses here, to ``user_leader_import``
 (``/admin/users/leaders/import/``), which answers with the **Import
@@ -92,8 +92,8 @@ LEADERS = Part(
     region="leaders-table",
     notice=_(
         "The ParishSoft Ministry leaders could not be read just now, so none can "
-        "be imported. The users above are not affected. The leaders appear here "
-        "by themselves once they can be read."
+        "be imported. The page's other tabs are not affected. The leaders appear "
+        "here by themselves once they can be read."
     ),
     notice_id="leaders-unavailable",
     notice_class="notice notice-error",
@@ -110,9 +110,9 @@ def leaders_context(request, paging, carry):
     ``LeadersRefused`` (a ``PermissionError``), so the page fails closed.
     Any other database failure (the definer runs in its own savepoint, so
     the connection stays usable) only sets ``leaders_unavailable``: the
-    leaders section then says it could not read the list, and the users
-    table above it stays usable (#952 review). It never shows a partial
-    list. ``carry`` keeps the users table's own place in this table's links.
+    leaders' tab then says it could not read the list, and the page's other
+    tabs stay usable (#952 review). It never shows a partial
+    list. ``carry`` keeps the chosen tab in this table's links.
     An unknown sort is refused before anything is read.
 
     The section then brings the leaders in by itself (#1863): after the

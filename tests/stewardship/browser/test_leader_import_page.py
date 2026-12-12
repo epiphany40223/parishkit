@@ -1,16 +1,16 @@
 """The Users page's ParishSoft Ministry leaders table in real browsers (#952 slice 6).
 
-Below the users table: a selection column, Member, Member DUID, Email,
-Ministries led (the whole list, #2342) and Role. The
-bulk bar is the shared one (table-selection.html, #879), its reason visible
-text in a reserved line (Administrator decision B2): ticking a row enables
-Import selected and hides the reason without moving anything. With nobody
-to import, both buttons are unavailable and the same line gives the
-empty-table reason. Import selected posts only the
-ticked addresses, and the answer, the Import Ministry leaders review, opens
-in the shared review dialog (#750; its Apply is in test_review_dialog). An
-Import selected that imports every ticked row is a confirmation instead
-(#1356), and the same dialog shows a full review again afterwards.
+The page's Leaders to add tab (#3146): a selection column, Member, Member
+DUID, Email and Ministries led (the whole list, #2342). The bulk bar is the
+shared one (table-selection.html, #879), its reason visible text in a
+reserved line (Administrator decision B2): ticking a row enables Import
+selected and hides the reason without moving anything. With nobody to import,
+both buttons are unavailable and the same line gives the empty-table reason.
+Import selected posts only the ticked addresses, and the answer, the Import
+Ministry leaders review, opens in the shared review dialog (#750; its Apply
+is in test_review_dialog). An Import selected that imports every ticked row
+is a confirmation instead (#1356), and the same dialog shows a full review
+again afterwards.
 Pages and POST answers are user_components'.
 """
 
@@ -19,7 +19,7 @@ from urllib.parse import parse_qs
 import pytest
 
 from .test_components import axe_violations
-from .user_components import IMPORT, LEADERS, LIST, LIST_CONFIRM, SINGLE
+from .user_components import IMPORT, LEADERS, LEADERS_TAB, LIST, LIST_CONFIRM, SINGLE
 from .waits import eventually, hidden, visible
 
 pytestmark = pytest.mark.parametrize(
@@ -55,27 +55,29 @@ def test_the_leaders_table_and_review_are_accessible(
     leaders, and with the review open in its dialog."""
     page.set_viewport_size({"width": width, "height": 900})
     for path in (LIST, SINGLE):
-        page.goto(component_origin + path)
+        page.goto(component_origin + path + LEADERS_TAB)
         assert page.evaluate(
             "document.documentElement.scrollWidth <= window.innerWidth"
         ), path
         assert axe_violations(page, axe_source) == [], path
-    page.goto(component_origin + LIST)
+    page.goto(component_origin + LIST + LEADERS_TAB)
     page.get_by_role("button", name="Import all").click()
     visible(page.get_by_role("dialog", name="Import 2 Ministry leaders?"))
     assert axe_violations(page, axe_source) == []
 
 
 def test_columns_follow_the_shared_order(page, component_origin):
-    """Selection, Member, Member DUID, Email, Ministries led, Role; Member sorted."""
+    """Selection, Member, Member DUID, Email, Ministries led; Member sorted.
+
+    No Role column: the import makes every one a Ministry leader (#3146)."""
     page.set_viewport_size({"width": 1280, "height": 900})
-    page.goto(component_origin + LIST)
+    page.goto(component_origin + LIST + LEADERS_TAB)
     # A sortable heading's text may carry its direction arrow after the name.
     headings = [
         text.strip().split("\n")[0].strip()
         for text in region(page).locator("thead th").all_inner_texts()
     ]
-    assert headings[1:] == ["Member", "Member DUID", "Email", "Ministries led", "Role"]
+    assert headings[1:] == ["Member", "Member DUID", "Email", "Ministries led"]
     visible(
         region(page).get_by_role("checkbox", name="Select every leader on this page")
     )
@@ -104,7 +106,7 @@ def test_ticking_a_row_enables_import_selected_without_moving_anything(
 ):
     """The reason is visible text in a reserved line; ticking clears it in place."""
     page.set_viewport_size({"width": 1280, "height": 900})
-    page.goto(component_origin + LIST)
+    page.goto(component_origin + LIST + LEADERS_TAB)
     selected = page.get_by_role("button", name="Import selected")
     everyone = page.get_by_role("button", name="Import all")
     reason = page.locator(REASON)
@@ -144,7 +146,7 @@ def test_ticking_a_row_enables_import_selected_without_moving_anything(
 
 def test_nothing_to_import_says_why(page, component_origin):
     """With no rows both buttons are unavailable, the reason shown."""
-    page.goto(component_origin + SINGLE)
+    page.goto(component_origin + SINGLE + LEADERS_TAB)
     assert page.get_by_role("button", name="Import selected").is_disabled()
     everyone = page.get_by_role("button", name="Import all")
     assert everyone.is_disabled()
@@ -171,7 +173,7 @@ def test_nothing_to_import_says_why(page, component_origin):
 def test_import_selected_posts_only_the_ticked_addresses(page, component_origin):
     """The form posts its scope and ticked addresses; the review answers."""
     page.set_viewport_size({"width": 1280, "height": 900})
-    page.goto(component_origin + LIST)
+    page.goto(component_origin + LIST + LEADERS_TAB)
     page.get_by_role(
         "checkbox", name="Select Smith, Bob (bob.smith@example.org)"
     ).check()
@@ -203,7 +205,7 @@ def test_import_selected_posts_only_the_ticked_addresses(page, component_origin)
 def test_header_checkbox_selects_every_leader(page, component_origin):
     """The shared Select all: every row ticked, the count after the buttons."""
     page.set_viewport_size({"width": 1280, "height": 900})
-    page.goto(component_origin + LIST)
+    page.goto(component_origin + LIST + LEADERS_TAB)
     before = boxes(page)
     region(page).get_by_role(
         "checkbox", name="Select every leader on this page"
@@ -221,7 +223,7 @@ def test_importing_every_ticked_leader_is_a_confirmation(
     the ticked rows; a full review after it has its own question (#2419)
     and no description."""
     page.set_viewport_size({"width": 1280, "height": 900})
-    page.goto(component_origin + LIST_CONFIRM)
+    page.goto(component_origin + LIST_CONFIRM + LEADERS_TAB)
     failures = []
     page.on("pageerror", lambda error: failures.append(str(error)))
     page.get_by_role(

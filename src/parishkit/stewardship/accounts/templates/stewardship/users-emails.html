@@ -1,0 +1,55 @@
+{% load i18n static stewardship %}{% comment %}
+The Users page's Email leaders tab: Email Ministry leaders (#1592;
+users.html, leader_email_views.emails_context, admin-portal spec "Email
+Ministry leaders"), listing every Ministry leader user with their Last
+emailed outcome. Its form posts the ticked addresses for the Email Ministry
+leaders review, which opens in the shared review dialog (#750,
+data-review-open): the review lists each leader with their Ministries and
+open requests, read now, and anyone skipped. The dialog's Apply posts the
+signed review back to the same address, which records one request; then the
+region is redrawn in place and the status line above it says the emails were
+queued. The bulk bar is the shared one (table-selection.html): Email selected
+is a data-bulk-action, and the reserved reason line says why while nothing is
+ticked or there is nobody to email. With no current campaign with Ministries,
+or an archived one, the section says so in place of the table and the tab has
+no count. Nothing here is ever sent automatically.
+{% endcomment %}<div class="users-page">
+{% translate "Ministry leader email pages" as emails_navigator_label %}
+{% include "stewardship/components/review-outcome.html" with outcome_id="emails-outcome" %}
+<section id="{{ emails.anchor|default:'emails-table' }}" class="panel" data-table-region data-refresh-url="{{ refresh_url }}" aria-labelledby="emails-table-title">
+<div class="panel-header"><h2 id="emails-table-title" tabindex="-1">{% translate "Email Ministry leaders" %}</h2></div><div class="panel-body">
+<p class="help">{% translate "Send each chosen Ministry leader user one email saying they can sign in, which address to sign in with, and how many requests are open in the Ministries they lead. You review it first; nothing is sent automatically." %}</p>
+{% if emails_unavailable %}<div class="notice notice-info" id="emails-unavailable"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-info"/></svg><p class="notice-body">{{ emails_unavailable }}</p></div>{% else %}
+{% include "stewardship/table-navigator.html" with table=emails label=emails_navigator_label %}
+<form method="post" action="{{ emails_url }}" id="leader-emails" data-review-open="emails-review" data-select-table data-missing-hint="{% translate 'Select at least one leader to use Email selected.' %}">{% csrf_token %}
+  <div class="bulk-bar">
+    {% button type="submit" variant="secondary" data-bulk-action %}{% translate "Email selected" %}{% endbutton %}
+    {% translate "Nobody to email: no user has the role Ministry leader." as emails_empty_hint %}{% include "stewardship/table-selection.html" with hint_id="emails-reason" empty_hint=emails_empty_hint %}
+  </div>
+  <div class="table-scroll" tabindex="0" role="region" aria-labelledby="emails-table-caption">
+  <table class="data-table leader-emails-table">
+    <caption id="emails-table-caption" class="visually-hidden">{% translate "Ministry leader users" %}</caption>
+    <thead><tr>
+      <th scope="col" class="select-col"><input type="checkbox" data-select-all aria-label="{% translate 'Select every Ministry leader on this page' %}"></th>
+      {% translate "Name" as heading %}{% sort_heading emails "name" heading %}
+      {% translate "Email" as heading %}{% sort_heading emails "email" heading %}
+      {% translate "Last successful sign-in" as heading %}{% sort_heading emails "last_login" heading %}
+      {% translate "Last emailed" as heading %}{% sort_heading emails "last_emailed" heading %}
+    </tr></thead>
+    <tbody>
+    {% for row in emails.rows %}<tr>
+      <td class="select-col"><input type="checkbox" name="email" value="{{ row.email }}" data-select-row aria-label="{% blocktranslate with name=row.name email=row.email %}Select {{ name }} ({{ email }}){% endblocktranslate %}"></td>
+      <th scope="row"><span class="cell-ellipsis" title="{{ row.name }}">{{ row.name }}</span></th>
+      <td><span class="cell-ellipsis" title="{{ row.email }}">{{ row.email }}</span></td>
+      <td class="nowrap">{% if row.last_login %}<time datetime="{{ row.last_login|instant }}" data-local-instant data-compact>{{ row.last_login|instant }}</time>{% else %}{% translate "Never" %}{% endif %}</td>
+      <td>{% if row.last_emailed %}<time class="nowrap" datetime="{{ row.last_emailed|instant }}" data-local-instant data-compact>{{ row.last_emailed|instant }}</time> · {% endif %}{{ row.emailed_label }}</td>
+    </tr>{% empty %}<tr><td colspan="5">{% translate "No user has the role Ministry leader, so there is nobody to email. Import some on the Leaders to add tab, or give a user that role." %}</td></tr>{% endfor %}
+    </tbody>
+  </table>
+  </div>
+</form>
+{% include "stewardship/table-navigator.html" with table=emails label=emails_navigator_label below=True %}
+{% translate "Email Ministry leaders" as emails_title %}{% include "stewardship/components/confirm-dialog.html" with review=True dialog_id="emails-review" title=emails_title apply_url=emails_url outcome_id="emails-outcome" fallback="emails-table-title" %}
+{% endif %}
+</div></section>
+</div>

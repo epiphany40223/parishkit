@@ -632,8 +632,8 @@ HELP_LINE_ALLOWED = {
     ("schedule-settings.html", "Report emails to Administrators"),
     ("system-health-backup-button.html", "The server checks every"),
     ("system-health-clear-halt-button.html", "A mail sender reports"),
-    ("users.html", "People ParishSoft lists as"),
-    ("users.html", "Send each chosen Ministry"),
+    ("users-leaders.html", "People ParishSoft lists as"),
+    ("users-emails.html", "Send each chosen Ministry"),
     # Lines that sit right after another help line but are not a second
     # paragraph of one field's help: a section's stacked guidance, a
     # status line or the alternative of two states of which one shows.
@@ -641,7 +641,7 @@ HELP_LINE_ALLOWED = {
     ("refresh-schedule-editor.html", "Times are in the"),
     ("report-email-entry.html", "Every block is in"),
     ("schedule-email.html", "The generated plain text"),
-    ("users.html", "{{ count }} Ministry"),
+    ("users-users.html", "{{ count }} Ministry"),
 }
 
 

@@ -49,6 +49,8 @@ from .user_builders import (
 pytestmark = pytest.mark.django_db(transaction=True)
 
 IMPORT = "/admin/users/leaders/import/"
+# The Users page's Leaders to add tab (#3146).
+LEADERS_TAB = USERS + "?tab=leaders"
 MIGRATION = (
     Path(__file__).resolve().parents[3]
     / "src/parishkit/stewardship/schema/migrations/0054_leaders_without_user.sql"
@@ -354,8 +356,9 @@ def test_the_check_block_refuses_a_wrongly_installed_definer(migration, refusal)
             cursor.execute(check)
 
 
-def page(browser, path=USERS):
-    """The Users page as the signed-in browser sees it, under the web role."""
+def page(browser, path=LEADERS_TAB):
+    """The Users page, on its Leaders to add tab unless ``path`` says
+    otherwise, as the signed-in browser sees it, under the web role."""
     with web():
         response = browser.get(path)
     assert response.status_code == 200, response.content
@@ -368,14 +371,20 @@ def leaders_region(body):
     return body[start : body.index("</section>", start)]
 
 
-def test_the_page_lists_the_leaders_below_the_users(deployment):
-    """Selection, Member, Member DUID, Email, Ministries led, Role; sorted on the
-    server."""
+def test_the_leaders_tab_lists_the_leaders(deployment):
+    """Selection, Member, Member DUID, Email, Ministries led; sorted on the
+    server; the tab's label has their count, as on the other tabs (#3146)."""
     _store, browser = deployment
-    region = leaders_region(page(browser))
+    body = page(browser)
+    region = leaders_region(body)
+    count = f'Leaders to add <span class="tabs-count">{len(LISTED)}</span></a>'
+    assert count in body
+    # Only the chosen tab's table is drawn.
+    assert "users-table-title" not in body and "emails-table" not in body
     headings = re.findall(r"<th[^>]*scope=\"col\"[^>]*>(.*?)</th>", region, flags=re.S)
     labels = [re.sub(r"<[^>]+>", " ", heading) for heading in headings]
-    order = ["Member", "Member DUID", "Email", "Ministries led", "Role"]
+    order = ["Member", "Member DUID", "Email", "Ministries led"]
+    assert len(labels) == len(order) + 1
     positions = [
         next(i for i, text in enumerate(labels) if name in text) for name in order
     ]
@@ -391,7 +400,6 @@ def test_the_page_lists_the_leaders_below_the_users(deployment):
         '<span class="nowrap">Ministry 9</span></span>' in region
     )
     assert '<td class="numeric">901</td>' in region
-    assert "Ministry leader" in region
     # Leaders with no usable address are counted in a muted line.
     assert "1 ParishSoft Ministry leader has no email address" in region
     # The bulk bar: Import selected waits for a tick, its visible reason in
@@ -405,11 +413,11 @@ def test_the_page_lists_the_leaders_below_the_users(deployment):
     assert 'data-selection-hint id="leaders-import-reason"' in region
     assert re.search(r'value="all"\s*>Import all', region)
     # Server sorting with its own prefix, and only its own tokens.
-    by_email = leaders_region(page(browser, USERS + "?leaders_sort=-email"))
+    by_email = leaders_region(page(browser, LEADERS_TAB + "&leaders_sort=-email"))
     assert by_email.index("shared@example.org") < by_email.index("ann@example.org")
     # The Member DUID column sorts too (kept at the Administrator's request,
     # 2026-10-12, #932): 3 (valid@), 900, 901, 904 ascending.
-    by_duid = leaders_region(page(browser, USERS + "?leaders_sort=-member_duid"))
+    by_duid = leaders_region(page(browser, LEADERS_TAB + "&leaders_sort=-member_duid"))
     assert (
         by_duid.index("parish@example.org")
         < by_duid.index("shared@example.org")
@@ -417,13 +425,17 @@ def test_the_page_lists_the_leaders_below_the_users(deployment):
         < by_duid.index("valid@example.org")
     )
     with web():
-        assert browser.get(USERS + "?leaders_sort=role").status_code == 400
-    # Each page view reads the leaders once, audited by the definer.
+        assert browser.get(LEADERS_TAB + "&leaders_sort=role").status_code == 400
+    # Each page view reads the leaders once, audited by the definer, the
+    # Users tab's too, for this tab's count.
     assert listed().count() == 3
+    assert count in page(browser, USERS)
+    assert listed().count() == 4
 
 
 def test_a_failed_leaders_read_leaves_the_users_table_usable(deployment, monkeypatch):
-    """A database failure reading the leaders only puts a notice in their section.
+    """A database failure reading the leaders only puts a notice in their tab,
+    whose count is left out, never 0 (#3146).
 
     The stand-in fails a real statement in its own savepoint, as
     ``read_leaders`` runs the definer, so the page's later audit and recheck
@@ -437,12 +449,14 @@ def test_a_failed_leaders_read_leaves_the_users_table_usable(deployment, monkeyp
 
     monkeypatch.setattr(leader_import_views, "read_leaders", failing)
     _store, browser = deployment
-    body = page(browser)
+    body = page(browser, USERS)
     # The users table is drawn as usual, with its own actions.
     users_region = body[body.index('<section id="users-table"') :]
     assert "staff@example.org" in users_region[: users_region.index("</section>")]
     assert "New user" in body
-    region = leaders_region(body)
+    assert ">Leaders to add</a>" in body
+    assert re.search(r'>Email leaders <span class="tabs-count">\d+</span></a>', body)
+    region = leaders_region(page(browser))
     assert 'id="leaders-unavailable"' in region
     assert "could not be read just now" in region
     assert 'id="leader-import"' not in region and "Import all" not in region
@@ -822,7 +836,7 @@ def test_the_full_import_review_also_says_the_email_step_follows(deployment):
 @pytest.mark.parametrize(
     ("blocked", "said"),
     [
-        ("paused", "Mail is paused, so email them from Email Ministry leaders"),
+        ("paused", "Mail is paused, so email them from the Email leaders tab"),
         ("archived", "The campaign is archived, so no email follows."),
     ],
 )
@@ -909,8 +923,8 @@ def test_the_import_form_is_checked(deployment):
 def test_import_selected_reviews_and_applies_through_post(
     auth_service, google, monkeypatch, tmp_path
 ):
-    """``pk-admin``: the Users page lists the leaders (personal data, so to
-    --out); Import selected posts the ticked leaders and draws the review,
+    """``pk-admin``: the Leaders to add tab lists the leaders (personal data,
+    so to --out); Import selected posts the ticked leaders and draws the review,
     whose Apply records the page's one configuration change (#2780)."""
     store = auth_service.store
     add_rules(store, address("staff@example.org", ("staff",)))
@@ -919,7 +933,7 @@ def test_import_selected_reviews_and_applies_through_post(
     google[0].update(email="admin@example.org", sub="synthetic-google-subject")
     run = generic(auth_service, monkeypatch, tmp_path)
     _browser, secret, _ = paired(auth_service)
-    code, page, summary = out(run, "get", "users", secret=secret)
+    code, page, summary = out(run, "get", "users", "tab=leaders", secret=secret)
     assert code == 0, summary
     chosen = form(page, "leader-import")
     assert chosen["target"]["page"] == "user_leader_import"
@@ -1053,7 +1067,7 @@ def test_unreadable_leaders_come_in_by_themselves(deployment, monkeypatch):
     assert b"data-reread" not in out.content
     passive = {"HTTP_X_PARISHKIT_READ": "passive"}
     with web():
-        again = browser.get(USERS, **passive)
+        again = browser.get(LEADERS_TAB, **passive)
     assert again.status_code == 200
     region = leaders_region(again.content.decode())
     # Still unreadable on the automatic read: wait for newer data.
@@ -1071,7 +1085,7 @@ def test_unreadable_leaders_come_in_by_themselves(deployment, monkeypatch):
     # leaders read is audited once, by its definer.
     monkeypatch.setattr(leader_import_views, "read_leaders", real)
     with web():
-        shown = browser.get(USERS, **passive)
+        shown = browser.get(LEADERS_TAB, **passive)
     assert 'id="leader-import"' in leaders_region(shown.content.decode())
     assert listed().count() == 1
     assert PortalSession.objects.get().last_activity_at == activity

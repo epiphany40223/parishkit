@@ -29,6 +29,7 @@ from . import user_timeline_components as timelines
 from .test_admin_notices import open_page
 from .test_components import axe_violations
 from .test_leader_import_then_email import import_ann
+from .test_users_page import CUT
 from .waits import styled, visible
 
 pytestmark = pytest.mark.parametrize(
@@ -43,26 +44,31 @@ NAMED = "Adams, Ann"
 SESSIONS = "Signed-in sessions"
 ACCESS = "Automation access"
 APPROVAL = "Approve an automation session"
-# Each page state and its heading: Users with every table (sorted), with
-# only the reader (nothing to import or email), with a Family pledges
-# designation, with wide leader rows, with its leaders unread (the part's
-# status notice), with nobody's email to send (no current campaign with
-# Ministries) and with a queued email; New user, blank and refused; Edit
-# user for a Ministry leader with a disabled sign-in account, for the only
-# Administrator (the roles locked) and for a designated Staff user; a
-# user's Timeline, alone and as a Member of three Families; Signed-in
-# sessions, and one whose Sign out found its session already ended;
-# Automation access with its live sessions, with its ended ones too and
-# with two automation notices; and the approval page's code entry, a
-# refused code, the review and the approved result.
+# Email leaders with no current campaign with Ministries.
+UNAVAILABLE = users.EMAILS_UNAVAILABLE + users.EMAILS_TAB
+# Each page state and its heading: Users on each of its three tabs (#3146):
+# the users (sorted), with only the reader and with a Family pledges
+# designation; the leaders to add, with none, with wide rows and with its
+# leaders unread (the part's status notice); and the emails, with nobody's
+# email to send (no current campaign with Ministries) and with a queued one;
+# New user, blank and refused; Edit user for a Ministry leader with a
+# disabled sign-in account, for the only Administrator (the roles locked) and
+# for a designated Staff user; a user's Timeline, alone and as a Member of
+# three Families; Signed-in sessions, and one whose Sign out found its
+# session already ended; Automation access with its live sessions, with its
+# ended ones too and with two automation notices; and the approval page's
+# code entry, a refused code, the review and the approved result.
 PAGES = {
     users.LIST: USERS,
     users.SINGLE: USERS,
     users.LIST_PLEDGES: USERS,
-    users.LEADERS_WIDE: USERS,
-    users.LEADERS_UNREAD: USERS,
-    users.EMAILS_UNAVAILABLE: USERS,
-    users.EMAILED: USERS,
+    users.LIST + users.LEADERS_TAB: USERS,
+    users.SINGLE + users.LEADERS_TAB: USERS,
+    users.LEADERS_WIDE + users.LEADERS_TAB: USERS,
+    users.LEADERS_UNREAD + users.LEADERS_TAB: USERS,
+    users.LIST + users.EMAILS_TAB: USERS,
+    UNAVAILABLE: USERS,
+    users.EMAILED + users.EMAILS_TAB: USERS,
     users.NEW: NEW,
     users.NEW_REFUSED_FORM: NEW,
     users.EDIT: EDIT,
@@ -84,11 +90,11 @@ PAGES = {
 # current campaign with Ministries (information), Edit user with a
 # disabled sign-in account (danger) and the approval's review, whose
 # warning to approve only a code you started is a danger notice.
-NOTICED = {users.EMAILS_UNAVAILABLE, users.EDIT, automation.REVIEW}
+NOTICED = {UNAVAILABLE, users.EDIT, automation.REVIEW}
 # What only that state says, so a fixture that stops drawing its state
 # fails here rather than passing on a page without it.
 SAYS = {
-    users.EMAILS_UNAVAILABLE: str(users.NO_CAMPAIGN),
+    UNAVAILABLE: str(users.NO_CAMPAIGN),
     users.NEW_REFUSED_FORM: "Enter a name.",
     users.EDIT: "is disabled and can't sign in",
     users.EDIT_ONLY: "Sign-in activity",
@@ -104,16 +110,16 @@ SAYS = {
 
 # The page's own layout, as test_parishsoft_pages.py reads it: whether a
 # classic sheet is loaded, whether the page scrolls sideways, every element
-# whose right edge passes the page column's (outside a table's own scroll
-# region), the heading, whether the About panel (after any refused form's
-# summary) follows the page header, how many family notices it draws, each
-# family notice that lacks its icon or body or whose icon is not beside its
-# text, and each reserved line that has no height.
+# whose right edge passes the page column's (outside a table's or the tab
+# row's own scroll region), the heading, whether the About panel (after any
+# refused form's summary) follows the page header, how many family notices it
+# draws, each family notice that lacks its icon or body or whose icon is not
+# beside its text, and each reserved line that has no height.
 LAYOUT = """() => {
   const column = document.querySelector('main .page').getBoundingClientRect();
   const past = [...document.querySelectorAll('main .page *')]
     .filter((el) => el.checkVisibility())
-    .filter((el) => !el.closest('.table-scroll, .visually-hidden'))
+    .filter((el) => !el.closest('.table-scroll, .tabs-list, .visually-hidden'))
     .filter((el) => el.getBoundingClientRect().right > column.right + 0.5)
     .map((el) => el.tagName + '.' + el.className);
   const header = document.querySelector('main .page-header');
@@ -227,7 +233,7 @@ def test_the_session_tables_fit_beside_the_sidebar_at_1366(
             has_text=automation.OTHER_EMAIL
         )
         assert cell.get_attribute("title") == automation.OTHER_EMAIL
-        assert cell.evaluate("e => e.scrollWidth > e.clientWidth")
+        assert cell.evaluate(CUT)
 
 
 # The sample's computed colour scheme and background, and the page's

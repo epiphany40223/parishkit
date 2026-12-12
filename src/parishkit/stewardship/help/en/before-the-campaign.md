@@ -31,8 +31,8 @@ on [Parish settings](page:parish_settings), its
 ## Add the people who use the portal {#people}
 
 On [Users](page:users), choose **New user** to add Administrators and Staff.
-Further down, tick the Ministry leaders ParishSoft lists and choose
-**Import selected**. You can then email them how to sign in.
+On its Leaders to add tab, tick the Ministry leaders ParishSoft lists and
+choose **Import selected**. You can then email them how to sign in.
 
 Each person signs in with a Google Account for their own address.
 [Signed-in sessions](page:signed_in_sessions) shows who is signed in now.

@@ -1,7 +1,7 @@
 """The Users page's Email Ministry leaders section and its review (#1592).
 
-The section sits below the ParishSoft Ministry leaders table on ``users``
-(``user_views.users`` draws it with ``emails_context``): one table of the
+The section is the Users page's Email leaders tab (#3146;
+``user_views.users`` draws it with ``emails_context``): one table of the
 Ministry leader users with their Last emailed outcome, whose Email selected
 posts the ticked addresses here, to ``user_leader_emails``
 (``/admin/users/leader-emails/``). It answers with the **Email Ministry
@@ -131,7 +131,7 @@ STEP_NO_CAMPAIGN = _(
 )
 STEP_ARCHIVED = _("The campaign is archived, so no email follows.")
 STEP_PAUSED = _(
-    "Mail is paused, so email them from Email Ministry leaders once it resumes."
+    "Mail is paused, so email them from the Email leaders tab once it resumes."
 )
 # A refusal of the second step starts with the import that was made, and
 # never asks to pick the leaders again (admin-portal spec, "Import, then
@@ -146,7 +146,7 @@ NOT_IMPORTED = _(
     "That import is not applied, or added no Ministry leader user, so there "
     "is nobody to email from it. Nothing was sent."
 )
-NOT_IMPORTED_FIX = _("Email them from the Email Ministry leaders table instead.")
+NOT_IMPORTED_FIX = _("Email them from the Email leaders tab instead.")
 # The sample email's links are shown as text, never followed from the
 # dialog, so the sample is compiled for a placeholder address (only the
 # hrefs, which are removed, would carry it).
@@ -231,7 +231,7 @@ def emails_context(rows, paging, carry):
 
     ``rows`` are the users table's own rows (``user_reads.user_list``), so
     this reads only each address's latest leader email; ``carry`` keeps the
-    other tables' places in this table's links. An unknown sort is refused
+    chosen tab in this table's links. An unknown sort is refused
     before anything is read.
     """
     EMAIL_SORTING.parse(paging, PREFIX)

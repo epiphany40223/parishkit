@@ -1669,7 +1669,20 @@
     });
     form.dispatchEvent(new Event("change"));
   };
+  // Each tab's label (components/tabs.html) with the answer's count: every
+  // answer taken in place draws the page's whole tab row, so the counts
+  // follow it whichever tab is shown (#3146). The tab keeps its element, and
+  // so its focus, its choice and its panel; an answer without the tab (another
+  // page) leaves it.
+  const syncTabCounts = (parsed) => {
+    document.querySelectorAll("[data-tabs] > [role=tablist] > [role=tab][id]").forEach((tab) => {
+      const fresh = parsed.getElementById(tab.id);
+      if (!fresh || fresh.textContent === tab.textContent) return;
+      tab.replaceChildren(...[...fresh.childNodes].map((node) => document.importNode(node, true)));
+    });
+  };
   const syncControls = (parsed) => {
+    syncTabCounts(parsed);
     document.querySelectorAll("[data-table-sync][id]").forEach((node) => {
       const fresh = parsed.getElementById(node.id);
       if (!fresh) return;
@@ -2666,11 +2679,12 @@
   // address and swapped in alone through refreshTable, so the request,
   // fallback, focus and announcement follow the in-place mechanism's rules;
   // a drawn panel stays until the next load, so choosing its tab again needs
-  // no request. The chosen tab is the address's bare ?tab=. Choosing a tab
-  // adds a history entry (a tab is navigation, not a view choice, whose
-  // address is replaced), and Back or Forward shows the tab the address
-  // names, quietly. Activation is manual (a click, Enter or Space), so
-  // arrowing past a tab never loads its panel.
+  // no request, unless a change was applied since (outdateTabs, below). Its
+  // label's count follows every answer (syncTabCounts). The chosen tab is the
+  // address's bare ?tab=. Choosing a tab adds a history entry (a tab is
+  // navigation, not a view choice, whose address is replaced), and Back or
+  // Forward shows the tab the address names, quietly. Activation is manual
+  // (a click, Enter or Space), so arrowing past a tab never loads its panel.
   const TAB_ROW = "[data-tabs] > [role=tablist]";
   const tabRowOf = (node) => node.closest(TAB_ROW);
   const tabsIn = (row) => [...row.querySelectorAll(":scope > [role=tab]")];
@@ -2699,6 +2713,15 @@
   // is and nothing is announced). An unavailable tab does nothing.
   // Each drawn tab panel's address when another tab was last chosen.
   const panelAddresses = new WeakMap();
+  // A change was applied on the page (redrawFrom, #3146): every drawn panel
+  // whose tab is not shown may list what the change altered, so it counts as
+  // not drawn, and choosing its tab fetches it again, at its own address.
+  // What it shows meanwhile stays until then, for swapRegion to keep the
+  // rows ticked in it.
+  const outdateTabs = () => {
+    document.querySelectorAll("[data-tabs] [role=tabpanel][hidden][data-tab-loaded]")
+      .forEach((panel) => panel.removeAttribute("data-tab-loaded"));
+  };
   const chooseTab = (tab, popped = false) => {
     const row = tabRowOf(tab);
     const panel = tabPanel(tab);
@@ -2717,9 +2740,13 @@
     // holds) still name what it shows, for a reload and for its own quiet
     // re-read (#2197).
     const shown = tabsIn(row).find((other) => other.getAttribute("aria-selected") === "true");
+    // Back or Forward never hides an open dialog with its tab: the dialog
+    // would stay modal, so nothing on the page could be used, and unseen
+    // (#3146).
+    if (shown && tabPanel(shown)?.querySelector("dialog[open]")) return;
     // Not on Back or Forward: the address is already the entry popped to.
     if (!popped && shown && tabPanel(shown)) panelAddresses.set(tabPanel(shown), window.location.href);
-    const address = new URL((panel.hasAttribute("data-tab-loaded") && panelAddresses.get(panel)) || tab.href);
+    const address = new URL(panelAddresses.get(panel) || tab.href);
     address.hash = "";
     if (!popped) window.history.pushState(null, "", address.href);
     showTab(row, tab);
@@ -6626,6 +6653,7 @@
       if (isRegion(copy)) swapRegion(other, copy);
     });
     syncControls(fresh);
+    outdateTabs();
     // A redrawn form takes its new saved values (and version) at once, so
     // its Review changes waits for the next real change (#1119).
     gateChanges();
@@ -7071,7 +7099,11 @@
   // context: {dialog, form, next, imported, outcome}: the dialog, the form
   // that opened its first step, the step nextStep read, the first step's
   // applied time and its status line's id.
+  // The reader may have chosen another tab while the answer was read (#3146):
+  // a dialog in a panel that is not shown would be modal and unseen, so the
+  // answer is dropped, as nothing was applied, and Review stays offered.
   const openReview = (dialog, form, opener, answer, refusal, step = null) => {
+    if (dialog.closest("[role=tabpanel][hidden]")) return;
     wireDialog(dialog);
     const apply = dialog.querySelector("form[data-review-apply]");
     apply.querySelectorAll("[data-review-carried]").forEach((node) => node.remove());

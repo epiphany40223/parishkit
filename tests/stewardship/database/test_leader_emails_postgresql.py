@@ -71,6 +71,8 @@ pytestmark = pytest.mark.django_db(transaction=True)
 
 ORIGIN = "https://portal.example.org"
 EMAILS = "/admin/users/leader-emails/"
+# The Users page's Email leaders tab (#3146).
+EMAILS_TAB = USERS + "?tab=emails"
 # Ticking every leader the Testing and Production fixtures create.
 EVERYONE = {"email": ["ann@example.org", "both@example.org"]}
 # The Ministry leader users each deployment adds (the leader Members
@@ -741,7 +743,7 @@ def test_a_changed_testing_recipient_cancels_a_prepared_email(testing):
     assert LeaderEmailCohort.objects.count() == 1
     assert not OperationalLog.objects.filter(level="ERROR").exists()
     with web():
-        section = region(browser.get(USERS).content.decode())
+        section = region(browser.get(EMAILS_TAB).content.decode())
     assert section.count("Cancelled: the mode or Testing recipient changed") == 1
 
 
@@ -1182,7 +1184,7 @@ def test_the_scheduler_sees_no_address(testing):
 
 
 def region(body):
-    """The Email Ministry leaders section of the Users page."""
+    """The Email Ministry leaders table of the Users page's Email leaders tab."""
     start = body.index('<section id="emails-table"')
     return body[start : body.index("</section>", start)]
 
@@ -1191,7 +1193,7 @@ def test_the_users_page_reviews_and_applies_the_emails(testing):
     """The section lists the leaders; Email selected reviews; Apply records once."""
     store, browser = testing
     with web():
-        response = browser.get(USERS)
+        response = browser.get(EMAILS_TAB)
     assert response.status_code == 200
     # The help names the page that lists these emails, Sent mail (#2102).
     assert "Sent mail lists these emails too." in response.content.decode()
@@ -1219,7 +1221,7 @@ def test_the_users_page_reviews_and_applies_the_emails(testing):
         "both@example.org",
     ]
     with web():
-        listed = region(browser.get(USERS).content.decode())
+        listed = region(browser.get(EMAILS_TAB).content.decode())
     assert "Still sending (queued)" in listed
     # A tampered review is refused.
     with web():

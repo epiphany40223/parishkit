@@ -45,8 +45,8 @@ NO_APPLY = frozenset({"report-preview-dialog"})
 # The route of each view-supplied address a pairing compares with a route,
 # by the template that uses it and its variable: what the view puts there.
 VIEW_ROUTES = {
-    ("stewardship/users.html", "apply_url"): "admin:users",
-    ("stewardship/users.html", "emails_url"): "admin:user_leader_emails",
+    ("stewardship/users-leaders.html", "apply_url"): "admin:users",
+    ("stewardship/users-emails.html", "emails_url"): "admin:user_leader_emails",
     ("stewardship/user-entry.html", "apply_url"): "admin:users",
     ("stewardship/schedule-entry.html", "apply_url"): "admin:schedule_settings",
     ("stewardship/schedule-calendar.html", "apply_url"): "admin:schedule_settings",

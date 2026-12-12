@@ -63,9 +63,9 @@ REFUSAL = "Ministry leader list requires a live Administrator session"
 # The User column's order: Administrator first, then Staff, then Ministry
 # leader, and a leader who is not a user last.
 USER_ORDER = {"administrator": 0, "staff": 1, "ministry_leader": 2, None: 3}
-# Where a leader who is not a user is imported: the Users page's table of
-# ParishSoft Ministry leaders without a user (its region's fixed anchor).
-IMPORT_ANCHOR = "leaders-table"
+# Where a leader who is not a user is imported: the Users page's Leaders to
+# add tab (user_views.user_tabs, #3146).
+IMPORT_VIEW = "tab=leaders"
 
 
 def read_leader_list(session_key):
@@ -208,7 +208,7 @@ def leader_rows(listed, users, identities, no_email=()):
             for duid in item["ministries"]
         }
     )
-    import_url = reverse("admin:users") + f"#{IMPORT_ANCHOR}"
+    import_url = reverse("admin:users") + f"?{IMPORT_VIEW}"
     rows = []
     for item, user in leaders:
         role = user["role"] if user else None

@@ -83,7 +83,7 @@ def test_a_duid_under_a_name_is_one_unit():
 def test_ministries_led_lists_every_name_as_one_unit():
     """Each Ministry name is a nowrap unit with its comma, so the list wraps
     only between names, inside the shared name-list (#2342)."""
-    source = (TEMPLATES / "users.html").read_text(encoding="utf-8")
+    source = (TEMPLATES / "users-leaders.html").read_text(encoding="utf-8")
     assert (
         '<td><span class="name-list">{% for name in row.ministry_names %}'
         '<span class="nowrap">{{ name }}{% if not forloop.last %},{% endif %}'
