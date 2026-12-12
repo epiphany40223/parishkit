@@ -360,7 +360,6 @@ def test_the_bridge_names_no_class_but_the_shared_ones():
         # Where a classic sheet shows a [hidden] element (below).
         "setup-saved-state",
         "setup-label-switch",
-        "backup-key-clear",
         # The classic gate's panel, shown the same way (#2662).
         "js-required-panel",
         # The family's field, which classic templates still draw, reverted
@@ -469,7 +468,6 @@ def test_a_classic_sheet_that_shows_a_hidden_element_is_bridged():
     assert found == {
         ".setup-saved-state > [hidden]": "block",
         ".setup-label-switch > [hidden]": "block",
-        ".backup-key-clear[hidden]": "inline-block",
     }
     # Each is shown again inside .classic-body, the way its sheet shows it.
     first = BRIDGE.split("@layer classic-first {")[1].split("\n}")[0]
@@ -479,7 +477,6 @@ def test_a_classic_sheet_that_shows_a_hidden_element_is_bridged():
     assert bridged == {
         f".classic-body {chart}": "position: static !important;",
         f".classic-body {setup}": "display: block !important;",
-        ".classic-body .backup-key-clear[hidden]": "display: inline-block !important;",
         "html.js-required .js-required-panel": "display: block !important;",
     }
 

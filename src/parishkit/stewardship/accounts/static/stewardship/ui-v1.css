@@ -389,13 +389,6 @@ label + .help, label + .helptext, .label-row + .help, .label-row + .helptext { m
 .field-error-line:has(> .field-error-size) { display: grid; }
 .field-error-line:has(> .field-error-size) > * { grid-area: 1 / 1; }
 .field-error-size { visibility: hidden; font-weight: 600; }
-/* A sentence that another one replaces in place (a status region's swap)
-   keeps the room of both: each is drawn over an invisible copy of the
-   other, so the swap never moves what follows, however the reader's fonts
-   wrap them (#1619; Copy command's copied label). */
-.sized-text { display: grid; }
-.sized-text > * { grid-area: 1 / 1; }
-.sized-text > [aria-hidden=true] { visibility: hidden; }
 .error { color: var(--error-ink); font-weight: 600; }
 /* Legends float inside the box so a fieldset reads as a titled card. */
 fieldset { border: 1px solid var(--border); border-radius: var(--radius); background: var(--paper); margin-block: 1.25rem; min-width: 0; padding: 1rem 1.25rem 1.25rem; }
@@ -483,10 +476,6 @@ input[data-time-entry=list] { max-width: 24rem; }
 .log-filter-messages > * { grid-area: 1 / 1; margin: 0; }
 .log-filter-messages > .field-error-line { min-height: 0; }
 .log-filter-messages:has(> .field-error-line > .errorlist:not([hidden])) > [data-complete-hint] { visibility: hidden; }
-/* A reason line that keeps one line's height while empty, so its text
-   coming or going never moves what follows (no layout shift; the Restore
-   review's held-email rows, #537). */
-.reserve-line { min-height: 1.6em; min-height: 1lh; }
 /* A status line that wraps keeps the lines it can take (#757): two, or
    three on a phone, where a long sentence in a wide font needs a third. Its
    emptying then never moves the buttons below it. */
@@ -797,19 +786,6 @@ table td.numeric :is(.help, .tip-note) { white-space: normal; }
 .contact-kind, .contact-none { color: var(--muted); }
 .data-table .cell-detail { display: block; color: var(--muted); font-size: .875rem; font-weight: 400; }
 .cell-blank { color: var(--muted); }
-/* A long name in a table cell (the Ministry follow-up queue's Member, #932,
-   and the Users page, #952) is cut short with an ellipsis, so it never
-   makes its row several lines tall; the whole value stays the cell's text
-   (for screen readers and copying). The Users page shows it whole in its
-   title; the queue in the clipped-name tip (admin-menu-v1.js). */
-.cell-ellipsis { display: block; max-width: 18rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* A list of names shown whole (the Users page's Ministries led, #2342):
-   every name, comma-separated, wrapping only between names, so the row grows
-   taller rather than cutting the list short. Each name is one .nowrap unit
-   (its comma inside it, so no line starts with one); the minimum width keeps
-   a squeezed table from wrapping it to one name a line. */
-.name-list { display: block; min-width: 12rem; }
-.name-list > .nowrap { white-space: nowrap; }
 /* A name a reader scans to tell rows apart (the queue's Ministry, #1136)
    wraps instead, between words, to at most two lines; only a name too long
    for two lines ends in "…", whole in the clipped-name tip. The minimum
@@ -1228,12 +1204,6 @@ details.log-more-filters > .filter-bar { margin-top: .5rem; }
 @media (max-width: 40rem) { .data-table .theme-pair { grid-template-columns: max-content; } }
 .hosted-file-copy { width: 18rem; max-width: 100%; font-family: monospace; }
 
-/* New public key's Clear the field button sits in its reserved error line
-   (finding 5) and keeps its room while hidden, so it comes and goes with
-   the refusal without moving Continue. */
-.backup-key-clear { margin-block: 0 .5rem; }
-.backup-key-clear[hidden] { display: inline-block !important; visibility: hidden; }
-
 /* Sortable column headings (the sort_heading template tag): the heading
    text is the control, a link or a POST button styled as one. The arrow is
    decoration; aria-sort and hidden text carry the meaning. */
@@ -1280,7 +1250,6 @@ th:not([aria-sort]) .sort-indicator { opacity: .45; }
 /* Narrower filter fields, so a short filter form fits on one row. */
 :where(.admin-body) .filter-bar > div { flex-basis: 18rem; }
 .cell-with-badge { position: relative; display: flex; align-items: center; gap: .4rem; }
-.cell-with-badge > .cell-ellipsis { min-width: 0; }
 .cell-with-badge > .cell-clamp { flex: 0 1 auto; }
 .cell-with-badge > .status-badge { flex: none; }
 /* Keep the phone-width cell padding from the narrow-screen rules above,
