@@ -1,7 +1,8 @@
-/* Initial-setup wizard: Back/Continue actions, the load's result and field
-   help. Its progress stepper is stepper-v1.css's, shared with the Campaign
-   setup pages (#142). Loaded only by the setup templates, after ui-v1.css
-   and stepper-v1.css, so it reads the shared design tokens (#732) directly:
+/* Initial-setup wizard, all but Finishing setup (stewardship-setup.css,
+   #3075): Back/Continue actions and field help. Its progress stepper is
+   stepper-v1.css's, shared with the Campaign setup pages (#142). Loaded
+   only by the setup templates, after ui-v1.css and stepper-v1.css, so it
+   reads the shared design tokens (#732) directly:
    no hex colours and no var() fallbacks. The Back/Continue buttons take the
    shared button shape (--button-*). */
 /* Back/Continue: identical on every wizard page. Back is secondary and at
@@ -19,13 +20,6 @@
 .setup-continue, .setup-actions > button { background: var(--accent); color: var(--paper); }
 .setup-back:hover { background: var(--accent-soft); color: var(--accent-strong); }
 .setup-continue:hover { background: var(--accent-strong); border-color: var(--accent-strong); color: var(--paper); }
-/* The finished load's result panel (setup-finishing-status.html). */
-.setup-load-result {
-  margin-block: 0 1.5rem; padding: 1rem 1.25rem; border: 2px solid var(--accent);
-  border-radius: var(--radius); background: var(--accent-soft);
-}
-.setup-load-result h2 { margin-top: 0; }
-.setup-load-result .setup-actions { margin-block: .75rem 0; }
 .helptext { display: block; max-width: 70ch; margin-block: .25rem .75rem; color: var(--muted); font-size: .925rem; }
 .setup-checklist li { margin-block: .25rem; }
 @media print { .setup-actions { display: none; } }
