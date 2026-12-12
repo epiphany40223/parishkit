@@ -403,7 +403,7 @@ def test_log_messages_are_the_page_hints_and_fields_exist():
     assert set(LOG_LINES.values()) == {"log-filters"}
     assert LOGS.count("{% filter_line ") == 1
     assert (
-        '<div class="log-filter-messages"><p class="help" id="log-filter-hint"'
+        '<div class="hint-row-messages"><p class="help" id="log-filter-hint"'
         ' data-complete-hint="reserve"></p>'
         '{% filter_line filter_error "log-filters" filter_sizes %}</div>'
     ) in LOGS

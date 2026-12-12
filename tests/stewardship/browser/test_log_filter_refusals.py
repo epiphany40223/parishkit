@@ -48,7 +48,7 @@ def assert_in_hint_row(page, message):
     expect(line).to_have_text(message)
     expect(line).to_be_visible()
     assert page.locator(".field-error-line").count() == 1
-    row = page.locator(".log-filter-messages")
+    row = page.locator(".hint-row-messages")
     expect(row.locator("#log-filter-hint")).to_have_count(1)
     expect(row.locator("#log-filters_error")).to_have_count(1)
     hint = page.locator("#log-filter-hint")
@@ -302,30 +302,30 @@ def test_unrefused_page_reserves_no_message_line(page, component_origin, width):
     """An unrefused page is no taller for the refusal message (#1332).
 
     The message's line sits in the gate's hint row and takes no height
-    there, so the row is the hint's one reserved line, with the identifier
+    there, so the row is the room the hint reserves, with the identifier
     filters closed and open.
     """
     from playwright.sync_api import expect
 
     page.set_viewport_size({"width": width, "height": 900})
     page.goto(component_origin + LIVE)
-    row = page.locator(".log-filter-messages")
+    row = page.locator(".hint-row-messages")
     hint = page.locator("#log-filter-hint")
     expect(page.locator("#log-filters_error")).to_be_hidden()
     assert page.locator(".field-error-size").text_content() == ""
-    # The row is the empty hint's one reserved line (its min-height, 1lh).
+    # The row is the empty hint's reserved lines (its min-height).
     reserved = hint.evaluate("node => parseFloat(getComputedStyle(node).minHeight)")
     assert abs(row.bounding_box()["height"] - reserved) < 0.5
     assert abs(hint.bounding_box()["height"] - reserved) < 0.5
     # Filter by identifier starts right after the hint row's own margin.
     gap = page.evaluate("""() => {
-        const row = document.querySelector(".log-filter-messages");
+        const row = document.querySelector(".hint-row-messages");
         const next = document.getElementById("log-identifier-filters");
         return next.getBoundingClientRect().top - row.getBoundingClientRect().bottom;
     }""")
     # Sub-pixel tolerance: Firefox lays out 16.000015, not exactly 16.
     margin = page.evaluate(
-        "parseFloat(getComputedStyle(document.querySelector('.log-filter-messages'))"
+        "parseFloat(getComputedStyle(document.querySelector('.hint-row-messages'))"
         ".marginBottom)"
     )
     assert abs(gap - margin) < 0.5

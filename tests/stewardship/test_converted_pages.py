@@ -101,6 +101,9 @@ CONVERTED_GROUPS = {
         "restore-review.html",
         # Slice 2, System health (#3074).
         "system-health.html",
+        # Slice 3, System logs and its error page (#3074).
+        "logs.html",
+        "logs-error.html",
     ),
     # A5: the Reports pages (#2759, #2760, #2761).
     "reports": (

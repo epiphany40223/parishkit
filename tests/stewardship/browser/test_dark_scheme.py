@@ -266,7 +266,7 @@ def printed_light(page):
     ) == "light" and page_colour(page) == rgb(BRIDGED["page"])
 
 
-@pytest.mark.parametrize("path", ["/home", "/logs"])
+@pytest.mark.parametrize("path", ["/home", "/setup-check-failed"])
 def test_printed_admin_page_stays_light(page, component_origin, path):
     """The dark scheme is for screens; a printed Admin page is light, on
     the converted base (Home, #2757) and the classic one alike."""
@@ -400,7 +400,7 @@ def test_another_open_tab_follows_a_change(page, component_origin):
     page.goto(component_origin + "/home")
     other = page.context.new_page()
     other.emulate_media(color_scheme="light")
-    other.goto(component_origin + "/logs")
+    other.goto(component_origin + "/setup-check-failed")
     visible(other.locator("main"))
     choose(page, "dark")
     eventually(other, "document.documentElement.dataset.theme", "dark")
@@ -421,7 +421,7 @@ def test_saved_dark_leaves_family_pages_and_print_light(page, component_origin):
     visible(page.locator("main"))
     assert page_colour(page) == rgb(FAMILY_COLORS["light"]["surface-subtle"])
     page.emulate_media(color_scheme="light", media="print")
-    for path in ("/home", "/logs"):
+    for path in ("/home", "/setup-check-failed"):
         page.goto(component_origin + path)
         visible(page.locator("main"))
         assert page.evaluate("document.documentElement.dataset.theme") == "dark"
@@ -455,7 +455,7 @@ def test_back_to_a_page_shows_the_latest_choice(page, component_origin):
     page.emulate_media(color_scheme="light")
     page.goto(component_origin + "/home")
     choose(page, "dark")
-    page.goto(component_origin + "/logs")
+    page.goto(component_origin + "/setup-check-failed")
     choose(page, "light")
     page.go_back()
     visible(page.locator("main"))

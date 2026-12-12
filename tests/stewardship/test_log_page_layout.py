@@ -455,7 +455,7 @@ def test_a_followed_links_zone_is_noted_for_the_script_to_show():
     and ui-v1.js shows it when the browser's zone differs."""
     query = LogQuery.parse({"start": "2026-09-01", "zone": "Asia/Tokyo"})
     note = re.search(
-        r'<p class="notice" data-link-zone="([^"]+)" hidden>',
+        r'<div class="notice notice-info" data-link-zone="([^"]+)" hidden>',
         _render(query, linked=True),
     )
     assert note and note.group(1) == "Asia/Tokyo"
@@ -670,7 +670,8 @@ def test_the_change_and_task_links_share_one_grid_slot():
 
     import parishkit.stewardship.accounts as accounts
 
-    css = (Path(accounts.__file__).parent / "static/stewardship/ui-v1.css").read_text()
+    static = Path(accounts.__file__).parent / "static/stewardship"
+    css = (static / "stewardship-logs.css").read_text()
     assert ".log-link-task, .log-link-change { grid-area: 2 / 2; }" in css
 
 
