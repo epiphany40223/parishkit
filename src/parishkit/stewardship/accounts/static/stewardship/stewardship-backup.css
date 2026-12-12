@@ -1,0 +1,100 @@
+/*
+ * The System group's backup pages on the converted Admin base, in the
+ * family look (#3074, A8 of #2420; slice 1): Backup encryption key and
+ * Restore review.
+ *
+ * Each page wraps its content after the About panel in .backup-page; its
+ * panels are the family's. Below them, the parts only Backup encryption key
+ * draws: the computer choice (components/key-computer.html), the code boxes
+ * with their Copy buttons (components/copy-command.html), the numbered
+ * steps and the key's two fields. The shared partials (the review dialog
+ * and its outcome line, the disclosures, the reserved error lines, the
+ * held-email table, a step's outcome and the family notices) are
+ * stewardship-parts.css's. Behaviour stays in ui-v1.js, through data
+ * attributes. Linked from these pages' head blocks only; tokens only
+ * (test_converted_pages.py). Specification: docs/specs/stewardship/ui/spec.md,
+ * "Which pages this governs".
+ */
+
+/* ---- The page ------------------------------------------------------------ */
+
+/* The page's parts, those of its in-place regions and those of a panel's
+   body, each one column a step apart: a gap, so a part that is not drawn
+   (a hidden step, a closed dialog) leaves no space. */
+.backup-page, .backup-page > [data-in-place-region] { display: flex; flex-direction: column; gap: var(--s4); }
+/* Restore review's region keeps the height the reader's place needs when an
+   answer is swapped in (data-keep-height), and no more: closing a preview
+   can still shorten it. The browser's scroll anchoring then followed what
+   comes after the region (Sign out, the footer) and scrolled the table by
+   as much under the pointer, so it is off here (UI-R-011). */
+html:has(.backup-page[data-keep-height]) { overflow-anchor: none; }
+.backup-page .panel-body { display: flex; flex-direction: column; gap: var(--s3); }
+.backup-page .panel-body > * { margin: 0; }
+/* A long action (Check again for emails that may have gone out) wraps
+   rather than widen a phone's page; a table row's buttons keep one line,
+   as their table scrolls. */
+.backup-page .panel-body > form > .btn { max-width: 100%; white-space: normal; }
+/* A step's outcome is as wide as the family notice above it. */
+.backup-page .panel-body > .notice { max-width: none; }
+.backup-page > [data-in-place-region] > .review-outcome { margin: 0; }
+/* :where() keeps these as light as one class, so a disclosure's gap under
+   its summary, below, still applies to a list that comes first in it. */
+.backup-page :where(ul:not([class])) { margin: 0; padding-inline-start: var(--s5); }
+.backup-page :where(ul:not([class]) > li + li) { margin-top: var(--s1); }
+/* The release's review: what happens, then Confirm and Cancel. */
+.backup-page [data-restore-preview="release"] > .actions { margin-top: var(--s4); }
+.backup-sign-out { margin-top: var(--s4); }
+
+/* ---- Backup encryption key: the steps and the code boxes ------------------ */
+
+/* Key in use's status line, while empty, takes back the gap before it; it
+   ends its panel, so its words coming move no control there. */
+#backup-key-opened-status:empty { margin-top: calc(-1 * var(--s3)); }
+
+/* The change's status line also says what Start over or a refusal means, a
+   sentence or two. It ends the page's content, so it wraps, whole: growing
+   moves nothing but the footer. */
+#backup-key-outcome { white-space: normal; }
+/* The steps' disclosures inside the panel: a box, so the long steps read as
+   one part; the summary's chevron is the shared one. */
+:is(.backup-key-make, .backup-key-file-route) { padding: var(--s3) var(--s4); border: 1px solid var(--border); border-radius: var(--radius); }
+.backup-key-disclosure > summary + * { margin-top: var(--s3); }
+.backup-key-disclosure ol, .backup-key-steps { margin: 0; padding-inline-start: var(--s5); }
+.backup-key-disclosure > * + ol { margin-top: var(--s3); }
+.backup-key-disclosure ol > li + li, .backup-key-steps > li + li { margin-top: var(--s4); }
+/* Your computer: radios side by side, which wrap at 320 px; the commands
+   they swap are all below them. */
+.key-computer { margin: 0; }
+.page .key-computer > label { display: inline-flex; margin: 0 var(--s5) var(--s1) 0; white-space: nowrap; }
+/* A long command or challenge wraps inside its box, even at 320 px, while
+   Copy copies it whole; the button is on its own line under the box. */
+.copy-command { margin: var(--s2) 0 var(--s3); }
+.copy-command:last-child { margin-bottom: 0; }
+.copy-command pre { margin: 0 0 var(--s2); padding: var(--s2) var(--s3); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-subtle); white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-all; }
+/* The challenge is copied, never pasted, so it must not look like a
+   command: its own caption and a dashed, tinted box (Impeccable critique
+   of #2560, finding 2). */
+.copy-caption { margin: 0 0 var(--s1); font-weight: 600; }
+.copy-challenge pre { border: 2px dashed var(--accent); background: var(--accent-soft); }
+/* A Copy button keeps the room of its longer copied words, an invisible
+   copy of them under its visible ones, so "Copied command" moves nothing
+   (UI-R-011). */
+.copy-command .sized-text { display: inline-grid; margin: 0; }
+.copy-command .sized-text > * { grid-area: 1 / 1; }
+.copy-command .sized-text > [aria-hidden="true"] { visibility: hidden; }
+
+/* ---- Backup encryption key: the two fields -------------------------------- */
+
+.backup-key-public, .backup-key-code { font-family: var(--font-mono); }
+#backup-key-form > div, #backup-key-proof > div { margin-bottom: var(--s3); }
+#backup-key-public-help { margin-bottom: var(--s2); }
+/* As bold and as wide as the invisible copies that reserve its line: held
+   to a paragraph's measure, the longest refusal took a line more than they
+   keep and moved Check code and continue (UI-R-011). */
+#backup-key-code-error { max-width: none; font-weight: 600; }
+/* Clear the field keeps its room while hidden, so it comes and goes with
+   the refusal without moving Continue (UI-R-011). The selector is the
+   classic sheet's, which test_classic_bridge.py reads by name until #3105
+   leaves converted sheets out of it. */
+.backup-key-clear { margin-top: var(--s2); }
+.backup-key-clear[hidden] { display: inline-flex !important; visibility: hidden; }

@@ -94,6 +94,12 @@ CONVERTED_GROUPS = {
     ),
     # A4: Home (#2757).
     "home": ("home.html",),
+    # A8: the System pages; slice 1, Backup encryption key and Restore
+    # review (#3074).
+    "system": (
+        "backup-key.html",
+        "restore-review.html",
+    ),
     # A5: the Reports pages (#2759, #2760, #2761).
     "reports": (
         "response-dashboard.html",
@@ -172,6 +178,12 @@ CONVERTED_PARTS_GROUPS = {
     "worklists": set(),
     # A4.
     "home": set(),
+    # A8. Slice 1: Backup encryption key's computer choice and code boxes,
+    # which only it draws (#3074).
+    "system": {
+        "components/copy-command.html",
+        "components/key-computer.html",
+    },
     # A5.
     "reports": {
         "report-figures-status.html",
