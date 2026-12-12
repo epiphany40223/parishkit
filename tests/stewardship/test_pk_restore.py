@@ -180,6 +180,20 @@ fi
 layout=$(cat "$FAKE_STATE/layout" 2>/dev/null || echo "${FAKE_LAYOUT_RUNNING:-}")
 networks_var=FAKE_NETWORKS_$layout
 postgres_var=FAKE_POSTGRES_$layout
+# FAKE_ONEOFF adds a one-off backup-worker container for the full stop:
+# "exited", or else part of a call, just before which one that the first look
+# lists as created starts, and then keeps running (#3132).
+oneoff=$FAKE_STATE/oneoff
+if [ -n "${FAKE_ONEOFF:-}" ]; then
+    if [ ! -e "$oneoff" ]; then
+        if [[ "$*" == "ps --all --filter "*"{{.ID}} {{.State}}"* ]]; then
+            [ "$FAKE_ONEOFF" != exited ] || echo exited >"$oneoff"
+            [ "$FAKE_ONEOFF" = exited ] || echo created >"$oneoff"
+        fi
+    elif [ "$(cat "$oneoff")" = created ] && [[ "$*" == *"$FAKE_ONEOFF"* ]]; then
+        echo running >"$oneoff"
+    fi
+fi
 case "$*" in
     "network ls --quiet --filter "*)
         [ -z "$layout" ] || jq -r '.[].Id' <<<"${!networks_var}" ;;
@@ -206,7 +220,19 @@ case "$*" in
         printf '%s\n' "id-postgres running postgres False" \
             "id-valkey running valkey False"
         # FAKE_LAYOUT_CADDY: a same-host restore's caddy, stopped in step 1.
-        [ -z "${FAKE_LAYOUT_CADDY:-}" ] || echo "id-caddy exited caddy False" ;;
+        [ -z "${FAKE_LAYOUT_CADDY:-}" ] || echo "id-caddy exited caddy False"
+        [ ! -s "$oneoff" ] || echo "id-backup $(cat "$oneoff") backup-worker True" ;;
+    "rm id-"*)
+        # As Docker does: it removes the others, and refuses one that runs.
+        if [[ "$*" == *" id-backup"* ]]; then
+            [ "$(cat "$oneoff")" != running ] || {
+                echo "Error response from daemon: cannot remove container" \
+                    '"id-backup": container is running: stop the container' \
+                    "before removing or force remove" >&2
+                exit 1
+            }
+            : >"$oneoff"
+        fi ;;
     *" up --detach --wait postgres valkey")
         touch "$FAKE_STATE/postgres_recreated"
         # Before the retarget (step 5) the set's own rendering starts.
@@ -2378,6 +2404,39 @@ def test_a_set_from_before_the_source_rules_recreates_the_stores_first(request, 
         result
     )
     assert "network backend differs from the rendered one (ip_range)" in output(result)
+
+
+@pytest.mark.parametrize(
+    "call", [" stop postgres valkey", "stop --time 60 id-", "rm id-"]
+)
+def test_a_one_off_created_at_the_full_stops_first_look_is_left_to_run(host, call):
+    """#3132: it starts after the look that listed it as created. It is never
+    stopped; the second look names it, and the run says when to repeat."""
+    result, calls = restore(host, FAKE_ONEOFF=call, **layout("OLD", "NEW"))
+    assert result.returncode == 1, output(result)
+    assert "stop --time 60 id-postgres id-valkey" in calls
+    assert [c for c in calls if "id-backup" in c] == [
+        "rm id-postgres id-valkey id-backup"
+    ]
+    assert (
+        "One-off containers of stewardship are still running (backup-worker); "
+        "postgres and valkey are stopped. Repeat once they finish.\n"
+        "pk-restore: recreating postgres and valkey with the rendered networks "
+        "and command failed\n"
+    ) in output(result)
+    assert "Stopped in step 7" in output(result)
+    assert "run again with --from 7" in output(result)
+    assert not any(c.startswith("network rm ") for c in calls)
+    assert not any(" restore-begin " in c for c in calls)
+
+
+def test_a_finished_one_off_is_removed_but_not_stopped(host):
+    """#3132: one that ended long ago goes with the other containers."""
+    result, calls = restore(host, FAKE_ONEOFF="exited", **layout("OLD", "NEW"))
+    assert result.returncode == 0, output(result)
+    stop = calls.index("stop --time 60 id-postgres id-valkey")
+    assert stop < calls.index("rm id-postgres id-valkey id-backup")
+    assert "One-off containers" not in output(result)
 
 
 def rendered_postgres_command(*settings):

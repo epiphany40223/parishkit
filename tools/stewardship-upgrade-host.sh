@@ -633,7 +633,7 @@ layout_full_stop() {
     # before the networks go if one started meanwhile. Returns non-zero,
     # having said why, on any failure; repeating it is safe (and the
     # upgrade repeats it before its step 1 when postgres is not running).
-    local rows busy ids caddy caddy_networks net name changes
+    local rows busy ids removed=0 caddy caddy_networks net name changes
     layout_containers() {
         # The project's containers: id, state, service, one-off flag.
         layout_limited 60 "listing the project's containers" docker ps --all \
@@ -653,18 +653,28 @@ layout_full_stop() {
     # Through Compose, for their own stop grace periods (PostgreSQL's
     # shutdown checkpoint); the rest stopped already or stop in a minute.
     layout_limited 600 "stopping postgres and valkey" "${dc[@]}" stop postgres valkey >/dev/null || return 1
-    ids=$(awk '$3 != "caddy" { print $1 }' <<<"$rows")
+    # Never a one-off (#3132): one listed as created, which counts as
+    # finished above, may have started since.
+    ids=$(awk '$3 != "caddy" && $4 != "True" { print $1 }' <<<"$rows")
     if [ -n "$ids" ]; then
         # The online services stopped already (the upgrade's steps 1 and
         # 2, pk-restore's step 1), so their own longer grace periods do
         # not matter here; this stops only what is left.
         # shellcheck disable=SC2086 # one container id per word
         layout_limited 300 "stopping the other containers" docker stop --time 60 $ids >/dev/null || return 1
+    fi
+    ids=$(awk '$3 != "caddy" { print $1 }' <<<"$rows")
+    if [ -n "$ids" ]; then
+        # Docker refuses to remove a one-off that started meanwhile; the
+        # look below then says that it runs. An expired limit (124 or 137)
+        # ends the full stop here.
         # shellcheck disable=SC2086
-        layout_limited 120 "removing the containers" docker rm $ids >/dev/null || return 1
+        layout_limited 120 "removing the containers" docker rm $ids >/dev/null || removed=$?
+        [ "$removed" -lt 124 ] || return 1
     fi
     rows=$(layout_containers) || return 1
     layout_busy "$rows" "postgres and valkey are stopped." || return 1
+    [ "$removed" -eq 0 ] || return 1
     # caddy's own networks stay, read from caddy itself so a stopped caddy
     # (pk-restore stops it) keeps them too; Compose recreates the others.
     caddy_networks=" "
@@ -1152,8 +1162,9 @@ full_stop() {
     # - `ran`: one ran at either of the full stop's two looks. Not again when
     #   the wait has just expired: that container runs longer than this waits;
     # - `raced`: one removed itself (`run --rm`) or started between a look and
-    #   the `docker stop` or `docker rm` that names every container, or joined
-    #   a network before its `docker network rm`.
+    #   the `docker rm` that names every container, or joined a network before
+    #   its `docker network rm`. (The `docker stop` names no one-off, #3132;
+    #   its failure is tried again all the same.)
     # Anything else would only fail again with web down: a PostgreSQL that
     # does not start, a layout that still differs, an answer Docker does not
     # give, or an expired limit (a TIMEOUT: line, never matched here).
