@@ -1869,17 +1869,24 @@ other cases are quick. Every other case weighs 1/32 s.
 In those runs the same files took 0.65 to 1.45 times their median, depending
 on the runner; on 2026-12-05 one runner took about twice as long.
 [#3129](https://github.com/epiphany40223/parishkit/issues/3129) then added 39
-upgrade cases and made the others dearer: about 2.1 s a case over all 452, by
-the 319 cases a stopped run finished and by timing both versions side by side.
-Check it against green runs. The real split projects to these slowest parts,
-collection included:
+upgrade cases and made the others dearer. The first two green runs with them
+took 3.4 and 2.9 s a case on runners 1.41 and 1.08 times slower than usual:
+about 2.6 s on an ordinary one, so the file filled a part by itself. Most of
+that went into starting processes: a full upgrade's case started about 1,400,
+and more than half were a `cat`, `tr`, `touch`, `grep` or `mv`, or a subshell
+around one, inside the stand-ins for `docker`, `date` and `sleep`.
+[#3139](https://github.com/epiphany40223/parishkit/issues/3139) wrote those
+parts with the shell's own commands. The same case now starts about 640, and
+the whole file, each version always running beside one other process in the same
+container, takes 0.53 of the time: about 1.4 s a case. Check it against green
+runs. The real split projects to these slowest parts, collection included:
 
 | Suite | Weights | Ordinary runner | 1.45 times slower | Twice as slow |
 | --- | --- | --- | --- | --- |
 | before #3129 | before | 1,581 s (88%) | 2,293 s (over) | 3,162 s (over) |
 | before #3129 | after | 786 s (44%) | 1,139 s (63%) | 1,572 s (87%) |
-| with #3129 | before | 1,723 s (96%) | 2,498 s (over) | 3,446 s (over) |
-| with #3129 | after | 1,009 s (56%) | 1,462 s (81%) | 2,017 s (over) |
+| with #3129 | after | 1,235 s (69%) | 1,790 s (99%) | 2,469 s (over) |
+| with #3139 | after | 813 s (45%) | 1,178 s (65%) | 1,625 s (90%) |
 
 Add up to a fifth for parts that used to finish alone on their runner: equal
 parts now share it to the end.
@@ -1897,8 +1904,12 @@ more and its cases at least twice the default. A new file, or one split off a
 listed file, needs its own entry: without one it weighs next to nothing.
 
 A file stays whole, so weights cannot help once one outgrows a part, as
-`test_upgrade_script.py` has. At about 570 cases its part would reach 70% of
-the deadline on an ordinary runner, so split the file before then.
+`test_upgrade_script.py` did until #3139. Count its processes first: the
+container's `/proc/sys/kernel/ns_last_pid` before and after a case says how many
+it started, and what a stand-in runs for every call costs most. If cheaper cases
+aren't enough, split the file along a natural line. `test_upgrade_script.py`'s
+part would pass 70% of the deadline on a runner 1.45 times slower at about
+580 cases.
 
 ### Deadline margin warnings
 

@@ -634,7 +634,7 @@ def test_baseline_parts_weigh_files_of_slow_cases_by_their_size(grown):
     stewardship = "tests/stewardship/test_"
     measured = {
         # file: (cases, measured seconds per case)
-        f"{stewardship}upgrade_script.py": (452 + grown, 2.1),
+        f"{stewardship}upgrade_script.py": (452 + grown, 1.4),
         f"{stewardship}ops_scripts.py": (156, 2.0),
         "tests/test_ci_affected.py": (379, 0.76),
         f"{stewardship}quality_paths.py": (242, 0.7),

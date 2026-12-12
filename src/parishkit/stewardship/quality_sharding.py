@@ -628,8 +628,9 @@ BASELINE_CASE_SECONDS = {
 # file's weight follows its size. Fitted to 26 runs of 2026-12-08 to
 # 2026-12-12 (full dispatches and pull requests), each runner's speed divided
 # out, for the files of 30 s or more at twice the default or more; the
-# upgrade script's was raised for #3129. A new file of slow cases, or one
-# split off a file here, needs its own entry.
+# upgrade script's rose with #3129 and fell when #3139 made its stand-ins
+# cheaper. A new file of slow cases, or one split off a file here, needs its
+# own entry.
 # docs/guides/stewardship-test-efficiency.md says how to measure again.
 BASELINE_FILE_CASE_SECONDS = {
     f"tests/{name}.py": Fraction(seconds)
@@ -648,7 +649,7 @@ BASELINE_FILE_CASE_SECONDS = {
         "stewardship/test_runtime_provisioning": "4.5",
         "stewardship/test_runtime_retarget": "5",
         "stewardship/test_source_cadence": "0.5",
-        "stewardship/test_upgrade_script": "2.1",
+        "stewardship/test_upgrade_script": "1.4",
         "test_ci_affected": "0.8",
     }.items()
 }
@@ -730,9 +731,9 @@ def baseline_partition(nodeids: list[str], index: int, count: int) -> list[str]:
     the database hints above would misweight the database tests, which the
     baseline collects and only skips. Heaviest file first, each goes to the
     least-loaded part, ties dealt by the stable file-name digest, whatever
-    order pytest collected them in. On 2026-12-12 the heaviest file,
-    test_upgrade_script.py, outgrew an even share, so its part holds nothing
-    else of weight; only splitting the file makes that part shorter.
+    order pytest collected them in. A file that outgrows an even share fills
+    its part alone, as test_upgrade_script.py briefly did (#3139); only
+    cheaper cases or splitting the file makes such a part shorter.
 
     Each BASELINE_AFFINITY group's files travel as one unit (#2801), named
     by its first file and weighed as the shared setup once plus its files'
