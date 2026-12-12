@@ -342,18 +342,21 @@ no backup login, password, directory or record table, and must be reinstalled.
 
 ### Staff validation checklist
 
-**The Family form.** The portal opens in Testing only while today is inside
-the draft campaign's dates. A Family signs in with its real code or link, the
+**The Family form.** In Testing the portal opens at any time before the draft
+campaign's end, weeks before its start too, once the scheduler has made the
+campaign's Testing rehearsal (within a few minutes when the parish data from
+ParishSoft is up to date). A Family signs in with its real code or link, the
 same ones that work after go-live; Staff see each code in the Campaign Family
 directory, and **Open form** there opens a Testing session. To test chosen
 Families by email without mailing the whole parish:
 
-1. In the draft campaign, set the start date to today (not earlier: a past
+1. Leave the draft campaign's dates and mail schedules as they are. Only to
+   see the scheduled daily and weekly Admin reports as well (step 4), set
+   the start date to today (not earlier: a past
    start makes the scheduler produce catch-up daily reports for the days in
    between) and leave the initial invitation and reminders at their real
-   dates, so no scheduled invitation is due yet. On its next pass the
-   scheduler starts the campaign's Testing rehearsal; daily and weekly
-   Admin reports to the Testing recipient start too.
+   dates, so no scheduled invitation is due yet. Those reports, like every
+   scheduled email, wait for the start.
 2. On the campaign's content page, open the Family email's test page and
    choose **Send this email to chosen real Families (Testing recipient
    only)**. Enter up to ten Family IDs (ParishSoft Family DUIDs), choose
@@ -375,10 +378,10 @@ Families by email without mailing the whole parish:
    Testing recipient's inbox (they show zero participation: they count only live
    answers), the reports and exports pages (which exclude Testing answers by
    design), and the Go live page's Testing responses list.
-5. Before going live, move the start date back to its real date,
-   send the fictional sample test again (any configuration change voids the
-   earlier one as readiness evidence), and wait until every Testing message
-   has finished (delivered, failed or cancelled): readiness requires it, and
+5. Before going live, move the start date back to its real date if you
+   changed it, send the fictional sample test again (any configuration change
+   voids the earlier one as readiness evidence), and wait until every Testing
+   message has finished (delivered, failed or cancelled): readiness requires it, and
    cleanup at activation deletes all Testing data. A Testing message whose
    outcome is unknown does not finish by waiting; an Administrator resolves
    it as the launch runbooks'
@@ -398,8 +401,8 @@ reports and exports, deliveries, and background work.
 
 **Load.** The launch scope's single load check at the parish's real Family
 count runs against this deployment, inside its web container, while the
-Testing Family portal is open (the draft campaign's dates include today and
-its rehearsal has started, as for the Family-form test above):
+Testing Family portal is open (the draft campaign's end has not passed and its
+rehearsal has started, as for the Family-form test above):
 
 ```text
 docker compose ... exec -T web pk-stewardship load-check --config WEB_CONFIG > load-check.json

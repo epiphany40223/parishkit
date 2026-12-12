@@ -32,8 +32,8 @@ What you submit is marked as entered by Staff. After the campaign closes it
 still works, and the answer is marked Late.
 
 In [Testing mode](help:glossary#testing-mode), codes and **Open form** already
-work and keep working after go-live, but going live deletes the answers given
-in Testing. So don't give a code to a Family before go-live.
+work, before the campaign starts too, and keep working after go-live. But going
+live deletes the answers given in Testing. So don't give a code to a Family before go-live.
 
 ## See how mail reaches a Family {#reach}
 

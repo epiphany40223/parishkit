@@ -264,9 +264,8 @@ def test_open_form_opens_a_testing_session_before_go_live(response_service, goog
 def test_open_form_in_testing_needs_the_portal_to_admit_testing_sign_ins(
     response_service, google
 ):
-    """Outside the draft's dates, or without a rehearsal, nothing opens."""
-    from datetime import timedelta
-
+    """After the draft's end, or without a rehearsal, nothing opens. Before
+    its start the form opens (test_testing_before_start_postgresql.py)."""
     from .campaign_builders import campaign_clock
 
     harness = response_service
@@ -276,7 +275,7 @@ def test_open_form_in_testing_needs_the_portal_to_admit_testing_sign_ins(
     dates = harness.campaign.active_configuration
     _, secret = open_form(admin, family.pk)
     assert secret
-    with campaign_clock(dates.starts_at - timedelta(days=1)):
+    with campaign_clock(dates.ends_at):
         assert redeem(admin, secret).status_code == 403
     _, secret = open_form(admin, family.pk)
     assert secret

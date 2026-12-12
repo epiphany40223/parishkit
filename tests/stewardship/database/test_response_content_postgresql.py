@@ -13,7 +13,7 @@ from parishkit.stewardship.web.presentation import phone
 
 from ..content_factory import content
 from .campaign_builders import campaign_clock, change
-from .response_builders import answers_for, load_form, post
+from .response_builders import answers_for, load_form, post, schedule_production
 from .role_grants import web_login
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -270,7 +270,11 @@ def test_disabled_census_omits_member_intro(response_service):
 def test_public_lifecycle_content_uses_only_public_substitutions(
     response_service, slot
 ):
-    """Public pages display selected escaped content but no names, codes or links."""
+    """Public pages display selected escaped content but no names, codes or links.
+
+    The before-start page is Production's: a Testing draft opens before its
+    start (#3143).
+    """
     harness = response_service
     html = (
         "<p>Lifecycle instructions for <strong>{{ parish_name }}</strong>.</p>"
@@ -281,11 +285,11 @@ def test_public_lifecycle_content_uses_only_public_substitutions(
     )
     select_content(harness, slot, html)
     definition = harness.campaign.active_configuration
-    moment = (
-        definition.starts_at - timedelta(seconds=1)
-        if slot == "pre_start"
-        else definition.ends_at
-    )
+    moment = definition.ends_at
+    if slot == "pre_start":
+        moment = definition.starts_at - timedelta(seconds=1)
+        with campaign_clock(moment):
+            schedule_production(harness.campaign)
     with campaign_clock(moment), web_login():
         result = harness.client.get("/")
         assert result.status_code == 200, result.content

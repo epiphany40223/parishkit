@@ -52,7 +52,9 @@ def unavailable_page(service):
             "This parish's census / stewardship campaign has ended.",
             ended=True,
         )
-    if now < definition.starts_at:
+    # A Testing draft opens before its start too (#3143), so only Production
+    # shows the before-start page.
+    if configuration.mode != "testing" and now < definition.starts_at:
         return _page(
             configuration,
             definition,

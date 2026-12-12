@@ -2927,7 +2927,7 @@ def swap_pending():
             restore_testing_credentials(
                 cursor, Path(module.FROZEN_SQL).read_text(encoding="utf-8")
             )
-            # Last: the reruns above (the swap's projection, 0109's captures,
+            # Near last: the reruns above (the swap's projection, 0109's captures,
             # 0144's request check, 0181's pledge guard and 0215's assisted
             # sign-in) put back bodies without the Family pledges designation
             # (#3018). 0228 runs again whole; its one created function is
@@ -2938,6 +2938,16 @@ def swap_pending():
             module = sys.modules[
                 loader.disk_migrations[
                     ("stewardship_accounts", "0047_family_pledges")
+                ].__module__
+            ]
+            cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
+            # 0231 (#3143) replaces both Family sign-ins after those: the
+            # credentials restore and 0228 put back bodies that refuse a
+            # Testing draft before its start. It only replaces functions, so
+            # it runs again whole.
+            module = sys.modules[
+                loader.disk_migrations[
+                    ("stewardship_campaigns", "0026_testing_before_start")
                 ].__module__
             ]
             cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))

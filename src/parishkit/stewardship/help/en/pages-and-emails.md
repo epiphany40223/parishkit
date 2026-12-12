@@ -52,6 +52,6 @@ sends also links to
 to ten Family DUIDs, choose **Check these Families**, then confirm and send.
 
 Each carries that Family's real code and link, has a TEST banner and goes
-only to the Testing recipient. Tests can be sent once the campaign's
-dates include today, the ParishSoft data is current and a full ParishSoft
-refresh has made the Family links. They don't count toward going live.
+only to the Testing recipient. Tests can be sent before the campaign starts,
+once the ParishSoft data is current and a full ParishSoft refresh has made the
+Family links. They don't count toward going live.

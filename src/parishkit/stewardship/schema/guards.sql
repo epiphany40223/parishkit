@@ -4110,8 +4110,9 @@ BEGIN
        -- A live session Staff opened through Open form (assisted_by_id,
        -- which only stewardship_family_assisted_login_v1 sets) may also
        -- open the form after the campaign ends or closes (#2294); a
-       -- Family's own session may not.
-       OR NOT (campaign_config.starts_at <= public.stewardship_campaign_now_v1()
+       -- Family's own session may not. A Testing draft's form opens
+       -- before its start too (#3143).
+       OR NOT ((NEW.mode='test' OR campaign_config.starts_at <= public.stewardship_campaign_now_v1())
                AND (public.stewardship_campaign_now_v1() < campaign_config.ends_at
                     OR (NEW.mode='live' AND session_row.assisted_by_id IS NOT NULL)))
        OR (NEW.mode='live' AND campaign_row.state NOT IN ('scheduled','active')
@@ -4362,7 +4363,8 @@ BEGIN
         OR config_row.id IS NULL OR campaign_row.id IS NULL
         OR NOT (config_row.values->'modules' OPERATOR(pg_catalog.<@) '["census","ministry","financial"]'::jsonb)
         OR NEW.submitted_on IS DISTINCT FROM (NEW.submitted_at AT TIME ZONE public.stewardship_timezone_name_v1(config_row.timezone))::date
-        OR NEW.submitted_at < config_row.starts_at
+        -- A Testing draft takes answers before its start too (#3143).
+        OR (NEW.submitted_at < config_row.starts_at AND NEW.mode<>'test')
         -- Open form's session (assisted_by_id) may submit a live response
         -- after the campaign ends or closes (#2294); a Family's own may not.
         OR (NEW.submitted_at >= config_row.ends_at
@@ -6617,11 +6619,13 @@ BEGIN
     testing := runtime_row.mode='testing';
     epoch := CASE WHEN testing THEN credential_row.rehearsal_epoch_id END;
     -- The same admission as accounts/family_authentication.py _scope and
-    -- campaigns/lifecycle.py portal_admitted, checked at this statement.
+    -- campaigns/lifecycle.py portal_admitted, checked at this statement:
+    -- within the campaign's dates, or a Testing draft before its start
+    -- (#3143).
     IF runtime_row.id IS NULL OR runtime_row.restore_review_required OR link_epoch IS NULL
        OR campaign_row.id IS NULL OR config_row.id IS NULL OR credential_row.id IS NULL
        OR credential_row.go_live_gate OR credential_row.population_dirty
-       OR NOT (config_row.starts_at<=public.stewardship_campaign_now_v1()
+       OR NOT ((testing OR config_row.starts_at<=public.stewardship_campaign_now_v1())
                AND public.stewardship_campaign_now_v1()<config_row.ends_at)
        OR (testing AND (campaign_row.state<>'draft' OR NOT EXISTS (
             SELECT 1 FROM public.stewardship_rehearsal_epoch

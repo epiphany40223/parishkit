@@ -14,7 +14,7 @@ laid out by stewardship-content.css, and the sample (content-sample.html)
 keeps its markup, drawn in the light scheme by stewardship-parts.css as
 the email is read.
 {% endcomment %}
-{% aboutpage "campaign-mail" %}<p>{% translate "The test is a fictional sample with a prominent TEST banner. It does not count as a scheduled email and does not let anyone sign in outside the campaign dates." %}</p>
+{% aboutpage "campaign-mail" %}<p>{% translate "The test is a fictional sample with a prominent TEST banner. It does not count as a scheduled email, and its placeholder code and link let nobody sign in." %}</p>
 <p>{% translate "“Accepted” means the mail service took the message, not that it reached the inbox. Check the Testing recipient's inbox to be sure." %}</p>{% endaboutpage %}
 <div class="content-page">
 <div class="notice notice-warning"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><div class="notice-body"><p>{% translate "TEST — a fictional sample, not a real Family's message. You can send it even before the campaign starts. It is sent only to" %} {{ testing_recipient }}.</p></div></div>

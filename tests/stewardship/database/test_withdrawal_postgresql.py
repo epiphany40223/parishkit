@@ -21,6 +21,7 @@ from parishkit.stewardship.campaigns.credential_models import (
     FamilyAccessToken,
     FamilyAccessTokenGeneration,
     FamilyCampaign,
+    RehearsalEpoch,
 )
 from parishkit.stewardship.campaigns.models import (
     ActivationCatchUpDemand,
@@ -28,6 +29,9 @@ from parishkit.stewardship.campaigns.models import (
 )
 from parishkit.stewardship.campaigns.runtime import campaign_transaction
 from parishkit.stewardship.campaigns.withdrawal_models import ProductionWithdrawal
+from parishkit.stewardship.deployment import ServiceRole
+from parishkit.stewardship.jobs.family_mail_epochs import ensure_preparation_epoch
+from parishkit.stewardship.jobs.scheduler import scheduler_session
 from parishkit.stewardship.storage import StaleRecordError
 
 from .campaign_builders import campaign_clock
@@ -37,7 +41,7 @@ from .refresh_harness import refresh_configured
 from .snapshots import (
     db_snapshots,  # noqa: F401
 )
-from .task_logins import web_login
+from .task_logins import task_login, web_login
 from .test_confirmation_readiness_postgresql import (  # noqa: F401
     bootstrapped,
     config_role,
@@ -426,7 +430,9 @@ def test_a_canceled_go_live_goes_live_active_after_a_later_refresh(
     """Cancel go-live, a later refresh, the start passes: the same links go live.
 
     The generation still names the snapshot its links were first made on;
-    catch-up is bound to the population's current one (#205).
+    catch-up is bound to the population's current one (#205). The scheduler
+    makes the returned draft a fresh rehearsal before the start (#3143),
+    which the next go-live's cleanup ends like any other.
     """
     item = scheduled
     login, service, campaign_id = item.arguments
@@ -436,12 +442,18 @@ def test_a_canceled_go_live_goes_live_active_after_a_later_refresh(
             *item.arguments, reason="Wait a little", acknowledged=True
         )
         commands.withdraw(*item.arguments, token=token)
+    with task_login(ServiceRole.SCHEDULER, exact=True), scheduler_session() as guard:
+        ensure_preparation_epoch(guard, campaign_id, uuid4())
+    epoch = RehearsalEpoch.objects.get(state="active")
+    assert epoch.created_at < item.campaign.active_configuration.starts_at
     snapshot = refresh_configured(service, item.ring, monkeypatch, tmp_path)
     generation = FamilyAccessTokenGeneration.objects.get(
         pk=item.confirmation.generation_id
     )
     assert snapshot.pk != generation.source_snapshot_id
     status = cleaned_again(item, tmp_path)
+    epoch.refresh_from_db()
+    assert epoch.state != "active"
     # The clock jumps to the start, days ahead: the refresh still counts as
     # current then, so only the passed start decides the target.
     monkeypatch.setattr(

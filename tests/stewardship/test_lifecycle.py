@@ -36,7 +36,11 @@ INTERVAL = UTCInterval(
     list(product(State, Mode, (True, False), (True, False))),
 )
 def test_portal_boundary_matrix(state, mode, current, restore):
-    """All modes/states fail closed at the exact close even if scheduler state lags."""
+    """All modes/states fail closed at the exact close even if scheduler state lags.
+
+    The start holds back Production alone: a Testing draft opens before it
+    too (#3143), and its ordinary work still does not run until it.
+    """
     facts = CampaignFacts(state, mode, INTERVAL, current, restore)
     allowed = (
         current
@@ -47,13 +51,18 @@ def test_portal_boundary_matrix(state, mode, current, restore):
             else state in {State.SCHEDULED, State.ACTIVE}
         )
     )
+    early = mode is Mode.TESTING
     for now, in_range in [
-        (INTERVAL.start - timedelta(microseconds=1), False),
+        (INTERVAL.start - timedelta(days=60), early),
+        (INTERVAL.start - timedelta(microseconds=1), early),
         (INTERVAL.start, True),
         (INTERVAL.end - timedelta(microseconds=1), True),
         (INTERVAL.end, False),
     ]:
         assert portal_admitted(facts, now) == (allowed and in_range)
+        if now < INTERVAL.start:
+            assert not campaign_work_admitted(facts, now, Work.REHEARSAL)
+            assert not campaign_work_admitted(facts, now, Work.LIVE_DELIVERY)
 
 
 @pytest.mark.parametrize(
