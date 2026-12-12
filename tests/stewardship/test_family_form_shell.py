@@ -130,6 +130,66 @@ def test_the_status_screens_words_and_actions():
     assert 'class="btn btn-primary fam-block" id="family-start"' in html
 
 
+# An Open form session's words (#3096), and the Family's they stand in for.
+ASSISTED = (
+    "Opened by parish staff with Open form. "
+    "Responses submitted here are marked as entered by Staff.",
+    "You are no longer signed in to this form. You may have opened another "
+    "Family's form or signed out in another tab or window, or you may no longer "
+    "have access to Open form.",
+    "If you just submitted, choose Open form again to check the last submission time.",
+    "To continue, choose Open form again in the Admin portal.",
+)
+OWN = (
+    "You are no longer signed in. You may have signed out in another tab or window.",
+    "If you just submitted, sign in again to check your last submission time.",
+    "To continue, use the personal link in your invitation email, or your Family code.",
+    "Sign in again",
+)
+BACK = (
+    '<a class="button fam-block btn btn-primary" href="/admin/">'
+    "Return to the Admin portal</a>"
+)
+
+
+def test_a_familys_own_page_never_names_open_form_or_the_admin_portal():
+    """#3096: without the session's opener, nothing of Open form is sent."""
+    html = page()
+    assert html == page(assisted=False)
+    for words in ASSISTED:
+        assert words not in html, words
+    for words in OWN:
+        assert words in html, words
+    for trace in ("/admin", "Admin portal", "Open form", "data-assisted"):
+        assert trace not in html, trace
+
+
+def test_an_open_form_session_is_marked_and_leads_back_to_the_admin_portal():
+    """#3096: one information notice under the Testing banner, and the ended
+    screen's words for Staff in place of the Family's."""
+    html = page(assisted=True)
+    assert html.count('class="notice notice-info" role="status" data-assisted>') == 1
+    for words in ASSISTED:
+        assert html.count(words) == 1, words
+    assert html.count(BACK) == 1 and html.count("/admin") == 1
+    for words in OWN:
+        assert words not in html, words
+    assert 'href="/"' not in html
+    # Unchanged: the reasons the tab's own timer finds, and the unsent line.
+    assert "You were signed out after an hour without activity." in html
+    assert "Answers you had not submitted were not sent to the parish." in html
+    # Below the Testing banner, which is always the top-most bar.
+    both = page(assisted=True, testing=True)
+    assert both.index("family-testing") < both.index("data-assisted")
+    assert both.index("data-assisted") < both.index('id="family-title"')
+
+
+def test_open_form_refused_leads_back_to_the_admin_portal():
+    """#3096: the Family-side refusal's one action, never the Family's."""
+    html = render_to_string("stewardship/family-assist-refused.html")
+    assert html.count(BACK) == 1 and 'href="/"' not in html
+
+
 def test_the_family_session_moved_out_of_the_admin_script():
     """F1(a): Family pages load no ui-v1.js, so its Family-only parts went
     with them: the session timers to family-session-v1.js, and the

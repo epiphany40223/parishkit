@@ -727,6 +727,17 @@ def component_responses():
             "text/html",
             render_to_string("stewardship/family.html", context | {"testing": True}),
         ),
+        # The form in a session Open form started (#3096).
+        "/family-assisted": (
+            "text/html",
+            render_to_string("stewardship/family.html", context | {"assisted": True}),
+        ),
+        "/family-assisted-testing": (
+            "text/html",
+            render_to_string(
+                "stewardship/family.html", context | {"assisted": True, "testing": True}
+            ),
+        ),
         # The error summary (ui-v1.js) on a classic page; the Family sign-in
         # page, which once carried it, needs no script (#2633).
         "/errors": (

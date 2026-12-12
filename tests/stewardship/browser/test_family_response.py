@@ -240,12 +240,15 @@ def form_payload(*, testing=False):
     }
 
 
-def prepare(page, origin, *, testing=False, submit=None, form=None, load=None):
+def prepare(
+    page, origin, *, testing=False, assisted=False, submit=None, form=None, load=None
+):
     """Capture boundary traffic; presence is explicitly answer-free and separate.
 
     The page loads the form as soon as it opens (#466), so every route must be
     in place before ``goto``: pass a fixed ``form`` or a ``load`` handler here
-    rather than routing ``/family/form`` afterwards.
+    rather than routing ``/family/form`` afterwards. ``assisted`` opens the
+    page of a session Open form started (#3096).
     """
     page.clock.install(time=NOW)
     attempts = []
@@ -264,7 +267,12 @@ def prepare(page, origin, *, testing=False, submit=None, form=None, load=None):
     )
     if submit:
         page.route("**/family/submit", submit)
-    page.goto(origin + ("/family-testing" if testing else "/family"))
+    page.goto(
+        origin
+        + "/family"
+        + ("-assisted" if assisted else "")
+        + ("-testing" if testing else "")
+    )
     return attempts
 
 

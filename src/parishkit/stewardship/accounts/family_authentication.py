@@ -686,6 +686,9 @@ def portal(request):
             "stewardship/family.html",
             {
                 "testing": request.family_session.mode == "testing",
+                # Display only (#3096): the form marks a session Open form
+                # started, from the opener only SQL records on it.
+                "assisted": request.family_session.assisted_by_id is not None,
                 "portal_title": _portal_title(),
                 "server_now": database_now(),
                 "absolute_deadline": request.family_session.expires_at,
