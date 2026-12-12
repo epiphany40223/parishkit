@@ -1,4 +1,4 @@
-{% load i18n stewardship %}{% comment %}
+{% load i18n static stewardship %}{% comment %}
   The Confirm Production dialog's answers (admin-portal spec, "Go live
   page", Confirm Production; #1585 slice 4), drawn by
   go_live_confirm_views._answer into the shared review dialog of
@@ -29,13 +29,18 @@
     the campaign closed; the Family links no longer checked; another problem;
     another Administrator's stop or confirmation; or the public web address
     check, run again at Apply, failed.
+
+  Only Go live's Confirm Production step, a converted page (#2775), draws
+  it: the caution is a family warning notice with the warning icon
+  (UI-R-022), in the classic notice's tone, and the typed word's label
+  stands over its box, with no line break between them.
 {% endcomment %}{% if review %}{% if shown.target != 'scheduled' and families.messages|add:report_messages %}{% blocktranslate count count=families.messages|add:report_messages with number=families.messages|add:report_messages|number asvar accept trimmed %}Go live and send {{ number }} email{% plural %}Go live and send {{ number }} emails{% endblocktranslate %}{% endif %}<div data-review-answer data-review-done="{% translate 'Production confirmed.' %}" data-review-title="{% if shown.target == 'scheduled' %}{% translate 'Schedule the campaign?' %}{% else %}{% translate 'Go live now?' %}{% endif %}" data-review-describedby="go-live-confirm-summary"{% if accept %} data-review-accept="{{ accept }}"{% endif %}>
 {% with readiness=shown.preview.readiness %}<p id="go-live-confirm-summary">{% if readiness.target_state == 'scheduled' %}{% translate "The campaign is scheduled to start" %} <time data-local-instant datetime="{{ readiness.campaign.active_configuration.starts_at|instant }}">{{ readiness.campaign.active_configuration.starts_at|instant }}</time>{% translate "; nothing is sent until then." %}{% else %}{% translate "The campaign becomes active at once, and the emails due at once are sent." %}{% endif %}</p>{% endwith %}
 <dl><dt>{% translate "Families with an eligible email address" %}</dt><dd>{{ email_eligibility|out_of }}</dd>
 <dt>{% translate "Family emails due at once" %}</dt><dd>{{ families.messages|number }}</dd>
 <dt>{% translate "Report emails due at once" %}</dt><dd>{{ report_messages|number }}</dd></dl>
-<p class="notice">{% translate "Families can open the form and emails start being sent. This cannot be undone after the campaign starts." %}</p>
-<p><label for="go-live-confirm-typed">{% translate "Type Production to confirm" %}</label><br><input id="go-live-confirm-typed" name="typed" form="go-live-confirm-review-apply" required pattern="\s*Production\s*" autocomplete="off" spellcheck="false" data-review-require data-missing-hint="{% translate 'Type Production exactly as shown to confirm.' %}"></p>
+<div class="notice notice-warning"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><div class="notice-body"><p>{% translate "Families can open the form and emails start being sent. This cannot be undone after the campaign starts." %}</p></div></div>
+<p><label for="go-live-confirm-typed">{% translate "Type Production to confirm" %}</label><input id="go-live-confirm-typed" name="typed" form="go-live-confirm-review-apply" required pattern="\s*Production\s*" autocomplete="off" spellcheck="false" data-review-require data-missing-hint="{% translate 'Type Production exactly as shown to confirm.' %}"></p>
 {% if accept %}<p>{% blocktranslate trimmed %}Nothing is sent until you choose {{ accept }}.{% endblocktranslate %}</p>
 {% endif %}{% url 'admin:go_live_confirm' as apply_url %}{% reviewapply id="go-live-confirm-review-apply" url=apply_url confirm="irreversible" %}<input type="hidden" name="review" value="{{ review }}" data-review-preview>{% endreviewapply %}
 </div>

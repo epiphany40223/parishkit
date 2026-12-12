@@ -12,11 +12,12 @@ At 320 px, on one state of each converted page whose table cells hold such
 words, every laid-out hidden word's containing block is inside its table's
 box and the page does not scroll sideways. A second check reads every
 converted component page and fails if one with such words is not listed,
-so a page converted later (Go live's Families, still classic) joins.
+so a page converted later joins (as Go live's Testing responses list did).
 """
 
 import pytest
 
+from .go_live_families_components import PATH as GO_LIVE_FAMILIES
 from .test_admin_notices import open_page
 from .waits import styled, visible
 
@@ -67,6 +68,8 @@ PAGES = {
     "/postal-directory": "Campaign Family directory",
     "/timeline-wide": "Adams, Ann",
     "/hub-pledge-wide": "Adams, Ann",
+    # Go live's Testing responses list (#2775 part 5 converted it).
+    GO_LIVE_FAMILIES: "Testing responses",
 }
 # The pages whose grids the page script draws after load.
 DRAWN = {

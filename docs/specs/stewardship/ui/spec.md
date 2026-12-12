@@ -95,12 +95,28 @@ decides by a page's base template:
   Dark panel side by side, and the banner in one light panel; an empty
   slot shows one empty box of the same size
   ([image previews](../ui-conventions/spec.md#image-previews), #3001).
+- **Go live keeps one step bar and its reserved lines.** On the converted
+  base, Go live's Check, Prepare and Confirm Production steps, Testing
+  responses and Production activation
+  ([#2775](https://github.com/epiphany40223/parishkit/issues/2775)) keep
+  the [Go live page](../admin-portal/spec.md#go-live-page)'s own step bar,
+  drawn as the Campaign setup stepper is, and it stays the page's only step
+  indicator: the Campaign setup stepper draws nothing on Go live, and no Go
+  live step names a flow, so no Make changes, Review, Apply steps show. Each
+  step's content is a family panel above its action row, and Production
+  activation keeps its reserved lines and its action row's height in every
+  state, so a live update moves nothing. Their reviews (Start go-live, Stop
+  go-live, Confirm Production, Cancel go-live) scroll in the dialog's body
+  as the schedule pages' do, and each caution about what cannot be undone
+  keeps the warning tone it had, with the family's warning icon
+  ([UI-R-022](../../ui-conventions/spec.md#buttons-and-status)).
 - **Shared partials keep one markup.** A partial that classic and
   converted pages both draw (the Family hub's sections, row dialogs, link
   cards, the binary choice, the export row, the About panel, the review
   worklist, the table selection bar, sort headings, the time entry's
   reading line, the repeat rule, the schedule preview, the HTML content
-  editor and the email sample) keeps its classic classes. On a converted
+  editor, the email sample and the [stage boxes](../ui-conventions/spec.md#stage-boxes))
+  keeps its classic classes. On a converted
   page `stewardship-parts.css`, which only `admin-page.html` loads, draws it in
   the family look from family tokens; a classic page never loads that
   sheet. The toggletip is the exception: both draw the shared toggletip's

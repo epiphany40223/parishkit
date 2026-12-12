@@ -1,4 +1,4 @@
-{% load i18n stewardship %}{% comment %}
+{% load i18n static stewardship %}{% comment %}
   The Cancel go-live dialog's answers (admin-portal spec, "Go live page",
   Activation; #1585 slice 5), drawn by confirmation_views._answer into the
   shared review dialog of production-progress.html, never a page of its own.
@@ -16,6 +16,11 @@
     missing; mail that blocks the cancellation (with the pages that resolve
     it); the counts changed since the review; the campaign started; live
     delivery paused; or another Administrator already cancelled.
+
+  Only Production activation, a converted page (#2775), draws it: the
+  caution is a family warning notice with the warning icon (UI-R-022), in
+  the classic notice's tone, and the reason's label stands over its box,
+  with no line break between them.
 {% endcomment %}{% url 'admin:delivery_control' as controls_url %}{% url 'admin:deliveries' as outgoing_url %}{% if review %}<div data-review-answer data-review-done="{% translate 'Go-live cancelled.' %}">
 <p>{% translate "Cancelling go-live cancels mail that has not been sent and makes this campaign a Testing draft again, so its settings can be changed." %}</p>
 <dl><dt>{% translate "Scheduled mail runs recorded" %}</dt><dd>{{ inventory.occurrences|number }}</dd>
@@ -23,8 +28,8 @@
 <dt>{% translate "Unsent messages to cancel" %}</dt><dd>{{ inventory.messages|number }}</dd>
 <dt>{% translate "Failed mail runs kept in history" %}</dt><dd>{{ inventory.failed|number }}</dd>
 <dt>{% translate "Delivered messages kept in history" %}</dt><dd>{{ inventory.delivered|number }}</dd></dl>
-<p class="notice">{% translate "Testing data deleted earlier is not restored; going live again starts from Check." %}</p>
-<p><label for="production-cancel-reason">{% translate "Reason for cancelling go-live" %}</label><br><input id="production-cancel-reason" name="reason" form="production-cancel-review-apply" required maxlength="{{ reason_max }}" pattern=".*\S.*" autocomplete="off" data-review-require data-missing-hint="{% translate 'Enter the reason for cancelling go-live.' %}"></p>
+<div class="notice notice-warning"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><div class="notice-body"><p>{% translate "Testing data deleted earlier is not restored; going live again starts from Check." %}</p></div></div>
+<p><label for="production-cancel-reason">{% translate "Reason for cancelling go-live" %}</label><input id="production-cancel-reason" name="reason" form="production-cancel-review-apply" required maxlength="{{ reason_max }}" pattern=".*\S.*" autocomplete="off" data-review-require data-missing-hint="{% translate 'Enter the reason for cancelling go-live.' %}"></p>
 {% url 'admin:production_progress' as apply_url %}{% reviewapply id="production-cancel-review-apply" url=apply_url action="cancel" confirm="irreversible" %}<input type="hidden" name="review" value="{{ review }}" data-review-preview>{% endreviewapply %}
 </div>
 {% else %}<div data-review-refusal>{% if refused == "no_reason" %}<p data-production-cancel-refused="no_reason">{% translate "Enter the reason for cancelling go-live, in at most 2,000 characters. Nothing was cancelled." %}</p>

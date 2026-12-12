@@ -52,10 +52,12 @@ SLOT = """spinner => {
 }"""
 OFFSETS = """node => [node.offsetLeft, node.offsetTop, node.offsetWidth,
   node.offsetHeight]"""
-# The design token the spinner's ring must take, resolved by the browser.
+# The design token the spinner's ring must take, resolved by the browser:
+# the family's warning colour, as these pages are converted (#2775) and an
+# In progress box is the family's warning tone (stewardship-parts.css).
 INK = """spinner => {
   const probe = document.createElement('span');
-  probe.style.color = 'var(--warning-ink)';
+  probe.style.color = 'var(--warning)';
   spinner.parentElement.append(probe);
   const ink = getComputedStyle(probe).color;
   probe.remove();
