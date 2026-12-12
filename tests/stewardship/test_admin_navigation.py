@@ -446,6 +446,23 @@ def test_flow_steps_are_absent_without_a_known_flow_and_step():
     )
 
 
+def test_flow_steps_give_way_to_the_campaign_setup_stepper():
+    """Inside the Campaign setup wizard the stepper is the one step indicator.
+
+    A placed flow still draws its steps outside the wizard; with
+    ``campaign_wizard`` set (any wizard object) it draws nothing (#2976).
+    """
+    shown = navigation.steps(navigation.Placement(flow="change", step="edit"))
+    assert 'id="flow-steps"' in render_to_string(
+        "stewardship/admin-flow-steps.html",
+        {"admin_chrome": {"flow_steps": shown, "campaign_wizard": None}},
+    )
+    assert "<ol" not in render_to_string(
+        "stewardship/admin-flow-steps.html",
+        {"admin_chrome": {"flow_steps": shown, "campaign_wizard": object()}},
+    )
+
+
 def test_change_origins_are_remembered_per_request_and_bounded():
     """The session maps recent change requests to the editor they came from."""
     editor = reverse("admin:content_edit", args=["email", "initial"])

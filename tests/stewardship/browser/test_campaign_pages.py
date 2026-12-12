@@ -270,7 +270,6 @@ FLOW = """() => {
     ("path", "keys"),
     [
         (settings.DRAFT, {"upcoming ring"}),
-        (create.PAGE, {"upcoming ring"}),
         (create.APPLIED, {"done fill"}),
     ],
 )
@@ -278,8 +277,10 @@ def test_the_flow_steps_draw_as_one_row_of_numbered_rings(
     page, component_origin, path, keys, width, scheme
 ):
     """Make changes, Review, Apply above Campaign settings' open settings
-    and Create the campaign is one row of numbered rings on the converted
-    base, as on a classic page, never a bare numbered list (#2971): each
+    and Create the campaign's applied status (outside the Campaign setup
+    stepper, which draws none, #2976) is one row of numbered rings on the
+    converted base, as on a classic page, never a bare numbered list
+    (#2971): each
     number a 24 px ring of 2 px (the classic sheet's width), the current
     step's in the accent on its soft tint with its words in the text
     colour and at least semibold, a done step's filled with it.
@@ -337,19 +338,21 @@ TOP = """() => {
 @pytest.mark.parametrize(
     ("path", "order"),
     [
-        (create.PAGE, ["trail", "stepper", "steps", "heading"]),
-        (stepper.DIRECT_SETTINGS, ["trail", "stepper", "steps", "heading"]),
+        (create.PAGE, ["trail", "stepper", "heading"]),
+        (stepper.DIRECT_SETTINGS, ["trail", "stepper", "heading"]),
         (settings.DRAFT, ["trail", "steps", "heading"]),
+        (create.APPLIED, ["trail", "steps", "heading"]),
     ],
 )
 def test_the_flow_steps_sit_under_the_trail_and_the_stepper(
     page, component_origin, path, order, width
 ):
     """The step indicator sits under the trail (admin-portal spec, Page
-    shape: "a step indicator under the trail") and the Campaign setup
-    stepper, above the heading, as on a classic page (admin-base.html),
-    never above the trail (#2971): Create the campaign, and Campaign
-    settings with and without the stepper."""
+    shape: "a step indicator under the trail"), above the heading, as on a
+    classic page (admin-base.html), never above the trail (#2971):
+    Campaign settings and Create the campaign's applied status. Inside the
+    Campaign setup wizard (Create the campaign, Campaign settings) the
+    stepper sits there instead, the page's one step indicator (#2976)."""
     open_page(page, component_origin, path, width=width)
     assert page.evaluate(TOP) == {"order": order, "below": True}
 

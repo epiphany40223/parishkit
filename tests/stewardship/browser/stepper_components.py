@@ -22,7 +22,8 @@ the form directly. Its save posts to ``DIRECT`` itself, answered with
 ``campaign_settings_components.NOT_APPLIED`` (a change the installer
 refused), so the page stays. ``DIRECT_SETTINGS`` is Campaign settings as the
 wizard draws it, Financial stewardship on, with the Make changes, Review,
-Apply step indicator the view places, saving to itself (answered with
+Apply step indicator the view places (which the template leaves out inside
+the wizard, #2976), saving to itself (answered with
 ``APPLIED``) and going on to ``CONTENT``; ``DIRECT_SETTINGS_REFUSED`` is that
 page drawn again with the campaign name's error, which a test answers a save
 with (status 400).
@@ -73,6 +74,19 @@ ticked with no time; ``SUGGESTED_REFUSED`` is the page a refused save
 draws again (status 400 in the real view), the Daily report's time
 missing and the Weekly's typed, which the browser test answers a save
 with.
+
+Each page whose real view places the change flow (Share options, Campaign
+settings, the editor, New and Edit scheduled email, and Dates and mail
+schedules' date-change page) carries its Make changes, Review, Apply steps
+(``CHANGE_FLOW``) as that view does, so the template alone decides that a
+page inside the wizard draws only the stepper (#2976). ``DATES_STEP`` is
+the date-change page with a later end date proposed, as the wizard draws
+it on the Dates and mail schedules step; ``DATES_STEP_REFUSED`` is that
+page as a refused Review draws it again. ``SHARE_OUTSIDE``,
+``SETTINGS_OUTSIDE``, ``EDITOR_OUTSIDE``, ``NEW_OUTSIDE`` and
+``DATES_OUTSIDE`` are the same Share options, Campaign settings, editor,
+New scheduled email and date-change page drawn outside the wizard (no
+stepper), where the flow's steps stay.
 """
 
 from dataclasses import replace
@@ -130,6 +144,15 @@ EDIT_DIRECT = "/campaign-stepper-edit-direct"
 SUGGESTED = "/campaign-stepper-suggested"
 SUGGESTED_PASSED = "/campaign-stepper-suggested-passed"
 SUGGESTED_REFUSED = "/campaign-stepper-suggested-refused"
+SHARE_OUTSIDE = "/campaign-stepper-share-outside"
+SETTINGS_OUTSIDE = "/campaign-stepper-settings-outside"
+EDITOR_OUTSIDE = "/campaign-stepper-editor-outside"
+NEW_OUTSIDE = "/campaign-stepper-new-outside"
+DATES_STEP = "/campaign-stepper-dates"
+DATES_STEP_REFUSED = "/campaign-stepper-dates-refused"
+DATES_OUTSIDE = "/campaign-stepper-dates-outside"
+# The change flow's steps at Make changes, as the views that place it draw them.
+CHANGE_FLOW = admin_navigation.steps(SimpleNamespace(flow="change", step="edit"))
 # Campaign settings with Financial stewardship on, complete.
 FINANCIAL_VALUES = VALUES | {
     "financial_enabled": True,
@@ -204,15 +227,20 @@ def components(context, admin):
             wizard = replace(wizard, upcoming=replace(wizard.upcoming, url=CONTENT))
         return wizard
 
-    def content(template, values, sub=False, direct=False):
+    def content(template, values, sub=False, direct=False, wizard=True):
         """A Pages and emails page (``sub``: its editor), Share options kept.
 
-        A ``direct`` editor saves directly and goes back to ``CONTENT``.
+        A ``direct`` editor saves directly and goes back to ``CONTENT``. The
+        editor carries the change flow its view places; without ``wizard``
+        it is drawn outside the Campaign setup wizard.
         """
         chrome = admin | {
             "campaign_wizard": stepper(
                 {"settings", "share_options"}, "content", sub, direct, back=CONTENT
             )
+            if wizard
+            else None,
+            "flow_steps": CHANGE_FLOW if sub else [],
         }
         return (
             "text/html",
@@ -230,10 +258,14 @@ def components(context, admin):
             ),
         )
 
-    def share(done, previous=options, digest="a" * 64, direct=False, page=None):
+    def share(
+        done, previous=options, digest="a" * 64, direct=False, page=None, wizard=True
+    ):
         """Share options with its stepper, saved as ``previous``.
 
         ``page`` is where the form posts (``DIRECT`` or ``PATH`` by default).
+        It carries the change flow its view places; without ``wizard`` it is
+        drawn outside the Campaign setup wizard.
         """
         page = page or (DIRECT if direct else PATH)
         return (
@@ -243,7 +275,12 @@ def components(context, admin):
                 context
                 | {
                     "admin_chrome": admin
-                    | {"campaign_wizard": stepper(done, direct=direct)},
+                    | {
+                        "campaign_wizard": stepper(done, direct=direct)
+                        if wizard
+                        else None,
+                        "flow_steps": CHANGE_FLOW,
+                    },
                     "campaign": {
                         "pk": uuid4(),
                         "active_configuration": {"name": "Sample campaign"},
@@ -256,8 +293,9 @@ def components(context, admin):
             ),
         )
 
-    def settings(form):
-        """Campaign settings as the wizard draws it, saving to itself."""
+    def settings(form, wizard=True):
+        """Campaign settings as the wizard draws it, saving to itself (or,
+        without ``wizard``, drawn outside it)."""
         return (
             "text/html",
             render_to_string(
@@ -266,10 +304,10 @@ def components(context, admin):
                 | {
                     "admin_chrome": admin
                     | {
-                        "campaign_wizard": stepper(set(), "settings", direct=True),
-                        "flow_steps": admin_navigation.steps(
-                            SimpleNamespace(flow="change", step="edit")
-                        ),
+                        "campaign_wizard": stepper(set(), "settings", direct=True)
+                        if wizard
+                        else None,
+                        "flow_steps": CHANGE_FLOW,
                     },
                     "campaign": {
                         "pk": uuid4(),
@@ -313,17 +351,22 @@ def components(context, admin):
     )
     assert not unknown.is_valid()
 
-    def schedule(values, path, schedule_row=None, current="schedules"):
+    def schedule(values, path, schedule_row=None, current="schedules", wizard=True):
         """New or Edit scheduled email inside the wizard, going back to
-        ``SCHEDULES``; or (``current`` None) that list with its stepper."""
+        ``SCHEDULES``; or (``current`` None) that list with its stepper.
+        New and Edit carry the change flow their view places; without
+        ``wizard`` they are drawn outside the Campaign setup wizard."""
         done = {"settings", "share_options", "content"}
         chrome = admin | {
             "campaign_wizard": stepper(
                 done, "schedules", sub=current is not None, direct=True, back=SCHEDULES
             )
             if current
-            else stepper(done, "schedules")
+            else stepper(done, "schedules"),
+            "flow_steps": CHANGE_FLOW if current else [],
         }
+        if not wizard:
+            chrome["campaign_wizard"] = None
         owner, emails, rows = schedule_pages._data()
         if current is None:
             return schedule_pages._list(
@@ -336,6 +379,29 @@ def components(context, admin):
             rows,
             schedule_row=rows[1] if schedule_row else None,
             post_url=path,
+        )
+
+    def dates(wizard=True, refused=False):
+        """Dates and mail schedules' date-change page, carrying the change
+        flow its view places: on the wizard's step, or without ``wizard``
+        outside it; ``refused`` draws it as a refused Review answers."""
+        chrome = admin | {
+            "campaign_wizard": stepper(
+                {"settings", "share_options", "content"}, "schedules"
+            )
+            if wizard
+            else None,
+            "flow_steps": CHANGE_FLOW,
+        }
+        owner, emails, rows = schedule_pages._data()
+        values = context | {"admin_chrome": chrome}
+        return (
+            "text/html",
+            schedule_pages._dates_refused(values, owner, emails, rows)
+            if refused
+            else schedule_pages._dates(
+                values, owner, emails, rows, post_url=DATES_STEP
+            ),
         )
 
     def suggested(path=SUGGESTED, now=datetime(2054, 9, 1, tzinfo=UTC), posted=None):
@@ -562,6 +628,15 @@ def components(context, admin):
             sub=True,
             direct=True,
         ),
+        EDITOR_OUTSIDE: content(
+            "content-settings.html",
+            editor(
+                ContentForm(kind="page", slot="welcome", initial=welcome),
+                EDITOR_OUTSIDE,
+            ),
+            sub=True,
+            wizard=False,
+        ),
         EDITOR_DIRECT_REFUSED: content(
             "content-settings.html",
             editor(unknown, EDITOR_DIRECT),
@@ -569,6 +644,12 @@ def components(context, admin):
             direct=True,
         ),
         SCHEDULES: schedule(context, SCHEDULES, current=None),
+        NEW_OUTSIDE: schedule(context, NEW_OUTSIDE, wizard=False),
+        SHARE_OUTSIDE: share({"settings"}, page=SHARE_OUTSIDE, wizard=False),
+        SETTINGS_OUTSIDE: settings(_form(FINANCIAL_VALUES), wizard=False),
+        DATES_STEP: dates(),
+        DATES_STEP_REFUSED: dates(refused=True),
+        DATES_OUTSIDE: dates(wizard=False),
         NEW_DIRECT: schedule(context, NEW_DIRECT),
         EDIT_DIRECT: schedule(context, EDIT_DIRECT, schedule_row=True),
         SUGGESTED: suggested(),

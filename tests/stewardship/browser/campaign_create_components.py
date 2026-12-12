@@ -17,8 +17,11 @@ The browser checks need no database. Every page is the real
   stops following at once and redraws the page's region from that address:
   the campaign created, its status and the offer to load its ParishSoft data.
 
-Each page shows the Make changes, Review, Apply step indicator as the view
-places it: at Make changes, or at Apply on ``APPLIED``.
+Each page carries the Make changes, Review, Apply step indicator as the view
+places it: at Make changes, or at Apply on ``APPLIED``. Inside the wizard
+(``PAGE`` and the refused pages) the template draws none of it, since the
+stepper is the page's one step indicator (#2976); ``APPLIED``, with no
+stepper, draws it.
 
 ``ONWARD`` is the confirmation the view now draws (#1404): it names the
 next Campaign setup step, the stepper's Share options fixture page
