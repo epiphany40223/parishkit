@@ -575,6 +575,10 @@ dialog.review-dialog[open] { display: flex; flex-direction: column; }
 .review-dialog .dialog-body { flex: 1 1 auto; min-height: 0; margin-bottom: var(--s4); overflow: auto; }
 .review-dialog .dialog-body > :first-child { margin-top: 0; }
 .review-dialog [data-confirm-accept][data-recorded] { visibility: hidden; }
+/* A two-step review says its place on its title's first line
+   (confirm-dialog.html steps=True, #2419; the Users page's leader import,
+   #3073), over the step's own words. */
+.confirm-dialog .review-step:not([hidden]) { display: block; margin-bottom: var(--s1); color: var(--text-muted); font-size: var(--text-sm); font-weight: 600; }
 
 /* The inactivity warning (admin-session.html, session-v1.js): session-v1.css
    names classic tokens a converted page lacks, so these take its place. */
@@ -759,6 +763,63 @@ details[data-html-source][open] > summary { margin: 0 0 var(--s2); }
 .content-sample + details { margin: var(--s2) 0 0; }
 .content-sample + details > summary { min-height: 1.5rem; font-size: var(--text-md); font-weight: 600; cursor: pointer; }
 .content-sample + details > pre { margin: var(--s2) 0 0; padding: var(--s3); border-radius: var(--radius); background: var(--surface-subtle); font-size: var(--text-sm); overflow-wrap: anywhere; white-space: pre-wrap; }
+
+/* ---- More shared partials, first drawn by the Users page (#3073) --------- */
+
+/* A value cut short on one line, whole in its title (the Users page's
+   tables and its leader reviews; the Ministries page draws it too, #952):
+   its row stays one line, and the whole value is still the cell's text
+   for screen readers and copying. */
+.cell-ellipsis { display: block; max-width: 18rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A list of names shown whole (Ministries led, #2342): each name one
+   nowrap unit, so it wraps only between names; the minimum width keeps a
+   squeezed table from wrapping it to one name a line. */
+.name-list { display: block; min-width: 12rem; }
+/* A row's Delete in a form of its own (table-actions.html with post, for
+   pk-admin post, #2779) stays on Edit's line, a step after it, so the row
+   keeps one line; a Delete drawn alone lines up with the other rows'
+   first action. */
+.table-actions > form { display: inline; margin: 0; }
+.table-actions > * + form { margin-inline-start: var(--s1); }
+/* A status line with its reserved action slot (review-outcome.html with
+   action; a two-step review's Email them now, #2419): one row, the line's
+   text cut short before the button is, and the row as tall as the line
+   whether or not the slot holds its button, so filling the slot moves
+   nothing (UI-R-011). The button is a link-styled one, as the classic
+   sheet draws it. The line and the button share one font size and are
+   lined up at their tops: lined up at their baselines, an empty line's
+   baseline is its foot, so its words coming would move the row. The
+   button keeps a 24 px target (UI-A-004's size): the room under its words
+   makes up what one line lacks, so its words stay level with the line's,
+   and the row and the slot reserve that height, filled or empty. On a
+   phone the line wraps within three reserved lines and the action has a
+   line of its own under it, so nothing is cut short and the row never
+   changes height. */
+.review-outcome-row { display: flex; align-items: flex-start; gap: var(--s3); min-height: max(1lh, 1.5rem); margin: var(--s2) 0; font-size: var(--text-md); }
+.review-outcome-row > .review-outcome { flex: 0 1 auto; min-width: 0; margin: 0; }
+.review-outcome-action { flex: none; min-height: max(1lh, 1.5rem); }
+.review-outcome-action .link-button { display: block; margin: 0; padding: 0 0 max(0px, 1.5rem - 1lh); border: 0; background: none; color: var(--accent-text); font: inherit; font-size: var(--text-md); font-weight: 600; text-decoration: underline; text-underline-offset: .2em; white-space: nowrap; cursor: pointer; }
+.review-outcome-action .link-button[aria-disabled="true"] { color: var(--text-subtle); cursor: progress; }
+@media (max-width: 40rem) {
+  .review-outcome-row { flex-direction: column; align-items: stretch; gap: 0; }
+  .review-outcome-row > .review-outcome { flex: none; min-height: 3lh; white-space: normal; }
+}
+/* An email's copy (Report emails' Preview and saved copies, and Email
+   Ministry leaders' See the email sample), drawn as a recipient reads it:
+   in the light scheme whatever the page's, as light-dark() resolves to its
+   light half inside it. The page's style policy drops the email's inline
+   styles, so its headings, links and table headers read the family's
+   tokens there. Its words break only where a line would overflow, as a
+   mail program breaks them, never to narrow a column ("Respo" / "nse");
+   what is still too wide scrolls inside the email. */
+.report-email-copy { padding: var(--s4); border: 1px solid var(--border); border-radius: var(--radius); color-scheme: light; background: var(--surface); color: var(--text); overflow-wrap: break-word; overflow-x: auto; }
+.report-email-copy img { max-width: 100%; height: auto; }
+/* Its closing button (a bgcolor cell holding a link) takes the portal
+   button's colours; the cell's bgcolor alone would leave the link in the
+   link colour on the accent. Only the button's cell: the share bars are
+   bgcolor cells too, and each segment keeps its own colour. */
+.report-email-copy td[bgcolor]:has(> a) { background: var(--accent); }
+.report-email-copy td[bgcolor] > a { display: inline-block; padding: var(--s2) var(--s4); color: var(--accent-on); font-weight: 600; text-decoration: none; }
 
 /* ---- An uploaded image's preview ({% themepair %}, #3001) ----------------- */
 

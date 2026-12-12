@@ -1595,32 +1595,9 @@ td > .live-changed:not([hidden]) + br { display: none; }
 .compact-review li + li { margin-top: 0.25rem; }
 .compact-review-field { font-weight: 600; }
 .review-outcome { min-height: 1.6em; margin: .5rem 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* A status line with its reserved action slot (components/review-outcome.html
-   action=True; a two-step review's Email them now, #2419): one row, the
-   line's text cut short before the button is, and the button as tall as
-   the reserved line, so filling the slot moves nothing (no layout shift)
-   while the button keeps a 24px target. */
-.review-outcome-row { display: flex; align-items: baseline; gap: .75rem; min-height: 1.6em; margin: .5rem 0; }
-.review-outcome-row > .review-outcome { flex: 0 1 auto; min-width: 0; margin: 0; }
-.review-outcome-action { flex: none; }
-.review-outcome-action .link-button { display: block; margin: 0; line-height: 1.6; min-height: 1.6em; white-space: nowrap; }
-/* On a phone the line and its action do not fit side by side, and the
-   line's words matter more than one row ("…, not emailed yet."; #2547's
-   review): the line wraps within three reserved lines and the action has
-   a reserved line of its own under it, so nothing is cut short and the
-   row's height never changes when the slot is filled or emptied. */
-@media (max-width: 40rem) {
-  .review-outcome-row { flex-direction: column; align-items: stretch; gap: 0; }
-  .review-outcome-row > .review-outcome { flex: none; white-space: normal; min-height: 3lh; }
-  .review-outcome-action { min-height: 1.6em; }
-}
-/* A two-step review's place, the first line of its dialog's title
-   (confirm-dialog.html steps=True, #2419). */
-.review-step:not([hidden]) { display: block; margin-bottom: .25rem; color: var(--muted); font-size: .875rem; font-weight: 600; }
-/* Email Ministry leaders' See the email sample (#2419): a light card, as
-   a report email's preview is. */
-.review-dialog [data-email-sample] { padding: 1rem; border-radius: var(--radius-small); }
-.email-sample > summary { cursor: pointer; }
+/* A status line's reserved action slot (review-outcome.html with action)
+   is drawn only on the converted Users page, by stewardship-parts.css
+   (#3073). */
 /* The one segmented-pair look (ui-conventions spec, "Binary choices",
    #1535): a visible label and two segments, the chosen one filled. A binary
    choice (components/segmented-choice.html) draws its segments as links,
@@ -1793,59 +1770,13 @@ fieldset.editor-mode-panel { margin: 0; padding: 0; border: 0; border-radius: 0;
 .grid-swatch { position: relative; display: inline-block; width: 1rem; height: 1.25rem; background: var(--paper-soft); border: 1px solid var(--border); forced-color-adjust: none; }
 .schedule-save { align-items: flex-start; }
 .schedule-status { flex: 1 1 18rem; margin: 0; min-height: 2lh; }
-/* The Users page (#952). Each row is one line: a long email or Name is cut
-   short with an ellipsis (.cell-ellipsis, above) and shown whole in its
-   title (the recorded exception to "Table fit and row height"); the text
-   stays whole for screen readers and copying. A narrow screen scrolls the
-   table in its region.
-   The reason line under the table and under Edit user's roles is reserved
-   while empty, so the reason appearing never moves a control (#736). On
-   Edit user, each role's plain-language line sits under its radio button. */
-.users-table th, .users-table td { white-space: nowrap; vertical-align: middle; }
-#users-only-administrator, #user-roles-reason { min-height: 1.6em; min-height: 1lh; }
-/* Email Ministry leaders (#1592): the review lists each leader's Ministries
-   and open requests one per line, with no list markers. */
-.leader-emails-review ul { list-style: none; margin: 0; padding: 0; }
-/* The never-signed-in count under the table can wrap to two lines on a phone
-   while the empty text fits one, so a narrow screen reserves two lines and
-   the line never changes height between those forms (#1593, #736). */
-@media (max-width: 40rem) { #users-never-signed-in { min-height: 3.2em; min-height: 2lh; } }
-/* New user's Name help line says what the lookup found (#952). It is one
-   line high in every state, cut short with an ellipsis (whole in its title
-   and to screen readers), so a long answer never moves the Role choices
-   under the pointer (#736). */
-.user-entry .names-help { height: 1.6em; height: 1lh; margin-block: .25rem 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-/* The Email error line the lookup fills is cut short the same way: on a
-   phone-width screen "This address is already a user." would wrap to a
-   second line and push the Role choices down. The whole message is in the
-   item's title and, through aria-describedby, read to screen readers. */
-.user-entry [data-email-error] > li { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-/* Email marked invalid by the lookup keeps its size, as invalid schedule
-   row controls do: the second pixel of its error border is a shadow. */
-.user-entry input[aria-invalid=true] { border-width: 1px; box-shadow: inset 0 0 0 1px var(--error-border); }
-.user-entry input[aria-invalid=true]:focus { box-shadow: inset 0 0 0 1px var(--error-border), 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
+/* The Users pages' own rules moved to stewardship-users.css when they
+   converted (#3073). */
 /* A previewed file field's refusal is marked inside its border, not with a
    thicker one, so the refusal does not push what follows down (#2270). */
 input[type=file][data-preview-target][aria-invalid=true] { border-width: 1px; box-shadow: inset 0 0 0 1px var(--error-border); }
 input[type=file][data-preview-target][aria-invalid=true]:focus { box-shadow: inset 0 0 0 1px var(--error-border), 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
 @media (forced-colors: active) { input[type=file][data-preview-target][aria-invalid=true]:not(:focus-visible) { outline: 1px solid CanvasText; outline-offset: -2px; } }
-@media (forced-colors: active) {
-  .user-entry input[aria-invalid=true]:not(:focus-visible) { outline: 1px solid CanvasText; outline-offset: -2px; }
-}
-.user-entry .field-label { margin-bottom: .25rem; font-weight: 600; }
-.user-entry .user-email { margin-top: 0; }
-.user-roles .choice { margin-block: .5rem; }
-.user-roles .choice label { display: inline; font-weight: 600; }
-.user-roles .choice .help { margin: .1rem 0 0 1.75rem; }
-/* The Family pledges designation (#3018): the Staff checkbox and the other
-   roles' lines share one grid cell, so the tallest reserves the height and
-   choosing a role moves nothing below (no layout shift). A line hidden by
-   data-show-when keeps its box, invisible. */
-.user-pledges { display: grid; }
-.user-pledges > * { grid-area: 1 / 1; }
-.user-pledges > [hidden] { display: block !important; visibility: hidden; }
-.user-pledges .choice label { display: inline; font-weight: 600; }
-.user-pledges .choice .help { margin: .1rem 0 0 1.75rem; }
 /* A field with a shared format rule (web/field_rules.py, #1577) is marked
    as the Admin leaves it, often by clicking the next field: its error
    border keeps the field's size, as invalid schedule row controls do (the

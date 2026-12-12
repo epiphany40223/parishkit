@@ -153,6 +153,13 @@ CONVERTED_GROUPS = {
         "artwork-settings.html",
         "reminder-workgroup.html",
     ),
+    # A7: the Users pages; part 1, Users, New and Edit user, and a user's
+    # Timeline (#3073).
+    "users": (
+        "users.html",
+        "user-entry.html",
+        "user-timeline.html",
+    ),
     # H2: the help centre and its topics, converted from the start (#2614).
     "help": (
         "help-centre.html",
@@ -187,6 +194,9 @@ CONVERTED_PARTS_GROUPS = {
     },
     # A5c. Part 4's share options fields (#2774).
     "campaign": {"share-fields.html"},
+    # A7: none; the leader reviews are answers the dialog draws, not
+    # includes (#3073).
+    "users": set(),
     # H2.
     "help": {"help-leaders.html"},
 }

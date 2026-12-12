@@ -11,7 +11,8 @@ dialog's Apply posts to Users as one configuration change; once it is
 applied both tables are redrawn in place and Users' status line starts with
 data-review-done. With nobody left to import there is no preview, so the
 dialog offers no Apply, only Cancel. A review lasts fifteen minutes, as
-every review does.
+every review does. Its line about leaders left for a later change is a
+family warning with no icon, as in user-leader-emails.html (#3073).
 With ``confirmation`` (Import selected importing every ticked row, nobody
 skipped or left over) it is instead a confirmation (UX conventions, "A
 confirmation when Review would only repeat the page", #1356): the ticked
@@ -47,7 +48,7 @@ with ``step_blocked`` it adds why no email follows instead.
   </tbody>
 </table>
 </div>
-{% if remaining %}<p class="notice">{% blocktranslate count count=remaining with limit=limit %}One change adds at most {{ limit }} users, so {{ count }} more leader stays in the list; import it after this change is applied.{% plural %}One change adds at most {{ limit }} users, so {{ count }} more leaders stay in the list; import them after this change is applied.{% endblocktranslate %}</p>{% endif %}
+{% if remaining %}<p class="notice notice-warning">{% blocktranslate count count=remaining with limit=limit %}One change adds at most {{ limit }} users, so {{ count }} more leader stays in the list; import it after this change is applied.{% plural %}One change adds at most {{ limit }} users, so {{ count }} more leaders stay in the list; import them after this change is applied.{% endblocktranslate %}</p>{% endif %}
 {% else %}<p>{% translate "None of the chosen leaders can be imported now. Closing this brings the lists up to date." %}</p>{% endif %}
 {% if skipped %}<h3 id="leader-skipped-title">{% translate "Skipped" %}</h3>
 <p>{% translate "These were chosen but are left as they are." %}</p>

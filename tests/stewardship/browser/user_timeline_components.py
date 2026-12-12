@@ -8,9 +8,14 @@ controls fetch at the exact addresses they carry: the navigator's Next
 (``NEXT``), the When heading's oldest first (``OLDEST``) and the filter
 bar's Kind Role changes (``ROLES``) and Pages viewed (``VIEWS``, #2006),
 each in the sorted-query form the fixture server also matches.
+``FAMILIES`` (#3073) is the user as a Member of three ParishSoft Families,
+one Family panel each: one shown with its Timeline summary fields (and
+Open form), one whose records are unavailable and one not in the current
+campaign.
 """
 
 from urllib.parse import urlencode
+from uuid import UUID
 
 from django.template.loader import render_to_string
 from django.urls import reverse
@@ -19,6 +24,21 @@ from parishkit.stewardship.accounts.user_timeline_views import (
     PAGE_SIZE,
     UserTimelineQuery,
     page_context,
+)
+from parishkit.stewardship.accounts.user_timelines import (
+    FamilyPart,
+    UserTimeline,
+    family_lines,
+    ordered,
+)
+from parishkit.stewardship.reports.timeline_views import Identity
+from parishkit.stewardship.reports.timelines import (
+    Email,
+    Engagement,
+    Submitted,
+    Timeline,
+    events,
+    summary,
 )
 from parishkit.stewardship.web.dates import using
 
@@ -66,6 +86,37 @@ def applied(kind):
 
 ROLES = applied("roles")
 VIEWS = applied("views")
+FAMILIES = PAGE + "?families"
+
+
+def _with_families():
+    """The sample timeline with three Family panels and their lines."""
+    invitation = Email(UUID(int=31), "initial", "Invitation", "delivered", START, START)
+    submitted = Submitted(UUID(int=32), START.replace(hour=1), no_receipt=True)
+    engagement = Engagement(
+        START.replace(minute=25), "ministry", START.replace(minute=28)
+    )
+    records = Timeline(
+        summary([invitation], [submitted]),
+        events([invitation], [submitted], engagement=engagement),
+        engagement,
+    )
+    parts = (
+        FamilyPart(
+            1234,
+            "Adams, Ann and Bob",
+            UUID(int=6),
+            "shown",
+            Identity(1234, "Adams, Ann and Bob", 101, "ABCD-EFGH", True, "deliverable"),
+            records,
+            (True, ""),
+        ),
+        FamilyPart(78, "Held, Hal", UUID(int=8), "unavailable"),
+        FamilyPart(77, "Gone, Gus"),
+    )
+    base = timeline()
+    lines = ordered([*base.events, *family_lines(parts)])
+    return UserTimeline(base.person, base.summary, lines, base.accounts, parts)
 
 
 def components(context, admin):
@@ -88,4 +139,14 @@ def components(context, admin):
                     context | {"admin_chrome": admin} | shaped,
                 ),
             )
+        shaped = page_context(
+            _with_families(), UserTimelineQuery(), {}, AS_OF, show_codes=True
+        )
+        responses[FAMILIES] = (
+            "text/html",
+            render_to_string(
+                "stewardship/user-timeline.html",
+                context | {"admin_chrome": admin} | shaped,
+            ),
+        )
     return responses

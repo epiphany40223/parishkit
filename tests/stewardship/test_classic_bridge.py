@@ -360,8 +360,6 @@ def test_the_bridge_names_no_class_but_the_shared_ones():
         # Where a classic sheet shows a [hidden] element (below).
         "setup-saved-state",
         "setup-label-switch",
-        # Edit user's Family pledges lines (#3018).
-        "user-pledges",
         "backup-key-clear",
         # The classic gate's panel, shown the same way (#2662).
         "js-required-panel",
@@ -453,8 +451,12 @@ def test_a_classic_sheet_that_shows_a_hidden_element_is_bridged():
     over every classic one, so the bridge's first layer repeats each classic
     rule that shows a hidden element: a new one must be bridged too."""
     found = {}
+    # A converted page's sheets never stand round a classic body, so a rule
+    # there that shows a hidden element needs no bridging (Edit user's
+    # Family pledges lines, stewardship-users.css, #3073).
+    skipped = {"classic-bridge.css", "stewardship-admin.css"} | CONVERTED_SHEETS
     for path in sorted(STATIC.glob("*.css")):
-        if path.name in {"classic-bridge.css", "stewardship-admin.css"}:
+        if path.name in skipped:
             continue
         for selectors, body in RULE.findall(read(path)):
             shown = re.search(r"display:\s*([\w-]+)", body)
@@ -467,14 +469,13 @@ def test_a_classic_sheet_that_shows_a_hidden_element_is_bridged():
     assert found == {
         ".setup-saved-state > [hidden]": "block",
         ".setup-label-switch > [hidden]": "block",
-        ".user-pledges > [hidden]": "block",
         ".backup-key-clear[hidden]": "inline-block",
     }
     # Each is shown again inside .classic-body, the way its sheet shows it.
     first = BRIDGE.split("@layer classic-first {")[1].split("\n}")[0]
     bridged = {" ".join(s.split()): b.strip() for s, b in RULE.findall(first)}
     chart = ".chart[data-chart-state=failed] .chart-summary.visually-hidden"
-    setup = ":is(.setup-saved-state, .setup-label-switch, .user-pledges) > [hidden]"
+    setup = ":is(.setup-saved-state, .setup-label-switch) > [hidden]"
     assert bridged == {
         f".classic-body {chart}": "position: static !important;",
         f".classic-body {setup}": "display: block !important;",
@@ -764,7 +765,6 @@ OUTRANKING = {
     # Shown again from the bridge's first layer (above).
     ("setup-v1.css", ".setup-saved-state > [hidden]"),
     ("setup-v1.css", ".setup-label-switch > [hidden]"),
-    ("ui-v1.css", ".user-pledges > [hidden]"),
 }
 # Stylesheets drawn in layers by the bridge, or by the shell itself.
 LAYERED = {"classic-bridge.css", "stewardship-accent.css", "stewardship-admin.css"}
