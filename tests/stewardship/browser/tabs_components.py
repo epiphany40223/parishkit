@@ -22,10 +22,12 @@ from django.template import engines
 from parishkit.stewardship.web.tabs import Tab, tab_set
 
 PAGE = "/tabs"
-PAGE_TEMPLATE = """{% extends 'stewardship/admin-base.html' %}
+# On the converted base, as every page that draws tabs now is (the
+# Timeline, #2761; Ministries, #3072).
+PAGE_TEMPLATE = """{% extends 'stewardship/admin-page.html' %}
 {% block title %}Tabs{% endblock %}
+{% block heading %}Family information{% endblock %}
 {% block content %}
-<h1>Family information</h1>
 <section id="saved" data-in-place-region><form data-in-place method="post"
  action="/tabs/save#saved" data-in-place-message="Saved.">
 <button id="save" type="submit">Save</button></form></section>

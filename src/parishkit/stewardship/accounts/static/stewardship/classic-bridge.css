@@ -76,11 +76,6 @@
   .classic-body :where(.actions) { display: revert; flex-wrap: revert; align-items: revert; gap: revert; }
   .classic-body :where(.field) { display: revert; gap: revert; margin: revert; max-width: revert; }
   .classic-body :where(.help) { margin: revert; font-size: revert; color: revert; max-width: revert; }
-  .classic-body :where(.tabs) { display: revert; gap: revert; border: revert; margin: revert; overflow-x: revert; }
-  .classic-body :where(.tabs a, .tabs [role="tab"]) {
-    padding: revert; border: revert; margin: revert; background: revert; color: revert;
-    font: revert; text-decoration: revert; white-space: revert; cursor: revert; outline-offset: revert;
-  }
   .classic-body :where(.notice, .notice-info) {
     display: revert; align-items: revert; gap: revert; padding: revert; border: revert;
     border-radius: revert; background: revert; font-size: revert; flex-wrap: revert; margin: revert;

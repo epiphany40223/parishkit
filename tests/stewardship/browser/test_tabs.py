@@ -8,15 +8,23 @@ unavailable Census tab. These tests check the WAI-ARIA keyboard model
 tab acts in place (no reload, no scroll jump, focus on the tab, the tab row
 held still), the address (``?tab=``, Back, Forward, reload and a link),
 lazy panels (one request the first time, none after), the narrow-screen row
-that scrolls in its own box, and both colour schemes. The component's markup
-and helper are unit-tested in tests/stewardship/test_tabs.py.
+that scrolls in its own box, both colour schemes, and forced colours. The
+component's markup and helper are unit-tested in
+tests/stewardship/test_tabs.py.
 """
 
 import pytest
 
 from .tabs_components import PAGE, UNAVAILABLE
-from .test_dark_scheme import BRIDGED, DARK_BRIDGED, rgb
-from .waits import eventually, focused, has_attribute, has_text, hidden, visible
+from .waits import (
+    eventually,
+    focused,
+    has_attribute,
+    has_text,
+    hidden,
+    styled,
+    visible,
+)
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "webkit"], indirect=True
@@ -286,30 +294,115 @@ def test_the_row_scrolls_in_its_own_box_on_a_narrow_screen(page, component_origi
     assert page.evaluate("window.scrollX") == 0
 
 
+def test_a_load_shows_the_chosen_tab_in_a_narrow_row(page, component_origin):
+    """At phone width a load with the last tab chosen scrolls only the
+    row's own box, so the chosen tab's start (its label is wider than the
+    row) shows at the row's start; the page itself stays at its top left."""
+    open_page(page, component_origin, f"{PAGE}?family=1234&tab=other", width=320)
+    chosen(page, "other")
+    where = page.evaluate(
+        """() => {
+            const row = document.querySelector('[role=tablist]');
+            const edge = row.getBoundingClientRect();
+            const box = document.querySelector('[role=tab][aria-selected=true]')
+                .getBoundingClientRect();
+            return {scrolled: row.scrollLeft, start: box.left - edge.left,
+                    page: [window.scrollX, window.scrollY]};
+        }"""
+    )
+    assert where["scrolled"] > 0
+    assert abs(where["start"]) <= 1
+    assert where["page"] == [0, 0]
+
+
+# A tab's text colour and underline colour, each named by the family token
+# whose computed colour it is (read from a probe, so the comparison is in
+# the browser's own colour syntax), or the colour itself.
+LOOK = """(node) => {
+  const names = ['--text', '--text-muted', '--text-subtle', '--accent'];
+  const probe = document.createElement('span');
+  document.body.append(probe);
+  const token = (colour) => names.find((name) => {
+    probe.style.color = `var(${name})`;
+    return getComputedStyle(probe).color === colour;
+  }) ?? colour;
+  const style = getComputedStyle(node);
+  const look = [token(style.color), token(style.borderBottomColor)];
+  probe.remove();
+  return look;
+}"""
+
+
 @pytest.mark.parametrize("scheme", ["light", "dark"])
 def test_the_row_uses_the_theme_tokens(page, component_origin, axe_source, scheme):
-    """The chosen tab is filled in the accent colour with paper text, the
-    others are accent text, and axe finds no violation in the component. The
-    tokens are the classic ones as the bridge sets them (#2662)."""
-    colours = BRIDGED if scheme == "light" else DARK_BRIDGED
+    """The family's tabs (UI conventions, "Family components"), as every
+    page that draws them is converted (#3072): the chosen tab in the text
+    colour over the accent underline, the others muted, an unavailable one
+    subtle; and axe finds no violation in the component."""
     page.emulate_media(color_scheme=scheme)
     open_page(page, component_origin)
-    style = (
-        "(node) => [getComputedStyle(node).backgroundColor,"
-        " getComputedStyle(node).color]"
-    )
-    assert tab(page, "timeline").evaluate(style) == [
-        rgb(colours["accent"]),
-        rgb(colours["paper"]),
-    ]
-    assert tab(page, "family").evaluate(style)[1] == rgb(colours["accent"])
-    assert tab(page, "census").evaluate(style)[1] == rgb(colours["unavailable"])
+    styled(page)
+    assert tab(page, "timeline").evaluate(LOOK) == ["--text", "--accent"]
+    assert tab(page, "family").evaluate(LOOK)[0] == "--text-muted"
+    assert tab(page, "census").evaluate(LOOK)[0] == "--text-subtle"
     page.evaluate(axe_source)
     violations = page.evaluate("""async () => (await axe.run(
         {include: [['[data-tabs]']]},
         {runOnly: {type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']}}
     )).violations.map(({id, nodes}) => ({id, targets: nodes.map(n => n.target)}))""")
     assert violations == []
+
+
+# Each tab's underline colour, by tab key, beside the system colours
+# Highlight and Canvas as this engine computes them (read from a probe).
+UNDERLINES = """() => {
+  const probe = document.createElement('span');
+  document.body.append(probe);
+  const system = (name) => {
+    probe.style.color = name;
+    return getComputedStyle(probe).color;
+  };
+  const colours = {Highlight: system('Highlight'), Canvas: system('Canvas')};
+  probe.remove();
+  const tabs = Object.fromEntries([...document.querySelectorAll('[role=tab]')]
+    .map((tab) => [tab.id.replace('family-tabs-tab-', ''),
+                   getComputedStyle(tab).borderBottomColor]));
+  return {colours, tabs};
+}"""
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_forced_colours_mark_only_the_chosen_tab(page, component_origin, scheme):
+    """In forced colours (Windows High Contrast) the system colours replace
+    the family's text colours and accent, and would draw every tab's clear
+    underline alike. Only the chosen tab keeps an underline, in Highlight;
+    the others' is the background's Canvas (UI-A-006), and choosing another
+    tab moves the mark without moving the row (UI-R-011). Chromium and
+    WebKit emulate forced colours, so the check cannot be skipped here."""
+    page.emulate_media(color_scheme=scheme, forced_colors="active")
+    open_page(page, component_origin)
+    styled(page)
+    assert page.evaluate("matchMedia('(forced-colors: active)').matches")
+
+    def marked():
+        """The tabs whose underline is Highlight, after checking that every
+        other tab's is Canvas."""
+        found = page.evaluate(UNDERLINES)
+        colours = found["colours"]
+        assert colours["Highlight"] != colours["Canvas"]
+        assert set(found["tabs"].values()) <= set(colours.values())
+        return [
+            key
+            for key, colour in found["tabs"].items()
+            if colour == colours["Highlight"]
+        ]
+
+    assert marked() == ["timeline"]
+    before = page.evaluate(ROW_TOP)
+    tab(page, "family").click()
+    chosen(page, "family")
+    assert marked() == ["family"]
+    assert page.evaluate(ROW_TOP) == before
 
 
 def live_region(page):
