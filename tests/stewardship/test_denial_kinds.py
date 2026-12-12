@@ -56,6 +56,29 @@ def test_admin_default_text_and_retry_route_are_unchanged():
     assert b'href="/admin/login"' in response.content
 
 
+@pytest.mark.parametrize(
+    "kind,level",
+    [
+        ("", ("danger", "alert", "error")),
+        ("no_access", ("danger", "alert", "error")),
+        ("unfinished", ("danger", "alert", "error")),
+        ("unavailable", ("warning", "status", "warning")),
+        ("rate_limited", ("warning", "status", "warning")),
+    ],
+)
+def test_an_admin_refusal_is_one_notice_at_its_level(kind, level):
+    """What happened is the page's one notice, with its icon (#3076): a
+    warning when only waiting helps, otherwise an error (#3100)."""
+    named = {"account": "a@example.org", "csrf_token": "x" * 64}
+    extra = named if kind == "no_access" else {}
+    html = login_denial(admin=True, kind=kind, **extra).content.decode()
+    tone, role, icon = level
+    assert html.count('class="notice ') == 1
+    _, notice = html.split(f'<div class="notice notice-{tone}" role="{role}">')
+    assert notice.startswith('<svg class="icon" aria-hidden="true">')
+    assert notice.index(f"icons.svg#i-{icon}") < notice.index('class="notice-body"')
+
+
 def test_unknown_kind_fails_closed():
     """A misspelled kind is a programming error, not a silent fallback."""
     with pytest.raises(ValueError):

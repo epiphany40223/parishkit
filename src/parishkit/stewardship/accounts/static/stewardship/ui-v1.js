@@ -3633,9 +3633,11 @@
     // data-admin-chrome), and the session dialog hold a notice or a
     // role="status"/"alert" of their own. A hidden notice says nothing
     // either. Chrome that is not marked would still win. (.admin-status
-    // marked the counts before #2663.)
+    // marked the counts before #2663.) A sign-in refusal (denied.html, whose
+    // content is .sign-in-page) speaks to someone signing in, not to a
+    // reader at an Export button, so the status's default is said (#3076).
     const node = [...parsed.querySelectorAll("main [role=alert], main [role=status], main .notice-error")]
-      .find((found) => !found.closest(".admin-status, [data-admin-chrome], dialog, [hidden]"));
+      .find((found) => !found.closest(".admin-status, [data-admin-chrome], .sign-in-page, dialog, [hidden]"));
     const sentence = node && (node.matches("p") ? node : node.querySelector("p") || node);
     return twoSentences(sentence?.textContent) || refusalText(status, "");
   };

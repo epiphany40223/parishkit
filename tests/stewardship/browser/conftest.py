@@ -211,6 +211,7 @@ from .setup_order_components import REDIRECTS as SETUP_ORDER_REDIRECTS
 from .setup_order_components import components as setup_order_components
 from .setup_signout_components import components as setup_signout_components
 from .shell_components import components as shell_components
+from .sign_in_components import components as sign_in_components
 from .signed_in_components import POSTS as SIGNED_IN_POSTS
 from .signed_in_components import components as signed_in_components
 from .source_form_components import components as source_form_components
@@ -2329,6 +2330,7 @@ def component_responses():
     responses.update(home_start_components(context, admin))
     responses.update(automation_components(context, admin))
     responses.update(signed_in_components(context, admin))
+    responses.update(sign_in_components(context, admin))
     responses.update(help_components(context, admin))
     responses.update(stepper_components(context, admin))
     responses.update(refresh_schedule_components(context, admin, NOW))

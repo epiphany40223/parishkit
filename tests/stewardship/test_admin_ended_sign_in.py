@@ -230,6 +230,7 @@ def test_the_notice_and_next_show_only_when_given():
     ended = render_to_string(
         "stewardship/login.html", {"ended": True, "next": "/admin/users?page=2"}
     )
-    assert f'<p class="notice notice-info" role="status">{NOTICE}</p>' in ended
+    notice = ended[ended.index('<div class="notice notice-info" role="status">') :]
+    assert notice.index("icons.svg#i-info") < notice.index(f"<p>{NOTICE}</p></div>")
     assert ended.index(NOTICE) < ended.index("Sign in with Google")
     assert '<input type="hidden" name="next" value="/admin/users?page=2">' in ended

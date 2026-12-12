@@ -1,8 +1,8 @@
 """The Admin portal requires JavaScript; the Family portal does not (#565).
 
 Every Admin page, including the sign-in and setup pages, extends
-``admin-base.html``, which renders the page behind a ``js-required`` class and
-a "needs JavaScript" panel that ``admin-gate-v1.js`` removes. Family pages
+``admin-base.html`` or, once converted, ``admin-page.html``. Either hides the
+page behind a "needs JavaScript" panel until a script in the head has run. Family pages
 extend the ungated ``base.html``. The browser behavior is checked in
 ``browser/test_admin_javascript_gate.py``.
 """
@@ -101,8 +101,9 @@ def test_every_admin_template_extends_the_gated_base():
     assert not wrong, f"Admin pages must extend admin-base.html: {wrong}"
     # The sign-in, local sign-in and setup pages are gated too, and so is an
     # Admin sign-in refusal.
-    for name in ("login.html", "local-sign-in.html", "setup.html", "denied.html"):
-        assert pages[name] == ADMIN_BASE
+    for name in ("login.html", "local-sign-in.html", "denied.html"):
+        assert pages[name] == CONVERTED_BASE
+    assert pages["setup.html"] == ADMIN_BASE
 
 
 def test_family_templates_are_not_gated():
@@ -132,15 +133,25 @@ def test_family_templates_are_not_gated():
     assert "js-required" not in (TEMPLATES / "family-base.html").read_text()
 
 
+# The markup of the JavaScript gate on each Admin base: the classic one's
+# (hidden keeps the panel out of a page whose stylesheet failed), and the
+# family's on a converted page (UI-R-001; test_the_converted_base_is_gated).
+CLASSIC_GATE = (
+    '<html lang="en" class="admin-document js-required">',
+    '<div class="js-required-panel classic-body" hidden>',
+)
+CONVERTED_GATE = (
+    '<script src="/static/parishkit/theme.js"></script>',
+    '<section class="panel no-js-panel">',
+    '<div class="js-required">',
+)
+
+
 def _gated(html):
-    """Whether rendered HTML carries every part of the JavaScript gate."""
-    parts = (
-        '<html lang="en" class="admin-document js-required">' in html,
-        '<script src="/static/stewardship/admin-gate-v1.js"></script>' in html,
-        # hidden keeps the panel out of a page whose stylesheet failed.
-        '<div class="js-required-panel classic-body" hidden>' in html,
-        *(part in html for part in PANEL),
-    )
+    """Whether rendered HTML carries every part of one base's JavaScript gate."""
+    gate = CONVERTED_GATE if CONVERTED_GATE[0] in html else CLASSIC_GATE
+    script = '<script src="/static/stewardship/admin-gate-v1.js"></script>'
+    parts = [part in html for part in (*gate, script, *PANEL)]
     assert all(parts) or not any(parts), parts
     return all(parts)
 
@@ -180,7 +191,7 @@ def test_rendered_admin_page_is_gated_and_family_page_is_not():
     assert html.count("<h1") == 1
     head, body = html.split("<body", 1)
     assert "admin-gate-v1.js" in head and "admin-gate-v1.js" not in body
-    assert body.index("js-required-panel") < body.index('class="shell')
+    assert body.index("no-js-panel") < body.index('class="shell')
     # The content security policy forbids inline script and style.
     assert not re.search(r"<script(?![^>]*\bsrc=)", html)
     assert "style=" not in html

@@ -91,6 +91,14 @@ def rgb(color):
     return f"rgb({red}, {green}, {blue})"
 
 
+def backdrop(path, scheme):
+    """The page's own surface in ``scheme``: sign-in, a card with no menu,
+    stands on the family's subtle one (#3076)."""
+    if path == "/login":
+        return FAMILY_COLORS[scheme]["surface-subtle"]
+    return {"light": BRIDGED, "dark": DARK_BRIDGED}[scheme]["page"]
+
+
 def dark_page(page, origin, path):
     """Open ``path`` with the browser asking for the dark scheme."""
     page.emulate_media(color_scheme="dark")
@@ -102,7 +110,7 @@ def dark_page(page, origin, path):
 def test_admin_page_draws_in_the_dark_tokens(page, component_origin, path):
     """The main surfaces take the dark values and no light colour is left."""
     dark_page(page, component_origin, path)
-    assert page_colour(page) == rgb(DARK_BRIDGED["page"])
+    assert page_colour(page) == rgb(backdrop(path, "dark"))
     body = page.locator("body")
     assert body.evaluate("el => getComputedStyle(el).color") == rgb(DARK_BRIDGED["ink"])
     # The sidebar, where the page has one (sign-in has none), is the
@@ -370,7 +378,7 @@ def test_appearance_choice_overrides_the_device_in_place_and_is_remembered(
         page.goto(component_origin + path)
         visible(page.locator("main"))
         assert page.evaluate("window.__themeAtBody") == chosen
-        assert page_colour(page) == rgb(colors["page"])
+        assert page_colour(page) == rgb(backdrop(path, chosen))
         # Sign-in has the bare shell, with no switch to show the choice.
         if path == "/home":
             assert page.evaluate("window.__choiceAtMain") == chosen

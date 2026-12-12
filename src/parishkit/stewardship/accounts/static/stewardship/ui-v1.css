@@ -75,7 +75,7 @@
   font: 100%/1.6 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
 /* The Admin portal's dark scheme (#1264; ui-conventions "Colour scheme").
-   admin-base.html marks every Admin page's root (sign-in and setup too) with
+   admin-base.html marks every classic Admin page's root (setup too) with
    admin-document, and admin-gate-v1.js, which runs in the head before the
    body is parsed, sets data-theme to the scheme in use: the Appearance
    choice saved in this browser, or the operating system's setting when
@@ -1373,9 +1373,9 @@ details.inline-help[open] { padding-bottom: 0; }
    naming them in the same order on its own stacked lines. */
 .data-table .stack-line { display: block; }
 
-/* Hosted files (#346): images in parish content fit their column, and the
+/* Hosted files (#346): images in an email sample fit their column, and the
    library's placeholder fields are wide enough to read. */
-.content-block img, .content-sample img { max-width: 100%; height: auto; }
+.content-sample img { max-width: 100%; height: auto; }
 .hosted-file-thumbnail { width: 48px; height: auto; }
 /* Each thumbnail's Light and Dark panels (#3001) keep their content's
    width, so a narrow table column never squeezes them. */
