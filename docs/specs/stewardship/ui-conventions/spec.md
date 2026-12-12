@@ -1795,7 +1795,7 @@ group's words are the server's own, one string for the refusal, the
 `data-missing-hint` and the line's size. The line's room is reserved on
 every page, refused or not, as the report email editor's Charts reserves
 its line: a page that never shows a refusal still keeps an empty line
-under each group (one line, two at 320 px under the modules and the
+under each group (one line, two on a phone under the modules and the
 Families choices), because the live check below writes its words there and
 a line that came and went would move what follows
 ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving); decision of
