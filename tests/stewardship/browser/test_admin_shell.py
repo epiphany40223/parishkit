@@ -16,7 +16,6 @@ from parishkit.stewardship.web.design_tokens import COLORS, DARK_COLORS
 
 from .keyboard import tab_to_next, tab_to_previous
 from .shell_components import BARE_PATH, HELP, PATH
-from .system_health_components import PAGE as SYSTEM_HEALTH
 from .test_components import axe_violations
 from .test_dark_scheme import rgb
 from .waits import eventually, has_attribute, visible
@@ -234,12 +233,12 @@ def test_the_js_panel_shows_without_javascript(browser_engine, component_origin)
 
 
 # Classic pages of different kinds, each now in the shell (#2662): a page
-# of tabs, a form, a dense table, a dashboard, and a confirmation dialog's
+# of tabs, a form, a dense table, a setup step, and a confirmation dialog's
 # worth of buttons. None is a page the revamp's groups convert next (#2420),
 # so the samples stay classic as those groups land.
 # Parish settings (/parish-dialog) took Share options' place as the form
 # once Share options converted (#2774).
-CLASSIC = ("/ministries", "/parish-dialog", "/logs", SYSTEM_HEALTH, "/users")
+CLASSIC = ("/ministries", "/parish-dialog", "/logs", "/setup-check-failed", "/users")
 
 # The layout of each element of the classic body, its box measured from the
 # body's own corner. Colours, shadows and the corner radius change by design,

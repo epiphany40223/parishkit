@@ -3,8 +3,8 @@
   (system-health-problem.html), in the registry's order. ``tile`` is a
   system_health.Tile: its ``problems`` are the parts it shows, and those not
   in ``counted`` (a refused change already accepted once) are listed
-  without counting. An Error part is drawn as an error notice, a Warning
-  part as a notice. In the ParishSoft refresh tile a refused large change
+  without counting. An Error part is drawn as a danger notice, a Warning
+  part as a warning notice. In the ParishSoft refresh tile a refused large change
   comes last (``tile.refusal``), after the other problems and the unknown
   No-reminders WorkGroup: its item holds the refused counts, so Accept this
   change once, which follows the problems in the tile, sits right under
@@ -14,6 +14,6 @@
   and the polled region's copy.
 {% endcomment %}{% if tile.problems %}<ul class="health-problems">{% for part in tile.listed %}{% include "stewardship/system-health-tile-problem.html" %}{% endfor %}
 {% if tile.refusal %}{% include "stewardship/system-health-tile-problem.html" with part=tile.refusal %}{% endif %}</ul>{% endif %}
-{% if tile.key == "source" and health.refused_counts and not tile.refusal %}{# A refusal whose problem is no longer open still shows its counts, with its own sentence. #}<div class="notice notice-error"><p>{% translate "A ParishSoft refresh was refused at" %} <time datetime="{{ health.refused_at|instant }}" data-local-instant>{{ health.refused_at|instant }}</time> {% translate "because some counts fell too far. The system keeps using the data it had." %}</p>
+{% if tile.key == "source" and health.refused_counts and not tile.refusal %}{# A refusal whose problem is no longer open still shows its counts, with its own sentence. #}<div class="notice notice-danger">{% include "stewardship/components/level-icon.html" with level="error" %}<div class="notice-body"><p>{% translate "A ParishSoft refresh was refused at" %} <time datetime="{{ health.refused_at|instant }}" data-local-instant>{{ health.refused_at|instant }}</time> {% translate "because some counts fell too far. The system keeps using the data it had." %}</p>
 <p>{% if health.accept_unavailable %}{% include "stewardship/system-health-accept-unavailable.html" %}{% else %}{% translate "Check these numbers in ParishSoft first. Until the drop is fixed there, or accepted once with Accept this change once just below, every later refresh is refused too." %}{% endif %}</p>
-{% include "stewardship/system-health-refused-counts.html" %}</div>{% endif %}
+{% include "stewardship/system-health-refused-counts.html" %}</div></div>{% endif %}

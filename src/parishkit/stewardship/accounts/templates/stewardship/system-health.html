@@ -1,8 +1,13 @@
-{% extends 'stewardship/admin-base.html' %}{% load i18n static stewardship %}
+{% extends 'stewardship/admin-page.html' %}{% load i18n static stewardship %}{% comment %}
+  System health (#530; the dashboard, #1214): the overall line, the tiles
+  and their details. A converted page (#3074, the System pages, A8 of
+  #2420): the family look on admin-page.html, which draws the heading;
+  stewardship-health.css lays the dashboard out.
+{% endcomment %}
 {% block title %}{% translate "System health" %}{% endblock %}
-{% block head %}<script src="{% static 'stewardship/live-status-v1.js' %}" defer></script><script src="{% static 'stewardship/system-health-v1.js' %}" defer></script>{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-health.css' %}"><script src="{% static 'stewardship/live-status-v1.js' %}" defer></script><script src="{% static 'stewardship/system-health-v1.js' %}" defer></script>{% endblock %}
+{% block heading %}{% translate "System health" %}{% endblock %}
 {% block content %}
-<h1>{% translate "System health" %}</h1>
 {% aboutpage "system-health" %}<p>{% translate "Is the system healthy, and what is running? The line at the top says whether everything is working. Below it, each area is a tile with its state (Working, Warning or Error) and a one-line summary. Tiles that need attention are open; open or close any tile to see its details. The tiles stay in the same order, and the page never opens or closes one by itself." %}</p>
 <p>{% translate "The page updates itself every 10 seconds while it is open, and every 30 seconds after the first hour; Families the form cannot open and Pages and emails to re-save are checked about every 5 minutes instead. If it cannot check three times in a row, the line and every tile say Not current, showing what was last known, and it keeps trying until a check works again. Watching the page does not extend your sign-in." %}</p>
 <dl>
@@ -17,7 +22,7 @@
 {# Screen readers hear only this line: the overall line's sentence when the tiles it counts change, and when the page turns Not current or current again. #}
 <p class="visually-hidden" role="status" data-live-announcer="system-health"></p>
 <div class="health-dashboard" data-health-dashboard data-health-not-current-announce="{% translate 'System health is not current; last checked at %(time)s. The tiles show what was last known.' %}">
-{# The box is the container whose width decides whether the line wraps (ui-v1.css). #}<div class="health-line-box"><div class="health-line">{% include 'stewardship/system-health-status.html' %}</div></div>
+{# The box is the container whose width decides whether the line wraps (stewardship-health.css). #}<div class="health-line-box"><div class="health-line">{% include 'stewardship/system-health-status.html' %}</div></div>
 {# Outside the polled region, so an unchanged poll leaves the region alone; live-status-v1.js moves it to each successful check. #}
 <p class="help health-checked">{% translate "Last checked" %} <time datetime="{{ health.checked_at|instant }}" data-local-instant data-live-checked>{{ health.checked_at|instant }}</time>.</p>
 {# The tiles in their fixed order; the grid holds each open tile's details as a band after the tile's row. #}

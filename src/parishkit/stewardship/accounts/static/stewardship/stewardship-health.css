@@ -1,0 +1,144 @@
+/*
+ * System health on the converted Admin base, in the family look (#3074, A8
+ * of #2420; slice 2): the overall line, the tile grid, the details bands and
+ * their action panels.
+ *
+ * The shared partials (panels, notices, tables, reserved lines, review
+ * dialogs, level icons) are stewardship-parts.css's. Behaviour stays in
+ * live-status-v1.js and system-health-v1.js, through data attributes. Linked
+ * from this page's head block only; tokens only (test_converted_pages.py).
+ * Specification: docs/specs/stewardship/admin-portal/spec.md, "Health
+ * dashboard", and docs/specs/stewardship/ui/spec.md, "Which pages this
+ * governs".
+ *
+ * Nothing here changes size on a poll (UI-R-011):
+ * - The overall line keeps one height: its counted and Not current forms are
+ *   both drawn and one is shown. Where the line is too narrow for the Not
+ *   current form (a phone, or a narrow window beside the menu) it wraps
+ *   after its word, so that second line's height is reserved too. The line's
+ *   width decides this (a container query), not the window's, because the
+ *   menu takes part of a wide window. Nothing is clipped.
+ * - Every tile's summary row is two fixed lines (the name and state, then
+ *   the summary, cut with an ellipsis by CSS only, so its accessible text
+ *   stays whole), so the grid's rows line up.
+ * - The grid has as many columns at least 22rem wide as fit, at most three,
+ *   in the fixed tile order. An open tile's details are a full-width band
+ *   that dense placement puts after the row holding its tile (later tiles of
+ *   that row move up beside it), so opening a tile moves nothing beside or
+ *   above its toggle. No script computes rows.
+ */
+
+/* ---- The overall line ---------------------------------------------------- */
+
+.health-line-box { container-type: inline-size; margin-top: var(--s4); }
+.health-line { display: flex; align-items: center; height: 3rem; }
+.health-overall { display: flex; align-items: center; height: 3rem; white-space: nowrap; }
+.health-overall > span { display: inline-flex; align-items: center; gap: var(--s2); }
+.health-overall .level-icon { width: 1.5rem; height: 1.5rem; }
+.health-last { font-size: var(--text-base); font-weight: 400; }
+.health-checked { margin-block: 0 var(--s4); }
+/* Two lines of the heading, in every state: Not current's time goes under
+   its word, and a long count wraps beside its icon. */
+@container (max-width: 42rem) {
+  .health-line { height: 4rem; align-items: flex-start; }
+  .health-overall { height: auto; min-height: 3rem; white-space: normal; line-height: 1.3; }
+  .health-overall > .health-unknown { flex-wrap: wrap; row-gap: 0; }
+}
+[data-health-dashboard]:not([data-not-current]) .health-unknown,
+[data-health-dashboard][data-not-current] .health-counted { display: none !important; }
+
+/* ---- The tiles ------------------------------------------------------------ */
+
+.health-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, max(22rem, calc((100% - 2 * var(--s3)) / 3))), 1fr)); grid-auto-flow: row dense; gap: var(--s3); align-items: start; }
+.health-tile { position: relative; min-width: 0; }
+/* The toggle is the whole summary row; the box inside it carries the look. */
+.health-toggle { display: block; width: 100%; margin: 0; padding: 0; border: 0; border-radius: var(--radius-lg); background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.health-summary { display: block; }
+.health-box { display: grid; grid-template-rows: 1.5rem 1.5rem; row-gap: var(--s1); height: 4.5rem; padding: .5rem var(--s4); border: 1px solid var(--border); border-radius: var(--radius-lg); }
+.health-head, .health-line-two { display: flex; align-items: center; gap: var(--s2); min-width: 0; white-space: nowrap; }
+.health-head .level-icon { width: 1.25rem; height: 1.25rem; }
+.health-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.health-head .status-word { flex: none; }
+.health-said { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--text-md); }
+.health-cue { flex: none; color: var(--accent-text); font-size: var(--text-sm); text-decoration: underline; text-underline-offset: .2em; }
+.health-toggle:hover .health-cue { text-decoration-thickness: 2px; }
+[aria-expanded="true"] .health-cue-show, [aria-expanded="false"] .health-cue-hide { display: none; }
+
+/* ---- The states ------------------------------------------------------------
+   The status indicators' words, icons and colour roles in the family's
+   tokens, with no start bar: an error has a thicker border all round and a
+   bold word instead (UI-R-022). The thicker border is drawn inside the box,
+   so no state changes its size. */
+.health-box.status-working { background: var(--accent-soft); border-color: var(--accent); }
+.health-box.status-warning { background: var(--warning-soft); border-color: var(--warning); }
+.health-box.status-error { background: var(--danger-soft); border-color: var(--danger); box-shadow: inset 0 0 0 1px var(--danger); }
+/* Forced colours drop the shadow; an outline keeps the border thicker. */
+@media (forced-colors: active) {
+  .health-box.status-error { outline: 1px solid CanvasText; outline-offset: -2px; }
+}
+.health-box.status-unknown { background: var(--surface-subtle); border-color: var(--border-control); color: var(--text-muted); }
+.health-counted.status-warning .status-word { color: var(--warning); }
+.health-counted.status-error .status-word { color: var(--danger); font-weight: 700; }
+.health-overall > .status-unknown { color: var(--text-muted); }
+
+/* ---- The details ----------------------------------------------------------- */
+
+.health-band { grid-column: 1 / -1; min-width: 0; padding: var(--s4) var(--s5); background: var(--surface); border: 1px solid var(--border-control); border-radius: var(--radius-lg); }
+@media (max-width: 40rem) { .health-band { padding: var(--s3); } }
+/* A band takes its tile's border colour, and the open tile's row points at it
+   with a notch of the same colour. While not current, both give way to the
+   Not current one (the counted words stay in the page, hidden, so :has still
+   sees them). */
+.health-tile:has([aria-expanded="true"])::after { content: ""; position: absolute; inset-inline-start: 1.5rem; bottom: calc(-1 * var(--s3)); border: .45rem solid transparent; border-top-color: var(--border-control); }
+:not([data-not-current]) > .health-grid > .health-tile:has(.health-counted.status-working) + .health-band { border-color: var(--accent); }
+:not([data-not-current]) > .health-grid > .health-tile:has(.health-counted.status-warning) + .health-band { border-color: var(--warning); }
+:not([data-not-current]) > .health-grid > .health-tile:has(.health-counted.status-error) + .health-band { border-color: var(--danger); }
+:not([data-not-current]) > .health-grid > .health-tile:has([aria-expanded="true"]):has(.health-counted.status-working)::after { border-top-color: var(--accent); }
+:not([data-not-current]) > .health-grid > .health-tile:has([aria-expanded="true"]):has(.health-counted.status-warning)::after { border-top-color: var(--warning); }
+:not([data-not-current]) > .health-grid > .health-tile:has([aria-expanded="true"]):has(.health-counted.status-error)::after { border-top-color: var(--danger); }
+[data-not-current] .health-band { background: var(--surface-subtle); }
+
+/* The band's parts are the problems, the action panel and its outcome line,
+   then the facts. Margins rather than a gap: a part with nothing to say is
+   an empty in-place region, which must leave no space. */
+.health-band :is(.health-problems, section.panel) { margin-bottom: var(--s4); }
+.health-band > :last-child > :last-child { margin-bottom: 0; }
+.health-band > p { margin-top: var(--s3); }
+.health-band h3 { margin-bottom: var(--s2); font-size: var(--text-base); }
+.health-band :where(ul:not(.health-problems)) { margin: 0 0 var(--s3); padding-inline-start: var(--s5); }
+.health-band :where(ul:not(.health-problems) > li + li) { margin-top: var(--s1); }
+.health-problems { margin: 0; padding: 0; list-style: none; }
+.health-band .notice { margin-bottom: var(--s3); }
+.health-problems > .notice:last-child { margin-bottom: 0; }
+/* A shared partial's one-sentence notice (parishsoft-organizations.html,
+   signed-out-refusal.html) is a paragraph with no icon or body: as wide as the
+   notices beside it, and text, not a row of flex items. */
+.health-band p.notice { display: block; max-width: none; }
+/* A notice with several parts (two sentences, a list, the refused counts); a
+   one-sentence body is a paragraph, whose link and "i" stay in its line. */
+.health-band div.notice-body > * + * { margin-top: var(--s2); }
+.health-band div.notice-body > :last-child { margin-bottom: 0; }
+/* The status icon beside a problem's first line. */
+.notice > .level-icon { margin-top: .2rem; }
+.refused-counts .table-scroll { margin-bottom: 0; }
+
+/* ---- The actions ----------------------------------------------------------- */
+
+/* A long action wraps rather than pass its panel on a phone, with room above
+   and below its two lines. */
+.health-band .btn { max-width: 100%; padding-block: var(--s1); white-space: normal; }
+/* Cancel, after Confirm's form and its missing-step hint. */
+.health-band form + form { margin-top: var(--s3); }
+/* An open preview the status has moved past (live-status-v1.js,
+   data-live-stale) says so on its reserved line, in the error colour. */
+.health-dashboard [data-live-stale-note] { color: var(--danger); font-weight: 600; }
+.health-actions { display: flex; flex-wrap: wrap; gap: var(--s2); max-width: none; }
+/* Take a backup now's offered form has the bottom margin the greyed button's
+   paragraph has, so the button and the line under it keep their places as a
+   request starts and ends. */
+.backup-offer { margin-bottom: var(--s3); }
+/* The line under it keeps the room its longest state takes, so a request that
+   starts, waits or ends moves nothing below it (UI-R-011): two lines, or five
+   on a 320 px phone, and what the held line's "i", taller than a line, adds. */
+.backup-line { max-width: none; min-height: calc(2lh + .3rem); }
+@media (max-width: 40rem) { .backup-line { min-height: calc(5lh + .3rem); } }

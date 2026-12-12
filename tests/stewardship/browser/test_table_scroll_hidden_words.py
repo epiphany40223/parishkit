@@ -48,6 +48,8 @@ PAGES = {
     "/delivery-refusals-bounce": "Refused addresses",
     "/presence": "Families on the form now",
     "/daily-digest-wide": "Daily campaign digest — November 2, 2026",
+    # System: Accept this change once's example Families (a nested caption).
+    "/system-health-accept-preview": "System health",
     # The worklists.
     "/review-worklist": "Review worklist",
     "/census-changes": "Census changes",

@@ -2,6 +2,7 @@
   One problem item of a tile's problems (system-health-tile-problems.html):
   ``part`` is a system_health.TilePart of ``tile``. A refused large change's
   item also holds the refused counts (system-health-refused-counts.html),
-  as the spec's tile table says.
-{% endcomment %}<li class="notice{% if part in tile.counted and part.severity == 'error' %} notice-error{% endif %}" data-problem="{{ part.problem.kind }}" data-severity="{{ part.severity }}"{% if part not in tile.counted %} data-problem-handled{% endif %}>
-{% include "stewardship/system-health-problem.html" with problem=part.problem %}{% if part.problem.kind == "source_destructive_change" and health.refused_counts %}{% include "stewardship/system-health-refused-counts.html" %}{% endif %}</li>
+  as the spec's tile table says. A family notice of the part's level,
+  with that level's status icon, the one the tile's row shows (UI-R-022).
+{% endcomment %}<li class="notice notice-{% if part in tile.counted and part.severity == 'error' %}danger{% else %}warning{% endif %}" data-problem="{{ part.problem.kind }}" data-severity="{{ part.severity }}"{% if part not in tile.counted %} data-problem-handled{% endif %}>{% if part in tile.counted and part.severity == 'error' %}{% include "stewardship/components/level-icon.html" with level="error" %}{% else %}{% include "stewardship/components/level-icon.html" with level="warning" %}{% endif %}
+<div class="notice-body"><p>{% include "stewardship/system-health-problem.html" with problem=part.problem %}</p>{% if part.problem.kind == "source_destructive_change" and health.refused_counts %}{% include "stewardship/system-health-refused-counts.html" %}{% endif %}</div></li>
