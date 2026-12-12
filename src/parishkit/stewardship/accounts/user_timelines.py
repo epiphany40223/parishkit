@@ -208,7 +208,7 @@ class FamilyPart:
     state: str = "not_in_campaign"
     identity: object = None
     records: object = None
-    open_form: tuple = (False, "")
+    open_form: tuple = (False, None)
     campaign_id: UUID | None = None
 
     @property
@@ -535,6 +535,7 @@ def read_families(address, actor_id, *, codes=False):
     from parishkit.stewardship.source.snapshot_names import snapshot_family_facts
     from parishkit.stewardship.source.source_status import NAME_NOT_RECORDED
 
+    from .assisted_entry import campaign_refusal
     from .cryptography import CryptographicError
     from .person_identity import address_people
 
@@ -543,7 +544,9 @@ def read_families(address, actor_id, *, codes=False):
         return ()
     snapshot = SourceCurrent.objects.values_list("snapshot_id", flat=True).first()
     facts = snapshot_family_facts(snapshot, duids, NAME_NOT_RECORDED)
-    system = SystemConfiguration.objects.only("mode", "current_campaign_id").get()
+    system = SystemConfiguration.objects.only(
+        "mode", "current_campaign_id", "restore_review_required"
+    ).get()
     campaign_id = system.current_campaign_id
     held = {}
     if campaign_id is not None:
@@ -553,7 +556,7 @@ def read_families(address, actor_id, *, codes=False):
                 campaign_id=campaign_id, family_duid__in=duids
             )
         }
-    admitted, values = False, None
+    admitted, values, refused = False, None, None
     if held:
         try:
             admit_campaign(campaign_id, mutating=False)
@@ -565,6 +568,8 @@ def read_families(address, actor_id, *, codes=False):
             pk=campaign_id
         )
         values = campaign.active_configuration.values
+        # Why the campaign refuses Open form now, for every Family (#3142).
+        refused = campaign_refusal(campaign, system) if codes else None
     parts = []
     for duid in duids:
         name = facts[duid].name if duid in facts else None
@@ -595,7 +600,7 @@ def read_families(address, actor_id, *, codes=False):
                     full=True,
                     current_mode=system.mode,
                 ),
-                open_form(identity, eligible=family.portal_eligible),
+                open_form(identity, eligible=family.portal_eligible, campaign=refused),
                 campaign_id,
             )
         )

@@ -223,6 +223,21 @@ def test_a_family_member_sees_the_familys_records_on_their_timeline(member):
     assert shown.auditcontext.context == {"outcome": "succeeded"}
 
 
+def test_the_family_panel_says_open_form_waits_for_the_start(member):
+    """#3142: a user's Timeline gives the Family's own page's reason."""
+    from datetime import timedelta
+
+    from .campaign_builders import campaign_clock
+
+    harness, browser, record, family = member
+    dates = harness.campaign.active_configuration
+    with campaign_clock(dates.starts_at - timedelta(microseconds=1)):
+        status, page = get(browser, timeline_path(record))
+    assert status == 200, page
+    assert "Not available until the campaign starts on " in page
+    assert "<code>" in page and f"/{family}/open-form/" not in page
+
+
 def test_a_user_with_no_family_says_so(member):
     """The Administrator's own address is on no contact record."""
     harness, browser, record, family = member
