@@ -6755,11 +6755,13 @@ prepared with that Family's real code and link, which keep working
 after go-live
 ([Testing use of real credentials](../architecture/spec.md#testing-use-of-real-credentials)),
 carries the Testing banner and goes only to the
-Testing recipient. It needs the campaign's current rehearsal, which exists once
-the campaign dates include today and the source population is current, and
+Testing recipient. It works before the campaign starts too. It needs the
+campaign's current rehearsal, which the scheduler makes by itself within a few
+minutes while the campaign's end has not passed and the source population is
+current, and
 the campaign's Family links, and the page says which is missing. Without
 the rehearsal it says "This campaign's Testing rehearsal has not started
-yet", which starts by itself. Without the links it says "This campaign's
+yet", and what it waits for. Without the links it says "This campaign's
 Family links are not made yet, so no Family test can be sent. A full
 ParishSoft refresh makes them.", with a **Refresh from ParishSoft** link,
 and the unavailable Send gives the same reason
@@ -6768,7 +6770,8 @@ At most ten such sends are in progress per campaign. It creates and
 satisfies no scheduled occurrence or fulfillment, does not satisfy the
 readiness check,
 cannot be resent, and is deleted by Testing cleanup like all other Testing mail.
-It does not open the portal outside the campaign dates.
+Its code and link open the Family form, with the Testing banner, until the
+campaign's end.
 A stale confirmation is refused with a page that says nothing was sent. After a
 send, the page confirms how many tests were requested and refreshes their
 status while any is still on its way. A test waiting behind another Testing

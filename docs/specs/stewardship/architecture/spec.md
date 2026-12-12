@@ -795,18 +795,32 @@ and no page, command or task replaces a code or link on request.
 #### Testing use of real credentials
 
 - **Sign-in.** In Testing, the Family portal accepts each Family's real code
-  and link, during the draft campaign's dates and under every other
-  admission rule, and opens a Testing session bound to the current
+  and link, at any time before the draft campaign's end and under every
+  other admission rule, and opens a Testing session bound to the current
   rehearsal. A Testing session never becomes a Production session: the
   session carries its mode and rehearsal, and Start go-live ends it.
+- **Before the campaign starts.** The start date does not hold Testing
+  sign-in back ([#3143](https://github.com/epiphany40223/parishkit/issues/3143),
+  Administrator decision 2026-12-12), so a parish can try the whole Family
+  form, its receipt and a
+  [chosen-Family test](../admin-portal/spec.md#production-transition) in the
+  weeks before it. The draft's end still does: from then on Testing refuses
+  as Production does. Production is unchanged: nobody signs in before its
+  start. Python (`lifecycle.portal_admitted`) and the database each apply
+  the rule, the latter in the rehearsal's initialization guard, both
+  sign-in functions and the form's two write guards (frozen migration 0231).
+  Only what someone asks for is sent early. Scheduled Testing mail goes out
+  no sooner than without this rule: invitations, reminders and digests wait
+  for the start, and a [report email](../report-emails/spec.md#one-time-sends)
+  due before it waits too, although the rehearsal already exists.
 - **The rehearsal.** The rehearsal (`RehearsalEpoch`) now scopes only
   Testing data: sessions, submissions, engagement rows, Testing occurrences,
   digests and exports. It is created as today, by the scheduler's empty
   rehearsal initialization (`ensure_preparation_epoch` in
   `jobs/family_mail_epochs.py`, admitted by the
   `family_mail_epoch_initialization` SQL guard): on a scheduler pass when
-  global mode is Testing, the campaign is the current `draft`, its dates
-  include now, its population is clean and recorded at the current source
+  global mode is Testing, the campaign is the current `draft`, its end has
+  not passed, its population is clean and recorded at the current source
   generation, no go-live gate, restore review or campaign work gate is held
   and the campaign has no rehearsal, including after a Stop go-live or
   Cancel go-live. Testing sign-in and
@@ -836,8 +850,9 @@ and no page, command or task replaces a code or link on request.
   dialog says so ([Go live page](../admin-portal/spec.md#go-live-page));
   nothing else marks Testing links.
 - **Real Families before go-live.** A real Family that has its code before
-  go-live (for example, from Staff) can sign in while the draft's dates
-  include today, into a Testing session whose answers go-live deletes. The
+  go-live (for example, from Staff) can sign in, weeks before the start too,
+  into a Testing session whose answers go-live deletes; it then answers
+  again in the live campaign. This is an accepted risk. The
   Testing banner says the answers are not kept, and the Campaign Family
   directory's Testing notice tells Staff not to hand out codes before
   go-live. Testing sign-in needs no Admin session.
@@ -1126,8 +1141,9 @@ These guards keep holding, and the code changes test each one:
    Family's token through the same per-message, lease-bound function as
    Production mail.
 8. **Sign-in admission is otherwise unchanged:** a dirty population, the
-   go-live gate, restore review, Family portal maintenance, campaign dates,
-   eligibility, rate limits and the uniform denial all apply in both modes.
+   go-live gate, restore review, Family portal maintenance, the campaign's
+   end, eligibility, rate limits and the uniform denial all apply in both
+   modes. Only the campaign's start applies in Production alone.
 9. **Codes stay out of logs and Admin detail.** Testing mail's retained
    records show the same redacted placeholders as Production mail.
 10. **Only Confirm Production or Stop go-live releases the go-live gate.**

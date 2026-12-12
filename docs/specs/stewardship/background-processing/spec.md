@@ -119,7 +119,8 @@ Testing rehearsal work is separately and immutably classified, never satisfies
 a Production occurrence, and ordinary rehearsal work runs only for the current
 `draft` campaign during its resolved campaign-local interval. Explicit Admin
 page/email previews and the readiness test-recipient send are permitted outside
-that interval; they never create or satisfy a live schedule occurrence.
+that interval, and chosen-Family tests and a Testing response's receipt before
+it; none of them creates or satisfies a live schedule occurrence.
 
 An occurrence key identifies revision-specific work, for example
 `mail:<campaign>:<schedule-uuid>:<revision>:<target>:<slot>:<mode>`. The stable

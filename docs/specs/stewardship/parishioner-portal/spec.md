@@ -18,7 +18,8 @@ showing a code form:
   is saved, although an open session can still be kept alive or ended (see
   [Family portal maintenance](../admin-portal/spec.md#family-portal-maintenance));
 - unconfigured: "The system is not configured yet" with parish contact help;
-- before start: the configured parish name and local start date;
+- before start, in Production: the configured parish name and local start
+  date;
 - after close: a "Sorry, the campaign is over" heading, the configured parish
   name and ended message;
 - active: Family code entry; and
@@ -26,9 +27,11 @@ showing a code form:
 
 These pages reveal no Family information. In Production, lifecycle state and
 the resolved boundaries govern access. In Testing, the one current `draft`
-campaign is treated as active solely for portal gating while the current instant
-falls inside its resolved interval; before/after pages still apply outside that
-interval, and the Testing banner below remains mandatory.
+campaign is treated as active solely for portal gating until its end, before
+its start too
+([Testing use of real credentials](../architecture/spec.md#testing-use-of-real-credentials));
+the after page still applies from its end, and the Testing banner below remains
+mandatory.
 Admin page previews remain available outside the interval.
 The restore-maintenance gate takes precedence over Testing mode, dates, codes,
 tokens, and existing Family sessions. Enabling it revokes Family sessions; no
@@ -969,9 +972,9 @@ submission.
 
 ## Testing mode
 
-During Testing mode every otherwise eligible Family may use the portal during
-campaign dates with its real code or link, the same ones that work after
-go-live; no Testing-only code or link exists
+During Testing mode every otherwise eligible Family may use the portal until
+the campaign's end, before its start too, with its real code or link, the same
+ones that work after go-live; no Testing-only code or link exists
 ([Testing use of real credentials](../architecture/spec.md#testing-use-of-real-credentials)).
 The session is a Testing session of the current rehearsal. Testing has no
 interstitial: the form opens straight away, exactly as in Production (see
