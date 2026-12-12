@@ -5,7 +5,7 @@
  * section components, the row dialogs, link cards, the binary choice, the
  * toggletip, the export row, the About panel, the filter templates, the
  * table's navigator, sort headings and selection bar, stat tiles, charts,
- * the inactivity dialog, the tabs), so their markup keeps its classic classes
+ * the inactivity dialog), so their markup keeps its classic classes
  * and plain elements. On a classic page ui-v1.css draws them. A converted
  * page loads no ui-v1.css, so this sheet draws them from family tokens
  * instead, matching the family's components: plain controls as .input and
@@ -490,7 +490,8 @@ body #vg-tooltip-element table tr td.key { color: var(--text-muted); }
 
 /* ---- Tabs (components/tabs.html; ui-conventions "Tabs") ------------------ */
 
-/* The family's tabs (UI conventions "Family components"). The family's
+/* The family's tabs (UI conventions "Family components"), which only
+   converted pages draw since Ministries converted (#3072). The family's
    .tabs is the row itself, so the component puts it on its row
    (.tabs-list) only, never on the wrapper (.tabs-set) that also holds the
    tips and the panels: there its .tabs a rules would draw every link in a
@@ -511,6 +512,18 @@ body #vg-tooltip-element table tr td.key { color: var(--text-muted); }
 .tabs-panels { display: flow-root; }
 .tabs-panel { padding-top: var(--s5); }
 .tabs-panel:focus-visible { outline-offset: 2px; }
+/* Forced colours (Windows High Contrast) replace the text colours and the
+   accent with system colours, and draw every tab's clear underline in its
+   link colour, so the chosen tab would look like the others. There only
+   the chosen tab keeps an underline, in Highlight: a mark only it has, not
+   a colour alone (UI-A-006); the others' takes the background's colour.
+   The tabs then sit on the row's rule rather than over it, so the rule
+   stays whole under them. This takes the place of the classic tab's
+   Highlight fill, which went with the classic tab rules (#3072). */
+@media (forced-colors: active) {
+  .tabs .tabs-tab { margin-bottom: 0; border-bottom-color: Canvas; }
+  .tabs .tabs-tab[aria-selected="true"] { border-bottom-color: Highlight; }
+}
 
 /* ---- Link cards (Overview pages) ----------------------------------------- */
 
