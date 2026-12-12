@@ -507,16 +507,16 @@ def test_the_household_question_asks_first(page, component_origin):
     page.keyboard.press("Escape")
     expect(here).to_be_checked()
     expect(here).to_be_focused()
-    page.get_by_role("radio", name="Has died").click()
+    page.get_by_role("radio", name="Has passed away").click()
     expect(page.locator("#family-dialog-title")).to_have_text(
-        "Record that Alex Sample has died?"
+        "Record that Alex Sample has passed away?"
     )
     answer(page, yes=False)
     expect(here).to_be_checked()
-    page.get_by_role("radio", name="Has died").click()
+    page.get_by_role("radio", name="Has passed away").click()
     answer(page)
-    expect(page.get_by_role("radio", name="Has died")).to_be_checked()
-    expect(page.get_by_role("radio", name="Has died")).to_be_focused()
+    expect(page.get_by_role("radio", name="Has passed away")).to_be_checked()
+    expect(page.get_by_role("radio", name="Has passed away")).to_be_focused()
     expect(page.locator("#member-3-name-panel")).to_have_count(0)
     expect(page.locator("#member-3-death_date")).to_be_visible()
     submit_all(page)

@@ -1713,9 +1713,7 @@ def component_responses():
             "/family-ended",
             "family-unavailable",
             {
-                "availability_message": (
-                    "This parish's census / stewardship campaign has ended."
-                ),
+                "availability_message": "2055 Stewardship Renewal has ended.",
                 "availability_content": "<p>Thank you for taking part.</p>",
                 "availability_ended": True,
             },
@@ -1725,8 +1723,11 @@ def component_responses():
             "/family-not-yet",
             "family-unavailable",
             {
-                "availability_message": "The campaign opens on January 5.",
+                "availability_message": (
+                    "2055 Stewardship Renewal opens on January 5, 2055."
+                ),
                 "availability_ended": False,
+                "availability_opens": True,
             },
         ),
         # Open form refused on the Family side (#529).

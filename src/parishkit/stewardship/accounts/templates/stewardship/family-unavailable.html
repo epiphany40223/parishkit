@@ -4,12 +4,17 @@
   close every rejected emailed link or code shows the same ended page (#1793).
   The ended page has no "Check again" link: after close nothing a Family can
   do changes the answer (#2385). On the Family base (#2633) the message is
-  an information notice, and Check again is the page's one button.
+  an information notice, and Check again is the page's one button. The
+  before-start and ended pages show the notice only when the parish's
+  "Before the campaign" or "After the campaign" content is empty: the
+  parish's words stand in for it (the defaults name the opening date and
+  say the campaign closed), so the page never says it twice (#3089). The
+  other pages have no parish content, so they always show the notice.
 {% endcomment %}
-{% block title %}{% if availability_ended %}{% translate "Sorry, the campaign is over" %}{% else %}{% translate "Campaign availability" %}{% endif %}{% endblock %}
+{% block title %}{% if availability_ended %}{% translate "Sorry, the campaign is over" %}{% elif availability_opens %}{% translate "This campaign hasn't opened yet" %}{% else %}{% translate "The form isn't open right now" %}{% endif %}{% endblock %}
 {% block content %}
-  <h1>{% if availability_ended %}{% translate "Sorry, the campaign is over" %}{% else %}{% translate "Campaign availability" %}{% endif %}</h1>
-  <div class="notice notice-info"><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-info"/></svg><div class="notice-body"><p>{{ availability_message }}</p></div></div>
+  <h1>{% if availability_ended %}{% translate "Sorry, the campaign is over" %}{% elif availability_opens %}{% translate "This campaign hasn't opened yet" %}{% else %}{% translate "The form isn't open right now" %}{% endif %}</h1>
+  {% if not availability_content %}<div class="notice notice-info"><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-info"/></svg><div class="notice-body"><p>{{ availability_message }}</p></div></div>{% endif %}
   {% if availability_content %}<div class="content-block">{{ availability_content|safe }}</div>{% endif %}
   {% if not availability_ended %}<p>{% button href="/" variant="secondary" class="fam-block" %}{% translate "Check again" %}{% endbutton %}</p>{% endif %}
 {% endblock %}

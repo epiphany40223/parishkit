@@ -347,9 +347,11 @@ label.limitation { margin-block: var(--s4); font-weight: 600; }
 .family-nav > [data-nav-slot="next"] { grid-area: next; justify-self: end; min-width: 6.5rem; white-space: nowrap; }
 .family-nav-error { grid-area: note; margin: 0 0 var(--s2); }
 .family-nav-error.visually-hidden { margin: -1px; padding: 0; border: 0; }
-/* A phone keeps one line: each long label shows its first word ("Back ·
-   Cancel · Next", "Back · Submit"); the full label stays its name. */
+/* A phone keeps one line: each long label shows its short form ("Back ·
+   Sign out · Next", "Back · Submit"); the full label stays its name. */
+.family-nav-phone { display: none; }
 @media (max-width: 40rem) {
+  .family-nav-phone { display: inline; }
   .family-nav { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); column-gap: var(--s2); }
   .family-nav > [data-nav-slot="next"] { min-width: 0; }
   .family-nav > .btn { padding-inline: var(--s3); white-space: nowrap; }

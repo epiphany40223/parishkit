@@ -244,7 +244,9 @@ def test_public_dates_explain_availability_without_showing_login_or_household(
     assert response.status_code == 200
     assert b"family-code" not in response.content
     assert b"valid@example.org" not in response.content
-    assert (b"starts on" if boundary == "before" else b"has ended") in response.content
+    assert (
+        b"opens on" if boundary == "before" else b"Sorry, the campaign is over"
+    ) in response.content
 
 
 def test_minimal_family_acceptance_from_source_to_no_change_change_and_revisit(

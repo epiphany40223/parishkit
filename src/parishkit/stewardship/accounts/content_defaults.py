@@ -100,11 +100,10 @@ PAGES = {
         "<li>Organize or join a small prayer group</li></ul>"
     ),
     # Kept to one sentence: the sign-in page is only the code entry. Contact
-    # details are on the access-denied page instead.
-    "login_help": (
-        "<p>Enter the Family code from your invitation email, or use the personal "
-        "link in that email.</p>"
-    ),
+    # details are on the access-denied page instead. Where the code is, the
+    # page's fixed "Can't find your code?" line and the field's hint already
+    # say (#3089), so this does not repeat it.
+    "login_help": "<p>Enter your Family code to open your household’s form.</p>",
     "pre_start": (
         "<p>{{ parish_name }}’s {{ campaign_year }} stewardship renewal opens on "
         "{{ campaign_start }}. Your household will receive an email invitation "
@@ -210,9 +209,8 @@ PAGES = {
         "<p>We couldn’t open your household’s renewal with that code or link. "
         "Please check that you entered the Family code exactly as it appears in "
         "your invitation email, or use the personal link in that email.</p>"
-        "<p>If you still can’t get in, contact the {{ parish_name }} parish "
-        "office at {{ parish_phone }} or email {{ parish_email }}, and we’ll "
-        "help.</p>"
+        "<p>If you still can’t get in, contact the parish office at "
+        "{{ parish_phone }} or email {{ parish_email }}, and we’ll help.</p>"
     ),
 }
 
@@ -335,6 +333,22 @@ RETIRED_PAGES = {
         "To join or learn about another, tap or click <strong>here to join more "
         "ministries</strong>; someone from that ministry will contact you.</p>",
     ),
+    # The access-denied text before #3089, which read "the <parish name>
+    # parish office" ("the Sample Parish parish office").
+    "access_denied": (
+        "<p>We couldn’t open your household’s renewal with that code or link. "
+        "Please check that you entered the Family code exactly as it appears in "
+        "your invitation email, or use the personal link in that email.</p>"
+        "<p>If you still can’t get in, contact the {{ parish_name }} parish "
+        "office at {{ parish_phone }} or email {{ parish_email }}, and we’ll "
+        "help.</p>",
+    ),
+    # The sign-in instructions before #3089, which said a third time that the
+    # code is in the invitation email.
+    "login_help": (
+        "<p>Enter the Family code from your invitation email, or use the personal "
+        "link in that email.</p>",
+    ),
 }
 
 
@@ -373,10 +387,18 @@ def email_text(html):
 
 # Pages whose untouched earlier default is drawn as today's default (#2998).
 # Every campaign stores its own copy of each default page, which keeps its
-# words when a default improves. The earlier Ministry text names Family-form
-# controls the Ministry card now keeps behind Change details, so a copy
-# still holding it would send Families looking for controls they cannot see.
-REDRAWN_PAGES = frozenset({"ministry"})
+# words when a default improves, so an improvement would otherwise reach
+# only campaigns created afterwards, never a running one.
+# A page is redrawn when its untouched earlier default contradicts or
+# repeats what the form now shows. The earlier Ministry text names
+# Family-form controls the Ministry card now keeps behind Change details,
+# so a copy still holding it would send Families looking for controls they
+# cannot see. The earlier access-denied text said "the <parish name> parish
+# office" ("the Sample Parish parish office"), and the earlier sign-in
+# instructions repeated the sign-in page's fixed "Can't find your code?"
+# line (#3089). A parish's own words are never redrawn: any edit, however
+# small, keeps them.
+REDRAWN_PAGES = frozenset({"access_denied", "login_help", "ministry"})
 
 
 def drawn_page(slot, html, text):

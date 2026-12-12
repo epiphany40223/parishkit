@@ -118,6 +118,10 @@
   // Family's financial records or choices.
   const REFRESHED_FINANCIAL = "Financial records or choices changed. " +
     "Review the updated information before submitting again.";
+  // A proposed Member's page and Review panel (#3089).
+  const NEW_MEMBER = "New household member — the parish office will add this person after checking.";
+  // Any unanswered conflict, beside the buttons (#3089).
+  const KEEP = "Make a choice above first.";
   function say(text, kind = null) {
     // The flow's one message, as a family notice: its icon, then the words
     // (and, for refused fields, the list fieldErrors adds). Its text is
@@ -925,7 +929,7 @@
     const now = request?.moved_household ? "moved_household" : request?.deceased_status ? "deceased_status" : "current";
     const name = memberName(member, index), radios = {};
     [["current", "Lives in this household"], ["moved_household", "Has moved out of this household"],
-      ["deceased_status", "Has died"]].forEach(([value, label]) => {
+      ["deceased_status", "Has passed away"]].forEach(([value, label]) => {
       const radio = radios[value] = node("input", null, node("label", null, choice),
         {type: "radio", name: id, value, id: id + "-" + value});
       radio.checked = value === now;
@@ -933,7 +937,7 @@
       radio.addEventListener("change", async () => {
         const moving = value === "moved_household";
         const confirmed = value === "current" || await ask({
-          title: moving ? "Mark " + name + " as moved out?" : "Record that " + name + " has died?",
+          title: moving ? "Mark " + name + " as moved out?" : "Record that " + name + " has passed away?",
           body: "Other changes for " + name + " will not be sent. The parish office reviews the change " +
             "before it updates its records.",
           yes: moving ? "Yes, " + name + " moved out" : "Yes, record it", no: "Keep as it was",
@@ -949,15 +953,15 @@
         edit(radio.id, {anchor: radio.id});
       });
     });
-    if (request) node("p", "Your household change will be sent for parish review. Other census edits for this person will not be submitted.", group, {class: "changed"});
+    if (request) node("p", "Your household change will be sent to the parish office. Other census edits for this person will not be submitted.", group, {class: "changed"});
     if (request?.deceased_status) {
       const deathId = "member-" + member.id + "-death_date";
-      tipLabel("Death date (optional)", deathId, "The parish reviews the date and the deceased-status " +
-        "request separately. Entering a date does not change parish records by itself.", group);
+      tipLabel("Date of death (optional)", deathId, "The parish office checks the date before it " +
+        "changes its records.", group);
       const input = node("input", null, group, {id: deathId, type: "date", max: form.today,
         "aria-describedby": deathId + "-inline-error"});
       input.value = request.death_date;
-      const definition = {name: "death_date", label: "Death date", kind: "date", required: false};
+      const definition = {name: "death_date", label: "Date of death", kind: "date", required: false};
       errorLine(group, deathId + "-inline-error", Object.values(fieldMessages(definition)));
       input.addEventListener("input", () => { request.death_date = input.value; input.setCustomValidity(""); });
       const validate = () => validateField(input, definition);
@@ -977,7 +981,7 @@
       [["Keep my household request", conflict.edited], ["Use the updated response", conflict.refreshed]].forEach(([label, value], index) => {
         let summary;
         if (terminal) summary = value?.moved_household ? "No longer in household" : value?.deceased_status ?
-          "Deceased, date: " + (value.death_date ? calendarDate(value.death_date) : "not provided") : "Still in household";
+          "Passed away, date: " + (value.death_date ? calendarDate(value.death_date) : "not provided") : "Still in household";
         else summary = value ? [value.first_name, value.last_name].filter(Boolean).join(" ") || "Proposed member" : "Remove proposed member";
         const choose = node("button", label + ": " + summary, group, {type: "button"});
         choose.addEventListener("click", () => {
@@ -999,7 +1003,7 @@
       class: "member-section"});
     node("legend", memberName(member, index), group, {class: "visually-hidden"});
     if (member.proposed) {
-      node("p", "Proposed addition — parish staff will follow up. This does not automatically create a parish record.", group, {class: "changed"});
+      node("p", NEW_MEMBER, group, {class: "changed"});
       const remove = node("button", "Remove proposed member", group, {type: "button"});
       remove.addEventListener("click", async () => {
         const removing = await ask({title: "Remove this proposed household member from this response?",
@@ -1438,8 +1442,9 @@
       label.append(document.createTextNode(" Birth date is unknown"));
       // Always shown, so ticking the box moves nothing (#1674). It is also
       // the visible reason the greyed birth-date field names.
-      node("p", "Choosing Unknown clears and turns off the birth date field. " +
-        "It requests removal of any recorded birth date, subject to parish review.", group,
+      // A proposed Member has no recorded date to remove (#3089).
+      node("p", "Check this box if you don't know the birth date." + (member.proposed ? "" :
+        " The parish office will remove any date it has after checking."), group,
         {id: id + "-unknown-help", class: "muted"});
       unknown.setAttribute("aria-describedby", id + "-unknown-help");
       input.setAttribute("aria-describedby", input.getAttribute("aria-describedby") + " " + id + "-unknown-help");
@@ -2046,8 +2051,8 @@
     // records are incomplete or changed while the Family was editing.
     const value = form.financial;
     // Calendar dates use the parish date format (date-format-v1.js).
-    const dates = window.ParishDates;
-    if (value.contributions.available && value.through_date) {
+    const dates = window.ParishDates, shown = value.contributions.available && value.through_date;
+    if (shown) {
       // "towards your <year> pledge of $y" only when there was one to give
       // towards; otherwise "in <year>". The server names the years (#1923).
       const pledged = value.pledge.available && Number(value.pledge.amount) > 0;
@@ -2056,9 +2061,10 @@
           " towards your " + value.comparison.years + " pledge of " + value.pledge.display + "." :
           " in " + value.comparison.years + "."), parent);
     }
-    // Either notice is the family's, with its icon (#2681), same words.
-    if (!value.pledge.available || !value.contributions.available) familyNotice("info",
-      "Financial records are unavailable or incomplete; this is not a zero balance. You can still enter your pledge.", parent);
+    // Either notice is the family's, with its icon (#2681); "all of" only
+    // under the history (#3089).
+    if (!value.pledge.available || !value.contributions.available) familyNotice("info", "We can't show " +
+      (shown ? "all of " : "") + "your giving history right now. You can still make your pledge.", parent);
     if (value.refreshed) familyNotice("warning", REFRESHED_FINANCIAL, parent);
   }
   function pledgePeriod(parent) {
@@ -2066,14 +2072,14 @@
     const {start, end} = form.financial.upcoming, dates = window.ParishDates;
     const day = (value) => dates ? dates.date(value) : value;
     node("p", "This pledge is for the stewardship period of " + day(start) + " – " + day(end) +
-      ". This form records your intention only. It does not take a payment or request bank or card credentials.", parent);
+      ". This form records your intention only. It does not take a payment or ask for bank or card details.", parent);
   }
   function financialEditor(parent, validators, deferValidation = () => false) {
     const removed = conflicts.get("financial.removed");
     if (removed && removed.choice === undefined) {
       const group = node("fieldset", null, parent, {"data-conflict": "financial.removed"});
-      node("legend", "Financial stewardship was disabled while you were editing.", group);
-      node("button", "Discard edits to the disabled financial section", group, {type: "button"}).addEventListener("click", () => {
+      node("legend", "The parish stopped taking pledges while you were editing.", group);
+      node("button", "Discard your pledge changes", group, {type: "button"}).addEventListener("click", () => {
         removed.choice = 0; edit();
       });
     }
@@ -2881,15 +2887,13 @@
     if (focus) focusTop(page.element.querySelector("h1"));
   }
   function navButton(short, rest, parent, attributes, chevron = "") {
-    // A bar button whose label shortens on a phone (#1933): the visible text
-    // is short, then rest in a span that stewardship-family-form.css hides
-    // below 40rem, so the row stays on one line. The full label is always
-    // its accessible name, and it starts with the visible word (WCAG label
-    // in name). Back points left and Next right (#2648): a chevron before or
-    // after the words, decorative.
+    // A bar button whose label shortens on a phone (#1933): short, then rest
+    // in a span stewardship-family-form.css hides below 40rem, so the row
+    // stays one line. The full label is its name, which holds the visible
+    // words (WCAG label in name). Back's chevron points left, Next's right
+    // (#2648), decorative.
     const button = node("button", null, parent, rest ? {...attributes, "aria-label": short + rest} : attributes);
-    // The words are one inline run, so the button's flex gap (between them
-    // and the chevron) never splits "Cancel" from " and sign out".
+    // One inline run, so the flex gap (to the chevron) never splits it.
     const words = node("span", short, button, {class: "family-nav-label"});
     if (rest) node("span", rest, words, {class: "family-nav-long"});
     if (chevron === "left") button.prepend(icon("chevron-left"));
@@ -2897,13 +2901,14 @@
     return button;
   }
   function cancelSlot(nav) {
-    // Cancel and sign out in the editing pages' middle slot (#1933). The row
-    // is outside the page's own #family-cancel form, so this button submits
-    // that form by its form attribute: the same form, confirmation and
-    // sign-out as before. The page's own button is hidden meanwhile, so only
-    // one Cancel shows. Returns the button.
+    // Cancel and sign out in the editing pages' middle slot (#1933). It
+    // submits the page's own #family-cancel form (outside the row) by its
+    // form attribute, and that form's button hides meanwhile, so one Cancel
+    // shows. A phone shows "Sign out", as its dialog says (#3089). Returns it.
     const button = navButton("Cancel", " and sign out", nav, {type: "submit", form: cancel.id,
       class: "button-secondary btn-quiet", "data-nav-slot": "action"});
+    button.querySelector(".family-nav-label").classList.add("family-nav-long");
+    node("span", "Sign out", button, {class: "family-nav-phone"});
     cancelButton.hidden = true;
     return button;
   }
@@ -2995,7 +3000,7 @@
     const conflict = unresolvedConflict(page.element);
     if (conflict) {
       const control = reveal(conflict.querySelector("input, button"));
-      navNote("Please choose a value for each changed record.", control);
+      navNote(KEEP, control);
       control?.focus();
       return false;
     }
@@ -3185,7 +3190,7 @@
       if (conflict) {
         showPage(pageOf(conflict), {focus: false});
         const control = reveal(conflict.querySelector("input, button"));
-        navNote("Please choose a value for each changed record.", control);
+        navNote(KEEP, control);
         control?.focus();
         return;
       }
@@ -3321,7 +3326,7 @@
         const value = values[definition.name];
         const changed = changedOf(definition);
         const display = fact(list, definition.label, definition.name === "birth_date" && value === "unknown" ?
-          "Unknown — request parish review of removing any recorded birth date" :
+          "Unknown" + (member.proposed ? "" : " — the parish office will remove any date it has after checking") :
           (definition.kind === "phone" ? Phone.format(value) :
             definition.kind === "date" && value ? calendarDate(value) : value) ||
             (!member.proposed && !definition.available ? "Not available in parish records" : "Not provided"));
@@ -3373,12 +3378,12 @@
       if (!member.proposed && requests[member.id]) {
         const request = requests[member.id];
         node("p", request.moved_household ? "Requested change: no longer a member of this household." :
-          "Requested change: deceased. Death date: " +
+          "Requested change: has passed away. Date of death: " +
           (request.death_date ? calendarDate(request.death_date) : "Not provided"), panel, {class: "changed"});
-        node("p", "Parish staff will review this request. Other edits for this person are not included.", panel);
+        node("p", "The parish office will review this request. Other edits for this person are not included.", panel);
         return;
       }
-      if (member.proposed) node("p", "Proposed household addition — parish staff will follow up.", panel, {class: "changed"});
+      if (member.proposed) node("p", NEW_MEMBER, panel, {class: "changed"});
       memberReview(member, panel);
       ministryReview(member, panel);
     });

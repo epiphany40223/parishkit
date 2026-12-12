@@ -283,9 +283,9 @@ def test_financial_records_notices_are_family_notices(page, component_origin):
     prepare(page, component_origin, form=form)
     panel = show(page, page.locator("#financial-section"))
     unavailable = panel.locator(".notice.notice-info")
+    # No history sentence is shown, so no "all of" (#3089).
     expect(unavailable).to_have_text(
-        "Financial records are unavailable or incomplete; this is not a zero "
-        "balance. You can still enter your pledge."
+        "We can't show your giving history right now. You can still make your pledge."
     )
     expect(unavailable.locator("svg.icon use")).to_have_attribute(
         "href", re.compile("#i-info$")
@@ -306,6 +306,20 @@ def test_financial_records_notices_are_family_notices(page, component_origin):
     expect(financial.locator(".notice.notice-warning")).to_have_count(1)
     # A zero pledge has no share methods and draws no empty list.
     expect(financial.locator("ul")).to_have_count(0)
+
+
+def test_a_missing_prior_pledge_shows_part_of_the_history(page, component_origin):
+    """With only the prior pledge missing, the history sentence still shows,
+    so the notice says "all of" your giving history (#3089)."""
+    form = financial_form()
+    form["financial"]["pledge"]["available"] = False
+    prepare(page, component_origin, form=form)
+    panel = show(page, page.locator("#financial-section"))
+    expect(panel.get_by_text("you have contributed", exact=False)).to_be_visible()
+    expect(panel.locator(".notice.notice-info")).to_have_text(
+        "We can't show all of your giving history right now. You can still make "
+        "your pledge."
+    )
 
 
 @pytest.mark.parametrize("width", [320, 1366])

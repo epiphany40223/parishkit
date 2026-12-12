@@ -503,9 +503,17 @@ never on the step's labels, so every step of the flow looks the same.
   final review. Next never wraps either; only the centered action may, when
   its label is long (Submit with a long parish name). Where the full labels
   do not fit on one line (a phone), the row still stays one line: each long
-  label shows only its first word (Back, Cancel and Next; Back and Submit on
-  the final review) with tighter spacing, and keeps its full label (Back to
-  edit, Cancel and sign out, Submit to the parish) as its accessible name.
+  label shows a short form with tighter spacing, and keeps its full label
+  (Back to edit, Cancel and sign out, Submit to the parish) as its
+  accessible name. The short form is the first word (Back, Next and
+  Submit), except that Cancel and sign out shows "Sign out", the words its
+  confirmation dialog uses
+  ([#3089](https://github.com/epiphany40223/parishkit/issues/3089)).
+  **Exception.** That one short form is contained in its accessible name
+  but does not start it. WCAG 2.5.3 (Label in Name) is met, because the
+  name contains the visible words; the best practice that the name start
+  with them, which every other label here follows, is waived for this
+  button so a phone shows the dialog's words.
   The one-line bar keeps 44 px tap targets while covering little of a
   phone's screen. The row is always along the bottom of the screen: on a
   page shorter than the screen it sits at the screen's bottom edge, not
