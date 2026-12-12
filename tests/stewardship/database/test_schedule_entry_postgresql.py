@@ -33,7 +33,7 @@ from ..content_factory import content
 from ..policy_factory import address
 from .auth_builders import signed_in
 from .campaign_builders import add_draft, change
-from .test_admin_navigation_postgresql import STEPS, flow_steps
+from .test_admin_navigation_postgresql import STEPS, flow_steps, placed_steps
 from .test_campaign_views_postgresql import apply, post
 from .test_content_views_postgresql import assert_lacks_capability
 from .test_parish_views_postgresql import token
@@ -198,8 +198,9 @@ def test_list_offers_new_and_row_actions_without_a_window_panel(auth_service, go
     assert f'href="/admin/campaign/schedules/{reminder.pk}/"' in page
     assert 'aria-label="Delete Initial invitation"' in page
     assert "(your time)" not in page
-    # A list, not a step of a change.
-    assert flow_steps(response.content) is None
+    # A list, not a step of a change: read what the view places, since
+    # inside the Campaign setup wizard no page draws the flow steps (#2976).
+    assert placed_steps(response) is None
     assert browser.get(f"{LIST}?sort=-when").status_code == 200
     assert browser.get(f"{LIST}?sort=subject").status_code == 400
 

@@ -25,7 +25,7 @@ from ..policy_factory import address
 from ..source_samples import source
 from .auth_builders import signed_in, unguarded
 from .campaign_builders import add_draft, change
-from .test_admin_navigation_postgresql import STEPS, flow_steps
+from .test_admin_navigation_postgresql import wizard_steps_only
 from .test_campaign_views_postgresql import apply, fields, post, requested
 from .test_parish_views_postgresql import token
 from .test_source_families_postgresql import (  # noqa: F401
@@ -68,7 +68,8 @@ def test_first_campaign_is_created_with_default_content(auth_service, google):
     assert f'href="{CREATE}"'.encode() in home
     response = browser.get(CREATE)
     assert response.status_code == 200 and b"Create the campaign" in response.content
-    assert flow_steps(response.content) == (STEPS, "Make changes")
+    # Inside the Campaign setup wizard the stepper is the one step indicator (#2976).
+    assert wizard_steps_only(response)
     preview = post(browser, CREATE, new_fields(store))
     fragment = preview.content.decode()
     assert "data-review-answer" in fragment and "<html" not in fragment
