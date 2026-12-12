@@ -4,4 +4,10 @@
   indicator cannot skip a review or confirmation. Text carries every state;
   color and the check mark only repeat it. An in-place region, so a page
   that moves through its steps in place keeps the indicator in step.
-{% endcomment %}{% if admin_chrome.flow_steps %}<ol id="flow-steps" data-in-place-region class="flow-steps" aria-label="{% translate 'Steps' %}">{% for step in admin_chrome.flow_steps %}<li class="flow-step flow-step-{{ step.state }}"{% if step.state == 'current' %} aria-current="step"{% endif %}><span class="flow-step-number" aria-hidden="true">{{ forloop.counter }}</span> <span class="flow-step-label">{{ step.label }}</span>{% if step.state == 'done' %}<span class="visually-hidden"> ({% translate "done" %})</span>{% elif step.state == 'current' %}<span class="visually-hidden"> ({% translate "current step" %})</span>{% endif %}</li>{% endfor %}</ol>{% endif %}
+  Inside the Campaign setup wizard (admin_chrome.campaign_wizard) it draws
+  nothing: the wizard's stepper is the page's one step indicator, and
+  leaving this out changes nothing the page does (Stewardship UI
+  conventions, "One step indicator", #2976). Both Admin bases include this
+  file, so this one condition covers classic and converted wizard pages
+  alike.
+{% endcomment %}{% if admin_chrome.flow_steps and not admin_chrome.campaign_wizard %}<ol id="flow-steps" data-in-place-region class="flow-steps" aria-label="{% translate 'Steps' %}">{% for step in admin_chrome.flow_steps %}<li class="flow-step flow-step-{{ step.state }}"{% if step.state == 'current' %} aria-current="step"{% endif %}><span class="flow-step-number" aria-hidden="true">{{ forloop.counter }}</span> <span class="flow-step-label">{{ step.label }}</span>{% if step.state == 'done' %}<span class="visually-hidden"> ({% translate "done" %})</span>{% elif step.state == 'current' %}<span class="visually-hidden"> ({% translate "current step" %})</span>{% endif %}</li>{% endfor %}</ol>{% endif %}

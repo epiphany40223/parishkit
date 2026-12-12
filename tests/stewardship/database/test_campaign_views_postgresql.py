@@ -22,7 +22,7 @@ from ..source_samples import source
 from .auth_builders import signed_in
 from .campaign_builders import add_draft, change, command
 from .task_logins import task_login
-from .test_admin_navigation_postgresql import STEPS, flow_steps
+from .test_admin_navigation_postgresql import STEPS, flow_steps, wizard_steps_only
 from .test_parish_views_postgresql import digest, token
 from .test_source_families_postgresql import (
     publish,
@@ -561,7 +561,8 @@ def test_review_and_apply_in_the_review_dialog(auth_service, google):
     browser, _ = signed_in()
     page = browser.get(url(row))
     body = page.content.decode()
-    assert flow_steps(page.content) == (STEPS, "Make changes")
+    # Inside the Campaign setup wizard the stepper is the one step indicator (#2976).
+    assert wizard_steps_only(page)
     # A Testing draft is in the campaign wizard, whose Save and continue
     # saves directly (#1404 PR 4, test_campaign_direct_save_postgresql);
     # the page's Review and Apply, used outside the wizard, stay as they are.

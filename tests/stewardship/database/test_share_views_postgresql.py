@@ -17,7 +17,7 @@ from ..test_share_forms import data_for
 from .auth_builders import signed_in
 from .campaign_builders import add_draft, change, command
 from .task_logins import task_login
-from .test_admin_navigation_postgresql import STEPS, flow_steps
+from .test_admin_navigation_postgresql import wizard_steps_only
 from .test_campaign_views_postgresql import apply, fields, post, requested
 from .test_parish_views_postgresql import token
 
@@ -47,7 +47,8 @@ def test_share_option_apply_preserves_ids_and_produces_idempotent_receipt(
     browser, _ = signed_in()
     page = browser.get(path)
     assert page.status_code == 200
-    assert flow_steps(page.content) == (STEPS, "Make changes")
+    # Inside the Campaign setup wizard the stepper is the one step indicator (#2976).
+    assert wizard_steps_only(page)
     data = data_for(previous) | {
         "base_digest": store.active().digest,
         "options-0-label": "Updated option",

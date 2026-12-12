@@ -10,6 +10,7 @@ from django.db.models import F
 from django.test import Client
 from django.urls import reverse
 
+from parishkit.stewardship.accounts import admin_navigation
 from parishkit.stewardship.accounts.models import PortalSession, PortalUser
 from parishkit.stewardship.audit.models import AuditEvent
 from parishkit.stewardship.audit.services import operational
@@ -162,6 +163,37 @@ def flow_steps(body):
     return labels, current.group(1)
 
 
+def placed_steps(response):
+    """The flow steps the view placed for a response, as ``flow_steps`` reads them.
+
+    Reads the view's placement rather than the page: inside the Campaign
+    setup wizard the template draws no flow steps (#2976), so only this
+    shows the view still places its flow.
+    """
+    placed = admin_navigation.placement(response.wsgi_request)
+    steps = admin_navigation.steps(placed)
+    if not steps:
+        return None
+    labels = [str(step["label"]) for step in steps]
+    current = next(str(step["label"]) for step in steps if step["state"] == "current")
+    return labels, current
+
+
+def wizard_steps_only(response):
+    """Whether a page's one step indicator is the Campaign setup stepper.
+
+    Inside the wizard the change flow's steps give way to it (Stewardship
+    UI conventions, "One step indicator", #2976), while the view still
+    places the change flow at Make changes, as it does outside the wizard.
+    """
+    body = response.content
+    return (
+        b'id="campaign-stepper"' in body
+        and flow_steps(body) is None
+        and placed_steps(response) == (STEPS, "Make changes")
+    )
+
+
 def test_a_settings_change_shows_its_steps_and_leads_back_to_its_editor(
     auth_service, google
 ):
@@ -175,7 +207,9 @@ def test_a_settings_change_shows_its_steps_and_leads_back_to_its_editor(
     add_draft(store, store.active(), uuid4())
     browser, _ = signed_in()
     content = "/admin/campaign/content/email/initial/"
-    assert flow_steps(browser.get(content).content) == (STEPS, "Make changes")
+    # A Testing draft's email editor is inside the Campaign setup wizard,
+    # whose stepper is its one step indicator (#2976); Parish settings is not.
+    assert wizard_steps_only(browser.get(content))
     assert flow_steps(browser.get(parish.URL).content) == (STEPS, "Make changes")
     # Pages outside a flow show no indicator.
     assert flow_steps(browser.get("/admin/system/background/").content) is None
