@@ -218,6 +218,43 @@ whose findings the Security scan ignores as unreachable
 ([#2450](https://github.com/epiphany40223/parishkit/issues/2450)); the
 `precompressed` option only picks a file and reaches none of that code.
 
+Before writing those copies, `collect-static` empties every whole-line
+comment in the first-party scripts and stylesheets it collects
+([#3109](https://github.com/epiphany40223/parishkit/issues/3109)):
+Stewardship's own and the shared family layer's, never a third-party file
+(a `vendor/` folder, a `.min` bundle, or another package's static files),
+whose licence comments must stay. A line whose first non-blank characters
+are `//` (scripts only), or a `/* … */` comment that starts a line and whose
+`*/` ends one, becomes an empty line: its line ending stays, so every line
+keeps its number and every code line its columns, and a line number from
+production points at the same line of the source at the release tag, with
+no source map. Comments that share a line with code, licence comments
+(`/*!`, `@license`, `@preserve`) and tool directives (`//#`, `//@`, `/*#`)
+stay. Each kept line is read for strings, template literals, regular
+expressions and comments, because inside a template literal a line that
+starts with `//` is text. Where a `/` may divide or start a regular
+expression and the token before it does not settle which, the line is read
+both ways; the readings that are valid code must end it alike. A file ships
+unchanged when its reading is ambiguous to this reader: the readings
+disagree, or a line holds a form it does not follow (a string continued with
+a backslash, a comment opened after code that the line does not close, an
+HTML-like comment, an unclosed `url(` in a sheet, a line ending other than
+LF or CRLF). It also ships unchanged when reading it would take more than a
+fixed multiple of its size, when it is not UTF-8, or when the reader fails
+in any way, so a fault here never stops `collect-static`. The result
+depends only on the file's name and bytes, so collections stay
+byte-identical, and the gzip copies are made from the emptied files.
+Nothing else changes: the Content Security Policy uses no hashes, nonces or
+Subresource Integrity, and file names have no content hash. The Django
+development server still serves the source through the static finders;
+pk-local and the development deploy run `collect-static`, so they serve
+what production serves. The browser tests' static server passes every
+script and sheet it serves through the same function, so they run the
+shipped bytes. A browser test parses every first-party script and sheet
+before and after, scripts with acorn and sheets with the browser's own CSS
+parser, and requires the same tokens at the same lines and columns and the
+same rules.
+
 Caddy has explicit highest-priority matchers that return the ordinary public
 not-found response for `/health/live`, `/health/ready`, and `/metrics` before
 the catch-all application reverse proxy. Container health checks and authorized
