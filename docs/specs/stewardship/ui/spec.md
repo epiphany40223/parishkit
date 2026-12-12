@@ -145,6 +145,23 @@ decides by a page's base template:
   a command, is a dashed, tinted box with its own caption. Restore review
   draws the held-email table and each step's outcome with the partials
   Held emails draws.
+- **System health keeps its tiles, and its states need no start bar.** On
+  the converted base
+  ([#3074](https://github.com/epiphany40223/parishkit/issues/3074)) the
+  overall line, the tile grid, the actions and the live poll work as the
+  [health dashboard](../admin-portal/spec.md#health-dashboard) says. The
+  [status indicators](../ui-conventions/spec.md#status-indicators) there
+  keep their words, icon shapes and colour roles in the family's tokens,
+  without the start bar, as the family draws no side bar:
+  - Each state's border, on its tile and its details band, has that
+    state's full colour. An error's tile also has a thicker border all
+    round and a bold state word, so it still stands out more than a
+    warning.
+  - Each problem in a tile's details is a family notice of its own level
+    (danger for an error, warning for a warning), with that level's
+    status icon beside its sentence, from the same icon set as the tile's
+    row. A problem already handled (a refused change accepted once) is
+    drawn as a warning, whatever its level, and isn't counted in the row.
 - **Help moves page by page**, apart from the base template; see
   [help](#help).
 - A page converts whole, in one pull request. A test lists the converted
