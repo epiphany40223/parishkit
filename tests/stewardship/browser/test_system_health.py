@@ -205,9 +205,9 @@ def test_each_tile_shows_its_state_as_a_word_an_icon_and_a_colour(
     page, component_origin
 ):
     """Working, Warning and Error read as words with their own icon shapes,
-    and an Error's start bar is wider than a Warning's (status indicators);
-    troubled tiles start open, Working ones closed, each band named for its
-    tile."""
+    and an Error's word is bolder than a Warning's (the family draws no
+    start bar; status indicators); troubled tiles start open, Working ones
+    closed, each band named for its tile."""
     page.set_viewport_size({"width": 1280, "height": 900})
     page.goto(component_origin + PAGE)
     states = {
@@ -237,12 +237,10 @@ def test_each_tile_shows_its_state_as_a_word_an_icon_and_a_colour(
             expect(band).to_be_hidden()
         assert band.get_attribute("role") == "region"
     expect(page.get_by_role("region", name="Mail details")).to_be_visible()
-    bar = """(tile) => parseFloat(getComputedStyle(document.querySelector(
-        `#health-${tile} .health-counted`)).borderInlineStartWidth)"""
-    error, warning, working = (
-        page.evaluate(bar, tile) for tile in ("mail", "backups", "debug")
-    )
-    assert error > warning > working
+    weight = """(tile) => parseFloat(getComputedStyle(document.querySelector(
+        `#health-${tile} .health-counted .status-word`)).fontWeight)"""
+    error, warning = (page.evaluate(weight, tile) for tile in ("mail", "backups"))
+    assert error > warning
     # The summary names the tile's most severe problem.
     expect(page.locator("#health-mail .health-counted .health-said")).to_contain_text(
         "Mail sender 1 halted"
@@ -551,8 +549,7 @@ def test_an_update_leaves_focus_outside_and_keeps_a_tables_sideways_scroll(
     page.goto(component_origin + PAGE)
     # Make the Services table wider than the phone, as a long one would be.
     # Through the CSS object model: the page's CSP refuses inline styles.
-    # At the sheet's end: the first sheet (classic-bridge.css, #2662) opens
-    # with @layer and @import rules, before which no rule may go.
+    # At the sheet's end, after any @import rule, before which none may go.
     page.evaluate(
         "(sheet => sheet.insertRule("
         "'#health-version-details .table-scroll table { min-width: 900px }',"
@@ -695,7 +692,7 @@ def test_not_current_takes_over_troubled_tiles_and_the_line_fits(
     page, component_origin, width
 ):
     """Open Error and Warning bands, and their rows' notches, take the Not
-    current border and lose their start bars; the Not current line fits the
+    current border, one width all round; the Not current line fits the
     line's fixed box, beside the menu too, so it is neither cut off nor
     overlaps the tiles."""
     page.set_viewport_size({"width": width, "height": 900})
@@ -710,7 +707,7 @@ def test_not_current_takes_over_troubled_tiles_and_the_line_fits(
     }"""
     neutral = page.evaluate(
         """() => { const probe = document.createElement('span');
-        probe.style.color = 'var(--control-border)';
+        probe.style.color = 'var(--border-control)';
         document.body.append(probe);
         const color = getComputedStyle(probe).color;
         probe.remove();
@@ -2147,7 +2144,7 @@ def test_the_page_load_and_services_tiles_in_each_state(
     if state == "error":
         item = resave.locator('[data-problem="resave"]')
         expect(item).to_have_attribute("data-severity", "error")
-        expect(item).to_have_class(re.compile(r"\bnotice-error\b"))
+        expect(item).to_have_class(re.compile(r"\bnotice-danger\b"))
         expect(resave.locator("ul.resave-list li")).to_have_count(2)
         # Different versions and the database are said once, as problems.
         for kind in ("versions_differ", "schema_mismatch", "not_running"):

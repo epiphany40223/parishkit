@@ -1,7 +1,7 @@
 """Render the real System health templates with sample states (ADM-13, #530)."""
 
 from dataclasses import replace
-from datetime import timedelta
+from datetime import date, timedelta
 from types import SimpleNamespace
 from uuid import UUID
 
@@ -117,6 +117,18 @@ ACCEPT_SETTLED_STATUS = "/system-health-accept-settled/status"
 # section goes and the problem line says why (2026-10-15).
 ACCEPT_LAPSED = "/system-health-accept-lapsed"
 ACCEPT_LAPSED_STATUS = "/system-health-accept-lapsed/status"
+# The details' rarer notices on one page: a refusal whose problem is closed,
+# whose counts still show, a key that reaches several organizations, giving
+# that names a Family ParishSoft does not list, an unavailable email provider
+# and a failed off-site copy that is not yet an incident.
+NOTICES = "/system-health-notices"
+# Take a backup now's line in each state a request can leave it in, besides
+# held (BACKUP_HELD), each on a page of its own.
+BACKUP_LINE = "/system-health-backup-line-"
+BACKUP_LINES = ("waiting", "running", "finished", "restored")
+# Accept this change once's other refusals, each page ending in its reason.
+ACCEPT_REFUSED = "/system-health-accept-refused-"
+ACCEPT_REFUSALS = ("denied", "invalid", "signed_out")
 # Allow debug logging again (ADM-13 PR 6c): a Testing page with the switch
 # set, its poll (unchanged), and the answers its steps get.
 ALLOW_PAGE = "/system-health-allow"
@@ -495,6 +507,55 @@ def clear_preview(now):
     )
 
 
+def closed_refusal(now):
+    """A read whose refused change's problem is closed while its counts still
+    show, with the provider down and a failed off-site copy, neither of them
+    a counted problem."""
+    return replace(
+        health(now, troubled=False, refused=True),
+        problems=(),
+        incidents={"mail_provider_unavailable": now - timedelta(minutes=20)},
+        offsite=SimpleNamespace(
+            kind="failed",
+            message="The newest copy did not reach Google Drive.",
+            at=now - timedelta(hours=1),
+            last_copy_at=now - timedelta(hours=25),
+        ),
+    )
+
+
+# What the last load from ParishSoft says it left out (#1554, #2921).
+ORGANIZATIONS = {"reached": 3, "skipped": 12, "organization": "Example Parish (1234)"}
+UNLISTED_GIVING = {
+    "total": 3,
+    "limit": 1,
+    "contribution": {
+        "count": 2,
+        "records": [
+            {
+                "date": date(2026, 7, 1),
+                "fund": "Home Together",
+                "family": 999,
+                "member": None,
+                "amount": "$1,250.00",
+            }
+        ],
+    },
+    "pledge": {
+        "count": 1,
+        "records": [
+            {
+                "date": date(2027, 1, 1),
+                "fund": "Building",
+                "family": 12,
+                "member": 34,
+                "amount": None,
+            }
+        ],
+    },
+}
+
+
 def components(context, admin):
     """The troubled page (polling a healthy fragment) and the healthy page."""
     now = context["server_now"]
@@ -678,6 +739,22 @@ def components(context, admin):
         )
         extra[canonical(f"{url}?{urlencode({'loaded': query})}") if query else url] = (
             status(found)
+        )
+    closed = closed_refusal(now)
+    extra[NOTICES] = page(
+        values(False)
+        | {
+            "health": closed,
+            "dashboard": dashboard(closed, loaded={}),
+            "organizations": ORGANIZATIONS,
+            "unlisted_giving": UNLISTED_GIVING,
+        }
+    )
+    for state in BACKUP_LINES:
+        extra[BACKUP_LINE + state] = page(values(False, request=state))
+    for reason in ACCEPT_REFUSALS:
+        extra[ACCEPT_REFUSED + reason] = page(
+            values(False, refused=True, accept={"refused": reason}, accept_shown=True)
         )
     # Accept this change once offered, whose polls bring the same refusal.
     extra[ACCEPT_OFFERED] = page(

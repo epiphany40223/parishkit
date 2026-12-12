@@ -4271,6 +4271,9 @@ look per state:
   background, checked by a contrast test over the token pairs above. Not
   current uses `--control-border` (3.3:1 on `--paper-soft`), because the
   fainter `--border` (1.2:1) fails the 3:1 minimum.
+- **On a converted page** the words and icon shapes are these, in the
+  family's tokens and with no start bar
+  ([which pages this governs](../ui/spec.md#which-pages-this-governs)).
 
 **Why.** A colour-only dot fails colour-blind readers, forced-colours mode
 and print, and one set of shapes lets a reader learn it once. **Shared

@@ -11988,9 +11988,11 @@ frame applies these defaults:
 The page leads with one line, directly after its heading and its "About
 this page" panel. It is the first thing in the polled region, so it follows
 the 10-second poll. "Last checked", outside the polled region, follows it.
-Its look per state (icon shape, colours, start bar) is the
+Its look per state (icon shape, colours) is the
 [status indicators](../ui-conventions/spec.md#status-indicators)
-convention's; this page adds only the words.
+convention's, as a
+[converted page](../ui/spec.md#which-pages-this-governs) draws it; this
+page adds only the words.
 
 | State | Exact text | Look |
 | --- | --- | --- |
@@ -12284,11 +12286,12 @@ below it. The grid is built so that nothing beside the pointer moves:
   band comes first moves the other bands of that row down, which is
   again only content after the toggle. Closing a tile removes its band,
   and only the content after it moves up.
-- **A band is marked as its tile's.** The band has its tile's state look
-  (border, background and start bar from the
-  [status indicators](../ui-conventions/spec.md#status-indicators)), and
+- **A band is marked as its tile's.** The band has its tile's border
+  colour (from the
+  [status indicators](../ui-conventions/spec.md#status-indicators), as
+  [System health draws them](../ui/spec.md#which-pages-this-governs)), and
   the opened tile's summary row joins it with a connector notch in the
-  same border colour, so a reader sees which tile a band belongs to.
+  same colour, so a reader sees which tile a band belongs to.
 - **Why this layout.** A band below the row keeps the toggles of a row
   still and keeps every band full width, so tables and action regions in
   the details read as they do in one column. The rejected alternatives:

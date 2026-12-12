@@ -99,6 +99,8 @@ CONVERTED_GROUPS = {
     "system": (
         "backup-key.html",
         "restore-review.html",
+        # Slice 2, System health (#3074).
+        "system-health.html",
     ),
     # A5: the Reports pages (#2759, #2760, #2761).
     "reports": (
@@ -183,6 +185,20 @@ CONVERTED_PARTS_GROUPS = {
     "system": {
         "components/copy-command.html",
         "components/key-computer.html",
+        # Slice 2: System health's notices and what draws them (#3074).
+        "system-health-status.html",
+        "system-health-tile.html",
+        "system-health-tile-problems.html",
+        "system-health-tile-problem.html",
+        "system-health-accept.html",
+        "system-health-clear-halt.html",
+        "system-health-backup-review.html",
+        "system-health-panel-backups.html",
+        "system-health-panel-mail.html",
+        "system-health-panel-resave.html",
+        "system-health-panel-source.html",
+        "system-health-panel-source-form.html",
+        "parishsoft-unlisted-giving.html",
     },
     # A5.
     "reports": {
@@ -203,6 +219,10 @@ CONVERTED_PARTS_GROUPS = {
     "help": {"help-leaders.html"},
 }
 CONVERTED_PARTS = set().union(*CONVERTED_PARTS_GROUPS.values())
+# The parts Python names, so no template does: an action's answer, and a
+# System health tile's panel (system_health.Tile.panel, by the tile's key),
+# which system-health-tile.html and system-health-status.html include.
+NAMED_IN_PYTHON = re.compile(r"system-health-(backup-review|panel-[a-z-]+)\.html")
 # The templates that may name the family's icons (parishkit/icons.svg): the
 # shell's parts, the converted pages and the partials only they draw.
 ICON_USERS = SHELL_PARTS | set(CONVERTED) | CONVERTED_PARTS
@@ -335,7 +355,8 @@ def test_only_converted_pages_draw_the_converted_parts():
         users = {
             name for name in ALL_TEMPLATES if f"stewardship/{part}" in source(name)
         }
-        assert users and users <= set(CONVERTED) | CONVERTED_PARTS, (part, users)
+        assert users or NAMED_IN_PYTHON.fullmatch(part), part
+        assert users <= set(CONVERTED) | CONVERTED_PARTS, (part, users)
 
 
 def test_the_groups_list_each_page_once():
