@@ -7,6 +7,7 @@ checks are in database/test_part_status_postgresql.py; the in-place re-read
 is in browser/test_part_status.py.
 """
 
+import re
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -258,6 +259,40 @@ def test_the_leaders_status_refuses_while_users_cannot_be_edited(monkeypatch):
     monkeypatch.setattr(leader_import_views, "editable_configuration", refuse)
     request = RequestFactory().get("/admin/users/leaders/status/?shown=1")
     assert leader_import_views.user_leaders_status(request).status_code == 503
+
+
+# Each template that draws an unread part's notice, and the page that loads
+# the script for it: itself, or, for the panels the Ministries view names in
+# Python, the page they are drawn in.
+NOTICE_PAGES = {
+    "information.html": "information.html",
+    "ministries-by-ministry.html": "ministries.html",
+    "ministries-leaders.html": "ministries.html",
+    "users.html": "users.html",
+}
+
+
+def test_each_page_with_a_part_loads_the_script_that_watches_it():
+    """The notice's promise needs live-status-v1.js on the page (#3112).
+    Every template is searched, so a new one that draws the notice fails
+    until it is listed above with a page that loads the script."""
+    from pathlib import Path
+
+    folder = (
+        Path(information_views.__file__).parents[1] / "accounts/templates/stewardship"
+    )
+    drawing = {
+        path.relative_to(folder).as_posix()
+        for path in folder.rglob("*.html")
+        if re.search(
+            r"""\{%\s*include\s+["']stewardship/components/part-status\.html["']""",
+            path.read_text(),
+        )
+    }
+    assert drawing == set(NOTICE_PAGES)
+    for page in sorted(set(NOTICE_PAGES.values())):
+        text = (folder / page).read_text()
+        assert text.count("{% static 'stewardship/live-status-v1.js' %}") == 1, page
 
 
 def test_the_pages_no_longer_ask_for_a_reload():

@@ -1339,6 +1339,9 @@
   // region, so a newer choice anywhere supersedes an older one, and an older
   // response can never overwrite a newer swap.
   let tableRequest = null; // the AbortController of the request in flight
+  // The latest request's controller when it is an automatic re-read (the
+  // reader did not ask for it), else null.
+  let automaticRequest = null;
   // The region the latest request marked aria-busy. An aborted request
   // leaves the mark only when that newer request owns the same region.
   let busyRegion = null;
@@ -1906,6 +1909,7 @@
     tableRequest?.abort();
     const controller = new AbortController();
     tableRequest = controller;
+    automaticRequest = options.background ? controller : null;
     const form = options.form || null;
     if (form) {
       saving = controller;
@@ -2679,10 +2683,18 @@
       // Another tab's panel still loading is overtaken, so its answer can
       // neither show that panel nor take focus. Its region keeps no busy
       // mark: the aborted request leaves it to a newer request, and there
-      // is none. Any other read in flight (a control inside a panel) is
-      // left to finish, as its region is that panel's own.
-      if (tableRequest && busyRegion?.matches("[role=tabpanel]:not([data-tab-loaded])")) {
+      // is none. An automatic re-read is overtaken too: its answer would
+      // put its own tab's address back and, when it redraws a whole panel
+      // (Ministries' leaders, #3112), show that panel beside this one; it
+      // is read again once its tab is chosen. Any other read in flight (a
+      // control inside a panel) is left to finish, as its region is that
+      // panel's own.
+      if (tableRequest && (tableRequest === automaticRequest
+          || busyRegion?.matches("[role=tabpanel]:not([data-tab-loaded])"))) {
         tableRequest.abort();
+        // Nothing is in flight now, so a read for this tab (below) need not
+        // wait; refreshTable's own clean-up comes later.
+        tableRequest = null;
         busyRegion.removeAttribute("aria-busy");
       }
       // A click does not focus a link in every engine (Safari).
@@ -2690,6 +2702,10 @@
       // A panel that updates itself (the hub's Timeline, #2197) was not
       // read while hidden: it catches up at once.
       if (panel.querySelector("a[data-reread-every][data-in-place][href]")) rereadNow();
+      // So does one whose notice settled meanwhile (Ministries' leaders can
+      // be read now, #3112): its follow-up link waited for this.
+      const settled = panel.querySelector("[data-live-status]:not([data-live-pending]) a[data-reread]");
+      if (settled) followUp(settled);
       return;
     }
     // With no usable answer the page is loaded the ordinary way. The address
@@ -4109,11 +4125,18 @@
   // A control whose own region is one a re-read never replaces (a tab
   // panel, data-in-place-own: the hub Timeline's filter bar, whose applied
   // Kind differs from the one first drawn, #2197) never holds a read either.
+  // Nor does one in a tab that is not shown (inHiddenTab, below).
   const unapplied = () => [...document.querySelectorAll(REGIONS)].some((region) =>
     [...region.querySelectorAll("input, select, textarea")].some((node) =>
       node.type !== "hidden" && !node.matches("select[data-pane-select]")
-      && !node.closest(REGIONS).hasAttribute("data-in-place-own")
+      && !node.closest(REGIONS).hasAttribute("data-in-place-own") && !inHiddenTab(node)
       && controlValue(node, true) !== controlValue(node, false)));
+  // Whether ``node`` is in a tab panel that is not shown. The server draws
+  // only the chosen tab's panel, so a re-read leaves every other one as it
+  // is: a page number typed there is kept, and neither it nor focus or
+  // selected text left there may hold the shown tab's re-read (#3112).
+  const inHiddenTab = (node) => Boolean((node instanceof Element ? node : node?.parentElement)
+    ?.closest("[role=tabpanel][hidden]"));
   const readerBusy = () => {
     // Whether a periodic re-read would get in the reader's way now: another
     // in-place request is in flight, the reader is mid-edit in a region the
@@ -4124,9 +4147,10 @@
     const active = document.activeElement;
     const selection = window.getSelection ? window.getSelection() : null;
     return Boolean(tableRequest || saving
-      || (active && active.closest(REGIONS) && isTextEntry(active))
+      || (active && active.closest(REGIONS) && isTextEntry(active) && !inHiddenTab(active))
       || unapplied()
-      || (selection && !selection.isCollapsed)
+      || (selection && !selection.isCollapsed
+        && !inHiddenTab(selection.getRangeAt(0).commonAncestorContainer))
       || document.querySelector("dialog[open]"));
   };
   // Sent with a periodic re-read whose region carries data-reread-seen
@@ -4293,10 +4317,16 @@
       if (outcome !== "hidden") followTimer = window.setTimeout(followNow, REREAD_MIN_MS);
     });
   };
-  document.addEventListener("parishkit:reread", (event) => {
-    if (!(event.target instanceof HTMLAnchorElement)) return;
-    follow = event.target;
+  const followUp = (link) => {
+    // Follow ``link`` now. Only one is followed at a time, so one in a tab
+    // panel that is not shown must not take the place of the shown tab's:
+    // it waits there until its tab is chosen (chooseTab, #3112).
+    if (link.closest("[role=tabpanel][hidden]")) return;
+    follow = link;
     followNow();
+  };
+  document.addEventListener("parishkit:reread", (event) => {
+    if (event.target instanceof HTMLAnchorElement) followUp(event.target);
   });
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") {
