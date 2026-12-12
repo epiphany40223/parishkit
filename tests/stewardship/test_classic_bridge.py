@@ -61,14 +61,11 @@ SHARED_CLASSES = {
     "num",
     "panel",
     "spinner",
-    "tabs",
     "visually-hidden",
 }
-# Shared names that classic markup carries but ui-v1.css no longer names:
-# the shared tab component puts the family's tabs class on its row
-# (#2761), and ui-v1.css draws that row by its own tabs-list, so the
-# bridge must still take the family's tab look back there.
-MARKUP_ONLY = {"tabs"}
+# The family's tabs class is gone from this list: the shared tab component
+# that carries it (components/tabs.html) is drawn by converted pages alone
+# since Ministries converted (#3072), so no classic body holds a tab.
 SHARED_TOKENS = {"border", "radius", "warning-border"}
 # The classes {% button %} adds to a classic page's buttons.
 BUTTONS = {
@@ -98,7 +95,7 @@ SAME = {(".visually-hidden", "position"), ("[hidden]", "display")}
 
 def test_the_sheets_share_exactly_the_known_names():
     """A new shared class or token name must be bridged before it ships."""
-    assert class_names(FAMILY) & class_names(CLASSIC) == SHARED_CLASSES - MARKUP_ONLY
+    assert class_names(FAMILY) & class_names(CLASSIC) == SHARED_CLASSES
     family = {name for name, _ in TOKEN.findall(FAMILY)}
     classic = {name for name, _ in TOKEN.findall(CLASSIC)}
     assert family & classic == SHARED_TOKENS
@@ -164,14 +161,11 @@ def resets(css):
 
 def subject(selector):
     """The bridged selector that stands for a family ``selector``: its last
-    compound without states, or the two a tab needs. None when it names a
-    class no classic markup carries, so it cannot match there.
+    compound without states. None when it names a class no classic markup
+    carries, so it cannot match there.
     """
     if not set(re.findall(r"\.([\w-]+)", selector)) <= SHARED_CLASSES | BUTTONS:
         return None
-    if selector.startswith(".tabs "):
-        # A tab is a link or has the role; a state of it is one of the two.
-        return ".tabs a" if selector.startswith(".tabs a") else '.tabs [role="tab"]'
     plain = re.sub(r":[\w-]+(\([^)]*\))?", "", selector)
     parts = re.split(r"[\s>+]+", plain.strip())
     last = parts[-1]

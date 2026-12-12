@@ -234,13 +234,16 @@ def test_the_js_panel_shows_without_javascript(browser_engine, component_origin)
     context.close()
 
 
-# Classic pages of different kinds, each now in the shell (#2662): a page
-# of tabs, a form, a dense table, a dashboard, and a confirmation dialog's
-# worth of buttons. Each is swapped for a page still classic when the
-# revamp's group that holds it converts (#2420); each line names its group.
+# Classic pages of different kinds, each now in the shell (#2662): a list
+# with its state choice, a form, a dense table, a dashboard, and a
+# confirmation dialog's worth of buttons. Each is swapped for a page still
+# classic when the revamp's group that holds it converts (#2420); each line
+# names its group.
 CLASSIC = (
-    # Ministries, the tabs: Parish data (A6, #3072).
-    "/ministries",
+    # Background work, a list with its state choice: System (A8, #3074). It
+    # took Ministries' place once Ministries, the last classic page of tabs,
+    # converted (#3072).
+    "/background",
     # Parish settings, the form: Parish data (A6, #3072). It took Share
     # options' place once Share options converted (#2774).
     "/parish-dialog",
