@@ -552,7 +552,43 @@ json() {
 # inspect` answers and FAKE_POSTGRES_<layout> the networks postgres is on.
 # The retarget renders FAKE_COMPOSE_<FAKE_RENDER_LAYOUT>; starting postgres
 # and valkey moves Docker to the rendered layout (unless FAKE_LAYOUT_STUCK).
-# FAKE_ONEOFF adds a running one-off backup-worker container.
+# FAKE_ONEOFF adds a one-off backup-worker container that never ends, in
+# FAKE_ONEOFF_STATE (default running). On the fake clock, which only `sleep`
+# and FAKE_SLOW move, FAKE_ONEOFF_ENDS is the second at which one ends, and
+# FAKE_ONEOFF_MID ("TIMES SECONDS") starts one that lasts SECONDS at each of
+# the first TIMES stops of the stores (#3129). FAKE_RACE ("TIMES CALL") fails
+# the first TIMES calls that begin with CALL, as Docker does when a one-off
+# is gone or on a network: a `rm` still removes the containers it finds.
+# FAKE_SLOW ("SECONDS CALL") makes each such call take that long.
+seconds() { cat "$FAKE_STATE/clock" 2>/dev/null || echo 0; }
+oneoff() {
+    [ -n "${FAKE_ONEOFF-}" ] || [ "$(seconds)" -lt "$(
+        cat "$FAKE_STATE/oneoff_ends" 2>/dev/null || echo "${FAKE_ONEOFF_ENDS:-0}")" ]
+}
+times() {
+    # times NAME MOST: count a use of NAME; whether there were at most MOST.
+    echo x >>"$FAKE_STATE/times-$1"
+    [ "$(wc -l <"$FAKE_STATE/times-$1")" -le "$2" ]
+}
+if [ -n "${FAKE_SLOW-}" ] && [[ "$*" == "${FAKE_SLOW#* }"* ]]; then
+    echo $(($(seconds) + ${FAKE_SLOW%% *})) >"$FAKE_STATE/clock.new"
+    mv "$FAKE_STATE/clock.new" "$FAKE_STATE/clock"
+fi
+if [ -n "${FAKE_RACE-}" ] && [[ "$*" == "${FAKE_RACE#* }"* ]] &&
+    times race "${FAKE_RACE%% *}"; then
+    case "$*" in
+        "rm id-"*) touch "$FAKE_STATE/postgres_removed" "$FAKE_STATE/web_removed" ;;
+        "network rm "*)
+            echo "Error response from daemon: network $last has active endpoints" >&2
+            exit 1 ;;
+    esac
+    echo "Error response from daemon: No such container: id-backup" >&2
+    exit 1
+fi
+if [ -n "${FAKE_ONEOFF_MID-}" ] && [[ "$*" == *" stop postgres valkey" ]] &&
+    times mid "${FAKE_ONEOFF_MID% *}"; then
+    echo $(($(seconds) + ${FAKE_ONEOFF_MID#* })) >"$FAKE_STATE/oneoff_ends"
+fi
 layout=$(cat "$FAKE_STATE/layout" 2>/dev/null || echo "${FAKE_LAYOUT_RUNNING-}")
 # run_host upper-cases the FAKE_* names it is given.
 upper=$(tr '[:lower:]' '[:upper:]' <<<"$layout")
@@ -732,12 +768,19 @@ case "$*" in
             cmd=$FAKE_POSTGRES_CMD
         echo "[$(container postgres ', "Cmd": '"$cmd" \
             ', "NetworkSettings": {"Networks": '"$on"'}')]" ;;
+    "ps --all --filter "*" --filter "*"oneoff=True --format "*)
+        ! oneoff || echo "${FAKE_ONEOFF_STATE:-running} backup-worker" ;;
     "ps --all --filter "*" --format "*)
-        printf '%s\n' "id-postgres running postgres False" \
-            "id-valkey running valkey False" "id-caddy running caddy False" \
-            "id-web exited web False"
-        [ -z "$FAKE_ONEOFF" ] || echo "id-backup running backup-worker True" ;;
-    "rm id-"*) touch "$FAKE_STATE/postgres_removed" ;;
+        # `rm` empties the list but for caddy; `up` brings the stores back.
+        stores=running
+        running postgres || stores=exited
+        [ -e "$FAKE_STATE/postgres_removed" ] ||
+            printf '%s\n' "id-postgres $stores postgres False" \
+                "id-valkey $stores valkey False"
+        echo "id-caddy running caddy False"
+        [ -e "$FAKE_STATE/web_removed" ] || echo "id-web exited web False"
+        ! oneoff || echo "id-backup ${FAKE_ONEOFF_STATE:-running} backup-worker True" ;;
+    "rm id-"*) touch "$FAKE_STATE/postgres_removed" "$FAKE_STATE/web_removed" ;;
     *" up --detach --wait postgres valkey")
         rm -f "$FAKE_STATE/postgres_removed"
         moved postgres
@@ -1230,7 +1273,27 @@ def run_host(
     # Root-only `install -o`, real waiting and the public-origin probe are
     # replaced; FAKE_ORIGIN_FAIL makes the origin unreachable.
     executable_stub(bin_dir, "install", 'mkdir -p "${@: -1}"')
-    executable_stub(bin_dir, "sleep", "exit 0")
+    # A whole-second `sleep` only moves the fake clock. `date -u +%s` answers
+    # its first answer plus that clock, so a wait passes its limit without
+    # taking any time, and a slow machine changes nothing. With the real
+    # `timeout`, which measures real time, `date` is the real one as well.
+    executable_stub(
+        bin_dir,
+        "sleep",
+        'clock="$FAKE_STATE/clock"; [[ "$*" =~ ^[0-9]+$ ]] || exit 0; '
+        'echo $(($(cat "$clock" 2>/dev/null || echo 0) + $1)) >"$clock.new"; '
+        'mv "$clock.new" "$clock"',
+    )
+    if not real_timeout:
+        executable_stub(
+            bin_dir,
+            "date",
+            f'real={shutil.which("date")}; began="$FAKE_STATE/began"; '
+            '[ "$*" = "-u +%s" ] || exec "$real" "$@"; '
+            '[ -s "$began" ] || "$real" -u +%s >"$began"; '
+            'clock=$(cat "$FAKE_STATE/clock" 2>/dev/null || echo 0); '
+            'echo $(($(cat "$began") + clock))',
+        )
     # The off-site copy lock and crontabs (#235): util-linux flock is not on
     # every test host, so the stand-in records each call and exits with
     # FAKE_FLOCK_FAIL when set (75 is `flock -E 75 -w`'s expired wait);
@@ -5310,6 +5373,7 @@ INTERRUPTED_CALLS = {
     ),
     "backup": ("-T backup-worker", "background", {}),
     "web start": ("--wait-timeout 900 web", "offline", {}),
+    "one-off wait": ("oneoff=True", "offline", {"run_postgres": OLD_POSTGRES}),
 }
 
 
@@ -5633,9 +5697,9 @@ def test_a_run_stopped_before_the_recreate_is_finished_by_a_repeat(tmp_path):
     fake = {"run_postgres": OLD_POSTGRES, "run_valkey": OLD_VALKEY}
     _, output, _ = run_host(tmp_path, "upgrade", status=1, oneoff="1", **fake)
     assert "One-off containers of stewardship are still running" in output
-    # web is down, so "nothing was stopped" would be untrue.
-    assert "(backup-worker); postgres and valkey were not stopped." in output
-    assert "a one-off container that still ran: wait a minute" in output
+    # web is down, so "nothing was stopped" alone would be untrue.
+    assert "(backup-worker); this try stopped nothing.\n" in output
+    assert LET_IT_END in output
     calls, output, _ = run_host(tmp_path, "upgrade", again=True, **fake)
     # postgres still runs its old image, which step 1's check and backup
     # use, so the full stop waits for its place after the retarget.
@@ -5872,3 +5936,338 @@ def test_the_release_is_asked_for_the_images_it_renders():
     }
     for reference in answer.values():
         assert re.search(r":[^@]+@sha256:[0-9a-f]{64}$", reference)
+
+
+# ---------------------------------------------------------------------------
+# One-off containers and the full stop (#3129): cron starts two every five
+# minutes, and the full stop refuses while one runs, with web already down.
+
+ASKED = "oneoff=True --format "
+LOOK = '{{.ID}} {{.State}} {{.Label "com.docker.compose.service"}}'
+WAITING = "s for one-off containers to end: backup-worker\n"
+AGAIN = (
+    "    a one-off container most likely ran, started or ended meanwhile; "
+    "trying the full stop again ({} of 3):\n"
+)
+SITE_DOWN = (
+    "The full stop did not finish; caddy serves the maintenance page: the site is down."
+)
+LET_IT_END = "Let the one-off container named above end by itself, then repeat the"
+JUST_REPEAT = "started or ended in the\nmiddle of it: repeat the"
+FIX_IT = "Fix the cause and repeat the"
+
+
+MOVED_LAYOUT = {"layout_running": "old", "render_layout": "new", **LAYOUT}
+
+
+def full_stops(tmp_path, *, mode="upgrade", resumed=False, status=0, done=None, **fake):
+    """Run one full stop of the host half with one-off containers about.
+
+    Either step 3's, for a moved PostgreSQL image, or with `resumed` the one
+    that finishes an earlier run's, which left postgres down. Checks that no
+    call ever named the one-off container, and that the full stop stopped
+    the stores `done` times. Only a leftover that never started is named,
+    since the full stop removes it. Returns the calls, the output and the log.
+    """
+    runs = {"down": "postgres", "web_down": 1} if resumed else {}
+    calls, output, _ = run_host(
+        tmp_path,
+        mode,
+        status=status,
+        **{"run_postgres": OLD_POSTGRES, **runs, **fake},
+    )
+    assert ("Finishing the full stop an earlier run began" in output) is resumed
+    leftover = fake.get("oneoff_state") == "created" and "race" in fake
+    assert has_call(calls, "rm id-postgres id-valkey id-web id-backup") is leftover
+    assert has_call(calls, "id-backup") is leftover
+    if done is not None:
+        assert len([call for call in calls if FULL_STOP in call]) == done
+    log = next((tmp_path / "logs").glob(f"stewardship-{mode}-*.log")).read_text()
+    return calls, output, log
+
+
+def both_places(function):
+    """Run the test for the full stop after step 3 and for the resumed one."""
+    return pytest.mark.parametrize("resumed", [False, True], ids=["step 3", "resumed"])(
+        function
+    )
+
+
+@pytest.mark.parametrize(
+    ("state", "mode", "resumed"),
+    [
+        ("created", "upgrade", False),
+        ("running", "upgrade", False),
+        ("paused", "upgrade", False),
+        ("removing", "upgrade", False),
+        ("running", "upgrade", True),
+        ("running", "rollback", False),
+        ("running", "rollback", True),
+    ],
+)
+def test_the_full_stop_waits_for_a_one_off_to_end(tmp_path, mode, resumed, state):
+    """A cron job's container that ends in time costs only the wait."""
+    calls, output, _ = full_stops(
+        tmp_path,
+        mode=mode,
+        resumed=resumed,
+        oneoff_ends=7,
+        oneoff_state=state,
+        done=1,
+    )
+    assert output.count("    waiting up to 120" + WAITING) == 1
+    assert "TIMEOUT" not in output and "trying the full stop again" not in output
+    asked = [i for i, call in enumerate(calls) if ASKED in call]
+    assert len(asked) == 5  # at 0, 2, 4, 6 and 8 seconds
+    assert "label=com.docker.compose.project=stewardship " in calls[asked[0]]
+    assert asked[-1] < first(calls, LOOK) < first(calls, FULL_STOP)
+    assert SAME_IMAGES in output
+
+
+@both_places
+def test_a_one_off_that_never_ends_stops_the_run_and_is_left_alone(tmp_path, resumed):
+    """The wait is logged with its limit, and the refusal says what to do."""
+    calls, output, log = full_stops(
+        tmp_path, resumed=resumed, oneoff=1, status=1, done=0
+    )
+    for text in (output, log):
+        assert (
+            "TIMEOUT: waiting for one-off containers of stewardship to end "
+            "(backup-worker) gave up after 120s (limit 120s)\n"
+        ) in text
+    assert output.count(WAITING) == 1
+    # The full stop looks once for itself, refuses, and is not tried again.
+    assert len([call for call in calls if LOOK in call]) == 1
+    assert "trying the full stop again" not in output
+    assert "(backup-worker); this try stopped nothing.\n" in output
+    assert SITE_DOWN in output and LET_IT_END + " upgrade with the\nsame" in output
+    assert "two and a half hours (a backup) or four (an upload)" in output
+    assert "`docker stats --no-stream NAME`" in output
+    assert '"A one-off container that does not end".' in output
+    # Nothing is wrong with the images.
+    assert NO_RESTORE not in output and "Service images, first" not in output
+
+
+def test_a_one_off_that_ends_just_after_the_wait_does_not_stop_the_run(tmp_path):
+    """The full stop looks for itself after a wait that expired."""
+    _, output, _ = full_stops(
+        tmp_path,
+        oneoff_ends=124,
+        slow="5 ps --all --filter label=com.docker.compose.project=stewardship "
+        "--format",
+        done=1,
+    )
+    assert "TIMEOUT: waiting for one-off containers" in output
+    assert SAME_IMAGES in output
+
+
+def test_slow_answers_count_toward_the_wait(tmp_path):
+    """Seconds end the wait, not only polls: Docker may take up to 60 s each."""
+    calls, output, _ = full_stops(
+        tmp_path,
+        oneoff=1,
+        slow="30 ps --all --filter label=com.docker.compose.project=stewardship "
+        "--filter",
+        status=1,
+        done=0,
+    )
+    assert "gave up after 126s (limit 120s)" in output
+    assert len([call for call in calls if ASKED in call]) == 4
+
+
+@both_places
+def test_a_one_off_that_starts_during_the_full_stop_is_waited_for(tmp_path, resumed):
+    """It runs at the second look, once postgres is down: wait, then repeat."""
+    calls, output, _ = full_stops(tmp_path, resumed=resumed, oneoff_mid="1 9", done=2)
+    # Why it is tried again is quoted below the line that says so, without
+    # the shared block's own advice, which would read like a failure.
+    assert (
+        AGAIN.format(2) + "    | One-off containers of stewardship are still running "
+        "(backup-worker); postgres and valkey are stopped.\n"
+        "    waiting up to 120" + WAITING
+    ) in output
+    assert AGAIN.format(3) not in output
+    assert "did not finish" not in output and "Repeat once" not in output
+    assert len([call for call in calls if START_STORES in call]) == 1
+    assert SAME_IMAGES in output
+
+
+@pytest.mark.parametrize(
+    ("call", "what", "why"),
+    [
+        (
+            "stop --time 60 id-",
+            "stopping the other containers",
+            "No such container: id-backup",
+        ),
+        ("rm id-", "removing the containers", "No such container: id-backup"),
+        (
+            "network rm ",
+            "removing network stewardship_backend",
+            "network net-backend has active endpoints",
+        ),
+    ],
+)
+def test_a_one_off_that_changes_during_the_full_stop_is_tried_again(
+    tmp_path, call, what, why
+):
+    """One that removed itself, or joined a network, fails one Docker call."""
+    calls, output, _ = full_stops(
+        tmp_path,
+        race=f"1 {call}",
+        done=2,
+        **MOVED_LAYOUT,
+    )
+    assert (
+        AGAIN.format(2) + f"    | FAILED: {what} (exit 1):\n"
+        f"    |     | Error response from daemon: {why}\n"
+    ) in output
+    assert WAITING not in output
+    # What the first try removed is not named again.
+    assert len([c for c in calls if c.startswith("rm id-")]) == 1
+    assert SAME_IMAGES in output
+
+
+def test_the_third_try_of_the_full_stop_may_succeed(tmp_path):
+    """Two failures of a kind a repeat cures are not the end."""
+    _, output, _ = full_stops(
+        tmp_path,
+        race="2 network rm ",
+        done=3,
+        **MOVED_LAYOUT,
+    )
+    assert AGAIN.format(2) in output and AGAIN.format(3) in output
+    assert SAME_IMAGES in output
+
+
+@both_places
+@pytest.mark.parametrize("kind", ["race", "one-off"])
+def test_three_tries_that_fail_are_the_last(tmp_path, resumed, kind):
+    """The refusal then says what cures the last one."""
+    if kind == "race":
+        fake = {"race": "9 network rm ", **MOVED_LAYOUT}
+    else:
+        fake = {"oneoff_mid": "9 5"}
+    _, output, _ = full_stops(tmp_path, resumed=resumed, status=1, done=3, **fake)
+    assert AGAIN.format(3) in output and "(4 of 3)" not in output
+    assert output.count(SITE_DOWN) == 1
+    assert (LET_IT_END in output) is (kind == "one-off")
+    assert (JUST_REPEAT in output) is (kind == "race")
+    # Nothing to fix, and no image was started.
+    assert FIX_IT not in output and NO_RESTORE not in output
+    assert "caddy serves the maintenance page." in output
+
+
+@pytest.mark.parametrize(
+    "fake",
+    [
+        # `docker ps` fails once, so nothing was waited for.
+        {
+            "race": "1 ps --all --filter label=com.docker.compose.project=stewardship "
+            "--filter",
+            "oneoff_mid": "1 5",
+        },
+        # One left behind as "created" until the full stop's `rm`.
+        {"race": "1 rm id-", "oneoff_ends": 121, "oneoff_state": "created"},
+    ],
+    ids=["no answer", "left behind"],
+)
+def test_a_race_after_a_wait_that_ended_badly_is_tried_again(tmp_path, fake):
+    """Only a container that outlived the wait ends the run at once."""
+    _, output, _ = full_stops(tmp_path, done=2, **fake)
+    assert ("gave up after 120s" in output) is ("oneoff_ends" in fake)
+    assert AGAIN.format(2) in output and AGAIN.format(3) not in output
+    assert SAME_IMAGES in output
+
+
+@pytest.mark.parametrize(
+    "fake",
+    [
+        {"up_fail": "postgres valkey"},
+        {"timeout": "up --detach --wait postgres valkey"},
+        {"timeout": " stop postgres valkey"},
+        {"timeout": "rm id-"},
+        {"race": "1 network inspect --format {{.Name}}", **MOVED_LAYOUT},
+        {"layout_stuck": 1, **MOVED_LAYOUT},
+    ],
+    ids=["no start", "slow start", "slow stop", "slow rm", "inspect", "layout"],
+)
+def test_a_failure_that_a_repeat_cannot_cure_is_not_tried_again(tmp_path, fake):
+    """Trying again would only keep web down longer."""
+    calls, output, _ = full_stops(tmp_path, status=1, **fake)
+    assert len([call for call in calls if FULL_STOP in call]) <= 1
+    assert "trying the full stop again" not in output
+    assert SITE_DOWN in output and FIX_IT in output and NO_RESTORE in output
+
+
+def test_the_advice_is_about_the_last_failure(tmp_path):
+    """A one-off in the first try, a PostgreSQL that does not start in the second."""
+    _, output, _ = full_stops(
+        tmp_path, oneoff_mid="1 3", up_fail="postgres valkey", status=1, done=2
+    )
+    assert AGAIN.format(2) in output and AGAIN.format(3) not in output
+    assert FIX_IT in output and NO_RESTORE in output and LET_IT_END not in output
+
+
+def test_no_try_of_the_full_stop_starts_after_five_minutes(tmp_path):
+    """A first try that took long is not followed by another."""
+    _, output, log = full_stops(
+        tmp_path, slow="300 rm id-", race="1 rm id-", status=1, done=1
+    )
+    expired = "TIMEOUT: trying the full stop again gave up after 300s (limit 300s)\n"
+    assert expired in output and expired in log
+    assert "trying the full stop again (" not in output
+    assert SITE_DOWN in output and JUST_REPEAT in output
+
+
+def test_the_waits_share_the_five_minutes(tmp_path):
+    """Two waits of nearly two minutes leave the third the rest."""
+    _, output, _ = full_stops(
+        tmp_path, oneoff_ends=118, oneoff_mid="3 118", status=1, done=2
+    )
+    limits = re.findall(r"waiting up to (\d+)s for one-off", output)
+    assert limits == ["120", "120", "64"]
+    assert "gave up after 64s (limit 64s)" in output
+    assert LET_IT_END in output
+    assert (tmp_path / "state" / "clock").read_text() == "300\n"
+
+
+def test_a_wait_that_docker_does_not_answer_leaves_it_to_the_full_stop(tmp_path):
+    """Its own look decides."""
+    _, output, _ = full_stops(tmp_path, timeout=ASKED, done=1)
+    assert "TIMEOUT: looking for one-off containers killed after" in output
+    assert "waiting up to" not in output
+    assert SAME_IMAGES in output
+
+
+@both_modes
+@pytest.mark.parametrize("moves", ["nothing", "valkey"])
+def test_a_run_without_a_full_stop_never_looks_at_one_offs(tmp_path, mode, moves):
+    """With a one-off running or not, the calls and the output are the same."""
+    fake = {} if moves == "nothing" else {"run_valkey": OLD_VALKEY}
+    seen = []
+    for name, more in (("without", {}), ("with", {"oneoff": 1})):
+        calls, output, _ = run_host(tmp_path / name, mode, **fake, **more)
+        text = re.sub(
+            r"\d\d:\d\d:\d\d \(\+\d+s\)|\d{8}T\d{6}Z(-\d+)?|\b\d+s\b", "T", output
+        )
+        stamped = re.compile(r"\d{8}T\d{6}Z-\d+")
+        path = str(tmp_path / name)
+        seen.append(
+            (
+                [stamped.sub("T", call).replace(path, "P") for call in calls],
+                text.replace(path, "P"),
+            )
+        )
+        assert not has_call(calls, ASKED) and not has_call(calls, LOOK)
+        assert "one-off" not in output
+    assert seen[0] == seen[1]
+
+
+def test_only_the_waiting_full_stop_calls_the_shared_one():
+    """Both places go through `full_stop`, which is outside the shared block."""
+    script = host_script()
+    shared, own = script.split("# END database network layout (#2111).")
+    assert "full_stop || exit 1" not in shared and "wait_for_oneoffs" not in shared
+    assert len(re.findall(r"^ *(?:if ! )?layout_full_stop\b", own, re.M)) == 1
+    assert own.count("    full_stop || exit 1\n") == 2
