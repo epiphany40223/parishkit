@@ -14,10 +14,20 @@ from .held_emails_components import (
     NONE,
     PAGE,
     PREVIEW,
+    PREVIEW_SECOND,
     SETTLED,
     SIGNED_OUT,
 )
-from .test_restore_review import AXE, _not_reloaded, _routed, _top, expect
+from .test_restore_review import (
+    AXE,
+    THE_FOOT,
+    _not_reloaded,
+    _routed,
+    _scroll_and_hold,
+    _top,
+    expect,
+)
+from .waits import painted
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -36,7 +46,7 @@ def test_held_email_pages_are_accessible_at_phone_and_desktop_widths(
 ):
     """Each state passes axe and fits a phone without sideways scrolling."""
     page.set_viewport_size({"width": width, "height": 900})
-    for path in (PAGE, PREVIEW, SETTLED, SIGNED_OUT, BLOCKED, NONE):
+    for path in (PAGE, PREVIEW, PREVIEW_SECOND, SETTLED, SIGNED_OUT, BLOCKED, NONE):
         page.goto(component_origin + path)
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.evaluate(axe_source)
@@ -108,6 +118,83 @@ def test_a_rows_two_buttons_keep_their_size_and_gap(page, component_origin, widt
     assert second["height"] >= 44 - 0.5
     # Stacked, with at least a .5rem (8px) gap between them.
     assert second["y"] - (first["y"] + first["height"]) >= 8 - 0.5
+
+
+def _open(page, component_origin, size, preview, send, answer=(200, SETTLED)):
+    """Open ``preview`` with the ``send``-th send's button on the routed page.
+
+    ``size`` is the window's (width, height) and ``answer`` what Confirm
+    gets. Returns the region and that send's "Assume these were sent".
+    """
+    page.set_viewport_size(dict(zip(("width", "height"), size, strict=True)))
+    _route(
+        page,
+        component_origin,
+        {
+            "group-preview": (200, preview),
+            "cancel": (200, PAGE),
+            "group-confirm": answer,
+        },
+    )
+    page.goto(component_origin + PAGE)
+    region = page.locator(REGION)
+    assume = region.get_by_role(
+        "button", name="Assume these were sent", exact=True
+    ).nth(send)
+    assume.click()
+    expect(region.locator("[data-restore-preview]")).to_be_visible()
+    return region, assume
+
+
+def _on_screen(locator):
+    """The element's top in the window, so a scroll counts as a move."""
+    return locator.evaluate("e => e.getBoundingClientRect().top")
+
+
+@pytest.mark.parametrize("distance", [40, 80])
+def test_closing_a_preview_near_the_foot_moves_nothing(
+    page, component_origin, distance
+):
+    """Cancel leaves the table where it was, ``distance`` above the foot.
+
+    The region is then shorter by that distance, and the browser's scroll
+    anchoring followed the footer up, moving the table by as much (#3117).
+    The second send's button takes focus back and is in view throughout, so
+    focus scrolls nothing.
+    """
+    region, assume = _open(page, component_origin, (1280, 780), PREVIEW_SECOND, 1)
+    kept = _not_reloaded(page)
+    _scroll_and_hold(page, f"{THE_FOOT} - {distance}")
+    table = region.locator("table")
+    before = _on_screen(table)
+    cancel = region.get_by_role("button", name="Cancel")
+    cancel.click()
+    expect(cancel).to_have_count(0)
+    painted(page)
+    # Within a pixel: engines round layout differently after a swap.
+    assert _on_screen(table) == pytest.approx(before, abs=1)
+    expect(assume).to_be_focused()
+    expect(assume).to_be_in_viewport(ratio=1)
+    assert kept()
+
+
+def test_a_delivery_warning_above_moves_nothing(page, component_origin):
+    """The warning ui-v1.js's poll shows at the page's top keeps the table put.
+
+    The page keeps its scroll anchoring for this: turned off for the whole
+    page, not only for what follows the region, the table moved down by the
+    warning's height (#3117).
+    """
+    region, _ = _open(page, component_origin, (1280, 780), PREVIEW_SECOND, 1)
+    _scroll_and_hold(page, f"{THE_FOOT} - 60")
+    table = region.locator("table")
+    before = _on_screen(table)
+    warning = page.locator("[data-delivery-warning]")
+    expect(warning).to_be_hidden()
+    warning.evaluate("element => { element.hidden = false; }")
+    painted(page)
+    assert warning.bounding_box()["height"] > 20
+    assert _on_screen(table) == pytest.approx(before, abs=1)
 
 
 def test_refusals_answer_inside_the_region(page, component_origin):
