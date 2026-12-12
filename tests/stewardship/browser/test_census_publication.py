@@ -154,6 +154,8 @@ def test_update_confirms_in_the_dialog_and_shows_the_run_in_place(
     the dialog closes and the page is re-read in place showing the run's
     progress, then each change's result once the run ends; the page never
     reloads and nothing above the plan moves."""
+    from playwright.sync_api import expect
+
     page.set_viewport_size(VIEWPORT)
     page.goto(component_origin + CHECKED)
     page.evaluate(MARK)
@@ -177,7 +179,19 @@ def test_update_confirms_in_the_dialog_and_shows_the_run_in_place(
         dialog.locator("#update-review-summary"),
         "Each Member's contact record in ParishSoft is read again, and only "
         "these changes are written; nothing else changes. 1 Member is held "
-        "back. This cannot be undone from here.",
+        "back.",
+    )
+    # What cannot be undone is the family's irreversible caution (UI-R-024),
+    # and the dialog's description includes it, so it is heard as the
+    # dialog opens.
+    has_text(
+        dialog.locator("[data-irreversible-caution]"),
+        "This cannot be undone from here.",
+    )
+    expect(dialog).to_have_accessible_description(
+        "Each Member's contact record in ParishSoft is read again, and only "
+        "these changes are written; nothing else changes. 1 Member is held "
+        "back. This cannot be undone from here."
     )
     # The page's re-reads (after Apply, then once the run ends) bring the
     # run under way, then the run done.

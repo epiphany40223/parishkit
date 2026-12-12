@@ -650,8 +650,24 @@ def test_review_answers_carry_the_plan_counts_and_key():
         )
     )
     assert 'data-review-title="Write 12 changes for 5 Members to ParishSoft?"' in html
-    assert 'data-review-describedby="update-review-summary"' in html
-    assert "2 Members are held back. This cannot be undone from here." in html
+    # The dialog's one-sentence description, then the irreversible caution
+    # (UI-R-024), the family's warning notice under it; the dialog's
+    # description names both, so the caution is heard as it opens.
+    assert (
+        'data-review-describedby="update-review-summary update-review-caution"' in html
+    )
+    assert "2 Members are held back.</p>" in html
+    caution = unescape(
+        render_to_string(
+            "parishkit/irreversible-caution.html",
+            {
+                "caution": "This cannot be undone from here.",
+                "caution_id": "update-review-caution",
+            },
+        )
+    )
+    assert caution.startswith('<p id="update-review-caution" class="notice')
+    assert f"2 Members are held back.</p>\n{caution}\n" in html
     for name, value in (
         ("plan", "plan-id"),
         ("write_entities", "5"),

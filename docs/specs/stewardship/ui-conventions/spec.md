@@ -4098,7 +4098,10 @@ The portal and the emails share one visual style
   [status indicator](#status-indicators): the Warning and Error looks, and
   the Working look for information. A test checks their contrast in the
   light and dark schemes. Plain notices that are neutral
-  move to the information kind page by page.
+  move to the information kind page by page. A caution about what cannot
+  be undone is the family's irreversible caution on every page, classic or
+  converted
+  ([UI-R-024](../../ui-conventions/spec.md#buttons-and-status)).
 - **Cards and headings:** a card is a panel (`panel`) or a fieldset on
   ordinary markup, and a dialog is the same card: border, paper, the panel
   corner radius and the ink text. Headings take their size and weight from
@@ -5709,7 +5712,9 @@ inventory on #879 lists.
   file's placeholder name), Edit opens that part's own page, which returns to
   the table on save.
 - **Delete** opens a confirmation dialog in the page: a native modal
-  `<dialog>` that names what it removes and says what cannot be undone, with
+  `<dialog>` that names what it removes and says what cannot be undone (in
+  the family's irreversible caution,
+  [UI-R-024](../../ui-conventions/spec.md#buttons-and-status)), with
   the destructive action and Cancel. While it is open the rest of the page is
   inert and Tab stays inside it; Escape or Cancel closes it and changes
   nothing; focus returns to the control that opened it, or, when that row is
