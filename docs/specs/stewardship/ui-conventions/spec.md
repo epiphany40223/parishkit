@@ -6743,7 +6743,10 @@ phone), and it shows at most two sentences, so nothing moves
   some: other campaign work holds exports, a reused form, exports
   temporarily unavailable, a denial, the file could not be created, the
   export was cancelled or ended before it was downloaded, the sign-in
-  ended, or no answer came (the export may still have been started).
+  ended, or no answer came (the export may still have been started). When
+  the answer is a sign-in refusal's page, its words are about signing in,
+  so the line says that the sign-in may have ended, or that the server
+  can't do it right now, instead.
 
 Each start renews the form's one-time request key, whatever its answer,
 so the next click is a new export. The server is unchanged: snapshot freezing, auditing, owner

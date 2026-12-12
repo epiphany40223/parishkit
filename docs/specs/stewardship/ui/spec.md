@@ -48,6 +48,30 @@ decides by a page's base template:
   its Family information page, in family panels
   ([#2690](https://github.com/epiphany40223/parishkit/issues/2690)). Until
   a page converts, it is classic.
+- **Sign-in, its refusals and Open form's two pages are one card while no
+  one is signed in.** On the converted base, Administration sign-in, Local
+  test sign-in, Access denied, and Open form's hand-off and its refusal
+  ([#3076](https://github.com/epiphany40223/parishkit/issues/3076)) have no
+  menu without a signed-in person
+  ([the bare shell](../../ui-conventions/spec.md#the-shell)). The page
+  column is then one centred card on the subtle surface, as a short
+  [Family page](#shells) is, with its button as wide as the card. The
+  site footer ends the card. Open form's two pages keep the menu and the
+  ordinary page column for a signed-in person.
+  - What the page has to say is a notice with an icon
+    ([UI-R-022](../../ui-conventions/spec.md#buttons-and-status)). Signed
+    out, and setup cancelled, are information; what to do when a cancelled
+    setup was already finishing, and a local sign-in opened without its
+    link, are warnings.
+  - A refusal is a warning with `role="status"` when only waiting helps
+    (sign-in is unavailable for now, too many attempts), and otherwise an
+    error with `role="alert"`, the levels of
+    [#3100](https://github.com/epiphany40223/parishkit/issues/3100). Open
+    form's refusal is one page for every reason, so it is always the error
+    and its level reveals none.
+  - The words, the forms and where they post are the
+    [admin portal's](../admin-portal/spec.md#login-and-denial-behavior) and
+    [Open form's](../reports/spec.md#open-form), as before.
 - **The Campaign setup stepper on a converted page.** A converted
   Campaign setup step draws the same stepper and action row as a classic
   one, from the same templates, which keep their markup for the classic
