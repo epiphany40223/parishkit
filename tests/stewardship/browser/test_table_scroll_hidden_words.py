@@ -50,6 +50,8 @@ PAGES = {
     "/daily-digest-wide": "Daily campaign digest — November 2, 2026",
     # System: Accept this change once's example Families (a nested caption).
     "/system-health-accept-preview": "System health",
+    # System logs: the Level column's words (#3074).
+    "/logs": "System logs",
     # The worklists.
     "/review-worklist": "Review worklist",
     "/census-changes": "Census changes",

@@ -233,12 +233,12 @@ def test_the_js_panel_shows_without_javascript(browser_engine, component_origin)
 
 
 # Classic pages of different kinds, each now in the shell (#2662): a page
-# of tabs, a form, a dense table, a setup step, and a confirmation dialog's
-# worth of buttons. None is a page the revamp's groups convert next (#2420),
+# of tabs, a form, a setup step, and a confirmation dialog's worth of buttons
+# over a table. None is a page the revamp's groups convert next (#2420),
 # so the samples stay classic as those groups land.
 # Parish settings (/parish-dialog) took Share options' place as the form
 # once Share options converted (#2774).
-CLASSIC = ("/ministries", "/parish-dialog", "/logs", "/setup-check-failed", "/users")
+CLASSIC = ("/ministries", "/parish-dialog", "/setup-check-failed", "/users")
 
 # The layout of each element of the classic body, its box measured from the
 # body's own corner. Colours, shadows and the corner radius change by design,
@@ -427,7 +427,7 @@ def test_a_target_brought_into_view_clears_the_top_bar(page, component_origin, w
     scrollIntoView (or focus, or a fragment) brings into view stops below
     it, never under it (scroll-padding-top); wider, with no bar, it reaches
     the window's top."""
-    open_classic(page, component_origin, "/logs", width)
+    open_classic(page, component_origin, "/setup-check-failed", width)
     page.evaluate("document.querySelector('main').style.minHeight = '4000px'")
     page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
     heading = page.locator("main h1")

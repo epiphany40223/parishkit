@@ -452,16 +452,17 @@ td > .live-changed:not([hidden]) + br { display: none; }
 .live-running .help { flex-basis: 100%; margin: 0; }
 
 /* ---- Disclosures: About this page, Show unchanged, a chart's Exact values,
-   the Backup encryption key page's steps and cautions (#3074) ------------- */
+   the Backup encryption key page's steps and cautions, System logs' Filter by
+   identifier (#3074) ----------------------------------------------------- */
 
 /* Home's All three parts (#3028) is a button disclosure (aria-expanded)
    with the same chevron; stewardship-overview.css draws the rest. */
 
 details.about-page { margin: 0 0 var(--s4); }
-details.about-page > summary, details.hub-unchanged > summary, details.chart-table > summary, details.backup-key-disclosure > summary { display: inline-flex; align-items: center; gap: var(--s2); min-height: 1.5rem; color: var(--accent-text); font-size: var(--text-md); font-weight: 600; list-style: none; cursor: pointer; }
-:is(details.about-page, details.hub-unchanged, details.chart-table, details.backup-key-disclosure) > summary::-webkit-details-marker { display: none; }
-:is(details.about-page, details.hub-unchanged, details.chart-table, details.backup-key-disclosure) > summary::before, .home-start-more::before { content: ""; flex: none; width: .4rem; height: .4rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); }
-:is(details.about-page, details.hub-unchanged, details.chart-table, details.backup-key-disclosure)[open] > summary::before, .home-start-more[aria-expanded="true"]::before { transform: rotate(45deg); }
+details.about-page > summary, details.hub-unchanged > summary, details.chart-table > summary, details.backup-key-disclosure > summary, details.log-more-filters > summary { display: inline-flex; align-items: center; gap: var(--s2); min-height: 1.5rem; color: var(--accent-text); font-size: var(--text-md); font-weight: 600; list-style: none; cursor: pointer; }
+:is(details.about-page, details.hub-unchanged, details.chart-table, details.backup-key-disclosure, details.log-more-filters) > summary::-webkit-details-marker { display: none; }
+:is(details.about-page, details.hub-unchanged, details.chart-table, details.backup-key-disclosure, details.log-more-filters) > summary::before, .home-start-more::before { content: ""; flex: none; width: .4rem; height: .4rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); }
+:is(details.about-page, details.hub-unchanged, details.chart-table, details.backup-key-disclosure, details.log-more-filters)[open] > summary::before, .home-start-more[aria-expanded="true"]::before { transform: rotate(45deg); }
 .about-page-body { margin-top: var(--s2); padding: var(--s3) var(--s4); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface-subtle); font-size: var(--text-md); }
 .about-page-body > :last-child { margin-bottom: 0; }
 details.hub-unchanged { margin: var(--s3) 0; }
@@ -535,6 +536,8 @@ body #vg-tooltip-element table tr td.key { color: var(--text-muted); }
 .export-pane > p, .export-pane > form > p { margin: var(--s1) 0; }
 .export-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin: var(--s2) 0; }
 .export-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+/* A refusal in the row's status line reads as an error. */
+.export-status.error { color: var(--danger); font-weight: 600; }
 
 /* ---- Dialogs: the family's .dialog ---------------------------------------- */
 
