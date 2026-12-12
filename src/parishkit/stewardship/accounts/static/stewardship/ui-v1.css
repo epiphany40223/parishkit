@@ -949,7 +949,10 @@ main nav.table-nav a, .table-nav-disabled { padding: .35rem .9rem; min-height: 3
 .export-state > .spinner { margin-inline-end: .35em; }
 /* Stage boxes (components/stage-boxes.html, UX conventions "Stage boxes"):
    one box per major stage of a long piece of work, left to right, wrapping
-   on a phone with no sideways scroll. The status word always carries the
+   on a phone with no sideways scroll. These rules draw them on the classic
+   pages; stewardship-parts.css draws them on the converted ones, Finishing
+   setup among them (#3075), with the pause mark, which only it uses. Its
+   equal rows are in stewardship-setup.css. The status word always carries the
    state; the mark (a bullet, the working spinner, a check, a cross or a
    pause) and the colour only reinforce it. Loading parish data and
    Finishing setup (setup wizard), Load ParishSoft data (Campaign setup)
@@ -957,27 +960,6 @@ main nav.table-nav a, .table-nav-disabled { padding: .35rem .9rem; min-height: 3
    Rows are natural height: a box is as tall as its content (and its
    reserve, below) needs. */
 .stage-boxes { list-style: none; margin: 0 0 1rem; padding: 0; display: grid; gap: .5rem; grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr)); }
-/* Finishing setup's list alone gives every row its tallest row's height
-   (1fr rows, #2145), so a wrapped second row is never shorter than the
-   first. Only while it runs: a failed setup's region (a failure stops the
-   updates) keeps natural rows, so the failure's long, unreserved
-   explanation makes only its own row taller. Once a final load has run
-   again (Load again, #2506; data-finishing-retried) the rows stay
-   natural too, since switching from natural to equal rows would move the
-   boxes under the pointer; the final load's box reserves its failure
-   forms instead. The rule is not on every list: some (Load ParishSoft
-   data) clear a failed box in place with Try again, and switching from
-   natural to equal rows then would move the action row below (#736). */
-.setup-finishing-region:not([data-finishing-state="failed"]):not([data-finishing-retried]) .stage-boxes { grid-auto-rows: 1fr; }
-/* Once Load again is in play, the line above the boxes is one grid cell
-   holding the failure notice and the "running again" sentence (the one
-   not shown is an invisible .reserve-ghost), so swapping one for the
-   other never moves the boxes (#2506). Load again sits under the failed
-   step's words, its reason (when unavailable) on the line after it. */
-.setup-finishing-notice { display: grid; margin-block: .75rem; }
-.setup-finishing-notice > .notice { grid-area: 1 / 1; margin: 0; }
-.setup-load-again { margin-top: .5rem; }
-.setup-load-again p { margin: .35rem 0 0; }
 /* The status sits on its own line under the stage's name, so a box keeps
    its height when its status word changes (Not started, then Done). The
    box is one grid cell: its shown words (.stage-body) share it with
@@ -1014,8 +996,6 @@ main nav.table-nav a, .table-nav-disabled { padding: .35rem .9rem; min-height: 3
 .stage-boxes > li > .spinner { --spinner-ink: var(--warning-ink); position: absolute; left: calc(.55rem + (1rem - 1em) / 2); top: calc(.5rem + (1.6em - 1em) / 2); top: calc(.5rem + (1lh - 1em) / 2); }
 .stage-boxes > .stage-active { background: var(--warning-bg); border-color: var(--warning-border); }
 .stage-boxes > .stage-waiting .stage-label { color: var(--muted); }
-.stage-boxes > .stage-operator::before { content: "\23F8"; color: var(--ink); }
-.stage-boxes > .stage-operator { background: var(--warning-bg); border-color: var(--warning-border); }
 .stage-boxes > .stage-failed::before { content: "\2715"; color: var(--error-ink); }
 .stage-boxes > .stage-failed { border-color: var(--error-border); background: var(--error-bg); }
 .stage-boxes > .stage-uncertain::before { content: "?"; color: var(--ink); font-weight: 700; }
