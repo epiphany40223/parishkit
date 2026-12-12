@@ -288,6 +288,12 @@ def test_the_classic_tokens_take_the_familys_values(scheme):
         assert declared[name] == COLORS[scheme][family], name
     inside = block(f"{BLOCKS[scheme]} .classic-body")
     assert inside == {"warning-border": COLORS[scheme]["warning"]}
+    # The family's irreversible caution keeps the family's softer line there
+    # (UI-R-024, #3050).
+    caution = block(
+        f"{BLOCKS[scheme]} .classic-body .notice[data-irreversible-caution]"
+    )
+    assert caution == {"warning-border": COLORS[scheme]["warning-border"]}
     assert set(NAMES) & set(declared) == {"accent", "accent-soft", "focus", "selection"}
     assert "--accent-text" in ACCENT
 
@@ -890,3 +896,22 @@ def test_a_rule_that_outranks_the_guard_is_named():
     }
     assert outweighs_the_guard("main:has(> #family-actions > .family-nav)")
     assert not outweighs_the_guard("#family-flow > h2")
+
+
+def test_the_irreversible_cautions_icon_keeps_the_familys_offset():
+    """ui-v1.css's unlayered .notice > :first-child takes the family's top
+    offset off the caution's icon on a classic page; the bridge gives back
+    the family's own value (UI-R-024, #3050). That the icon then sits as
+    it does on a converted page is browser/test_irreversible_caution.py's."""
+
+    def offset(css, selector):
+        """The margin-top of ``css``'s one rule for ``selector``."""
+        (value,) = [
+            re.search(r"margin-top:\s*([^;]+)", body)[1].strip()
+            for found, body in RULE.findall(css)
+            if found.split("*/")[-1].strip() == selector
+        ]
+        return value
+
+    caution = ".classic-body .notice[data-irreversible-caution] > svg"
+    assert offset(BRIDGE, caution) == offset(FAMILY, ".notice > .icon")

@@ -4,7 +4,8 @@
   setup is complete. ``mirrored`` (the polled copy) leaves the CSRF token
   empty; live-status-v1.js fills it from the page's own.
 {% endcomment %}<h2>{% translate "Cancel setup" %}</h2>
-<p>{% translate "This will permanently end your initial setup attempt. Your original Administrator access will be preserved. This cannot undo a completed setup." %}</p>
+{% comment %}Ending the attempt cannot be taken back, so that sentence is the family's irreversible caution (UI-R-024; Administrator, 2026-12-11, #3050); what stays as it was, and what Cancel setup does not reach, is a plain line.{% endcomment %}{% translate "This will permanently end your initial setup attempt." as cancel_caution %}{% include "parishkit/irreversible-caution.html" with caution=cancel_caution %}
+<p>{% translate "Your original Administrator access will be preserved. This cannot undo a completed setup." %}</p>
 <form method="post" action="{% url 'admin:setup_finishing' %}"><input type="hidden" name="csrfmiddlewaretoken" value="{% if not mirrored %}{{ csrf_token }}{% endif %}">
 <input type="hidden" name="attempt" value="{{ attempt.attempt_id }}">
 {% comment %}Red: cancelling permanently ends the attempt (UX conventions, Button emphasis, #1713).{% endcomment %}{% button type="submit" class="button-danger" %}{% translate "Cancel initial setup" %}{% endbutton %}

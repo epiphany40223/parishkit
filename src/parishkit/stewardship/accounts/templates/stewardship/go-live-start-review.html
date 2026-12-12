@@ -27,7 +27,7 @@
 <dt>{% translate "Testing messages" %}</dt><dd>{{ cleanup.messages|number }}</dd>
 <dt>{% translate "Testing records to delete" %}</dt><dd>{{ cleanup.inventory.total|number }}</dd></dl>
 <p><a href="{% url 'admin:go_live_families' %}">{% translate "View Testing responses" %}</a></p>
-<p class="notice">{% translate "Deleted Testing data cannot be restored, even if you stop going live later. Testing sign-ins end now. Family codes and links keep working, so a code or link in a Testing email now opens that Family's real form." %}</p>
+{% translate "Deleted Testing data cannot be restored, even if you stop going live later. Testing sign-ins end now. Family codes and links keep working, so a code or link in a Testing email now opens that Family's real form." as caution %}{% include "parishkit/irreversible-caution.html" with caution=caution %}
 {% url 'admin:go_live' as apply_url %}{% reviewapply id="go-live-start-review-apply" url=apply_url confirm="irreversible" %}<input type="hidden" name="preview_token" value="{{ start.token }}" data-review-preview>{% endreviewapply %}
 </div>{% endwith %}
 {% else %}<div data-review-refusal>{% if start.refused == "started" %}<p data-go-live-start-refused="started">{% translate "Another Administrator already started go-live." %}</p>{% if start.stage.in_progress_url %}<p><a href="{{ start.stage.in_progress_url }}">{% translate "Continue to Prepare" %}</a></p>{% endif %}

@@ -7261,9 +7261,11 @@ their secondary action in every state, never as the primary. It confirms in
 the shared dialog (a confirmation): title "Stop going live?"; one sentence
 worded for the state ("Testing data deletion stops at the next safe
 point." or "The prepared Family links are discarded."), always followed by
-"Testing data already deleted is not restored. The campaign stays a
-Testing draft and Testing work can start again."; **Apply** and
-**Cancel**. Apply cancels cleanup and any link preparation through their
+"The campaign stays a Testing draft and Testing work can start again.";
+then the caution "Testing data already deleted is not restored." in the
+family's irreversible caution
+([UI-R-024](../../ui-conventions/spec.md#buttons-and-status)), which the
+dialog's description includes; **Apply** and **Cancel**. Apply cancels cleanup and any link preparation through their
 existing cancellation and discard paths, releases the gate and the refresh
 hold, and opens Check, which shows **Stopping** until cleanup has stopped
 and the links are discarded, then the status line ("Go-live stopped at 3:42
