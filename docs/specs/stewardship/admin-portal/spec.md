@@ -13890,18 +13890,21 @@ above already follows them.
 Only Admins access the combined log screen. It supports:
 
 - levels DEBUG, INFO, WARNING, ERROR, and CRITICAL with accessible, distinct
-  indicators: one matched, self-hosted icon set (a grey dot for DEBUG, a blue
-  "i", an amber warning triangle, a red cross and a dark red stop sign for
-  CRITICAL) whose shapes,
+  indicators: one matched, self-hosted icon set (a dot for DEBUG, an "i", a
+  warning triangle, a cross and a stop sign for CRITICAL) whose shapes,
   not only their colors, tell the levels apart. Audit records, which have no
-  level, have a purple clipboard icon of their own, also distinct in shape
-  ([#601](https://github.com/epiphany40223/parishkit/issues/601)). The filter
+  level, have a clipboard icon of their own, also distinct in shape
+  ([#601](https://github.com/epiphany40223/parishkit/issues/601)); the
+  [UI spec](../ui/spec.md#which-pages-this-governs) gives each its colour.
+  The filter
   bar's "Show" row is six checkboxes, the five levels and "Audit record", each
   icon beside its word. The table's second column, Level, after Time, shows
   the same icon alone, with its word as screen-reader text and a tooltip, so
-  the column stays narrow. CRITICAL rows are highlighted;
-- a compact filter bar: the six Show choices, type and date range fit in one
-  or two rows at desktop width, and the actor, correlation and campaign
+  the column stays narrow. CRITICAL rows are highlighted: a tint, and their
+  type in bold;
+- a compact filter bar: at desktop width the six Show choices take one row,
+  Activity, type, Search and Ministry the next, and the date range with the
+  two buttons a third; the actor, correlation, campaign and subject
   identifier filters are folded under "Filter by identifier" until one is
   used. The
   page's longer explanation is in its "About this page" panel;

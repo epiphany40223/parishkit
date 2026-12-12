@@ -162,6 +162,31 @@ decides by a page's base template:
     status icon beside its sentence, from the same icon set as the tile's
     row. A problem already handled (a refused change accepted once) is
     drawn as a warning, whatever its level, and isn't counted in the row.
+- **System logs keeps its filters open and tells its levels by shape.** On
+  the converted base
+  ([#3074](https://github.com/epiphany40223/parishkit/issues/3074)) every
+  filter, icon, page, sort and download of
+  [System logs](../admin-portal/spec.md#logs) works as before, and its
+  error page is one family danger notice:
+  - The filter form is a family panel, always open, not the folded Filters
+    panel of the Reports pages: the Show choices on their own line, then
+    the fields, with Filter by identifier a disclosure at its foot. The
+    gate's hint and a refusal share one row, which keeps the lines its
+    hints take at each width, so neither moves what follows
+    ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)).
+  - The level icons take the family's tokens: Debug muted, Information the
+    accent, Warning the warning colour, Error and Critical the danger
+    colour, and Audit record, which is no level, the page's text colour (it
+    was purple). Their shapes tell them apart, with the word beside each
+    Show choice and in each row's tip and hidden text
+    ([UI-R-022](../../ui-conventions/spec.md#buttons-and-status)).
+  - A Critical row keeps its danger tint and loses its start bar, as the
+    family draws no side bar. Its type is bold instead, which also shows in
+    forced colours and in print, where the tint may not.
+  - The Related column's icons are the family's icon buttons, in the same
+    five slots. A long value wraps in its cell, and a table too wide for
+    the page scrolls in its own box
+    ([UI-R-030](../../ui-conventions/spec.md#tables)).
 - **Help moves page by page**, apart from the base template; see
   [help](#help).
 - A page converts whole, in one pull request. A test lists the converted

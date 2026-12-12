@@ -4283,9 +4283,10 @@ code.** The severity icon set in `components/level-icon.html`, with the
 the tokens; the level colours are tokens too, and `test_design_tokens.py`
 holds the contrast test. The first dashboard pull request of
 [#1214](https://github.com/epiphany40223/parishkit/issues/1214) reworked
-the set to these rules. System logs' level icons keep their shapes; their
-warning and error marks are now cut out, so they take the status border
-colours, which are dark enough for that. **Precedent.** #601 (log level icons), #1214 (the
+the set to these rules. System logs' level icons keep their shapes, their
+warning and error marks cut out, in the family's colours
+([which pages this governs](../ui/spec.md#which-pages-this-governs)).
+**Precedent.** #601 (log level icons), #1214 (the
 [System health dashboard](../admin-portal/spec.md#health-dashboard), its
 first user).
 
