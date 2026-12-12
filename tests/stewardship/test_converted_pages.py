@@ -70,12 +70,23 @@ CONVERTED_GROUPS = {
         "family-unavailable.html",
         "family-maintenance.html",
         "family-assist-refused.html",
+        # The Family error pages (#3083).
+        "family-error.html",
         "hosted-file-unavailable.html",
         "public-about.html",
         "public-privacy.html",
         "public-terms.html",
         # F2: the Family form (#2648).
         "family.html",
+    ),
+    # A10: the Admin pages drawn without the menu (#3076): sign-in, its
+    # refusals, and Open form's hand-off and refusal.
+    "sign-in": (
+        "login.html",
+        "local-sign-in.html",
+        "denied.html",
+        "open-form-handoff.html",
+        "open-form-refused.html",
     ),
     # A2a: My review work and Review one at a time (#2756).
     "leader": (
@@ -94,6 +105,14 @@ CONVERTED_GROUPS = {
     ),
     # A4: Home (#2757).
     "home": ("home.html",),
+    # A8: the System pages; slice 1, Backup encryption key and Restore
+    # review (#3074).
+    "system": (
+        "backup-key.html",
+        "restore-review.html",
+        # Slice 2, System health (#3074).
+        "system-health.html",
+    ),
     # A5: the Reports pages (#2759, #2760, #2761).
     "reports": (
         "response-dashboard.html",
@@ -109,6 +128,9 @@ CONVERTED_GROUPS = {
         "report-export-error.html",
         "report-export-gone.html",
     ),
+    # A9: the initial setup wizard; slice 1, Finishing setup, the one page
+    # with no step bar (#3075).
+    "setup": ("setup-cancel.html",),
     # A5m: the Mail pages (#2766, #2770).
     "mail": (
         "delivery-control.html",
@@ -160,10 +182,34 @@ CONVERTED_GROUPS = {
         "go-live-families.html",
         "production-progress.html",
     ),
+    # A7: the Users pages; part 1, Users, New and Edit user, and a user's
+    # Timeline; part 2, Signed-in sessions, Automation access and its
+    # approval page (#3073).
+    "users": (
+        "users.html",
+        "user-entry.html",
+        "user-timeline.html",
+        "signed-in-sessions.html",
+        "automation-access.html",
+        "automation-approval.html",
+    ),
     # H2: the help centre and its topics, converted from the start (#2614).
     "help": (
         "help-centre.html",
         "help-topic.html",
+    ),
+    # Parish data: Refresh from ParishSoft, which the Campaign setup wizard
+    # visits as its Load step (#3071).
+    "parish": (
+        "source-refresh.html",
+        # A6 slice 1, the ParishSoft pages: Update ParishSoft, and Families
+        # the form cannot open with its refusal (#3072).
+        "update-parishsoft.html",
+        "source-form.html",
+        "source-form-error.html",
+        # A6 slice 2, Ministries with its three tab panels, which only it
+        # draws (#3072).
+        "ministries.html",
     ),
 }
 CONVERTED = tuple(page for pages in CONVERTED_GROUPS.values() for page in pages)
@@ -173,17 +219,41 @@ CONVERTED = tuple(page for pages in CONVERTED_GROUPS.values() for page in pages)
 CONVERTED_PARTS_GROUPS = {
     # F1: none; the Family base draws its own parts (#2633).
     "family": set(),
+    # A10: none (#3076).
+    "sign-in": set(),
     # A2a.
     "leader": set(),
     # A3.
     "worklists": set(),
     # A4.
     "home": set(),
+    # A8. Slice 1: Backup encryption key's computer choice and code boxes,
+    # which only it draws (#3074).
+    "system": {
+        "components/copy-command.html",
+        "components/key-computer.html",
+        # Slice 2: System health's notices and what draws them (#3074).
+        "system-health-status.html",
+        "system-health-tile.html",
+        "system-health-tile-problems.html",
+        "system-health-tile-problem.html",
+        "system-health-accept.html",
+        "system-health-clear-halt.html",
+        "system-health-backup-review.html",
+        "system-health-panel-backups.html",
+        "system-health-panel-mail.html",
+        "system-health-panel-resave.html",
+        "system-health-panel-source.html",
+        "system-health-panel-source-form.html",
+        "parishsoft-unlisted-giving.html",
+    },
     # A5.
     "reports": {
         "report-figures-status.html",
         "campaign-comparison-bands.html",
     },
+    # A9, slice 1: the status region the page polls, and a step's words.
+    "setup": {"setup-finishing-status.html", "setup-finishing-step.html"},
     # A5m.
     "mail": {
         "family-send-progress.html",
@@ -201,8 +271,20 @@ CONVERTED_PARTS_GROUPS = {
         "go-live-confirm-review.html",
         "production-cancel-review.html",
     },
+    # A7: Automation access's notices region (part 2); the leader reviews
+    # are answers the dialog draws, not includes (#3073).
+    "users": {"automation-notices.html"},
     # H2.
     "help": {"help-leaders.html"},
+    # Parish data: the Load step's status region, drawn only by Refresh
+    # from ParishSoft and the polled fragments that redraw it (#3071).
+    "parish": {
+        "campaign-load-status.html",
+        # A6 slice 2: the shared tabs, drawn by the Timeline and Ministries
+        # alone once Ministries converted, so ui-v1.css no longer draws
+        # them (#3072).
+        "components/tabs.html",
+    },
 }
 CONVERTED_PARTS = set().union(*CONVERTED_PARTS_GROUPS.values())
 # Converted parts no template includes: review answers a view renders into a
@@ -213,6 +295,10 @@ VIEW_DRAWN_PARTS = {
     "go-live-confirm-review.html": "go-live-confirm.html",
     "production-cancel-review.html": "production-progress.html",
 }
+# The parts Python names, so no template does: an action's answer, and a
+# System health tile's panel (system_health.Tile.panel, by the tile's key),
+# which system-health-tile.html and system-health-status.html include.
+NAMED_IN_PYTHON = re.compile(r"system-health-(backup-review|panel-[a-z-]+)\.html")
 # The templates that may name the family's icons (parishkit/icons.svg): the
 # shell's parts, the converted pages and the partials only they draw.
 ICON_USERS = SHELL_PARTS | set(CONVERTED) | CONVERTED_PARTS
@@ -361,7 +447,8 @@ def test_only_converted_pages_draw_the_converted_parts():
             dialog = part.removesuffix(".html")
             assert f'dialog_id="{dialog}"' in source(page), (part, page)
             users.add(page)
-        assert users and users <= set(CONVERTED) | CONVERTED_PARTS, (part, users)
+        assert users or NAMED_IN_PYTHON.fullmatch(part), part
+        assert users <= set(CONVERTED) | CONVERTED_PARTS, (part, users)
 
 
 def test_the_groups_list_each_page_once():

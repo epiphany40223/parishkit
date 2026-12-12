@@ -1,0 +1,30 @@
+{% extends 'stewardship/family-base.html' %}{% load i18n static stewardship %}
+{% comment %}
+  A failed page load on a Family address (#3083; the Stewardship UI spec's
+  "Family error pages"): web/error_pages.py renders it for every typed
+  error and every not-found page under /family/. error.html stays the Admin
+  portal's. It is the family card, as the refused-code page
+  (family-denied.html): the parish's logo and name, one notice, the next
+  step, on a denial the parish's access-denied contact text, and one
+  full-width button.
+
+  Every sentence is a closed, server-owned string chosen by the error's
+  case alone; nothing submitted, raised or taken from the address is shown.
+  The contact text is the campaign's own Pages and emails text, the same
+  public content the refused-code page shows, and only when a parish is
+  shown (never during a restore review).
+
+  The notice's level follows #3100 (UI-R-022): a temporary outage (503,
+  "warning") is a warning with role="status"; anything else is an error
+  with role="alert". Neither has a coloured side bar (the family layer's
+  notices have a full border).
+{% endcomment %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+  <h1>{{ title }}</h1>
+  {% if warning %}<div class="notice notice-warning" role="status"><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><div class="notice-body"><p>{{ message }}</p></div></div>
+  {% else %}<div class="notice notice-danger" role="alert"><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg><div class="notice-body"><p>{{ message }}</p></div></div>{% endif %}
+  <p>{{ guidance }}</p>
+  {% if public_content %}<div class="content-block">{{ public_content|safe }}</div>{% endif %}
+  <p>{% button href="/" class="fam-block" %}{% translate "Go to the sign-in page" %}{% endbutton %}</p>
+{% endblock %}

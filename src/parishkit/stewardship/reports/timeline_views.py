@@ -54,6 +54,7 @@ from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
 from django.views.decorators.http import require_POST, require_safe
 
+from parishkit.stewardship.accounts.assisted_entry import campaign_refusal, refusal
 from parishkit.stewardship.accounts.authentication import denial, runtime
 from parishkit.stewardship.accounts.cryptography import CryptographicError
 from parishkit.stewardship.accounts.family_authentication import (
@@ -293,23 +294,24 @@ class Identity:
         return REACH["deliverable"] if self.email_deliverable else _("No")
 
 
-def open_form(identity, *, current=True, eligible=True):
-    """Whether Open form is offered, and if not, why: ``(available, reason)``.
+def open_form(identity, *, current=True, eligible=True, campaign=None):
+    """Whether Open form is offered, and if not, why: ``(available, refusal)``.
 
     The form is opened with the Family's code, which signs in to Testing too
-    (#205). The hand-off (``assisted_entry.open_form``) also refuses a
-    campaign that is not the current one (``current``) and a Family that may
-    not use the Family form (``eligible``, its ``portal_eligible``), so the
-    page shows those refusals too rather than offering a button that fails
-    (#1331).
+    (#205). The decision is the hand-off's own (``assisted_entry.refusal``),
+    so the page shows its refusals rather than offering a button that fails
+    (#1331): a campaign that is not the current one (``current``), a Family
+    that may not use the Family form (``eligible``, its ``portal_eligible``)
+    and a campaign that refuses Open form now (``campaign``, its
+    ``campaign_refusal``, #3142).
     """
-    if identity.code is None:
-        return False, "no_code"
-    if not current:
-        return False, "not_current"
-    if not eligible:
-        return False, "not_eligible"
-    return True, ""
+    why = refusal(
+        has_code=identity.code is not None,
+        current=current,
+        eligible=eligible,
+        campaign=campaign,
+    )
+    return why is None, why
 
 
 def hub_sections(values, *, pledges=True):
@@ -433,7 +435,8 @@ def page_context(campaign, family_id, identity, timeline, as_of, **options):
     ``show_codes`` (the role may see Family codes; without it the code and
     Open form are left out), ``current`` and ``eligible`` (whether the
     campaign is the current one and the Family may use the Family form, for
-    Open form), ``query``, the validated ``TimelineQuery``, ``values``, the
+    Open form), ``campaign_refusal`` (why the campaign refuses Open form now,
+    or None), ``query``, the validated ``TimelineQuery``, ``values``, the
     timeline table's validated ``sort`` and ``size``, ``export``, the
     export form's values (``export_context``), shown only on the full view,
     ``mail_links``, whether the role may open the Mail message page its
@@ -457,6 +460,7 @@ def page_context(campaign, family_id, identity, timeline, as_of, **options):
         identity,
         current=options.get("current", True),
         eligible=options.get("eligible", True),
+        campaign=options.get("campaign_refusal"),
     )
     page_url = reverse("admin:timeline", args=[family_id])
     census = options.get("census") or HubCensus()
@@ -793,6 +797,7 @@ def timeline(request, campaign_id, family_id):
                 show_codes=codes,
                 current=system.current_campaign_id == campaign_id,
                 eligible=family.portal_eligible,
+                campaign_refusal=campaign_refusal(campaign, system) if codes else None,
                 query=query,
                 values=values,
                 export=export_context(campaign_id, family.pk) if full else None,

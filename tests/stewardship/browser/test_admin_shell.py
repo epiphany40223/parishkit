@@ -14,9 +14,9 @@ import pytest
 
 from parishkit.stewardship.web.design_tokens import COLORS, DARK_COLORS
 
+from .integration_dialog_components import SLACK
 from .keyboard import tab_to_next, tab_to_previous
 from .shell_components import BARE_PATH, HELP, PATH
-from .system_health_components import PAGE as SYSTEM_HEALTH
 from .test_components import axe_violations
 from .test_dark_scheme import rgb
 from .waits import eventually, has_attribute, visible
@@ -233,13 +233,28 @@ def test_the_js_panel_shows_without_javascript(browser_engine, component_origin)
     context.close()
 
 
-# Classic pages of different kinds, each now in the shell (#2662): a page
-# of tabs, a form, a dense table, a dashboard, and a confirmation dialog's
-# worth of buttons. None is a page the revamp's groups convert next (#2420),
-# so the samples stay classic as those groups land.
-# Parish settings (/parish-dialog) took Share options' place as the form
-# once Share options converted (#2774).
-CLASSIC = ("/ministries", "/parish-dialog", "/logs", SYSTEM_HEALTH, "/users")
+# Classic pages of different kinds, each now in the shell (#2662): a list
+# with its state choice, a form, a dense table, a setup step, and a
+# confirmation dialog's worth of buttons. Each is swapped for a page still
+# classic when the revamp's group that holds it converts (#2420); each line
+# names its group.
+CLASSIC = (
+    # Background work, a list with its state choice: System (A8, #3074). It
+    # took Ministries' place once Ministries, the last classic page of tabs,
+    # converted (#3072).
+    "/background",
+    # Parish settings, the form: Parish data (A6, #3072). It took Share
+    # options' place once Share options converted (#2774).
+    "/parish-dialog",
+    # System logs, the dense table: System (A8, #3074).
+    "/logs",
+    # A setup step, the setup wizard (A9, #3075).
+    "/setup-check-failed",
+    # Slack's Integration settings, the review dialog with its form's Save
+    # and Remove Slack: System (A8, #3074). It took Users' place once Users
+    # converted (#3073).
+    SLACK,
+)
 
 # The layout of each element of the classic body, its box measured from the
 # body's own corner. Colours, shadows and the corner radius change by design,

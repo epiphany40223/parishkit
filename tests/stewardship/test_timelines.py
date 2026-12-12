@@ -9,7 +9,7 @@ against PostgreSQL in ``database/test_timelines_postgresql.py``.
 
 import re
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
@@ -18,6 +18,7 @@ from django.http import QueryDict
 from django.template.loader import render_to_string
 from django.urls import reverse
 
+from parishkit.stewardship.accounts.assisted_entry import REASONS, Refusal
 from parishkit.stewardship.accounts.policy import Principal
 from parishkit.stewardship.campaigns.configuration import REMINDER_WORKGROUP_NAME
 from parishkit.stewardship.reports.response_metrics import ResponseScope
@@ -275,16 +276,53 @@ def test_days_are_browser_local_and_through_is_inclusive():
 def test_open_form_needs_a_code():
     """Open form is offered only when the Family has a code, in either mode
     (the hand-off works in Testing too, #205)."""
-    assert open_form(IDENTITY) == (True, "")
-    assert open_form(Identity(1234)) == (False, "no_code")
+    assert open_form(IDENTITY) == (True, None)
+    assert open_form(Identity(1234)) == (False, Refusal("no_code"))
 
 
 def test_open_form_needs_the_current_campaign_and_an_eligible_family():
     """The hand-off's other refusals are known on the page too (#1331)."""
-    assert open_form(IDENTITY, current=False) == (False, "not_current")
-    assert open_form(IDENTITY, eligible=False) == (False, "not_eligible")
+    assert open_form(IDENTITY, current=False) == (False, Refusal("not_current"))
+    assert open_form(IDENTITY, eligible=False) == (False, Refusal("not_eligible"))
     assert Identity(1, reach="provider_suppressed").reach_label.startswith("No:")
     assert Identity(1, email_deliverable=True, reach="?").reach_label == "Yes"
+
+
+NOT_STARTED = Refusal("not_started", date(2027, 1, 5))
+
+
+def test_open_form_gives_the_familys_reason_before_the_campaigns():
+    """The campaign's refusal shows only when the Family has none of its own:
+    the start date would not cure those (#3142)."""
+    assert open_form(IDENTITY, campaign=NOT_STARTED) == (False, NOT_STARTED)
+    for options, reason in (
+        ({"identity": Identity(1234)}, "no_code"),
+        ({"current": False}, "not_current"),
+        ({"eligible": False}, "not_eligible"),
+    ):
+        given = {"identity": IDENTITY, "campaign": NOT_STARTED} | options
+        assert open_form(**given) == (False, Refusal(reason)), reason
+
+
+@pytest.mark.parametrize(
+    "style, shown", [("us_long", "January 5, 2027"), ("eu_long", "5 January 2027")]
+)
+def test_the_start_date_reads_as_the_parish_writes_dates(style, shown):
+    """The campaign's calendar date, in the parish's format, never an instant."""
+    with using(style):
+        assert NOT_STARTED.sentence == (
+            f"Not available until the campaign starts on {shown}."
+        )
+
+
+def test_every_open_form_reason_has_words():
+    """Each campaign reason has its sentence, and only the start names a date."""
+    from parishkit.stewardship.campaigns.lifecycle import StaffEntryRefusal
+
+    assert set(REASONS) == {"no_code", "not_eligible", *StaffEntryRefusal}
+    for reason, words in REASONS.items():
+        assert str(words).startswith("Not available") and str(words).endswith(".")
+        assert ("%(" in str(words)) == (reason == "not_started")
 
 
 def render(timeline, *, full=True, identity=IDENTITY, **options):
@@ -543,12 +581,48 @@ def test_open_form_is_unavailable_with_its_reason():
     assert "this Family is no longer in this campaign" in page
     page = render(TIMELINE, current=False)
     assert "this is not the current campaign" in page
+    page = render(TIMELINE, campaign_refusal=NOT_STARTED)
+    assert (
+        '<span id="open-form-reason" class="help">Not available until the campaign '
+        "starts on January 5, 2027.</span>"
+    ) in page
+    assert "data-open-form" not in page and "<code>ABCD-EFGH</code>" in page
+
+
+def test_the_refusal_page_names_a_reason_only_when_given_one():
+    """The Admin side's Open form refusal (#3142): the Timeline's words, or
+    the general ones, whose advice holds whatever the reason."""
+    with using("us_long"):
+        named = render_to_string(
+            "stewardship/open-form-refused.html", {"refusal": NOT_STARTED}
+        )
+        plain = render_to_string(
+            "stewardship/open-form-refused.html", {"refusal": None}
+        )
+    assert (
+        "Not available until the campaign starts on January 5, 2027. Close this tab "
+        "and reload the Admin portal."
+    ) in named
+    assert "cannot be opened now" not in named
+    assert "cannot be opened now. Close this tab and reload the Admin portal." in plain
+    assert "Not available" not in plain
 
 
 def test_codes_are_left_out_for_roles_without_them():
     """No Family code permission: no code, no Open form, no reason."""
-    page = render(TIMELINE, show_codes=False, identity=Identity(1234, "Adams, Ann"))
-    for absent in ("Family code", "Open form", "ABCD", "open-form-reason"):
+    page = render(
+        TIMELINE,
+        show_codes=False,
+        identity=Identity(1234, "Adams, Ann"),
+        campaign_refusal=NOT_STARTED,
+    )
+    for absent in (
+        "Family code",
+        "Open form",
+        "ABCD",
+        "open-form-reason",
+        "campaign starts",
+    ):
         assert absent not in page, absent
     assert "Yes, <time" in page
 

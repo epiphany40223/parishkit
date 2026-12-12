@@ -9,5 +9,12 @@ the line can hold) the line is reserved: it keeps that message's height while
 empty, so a message coming or going never moves the controls below (UX
 conventions "No layout shift"). A line without ``size`` belongs to a control
 whose error only a request built by hand can give (a choice no menu offers),
-so it takes no room until it shows. Both are polite live regions.
-{% endcomment %}<div{% if size %} class="field-error-line"{% endif %} role="status">{% if size %}<span class="field-error-size" aria-hidden="true">{{ size }}</span>{% endif %}<ul class="errorlist" id="{{ line_id }}_error"{% if not errors %} hidden{% endif %}>{% for error in errors %}<li>{{ error }}</li>{% empty %}<li></li>{% endfor %}</ul></div>
+so it takes no room until it shows. Both are polite live regions. A
+refused group of choices on Create the campaign and Campaign settings
+reserves its line with this too (components/choice-group.html, the
+campaign modules and the Basic Families choice; #3065, #3066). A reserved
+line given ``refusal_size`` (the refusal it shows, when that can be longer
+than ``size``) holds a second invisible copy of it (data-refusal-size), so
+the line keeps that refusal's room once it clears; ui-v1.js
+showFieldErrors takes that copy from a refusal answered in place.
+{% endcomment %}<div{% if size %} class="field-error-line"{% endif %} role="status">{% if size %}<span class="field-error-size" aria-hidden="true">{{ size }}</span>{% if refusal_size %}<span class="field-error-size" data-refusal-size aria-hidden="true">{{ refusal_size }}</span>{% endif %}{% endif %}<ul class="errorlist" id="{{ line_id }}_error"{% if not errors %} hidden{% endif %}>{% for error in errors %}<li>{{ error }}</li>{% empty %}<li></li>{% endfor %}</ul></div>

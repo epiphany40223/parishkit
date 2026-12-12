@@ -37,7 +37,9 @@ decides by a page's base template:
   Family refusals (`family-denied.html`; `denied.html` is the Admin
   portal's), the campaign's availability, maintenance, Open form refused, a
   hosted file that is gone, and About this site, Privacy policy and Terms of
-  use ([#2633](https://github.com/epiphany40223/parishkit/issues/2633)), and
+  use ([#2633](https://github.com/epiphany40223/parishkit/issues/2633)), the
+  [Family error pages](#family-error-pages)
+  ([#3083](https://github.com/epiphany40223/parishkit/issues/3083)), and
   the Family form, whose chrome, fields and confirmations are the family's
   ([#2648](https://github.com/epiphany40223/parishkit/issues/2648)), with
   its Member pages grouped in family panels
@@ -48,6 +50,30 @@ decides by a page's base template:
   its Family information page, in family panels
   ([#2690](https://github.com/epiphany40223/parishkit/issues/2690)). Until
   a page converts, it is classic.
+- **Sign-in, its refusals and Open form's two pages are one card while no
+  one is signed in.** On the converted base, Administration sign-in, Local
+  test sign-in, Access denied, and Open form's hand-off and its refusal
+  ([#3076](https://github.com/epiphany40223/parishkit/issues/3076)) have no
+  menu without a signed-in person
+  ([the bare shell](../../ui-conventions/spec.md#the-shell)). The page
+  column is then one centred card on the subtle surface, as a short
+  [Family page](#shells) is, with its button as wide as the card. The
+  site footer ends the card. Open form's two pages keep the menu and the
+  ordinary page column for a signed-in person.
+  - What the page has to say is a notice with an icon
+    ([UI-R-022](../../ui-conventions/spec.md#buttons-and-status)). Signed
+    out, and setup cancelled, are information; what to do when a cancelled
+    setup was already finishing, and a local sign-in opened without its
+    link, are warnings.
+  - A refusal is a warning with `role="status"` when only waiting helps
+    (sign-in is unavailable for now, too many attempts), and otherwise an
+    error with `role="alert"`, the levels of
+    [#3100](https://github.com/epiphany40223/parishkit/issues/3100). Open
+    form's refusal is one page for every reason, so it is always the error
+    and its level reveals none.
+  - The words, the forms and where they post are the
+    [admin portal's](../admin-portal/spec.md#login-and-denial-behavior) and
+    [Open form's](../reports/spec.md#open-form), as before.
 - **The Campaign setup stepper on a converted page.** A converted
   Campaign setup step draws the same stepper and action row as a classic
   one, from the same templates, which keep their markup for the classic
@@ -58,6 +84,41 @@ decides by a page's base template:
   [stepper button row](../ui-conventions/spec.md#stepper-button-row)
   rules. The current step is a soft fill with a full outline, never a
   side stripe.
+- **Refresh from ParishSoft is the wizard's Load step.** The Campaign setup
+  wizard visits Refresh from ParishSoft, a Parish data page, as its Load
+  ParishSoft data step, so the page is converted ahead of its menu group
+  ([#3071](https://github.com/epiphany40223/parishkit/issues/3071)) and
+  draws the stepper as every other step does. On the step, its state (the
+  summary line, the [stage boxes](../ui-conventions/spec.md#stage-boxes),
+  the records checked or the Family count, and the load button) is one
+  family panel that keeps its reserved lines and button slot in every
+  state, and the action row keeps an invisible copy of Continue until
+  Continue comes, so a live update moves nothing
+  ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)). Outside
+  the wizard, the data's age and the connection are a panel, with Refresh
+  now and the requested run's status below it.
+- **The ParishSoft pages keep their reserved lines and live status.** On
+  the converted base, Update ParishSoft and Families the form cannot open
+  with its refusal page
+  ([#3072](https://github.com/epiphany40223/parishkit/issues/3072), the
+  first Parish data pages after Refresh from ParishSoft) keep what waits
+  as a panel, the reserved reason lines under Check ParishSoft, Update and
+  Run again ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)),
+  the check's and the update's live status in place, and their tables,
+  which scroll inside their own region
+  ([UI-R-030](../../ui-conventions/spec.md#tables)). Their Background
+  task's progress bar, and Refresh from ParishSoft's, follows
+  [the product layer contract](../../ui-conventions/spec.md#the-product-layer-contract).
+  The refusal page is one family notice: a warning while the list is only
+  unavailable for now, an error for a bad address.
+- **Ministries keeps its tabs.** On the converted base, Ministries
+  ([#3072](https://github.com/epiphany40223/parishkit/issues/3072)) draws
+  Catalog, Leaders and Leaders by Ministry with the family's
+  [tabs](../../ui-conventions/spec.md#family-components), as the Timeline
+  does: each tab still opens its panel in place, by pointer or keyboard,
+  with the chosen tab in the address. Its tables scroll inside their own
+  region, and a name or address cut short shows whole on hover
+  ([UI-R-030](../../ui-conventions/spec.md#tables)).
 - **The schedule pages keep Stewardship's date and time entry.** On the
   converted base, Dates and mail schedules, New and Edit scheduled email,
   the date-change review and the Campaign calendar
@@ -67,6 +128,22 @@ decides by a page's base template:
   date inputs (the UI-R-018 [exception](#exceptions)), and keep every
   reserved line: the time's reading, the repeat summary, the gate hints
   and the test status.
+- **Finishing setup is converted ahead of the setup wizard's steps.** The
+  page that follows a confirmed first setup
+  ([#3075](https://github.com/epiphany40223/parishkit/issues/3075)) draws
+  no step bar, so it converts first; the setup wizard's other pages, which
+  all draw the bar, convert together. Its
+  [stage boxes](../ui-conventions/spec.md#stage-boxes) are one Progress
+  panel and keep their equal rows and reserved words. The line above them
+  is the family's error notice when setup could not finish, and its
+  information notice while the final load runs again, in one reserved
+  place. Once setup is complete, the family's success notice takes the
+  boxes' place, with Continue at the right. Cancel setup is a panel of its
+  own below, with the page's only red button, and goes when setup is
+  complete. A recorded cancellation is a warning notice, since the original
+  settings are still being put back. Sign out is secondary: it is never the
+  page's next step
+  ([UI-R-020](../../ui-conventions/spec.md#buttons-and-status)).
 - **The Pages and emails pages keep the email as it is read.** On the
   converted base, Pages and emails, the page and email editor with its
   review, Content history and its earlier versions, Preview and test
@@ -76,6 +153,27 @@ decides by a page's base template:
   [colour scheme](../ui-conventions/spec.md#colour-scheme) rule says (a
   sample's folded plain-text version is not the rendered email, so it
   follows the page's scheme).
+- **The Users pages keep their reviews, live lines and samples.** On the
+  converted base, Users, New and Edit user and a user's Timeline
+  ([#3073](https://github.com/epiphany40223/parishkit/issues/3073), part
+  1) keep the leaders' import and email reviews in the one
+  [review dialog](../ui-conventions/spec.md#review-dialog), Email
+  Ministry leaders' sample in the light scheme as the email is read,
+  the Family pledges designation shown only for Staff, and every reserved
+  line: the delete and import outcome lines with their Email them now
+  action, the never-signed-in count, the roles' reason, the name lookup
+  and Save's gate hint. A user's Timeline draws its summary, filter bar
+  and table as a Family's Timeline does. Signed-in sessions, Automation
+  access and its approval page (part 2) keep their in-place table
+  regions, row actions and confirmations, the automation notices region
+  (drawn empty, and taking no room, when nothing is pending), every
+  approval state and its fields, and the code's reserved gate hint; the
+  review's warning to approve only a code you started is a danger
+  notice, as it was an error notice. Their session tables fit beside the
+  sidebar at laptop width: Approved and Expires share one cell, one over
+  the other, under a heading with both sort controls, a long
+  Administrator address or session label is cut short, whole in its
+  title, as on Users, and How it ended wraps between words.
 - **Share options, Campaign images and the WorkGroup keep their reviews
   and fixed slots.** On the converted base, Share options, Campaign
   images and the No-reminders WorkGroup
@@ -155,6 +253,35 @@ decides by a page's base template:
     The UX conventions keep the body's layout and components.
     (Administrator, 2026-12-03,
     [#2599](https://github.com/epiphany40223/parishkit/issues/2599).)
+- **The System pages keep their steps, reviews and reserved lines.** On the
+  converted base, Backup encryption key and Restore review
+  ([#3074](https://github.com/epiphany40223/parishkit/issues/3074), the
+  first of the group) are family panels, and each step still acts in
+  place. Backup encryption key keeps its standing caution as a family
+  warning notice, its steps in closed disclosures, and the reserved lines
+  its refusals and Clear the field show in
+  ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)). A
+  command is a plain code box; the challenge, copied but never pasted as
+  a command, is a dashed, tinted box with its own caption. Restore review
+  draws the held-email table and each step's outcome with the partials
+  Held emails draws.
+- **System health keeps its tiles, and its states need no start bar.** On
+  the converted base
+  ([#3074](https://github.com/epiphany40223/parishkit/issues/3074)) the
+  overall line, the tile grid, the actions and the live poll work as the
+  [health dashboard](../admin-portal/spec.md#health-dashboard) says. The
+  [status indicators](../ui-conventions/spec.md#status-indicators) there
+  keep their words, icon shapes and colour roles in the family's tokens,
+  without the start bar, as the family draws no side bar:
+  - Each state's border, on its tile and its details band, has that
+    state's full colour. An error's tile also has a thicker border all
+    round and a bold state word, so it still stands out more than a
+    warning.
+  - Each problem in a tile's details is a family notice of its own level
+    (danger for an error, warning for a warning), with that level's
+    status icon beside its sentence, from the same icon set as the tile's
+    row. A problem already handled (a refused change accepted once) is
+    drawn as a warning, whatever its level, and isn't counted in the row.
 - **Help moves page by page**, apart from the base template; see
   [help](#help).
 - A page converts whole, in one pull request. A test lists the converted
@@ -223,6 +350,62 @@ audiences under [help](#help).
   - The parish's logo keeps its reserved box
     ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)); without
     a known parish the header says "Parish campaign".
+
+### Family error pages
+
+A failed page load on a Family address (`/family/…`), which
+[UI-R-003](../../ui-conventions/spec.md#pages-and-navigation) turns into a
+page, is a Family card (`family-error.html`), never the Admin portal's
+error page (`error.html`), which keeps every Admin address
+([#3083](https://github.com/epiphany40223/parishkit/issues/3083)). The
+general rule, the not-found case and what scripts get are in the
+[UX conventions](../ui-conventions/spec.md#accessibility-and-client-behavior);
+this is the Family page's own shape.
+
+- **The card.** The parish's logo and name at its top, as on sign-in, so
+  the header says "Parish campaign" only when no parish is known; a heading
+  that names what happened; one notice saying it; a sentence saying what
+  to do next; on a denial (`denied`) only, the parish's access-denied
+  contact text (the same Pages and emails text the refused-code page
+  shows), when the campaign has one; and one full-width **Go to the sign-in
+  page** button. Parishes write that text for a refused code or link ("If
+  you still can't get in, …"), so it would not fit a missing page, a
+  changed record or an outage. No other link, so the page needs no menu
+  and no account.
+- **Its level** follows the refusal levels of
+  [#3100](https://github.com/epiphany40223/parishkit/issues/3100)
+  ([UI-R-022](../../ui-conventions/spec.md#buttons-and-status)): a
+  temporary outage (503) is a warning notice with `role="status"`; every
+  other refusal is an error notice with `role="alert"`. Neither has a
+  coloured side bar.
+- **Family words for each closed error code.** The page never says "menu",
+  "Administrator" or "mode": the Family portal has none of them. It shows
+  only its own fixed text for the code: an Admin refusal's explanation,
+  fix and link (`web.refusals`) are written for the Admin portal and never
+  appear on it, though a script still gets them in the JSON.
+
+  | Case | Heading | Notice | Next step |
+  |---|---|---|---|
+  | No page at the address | Page not found | There is no page at this address. | The link may be incomplete or out of date. Check the address, or go to the sign-in page to continue. |
+  | Not found (a view's own 404) | Page unavailable | This item may have been removed, or the link may be incomplete. | Go to the sign-in page to continue. |
+  | `invalid` | Check your answers | Some of what was sent could not be accepted. | Go back, check your answers, and send them again. If this keeps happening, go to the sign-in page and open your form again. |
+  | `required` | Check your answers | Something that is needed was missing. | Go back, fill in what is needed, and send your answers again. |
+  | `stale_version` | This information changed | This information changed after you opened the page. | Go to the sign-in page and open your form again to see the current information, then make your change again. |
+  | `unavailable` | Temporarily unavailable | This page is temporarily unavailable. | Wait a moment, then go to the sign-in page to try again. |
+  | `denied` | Access unavailable | You may have been signed out, or this page is not open to your Family code or link. | Sign in again with your Family code or the link in your email. |
+  | `not_available` | Not available right now | This is not available right now. | The campaign may not be open at the moment. Go to the sign-in page to see what you can do now. |
+  | `gone` | Page unavailable | This link no longer works. | Go to the sign-in page to start again. |
+
+- **What it reads.** Nothing about the Family, the session or the address:
+  only the parish's branding and the campaign-wide contact text, both
+  rendered without the request, the same lookups the refused-code page
+  makes. The contact text is read only when the header shows a parish:
+  with no campaign yet, during a restore review or after a failed read it
+  is left out too, so a restore under review shows Families nothing of the
+  restored campaign. A failure of either just leaves it out, so
+  presentation never turns a refusal into a different error. It checks no
+  Admin session, sets no cookie of its own and keeps the refusal's status,
+  `no-store`, `Retry-After` and cookie changes.
 
 ## Help
 

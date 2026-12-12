@@ -120,6 +120,9 @@ def test_default_renders_every_placeholder_with_sample_values(kind, slot):
         "closing",
         # One instruction line; the page's Submit button names the parish.
         "review",
+        # "the parish office", never "the <parish name> parish office" (#3089);
+        # the page's header names the parish.
+        "access_denied",
         # The report emails' subjects name the parish (#720); their intros
         # do not repeat it.
         "daily_digest",
@@ -241,6 +244,82 @@ def test_family_emails_greet_the_heads_by_the_current_placeholder_name(slot):
     retired = form.values(campaign_id=owner, slot=slot)
     assert retired != default_values("email", slot, campaign_id=owner)
     assert matches_default(retired)
+
+
+@pytest.mark.parametrize(
+    "slot,now,before,shown",
+    [
+        # "the parish office", not "the <parish name> parish office".
+        (
+            "access_denied",
+            "contact the parish office at",
+            "contact the {{ parish_name }} parish office",
+            "Sample Parish parish office",
+        ),
+        # The sign-in page's fixed line says where the code is; the
+        # instructions no longer say it a third time.
+        (
+            "login_help",
+            "Enter your Family code to open your household’s form.",
+            "Enter the Family code from your invitation email",
+            "from your invitation email",
+        ),
+    ],
+)
+def test_sign_in_and_denial_defaults_redraw_their_untouched_earlier_text(
+    monkeypatch, slot, now, before, shown
+):
+    """The sign-in and access-denied defaults changed in #3089. A copy saved
+    untouched from the earlier default still counts as default and, as the
+    Ministry text does (#2998), is drawn as today's default, on the Family
+    pages (render_pages) and in Admin samples; an edited copy keeps its
+    words, and the stored copy is never rewritten."""
+    from types import SimpleNamespace
+
+    from parishkit.stewardship.accounts import hosted_file_content, hosted_files
+    from parishkit.stewardship.accounts.content_defaults import (
+        PAGES,
+        drawn_values,
+        retired_data,
+    )
+    from parishkit.stewardship.accounts.content_forms import (
+        _DefaultForm,
+        default_values,
+        matches_default,
+    )
+    from parishkit.stewardship.responses import page_content
+
+    assert now in PAGES[slot] and before not in PAGES[slot]
+    (data,) = retired_data("page", slot)
+    assert before in data["html"]
+    form = _DefaultForm(data, kind="page", slot=slot)
+    assert form.is_valid()
+    owner = str(uuid4())
+    old = form.values(campaign_id=owner, slot=slot)
+    current = default_values("page", slot, campaign_id=owner)
+    edited = old | {"html": old["html"].replace("<p>", "<p>Please. ", 1)}
+    assert matches_default(old) and not matches_default(edited)
+    assert drawn_values(old) == current
+    assert drawn_values(edited) == edited
+
+    rows = [SimpleNamespace(slot=slot, html=old["html"], text=old["text"])]
+    fake = SimpleNamespace(objects=SimpleNamespace(filter=lambda *a, **k: rows))
+    monkeypatch.setattr(page_content, "ContentVersion", fake)
+    monkeypatch.setattr(hosted_file_content, "links_for", lambda *a, **k: {})
+    monkeypatch.setattr(hosted_files, "public_origin", lambda: "")
+    family = SimpleNamespace(record_id=owner, values={"content_versions": {}})
+    fill = {
+        "parish_name": "Sample Parish",
+        "parish_phone": "555-0100",
+        "parish_email": "office@example.org",
+    }
+    drawn = page_content.render_pages(1, family, {slot}, fill)[slot]
+    assert now in drawn and shown not in drawn
+    rows[0] = SimpleNamespace(slot=slot, html=edited["html"], text="")
+    kept = page_content.render_pages(1, family, {slot}, fill)[slot]
+    assert "Please." in kept and shown in kept
+    sample = sample_render(old, parish=PARISH, campaign=CAMPAIGN)
+    assert now in sample["html"] and shown not in sample["html"]
 
 
 def test_ministry_instructions_match_the_family_form_controls():
@@ -400,7 +479,7 @@ def test_content_saved_from_a_retired_default_still_matches_the_default():
     old_ministry = ministry_form.values(campaign_id=owner, slot="ministry")
     assert old_ministry != default_values("page", "ministry", campaign_id=owner)
     assert matches_default(old_ministry)
-    assert retired_data("page", "login_help") == []
+    assert retired_data("page", "pre_start") == []
 
 
 def _old_ministry(owner):
@@ -446,7 +525,7 @@ def test_an_untouched_earlier_ministry_text_draws_as_todays_default(monkeypatch)
     }
     assert drawn_values(old) == current
     assert drawn_values(edited) == edited and drawn_values(current) == current
-    # Only the Ministry page is redrawn; the Welcome page's earlier default
+    # Only REDRAWN_PAGES are redrawn; the Welcome page's earlier default
     # (a straight apostrophe) and emails draw as stored.
     (welcome,) = content_defaults.retired_data("page", "welcome")
     welcome = {"kind": "page", "slot": "welcome"} | welcome

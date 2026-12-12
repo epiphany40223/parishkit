@@ -4185,7 +4185,10 @@ Its notice is a status region that reads the passive status
 `/admin/parish/ministries/leaders/status/` (`ministry_leaders_status`)
 every 60 seconds, with the same `shown` and `retry` rules as
 `user_leaders_status`; it admits Administrators only, never extends the
-sign-in, records no audit event and never reads a leader.
+sign-in, records no audit event and never reads a leader. Each tab has its
+own notice and status. The table takes the notice's place below the tab row,
+which does not move, and the chosen tab, sort and focus stay; a tab that is
+not shown then brings its table in when it is chosen again.
 
 The Administrator's open choices on #2418 were settled this way: the tabs
 sit on Ministries rather than on Users, because the subject is the
@@ -6550,12 +6553,17 @@ unaudited count read that takes the posted choice and the page's snapshot and
 returns the two numbers (no names, no Family data). It shows only those two
 counts (Administrator decision, 2026-10-24), not a comparison with another
 choice. The time is browser-local.
-While the choice is incomplete the line says what is missing ("Choose at
-least one Family group."). When no Family matches, the line says so ("No
-Families in the latest ParishSoft data match this choice."). In both cases
-**Create the campaign and continue** is unavailable, its reason the line's
-own words, so the gate never says no Family matches while the choice is
-only incomplete
+While the choice is incomplete the line shows no count: the group that
+lacks a choice says what is missing ("Choose at least one Family group.")
+in its own reserved line, live as a box is unticked or as the server's
+refusal ([field errors and live
+checks](../ui-conventions/spec.md#field-errors-and-live-checks)), so the
+words are said once
+([#3066](https://github.com/epiphany40223/parishkit/issues/3066)). When no
+Family matches, the line says so ("No Families in the latest ParishSoft data
+match this choice."). In both cases **Create the campaign and continue** is
+unavailable, its reason those words, so the gate never says no Family
+matches while the choice is only incomplete
 ([prerequisite gates](../ui-conventions/spec.md#prerequisite-gates)). This
 hold is not an error in the Advanced fields: a complete choice that matches
 nothing but equals a preset still switches back to Basic without the "no
@@ -12000,9 +12008,11 @@ frame applies these defaults:
 The page leads with one line, directly after its heading and its "About
 this page" panel. It is the first thing in the polled region, so it follows
 the 10-second poll. "Last checked", outside the polled region, follows it.
-Its look per state (icon shape, colours, start bar) is the
+Its look per state (icon shape, colours) is the
 [status indicators](../ui-conventions/spec.md#status-indicators)
-convention's; this page adds only the words.
+convention's, as a
+[converted page](../ui/spec.md#which-pages-this-governs) draws it; this
+page adds only the words.
 
 | State | Exact text | Look |
 | --- | --- | --- |
@@ -12296,11 +12306,12 @@ below it. The grid is built so that nothing beside the pointer moves:
   band comes first moves the other bands of that row down, which is
   again only content after the toggle. Closing a tile removes its band,
   and only the content after it moves up.
-- **A band is marked as its tile's.** The band has its tile's state look
-  (border, background and start bar from the
-  [status indicators](../ui-conventions/spec.md#status-indicators)), and
+- **A band is marked as its tile's.** The band has its tile's border
+  colour (from the
+  [status indicators](../ui-conventions/spec.md#status-indicators), as
+  [System health draws them](../ui/spec.md#which-pages-this-governs)), and
   the opened tile's summary row joins it with a connector notch in the
-  same border colour, so a reader sees which tile a band belongs to.
+  same colour, so a reader sees which tile a band belongs to.
 - **Why this layout.** A band below the row keeps the toggles of a row
   still and keeps every band full width, so tables and action regions in
   the details read as they do in one column. The rejected alternatives:

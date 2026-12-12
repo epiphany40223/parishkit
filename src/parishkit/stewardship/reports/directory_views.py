@@ -22,6 +22,7 @@ from django.urls import reverse
 from django.views.decorators.http import require_http_methods
 
 from parishkit.stewardship.accounts import role_refusal
+from parishkit.stewardship.accounts.assisted_entry import campaign_refusal
 from parishkit.stewardship.accounts.authentication import denial, runtime
 from parishkit.stewardship.accounts.cryptography import CryptographicError
 from parishkit.stewardship.accounts.family_authentication import (
@@ -357,6 +358,14 @@ def directory(request, campaign_id):
                 if shows_codes
                 else {"testing_codes": False, "family_test_url": None}
             )
+            # Why the campaign refuses Open form now, said once above the table
+            # (#3142); never read or said for a reader without codes.
+            refused = None
+            if shows_codes:
+                system = SystemConfiguration.objects.select_related(
+                    "current_campaign__active_configuration"
+                ).get()
+                refused = campaign_refusal(system.current_campaign, system)
             report_url = reverse("admin:family_directory")
             # The response columns the Response choice shows (#933):
             # Submissions follows the envelope number and the dates follow
@@ -416,6 +425,7 @@ def directory(request, campaign_id):
                     # Codes, Open form, the Exact Family code filter and
                     # the downloads (#3018).
                     "show_codes": shows_codes,
+                    "open_form_refusal": refused,
                     # Where Back from an Open form tab returns (#529): this
                     # page, with its filters, sort and page.
                     "page_path": request.get_full_path(),

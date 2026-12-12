@@ -590,7 +590,7 @@ def test_the_household_question_is_confirmed_in_place(
     died = page.locator("#member-3-confirmed-deceased_status")
     died.click()
     expect(note).to_have_text(DIED.format(name="Alex Sample", more=MINISTRIES))
-    expect(button).to_have_text("Alex Sample has died")
+    expect(button).to_have_text("Alex Sample has passed away")
     assert_unmoved(page, before)
     # Nothing hides until the button is pressed.
     expect(page.locator("#member-3-name-panel")).to_be_visible()
@@ -604,7 +604,7 @@ def test_the_household_question_is_confirmed_in_place(
     page.locator("#member-3-first_name").fill("Alexander")
     place = died.evaluate(PAGE_TOP)
     died.click()
-    expect(button).to_have_text("Alexander Sample has died")
+    expect(button).to_have_text("Alexander Sample has passed away")
     assert died.evaluate(PAGE_TOP) == pytest.approx(place, abs=0.75)
     assert_axe(page, axe_source)
     page.evaluate(WATCH_LINE, "member-3-confirmed-note")
@@ -654,7 +654,7 @@ def test_arrow_keys_move_through_the_household_answers(page, component_origin):
     page.keyboard.press("ArrowDown")
     expect(died).to_be_checked()
     expect(died).to_be_focused()
-    expect(button).to_have_text("Alex Sample has died")
+    expect(button).to_have_text("Alex Sample has passed away")
     expect(page.locator("dialog[open]")).to_have_count(0)
     expect(page.locator("#member-3-name-panel")).to_be_visible()
     # Next stops on an answer not yet confirmed: the line says what to do,
@@ -664,7 +664,9 @@ def test_arrow_keys_move_through_the_household_answers(page, component_origin):
     page.locator("[data-page-next]").click()
     expect(button).to_be_focused()
     expect(note).to_have_text(
-        STOP.format(button="Alex Sample has died", keep="Lives in this household")
+        STOP.format(
+            button="Alex Sample has passed away", keep="Lives in this household"
+        )
     )
     expect(note).to_have_class(re.compile(r"\bfamily-error\b"))
     expect(page.locator("[data-nav-error]")).to_be_hidden()
@@ -699,7 +701,9 @@ def test_review_stops_on_a_waiting_household_answer(page, component_origin, widt
     button = household_button(page)
     expect(button).to_be_focused()
     expect(household_note(page)).to_have_text(
-        STOP.format(button="Alex Sample has died", keep="Lives in this household")
+        STOP.format(
+            button="Alex Sample has passed away", keep="Lives in this household"
+        )
     )
     # The note by Review names the question and its page for screen
     # readers; sighted Families see the line under the radios.
@@ -771,7 +775,7 @@ def test_a_stored_household_request_is_drawn_confirmed(page, component_origin):
 
 
 def test_arrow_keys_never_undo_a_confirmed_answer(page, component_origin):
-    """After Has died, arrowing only shows lines; the date is kept (#3051).
+    """After Has passed away, arrowing only shows lines; the date is kept (#3051).
 
     "Lives in this household" is confirmed in place too, with its own line
     and button, so arrowing, the wrap-around included, redraws nothing and
@@ -821,11 +825,11 @@ def test_arrow_keys_never_undo_a_confirmed_answer(page, component_origin):
     page.locator("[data-page-next]").click()
     expect(button).to_be_focused()
     expect(note).to_have_text(
-        STOP.format(button=f"{name} still lives here", keep="Has died")
+        STOP.format(button=f"{name} still lives here", keep="Has passed away")
     )
     current.focus()
     if page.context.browser.browser_type.name == "webkit":
-        # WebKit does not wrap: down the list back to Has died.
+        # WebKit does not wrap: down the list back to Has passed away.
         page.keyboard.press("ArrowDown")
         unchanged(moved, "moved_household")
         page.keyboard.press("ArrowDown")
@@ -851,7 +855,7 @@ def test_arrow_keys_never_undo_a_confirmed_answer(page, component_origin):
 def test_lives_in_this_household_undoes_a_confirmed_answer(page, component_origin):
     """Its own button undoes it; the card and every edit come back (#3051).
 
-    A death date typed before the undo comes back with Has died.
+    A death date typed before the undo comes back with Has passed away.
     """
     sent = []
     prepare(page, component_origin, form=form_payload(), submit=recorder(sent))
@@ -902,7 +906,7 @@ def test_the_line_and_button_follow_the_name_as_typed(page, component_origin):
     page.evaluate(WATCH_LINE, "member-3-confirmed-note")
     long = "Alexandrina Maximiliana Bartholomea"
     first.fill(long)
-    expect(household_button(page)).to_have_text(f"{long} Sample has died")
+    expect(household_button(page)).to_have_text(f"{long} Sample has passed away")
     expect(household_note(page)).to_have_text(
         DIED.format(name=f"{long} Sample", more="")
     )

@@ -7,10 +7,12 @@ with a later version of it (``timeline_components.LIVE``, two more lines)
 or with the empty answer an unchanged read gets, and sets a mark outside
 every region, which only a full page load could lose. The read waits while
 the pointer is over the Timeline panel or focus is in it, and while its
-tab is not shown. The What happened column keeps its words whole at
+tab is not shown; one on its way when another tab is chosen is dropped
+(#3112). The What happened column keeps its words whole at
 1280 px on both Timelines, and neither page scrolls sideways at 320 px.
 """
 
+from contextlib import suppress
 from urllib.parse import urlsplit
 
 import pytest
@@ -19,7 +21,7 @@ from .automation_components import canonical
 from .conftest import NOW
 from .timeline_components import ADMIN, EMAILS, LIVE, TAB
 from .user_timeline_components import PAGE as USER_PAGE
-from .waits import eventually, has_count, has_text, hidden
+from .waits import eventually, has_count, has_text, hidden, recorded
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -185,6 +187,88 @@ def test_a_hidden_tab_is_not_read_and_catches_up_when_chosen(page, component_ori
     assert reads == []
     page.get_by_role("tab", name="Timeline").click()
     page.mouse.move(VIEWPORT["width"] - 2, 2)
+    has_text(page.locator(FIRST_LINE), "Handled")
+    assert len(reads) == 1
+
+
+SHOWN = """() => [...document.querySelectorAll("[role=tabpanel]:not([hidden])")]
+  .map((panel) => panel.dataset.tabPanel).join()"""
+
+
+def test_choosing_another_tab_drops_the_read_on_its_way(page, component_origin):
+    """The minute's read is on its way when the reader chooses the Family
+    tab, drawn before: its late answer changes neither the address nor the
+    panel shown (#3112). Choosing the Timeline again reads it once more, at
+    once, and the new lines come in."""
+    opened(page, component_origin)
+    family = page.get_by_role("tab", name="Family", exact=True)
+    timeline = page.get_by_role("tab", name="Timeline", exact=True)
+    family.click()
+    eventually(page, SHOWN, "family")
+    held, served = [], []
+    path = urlsplit(component_origin + ADMIN).path
+
+    def handle(route):
+        """Hold the first passive read, answer later ones with ``LIVE``."""
+        if route.request.headers.get("x-parishkit-read") != "passive":
+            route.continue_()
+        elif not held:
+            held.append(route)
+        else:
+            served.append(route.request.url)
+            route.fulfill(response=route.fetch(url=component_origin + LIVE))
+
+    page.route(lambda url: urlsplit(url).path == path, handle)
+    timeline.click()
+    recorded(page, held, 1)
+    family.click()
+    eventually(page, SHOWN, "family")
+    from playwright.sync_api import Error
+
+    # The answer arrives now, unless the page already gave the read up.
+    answer = held[0].fetch(url=component_origin + LIVE)
+    with suppress(Error):
+        held[0].fulfill(response=answer)
+    page.wait_for_timeout(500)
+    assert page.evaluate(SHOWN) == "family"
+    assert page.url.removeprefix(component_origin).split("#")[0] == TAB["family"]
+    assert served == []
+    timeline.click()
+    has_text(page.locator(FIRST_LINE), "Handled")
+    assert len(served) == 1
+    assert page.evaluate(SHOWN) == "timeline"
+    assert page.evaluate(MARKED) == "kept"
+
+
+# Put a page number box, changed but not applied, in a region of the page:
+# the Timeline table's own, in the shown tab, or a new one outside the tabs.
+UNAPPLIED = """(place) => {
+  let region = document.getElementById("table");
+  if (place === "outside the tabs") {
+    region = document.createElement("div");
+    region.id = "outside";
+    region.setAttribute("data-in-place-region", "");
+    document.querySelector("main").append(region);
+  }
+  region.insertAdjacentHTML("beforeend", '<input type="number" id="typed" value="1">');
+  document.getElementById("typed").value = "2";
+}"""
+
+
+@pytest.mark.parametrize("place", ["in the shown tab", "outside the tabs"])
+def test_an_unapplied_change_still_holds_the_read(page, component_origin, place):
+    """A value typed but not applied holds the read when it is in the shown
+    tab or outside the tabs, where a re-read would replace it, until it is
+    put back."""
+    opened(page, component_origin)
+    reads = passive_reads(page, component_origin)
+    page.evaluate(UNAPPLIED, place)
+    page.clock.fast_forward(TICK)
+    page.wait_for_timeout(300)
+    assert reads == []
+    assert page.locator("#typed").input_value() == "2"
+    page.evaluate("document.getElementById('typed').value = '1'")
+    page.clock.fast_forward(TICK)
     has_text(page.locator(FIRST_LINE), "Handled")
     assert len(reads) == 1
 

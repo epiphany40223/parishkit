@@ -1,0 +1,28 @@
+/*
+ * The Parish data group's Ministries page on the converted Admin base, in
+ * the family look (#3072, A6 of #2420; slice 2), with its three tab
+ * panels: Catalog, Leaders and Leaders by Ministry
+ * (ministries-catalog.html, ministries-leaders.html,
+ * ministries-by-ministry.html, which only this page draws).
+ *
+ * The page wraps its tabs in .ministries-page, and every rule here is held
+ * to it, so nothing reaches another converted page. The tab row and panel
+ * area, the filter bar, the table navigator, sort headings, tables, the
+ * export row and the part status notice are the shared partials', drawn by
+ * stewardship-parts.css, as are the two cell parts these tables share with
+ * the Users page: a value cut short with an ellipsis (.cell-ellipsis,
+ * shown whole in its title on hover, UI-R-030) and a list of Ministry or
+ * leader names (.name-list). This sheet only spaces each panel's parts.
+ * Behaviour stays in ui-v1.js, through data attributes. Linked from this
+ * page's head block only; tokens only (test_converted_pages.py).
+ * Specification:
+ * docs/specs/stewardship/ui/spec.md, "Which pages this governs".
+ */
+
+/* ---- The panels ---------------------------------------------------------- */
+
+/* A drawn panel's parts a step apart, as one column: a gap, so a part that
+   is not drawn leaves no space, and a part's own margins add none. A
+   hidden panel (a tab not chosen yet) stays hidden. */
+.ministries-page .tabs-panel:not([hidden]) { display: flex; flex-direction: column; gap: var(--s4); }
+.ministries-page .tabs-panel > :is(p, form, .export-pane) { margin: 0; }

@@ -1342,7 +1342,9 @@ the campaign's name and Counted at, then, in the Timeline tab, a summary that bo
   disabled button with its reason beside it when the
   Family has no code for the campaign, when the campaign is not the current
   one, or when ParishSoft no longer lists the Family as active and
-  registered (#1331), the refusals Open form's hand-off makes (below).
+  registered (#1331), and while the campaign itself refuses it
+  ([when Open form is unavailable](#open-form), #3142), the refusals Open
+  form's hand-off makes.
 
 While the Family is in the campaign's No-reminders WorkGroup, both roles see
 "Reminders skipped: in ParishSoft WorkGroup" with its name: the WorkGroup
@@ -1682,9 +1684,11 @@ reduced view keeps none, and Ministry leaders still cannot open the page
 ([#529](https://github.com/epiphany40223/parishkit/issues/529)). It is a
 CSRF-protected POST, from the [timeline](#timeline) or the directory, for
 users who may see Family codes (Administrators, and Staff with the
-[Family pledges designation](../spec.md#family-pledges-designation)); it is refused, with one plain page that
-gives no reason, unless the system is in Production and the Family is in the
-current campaign with a code. A signed-in Admin's refusal is audited as a
+[Family pledges designation](../spec.md#family-pledges-designation)); it is refused, with one plain page, unless the Family is in the current
+campaign with a code, may use the Family form, and the campaign admits Open
+form now ([below](#open-form-after-the-campaign-closes)). The page names the
+reason only to a user who may open forms; otherwise it gives none. A
+signed-in Admin's refusal is audited as a
 denied `family_form_opened` (the Admin and the Family asked for, no reason).
 The POST carries the address of the page it was clicked on as `next`, and
 Back from the new tab returns there: only the Active parishioner family
@@ -1719,10 +1723,10 @@ request of that Family session is refused as an ended Family session's is,
 so nothing more can be submitted in it. Access is judged at each request,
 not when it changes: a loss undone before the session's next request (a
 designation removed by mistake and given back, say) ends nothing. The tab
-shows the standard "Your session has ended" notice, saying its unsubmitted
-changes are not saved, at its first refused request
-([when the session ends](../parishioner-portal/spec.md#form-state-and-navigation)):
-its presence beat (within 30 seconds while the tab is visible), a
+shows the "Your session has ended" screen, in its
+[words for Staff](../parishioner-portal/spec.md#form-state-and-navigation),
+at its first refused request: its presence beat (within 30 seconds while the
+tab is visible), a
 keepalive, a form load or Submit. The end is recorded (the session revoked,
 and "Session ended" on the Timeline) by the first refused Family page load,
 presence beat or keepalive. A refused form load or Submit records nothing,
@@ -1741,7 +1745,24 @@ created, replaced or cancelled, so emailed codes and links keep working.
 The Family-side refusal page names no reason ("This Open form request did
 not work. Choose Open form again in the Admin portal."), so it never
 misleads; the Timeline's disabled Open form, with its reason, is where a
-lasting reason shows.
+lasting reason shows. Under those words is the page's one action, a
+full-width **Return to the Admin portal** button to the Admin portal's Home
+([#3096](https://github.com/epiphany40223/parishkit/issues/3096)).
+
+The form in a session Open form started looks like the Family's own, so a
+notice at the top marks it: "Opened by parish staff with Open form.
+Responses submitted here are marked as entered by Staff."
+([#3096](https://github.com/epiphany40223/parishkit/issues/3096)). It
+follows the [Testing banner](../parishioner-portal/spec.md#testing-mode)'s
+rules: an icon beside its words, never colour alone, on every step, Review,
+the thank-you page and the form's status screens. It is an information
+notice, not a warning, and sits directly under the Testing banner when both
+show. The server draws it, and the ended screen's words for Staff, when the
+page is served, from the session's own record of who opened it
+(`assisted_by_id`), never from anything the browser sends. Both are display
+only: they decide nothing about who may open, see or submit the form. A
+Family's own page is served without them, not with them hidden, so it never
+holds a link to the Admin portal.
 
 Open form also works in Testing mode for the current draft
 campaign while the portal admits Testing sign-ins, which is before the
@@ -1751,6 +1772,42 @@ it signs in with the
 Family's real code into a Testing session of the current rehearsal, so its
 response is a Testing response, its receipt goes to the Testing recipient,
 and go-live deletes it with the other Testing data.
+
+Where Open form would be refused, the page says so before the click
+([#3142](https://github.com/epiphany40223/parishkit/issues/3142)). One server
+rule (`assisted_entry.refusal`) decides for the Timeline, a user's Timeline,
+the directory and the Open form POST, which refuses for the same reasons
+before it stores a hand-off. For the campaign it reads the admission the
+hand-off itself applies (`lifecycle.staff_entry_admitted`) and names why it
+says no (`lifecycle.staff_entry_refusal`), so the pages and the hand-off
+agree on the campaign's dates and state. The reasons, each shown in these
+words:
+
+| When | Words |
+| --- | --- |
+| The Family has no code | Not available: this Family has no code for this campaign. |
+| Another campaign | Not available: this is not the current campaign. |
+| The Family left the campaign | Not available: in the latest ParishSoft data this Family is no longer in this campaign, so it can't use the Family form. |
+| Before the start date, in Production | Not available until the campaign starts on (date). |
+| A Testing draft whose end has passed | Not available: this Testing campaign's dates have passed. |
+| An archived campaign | Not available: this campaign is archived. |
+| A restore review | Not available while a restore review is under way. |
+| Any other refusal of the campaign | Not available for this campaign now. |
+
+A Family's own reason comes before the campaign's, since the start date does
+not cure it. The date is the campaign's start date, a
+[calendar date](../ui-conventions/spec.md#dates-and-times) that is never
+shifted. The [directory](#campaign-family-directory) shows only the
+campaign's reason. Only users who may use Open form see any of this. The
+Admin-side refusal page gives everyone else "This Family's form cannot be
+opened now." in the reason's place, as it does when the reason is not known (a
+Family it cannot find, or a service that is down). Either way it ends "Close
+this tab and reload the Admin portal.", never advice to try again: a reloaded
+page offers Open form only if the campaign's dates and state allow it.
+A refusal that comes from neither is not foretold: the Family-side page makes
+it, with no reason. Two cases are known: one during go-live's own steps, and
+one in a Testing draft that has no rehearsal yet, until the scheduler's next
+pass creates it.
 
 ##### Open form after the campaign closes
 
@@ -1799,8 +1856,8 @@ own code, link or session.
   [review pipeline](../review-pipeline/spec.md#submitted-stage) like any
   other. Scheduled Family mail stays off after close. The Timeline and the
   directory keep offering Open form after close; it shows unavailable, with
-  its reason, only where it genuinely cannot be used (no code, Testing, not
-  the current campaign, a Family no longer in it).
+  its reason, only where it genuinely cannot be used
+  ([above](#open-form)).
 - **Late.** A response submitted at or after the campaign's end is late.
   Its Timeline line's detail adds "Late: after the campaign closed", and
   every [review worklist](../review-pipeline/spec.md#review-worklist) row
@@ -2126,7 +2183,13 @@ its length never moves a control. Each row has the Family's name,
 Family DUID (in its own column, headed "Family DUID"), envelope number,
 manual code, current email eligibility/deliverability, and whether the Family
 has a current live response (Responded, noting when that response is one
-Staff entered through [Open form](#open-form)). The columns follow the shared order,
+Staff entered through [Open form](#open-form)). While the campaign refuses
+Open form ([the reasons](#open-form)), the page says why once, under the
+count line ("Open form: Not available until the campaign starts on (date)."),
+and each row keeps its Open form button in the same place, unavailable but
+focusable, described by that sentence and showing it in the shared
+[unavailable-control tip](../ui-conventions/spec.md#row-actions-and-confirmation);
+both follow each in-place Apply, sort and page. The columns follow the shared order,
 most relevant column first
 ([#932](https://github.com/epiphany40223/parishkit/issues/932)). The
 directory is a Family table, so Family (the row header) leads, then Family
@@ -2208,6 +2271,10 @@ For Administrators the notice links "Try the Family form as a chosen Family",
 the chosen-Family test send they alone may open; Staff get no link and are told
 to ask an Administrator for a test invitation
 ([#591](https://github.com/epiphany40223/parishkit/issues/591)).
+While the campaign refuses [Open form](#open-form), no
+code opens the form either, so the directory's notice keeps only the warning
+not to give out codes, and leaves out the test invitation and the link
+([#3142](https://github.com/epiphany40223/parishkit/issues/3142)).
 
 The manual code is intentionally a low-sensitivity, campaign-bound access
 mechanism. Admin and Staff already hold broader parish-data access, and the code

@@ -41,6 +41,9 @@ pytestmark = pytest.mark.django_db(transaction=True)
 ORIGIN = {"HTTP_ORIGIN": "http://testserver"}
 HANDOFF = re.compile(rb'name="handoff" value="([A-Za-z0-9_-]{43})"')
 RETURN = re.compile(rb'data-return="([^"]*)"')
+# Open form's notice on the form, and the way back for Staff (#3096).
+MARK = b"Opened by parish staff with Open form."
+BACK = b'href="/admin/">Return to the Admin portal</a>'
 
 
 def respond(harness):
@@ -115,7 +118,8 @@ def test_open_form_marks_the_response_as_entered_by_staff(
 
     # Another browser cannot redeem it (no binding cookie), and that spends it.
     stranger = Client()
-    assert redeem(stranger, secret).status_code == 403
+    refused = redeem(stranger, secret)
+    assert refused.status_code == 403 and refused.content.count(BACK) == 1
     assert redeem(admin, secret).status_code == 403
     # Another site's page cannot post one; that refusal reads nothing, so the
     # Admin's own tab can still use it.
@@ -143,6 +147,14 @@ def test_open_form_marks_the_response_as_entered_by_staff(
     assisted = AuditEvent.objects.get(event_type="family_assisted_login")
     assert assisted.subject_id == session.pk and assisted.actor_id == admin_id
     assert list(FamilyEngagement.objects.filter(family=family).values()) == engagement
+    # The form says who opened it (#3096); the Family's own page does not,
+    # whatever its browser asks for, and names no way to the Admin portal.
+    page = as_web(admin.get, "/family/")
+    assert page.status_code == 200 and MARK in page.content
+    assert page.content.count(BACK) == 1 and b"Sign in again" not in page.content
+    own = as_web(harness.client.get, "/family/?assisted=true")
+    assert own.status_code == 200 and b"Sign in again" in own.content
+    assert MARK not in own.content and b"/admin" not in own.content
     # Replaying the same hand-off starts nothing.
     sessions = FamilySession.objects.count()
     assert redeem(admin, secret).status_code == 403
@@ -206,6 +218,9 @@ def test_open_form_is_refused_outside_its_scope(live_response_service, google):
     response, secret = open_form(admin, unknown)
     assert response.status_code == 403 and secret is None
     assert b"Open form not available" in response.content
+    # It cannot tell why, so it names no reason (#3142).
+    assert b"cannot be opened now" in response.content
+    assert b"Not available" not in response.content
     # The refusal is audited as denied, naming the Admin and what was asked.
     refused = AuditEvent.objects.get(event_type="family_form_opened")
     assert refused.subject_id == unknown and refused.actor_id is not None
@@ -258,14 +273,17 @@ def test_open_form_opens_a_testing_session_before_go_live(response_service, goog
     assert session.rehearsal_epoch_id == epoch is not None
     assert session.assisted_by_id is not None
     form = as_web(admin.get, "/family/")
-    assert form.status_code == 200 and b"Testing mode" in form.content
+    assert form.status_code == 200
+    # The Testing banner first, then Open form's notice (#3096).
+    assert 0 < form.content.index(b"Testing mode") < form.content.index(MARK)
 
 
 def test_open_form_in_testing_needs_the_portal_to_admit_testing_sign_ins(
     response_service, google
 ):
-    """After the draft's end, or without a rehearsal, nothing opens. Before
-    its start the form opens (test_testing_before_start_postgresql.py)."""
+    """After the draft's end, or without a rehearsal, nothing opens, even with
+    a hand-off made while it still could. Before its start the form opens
+    (test_testing_before_start_postgresql.py)."""
     from .campaign_builders import campaign_clock
 
     harness = response_service
@@ -285,6 +303,157 @@ def test_open_form_in_testing_needs_the_portal_to_admit_testing_sign_ins(
         )
     assert redeem(admin, secret).status_code == 403
     assert FamilySession.objects.count() == sessions
+
+
+REASON = "Not available until the campaign starts on "
+PASSED = "Not available: this Testing campaign's dates have passed."
+
+
+def pages(browser, family):
+    """The Timeline's and the directory's whole bodies, as text."""
+    found = []
+    for address in (f"/admin/reports/families/{family}/", "/admin/reports/families/"):
+        response, body = as_web(get, browser, address)
+        assert response.status_code == 200
+        found.append(html.unescape(body.decode()))
+    return found
+
+
+def refused_with(browser, family, sentence):
+    """POST Open form; it names ``sentence``, stores nothing and is denied."""
+    denied = AuditEvent.objects.filter(event_type="family_form_opened")
+    before = set(denied.values_list("pk", flat=True))
+    response, secret = open_form(browser, family)
+    assert response.status_code == 403 and secret is None
+    assert assisted_entry.BINDING_COOKIE not in response.cookies
+    shown = html.unescape(response.content.decode())
+    assert f"{sentence} Close this tab and reload the Admin portal." in shown
+    assert "cannot be opened now" not in shown
+    event = denied.exclude(pk__in=before).get()
+    assert event.subject_id == family and event.actor_id is not None
+    assert event.auditcontext.context == {"outcome": "denied"}
+
+
+def test_open_form_says_why_until_the_campaign_starts(live_response_service, google):
+    """#3142: before the start in Production, every page and the POST give the
+    campaign's start date; from the start on, each works.
+    """
+    from datetime import timedelta
+
+    from .campaign_builders import campaign_clock
+
+    harness = live_response_service
+    family = FamilyCampaign.objects.get(campaign=harness.campaign, family_duid=1)
+    admin, _ = signed_in()
+    dates = harness.campaign.active_configuration
+    start = dates.start_date
+    sentence = f"{REASON}{start:%B} {start.day}, {start.year}."
+    with campaign_clock(dates.starts_at - timedelta(microseconds=1)):
+        for body in pages(admin, family.pk):
+            # Said once in view; the directory's button also holds it as its tip.
+            assert body.count(f">{sentence}</span>") == 1
+            assert "data-open-form " not in body and "/open-form/" not in body
+        refused_with(admin, family.pk, sentence)
+    with campaign_clock(dates.starts_at):
+        for body in pages(admin, family.pk):
+            assert REASON not in body and "data-open-form " in body
+        response, secret = open_form(admin, family.pk)
+        assert response.status_code == 200 and secret
+
+
+def test_open_form_is_offered_in_testing_before_the_start(response_service, google):
+    """#3143: a Testing draft offers Open form before its start, with no
+    reason on either page, and the POST makes a hand-off."""
+    from datetime import timedelta
+
+    from .campaign_builders import campaign_clock
+
+    harness = response_service
+    family = FamilyCampaign.objects.get(campaign=harness.campaign, family_duid=1)
+    admin, _ = signed_in()
+    starts = harness.campaign.active_configuration.starts_at
+    with campaign_clock(starts - timedelta(days=1)):
+        for body in pages(admin, family.pk):
+            assert REASON not in body and "data-open-form " in body
+        response, secret = open_form(admin, family.pk)
+    assert response.status_code == 200 and secret
+
+
+def test_open_form_says_a_testing_campaigns_dates_have_passed(response_service, google):
+    """#3142: at a draft's end in Testing the reason is that its dates passed."""
+    from .campaign_builders import campaign_clock
+
+    harness = response_service
+    family = FamilyCampaign.objects.get(campaign=harness.campaign, family_duid=1)
+    admin, _ = signed_in()
+    with campaign_clock(harness.campaign.active_configuration.ends_at):
+        for body in pages(admin, family.pk):
+            assert body.count(f">{PASSED}</span>") == 1
+            assert "/open-form/" not in body
+        refused_with(admin, family.pk, PASSED)
+
+
+def test_a_familys_own_reason_comes_before_the_campaigns(live_response_service, google):
+    """#3142: a Family out of the campaign is told that, not a start date that
+    would not help it, and the POST agrees with its Timeline."""
+    from datetime import timedelta
+
+    from .campaign_builders import campaign_clock
+
+    harness = live_response_service
+    family = FamilyCampaign.objects.get(campaign=harness.campaign, family_duid=1)
+    admin, _ = signed_in()
+    with unguarded():
+        FamilyCampaign.objects.filter(pk=family.pk).update(
+            portal_eligible=False, version=family.version + 1
+        )
+    sentence = str(assisted_entry.REASONS["not_eligible"])
+    starts = harness.campaign.active_configuration.starts_at
+    with campaign_clock(starts - timedelta(days=1)):
+        _, body = as_web(get, admin, f"/admin/reports/families/{family.pk}/")
+        body = html.unescape(body.decode())
+        assert body.count(sentence) == 1 and REASON not in body
+        refused_with(admin, family.pk, sentence)
+
+
+def test_a_user_who_may_not_open_forms_learns_no_reason(
+    live_response_service, google, monkeypatch
+):
+    """#3142: before the start, a reader without Family codes sees no sentence
+    on either page, and the POST gives the general words only."""
+    from datetime import timedelta
+
+    from parishkit.stewardship.accounts import policy
+
+    from .campaign_builders import campaign_clock
+
+    harness = live_response_service
+    family = FamilyCampaign.objects.get(campaign=harness.campaign, family_duid=1)
+    admin, _ = signed_in()
+    allows = policy.allows
+
+    def without_codes(principal, capability, *args, **kwargs):
+        """The real policy, without Family codes for anyone."""
+        return capability is not policy.Capability.FAMILY_CODES and allows(
+            principal, capability, *args, **kwargs
+        )
+
+    for module in (
+        "accounts.assisted_entry",
+        "reports.directory_views",
+        "reports.timeline_views",
+    ):
+        monkeypatch.setattr(f"parishkit.stewardship.{module}.allows", without_codes)
+    starts = harness.campaign.active_configuration.starts_at
+    with campaign_clock(starts - timedelta(days=1)):
+        for body in pages(admin, family.pk):
+            assert "campaign starts on" not in body and "open-form" not in body
+        response, secret = open_form(admin, family.pk)
+    assert response.status_code == 403 and secret is None
+    shown = response.content.decode()
+    assert "cannot be opened now" in shown and "Not available" not in shown
+    denied = AuditEvent.objects.get(event_type="family_form_opened")
+    assert denied.auditcontext.context == {"outcome": "denied"}
 
 
 def test_a_hand_off_made_in_testing_never_opens_a_production_session(

@@ -28,12 +28,17 @@ When a Family phones, choose **Open form** beside its code. The form opens in
 a new tab, signed in as that Family, in place of any other Family's form open
 in this browser. Your own sign-in is unaffected.
 
-What you submit is marked as entered by Staff. After the campaign closes it
-still works, and the answer is marked Late.
+What you submit is marked as entered by Staff, and a notice at the top of the
+form says so. After the campaign closes it still works, and the answer is
+marked Late.
+
+After go-live, **Open form** is greyed until the campaign starts, and a line
+above the table gives the start date.
 
 In [Testing mode](help:glossary#testing-mode), codes and **Open form** already
-work, before the campaign starts too, and keep working after go-live. But going
-live deletes the answers given in Testing. So don't give a code to a Family before go-live.
+work, before the campaign starts too, and go-live doesn't change the codes. But
+going live deletes the answers given in Testing. So don't give a code to a
+Family before go-live.
 
 ## See how mail reaches a Family {#reach}
 

@@ -264,8 +264,8 @@
   const clearFieldError = (field) => {
     // A choice group Django renders as a fieldset (use_fieldset widgets)
     // marks each input but describes the fieldset, so its message is found
-    // there, and every input in it clears together. No Admin form uses one
-    // yet; this keeps the rule true when one does.
+    // there, and every input in it clears together (Create the campaign's
+    // and Campaign settings' groups of boxes and radios, #3065, #3066).
     const group = errorMessages(field).length ? null : field.closest("fieldset");
     const messages = errorMessages(group || field);
     const fields = new Set([field]);
@@ -358,6 +358,14 @@
       field.addEventListener("change", edited);
       field.addEventListener("blur", () => {
         if (!field.willValidate) return;
+        // A box only waiting for its group's first tick, in a require-one
+        // group with a reserved line, is marked by that group's live check
+        // (sayRequireOne): every box at once, with its words, once focus
+        // leaves the group, never one box by itself as the reader tabs
+        // through it (#3066 review).
+        const group = field.closest("[data-require-one][id]");
+        if (field.hasAttribute("data-require-one-missing") && group
+          && document.getElementById(`${group.id}_error`)?.matches(".errorlist")) return;
         const invalid = field.hasAttribute("data-field-error") || !field.validity.valid;
         field.setAttribute("aria-invalid", String(invalid));
         if (invalid && !field.hasAttribute("data-field-error")) {
@@ -1339,6 +1347,9 @@
   // region, so a newer choice anywhere supersedes an older one, and an older
   // response can never overwrite a newer swap.
   let tableRequest = null; // the AbortController of the request in flight
+  // The latest request's controller when it is an automatic re-read (the
+  // reader did not ask for it), else null.
+  let automaticRequest = null;
   // The region the latest request marked aria-busy. An aborted request
   // leaves the mark only when that newer request owns the same region.
   let busyRegion = null;
@@ -1906,6 +1917,7 @@
     tableRequest?.abort();
     const controller = new AbortController();
     tableRequest = controller;
+    automaticRequest = options.background ? controller : null;
     const form = options.form || null;
     if (form) {
       saving = controller;
@@ -2680,10 +2692,18 @@
       // Another tab's panel still loading is overtaken, so its answer can
       // neither show that panel nor take focus. Its region keeps no busy
       // mark: the aborted request leaves it to a newer request, and there
-      // is none. Any other read in flight (a control inside a panel) is
-      // left to finish, as its region is that panel's own.
-      if (tableRequest && busyRegion?.matches("[role=tabpanel]:not([data-tab-loaded])")) {
+      // is none. An automatic re-read is overtaken too: its answer would
+      // put its own tab's address back and, when it redraws a whole panel
+      // (Ministries' leaders, #3112), show that panel beside this one; it
+      // is read again once its tab is chosen. Any other read in flight (a
+      // control inside a panel) is left to finish, as its region is that
+      // panel's own.
+      if (tableRequest && (tableRequest === automaticRequest
+          || busyRegion?.matches("[role=tabpanel]:not([data-tab-loaded])"))) {
         tableRequest.abort();
+        // Nothing is in flight now, so a read for this tab (below) need not
+        // wait; refreshTable's own clean-up comes later.
+        tableRequest = null;
         busyRegion.removeAttribute("aria-busy");
       }
       // A click does not focus a link in every engine (Safari).
@@ -2691,6 +2711,10 @@
       // A panel that updates itself (the hub's Timeline, #2197) was not
       // read while hidden: it catches up at once.
       if (panel.querySelector("a[data-reread-every][data-in-place][href]")) rereadNow();
+      // So does one whose notice settled meanwhile (Ministries' leaders can
+      // be read now, #3112): its follow-up link waited for this.
+      const settled = panel.querySelector("[data-live-status]:not([data-live-pending]) a[data-reread]");
+      if (settled) followUp(settled);
       return;
     }
     // With no usable answer the page is loaded the ordinary way. The address
@@ -2747,6 +2771,19 @@
     const tab = tabs.find((each) => each.dataset.tab === key)
       || tabs.find((each) => each.dataset.tab === row.dataset.tabsDefault) || tabs[0];
     if (tab) chooseTab(tab, true);
+  });
+  // A load draws each tab row scrolled to its start, so on a phone a chosen
+  // tab past the row's edge (Leaders by Ministry, #3072) would show cut
+  // short. Only the row's own box scrolls, as for the arrows above, to
+  // bring the tab whole into view, or its start when it is wider than the
+  // row. scrollIntoView is not used: it would also scroll the page to a row
+  // below the window's foot.
+  document.querySelectorAll(TAB_ROW).forEach((row) => {
+    const tab = row.querySelector(":scope > [role=tab][aria-selected=true]");
+    if (!tab) return;
+    const box = tab.getBoundingClientRect();
+    const edge = row.getBoundingClientRect();
+    row.scrollLeft += Math.min(box.left - edge.left, Math.max(0, box.right - edge.right));
   });
   // Clear filters (#1651, UX conventions "Clear filters"): the button
   // beside a filter form's apply button (components/filter-actions.html)
@@ -3634,9 +3671,11 @@
     // data-admin-chrome), and the session dialog hold a notice or a
     // role="status"/"alert" of their own. A hidden notice says nothing
     // either. Chrome that is not marked would still win. (.admin-status
-    // marked the counts before #2663.)
+    // marked the counts before #2663.) A sign-in refusal (denied.html, whose
+    // content is .sign-in-page) speaks to someone signing in, not to a
+    // reader at an Export button, so the status's default is said (#3076).
     const node = [...parsed.querySelectorAll("main [role=alert], main [role=status], main .notice-error")]
-      .find((found) => !found.closest(".admin-status, [data-admin-chrome], dialog, [hidden]"));
+      .find((found) => !found.closest(".admin-status, [data-admin-chrome], .sign-in-page, dialog, [hidden]"));
     const sentence = node && (node.matches("p") ? node : node.querySelector("p") || node);
     return twoSentences(sentence?.textContent) || refusalText(status, "");
   };
@@ -4097,11 +4136,18 @@
   // A control whose own region is one a re-read never replaces (a tab
   // panel, data-in-place-own: the hub Timeline's filter bar, whose applied
   // Kind differs from the one first drawn, #2197) never holds a read either.
+  // Nor does one in a tab that is not shown (inHiddenTab, below).
   const unapplied = () => [...document.querySelectorAll(REGIONS)].some((region) =>
     [...region.querySelectorAll("input, select, textarea")].some((node) =>
       node.type !== "hidden" && !node.matches("select[data-pane-select]")
-      && !node.closest(REGIONS).hasAttribute("data-in-place-own")
+      && !node.closest(REGIONS).hasAttribute("data-in-place-own") && !inHiddenTab(node)
       && controlValue(node, true) !== controlValue(node, false)));
+  // Whether ``node`` is in a tab panel that is not shown. The server draws
+  // only the chosen tab's panel, so a re-read leaves every other one as it
+  // is: a page number typed there is kept, and neither it nor focus or
+  // selected text left there may hold the shown tab's re-read (#3112).
+  const inHiddenTab = (node) => Boolean((node instanceof Element ? node : node?.parentElement)
+    ?.closest("[role=tabpanel][hidden]"));
   const readerBusy = () => {
     // Whether a periodic re-read would get in the reader's way now: another
     // in-place request is in flight, the reader is mid-edit in a region the
@@ -4112,9 +4158,10 @@
     const active = document.activeElement;
     const selection = window.getSelection ? window.getSelection() : null;
     return Boolean(tableRequest || saving
-      || (active && active.closest(REGIONS) && isTextEntry(active))
+      || (active && active.closest(REGIONS) && isTextEntry(active) && !inHiddenTab(active))
       || unapplied()
-      || (selection && !selection.isCollapsed)
+      || (selection && !selection.isCollapsed
+        && !inHiddenTab(selection.getRangeAt(0).commonAncestorContainer))
       || document.querySelector("dialog[open]"));
   };
   // Sent with a periodic re-read whose region carries data-reread-seen
@@ -4281,10 +4328,16 @@
       if (outcome !== "hidden") followTimer = window.setTimeout(followNow, REREAD_MIN_MS);
     });
   };
-  document.addEventListener("parishkit:reread", (event) => {
-    if (!(event.target instanceof HTMLAnchorElement)) return;
-    follow = event.target;
+  const followUp = (link) => {
+    // Follow ``link`` now. Only one is followed at a time, so one in a tab
+    // panel that is not shown must not take the place of the shown tab's:
+    // it waits there until its tab is chosen (chooseTab, #3112).
+    if (link.closest("[role=tabpanel][hidden]")) return;
+    follow = link;
     followNow();
+  };
+  document.addEventListener("parishkit:reread", (event) => {
+    if (event.target instanceof HTMLAnchorElement) followUp(event.target);
   });
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") {
@@ -4736,16 +4789,20 @@
     }
   };
   // Every such group is checked again after any change (a box, or a
-  // control that hides the group) and on pageshow. Changing or leaving
-  // one of its boxes reaches the group, as leaving a field lets the
-  // browser's own check mark it (wireValidity).
+  // control that hides the group) and on pageshow. Changing one of its
+  // boxes, or leaving the group, reaches it, as leaving a field lets the
+  // browser's own check mark it (wireValidity). Moving from one of its
+  // boxes to another (tabbing through a group that starts with none
+  // ticked) is still choosing, so it says nothing yet (#3066 review).
   const sayRequireOnes = () => document.querySelectorAll("[data-require-one][id]")
     .forEach(sayRequireOne);
   const reachRequireOne = (event) => {
     const box = event.target;
     const group = box instanceof HTMLInputElement && box.type === "checkbox"
       && box.closest("[data-require-one][id]");
-    if (group) requireOneReached.add(group);
+    const within = event.type === "focusout" && group
+      && event.relatedTarget instanceof Node && group.contains(event.relatedTarget);
+    if (group && !within) requireOneReached.add(group);
     sayRequireOnes();
   };
   document.addEventListener("change", reachRequireOne);
@@ -6828,6 +6885,9 @@
   };
   // Forms whose edits clear their pane's refusal: one listener each.
   const paneWatched = new WeakSet();
+  // The data-refusal-size copies beside a reserved error line's list.
+  const refusalSizes = (list) => [...(list.parentElement?.children || [])]
+    .filter((node) => node.matches("[data-refusal-size]"));
   // ``focus: false`` leaves focus to the caller when the answer has no
   // summary of its own (a refused in-place filter Apply, whose summary is
   // already in the swapped region).
@@ -6865,6 +6925,16 @@
       }
       live.replaceChildren(...[...list.childNodes].map((node) => document.importNode(node, true)));
       live.hidden = list.hidden;
+      // A reserved line's invisible copy of a refusal longer than the line's
+      // usual size (data-refusal-size, components/repeat-rule-error.html: a
+      // leader role a refresh removed) comes with the answer, so the line
+      // keeps that refusal's room once the first choice clears it. A copy
+      // is only ever added, so the line never shrinks (#3066 review).
+      if (live.parentElement?.matches(".field-error-line")) {
+        const kept = new Set(refusalSizes(live).map((node) => node.textContent));
+        refusalSizes(list).filter((node) => !kept.has(node.textContent))
+          .forEach((node) => live.before(document.importNode(node, true)));
+      }
     });
     // Each control (and a choice group's fieldset) the answer marks is
     // marked and described the same way; the mark clears on the next edit

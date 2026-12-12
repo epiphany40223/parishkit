@@ -287,9 +287,13 @@ def summary_errors(form):
     Review refused for its values answers with (status 400), which the page
     script places above the heading. The form itself is never replaced (its
     scripts and the reader's typing stay), so the summary names each field
-    and links to it. A hidden
-    field's error (a stale version) has nothing to link to. A formset's
-    errors are its own, then each row's.
+    and links to it: a group of radios or boxes, which has no one control,
+    by its first choice. A hidden
+    field's error (a stale version) has nothing to link to. A form's own
+    error links nowhere, unless the form says it at a group of its controls
+    (``summary_targets``, an error code to the field whose control the link
+    leads to: Campaign settings' modules, #3065). A formset's errors are its
+    own, then each row's.
     """
     if hasattr(form, "forms"):
         # A formset: its own errors, then each row's.
@@ -299,21 +303,42 @@ def summary_errors(form):
         for row in form.forms:
             errors.extend(summary_errors(row))
         return errors
+    targets = getattr(form, "summary_targets", {})
     errors = []
     for name, messages in form.errors.items():
         field = None if name == NON_FIELD_ERRORS else form[name]
-        for message in messages:
-            if field is None or field.is_hidden:
+        # An error list's items are its errors' words, in the order of its
+        # data (each a ValidationError, whose code is kept).
+        for error, message in zip(messages.data, messages, strict=True):
+            if field is None:
+                target = targets.get(getattr(error, "code", None))
+                errors.append(
+                    {
+                        "field_id": _link_target(form[target]) if target else None,
+                        "message": message,
+                    }
+                )
+            elif field.is_hidden:
                 errors.append({"field_id": None, "message": message})
             else:
                 errors.append(
                     {
-                        "field_id": field.id_for_label,
+                        "field_id": _link_target(field),
                         "message": _("%(label)s: %(message)s")
                         % {"label": field.label, "message": message},
                     }
                 )
     return errors
+
+
+def _link_target(field):
+    """The id an error summary's link for ``field`` leads to: its control,
+    or for a group of radios or boxes (whose own id is for no one control)
+    its first choice, so the link takes focus into the group (#3065)."""
+    if field.id_for_label:
+        return field.id_for_label
+    choices = field.subwidgets
+    return choices[0].id_for_label if choices else None
 
 
 def receipt_status(receipt):

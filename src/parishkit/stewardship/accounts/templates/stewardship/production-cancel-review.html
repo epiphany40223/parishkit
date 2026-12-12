@@ -18,9 +18,8 @@
     delivery paused; or another Administrator already cancelled.
 
   Only Production activation, a converted page (#2775), draws it: the
-  caution is a family warning notice with the warning icon (UI-R-022), in
-  the classic notice's tone, and the reason's label stands over its box,
-  with no line break between them.
+  caution is the family's irreversible caution (UI-R-024), and the reason's
+  label stands over its box, with no line break between them.
 {% endcomment %}{% url 'admin:delivery_control' as controls_url %}{% url 'admin:deliveries' as outgoing_url %}{% if review %}<div data-review-answer data-review-done="{% translate 'Go-live cancelled.' %}">
 <p>{% translate "Cancelling go-live cancels mail that has not been sent and makes this campaign a Testing draft again, so its settings can be changed." %}</p>
 <dl><dt>{% translate "Scheduled mail runs recorded" %}</dt><dd>{{ inventory.occurrences|number }}</dd>

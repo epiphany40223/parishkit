@@ -20,7 +20,8 @@ pytestmark = pytest.mark.parametrize(
     "fixture,home",
     [
         ("/not-found-admin", "Administration home"),
-        ("/not-found-family", "Family portal home"),
+        # The Family card's one way on (#3083).
+        ("/not-found-family", "Go to the sign-in page"),
     ],
 )
 def test_unknown_portal_address_shows_the_styled_page(

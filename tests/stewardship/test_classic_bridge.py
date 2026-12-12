@@ -61,14 +61,11 @@ SHARED_CLASSES = {
     "num",
     "panel",
     "spinner",
-    "tabs",
     "visually-hidden",
 }
-# Shared names that classic markup carries but ui-v1.css no longer names:
-# the shared tab component puts the family's tabs class on its row
-# (#2761), and ui-v1.css draws that row by its own tabs-list, so the
-# bridge must still take the family's tab look back there.
-MARKUP_ONLY = {"tabs"}
+# The family's tabs class is gone from this list: the shared tab component
+# that carries it (components/tabs.html) is drawn by converted pages alone
+# since Ministries converted (#3072), so no classic body holds a tab.
 SHARED_TOKENS = {"border", "radius", "warning-border"}
 # The classes {% button %} adds to a classic page's buttons.
 BUTTONS = {
@@ -98,7 +95,7 @@ SAME = {(".visually-hidden", "position"), ("[hidden]", "display")}
 
 def test_the_sheets_share_exactly_the_known_names():
     """A new shared class or token name must be bridged before it ships."""
-    assert class_names(FAMILY) & class_names(CLASSIC) == SHARED_CLASSES - MARKUP_ONLY
+    assert class_names(FAMILY) & class_names(CLASSIC) == SHARED_CLASSES
     family = {name for name, _ in TOKEN.findall(FAMILY)}
     classic = {name for name, _ in TOKEN.findall(CLASSIC)}
     assert family & classic == SHARED_TOKENS
@@ -164,14 +161,11 @@ def resets(css):
 
 def subject(selector):
     """The bridged selector that stands for a family ``selector``: its last
-    compound without states, or the two a tab needs. None when it names a
-    class no classic markup carries, so it cannot match there.
+    compound without states. None when it names a class no classic markup
+    carries, so it cannot match there.
     """
     if not set(re.findall(r"\.([\w-]+)", selector)) <= SHARED_CLASSES | BUTTONS:
         return None
-    if selector.startswith(".tabs "):
-        # A tab is a link or has the role; a state of it is one of the two.
-        return ".tabs a" if selector.startswith(".tabs a") else '.tabs [role="tab"]'
     plain = re.sub(r":[\w-]+(\([^)]*\))?", "", selector)
     parts = re.split(r"[\s>+]+", plain.strip())
     last = parts[-1]
@@ -366,9 +360,6 @@ def test_the_bridge_names_no_class_but_the_shared_ones():
         # Where a classic sheet shows a [hidden] element (below).
         "setup-saved-state",
         "setup-label-switch",
-        # Edit user's Family pledges lines (#3018).
-        "user-pledges",
-        "backup-key-clear",
         # The classic gate's panel, shown the same way (#2662).
         "js-required-panel",
         # The family's field, which classic templates still draw, reverted
@@ -459,8 +450,12 @@ def test_a_classic_sheet_that_shows_a_hidden_element_is_bridged():
     over every classic one, so the bridge's first layer repeats each classic
     rule that shows a hidden element: a new one must be bridged too."""
     found = {}
+    # A converted page's sheets never stand round a classic body, so a rule
+    # there that shows a hidden element needs no bridging (Edit user's
+    # Family pledges lines, stewardship-users.css, #3073).
+    skipped = {"classic-bridge.css", "stewardship-admin.css"} | CONVERTED_SHEETS
     for path in sorted(STATIC.glob("*.css")):
-        if path.name in {"classic-bridge.css", "stewardship-admin.css"}:
+        if path.name in skipped:
             continue
         for selectors, body in RULE.findall(read(path)):
             shown = re.search(r"display:\s*([\w-]+)", body)
@@ -473,18 +468,15 @@ def test_a_classic_sheet_that_shows_a_hidden_element_is_bridged():
     assert found == {
         ".setup-saved-state > [hidden]": "block",
         ".setup-label-switch > [hidden]": "block",
-        ".user-pledges > [hidden]": "block",
-        ".backup-key-clear[hidden]": "inline-block",
     }
     # Each is shown again inside .classic-body, the way its sheet shows it.
     first = BRIDGE.split("@layer classic-first {")[1].split("\n}")[0]
     bridged = {" ".join(s.split()): b.strip() for s, b in RULE.findall(first)}
     chart = ".chart[data-chart-state=failed] .chart-summary.visually-hidden"
-    setup = ":is(.setup-saved-state, .setup-label-switch, .user-pledges) > [hidden]"
+    setup = ":is(.setup-saved-state, .setup-label-switch) > [hidden]"
     assert bridged == {
         f".classic-body {chart}": "position: static !important;",
         f".classic-body {setup}": "display: block !important;",
-        ".classic-body .backup-key-clear[hidden]": "display: inline-block !important;",
         "html.js-required .js-required-panel": "display: block !important;",
     }
 
@@ -770,7 +762,6 @@ OUTRANKING = {
     # Shown again from the bridge's first layer (above).
     ("setup-v1.css", ".setup-saved-state > [hidden]"),
     ("setup-v1.css", ".setup-label-switch > [hidden]"),
-    ("ui-v1.css", ".user-pledges > [hidden]"),
 }
 # Stylesheets drawn in layers by the bridge, or by the shell itself.
 LAYERED = {"classic-bridge.css", "stewardship-accent.css", "stewardship-admin.css"}
@@ -886,7 +877,7 @@ def test_a_rule_that_outranks_the_guard_is_named():
         " :where(#main) .nav a { color: red; }"
         " #table-filters .filter-actions { margin: 0; }"
         " a[href='#top'] { color: red; }"
-        " .setup-load-result::before { content: none !important; }"
+        " .export-state-ready::before { content: none !important; }"
     )
     assert outranking({"new.css": sheet}, parts) == {
         ("new.css", ".sidebar a:hover"),

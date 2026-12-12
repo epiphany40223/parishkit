@@ -403,7 +403,8 @@ def refused_leader_roles(page, origin):
 
 def refused_family_groups(page, origin):
     """Create the campaign's Families in Advanced, refused for no Family
-    group ticked: a require-one wrapper around Django's own fieldset."""
+    group ticked: the require-one fieldset components/choice-group.html
+    draws, its refusal in the reserved line after its boxes (#3066)."""
     page.goto(origin + FAMILIES_GROUPS_REFUSED)
     box = page.locator('input[name="families_groups"]').first
     group = page.locator("[data-require-one]").filter(has=box)
@@ -462,8 +463,9 @@ def test_every_kind_of_require_one_group_is_outlined(
 ):
     """The other require-one groups the shared rule reaches, each in its own
     setting: Create the campaign's leader roles (inside Ministry
-    selections) and Family groups (a wrapper around Django's own fieldset,
-    label and refusal), and the pledge editor's share methods refused in
+    selections) and Family groups (each the require-one fieldset
+    components/choice-group.html draws, with its legend, boxes and reserved
+    refusal line, #3066), and the pledge editor's share methods refused in
     place inside its scrolling dialog. Each takes the same outline, in the
     error colour and uncut by any clipping ancestor, kept in forced
     colours, and the mark itself changes no size or place."""

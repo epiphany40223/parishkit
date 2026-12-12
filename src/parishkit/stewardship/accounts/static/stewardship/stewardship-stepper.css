@@ -12,11 +12,12 @@
  * (a disclosure on a narrow screen, always open from 64rem) and the
  * three-slot action row (UX conventions, "Stepper button row"), laid out
  * as the classic sheets lay them out, so nothing moves differently. It
- * does not draw the Load step's own reserved slots (ui-v1.css's
- * .campaign-load-* rules, such as the action row's Continue ghost on that
- * step): the Load step is still a classic page, and its converting part
- * brings them. Tokens only: family, accent and nothing of its own
- * (test_converted_pages.py). Specification: docs/specs/stewardship/ui/spec.md,
+ * does not draw the Load step's own reserved slots (the .campaign-load-*
+ * rules, such as the action row's Continue ghost on that step): they are
+ * the Load step's page sheet's, stewardship-refresh.css (#3071), since
+ * only that step draws them. Tokens only: family, accent and nothing of
+ * its own (test_converted_pages.py). Specification:
+ * docs/specs/stewardship/ui/spec.md,
  * "Which pages this governs".
  */
 

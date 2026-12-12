@@ -127,6 +127,7 @@ from .delivery_components import components as delivery_components
 from .digest_components import components as digest_components
 from .directory_components import components as directory_components
 from .directory_components import open_form_posts
+from .family_error_components import components as family_error_components
 from .family_test_components import components as family_test_components
 from .family_test_components import posts as family_test_posts
 from .financial_components import components as financial_components
@@ -211,6 +212,7 @@ from .setup_order_components import REDIRECTS as SETUP_ORDER_REDIRECTS
 from .setup_order_components import components as setup_order_components
 from .setup_signout_components import components as setup_signout_components
 from .shell_components import components as shell_components
+from .sign_in_components import components as sign_in_components
 from .signed_in_components import POSTS as SIGNED_IN_POSTS
 from .signed_in_components import components as signed_in_components
 from .source_form_components import components as source_form_components
@@ -739,6 +741,17 @@ def component_responses():
         "/family-testing": (
             "text/html",
             render_to_string("stewardship/family.html", context | {"testing": True}),
+        ),
+        # The form in a session Open form started (#3096).
+        "/family-assisted": (
+            "text/html",
+            render_to_string("stewardship/family.html", context | {"assisted": True}),
+        ),
+        "/family-assisted-testing": (
+            "text/html",
+            render_to_string(
+                "stewardship/family.html", context | {"assisted": True, "testing": True}
+            ),
         ),
         # The error summary (ui-v1.js) on a classic page; the Family sign-in
         # page, which once carried it, needs no script (#2633).
@@ -1726,9 +1739,7 @@ def component_responses():
             "/family-ended",
             "family-unavailable",
             {
-                "availability_message": (
-                    "This parish's census / stewardship campaign has ended."
-                ),
+                "availability_message": "2055 Stewardship Renewal has ended.",
                 "availability_content": "<p>Thank you for taking part.</p>",
                 "availability_ended": True,
             },
@@ -1738,8 +1749,11 @@ def component_responses():
             "/family-not-yet",
             "family-unavailable",
             {
-                "availability_message": "The campaign opens on January 5.",
+                "availability_message": (
+                    "2055 Stewardship Renewal opens on January 5, 2055."
+                ),
                 "availability_ended": False,
+                "availability_opens": True,
             },
         ),
         # Open form refused on the Family side (#529).
@@ -2264,6 +2278,7 @@ def component_responses():
     responses.update(user_timeline_components(context, admin))
     responses.update(security_components(context, admin))
     responses.update(not_found_components(context, admin))
+    responses.update(family_error_components(context, admin))
     responses.update(public_pages_components(context, admin))
     responses.update(go_live_components(context, admin))
     responses.update(pause_components(context, admin))
@@ -2329,6 +2344,7 @@ def component_responses():
     responses.update(home_start_components(context, admin))
     responses.update(automation_components(context, admin))
     responses.update(signed_in_components(context, admin))
+    responses.update(sign_in_components(context, admin))
     responses.update(help_components(context, admin))
     responses.update(stepper_components(context, admin))
     responses.update(refresh_schedule_components(context, admin, NOW))

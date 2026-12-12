@@ -68,11 +68,126 @@ def test_the_testing_banner_and_session_notices_are_family_notices():
     for notice in (
         'class="notice notice-warning family-testing" role="status"',
         'id="browser-unsupported" class="notice notice-danger" role="alert" hidden',
-        'id="session-warning" class="notice notice-warning" role="status"',
-        'id="session-expired" class="notice notice-danger" role="alert" hidden',
+        'id="session-warning" class="family-warning" hidden>\n'
+        '    <div class="notice notice-warning">',
+        'id="session-expired" class="family-ended" hidden>\n'
+        '    <div class="notice notice-danger" role="alert">',
     ):
         assert notice in html, notice
     assert html.count('<svg class="icon icon-lg" aria-hidden="true">') == 5
+
+
+def test_the_status_screens_words_and_actions():
+    """#3086: the screens' headings, the ended reasons, and their actions."""
+    html = page()
+    for words in (
+        'data-ended-text="Your session has ended"',
+        'data-failed-text="The form didn\'t load"',
+        "You were signed out after an hour without activity.",
+        "Your session reached its four-hour limit, so you were signed out.",
+        "You may have signed out in another tab or window.",
+        "Answers you had not submitted were not sent to the parish.",
+        "check your last submission time",
+        "use the personal link in your invitation email, or your Family code.",
+        "unless you keep working. Your answers aren't sent until you submit.",
+        "when your session reaches its four-hour limit.",
+        'data-left-text="{time} left."',
+        "Keeping you signed in…",
+        "Your session couldn't be extended. Check your connection, then try again.",
+    ):
+        assert words in html, words
+    # Sign in again is one full-width primary link to the sign-in page; Stay
+    # signed in is a button in the warning, which is in the bar with the
+    # button row, after the flow; the warning's words have a polite status.
+    sign_in = '<a class="button fam-block btn btn-primary" href="/">Sign in again</a>'
+    assert sign_in in html
+    assert re.search(
+        r'<button type="button" class="[^"]*\bnotice-action\b[^"]*\bbtn\b[^"]*"'
+        r"[^>]* data-session-stay>Stay signed in</button>",
+        html,
+    )
+    dock = html.index('<div class="family-dock">')
+    assert html.index("</form>", html.index('id="family-cancel"')) < dock
+    assert (
+        dock
+        < html.index('id="session-warning"')
+        < html.index("data-session-announce")
+        < html.index('id="family-actions"')
+    )
+    assert '<p class="visually-hidden" role="status" data-session-announce>' in html
+    # Stay signed in's working line (the shared spinner and words) and its
+    # error line sit above the button, in the notice's words (#3086).
+    working = html.index("data-session-stay-working hidden>")
+    assert (
+        html.index("data-session-warning-text")
+        < working
+        < html.index('<span class="spinner" aria-hidden="true"></span>', working)
+        < html.index("Keeping you signed in…")
+        < html.index("data-session-stay-error hidden>")
+        < html.index("data-session-stay>")
+    )
+    assert re.search(r'id="family-start">Try again', html)
+    assert 'class="btn btn-primary fam-block" id="family-start"' in html
+
+
+# An Open form session's words (#3096), and the Family's they stand in for.
+ASSISTED = (
+    "Opened by parish staff with Open form. "
+    "Responses submitted here are marked as entered by Staff.",
+    "You are no longer signed in to this form. You may have opened another "
+    "Family's form or signed out in another tab or window, or you may no longer "
+    "have access to Open form.",
+    "If you just submitted, choose Open form again to check the last submission time.",
+    "To continue, choose Open form again in the Admin portal.",
+)
+OWN = (
+    "You are no longer signed in. You may have signed out in another tab or window.",
+    "If you just submitted, sign in again to check your last submission time.",
+    "To continue, use the personal link in your invitation email, or your Family code.",
+    "Sign in again",
+)
+BACK = (
+    '<a class="button fam-block btn btn-primary" href="/admin/">'
+    "Return to the Admin portal</a>"
+)
+
+
+def test_a_familys_own_page_never_names_open_form_or_the_admin_portal():
+    """#3096: without the session's opener, nothing of Open form is sent."""
+    html = page()
+    assert html == page(assisted=False)
+    for words in ASSISTED:
+        assert words not in html, words
+    for words in OWN:
+        assert words in html, words
+    for trace in ("/admin", "Admin portal", "Open form", "data-assisted"):
+        assert trace not in html, trace
+
+
+def test_an_open_form_session_is_marked_and_leads_back_to_the_admin_portal():
+    """#3096: one information notice under the Testing banner, and the ended
+    screen's words for Staff in place of the Family's."""
+    html = page(assisted=True)
+    assert html.count('class="notice notice-info" role="status" data-assisted>') == 1
+    for words in ASSISTED:
+        assert html.count(words) == 1, words
+    assert html.count(BACK) == 1 and html.count("/admin") == 1
+    for words in OWN:
+        assert words not in html, words
+    assert 'href="/"' not in html
+    # Unchanged: the reasons the tab's own timer finds, and the unsent line.
+    assert "You were signed out after an hour without activity." in html
+    assert "Answers you had not submitted were not sent to the parish." in html
+    # Below the Testing banner, which is always the top-most bar.
+    both = page(assisted=True, testing=True)
+    assert both.index("family-testing") < both.index("data-assisted")
+    assert both.index("data-assisted") < both.index('id="family-title"')
+
+
+def test_open_form_refused_leads_back_to_the_admin_portal():
+    """#3096: the Family-side refusal's one action, never the Family's."""
+    html = render_to_string("stewardship/family-assist-refused.html")
+    assert html.count(BACK) == 1 and 'href="/"' not in html
 
 
 def test_the_family_session_moved_out_of_the_admin_script():

@@ -18,12 +18,22 @@ showing a code form:
   is saved, although an open session can still be kept alive or ended (see
   [Family portal maintenance](../admin-portal/spec.md#family-portal-maintenance));
 - unconfigured: "The system is not configured yet" with parish contact help;
-- before start, in Production: the configured parish name and local start
-  date;
-- after close: a "Sorry, the campaign is over" heading, the configured parish
-  name and ended message;
+- before start, in Production: a "This campaign hasn't opened yet" heading, the
+  configured "Before the campaign" content and a "Check again" button; only when that
+  content is empty does a notice naming the campaign and its start date
+  ("*campaign name* opens on *date*.", the parish's civil date with no time
+  zone) stand in for it, so the page never states the date twice;
+- after close: a "Sorry, the campaign is over" heading and the configured
+  "After the campaign" content; only when that content is empty does a
+  notice ("*campaign name* has ended.") stand in for it, so the page never
+  says twice that the campaign is over
+  ([#3089](https://github.com/epiphany40223/parishkit/issues/3089));
 - active: Family code entry; and
-- no campaign: a neutral no-current-campaign message.
+- no campaign, or one not yet open for another reason (being prepared): a
+  neutral message under the heading "The form isn't open right now", with
+  "Check again".
+
+A campaign without a name is "The campaign" in these notices.
 
 These pages reveal no Family information. In Production, lifecycle state and
 the resolved boundaries govern access. In Testing, the one current `draft`
@@ -84,7 +94,9 @@ abuse limits still apply uniformly through the
 
 An explicit Cancel and sign out action is available throughout: centered in
 the button row of every editing page, and below the flow on Review, just
-above the button row, where Submit takes the row's middle. When the form
+above the button row, where Submit takes the row's middle. On a phone the
+row shows a [short form](../ui-conventions/spec.md#stepper-button-row) of
+each label. When the form
 has unsaved answers it first asks the Family, in a dialog, to confirm
 discarding them ("Keep working" is the safe answer); it then clears client
 state, revokes the server session, and returns to `/`.
@@ -96,8 +108,8 @@ closes, so a followed link must not read as broken (the Family portal
 [keeps its emailed links working](../ui-conventions/spec.md#family-portal)).
 Whenever `/` shows the after-close page above, a rejected `/access/<token>`
 link or posted Family code shows that same page instead of the generic denial:
-the "Sorry, the campaign is over" heading, the parish's ended message and the
-Administrator's "After the campaign" content, with no "Check again" link,
+the "Sorry, the campaign is over" heading and the Administrator's "After the
+campaign" content (or, without it, the ended notice), with no "Check again" link,
 since nothing a Family can do changes the answer
 ([#2385](https://github.com/epiphany40223/parishkit/issues/2385)). That
 content replaces the access-denied contact help on this page, so it is where
@@ -141,6 +153,16 @@ invitation never meets an unexplained extra click (#466). Only when the form
 cannot be loaded, or the site is
 [closed for maintenance](../admin-portal/spec.md#family-portal-maintenance),
 does the page say so and offer a **Try again** button that loads it again.
+A failed load is a failure
+([UI-R-022](../../ui-conventions/spec.md#buttons-and-status),
+[#3086](https://github.com/epiphany40223/parishkit/issues/3086)): its first-level
+heading is "The form didn't load", a warning notice says what happened, the
+full-width **Try again** button follows it, and **Cancel and sign out** is a
+quiet link under it, so only one action is emphasized. Closed for maintenance
+has the heading of the
+[maintenance page](../admin-portal/spec.md#family-portal-maintenance),
+"Sorry, the site is temporarily unavailable", with the same button and link.
+Keyboard focus moves to the heading.
 
 One server response supplies a normalized baseline/effective form payload,
 the enabled step definitions, and the server-issued baseline reference defined
@@ -168,23 +190,98 @@ answers, using the rate-limited
 Passive presence polling does not extend the session, though each heartbeat
 does advance the Family's durable
 [engagement record](../data/spec.md#family-engagement) to the furthest form
-step reached. The expiry warning offers
-continued interaction when the idle deadline can still be refreshed and states
-when the absolute four-hour deadline cannot be extended. When the session ends,
-a single red notice says so (and that unsubmitted changes were not saved, or,
-after an uncertain submission, to sign in again to check it) with one "Sign in
-again" link; in Testing it sits below the Testing banner, which is always the
-top-most bar, above the page title. The tab shows it when its own timer runs
-out, or as soon as the server answers one of its requests (a form load,
-Submit, keepalive, or the presence beat it sends every 30 seconds while
-visible) that the session has ended, so a session the server ends early,
-such as one
-[Open form](../reports/spec.md#open-form) started whose opener has lost
-Open form, shows the notice within about 30 seconds even while the Family is
-only typing. A question the form was asking closes
-unanswered and changes nothing. That screen, like a form that could not load
-or a site closed for maintenance, keeps one first-level heading: the
-campaign's name.
+step reached.
+
+Five minutes before the session's nearer deadline, a warning notice shows
+just above the sticky button row, part of the same bar (at the screen's
+foot on a screen without the row), so it is in view wherever the Family has
+scrolled; it takes no focus. A polite status says its words whole when it
+appears or changes kind, then only the minutes left ("4 minutes left.") as
+each minute passes. It grows the bar upwards over the page: the page, the
+scroll position and the bar's buttons do not move, and the page's scroll
+padding grows with it, so a focused field is never hidden under it
+([#3086](https://github.com/epiphany40223/parishkit/issues/3086)). The band
+itself does appear and close over what lies under it, which
+[UI-R-011](../../ui-conventions/spec.md#controls-and-saving) does not allow;
+Stewardship's UI conventions record it, with the reasons, as a
+[named exception](../ui-conventions/spec.md#no-layout-shift). So a press
+meant for the page never lands on the band, nor a double tap's second tap on
+what was under it, a pointer press that starts inside the band's box within
+half a second after it appears or closes is ignored. It counts down in whole
+minutes:
+
+- **The idle deadline:** "You'll be signed out in 5 minutes unless you keep
+  working. Your answers aren't sent until you submit." Its **Stay signed in**
+  button sends the keepalive at once (a press while an automatic one is
+  under way waits for its answer); while it runs, the button is busy and a
+  line above it says "Keeping you signed in…" beside the shared spinner
+  ([UI-R-023](../../ui-conventions/spec.md#buttons-and-status)). When the
+  returned deadline is more than five minutes away the warning closes;
+  when the renewal brings the idle deadline up to the four-hour limit, the
+  warning becomes the four-hour one below. Either way keyboard focus, if it
+  was on the button, returns to where it was before the button, or else to
+  the page's heading. A refused keepalive ends the session as below; any
+  other failure keeps the warning and says, above the button, "Your session
+  couldn't be extended. Check your connection, then try again.", and the
+  automatic keepalive is then retried about 30 seconds later rather than
+  five minutes later, so a Family who keeps working stays signed in.
+- **The four-hour limit,** when it is the binding deadline (the idle
+  deadline, which never passes it, has reached it): "You'll be signed
+  out in 5 minutes, when your session reaches its four-hour limit. Your
+  answers aren't sent until you submit." There is no Stay signed in button,
+  since nothing can extend that limit. Only this warning mentions it.
+
+When the session ends, the form is emptied and the screen says so: its one
+first-level heading is "Your session has ended", which takes keyboard focus;
+in Testing it sits below the Testing banner, which is always the top-most
+bar. A single error notice gives the reason, as far as the tab knows it:
+
+- the idle deadline passed: "You were signed out after an hour without
+  activity.";
+- the four-hour limit passed: "Your session reached its four-hour limit, so
+  you were signed out.";
+- the server ended it first: "You are no longer signed in. You may have
+  signed out in another tab or window."
+
+The notice then says "Answers you had not submitted were not sent to the
+parish.", or, after an uncertain submission, "If you just submitted, sign in
+again to check your last submission time." A line says how ("To continue, use
+the personal link in your invitation email, or your Family code.") above a
+full-width **Sign in again** button to the sign-in page, the Family code
+page ([UI-R-003](../../ui-conventions/spec.md#pages-and-navigation)).
+
+In a session [Open form](../reports/spec.md#open-form) started, the reader is
+Staff, whose way back is the Admin portal, not a Family code
+([#3096](https://github.com/epiphany40223/parishkit/issues/3096)). The screen
+is the same but for these words:
+
+- the server ended it first: "You are no longer signed in to this form. You
+  may have opened another Family's form or signed out in another tab or
+  window, or you may no longer have access to Open form." (Opening another
+  Family's form takes the place of the one open in that browser.);
+- after an uncertain submission: "If you just submitted, choose Open form
+  again to check the last submission time.";
+- how to go on: "To continue, choose Open form again in the Admin portal.",
+  above a full-width **Return to the Admin portal** button to the Admin
+  portal's Home.
+
+The tab shows the screen when its own timer runs out, or as soon as
+the server answers one of its requests (a form load, Submit, keepalive, or
+the presence beat it sends every 30 seconds while visible) that the session
+has ended, so a session the server ends early, such as one
+[Open form](../reports/spec.md#open-form) started whose opener has lost Open
+form, ends within about 30 seconds even while the Family is only typing. A
+refusal within a minute of a deadline is read as that deadline passing,
+since the tab's clock trails the server's by the time the page took to load
+and start, which on a slow phone can be many seconds. A page whose deadlines
+cannot be read gives the server's reason. A question the form was asking
+closes unanswered and changes nothing.
+
+While the session lasts, a Submit that gets no answer leaves the form open
+with a message: "We could not confirm submission. Keep this tab open and try
+again, or sign in again to check the last submission time." In a session Open
+form started it says "or choose Open form again" instead of "or sign in
+again", since signing in again would lead Staff to the Family code page.
 
 Each step is its own page. Back/Next controls preserve the in-memory state,
 move focus to the step heading, and never send the response; Next on every page
@@ -194,8 +291,9 @@ above the sticky navigation. Each
 problem is reported once: a question with its own visible error line (the red
 outline and message under it) gets no second notice. Only a problem with no
 error line of its own, such as an unresolved changed-record choice, gets a note
-beside the navigation buttons ("Please choose a value for each changed
-record."), which also describes the focused control for assistive technology.
+beside the navigation buttons ("Make a choice above first.", which fits a
+choice between two versions and a lone Discard button alike), which also
+describes the focused control for assistive technology.
 Only a choice group (share methods) is outlined in red, never a whole section.
 The context line's "Step N of M" names the current step (screen readers also
 hear its title), and a segmented [step bar](../ui-conventions/spec.md#step-bars) like the
@@ -307,13 +405,19 @@ recorded with every response (unchecked by default, prefilled on a repeat
 visit), shown on Review when checked, and reported to Staff; it is never
 written to ParishSoft.
 
-The sign-in page shows only its title, the code field and the parish's short
-sign-in instructions; parish contact details appear on the access-denied page
+The sign-in page shows only its title, the parish's short sign-in
+instructions, the code field and, under Continue, one fixed help line: "Can't
+find your code? It's in your invitation email. Or use the personal link in
+that email." Parish contact details appear on the access-denied page
 instead (after close, in the "After the campaign" content; see
-[after the campaign ends](#after-the-campaign-ends)). The title is "*campaign name* login", using the name the
+[after the campaign ends](#after-the-campaign-ends)). Family pages say "sign
+in" and "sign-in", never "login"
+([#3089](https://github.com/epiphany40223/parishkit/issues/3089)). The title
+is "*campaign name* sign-in", using the name the
 Administrator set in Campaign settings. A campaign without a name falls back
-to its modules: "Family stewardship login" (Ministry or financial
-stewardship), "Family census login", or "Family stewardship and census login".
+to its modules: "Family stewardship sign-in" (Ministry or financial
+stewardship), "Family census sign-in", or "Family stewardship and census
+sign-in"; with no current campaign it is "Family sign-in".
 
 Values differing from current source data use an icon, text label such as
 "Your updated value," and styling; color alone is insufficient. A source
@@ -551,7 +655,15 @@ prior explicit Family answer may prefill that choice. Choosing Unknown instead
 of a recorded date requests a blank date through the normal Admin-reviewed
 change workflow. The control and review summary must explain that it requests
 removal of any recorded birth date, not describe it as merely withholding an
-answer from this campaign. It never clears the source record automatically.
+answer from this campaign, in plain words: the help under the box reads
+"Check this box if you don't know the birth date. The parish office will
+remove any date it has after checking.", and Review shows "Unknown — the
+parish office will remove any date it has after checking" ("any", since a
+listed Member may have no recorded date)
+([#3089](https://github.com/epiphany40223/parishkit/issues/3089)). A
+proposed Member has no recorded date, so its help keeps only the first
+sentence and Review shows a plain "Unknown". It never
+clears the source record automatically.
 While "Birth date is unknown" is ticked, the birth-date field is cleared and
 greyed out (disabled, so it is not sent), named by the always-visible help
 under the box, which says why; unticking turns the field back on, still empty
@@ -567,11 +679,16 @@ Name, since its answer decides whether anything else on the page applies
 ([#3051](https://github.com/epiphany40223/parishkit/issues/3051)). The
 panel's heading is the question, "Does this person still live in this
 household?", which also names its group of three radio buttons ("Lives in
-this household", "Has moved out of this household", "Has died"), so the
-panel never reads "Household" twice:
+this household", "Has moved out of this household", "Has passed away"), so
+the panel never reads "Household" twice:
 
 - this person is no longer a member of this Family household; or
-- this person is deceased, with optional death date.
+- this person is deceased, with an optional "Date of death".
+
+The form uses the gentler "passed away" and "Date of death" wherever a
+Family reads it, Review ("Requested change: has passed away. Date of
+death: …") included
+([#3089](https://github.com/epiphany40223/parishkit/issues/3089)).
 
 Every change of answer is confirmed in place, not in a dialog
 ([#3051](https://github.com/epiphany40223/parishkit/issues/3051)). Directly
@@ -583,7 +700,7 @@ confirms it:
   button "*name* moved out";
 - died: "The parish office will review this before updating its records.
   Nothing else for *name* on this page will be sent.", with the button
-  "*name* has died";
+  "*name* has passed away";
 - "Lives in this household", once moved out or died is confirmed: "The rest
   of *name*’s page will come back and be sent.", with the button "*name*
   still lives here".
@@ -607,8 +724,8 @@ anything. Choosing the answer the form holds again drops the waiting one,
 and so does the card's All correct, which affirms "Household: Lives in this
 household". While an answer waits for its button, a rebuilt form keeps it,
 and Next and Review stop on it, so it is never silently left out: the line
-then says what to do, with the error look ("Choose “*name* has died” to
-confirm, or choose Lives in this household."), and the button takes focus.
+then says what to do, with the error look ("Choose “*name* has passed away”
+to confirm, or choose Lives in this household."), and the button takes focus.
 The line is that stop's one visible notice
 ([#295](https://github.com/epiphany40223/parishkit/issues/295)); Review's
 note naming the question and its page is for screen readers.
@@ -634,10 +751,10 @@ button, which appears after the radios and pushes only the death date down,
 so no blank gap sits between the line and the date. Prior in-step edits
 are ignored on the final payload, but kept: pressing "*name* still lives
 here" undoes the answer, and the card, the panels and the edits come back.
-A death date typed before an undo comes back when "Has died" is confirmed
-again. Because content above the question goes or comes back, the chosen
-answer stays in view and focused, but near the top of the page it can move
-up rather than staying under the pointer. As after any change that redraws
+A date of death typed before an undo comes back when "Has passed away" is
+confirmed again. Because content above the question goes or comes back, the
+chosen answer stays in view and focused, but near the top of the page it can
+move up rather than staying under the pointer. As after any change that redraws
 the page around the control the Family used, the page then keeps only the
 height its scroll position needs, so no long blank page remains below. A
 Family may mark every current Member terminal and still submit so Staff can
@@ -656,7 +773,10 @@ records", neither on its page nor on Review; existing Members keep both
 A proposed Member may select Ministries when Ministry stewardship is enabled.
 Those requests remain linked to the local proposed Member until Staff creates
 and associates an upstream Member; they are manual/workflow-only. The system
-does not claim to create ParishSoft Members.
+does not claim to create ParishSoft Members: the proposed Member's page and
+its Review panel say "New household member — the parish office will add this
+person after checking."
+([#3089](https://github.com/epiphany40223/parishkit/issues/3089)).
 
 ## Ministry stewardship
 
@@ -774,7 +894,7 @@ that reads
 2. the "cannot contribute" checkbox (below);
 3. "This pledge is for the stewardship period of *start date* – *end date*.
    This form records your intention only. It does not take a payment or
-   request bank or card credentials.", shown with the pledge fields and hidden
+   ask for bank or card details.", shown with the pledge fields and hidden
    with them; and
 4. the Annual pledge field, with its "$" prefix
    ([money inputs](../ui-conventions/spec.md#numbers-and-money)), and the
@@ -784,7 +904,9 @@ Dates use the parish date format. Money on Family pages omits zero cents
 ("$1,200").
 
 Unavailable or incomplete upstream data says so instead, never `$0.00`, in
-an information notice under the history; after a refresh changed the
+an information notice under the history ("We can't show all of your giving
+history right now. You can still make your pledge.", without "all of" when
+no history sentence is shown); after a refresh changed the
 Family's financial records or choices, a warning notice says so there and
 on Review.
 Individual contribution transactions are not shown.

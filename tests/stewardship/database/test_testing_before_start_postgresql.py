@@ -12,6 +12,7 @@ scheduler passes, preparation and dispatch run as their restricted logins.
 
 # ruff: noqa: F811 -- imported fixture dependencies are injected by pytest name.
 
+import html
 import logging
 import re
 from dataclasses import replace
@@ -515,7 +516,7 @@ def test_production_before_its_start_still_refuses_everyone(
         schedule_production(harness.campaign)
         family = FamilyCampaign.objects.get(campaign=harness.campaign, family_duid=1)
         page = as_web(Client().get, "/")
-        assert b"campaign starts on" in page.content
+        assert "This campaign hasn't opened yet" in html.unescape(page.content.decode())
         assert as_web(Client().post, "/", {"code": harness.code}).status_code == 403
         link = family_link(harness.rings, family)
         assert as_web(Client().get, "/access/" + link).status_code == 403

@@ -1082,7 +1082,9 @@ def test_button_row_keeps_back_left_action_centered_next_right(
         elif index == count:
             expected = ["back", "action"]
         assert slots == expected, (index, row)
-        # Full accessible names everywhere; a phone shows only the first word.
+        # Full accessible names everywhere; a phone shows only the first word,
+        # except Cancel and sign out, which reads "Sign out", as its dialog
+        # says (#3089).
         names = {"back": "Back", "action": "Cancel and sign out", "next": "Next"}
         if index == count:
             names = {"back": "Back to edit", "action": submit}
@@ -1090,6 +1092,8 @@ def test_button_row_keeps_back_left_action_centered_next_right(
             slot = button["slot"]
             assert button["name"] == names[slot], (index, button)
             shown = names[slot].split()[0] if narrow else names[slot]
+            if narrow and names[slot] == "Cancel and sign out":
+                shown = "Sign out"
             assert button["shown"] == shown, (index, button)
             if narrow:
                 assert button["height"] >= 44 and button["width"] >= 44, button

@@ -374,7 +374,10 @@ navigation or HTML form submission (`Sec-Fetch-Mode: navigate`, or an
 explicit `text/html` Accept) instead receives an ordinary page in the site
 layout with the same status code. That page shows the message, the next step
 (correct and resubmit, reload, sign in again, or try later), a link back to
-the same-origin Admin page the person came from, and the home link. Forms that
+the same-origin Admin page the person came from, and the home link. On a
+Family address (`/family/…`) it is the Family card instead, in Family words
+with the sign-in page as its one way on
+([Family error pages](../ui/spec.md#family-error-pages)). Forms that
 can re-render with inline field errors still do so.
 
 A form posted with a field it does not have, a field repeated, an unknown
@@ -407,7 +410,8 @@ fixed text, never anything from the address. A signed-in Admin sees the usual
 header and menu, from a read-only session check that renews nothing; a
 signed-out visitor sees the layout without the menu, and so does everyone
 during a restore review, when every real Admin page is closed. A Family address
-gets the Family layout and its home link. A script gets the closed JSON error.
+gets the [Family error page](../ui/spec.md#family-error-pages). A script gets
+the closed JSON error.
 A not-found error a view reports itself keeps its own, more specific title and
 message. Every other unknown address, including static assets, images, hosted
 files and health probes, keeps the plain not-found response.
@@ -526,19 +530,29 @@ never on the step's labels, so every step of the flow looks the same.
   final review. Next never wraps either; only the centered action may, when
   its label is long (Submit with a long parish name). Where the full labels
   do not fit on one line (a phone), the row still stays one line: each long
-  label shows only its first word (Back, Cancel and Next; Back and Submit on
-  the final review) with tighter spacing, and keeps its full label (Back to
-  edit, Cancel and sign out, Submit to the parish) as its accessible name.
+  label shows a short form with tighter spacing, and keeps its full label
+  (Back to edit, Cancel and sign out, Submit to the parish) as its
+  accessible name. The short form is the first word (Back, Next and
+  Submit), except that Cancel and sign out shows "Sign out", the words its
+  confirmation dialog uses
+  ([#3089](https://github.com/epiphany40223/parishkit/issues/3089)).
+  **Exception.** That one short form is contained in its accessible name
+  but does not start it. WCAG 2.5.3 (Label in Name) is met, because the
+  name contains the visible words; the best practice that the name start
+  with them, which every other label here follows, is waived for this
+  button so a phone shows the dialog's words.
   The one-line bar keeps 44 px tap targets while covering little of a
   phone's screen. The row is always along the bottom of the screen: on a
   page shorter than the screen it sits at the screen's bottom edge, not
   right under the content, and on a longer page it stays there while the
   Family scrolls, to the page's end (on Review, the page's own Cancel and
   sign out sits just above the row)
-  ([#2063](https://github.com/epiphany40223/parishkit/issues/2063)). It
-  never covers content: the page grows to fill the screen, and a focused
-  field scrolls clear of the row. A printed page leaves the row out, as it
-  leaves out every button.
+  ([#2063](https://github.com/epiphany40223/parishkit/issues/2063)). The
+  row never covers content: the page grows to fill the screen, and a
+  focused field scrolls clear of the row. The session-ending warning that
+  shows above the row in the same bar does cover the page while it shows,
+  the [named exception](#no-layout-shift) to no layout shift. A printed
+  page leaves the row out, as it leaves out every button.
 - **Admin wizards.** Back is Back (Return to *step* on a step's sub-page).
   Next holds the step's one primary control
   ([wizards](#wizards) rule 2): Continue to *next step*, Save and continue,
@@ -1219,7 +1233,12 @@ tabs and the Review work counts
   Users page's ParishSoft Ministry leaders, when they could not be read,
   are tried again once a minute later and, if that read fails too, wait for
   the next ParishSoft data
-  ([admin portal](../admin-portal/spec.md#parishsoft-ministry-leaders-without-a-user)).
+  ([admin portal](../admin-portal/spec.md#parishsoft-ministry-leaders-without-a-user)),
+  as are the leaders on the Ministries page's two leaders tabs. When the
+  notice is in a [tab](#tabs) that is not shown, its status is still
+  checked, but the page is not re-read: the part comes in at once when its
+  tab is chosen again
+  ([#3112](https://github.com/epiphany40223/parishkit/issues/3112)).
 - **Items others change.** A page that lists items other readers decide
   updates each item in place, never the list
   ([#2174](https://github.com/epiphany40223/parishkit/issues/2174)). Its
@@ -1299,6 +1318,10 @@ tabs and the Review work counts
   the regions the re-read replaces (a filter bar, also one inside a tab
   panel), which it never replaces, except while focus is in the part a
   [list that others add to](#pages-that-update-themselves) names (above).
+  Nor does anything in a [tab](#tabs) that is not shown: the re-read
+  leaves that tab's panel alone, so a page number typed there is still
+  there when the reader comes back
+  ([#3112](https://github.com/epiphany40223/parishkit/issues/3112)).
   Focus
   returns to the same element in the fresh copy: by its id, or else by its
   nearest ancestor's id and its position among the elements alike there,
@@ -1410,6 +1433,39 @@ requests' About this page and By Ministry,
 [#1653](https://github.com/epiphany40223/parishkit/issues/1653)) is such a
 row: the heading and the controls share it, and each opened content is a
 full-width band below it, in source order.
+
+Named exception ([#3086](https://github.com/epiphany40223/parishkit/issues/3086)): the Family form's
+[session-ending warning](../parishioner-portal/spec.md#form-state-and-navigation).
+Five minutes before a Family's session ends, the warning appears in the bar
+along the screen's bottom, above the [stepper button row](#stepper-button-row),
+and grows that bar upwards over the page until it closes: about a third of a
+390 px phone's screen, and about half of a 320 px one. It moves no control
+and not the page: the row's buttons, the fields and the scroll position stay
+put, and the page's scroll padding grows with the bar, so a focused field is
+never hidden under it. But the band itself appears, and later closes, under
+whatever the pointer rests on. As a [toggletip](#page-help) may cover the
+field while open, this is allowed, because:
+
+- the warning must come in time and be in view wherever the Family has
+  scrolled (WCAG 2.2.1, Timing adjustable), and no place both stays in view
+  and moves nothing: a strip kept free in the bar on every page would cost
+  two or three lines of every phone screen for an event most Families never
+  see, and a band at the top or a dialog also appears under the pointer,
+  farther from the Family's next action or taking focus mid-form;
+- its one control, Stay signed in, only extends the session, and it closes
+  as soon as a keepalive renews the session, from that button or from the
+  Family's own typing;
+- its working and error lines appear above Stay signed in, so the button
+  never moves; and
+- a pointer press that starts inside the band's box within half a second
+  after it appears or closes is ignored, so a click aimed at the page as it
+  appears, or the second tap of a double tap on Stay signed in, never lands
+  on the wrong thing.
+
+On the load-failure and maintenance screens, which have no button row, the
+band also moves the site footer down by its height while it shows. **Shared
+code.** `.family-dock` in `stewardship-family-form.css` and the press guard
+in `family-session-v1.js`.
 
 Recorded exception (Administrator, 2026-10-11, on
 [#1015](https://github.com/epiphany40223/parishkit/issues/1015)): on the
@@ -1703,17 +1759,50 @@ scheduled email's Apply this edit to) takes a
 [binary choice's](#binary-choices) doubled edge and forced-colours
 outline, and a group with none (a repeat rule's days and every
 `data-require-one` group of checkboxes, such as the report email editor's
-Charts) is outlined, 1 px outside a box's focus ring, which forced colours
-keep (a require-one group holding the days is left to their outline).
-Neither mark moves anything, and Apply this edit to keeps the room its
-refusal took once the first choice clears it
+Charts, and Create the campaign's Basic Families choice) is outlined, 1 px
+outside a box's focus ring, which forced colours keep (a require-one group
+holding the days is left to their outline). Neither mark moves anything,
+and Apply this edit to keeps the room its refusal took once the first
+choice clears it
 ([UI-A-006](../../ui-conventions/spec.md#accessibility),
 [UI-R-011](../../ui-conventions/spec.md#controls-and-saving),
-[#3048](https://github.com/epiphany40223/parishkit/issues/3048)). Two
-refusals mark no group yet: Create the campaign's Basic Families choice,
-whose radios no message describes, and the campaign modules' "at least
-one", said only as the form's error
-([#3065](https://github.com/epiphany40223/parishkit/issues/3065)). An error
+[#3048](https://github.com/epiphany40223/parishkit/issues/3048)).
+
+A refused group of boxes or radios says its refusal after its choices, in
+a reserved error line (`<group id>_error`) that keeps the height of the
+group's longest refusal (an invisible copy, `.field-error-size`), never
+between its legend and its choices: the first choice that clears the
+refusal then moves nothing under the pointer, and nothing after the group
+moves either ([#3066](https://github.com/epiphany40223/parishkit/issues/3066)).
+A refusal that can be longer than that (a leader role a ParishSoft refresh
+removed between drawing the page and posting it, which Django refuses as
+not one of the choices) brings its own invisible copy (`data-refusal-size`),
+also with a refused Review answered in place, so the line grows when it
+comes and keeps its room when it clears.
+The group is a fieldset with that id, described by the line (and by a tip
+line under its choices, if it has one), and each of
+its boxes or radios is marked, so the first choice clears every mark and
+the line together (`clearFieldError`), a refused Review answered in place
+fills the same line (`showFieldErrors`), and the error summary links to
+its first box or radio, as it does for any group of choices. On Create the
+campaign and Campaign settings these are the campaign modules (their
+"at least one" stays the form's own error, drawn at the group, never at
+the top of the form, in the group's `data-missing-hint` words) and the
+Ministry leader roles; on Create the campaign also its Families in this
+campaign: its Basic choice and its Family groups and Member statuses
+([#3065](https://github.com/epiphany40223/parishkit/issues/3065)). Each
+group's words are the server's own, one string for the refusal, the
+`data-missing-hint` and the line's size. The line's room is reserved on
+every page, refused or not, as the report email editor's Charts reserves
+its line: a page that never shows a refusal still keeps an empty line
+under each group (one line, two on a phone under the modules and the
+Families choices), because the live check below writes its words there and
+a line that came and went would move what follows
+([UI-R-011](../../ui-conventions/spec.md#controls-and-saving); decision of
+[#3066](https://github.com/epiphany40223/parishkit/issues/3066), rather
+than holding a refusal's room only after it clears). Such a group has room
+above it for its outline, so the outline never runs through the line
+drawn above it. An error
 that concerns two fields (a date and a time) marks both and shows its
 message once, after them. Where a page also shows the error
 summary, the summary links to the first marked field and takes focus, as
@@ -1763,12 +1852,18 @@ rule to match (no "@" in the Family portal maintenance message).
 A group of checkboxes that needs one ticked (`data-require-one`, held by
 the complete-before-submit gate above) says so at the group, live, when it
 has a reserved error line (`<group id>_error`): once the reader has changed
-or left one of its boxes, no box ticked shows the group's
+one of its boxes or left the group, no box ticked shows the group's
 `data-missing-hint` (the server's words) in that line at once, marks its boxes `aria-invalid="true"` and has the group
 described by the line, and ticking a box clears it; the mark goes too when
-the group is hidden. The page's error summary lists only the server's
+the group is hidden. Moving from one of its boxes to another (tabbing
+through a group that starts with none ticked) says nothing yet. The page's
+error summary lists only the server's
 refusals (the report email editor's On these days and Charts groups,
-[#2009](https://github.com/epiphany40223/parishkit/issues/2009)).
+[#2009](https://github.com/epiphany40223/parishkit/issues/2009); the
+campaign modules and Ministry leader roles of Create the campaign and
+Campaign settings, and Create the campaign's Family groups and Member
+statuses, since they took their reserved lines,
+[#3066](https://github.com/epiphany40223/parishkit/issues/3066)).
 The server stays the authority: it checks every save, and its refusal is
 shown at the field as above, even when the browser would have allowed the
 value (a wrong computer clock, for example).
@@ -2671,16 +2766,17 @@ Testing rehearsal.
 
 **Rule.** A page that shows several views of one subject, each too large or
 too different to share one screen, draws them as **tabs**: a row of tabs
-above one panel area, the chosen tab filled. Choosing a tab shows its panel
+above one panel area, the chosen tab marked. Choosing a tab shows its panel
 in place. **Why.** One subject should stay on one page with one address,
 and every such page should look and work the same, so a reader learns it
 once; separate pages reload on every switch, and drawing every panel up front
 makes each open of the page pay for every panel. **Shared code.**
 `components/tabs.html` (the tab row and the panels), `web/tabs.py` (`Tab`
 and `tab_set`, which read the address and build each tab's link), the tab
-behaviour in `ui-v1.js` and the `.tabs-*` styles in `ui-v1.css` (on a
-[converted page](../ui/spec.md#which-pages-this-governs),
-`stewardship-parts.css`);
+behaviour in `ui-v1.js`, the family's `.tabs` look in `parishkit.css` and
+the component's `.tabs-*` rules in `stewardship-parts.css` (every page that
+draws tabs is a
+[converted page](../ui/spec.md#which-pages-this-governs));
 `test_tabs.py` (the component, the helper and the guards) and the browser
 tests in `browser/test_tabs.py`. **Precedent.**
 [#1712](https://github.com/epiphany40223/parishkit/issues/1712)
@@ -2717,7 +2813,10 @@ tests in `browser/test_tabs.py`. **Precedent.**
   reader's place needs (as `data-keep-height` regions do,
   [no layout shift](#no-layout-shift)), so the tab row never moves under
   the pointer. A fetched panel's tab label is announced; Back and Forward
-  switch quietly, moving no focus.
+  switch quietly, moving no focus. An
+  [automatic re-read](#pages-that-update-themselves) still on its way when
+  another tab is chosen is dropped, so its answer never changes the address
+  or the panel shown, and is made again once its tab is chosen.
 - **Keyboard and screen readers.** The WAI-ARIA tabs pattern with manual
   activation: a `tablist` named by its label, each tab a `tab` with
   `aria-selected` and `aria-controls`, each panel a `tabpanel` named by its
@@ -2734,21 +2833,25 @@ tests in `browser/test_tabs.py`. **Precedent.**
   greyed ([conditional fields](#conditional-fields)).
 - **Counts.** A tab may show a count after its label (a number of items in
   its panel), which is part of its accessible name.
-- **Look.** Every tab keeps one size and weight, so choosing one changes
-  only colours. The chosen tab is filled in the accent colour, which shows
+- **Look.** The row is the family's
+  [tabs](../../ui-conventions/spec.md#family-components). Every tab keeps
+  one size and weight, so choosing one changes only colours. The chosen
+  tab is marked by its accent underline and its stronger text, which show
   the choice in force, whatever the page's primary button is
   ([#1713](https://github.com/epiphany40223/parishkit/issues/1713)); the
-  focus ring sits inside the tab, drawn in the paper colour on the chosen
-  one; the colours are theme tokens, so the row follows the
-  [colour scheme](#colour-scheme). On a narrow screen the tab row scrolls
-  sideways inside its own container, and the page never does. On a
-  converted page the row is the family's
-  [tabs](../../ui-conventions/spec.md#family-components) instead: the
-  chosen tab is marked by its accent underline and its stronger text,
-  still with one size and weight for every tab, and the ring sits inside
-  the tab ([where each rule lives now](../ui/spec.md#where-each-rule-lives-now)).
-  Only the row carries the family's tab look, never the panels, so a link
-  inside a panel still looks like a link.
+  focus ring sits inside the tab, clear of the underline; the colours are
+  theme tokens, so the row follows the [colour scheme](#colour-scheme). In
+  forced colours, which draw every tab's text and underline in system
+  colours, only the chosen tab keeps an underline, in `Highlight`, so the
+  choice is never shown by colour alone. On a narrow screen the tab row
+  scrolls sideways inside its own container, and the page never does; a
+  load scrolls only that container to show the chosen tab. Only the row
+  carries the family's tab look, never the panels, so a link inside a
+  panel still looks like a link. The classic look (the chosen tab filled
+  in the accent colour) went once Ministries, the last classic page with
+  tabs, converted
+  ([#3072](https://github.com/epiphany40223/parishkit/issues/3072)): no
+  classic page draws tabs.
 - **Script.** Tabs need the script, as the whole Admin portal does
   ([JavaScript requirement](#javascript-requirement)); there is no
   no-script fallback.
@@ -3099,8 +3202,9 @@ layout ("Page not found") with a next step and a way back, never the plain
 text of the security middleware; nothing from the address is shown. Scripts
 get the closed JSON error. **Why.** A bare "Not Found" in a fixed-width font
 looks like a broken site. **Shared code.** `web/error_pages.py`
-(`BrowserErrorMiddleware`, and `not_found_response` (#930)) and
-`error.html`. **Precedent.** #927, #930. The general error-page rule is under
+(`BrowserErrorMiddleware`, and `not_found_response` (#930)), `error.html`
+and, for Family addresses, `family-error.html` (#3083).
+**Precedent.** #927, #930. The general error-page rule is under
 [accessibility and client behavior](#accessibility-and-client-behavior).
 
 ### Unavailable menu pages
@@ -3305,7 +3409,12 @@ registry and the rendered pages.
    shared error page cannot know which page the reader came from, so its
    link says "Return to the previous page"; the export error page reads
    nothing from the database, so its link says "Return to the export status
-   page".
+   page". The Family portal's two
+   [Open form](../reports/spec.md#open-form) screens that Staff leave by
+   (the hand-off refused, the session ended) link to `/admin/`, which opens
+   a different page for different roles and is read outside the Admin
+   portal, so their button says "Return to the Admin portal"
+   ([#3096](https://github.com/epiphany40223/parishkit/issues/3096)).
 5. **Flows end where the reader started.** After an action, the reader lands
    on the page whose task started it: a settings change ends on the settings
    page, and a New or Edit page's change on the table it was opened from
@@ -4313,6 +4422,9 @@ look per state:
   background, checked by a contrast test over the token pairs above. Not
   current uses `--control-border` (3.3:1 on `--paper-soft`), because the
   fainter `--border` (1.2:1) fails the 3:1 minimum.
+- **On a converted page** the words and icon shapes are these, in the
+  family's tokens and with no start bar
+  ([which pages this governs](../ui/spec.md#which-pages-this-governs)).
 
 **Why.** A colour-only dot fails colour-blind readers, forced-colours mode
 and print, and one set of shapes lets a reader learn it once. **Shared
@@ -6788,7 +6900,10 @@ phone), and it shows at most two sentences, so nothing moves
   some: other campaign work holds exports, a reused form, exports
   temporarily unavailable, a denial, the file could not be created, the
   export was cancelled or ended before it was downloaded, the sign-in
-  ended, or no answer came (the export may still have been started).
+  ended, or no answer came (the export may still have been started). When
+  the answer is a sign-in refusal's page, its words are about signing in,
+  so the line says that the sign-in may have ended, or that the server
+  can't do it right now, instead.
 
 Each start renews the form's one-time request key, whatever its answer,
 so the next click is a new export. The server is unchanged: snapshot freezing, auditing, owner

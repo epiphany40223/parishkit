@@ -14,10 +14,12 @@ from parishkit.stewardship.campaigns.lifecycle import (
     TRANSITIONS,
     Action,
     CampaignFacts,
+    StaffEntryRefusal,
     campaign_work_admitted,
     draft_creation_admitted,
     portal_admitted,
     staff_entry_admitted,
+    staff_entry_refusal,
     structural_edit_admitted,
     transition_audit_event,
     transition_target,
@@ -92,6 +94,75 @@ def test_staff_entry_boundary_matrix(state, mode, current, restore):
         assert staff_entry_admitted(facts, now) == expected
     # The Family's own admission never widens: it stays closed after the end.
     assert not portal_admitted(facts, INTERVAL.end)
+
+
+TICK = timedelta(microseconds=1)
+# The instants either side of the campaign's start and end.
+EDGES = {
+    "before": INTERVAL.start - TICK,
+    "start": INTERVAL.start,
+    "last": INTERVAL.end - TICK,
+    "end": INTERVAL.end,
+}
+
+
+@pytest.mark.parametrize(
+    "mode, state, expected",
+    [
+        # A Testing draft works until its end, before its start too (#3143).
+        (Mode.TESTING, State.DRAFT, (None, None, None, "dates_passed")),
+        # Production works from the start on, also after the end (#2294).
+        *(
+            (Mode.PRODUCTION, state, ("not_started", None, None, None))
+            for state in (State.SCHEDULED, State.ACTIVE, State.CLOSED)
+        ),
+        # Archived is the reason at any date, in either mode.
+        *((mode, State.ARCHIVED, ("archived",) * 4) for mode in Mode),
+        # A state that fits no mode, or a purged campaign, is not explained by
+        # its dates, so no reason is invented.
+        (Mode.PRODUCTION, State.DRAFT, ("other",) * 4),
+        (Mode.TESTING, State.CLOSED, ("other",) * 4),
+        (Mode.TESTING, State.PURGED, ("other",) * 4),
+    ],
+)
+def test_staff_entry_refusal_names_why_at_each_edge(mode, state, expected):
+    """#3142: why Open form is unavailable, to the instant of the start and end."""
+    facts = CampaignFacts(state, mode, INTERVAL, True)
+    found = tuple(staff_entry_refusal(facts, now) for now in EDGES.values())
+    assert found == expected
+
+
+def test_staff_entry_refusal_puts_the_wider_reason_first():
+    """Another campaign, then a restore review, before any date or state."""
+    for state, mode, now in product(State, Mode, EDGES.values()):
+        facts = CampaignFacts(state, mode, INTERVAL, True, True)
+        assert staff_entry_refusal(facts, now) is StaffEntryRefusal.RESTORE_REVIEW
+        other = replace(facts, current=False)
+        assert staff_entry_refusal(other, now) is StaffEntryRefusal.NOT_CURRENT
+
+
+@pytest.mark.parametrize(
+    "state,mode,current,restore",
+    list(product(State, Mode, (True, False), (True, False))),
+)
+def test_staff_entry_refusal_is_the_admissions_own(state, mode, current, restore):
+    """There is a reason exactly when the hand-off's admission says no, so a
+    page and the hand-off cannot disagree (#3142)."""
+    facts = CampaignFacts(state, mode, INTERVAL, current, restore)
+    for now in EDGES.values():
+        refused = staff_entry_refusal(facts, now)
+        assert (refused is None) == staff_entry_admitted(facts, now)
+
+
+def test_staff_entry_refusal_follows_a_wider_admission(monkeypatch):
+    """A case the admission starts to admit needs no change here, as a Testing
+    draft before its start did not (#3143)."""
+    from parishkit.stewardship.campaigns import lifecycle
+
+    facts = CampaignFacts(State.SCHEDULED, Mode.PRODUCTION, INTERVAL, True)
+    assert staff_entry_refusal(facts, EDGES["before"])
+    monkeypatch.setattr(lifecycle, "staff_entry_admitted", lambda facts, now: True)
+    assert staff_entry_refusal(facts, EDGES["before"]) is None
 
 
 @pytest.mark.parametrize("state,action", list(product(State, Action)))
