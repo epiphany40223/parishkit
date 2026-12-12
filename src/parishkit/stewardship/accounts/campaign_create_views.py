@@ -464,7 +464,8 @@ def campaign_create_families(request):
     (campaign-families-v1.js). Only the section's fields are read, the
     choice is counted in the latest promoted ParishSoft data, and the
     answer is the preview line's words: how many Families match and how
-    many of them can be emailed, or what the choice still lacks. No name or
+    many of them can be emailed, or, for an incomplete choice, no count and
+    the reason it holds the page (``posted_line``). No name or
     Family data is returned. It is passive (it never renews idle time),
     saves nothing, records no request or audit entry and is never cached;
     it needs the page's Configure capability and admission, and only the
@@ -496,14 +497,7 @@ def campaign_create_families(request):
             data = families_choice.source()
             form = families_choice.SectionForm(request.POST, source=data)
             form.is_valid()
-            rule, _field, message = families_choice.posted_rule(
-                form.cleaned_data, data.groups if data is not None else ()
-            )
-            answer = (
-                {"count": str(message), "emailable": "", "matches": 0}
-                if rule is None
-                else families_choice.preview_line(data, rule)
-            )
+            answer = families_choice.posted_line(data, form.cleaned_data)
         if not allows(
             authenticated_admin(request, store=service.store, read_only=True),
             Capability.CONFIGURE,

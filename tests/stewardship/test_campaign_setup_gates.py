@@ -16,6 +16,7 @@ from django.template.loader import render_to_string
 
 from parishkit.stewardship.accounts.campaign_forms import (
     FINANCIAL_REQUIRED,
+    MODULES_MISSING,
     CampaignForm,
 )
 from parishkit.stewardship.accounts.setup_branding_views import SetupLogoForm
@@ -156,8 +157,12 @@ def test_campaign_fields_group_the_modules_and_mark_the_financial_fields():
     html = render_to_string(
         "stewardship/campaign-fields.html", {"form": CampaignForm(prefix=None)}
     )
-    (hint,) = re.findall(r'<div data-require-one data-missing-hint="([^"]+)">', html)
-    assert hint.startswith("Choose at least one: Census")
+    (hint,) = re.findall(
+        r'<fieldset class="choice-group" id="campaign-modules" data-require-one '
+        r'data-missing-hint="([^"]+)">',
+        html,
+    )
+    assert hint == str(MODULES_MISSING)
     # The group runs from its mark to the Additional information field.
     group = html.split("data-require-one", 1)[1].split("additional_information", 1)[0]
     boxes = re.findall(r'<input type="checkbox" name="(\w+)"', group)

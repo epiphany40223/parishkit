@@ -12,6 +12,11 @@ The browser checks need no database. Every page is the real
   start date, both left empty, so its error summary lists two links.
   ``ROLES_REFUSED`` is the page refused for Ministry stewardship with no
   leader role ticked (#3048), its require-one group of roles marked.
+  ``MODULES_REFUSED`` is the page refused for no campaign module ticked,
+  said at the module group (#3065). ``ROLE_GONE`` is the page refused for
+  a ticked leader role the roster no longer offers (a ParishSoft refresh
+  between drawing the page and posting it), Django's longer
+  "not one of the available choices" (#3066 review).
 - Apply posts to ``PAGE``, which the fixture server redirects to
   ``APPLIED``: the page naming its change, already applied, so the dialog
   stops following at once and redraws the page's region from that address:
@@ -50,6 +55,10 @@ REVIEW = "/campaign-create-confirm-review"
 REFUSED = "/campaign-create-confirm-refused"
 REFUSED_TWICE = "/campaign-create-confirm-refused-twice"
 ROLES_REFUSED = "/campaign-create-confirm-roles-refused"
+MODULES_REFUSED = "/campaign-create-confirm-modules-refused"
+ROLE_GONE = "/campaign-create-confirm-role-gone"
+# The removed role's name in ROLE_GONE's refusal.
+GONE_ROLE = "Retired coordinator of volunteers"
 ONWARD = "/campaign-create-confirm-onward"
 REQUEST = UUID("13560000-0000-4000-8000-000000001356")
 APPLIED = f"{PAGE}?request={REQUEST}"
@@ -173,6 +182,23 @@ def components(context, admin):
         # Ministry stewardship on with no leader role: the form's own
         # refusal at the roles (CampaignSettingsForm.clean).
         ROLES_REFUSED: page(_form(sent | VALUES | {"ministry": "on"})),
+        # No module ticked: the form's own refusal, said at the module
+        # group (CampaignForm.clean, #3065).
+        MODULES_REFUSED: page(
+            _form(
+                {
+                    name: value
+                    for name, value in (sent | VALUES).items()
+                    if name != "census"
+                }
+            )
+        ),
+        # A ticked role the roster no longer has: Django's invalid choice.
+        ROLE_GONE: page(
+            _form(
+                sent | VALUES | {"ministry": "on", "ministry_leader_roles": [GONE_ROLE]}
+            )
+        ),
         APPLIED: page(_form(), applied, created=True),
     }
 
@@ -185,8 +211,11 @@ FAMILIES = "/campaign-create-families"
 FAMILIES_PREVIEW = "/admin/campaign/first/families/"
 # The section refused at a field as Review's 400 draws the page
 # (campaign_create_views.families_rule, #3048): Advanced with no Family
-# group ticked.
+# group ticked, Advanced with no Member status ticked (#3066), and Basic
+# with no preset chosen (#3065).
 FAMILIES_GROUPS_REFUSED = "/campaign-create-families-groups-refused"
+FAMILIES_STATUSES_REFUSED = "/campaign-create-families-statuses-refused"
+FAMILIES_PRESET_REFUSED = "/campaign-create-families-preset-refused"
 
 
 def families_source():
@@ -255,15 +284,13 @@ def families_answer(posted):
         source=data,
     )
     form.is_valid()
-    rule, _field, message = choice.posted_rule(form.cleaned_data, data.groups)
-    if rule is None:
-        return {"count": str(message), "emailable": "", "matches": 0}
-    return choice.preview_line(data, rule)
+    return choice.posted_line(data, form.cleaned_data)
 
 
 def families_page(context, admin):
     """Create the campaign with its Families section, as the view draws it,
-    and refused for its Family groups."""
+    and refused for its Family groups, its Member statuses or its Basic
+    preset."""
 
     from parishkit.stewardship.accounts import families_choice as choice
     from parishkit.stewardship.accounts.campaign_create_views import families_rule
@@ -314,4 +341,12 @@ def families_page(context, admin):
                 choice.STATUSES: ["Active"],
             }
         ),
+        FAMILIES_STATUSES_REFUSED: refused(
+            {
+                choice.MODE: "advanced",
+                choice.REGISTERED: "required",
+                choice.GROUPS: ["7"],
+            }
+        ),
+        FAMILIES_PRESET_REFUSED: refused({choice.MODE: "basic"}),
     }

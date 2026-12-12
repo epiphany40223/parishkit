@@ -31,6 +31,19 @@
 .campaign-form > [data-in-place-error] { margin: var(--s3) var(--s4) 0; }
 /* Each field group: its label, its help line, its control, then room. */
 .campaign-form :is(.panel-body, fieldset, [data-require-one], .field-pair) > div:not(.label-row, .field-error-line, [data-editor-modes], .editor-mode-panel, [hidden]) { margin: 0 0 var(--s4); }
+/* A group of boxes that needs one (the modules, and
+   components/choice-group.html): its reserved refusal line follows its
+   boxes closely, then the shared .choice-group's room (#3066). A reserved
+   line (a group's, or a live campaign's end date's) keeps one height
+   whether or not its list shows, so its list takes no margin of its own. */
+.campaign-form fieldset.choice-group > div:has(+ .field-error-line) { margin-bottom: 0; }
+.campaign-form .field-error-line > .errorlist { margin: 0; }
+/* Room above such a group for its refused outline (2 px, 5 px out,
+   stewardship-parts.css), so the outline never runs through the line
+   above it (Registered to this parish's tip, over the Family groups;
+   #3066 review); below it, the shared .choice-group's room. Margins
+   collapse, so a group that already follows that much room gains none. */
+.campaign-form fieldset.choice-group { margin: var(--s3) 0; }
 .campaign-form .helptext { margin: 0 0 var(--s2); color: var(--text-muted); font-size: var(--text-sm); }
 .campaign-form .label-row { margin: 0 0 var(--s1); }
 /* A plain label is as tall as a label row holding an "i" tip, so locking or

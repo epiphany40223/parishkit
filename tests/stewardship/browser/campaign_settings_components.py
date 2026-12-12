@@ -23,6 +23,8 @@ and locks it (``campaign_views.lock_settings``):
   Apply posts to ``LIVE``, which the fixture server redirects to
   ``APPLIED``; ``LIVE_REFUSING`` is the same page whose Apply is answered
   with ``NOT_APPLIED``, the status of a change the installer refused.
+- ``DRAFT_MODULES_REFUSED``: the draft drawn again refused for no module
+  ticked, said at the module group (#3065), as Review's 400 draws it.
 - ``DRAFT_SCHEDULED``: the same draft with mail schedules, whose dates and
   time zone change on their own (#1330): Save waits while one of them and
   another setting both changed.
@@ -65,6 +67,7 @@ DRAFT_REVIEW = "/campaign-settings-editor-review"
 DRAFT_REFUSED = "/campaign-settings-editor-refused"
 DRAFT_SETTLED = "/campaign-settings-editor-settled"
 DRAFT_SCHEDULED = "/campaign-settings-editor-scheduled"
+DRAFT_MODULES_REFUSED = "/campaign-settings-editor-modules-refused"
 LIVE = "/campaign-settings-live"
 LIVE_REVIEW = "/campaign-settings-live-review"
 LIVE_MINISTRIES_REVIEW = "/campaign-settings-live-ministries-review"
@@ -203,6 +206,10 @@ def components(context, admin):
 
     refused = _form(VALUES, data=VALUES | {"name": ""})
     refused.is_valid()
+    no_module = _form(
+        VALUES, data={name: value for name, value in VALUES.items() if name != "census"}
+    )
+    no_module.is_valid()
     late = live_form(
         {
             "end_date": "2054-11-15",
@@ -253,6 +260,7 @@ def components(context, admin):
             compact=True,
         ),
         DRAFT_REFUSED: page(refused, state="draft", path=DRAFT),
+        DRAFT_MODULES_REFUSED: page(no_module, state="draft", path=DRAFT),
         LIVE: page(live_form(), state="active", path=LIVE, live=True),
         LIVE_REFUSING: page(live_form(), state="active", path=LIVE_REFUSING, live=True),
         LIVE_REVIEW: review(
