@@ -138,7 +138,7 @@ def test_the_kind_filter_narrows_the_lines_in_place(page, component_origin):
     # The summary is not filtered.
     assert (
         "Daily Administrator report"
-        in page.locator("#summary-heading + dl").inner_text()
+        in page.locator(".timeline-summary:has(#summary-heading) dl").inner_text()
     )
     assert_clean(page, errors)
 

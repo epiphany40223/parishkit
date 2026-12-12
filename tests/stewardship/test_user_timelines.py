@@ -550,7 +550,8 @@ def test_a_leader_who_never_signed_in_shows_ministries_but_no_logs_control():
 
 def test_what_happened_keeps_the_family_timelines_minimum_width():
     """The table is marked for What happened's minimum width, as the
-    Family Timeline's is (#2197, ui-v1.css .timeline-table)."""
+    Family Timeline's is (#2197, stewardship-reports.css .timeline-table since
+    #3073)."""
     page = render(timeline())
-    assert '<table class="data-table timeline-table">' in page
+    assert '<table class="table timeline-table">' in page
     assert '<th scope="col" class="timeline-what">What happened</th>' in page
