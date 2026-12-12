@@ -32,33 +32,56 @@ GATES = {
         "OPERATIONAL_RESULT": ("OPERATIONAL_RUN", "operational"),
     },
 }
-# The one database_skip_jobs value the selector writes (quality_select's
-# main, from carriers_only with --count 29): every shard job but the
-# carriers, which hold the non-database baseline, as JSON integers.
+# The database_skip_jobs values the selector writes (quality_select's
+# main, from apply_decision with --count 29), as JSON integers: every shard
+# job but the carriers, which hold the non-database baseline, for an empty
+# selection at 29 partitions (carriers_only) ...
 SKIP_ALL_BUT_CARRIERS = json.dumps(
     [{"job": job} for job in range(carriers(29) + 1, job_count(29) + 1)],
     separators=(",", ":"),
 )
+# ... and every job after those a smaller partition count needs: 5
+# partitions are the carriers and one job of three.
+SKIP_AFTER_FIVE = json.dumps(
+    [{"job": job} for job in range(job_count(5) + 1, job_count(29) + 1)],
+    separators=(",", ":"),
+)
+
+
+def skip_matches(skip, count):
+    """Whether ``skip`` is exactly the selector's value for ``count``
+    partitions (validate's database_count), white space aside."""
+    if count not in ("5", "29"):
+        return False
+    expected = SKIP_ALL_BUT_CARRIERS if count == "29" else SKIP_AFTER_FIVE
+    return "".join(skip.split()) == expected
+
+
 # A gate's extra inputs and the values they can take: the PostgreSQL gate
 # reads validate's database_skip_jobs (shard jobs a ready pull request's
-# empty own-diff selection left out of the matrix, #2844) and
-# database_selection beside its result and classification. Any value but
-# the selector's own (one naming a carrier, job 1 or 2, or a job as a
-# float) is a selector fault the gate refuses (#2844 reviews 1 and 2).
+# applied selection left out of the matrix, #2844), database_count (the
+# partitions that selection is planned for) and database_selection beside
+# its result and classification. Any value but the selector's own for the
+# count (one naming a carrier, job 1 or 2, a job as a float, or the jobs of
+# another count) is a selector fault the gate refuses (#2844 reviews 1 and
+# 2).
 EXTRA = {
     "stewardship-postgresql": {
         "SKIP_JOBS": (
             "",
             SKIP_ALL_BUT_CARRIERS,
+            SKIP_AFTER_FIVE,
             '[{"job":2},{"job":11}]',
             SKIP_ALL_BUT_CARRIERS.replace('"job":3}', '"job":3.0}'),
         ),
+        "COUNT": ("29", "5", ""),
         "SELECTION": ("subset", ""),
     },
 }
 # Where each extra input comes from.
 EXTRA_SOURCES = {
     "SKIP_JOBS": "${{ needs.validate.outputs.database_skip_jobs }}",
+    "COUNT": "${{ needs.validate.outputs.database_count }}",
     "SELECTION": "${{ needs.validate.outputs.database_selection }}",
 }
 HEAVY = {
@@ -111,9 +134,9 @@ def gate_passes(env, pairs):
 
     Shard jobs left out of the matrix (``SKIP_JOBS``, the PostgreSQL gate's
     only) are complete only in a ready pull request whose group ran and
-    whose empty own-diff selection applied (``SELECTION`` subset, #2844),
-    and only as the selector writes them (``SKIP_ALL_BUT_CARRIERS``, white
-    space aside); anything else fails the gate, whatever the shards'
+    whose selection applied (``SELECTION`` subset, #2844), and only as the
+    selector writes them for its partition count (``COUNT``,
+    ``skip_matches``); anything else fails the gate, whatever the shards'
     result.
     """
     allowed = (
@@ -132,7 +155,7 @@ def gate_passes(env, pairs):
         and env["EVENT"] == "pull_request"
         and env["PATH_RUN"] == "true"
         and env["SELECTION"] == "subset"
-        and "".join(env["SKIP_JOBS"].split()) == SKIP_ALL_BUT_CARRIERS
+        and skip_matches(env["SKIP_JOBS"], env["COUNT"])
     ):
         return False
     return all(
@@ -246,7 +269,7 @@ def test_gates_say_why_a_job_was_skipped(name, product, message):
     assert message in completed.stdout
 
 
-LEFT_OUT = "outside a ready pull request's applied empty selection"
+LEFT_OUT = "outside a ready pull request's applied selection"
 FAULT = "a selector fault"
 # Jobs 3 to 11 as JSON objects, each written by ``job`` (#2844 review 2).
 JOBS = range(3, 12)
@@ -257,10 +280,22 @@ def skip_list(job=lambda n: f'{{"job":{n}}}', jobs=JOBS):
     return "[" + ",".join(job(n) for n in jobs) + "]"
 
 
+RAN_CARRIERS = "Only shard jobs 1 to 2 ran"
+
+
 @pytest.mark.parametrize(
-    ("event", "draft", "jobs", "validate", "skip", "passes", "message"),
+    ("event", "draft", "jobs", "validate", "skip", "count", "passes", "message"),
     [
-        ("pull_request", "false", "", "success", SKIP_ALL_BUT_CARRIERS, True, "Only"),
+        (
+            "pull_request",
+            "false",
+            "",
+            "success",
+            SKIP_ALL_BUT_CARRIERS,
+            "29",
+            True,
+            RAN_CARRIERS,
+        ),
         # With spaces, as json.dumps writes it by default, or line ends.
         (
             "pull_request",
@@ -268,8 +303,9 @@ def skip_list(job=lambda n: f'{{"job":{n}}}', jobs=JOBS):
             "",
             "success",
             json.dumps([{"job": n} for n in JOBS]),
+            "29",
             True,
-            "Only the",
+            RAN_CARRIERS,
         ),
         (
             "pull_request",
@@ -277,22 +313,64 @@ def skip_list(job=lambda n: f'{{"job":{n}}}', jobs=JOBS):
             "",
             "success",
             json.dumps([{"job": n} for n in JOBS], indent=1),
+            "29",
             True,
-            "Only the carrier",
+            RAN_CARRIERS,
         ),
-        ("pull_request", "true", "", "success", skip_list(), False, LEFT_OUT),
-        ("workflow_dispatch", "", "affected", "success", skip_list(), False, LEFT_OUT),
-        ("workflow_dispatch", "", "all", "success", skip_list(), False, LEFT_OUT),
+        # A selection planned for fewer partitions runs the jobs they need.
+        *(
+            (
+                "pull_request",
+                "false",
+                "",
+                "success",
+                skip_list(jobs=range(job_count(count) + 1, 12)),
+                str(count),
+                True,
+                f"Only shard jobs 1 to {job_count(count)} ran",
+            )
+            for count in (3, 5, 8, 14, 26)
+        ),
+        ("pull_request", "true", "", "success", skip_list(), "29", False, LEFT_OUT),
+        (
+            "workflow_dispatch",
+            "",
+            "affected",
+            "success",
+            skip_list(),
+            "29",
+            False,
+            LEFT_OUT,
+        ),
+        ("workflow_dispatch", "", "all", "success", skip_list(), "29", False, LEFT_OUT),
         # A later validate step failed after the select step wrote its
         # outputs: the preflight is the cause, not the selection.
-        ("pull_request", "false", "", "failure", skip_list(), False, "did not pass"),
-        ("pull_request", "false", "", "cancelled", skip_list(), False, "did not pass"),
+        (
+            "pull_request",
+            "false",
+            "",
+            "failure",
+            skip_list(),
+            "29",
+            False,
+            "did not pass",
+        ),
+        (
+            "pull_request",
+            "false",
+            "",
+            "cancelled",
+            skip_list(),
+            "29",
+            False,
+            "did not pass",
+        ),
         # Any other value is a selector fault, even in a qualifying run: a
         # carrier left out, other jobs, or a job that is no JSON integer
         # (GitHub's exclude may still match 1.0, "1" or an object with more
-        # keys), or no JSON at all.
+        # keys), or no JSON at all ...
         *(
-            ("pull_request", "false", "", "success", skip, False, FAULT)
+            ("pull_request", "false", "", "success", skip, "29", False, FAULT)
             for skip in [
                 skip_list(jobs=range(1, 12)),
                 skip_list(jobs=[2]),
@@ -309,16 +387,32 @@ def skip_list(job=lambda n: f'{{"job":{n}}}', jobs=JOBS):
                 "jobs 3-11",
             ]
         ),
+        # ... and so are jobs that do not match the partition count, or a
+        # count that is missing or out of range.
+        *(
+            ("pull_request", "false", "", "success", skip, count, False, FAULT)
+            for skip, count in [
+                (skip_list(), "5"),
+                (skip_list(jobs=range(4, 12)), "29"),
+                (skip_list(jobs=range(5, 12)), "5"),
+                (skip_list(jobs=range(4, 12)), ""),
+                (skip_list(jobs=range(4, 12)), "2"),
+                (skip_list(jobs=range(4, 12)), "30"),
+                (skip_list(jobs=range(4, 12)), "5.0"),
+                (skip_list(jobs=range(4, 12)), " 5"),
+                (skip_list(jobs=range(4, 12)), "x"),
+            ]
+        ),
     ],
 )
-def test_the_database_gate_names_the_carriers_only_decision(
-    event, draft, jobs, validate, skip, passes, message
+def test_the_database_gate_names_the_applied_selection(
+    event, draft, jobs, validate, skip, count, passes, message
 ):
-    """A ready pull request's carriers-only run (#2844) says why its other
-    shard jobs are missing and that it is pull-request evidence only; any
-    other run with shard jobs left out fails, naming a failed preflight, a
-    run that may not leave jobs out or a value other than the selector's as
-    the cause (#2844 reviews 1 and 2)."""
+    """A ready pull request's applied selection (#2844) says which shard
+    jobs ran and that it is pull-request evidence only; any other run with
+    shard jobs left out fails, naming a failed preflight, a run that may
+    not leave jobs out or a value other than the selector's as the cause
+    (#2844 reviews 1 and 2)."""
     step = workflow()["jobs"]["stewardship-postgresql"]["steps"][0]
     env = {
         "PATH": os.environ["PATH"],
@@ -331,6 +425,7 @@ def test_the_database_gate_names_the_carriers_only_decision(
         "SHARD_RESULT": "success",
         "PATH_RUN": "true",
         "SKIP_JOBS": skip,
+        "COUNT": count,
         "SELECTION": "subset",
     }
     completed = subprocess.run(
@@ -350,22 +445,53 @@ def test_the_database_gate_names_the_carriers_only_decision(
         assert [cause for cause in causes if cause in completed.stdout] == [message]
 
 
-def test_the_gate_expects_the_selectors_own_skip_list():
-    """The gate's literal jobs 3 to 11 are the selector's value for the
-    workflow's --count 29: every shard job but the carriers (#2844 review
-    2)."""
+def gate_check():
+    """The PostgreSQL gate's embedded check of the jobs left out: its
+    Python, between the heredoc's markers."""
+    run = workflow()["jobs"]["stewardship-postgresql"]["steps"][0]["run"]
+    return run.split("<<'EOF'\n", 1)[1].split("\nEOF\n", 1)[0]
+
+
+@pytest.mark.parametrize("count", range(3, 30))
+def test_the_gate_expects_the_selectors_own_skip_list(count):
+    """For every partition count, the gate accepts exactly the jobs
+    quality_select.apply_decision leaves out, by the same arithmetic as
+    quality_sharding.job_count (#2844), and prints the jobs that ran; at
+    29, the full run's count, only the carriers-only list (an empty
+    selection, carriers_only)."""
     from parishkit.stewardship import quality_select as qs
 
-    step = workflow()["jobs"]["stewardship-postgresql"]["steps"][0]
-    assert '[[("job", job)] for job in range(3, 12)]' in step["run"]
-    assert skip_list() == SKIP_ALL_BUT_CARRIERS
-    own = {
-        "refined": ({"tests": [], "files": [], "sql_rules": False}, "empty"),
-        "paths": ["docs/a.md"],
-        "refused_paths": [],
-    }
-    skipped, _ = qs.carriers_only(own, "pull_request", 29)
-    assert [{"job": job} for job in skipped] == json.loads(SKIP_ALL_BUT_CARRIERS)
+    if count == 29:
+        own = {
+            "refined": ({"tests": [], "files": [], "sql_rules": False}, "empty"),
+            "paths": ["docs/a.md"],
+            "refused_paths": [],
+        }
+        skipped, _ = qs.carriers_only(own, "pull_request", 29)
+        running = carriers(29)
+    else:
+        running = job_count(count)
+        skipped = list(range(running + 1, job_count(29) + 1))
+    check = gate_check()
+    cases = [
+        (qs.skip_value(skipped), True),
+        (qs.skip_value([running, *skipped]), False),
+    ]
+    if skipped:
+        # A job it needs not left out is a fault too. (Counts that need
+        # every job leave none out, and write no database_skip_jobs.)
+        cases.append((qs.skip_value(skipped[1:]), False))
+    for skip, accepted in cases:
+        completed = subprocess.run(
+            ["python3", "-", skip, str(count)],
+            input=check,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        assert (completed.returncode == 0) is accepted, (skip, count)
+        if accepted:
+            assert completed.stdout.strip() == str(running)
 
 
 def test_only_validate_can_leave_shard_jobs_out():
@@ -397,9 +523,11 @@ def test_heavy_jobs_follow_their_group_and_validate_exports_every_group():
         **{group: f"${{{{ steps.paths.outputs.{group} }}}}" for group in paths.GROUPS},
         # The database test selection (#858) narrows, never skips, a group.
         "database_selection": "${{ steps.select.outputs.database_selection }}",
-        # The shard jobs a ready pull request's empty own-diff selection
-        # leaves out of the matrix (#2844), which narrow, never skip, it.
+        # The shard jobs a ready pull request's applied selection leaves
+        # out of the matrix (#2844), which narrow, never skip, it ...
         "database_skip_jobs": "${{ steps.select.outputs.database_skip_jobs }}",
+        # ... and the partitions that selection is planned for.
+        "database_count": "${{ steps.select.outputs.database_count }}",
         # What it would select, reported but never applied (#2844).
         "database_shadow": "${{ steps.select.outputs.database_shadow }}",
         # ... and from the pull request's own diff alone (#2844 step 2).

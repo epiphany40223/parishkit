@@ -143,12 +143,14 @@ def test_workflow_partition_count_matches_required_combiner():
         for index in range(1, count + 1)
         for part in ci.baseline_parts(index, count)
     ) == list(range(1, ci.BASELINE_PARTS + 1))
-    run = next(
-        step["run"]
-        for step in shard["steps"]
-        if "quality_ci job " in step.get("run", "")
+    step = next(
+        step for step in shard["steps"] if "quality_ci job " in step.get("run", "")
     )
-    assert f"--count {count} " in run
+    # A pull request's applied selection may plan fewer (#2844).
+    assert '--count "$COUNT" ' in step["run"]
+    assert step["env"]["COUNT"] == (
+        f"${{{{ needs.validate.outputs.database_count || '{count}' }}}}"
+    )
 
 
 def test_workflow_hands_validates_baseline_split_to_the_shards():
@@ -3277,6 +3279,8 @@ def test_selected_shard_skips_coverage_and_may_be_empty(
     summary = tmp_path / "summary.md"
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
     select = tmp_path / "selection.json"
+    # A pull request's applied selection names its partition count (#2844).
+    select.write_text(json.dumps({"count": 14}))
     run, output = selected_shard(
         repository, tmp_path, monkeypatch, index, nodes, subset, select=select
     )
@@ -3293,6 +3297,22 @@ def test_selected_shard_skips_coverage_and_may_be_empty(
     line = "the selection runs 3 of 20 and skips 17"
     assert line in capsys.readouterr().out
     assert line in summary.read_text()
+
+
+@pytest.mark.parametrize("planned", [5, 29, "14"])
+def test_a_selection_runs_only_at_its_planned_count(
+    repository, tmp_path, monkeypatch, planned
+):
+    """A selection planned for another partition count (#2844) is refused
+    before any child starts: its tests would land in partitions no job
+    runs."""
+    nodes = [f"tests/stewardship/database/test_a.py::test_{n}" for n in range(20)]
+    select = tmp_path / "selection.json"
+    select.write_text(json.dumps({"count": planned}))
+    with pytest.raises(ValueError, match="planned for"):
+        selected_shard(
+            repository, tmp_path, monkeypatch, 1, nodes, nodes[:3], select=select
+        )
 
 
 def test_affected_whole_group_shard_skips_coverage_only(

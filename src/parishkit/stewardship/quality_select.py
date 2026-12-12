@@ -186,7 +186,7 @@ from .quality_paths import (
     needs,
     pytest_path,
 )
-from .quality_sharding import carriers, estimated_seconds, job_count
+from .quality_sharding import carriers, estimated_seconds, job_count, selected_count
 
 MAP_ARTIFACT = "stewardship-test-map"
 MAP_SCHEMA = 1
@@ -386,6 +386,26 @@ SHADOW_OWN_MODULE_SELECTION = "database-shadow-own-module-selection.json"
 # evidence, "affected" dispatches) never applies it.
 APPLY_LINE = "CI_DATABASE_APPLY"
 APPLY_EVENT = "pull_request"
+# The one switch for the applied selection (#2844, the Administrator's
+# decision of 2026-12-12): with it on, a ready pull request runs its own
+# diff's template-aware selection (``apply_decision``) in as few shard jobs
+# as it needs. Off, pull requests are as before: every rule is only
+# reported, apart from the empty selection ``carriers_only`` applies.
+APPLY_PULL_REQUESTS = True
+# A pull request carrying this label runs the whole group (#2844), read when
+# its run starts.
+ALL_DATABASE_LABEL = "ci: all-database"
+# Head branches that always run the whole group: a release train's, a
+# landing branch's and an integration branch's runs are merge evidence for
+# several changes at once. The names in use: train/t49, pr/train-t167,
+# pr/land-ui-batch7, pr/ui-b3-land and pr/stewardship-integration-<date>.
+WHOLE_GROUP_BRANCHES = (
+    "train/*",
+    "pr/train-*",
+    "pr/land-*",
+    "pr/*-land",
+    "pr/stewardship-integration-*",
+)
 # Own-diff paths that keep every shard job, even when the selection is
 # empty: application code runs or reads them, and nothing attributes that
 # to tests. Coverage cannot attribute Python run at import (a mapped file
@@ -4577,6 +4597,155 @@ def apply_message(skipped, reason, count):
     )
 
 
+def unseen_paths(own):
+    """Why a selection proves nothing for the own diff's paths, or None.
+
+    ``path_refusals`` lists the paths the refined rules cannot follow: a
+    test-tree helper tests run by path (``fake_gmail_helper.py``), a file
+    tests load or read by a name the import graph does not record, a
+    deleted test-tree file, a symlink (#3081's reviews). No selection,
+    empty or not, says anything about the tests such a path affects
+    (#2844 review H1), so any of them outside ``src/``, an unknown list or
+    a quoted or unprintable path (which no pattern can be trusted to
+    match) runs the whole group. A refused path under ``src/`` does not:
+    ``path_refusals`` refuses most of them only because test sources
+    happen to name their stems, and coverage and the template map judge
+    them.
+    """
+    paths, refused = own.get("paths"), own.get("refused_paths")
+    if paths is None or refused is None:
+        return "cannot tell which changed files the database tests load or name"
+    for path in paths:
+        if path.startswith('"') or not path.isprintable():
+            return f"the own diff lists {path!r}, a quoted or unprintable path"
+    # Each refusal starts with its path, then ", " and why.
+    outside = next((item for item in refused if not item.startswith("src/")), None)
+    return None if outside is None else f"the own diff changes {outside}"
+
+
+def unknown_seconds(root, selection):
+    """Estimated seconds of the selected test files the map knows no test of.
+
+    A pull request that adds a database test file, or renames one (a
+    delete and an add), runs every test in it, but the map knows none of
+    them, so ``known_selected`` cannot size them (#2844 reviews, L2). Each
+    test function in such a file counts once at its ``estimated_seconds``;
+    parametrized cases count once too, which the partition target's margin
+    covers. A file that cannot be read or parsed counts nothing: its
+    collection fails the shard, which is red, never falsely green.
+    """
+    known = {node.split("::", 1)[0] for node in selection["known"]}
+    total = 0
+    for name in sorted(set(selection["files"]) - known):
+        try:
+            tree = ast.parse((Path(root) / name).read_text(encoding="utf-8"))
+        except (OSError, SyntaxError, UnicodeDecodeError, ValueError):
+            continue
+        total += sum(
+            estimated_seconds(f"{name}::{node.name}")
+            for node in ast.walk(tree)
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and node.name.startswith("test")
+        )
+    return total
+
+
+def apply_decision(own, event, count, head_ref=None, all_database=False, root=None):
+    """What a ready pull request runs of the database group (#2844).
+
+    The own diff's template-aware decision (``decide_shadow``'s
+    ``own["template"]``) applies, with the whole group wherever that rule
+    runs it, and also for any event but ``APPLY_EVENT`` (a push, every
+    dispatch, so main, the nightly run and release evidence), a head branch
+    in ``WHOLE_GROUP_BRANCHES``, or a pull request carrying
+    ``ALL_DATABASE_LABEL``. So does an own diff with a path no selection
+    can speak for (``unseen_paths``), empty selection or not. A selection
+    runs in as few shard jobs as it needs: an empty one ``carriers_only``
+    accepts in the carrier jobs alone, as before; any other at the
+    partition count ``selected_count`` gives for its known tests' estimated
+    seconds, plus, given the checkout ``root``, those of the selected test
+    files the map knows nothing of (``unknown_seconds``), in that count's
+    jobs.
+
+    Returns a dict: ``selection`` (None for the whole group; else the
+    selection with its partition ``count`` added, so the shards can check
+    it), ``count`` (the partitions the shards run), ``jobs`` (how many
+    shard jobs run), ``skipped`` (the shard jobs, by number, left out of
+    the matrix) and ``reason``.
+    """
+
+    def whole(reason):
+        """The whole group, every shard job, and why."""
+        return {
+            "selection": None,
+            "count": count,
+            "jobs": job_count(count),
+            "skipped": [],
+            "reason": reason,
+        }
+
+    if event != APPLY_EVENT:
+        return whole(f"not a {APPLY_EVENT} run ({event or 'no event'})")
+    if head_ref and _matches(head_ref, WHOLE_GROUP_BRANCHES):
+        return whole(f"{head_ref} is a release-train or landing branch")
+    if all_database:
+        return whole(f"the pull request carries the {ALL_DATABASE_LABEL!r} label")
+    if own is None or own.get("template") is None:
+        return whole("no own-diff template-aware decision was made")
+    selection, reason = own["template"]
+    if selection is None:
+        return whole(reason)
+    if doubt := unseen_paths(own):
+        return whole(doubt)
+    if empty_selection(selection) and carriers_only(own, event, count)[0]:
+        used, running = count, carriers(count)
+    else:
+        seconds = _size(known_selected(selection))["seconds"]
+        if root is not None:
+            seconds += unknown_seconds(root, selection)
+        used = selected_count(seconds, count)
+        running = job_count(used)
+    return {
+        "selection": {**selection, "count": used},
+        "count": used,
+        "jobs": running,
+        "skipped": list(range(running + 1, job_count(count) + 1)),
+        "reason": reason,
+    }
+
+
+def skip_value(jobs):
+    """The ``database_skip_jobs`` output for the shard jobs left out: the
+    matrix's exclude entries, ``[{"job":3},...]``, which the
+    ``stewardship-postgresql`` gate checks exactly."""
+    return json.dumps([{"job": job} for job in jobs], separators=(",", ":"))
+
+
+def applied_message(decision):
+    """The ``CI_DATABASE_APPLY`` line of ``apply_decision``'s decision.
+
+    ``subset: N of M tests, J jobs; ...`` or ``all: reason; ...``, which
+    tools/ci/pr_ready.py reports and checks against the shard jobs that ran.
+    """
+    selection = decision["selection"]
+    if selection is None:
+        return f"{APPLY_LINE} all: {decision['reason']}; every shard job runs"
+    skipped = decision["skipped"]
+    left = (
+        f"jobs {skipped[0]}-{skipped[-1]} never start"
+        if len(skipped) > 1
+        else f"job {skipped[0]} never starts"
+        if skipped
+        else "no job is left out"
+    )
+    return (
+        f"{APPLY_LINE} subset: {len(known_selected(selection)):,} of "
+        f"{len(selection['known']):,} tests, {decision['jobs']} jobs ({left}); "
+        f"{decision['reason']}; complete pull-request evidence, never release "
+        "evidence"
+    )
+
+
 def failed_tests(directory):
     """The database tests the partitions under ``directory`` recorded failing.
 
@@ -4667,11 +4836,20 @@ def main(argv=None):
     ``--own-template-selection`` and ``--own-module-selection``, when
     given) instead.
 
-    ``--apply-empty`` (with ``--shadow``, on a pull request only) applies
-    the empty own-diff selection (``carriers_only``): it then writes that
-    selection, ``database_selection=subset`` and ``database_skip_jobs``,
-    the shard jobs the matrix leaves out, and always logs the
-    ``CI_DATABASE_APPLY`` line saying whether it applied and why.
+    ``--apply`` (with ``--shadow``, on a pull request only) applies the
+    own diff's template-aware decision (``apply_decision``) while
+    ``APPLY_PULL_REQUESTS`` is on: a selection writes the selection file,
+    ``database_selection=subset``, ``database_count`` (the partitions the
+    shards run) and, when jobs are left out, ``database_skip_jobs`` (the
+    shard matrix's exclude entries); the whole group writes none of them.
+    Either way it logs the ``CI_DATABASE_APPLY`` line (``applied_message``),
+    and the applied decision's own shadow line is left out: shadow lines
+    report only rules not applied. ``--all-database true`` says the pull
+    request carries ``ALL_DATABASE_LABEL``. With the switch off, ``--apply``
+    is ``--apply-empty``: only the empty own-diff selection applies
+    (``carriers_only``), writing that selection,
+    ``database_selection=subset`` and ``database_skip_jobs``, and the
+    ``CI_DATABASE_APPLY`` line says whether it applied and why.
     """
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--count", type=int)
@@ -4695,6 +4873,20 @@ def main(argv=None):
             "with --shadow, on a pull request: apply an empty own-diff "
             "selection, so only the carrier shard jobs run (#2844)"
         ),
+    )
+    parser.add_argument(
+        "--apply",
+        action="store_true",
+        help=(
+            "with --shadow, on a pull request: apply the own diff's "
+            "template-aware selection in as few shard jobs as it needs (#2844)"
+        ),
+    )
+    parser.add_argument(
+        "--all-database",
+        choices=("true", "false"),
+        default="false",
+        help=f"whether the pull request carries the {ALL_DATABASE_LABEL!r} label",
     )
     parser.add_argument("--misses", type=Path, help="a shard's partitions")
     parser.add_argument("--shadow-selection", type=Path)
@@ -4738,13 +4930,16 @@ def main(argv=None):
         print("\n".join(line for block in blocks for line in block))
         _append(args.summary, [block[-1] for block in blocks])
         return 0
+    applying = args.apply or args.apply_empty
     if None in (args.count, args.map_directory) or (
-        args.selection is None and (args.apply_empty or not args.shadow)
+        args.selection is None and (applying or not args.shadow)
     ):
         parser.error("selecting needs --count, --map-directory and --selection")
-    if args.apply_empty and not args.shadow:
+    if applying and not args.shadow:
         # Only a shadow run makes the own-diff decision it applies.
-        parser.error("--apply-empty needs --shadow")
+        parser.error("--apply and --apply-empty need --shadow")
+    # The one switch (APPLY_PULL_REQUESTS): off, --apply is --apply-empty.
+    switched = args.apply and APPLY_PULL_REQUESTS
     start = time.monotonic()
     budget = SHADOW_BUDGET_SECONDS if args.shadow else BUDGET_SECONDS
     # Only a shadow run makes the own-diff decision, so an affected
@@ -4824,10 +5019,48 @@ def main(argv=None):
         if own is not None:
             outputs.append(f"database_shadow_own={report['own']['decision']}")
             messages.append(own_message(report))
+        if switched:
+            # The applied decision is reported by its CI_DATABASE_APPLY
+            # line, not as a shadow (#2844).
+            template_lines = (
+                [
+                    line
+                    for line in template_lines[0]
+                    if not line.startswith("database_shadow_own_template=")
+                ],
+                [
+                    line
+                    for line in template_lines[1]
+                    if not line.startswith(f"{SHADOW_OWN_TEMPLATE_LINE} ")
+                ],
+            )
         outputs.extend(template_lines[0] + module_lines[0])
         messages.extend(template_lines[1] + module_lines[1])
-    skipped = []
-    if args.apply_empty:
+    skipped, applied = [], False
+    if switched:
+        decision = apply_decision(
+            own,
+            os.environ.get("GITHUB_EVENT_NAME"),
+            args.count,
+            os.environ.get("GITHUB_HEAD_REF"),
+            args.all_database == "true",
+            Path.cwd(),
+        )
+        if decision["selection"] is not None:
+            # The selection file first: if writing it fails, no output
+            # names a selection and every shard job runs.
+            args.selection.write_text(
+                json.dumps(decision["selection"]), encoding="utf-8"
+            )
+            outputs += [
+                "database_selection=subset",
+                f"database_count={decision['count']}",
+            ]
+            if decision["skipped"]:
+                outputs.append(f"database_skip_jobs={skip_value(decision['skipped'])}")
+            applied = True
+        messages.append(applied_message(decision))
+    elif applying:
         skipped, why = carriers_only(
             own, os.environ.get("GITHUB_EVENT_NAME"), args.count
         )
@@ -4845,16 +5078,32 @@ def main(argv=None):
             # The selection file first: if writing it fails, no output
             # names a selection and every shard job runs.
             args.selection.write_text(json.dumps(own["refined"][0]), encoding="utf-8")
-            skip = json.dumps([{"job": job} for job in skipped], separators=(",", ":"))
-            outputs += ["database_selection=subset", f"database_skip_jobs={skip}"]
+            # The count too: the stewardship-postgresql gate checks the
+            # jobs left out against it, and refuses an empty one (#2844
+            # reviews, M1). The shards already default to it.
+            outputs += [
+                "database_selection=subset",
+                f"database_count={args.count}",
+                f"database_skip_jobs={skip_value(skipped)}",
+            ]
         messages.append(apply_message(skipped, why, args.count))
     if args.shadow and args.report is not None:
-        messages.append(
-            "Database tests: the empty own-diff selection applies (#2844); the "
-            "shadow decisions above are only reported."
-            if skipped
-            else "Database tests: shadow only (#2844); every database test still runs."
-        )
+        if switched:
+            messages.append(
+                "Database tests: the own diff's template-aware selection applies "
+                "(#2844); the shadow decisions above are only reported."
+                if applied
+                else "Database tests: every database test runs (#2844); the shadow "
+                "decisions above are only reported."
+            )
+        else:
+            messages.append(
+                "Database tests: the empty own-diff selection applies (#2844); the "
+                "shadow decisions above are only reported."
+                if skipped
+                else "Database tests: shadow only (#2844); every database test "
+                "still runs."
+            )
     print("\n".join([*outputs, *messages]))
     # Outputs before the summary: a failure only before the outputs are
     # written leaves them empty (every shard job runs); a failed summary
