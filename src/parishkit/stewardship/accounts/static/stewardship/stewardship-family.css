@@ -80,8 +80,9 @@ html { background: var(--surface-subtle); }
 .fam-card .fam-main p { margin-bottom: 0; }
 .fam-card .content-block > * + * { margin-top: var(--s3); }
 
-/* A page's one action: the full width of the card, an easy target. */
-.fam-block { width: 100%; min-height: 3rem; }
+/* A page's one action: the full width of the card, an easy target. A long
+   label wraps. */
+.fam-block { width: 100%; min-height: 3rem; padding: var(--s1); white-space: normal; text-align: center; }
 .fam-card .fam-main .field { max-width: none; }
 
 /* The Family code: large, spaced letters, as the invitation prints it. */

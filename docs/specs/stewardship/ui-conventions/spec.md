@@ -1233,7 +1233,12 @@ tabs and the Review work counts
   Users page's ParishSoft Ministry leaders, when they could not be read,
   are tried again once a minute later and, if that read fails too, wait for
   the next ParishSoft data
-  ([admin portal](../admin-portal/spec.md#parishsoft-ministry-leaders-without-a-user)).
+  ([admin portal](../admin-portal/spec.md#parishsoft-ministry-leaders-without-a-user)),
+  as are the leaders on the Ministries page's two leaders tabs. When the
+  notice is in a [tab](#tabs) that is not shown, its status is still
+  checked, but the page is not re-read: the part comes in at once when its
+  tab is chosen again
+  ([#3112](https://github.com/epiphany40223/parishkit/issues/3112)).
 - **Items others change.** A page that lists items other readers decide
   updates each item in place, never the list
   ([#2174](https://github.com/epiphany40223/parishkit/issues/2174)). Its
@@ -1313,6 +1318,10 @@ tabs and the Review work counts
   the regions the re-read replaces (a filter bar, also one inside a tab
   panel), which it never replaces, except while focus is in the part a
   [list that others add to](#pages-that-update-themselves) names (above).
+  Nor does anything in a [tab](#tabs) that is not shown: the re-read
+  leaves that tab's panel alone, so a page number typed there is still
+  there when the reader comes back
+  ([#3112](https://github.com/epiphany40223/parishkit/issues/3112)).
   Focus
   returns to the same element in the fresh copy: by its id, or else by its
   nearest ancestor's id and its position among the elements alike there,
@@ -2804,7 +2813,10 @@ tests in `browser/test_tabs.py`. **Precedent.**
   reader's place needs (as `data-keep-height` regions do,
   [no layout shift](#no-layout-shift)), so the tab row never moves under
   the pointer. A fetched panel's tab label is announced; Back and Forward
-  switch quietly, moving no focus.
+  switch quietly, moving no focus. An
+  [automatic re-read](#pages-that-update-themselves) still on its way when
+  another tab is chosen is dropped, so its answer never changes the address
+  or the panel shown, and is made again once its tab is chosen.
 - **Keyboard and screen readers.** The WAI-ARIA tabs pattern with manual
   activation: a `tablist` named by its label, each tab a `tab` with
   `aria-selected` and `aria-controls`, each panel a `tabpanel` named by its
@@ -3397,7 +3409,12 @@ registry and the rendered pages.
    shared error page cannot know which page the reader came from, so its
    link says "Return to the previous page"; the export error page reads
    nothing from the database, so its link says "Return to the export status
-   page".
+   page". The Family portal's two
+   [Open form](../reports/spec.md#open-form) screens that Staff leave by
+   (the hand-off refused, the session ended) link to `/admin/`, which opens
+   a different page for different roles and is read outside the Admin
+   portal, so their button says "Return to the Admin portal"
+   ([#3096](https://github.com/epiphany40223/parishkit/issues/3096)).
 5. **Flows end where the reader started.** After an action, the reader lands
    on the page whose task started it: a settings change ends on the settings
    page, and a New or Edit page's change on the table it was opened from
@@ -4405,6 +4422,9 @@ look per state:
   background, checked by a contrast test over the token pairs above. Not
   current uses `--control-border` (3.3:1 on `--paper-soft`), because the
   fainter `--border` (1.2:1) fails the 3:1 minimum.
+- **On a converted page** the words and icon shapes are these, in the
+  family's tokens and with no start bar
+  ([which pages this governs](../ui/spec.md#which-pages-this-governs)).
 
 **Why.** A colour-only dot fails colour-blind readers, forced-colours mode
 and print, and one set of shapes lets a reader learn it once. **Shared
@@ -6880,7 +6900,10 @@ phone), and it shows at most two sentences, so nothing moves
   some: other campaign work holds exports, a reused form, exports
   temporarily unavailable, a denial, the file could not be created, the
   export was cancelled or ended before it was downloaded, the sign-in
-  ended, or no answer came (the export may still have been started).
+  ended, or no answer came (the export may still have been started). When
+  the answer is a sign-in refusal's page, its words are about signing in,
+  so the line says that the sign-in may have ended, or that the server
+  can't do it right now, instead.
 
 Each start renews the form's one-time request key, whatever its answer,
 so the next click is a new export. The server is unchanged: snapshot freezing, auditing, owner

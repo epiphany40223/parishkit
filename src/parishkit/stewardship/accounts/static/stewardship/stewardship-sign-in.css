@@ -1,0 +1,63 @@
+/*
+ * Admin sign-in, its refusals and Open form's hand-off and refusal on the
+ * converted Admin base, in the family look (#3076, A10 of #2420).
+ *
+ * With no one signed in the base draws the bare shell: main is its only
+ * part (:only-child), and the page column below is one centred card, as a
+ * short Family page is (stewardship-family.css, "Card pages"). Open form's
+ * two pages also open for a signed-in person, beside the menu; main is then
+ * not alone, and the ordinary page column stands.
+ *
+ * Each page wraps its content in .sign-in-page. The notices and buttons are
+ * the family's. Linked from these pages' head blocks only; tokens only
+ * (test_converted_pages.py). Specification: docs/specs/stewardship/ui/spec.md,
+ * "Which pages this governs".
+ */
+
+/* ---- The card, signed out ------------------------------------------------- */
+
+/* On the root, so it fills the window under a short card and beside a
+   scrollbar's reserved room. */
+html:has(.main:only-child) { background: var(--surface-subtle); }
+.main:only-child > .page {
+  width: calc(100% - 2 * var(--s4)); max-width: 28rem;
+  margin: var(--s8) auto var(--s10); padding: var(--s8) var(--s6) var(--s4);
+  border: 1px solid var(--border); border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+.main:only-child .page-header-help h1 { text-align: center; }
+/* No page here has a Help control; its empty slot's gap would push the
+   centred heading aside. */
+.main:only-child .help-slot { display: none; }
+.main:only-child .page-foot { margin-top: var(--s6); }
+.main:only-child .page-foot ul { justify-content: center; }
+/* The page's one action: the card's full width, an easy target. Its words
+   wrap at 320 px rather than widen the card, with room above and below (as
+   Sync's .signin-btn). */
+.main:only-child .sign-in-page .btn {
+  width: 100%; min-height: 3rem; padding-block: var(--s2);
+  white-space: normal; line-height: 1.3;
+}
+.main:only-child .sign-in-way { text-align: center; }
+
+/* ---- The content ----------------------------------------------------------- */
+
+/* A long address or command breaks rather than widen the page. */
+.sign-in-page { overflow-wrap: anywhere; }
+.sign-in-page > * { margin-block: 0; }
+.sign-in-page > * + * { margin-top: var(--s4); }
+.sign-in-page > .notice { max-width: none; }
+.sign-in-page ol { padding-inline-start: var(--s5); }
+.sign-in-page li + li { margin-top: var(--s2); }
+/* A link alone on its line is a whole target (UI-A-004). */
+.sign-in-way a { display: inline-flex; align-items: center; min-height: 1.5rem; }
+/* The parish's own text, which may hold an image, fits the card. */
+.sign-in-page .content-block > * + * { margin-top: var(--s3); }
+.sign-in-page .content-block img { max-width: 100%; height: auto; }
+
+/* ---- Print ----------------------------------------------------------------- */
+
+@media print {
+  html:has(.main:only-child) { background: none; }
+  .main:only-child > .page { margin-block: 0; border: 0; }
+}

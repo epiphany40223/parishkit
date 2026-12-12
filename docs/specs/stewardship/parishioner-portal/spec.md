@@ -246,9 +246,24 @@ parish.", or, after an uncertain submission, "If you just submitted, sign in
 again to check your last submission time." A line says how ("To continue, use
 the personal link in your invitation email, or your Family code.") above a
 full-width **Sign in again** button to the sign-in page, the Family code
-page ([UI-R-003](../../ui-conventions/spec.md#pages-and-navigation)). An
-[Open form](../reports/spec.md#open-form) session's ended screen is the same
-for now. The tab shows the screen when its own timer runs out, or as soon as
+page ([UI-R-003](../../ui-conventions/spec.md#pages-and-navigation)).
+
+In a session [Open form](../reports/spec.md#open-form) started, the reader is
+Staff, whose way back is the Admin portal, not a Family code
+([#3096](https://github.com/epiphany40223/parishkit/issues/3096)). The screen
+is the same but for these words:
+
+- the server ended it first: "You are no longer signed in to this form. You
+  may have opened another Family's form or signed out in another tab or
+  window, or you may no longer have access to Open form." (Opening another
+  Family's form takes the place of the one open in that browser.);
+- after an uncertain submission: "If you just submitted, choose Open form
+  again to check the last submission time.";
+- how to go on: "To continue, choose Open form again in the Admin portal.",
+  above a full-width **Return to the Admin portal** button to the Admin
+  portal's Home.
+
+The tab shows the screen when its own timer runs out, or as soon as
 the server answers one of its requests (a form load, Submit, keepalive, or
 the presence beat it sends every 30 seconds while visible) that the session
 has ended, so a session the server ends early, such as one
@@ -259,6 +274,12 @@ since the tab's clock trails the server's by the time the page took to load
 and start, which on a slow phone can be many seconds. A page whose deadlines
 cannot be read gives the server's reason. A question the form was asking
 closes unanswered and changes nothing.
+
+While the session lasts, a Submit that gets no answer leaves the form open
+with a message: "We could not confirm submission. Keep this tab open and try
+again, or sign in again to check the last submission time." In a session Open
+form started it says "or choose Open form again" instead of "or sign in
+again", since signing in again would lead Staff to the Family code page.
 
 Each step is its own page. Back/Next controls preserve the in-memory state,
 move focus to the step heading, and never send the response; Next on every page

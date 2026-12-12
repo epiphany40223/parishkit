@@ -1,4 +1,4 @@
-{% extends 'stewardship/admin-base.html' %}{% load i18n static stewardship %}
+{% extends 'stewardship/admin-page.html' %}{% load i18n static stewardship %}
 {% comment %}
   Open form's hand-off (#529), shown in the new tab Open form opens. It posts
   the single-use hand-off to the Family form at once (open-form-v1.js). The
@@ -6,10 +6,11 @@
   is not on this page at all.
 {% endcomment %}
 {% block title %}{% translate "Opening the Family form" %}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-sign-in.css' %}">{% endblock %}
+{% block heading %}{% translate "Opening the Family form" %}{% endblock %}
 {% block content %}
 <script src="{% static 'stewardship/open-form-v1.js' %}" defer></script>
-<h1>{% translate "Opening the Family form" %}</h1>
-<form method="post" action="{{ action }}" data-open-form-handoff data-return="{{ return_url }}">
+<form class="sign-in-page" method="post" action="{{ action }}" data-open-form-handoff data-return="{{ return_url }}">
 <input type="hidden" name="handoff" value="{{ secret }}">
 <p>{% translate "The Family form opens in this tab. Responses you submit there are marked as entered by Staff." %}</p>
 {% button type="submit" %}{% translate "Open the Family form" %}{% endbutton %}

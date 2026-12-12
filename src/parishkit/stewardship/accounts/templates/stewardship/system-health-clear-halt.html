@@ -40,9 +40,9 @@
 <div data-live-mirror-target="clear-halt-check-{{ preview.halt.halt_id }}" data-live-mirror-hold>{% include 'stewardship/system-health-clear-halt-check.html' %}</div>
 </div>{% endwith %}
 {% else %}{% if clear.cleared %}<p data-clear-done data-pk-outcome="saved">{% translate "Halt cleared. Both mail senders start again within about 30 seconds (this tile shows it within about a minute) and send one email as a probe; if the fault is still there, sending halts again and this tile says so." %}</p>
-{% elif clear.refused == "busy" %}<p class="notice" data-clear-refused="changed">{% if clear.refusal_text %}{{ clear.refusal_text }}{% else %}{% translate "This changed since you looked; review it again." %}{% endif %} {% translate "Nothing was cleared." %}</p>
-{% elif clear.refused == "denied" %}<p class="notice notice-error" data-clear-refused="denied">{% translate "The server refused this, so nothing was cleared. System logs record why; ask the server operator to check the database grants." %}</p>
-{% elif clear.refused == "invalid" %}<p class="notice notice-error" data-clear-refused="invalid">{% if clear.refusal_text %}{{ clear.refusal_text }}{% else %}{% translate "That request could not be read. Nothing was cleared; review it again." %}{% endif %}</p>
+{% elif clear.refused == "busy" %}<div class="notice notice-warning" data-clear-refused="changed">{% include "stewardship/components/level-icon.html" with level="warning" %}<p class="notice-body">{% if clear.refusal_text %}{{ clear.refusal_text }}{% else %}{% translate "This changed since you looked; review it again." %}{% endif %} {% translate "Nothing was cleared." %}</p></div>
+{% elif clear.refused == "denied" %}<div class="notice notice-danger" data-clear-refused="denied">{% include "stewardship/components/level-icon.html" with level="error" %}<p class="notice-body">{% translate "The server refused this, so nothing was cleared. System logs record why; ask the server operator to check the database grants." %}</p></div>
+{% elif clear.refused == "invalid" %}<div class="notice notice-danger" data-clear-refused="invalid">{% include "stewardship/components/level-icon.html" with level="error" %}<p class="notice-body">{% if clear.refusal_text %}{{ clear.refusal_text }}{% else %}{% translate "That request could not be read. Nothing was cleared; review it again." %}{% endif %}</p></div>
 {% endif %}
 <div data-live-mirror-target="clear-halt-button" data-live-mirror-hold>{% include 'stewardship/system-health-clear-halt-button.html' %}</div>{% endif %}
 </section>{% endif %}</div>

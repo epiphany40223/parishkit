@@ -1,7 +1,8 @@
-{% extends 'stewardship/admin-base.html' %}{% load i18n stewardship %}
+{% extends 'stewardship/admin-page.html' %}{% load i18n static stewardship %}
 {% block title %}{% translate "Restore review" %}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-backup.css' %}">{% endblock %}
+{% block heading %}{% translate "Restore review" %}{% endblock %}
 {% block content %}
-<h1>{% translate "Restore review" %}</h1>
 {% aboutpage "restore-review" %}<p>{% translate "The site was put back to an earlier backup. Anything recorded after that backup is not in the restored data, including emails that may already have gone out. The site stays closed until you release it: Families cannot sign in, no Family email is sent, and Staff and Ministry leaders see a notice that the site is being restored." %}</p>
 <dl>
 <dt>{% translate "Held emails" %}</dt><dd>{% translate "Invitations and reminders that were due and are not recorded as sent in the backup. Some may have gone out after the backup was taken. A held email is never sent unless you choose Send again. Compare each send with the mail provider's sent log for the time since the backup." %}</dd>
@@ -18,31 +19,33 @@
   height the reader's place needs (data-keep-height) when a preview closes
   (Confirm, Cancel or a refusal), and focus then returns to the control that
   opened it (data-in-place-fallback).
-{% endcomment %}<section class="flow" id="restore-review" data-in-place-region data-keep-height aria-labelledby="restore-review-heading">
+  A converted page (#3074, A8 of #2420): the family look on
+  admin-page.html, each part a family panel laid out by
+  stewardship-backup.css; the held-email table and the step's outcome,
+  which the Held emails page draws too, keep their markup
+  (stewardship-parts.css).
+{% endcomment %}<section class="backup-page" id="restore-review" data-in-place-region data-keep-height aria-labelledby="restore-review-heading">
 <h2 id="restore-review-heading" class="visually-hidden">{% translate "Review" %}</h2>
 
-<div class="panel">
-<h2>{% translate "What was restored" %}</h2>
+<div class="panel"><div class="panel-header"><h2>{% translate "What was restored" %}</h2></div><div class="panel-body">
 <ul>
 <li>{% translate "The backup was taken at" %} <time datetime="{{ review.backup_at|instant }}" data-local-instant>{{ review.backup_at|instant }}</time>.</li>
 <li>{% translate "The site was restored at" %} <time datetime="{{ review.restored_at|instant }}" data-local-instant>{{ review.restored_at|instant }}</time>. {% translate "Anything recorded between these two times is not in the restored data: Family responses, changes made by Staff or Administrators, emails sent, and ParishSoft refreshes. A Family whose response was lost must respond again." %}</li>
 <li>{% if review.campaign_name %}{% blocktranslate with name=review.campaign_name trimmed %}Campaign: {{ name }}{% endblocktranslate %} ({% if review.campaign_state == "active" %}{% translate "open" %}{% elif review.campaign_state == "scheduled" %}{% translate "not open yet" %}{% elif review.campaign_state == "closed" %}{% translate "closed" %}{% elif review.campaign_state == "draft" %}{% translate "not live yet" %}{% elif review.campaign_state == "archived" %}{% translate "archived" %}{% else %}{% translate "being removed by the server operator" %}{% endif %}{% if review.mode == "testing" %}, {% translate "Testing" %}{% endif %}).{% else %}{% translate "No campaign is current." %}{% endif %}</li>
 </ul>
-</div>
+</div></div>
 
-<div class="panel">
-<h2>{% translate "Emails that may have gone out" %}</h2>
+<div class="panel"><div class="panel-header"><h2>{% translate "Emails that may have gone out" %}</h2></div><div class="panel-body">
 {% if review.mode != "production" %}<p>{% translate "The site is in Testing, so no Family email is held: Testing email goes only to the Testing recipient." %}</p>
 {% elif not review.listed %}<p>{% translate "Find the invitations and reminders that were due but are not recorded as sent. Finding them only holds them; nothing is sent." %}</p>
 {% else %}{% include "stewardship/components/held-email-groups.html" with groups=review.groups %}
 {% endif %}
-{% if review.in_flight %}<p class="notice" data-restore-in-flight>{% blocktranslate count n=review.in_flight trimmed %}{{ n }} email was being handed to the mail provider when the backup was taken. It is not held here: after release, settle it from the delivery warning on Background work.{% plural %}{{ n }} emails were being handed to the mail provider when the backup was taken. They are not held here: after release, settle them from the delivery warning on Background work.{% endblocktranslate %}</p>{% endif %}
+{% if review.in_flight %}<div class="notice notice-warning" data-restore-in-flight><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><p class="notice-body">{% blocktranslate count n=review.in_flight trimmed %}{{ n }} email was being handed to the mail provider when the backup was taken. It is not held here: after release, settle it from the delivery warning on Background work.{% plural %}{{ n }} emails were being handed to the mail provider when the backup was taken. They are not held here: after release, settle them from the delivery warning on Background work.{% endblocktranslate %}</p></div>{% endif %}
 {% if review.mode == "production" %}<form method="post" action="{% url 'admin:maintenance' %}#restore-review" data-in-place="restore-list" data-in-place-message="{% translate 'Held emails updated.' %}">{% csrf_token %}<input type="hidden" name="action" value="list">{% if review.listed %}{% button type="submit" variant="secondary" %}{% translate "Check again for emails that may have gone out" %}{% endbutton %}{% else %}{% button type="submit" %}{% translate "Find emails that may have gone out" %}{% endbutton %}{% endif %}</form>{% endif %}
 {% if step.panel == "emails" %}{% include "stewardship/components/restore-review-outcome.html" %}{% endif %}
-</div>
+</div></div>
 
-<div class="panel">
-<h2>{% translate "Release the site" %}</h2>
+<div class="panel"><div class="panel-header"><h2>{% translate "Release the site" %}</h2></div><div class="panel-body">
 {% if step.release %}<div data-restore-preview="release">
 <ul>
 <li>{% translate "As things stand now:" %} {% if review.release_outcome == "open" %}{% translate "Families can sign in again, and Family email resumes." %}{% elif review.release_outcome == "paused" %}{% translate "Families can sign in again. Family email stays paused until you resume it on Pause and resume mail." %}{% elif review.release_outcome == "scheduled" %}{% translate "The campaign has not opened yet: Family access and Family email start when it opens." %}{% elif review.release_outcome == "testing" %}{% translate "The site is in Testing: Family email goes only to the Testing recipient, as before." %}{% else %}{% translate "Family access and Family email stay off: the campaign is closed." %}{% endif %}</li>
@@ -50,12 +53,12 @@
 {% if review.reminders_blocked %}<li><strong>{% blocktranslate count n=review.reminders_blocked trimmed %}{{ n }} Family's invitation is not decided, so it gets no reminders either until it is.{% plural %}{{ n }} Families' invitations are not decided, so they get no reminders either until they are.{% endblocktranslate %}</strong></li>{% endif %}
 <li>{% translate "Staff and Ministry leaders can use the site again." %}</li>
 </ul>
-<form method="post" action="{% url 'admin:maintenance' %}#restore-review" data-in-place="restore-release-confirm" data-in-place-fallback="restore-release-preview" data-in-place-message="{% translate 'Site released.' %}">{% csrf_token %}<input type="hidden" name="action" value="release-confirm"><input type="hidden" name="key" value="{{ step.key }}"><input type="hidden" name="version" value="{{ review.runtime_version }}">{% button type="submit" data-in-place-focus data-submit-waits %}{% translate "Confirm: release the site" %}{% endbutton %}</form>
-<form method="post" action="{% url 'admin:maintenance' %}#restore-review" data-in-place="restore-cancel" data-in-place-fallback="restore-release-preview" data-in-place-message="{% translate 'Nothing changed.' %}">{% csrf_token %}<input type="hidden" name="action" value="cancel">{% button type="submit" variant="secondary" %}{% translate "Cancel" %}{% endbutton %}</form>
+<div class="actions"><form method="post" action="{% url 'admin:maintenance' %}#restore-review" data-in-place="restore-release-confirm" data-in-place-fallback="restore-release-preview" data-in-place-message="{% translate 'Site released.' %}">{% csrf_token %}<input type="hidden" name="action" value="release-confirm"><input type="hidden" name="key" value="{{ step.key }}"><input type="hidden" name="version" value="{{ review.runtime_version }}">{% button type="submit" data-in-place-focus data-submit-waits %}{% translate "Confirm: release the site" %}{% endbutton %}</form>
+<form method="post" action="{% url 'admin:maintenance' %}#restore-review" data-in-place="restore-cancel" data-in-place-fallback="restore-release-preview" data-in-place-message="{% translate 'Nothing changed.' %}">{% csrf_token %}<input type="hidden" name="action" value="cancel">{% button type="submit" variant="secondary" %}{% translate "Cancel" %}{% endbutton %}</form></div>
 </div>{% else %}{# Unavailable, with its visible reason, until no email still needs a hold and no purge or campaign change runs (prerequisite gates). #}<form method="post" action="{% url 'admin:maintenance' %}#restore-review" data-in-place="restore-release-preview" data-in-place-message="{% translate 'Review the release.' %}">{% csrf_token %}<input type="hidden" name="action" value="release-preview">{% button type="submit" enabled=release_ready aria-describedby="restore-release-reason" %}{% translate "Release the site" %}{% endbutton %}</form>
 <p class="help" id="restore-release-reason" data-restore-release-reason>{% if review.needed %}{% blocktranslate count n=review.needed trimmed %}{{ n }} email still needs a hold. Find the emails that may have gone out first, so you can decide on each before release.{% plural %}{{ n }} emails still need a hold. Find the emails that may have gone out first, so you can decide on each before release.{% endblocktranslate %}{% elif release_refusal == "blocked" %}{% translate "The site can't be released yet: a campaign change or a purge is still running. Ask the server operator." %}{% else %}{% translate "When you have settled what you can, release the site." %}{% endif %}</p>{% endif %}
 {% if step.panel == "release" %}{% include "stewardship/components/restore-review-outcome.html" %}{% endif %}
-</div>
+</div></div>
 </section>
-<form method="post" action="{% url 'admin:logout' %}">{% csrf_token %}{% button type="submit" variant="secondary" %}{% translate "Sign out" %}{% endbutton %}</form>
+<form class="backup-sign-out" method="post" action="{% url 'admin:logout' %}">{% csrf_token %}{% button type="submit" variant="secondary" %}{% translate "Sign out" %}{% endbutton %}</form>
 {% endblock %}

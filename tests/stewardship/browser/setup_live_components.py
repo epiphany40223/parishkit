@@ -10,7 +10,10 @@ its polls with are drawn by ``mail_status``, ``finishing_status`` and
 Finishing setup with a failed final load is served at its real address
 (LOAD_AGAIN), so its Load again form (#2506) posts where the real one does;
 the fixture server answers with a Post/Redirect/Get redirect to the same
-path (LOADING_AGAIN), where the final load runs again.
+path (LOADING_AGAIN), where the final load runs again. The page's states no other
+fixture draws are at addresses of their own (#3075): a credential's overdue
+pickup (OPERATOR), Load again unavailable (LIMIT, CHANGED) and a recorded
+cancellation (CANCELLED).
 """
 
 from datetime import UTC, datetime, timedelta
@@ -46,6 +49,10 @@ SENT = SEND + "?sent=1"
 LOAD_AGAIN = "/admin/setup/finishing"
 LOADING_AGAIN = LOAD_AGAIN + "?again=1"
 POSTS = {SEND: (303, SENT, ""), LOAD_AGAIN: (303, LOADING_AGAIN, "")}
+OPERATOR = "/setup-finishing-operator"
+LIMIT = "/setup-finishing-limit"
+CHANGED = "/setup-finishing-changed"
+CANCELLED = "/setup-finishing-cancelled"
 # Finishing setup's status region, which its page polls.
 FINISHING_STATUS = "/admin/setup/finishing?format=status"
 ACCEPTED_ID = "00000000-0000-4000-8000-000000001354"
@@ -93,8 +100,9 @@ def final_load(state="failed", *, retries=0, offered="ready", phase="fetching"):
     }
 
 
-def load_again_status(source, status_url):
-    """The Finishing setup context, its credentials installed, for ``source``."""
+def load_again_status(source, status_url, **changes):
+    """The Finishing setup context, its credentials installed, for ``source``;
+    ``changes`` replace facts of the status it is built from."""
     from parishkit.stewardship.accounts.setup_finishing import finishing
 
     now = datetime.now(UTC)
@@ -121,14 +129,35 @@ def load_again_status(source, status_url):
         "credentials": installed,
         "prepared": True,
         "source": source,
-    }
+    } | changes
     return status | finishing(status) | {"status_url": status_url}
+
+
+def overdue_pickup():
+    """The status facts of an installed ParishSoft key that one of its two
+    services has not picked up in time, so the page asks for the operator."""
+    return {
+        "checkpoint": "validating",
+        "prepared": False,
+        "credentials": [
+            {
+                "target": "parishsoft",
+                "request_id": uuid4(),
+                "request__state": "awaiting_ack",
+                "request__cleanup_reason": "",
+                "request__updated_at": datetime.now(UTC) - timedelta(minutes=11),
+                "consumers": 2,
+                "acknowledged": 1,
+            }
+        ],
+    }
 
 
 def components(context, admin, now, status_url, setup_draft):
     """The Test email page before and after Send another test, each test
     page as its settled test shows it (SETTLED), and Finishing setup before
-    and after Load again (LOAD_AGAIN, LOADING_AGAIN)."""
+    and after Load again (LOAD_AGAIN, LOADING_AGAIN) and in the states only
+    this module draws."""
     accepted = status_row(ACCEPTED_ID, "accepted", now)
 
     def mail_page(items, *, pending):
@@ -194,13 +223,13 @@ def components(context, admin, now, status_url, setup_draft):
             | {"admin_chrome": admin, "draft": setup_draft, "wizard": steps},
         )
 
-    def finishing_page(source):
+    def finishing_page(source, **changes):
         """Finishing setup's page for the final load ``source``."""
         return render_to_string(
             "stewardship/setup-cancel.html",
             context
             | {"admin_chrome": admin}
-            | load_again_status(source, FINISHING_STATUS),
+            | load_again_status(source, FINISHING_STATUS, **changes),
         )
 
     queued = status_row(QUEUED_ID, "queued", now + timedelta(minutes=1))
@@ -211,6 +240,16 @@ def components(context, admin, now, status_url, setup_draft):
         LOADING_AGAIN: (
             "text/html",
             finishing_page(final_load("queued", retries=1, phase="unspecified")),
+        ),
+        OPERATOR: ("text/html", finishing_page(None, **overdue_pickup())),
+        LIMIT: ("text/html", finishing_page(final_load(offered="limit"))),
+        CHANGED: ("text/html", finishing_page(final_load(offered="changed"))),
+        CANCELLED: (
+            "text/html",
+            finishing_page(
+                None,
+                attempt=SimpleNamespace(state="expired", attempt_id=UUID(int=3075)),
+            ),
         ),
     } | {
         path: ("text/html", settled(channel, state))

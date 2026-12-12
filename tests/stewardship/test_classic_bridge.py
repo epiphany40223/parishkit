@@ -360,7 +360,6 @@ def test_the_bridge_names_no_class_but_the_shared_ones():
         # Where a classic sheet shows a [hidden] element (below).
         "setup-saved-state",
         "setup-label-switch",
-        "backup-key-clear",
         # The classic gate's panel, shown the same way (#2662).
         "js-required-panel",
         # The family's field, which classic templates still draw, reverted
@@ -469,7 +468,6 @@ def test_a_classic_sheet_that_shows_a_hidden_element_is_bridged():
     assert found == {
         ".setup-saved-state > [hidden]": "block",
         ".setup-label-switch > [hidden]": "block",
-        ".backup-key-clear[hidden]": "inline-block",
     }
     # Each is shown again inside .classic-body, the way its sheet shows it.
     first = BRIDGE.split("@layer classic-first {")[1].split("\n}")[0]
@@ -479,7 +477,6 @@ def test_a_classic_sheet_that_shows_a_hidden_element_is_bridged():
     assert bridged == {
         f".classic-body {chart}": "position: static !important;",
         f".classic-body {setup}": "display: block !important;",
-        ".classic-body .backup-key-clear[hidden]": "display: inline-block !important;",
         "html.js-required .js-required-panel": "display: block !important;",
     }
 
@@ -880,7 +877,7 @@ def test_a_rule_that_outranks_the_guard_is_named():
         " :where(#main) .nav a { color: red; }"
         " #table-filters .filter-actions { margin: 0; }"
         " a[href='#top'] { color: red; }"
-        " .setup-load-result::before { content: none !important; }"
+        " .export-state-ready::before { content: none !important; }"
     )
     assert outranking({"new.css": sheet}, parts) == {
         ("new.css", ".sidebar a:hover"),
