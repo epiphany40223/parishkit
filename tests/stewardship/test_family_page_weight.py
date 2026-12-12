@@ -35,6 +35,7 @@ from types import SimpleNamespace
 
 import pytest
 from django.contrib.staticfiles import finders
+from django.http import HttpResponseNotFound
 from django.template.loader import render_to_string
 from django.test import RequestFactory
 
@@ -45,6 +46,7 @@ from parishkit.stewardship.static_assets import (
     shipped_bytes,
     strips,
 )
+from parishkit.stewardship.web.error_pages import BrowserErrorMiddleware
 from parishkit.stewardship.web.security import login_denial
 
 from .test_converted_pages import parents
@@ -103,6 +105,12 @@ PAGES = {
     "public-privacy.html": lambda: public(public_pages.privacy, "/privacy/"),
     "public-terms.html": lambda: public(public_pages.terms, "/terms/"),
     "family.html": lambda: render_to_string("stewardship/family.html", FORM),
+    # A Family address that no page answers (#3083), through the middleware.
+    "family-error.html": lambda: BrowserErrorMiddleware(
+        lambda _: HttpResponseNotFound()
+    )(
+        RequestFactory().get("/family/missing", HTTP_SEC_FETCH_MODE="navigate")
+    ).content.decode(),
 }
 
 

@@ -70,6 +70,8 @@ CONVERTED_GROUPS = {
         "family-unavailable.html",
         "family-maintenance.html",
         "family-assist-refused.html",
+        # The Family error pages (#3083).
+        "family-error.html",
         "hosted-file-unavailable.html",
         "public-about.html",
         "public-privacy.html",

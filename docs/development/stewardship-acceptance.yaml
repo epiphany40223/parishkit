@@ -489,6 +489,7 @@ sections:
     "Users and main jobs": [DOM-04]
     "Accent and identity": [ADM-03, FAM-08]
     "Shells": [ADM-03, FAM-08]
+    "Family error pages": [FAM-08, ARC-03]
     "Help": [ADM-03]
     "The help centre": [ADM-03]
     "Keeping help accurate": [ADM-03]

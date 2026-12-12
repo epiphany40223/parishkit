@@ -33,6 +33,8 @@ TEMPLATES = (
 FAMILY_PAGES = {
     "family.html",
     "family-denied.html",
+    # A failed page load on a Family address (#3083).
+    "family-error.html",
     "family-login.html",
     "family-maintenance.html",
     "family-unavailable.html",

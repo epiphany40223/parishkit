@@ -176,6 +176,25 @@ def test_family_and_admin_refusals_take_their_own_base():
     assert 'href="/admin/login"' in admin
 
 
+@pytest.mark.parametrize(
+    "kind,role",
+    [
+        ("code", 'class="notice notice-danger" role="alert"'),
+        ("link", 'class="notice notice-danger" role="alert"'),
+        ("unavailable", 'class="notice notice-warning" role="status"'),
+        ("unfinished", 'class="notice notice-warning" role="status"'),
+        ("rate_limited", 'class="notice notice-warning" role="status"'),
+        ("", 'class="notice notice-warning" role="status"'),
+    ],
+)
+def test_a_family_refusal_notice_has_its_levels_role(kind, role):
+    """The Family refusal page's one notice carries the role of its level,
+    as the Family error pages do (#3083; #3100's mapping): a refused code
+    or link is an alert, anything else a status."""
+    page = login_denial(kind=kind).content.decode()
+    assert page.count('class="notice ') == 1 and role in page
+
+
 @pytest.mark.parametrize("name", SHEETS)
 def test_the_sheet_reads_only_tokens_that_exist(name):
     """No custom property of its own (so no size of its own either: UI-V-004
