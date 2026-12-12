@@ -1,6 +1,7 @@
 /* Charts (#477): the interactive view fills its panel, and the tooltip is
    styled here because the CSP forbids the stylesheet vega-tooltip would
-   inject. The #vg-tooltip-element rules are vega-tooltip's defaults
+   inject. */
+/*! The #vg-tooltip-element rules are vega-tooltip's defaults
    (BSD-3-Clause, Interactive Data Lab and contributors; see
    vendor/LICENSES.txt), kept as published except that its colours read the
    theme tokens, so it follows the Admin colour scheme (#1264). */

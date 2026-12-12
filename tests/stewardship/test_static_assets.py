@@ -15,7 +15,10 @@ from parishkit.stewardship.static_assets import (
     COMPRESS_MIN_BYTES,
     COMPRESSIBLE_SUFFIXES,
     gzip_sidecar,
+    shipped_bytes,
+    strips,
     write_gzip_sidecars,
+    write_shipped_bytes,
 )
 
 # Types already compressed, so collect-static rightly writes no copy for
@@ -68,11 +71,14 @@ def test_static_collection_without_database_or_provider_credentials(tmp_path):
         path = tmp_path / "stewardship" / name
         assert path.is_file()
         assert path.stat().st_mode & 0o777 == 0o600
-    # The shared family layer (#2615) and its shell (#2627), each file byte
-    # for byte; Stewardship keeps no drawer script of its own.
+    # The shared family layer (#2615) and its shell (#2627), each file as
+    # it ships (#3109); Stewardship keeps no drawer script of its own.
     assert not (tmp_path / "stewardship" / "admin-shell.js").exists()
     family = Path(parishkit.ui.__file__).parent / "static/parishkit"
-    shared = {path.name: path.read_bytes() for path in family.iterdir()}
+    shared = {
+        path.name: shipped_bytes(f"parishkit/{path.name}", path.read_bytes())
+        for path in family.iterdir()
+    }
     assert {
         "parishkit.css",
         "fallback-light.css",
@@ -146,6 +152,63 @@ def test_collection_writes_gzip_sidecars_for_text_files(tmp_path):
         suffix = PurePosixPath(name).suffix.lower()
         if len(data) >= COMPRESS_MIN_BYTES and suffix not in COMPRESSIBLE_SUFFIXES:
             assert suffix in ALREADY_COMPRESSED, name
+
+
+def test_collection_ships_first_party_code_without_comment_lines(tmp_path):
+    """Each collected file is ``shipped_bytes`` of its source (#3109).
+
+    First-party scripts and sheets lose their whole-line comments and keep
+    every line, so line numbers match the source; the Family form's
+    script does strip (not ship whole because the rule was unsure); and
+    third-party files (allauth's, the vendored chart bundles) are
+    collected byte for byte.
+    """
+    from django.contrib.staticfiles import finders
+
+    result = collect_in_fresh_process(tmp_path)
+    assert result.returncode == 0, result.stdout + result.stderr
+    files = {
+        name: data
+        for name, (data, _) in tree(tmp_path).items()
+        if not name.endswith(".gz")
+    }
+    first_party = [name for name in files if strips(name)]
+    assert "stewardship/family-v1.js" in first_party
+    assert "parishkit/parishkit.css" in first_party
+    for name, data in files.items():
+        source = Path(finders.find(name)).read_bytes()
+        assert data == shipped_bytes(name, source), name
+        assert data.count(b"\n") == source.count(b"\n"), name
+        if not strips(name):
+            assert data == source, name
+    for name in (
+        "stewardship/family-v1.js",
+        "stewardship/stewardship-family-form.css",
+        "stewardship/ui-v1.js",
+    ):
+        assert len(files[name]) < 0.8 * len(Path(finders.find(name)).read_bytes())
+    third_party = [name for name in files if not strips(name)]
+    assert "stewardship/vendor/vega-6.2.0.min.js" in third_party
+    assert "account/js/account.js" in third_party
+
+
+def test_shipped_bytes_rewrite_in_place_keeping_mode_and_times(tmp_path):
+    """Only first-party code changes; its mode and times stay (#3109)."""
+    source = b"// why\nconst value = 1;\n"
+    for name in ("stewardship/a.js", "stewardship/vendor/b.js", "account/c.js"):
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(source)
+        path.chmod(0o640)
+        os.utime(path, (1_000_000, 2_000_000))
+    (tmp_path / "stewardship/link.js").symlink_to(tmp_path / "account/c.js")
+    write_shipped_bytes(tmp_path)
+    stripped = tmp_path / "stewardship/a.js"
+    assert stripped.read_bytes() == b"\nconst value = 1;\n"
+    assert stripped.stat().st_mode & 0o777 == 0o640
+    assert stripped.stat().st_mtime == 2_000_000
+    assert (tmp_path / "stewardship/vendor/b.js").read_bytes() == source
+    assert (tmp_path / "account/c.js").read_bytes() == source
 
 
 def test_gzip_sidecar_compresses_only_worthwhile_text():

@@ -4,24 +4,29 @@ Families use whatever phone they have, often on a slow connection, and the
 classic Family pages carried the whole Admin sheet and script (``ui-v1.*``,
 about 776 KB of the form's 962 KB before the revamp, #2582). Each page on
 ``family-base.html`` is rendered as the server renders it, every stylesheet
-and script it links is found through the static finders, and their raw
-bytes are summed: no page may name a ``ui-v1.*`` asset, and none may pass
-its budget (the Stewardship UI spec, "Weight of Family pages").
+and script it links is found through the static finders, and their bytes as
+collect-static ships them are summed: no page may name a ``ui-v1.*`` asset,
+and none may pass its budget (the Stewardship UI spec, "Weight of Family
+pages").
 
 The Family form is one document whose steps, Review and thank-you page are
 drawn by its script, so rendering ``family.html`` counts all of them; the
 browser test ``browser/test_family_dark.py`` checks that walking every step
 loads no further stylesheet or script.
 
-The budgets are the measured weights (December 2026) with about 10 percent
-headroom, below the revamp's target of 350 KB for the form. Raising one is a
-reviewed decision, not a fix for a red test: say in the change what grew.
+Collect-static blanks whole-line comments in these files (#3109), so the
+budgets count shipped bytes (``shipped_bytes``), what a phone downloads and
+parses: comments are free, and a change need not shorten them to fit. Each
+budget is about 10 percent over the shipped weight measured when that
+began. Raising one is a reviewed decision, not a fix for a red test: say in
+the change what grew. Every file a Family page links must strip, so a file
+that the rule stops being sure of fails by name, not as a jump in weight.
 
 Caddy sends phones the gzip copies that collect-static writes (#3095), so
 each page's compressed weight, counted with the same ``gzip_sidecar`` rule
-(the raw file where it writes none), has a budget too, about 8 percent over
-its weight when compression shipped. Ordinary growth reaches the raw budget
-first, so the compressed one is a backstop against losing compression.
+(the raw file where it writes none), has a budget too. Ordinary growth
+reaches the raw budget first, so the compressed one is a backstop against
+losing compression.
 """
 
 import re
@@ -34,7 +39,12 @@ from django.template.loader import render_to_string
 from django.test import RequestFactory
 
 from parishkit.stewardship.accounts import public_pages
-from parishkit.stewardship.static_assets import gzip_sidecar
+from parishkit.stewardship.static_assets import (
+    blank_comment_lines,
+    gzip_sidecar,
+    shipped_bytes,
+    strips,
+)
 from parishkit.stewardship.web.security import login_denial
 
 from .test_converted_pages import parents
@@ -48,18 +58,18 @@ FORM = {
     "date_format": "iso",
     "parish_branding": {"name": "Saint Example Parish"},
 }
-# Raw bytes (1 KB = 1,000 bytes). Measured when the dark scheme shipped
-# (when the budgets were set): the form 293,221 bytes (961,716 on main
-# before the revamp), of which family-v1.js is 201,499; a page without the
-# form at most 36,225 (sign-in, with its prefill script). The compressed
-# budgets' measurement below has the current raw weights.
-FORM_BUDGET = 320_000
-PAGE_BUDGET = 40_000
-# Bytes as sent gzip-compressed (#3095). Measured 2026-12-11: the form
-# 92,090 (309,553 raw), of which family-v1.js is 57,269 (207,902 raw); a
-# page without the form at most 12,991 (sign-in; 39,305 raw).
-FORM_GZIP_BUDGET = 100_000
-PAGE_GZIP_BUDGET = 14_000
+# Shipped bytes (1 KB = 1,000 bytes; #3109). Measured 2026-12-11 on main:
+# the form 211,862 (310,235 in source), of which family-v1.js is 150,378
+# (208,584); a page without the form at most 26,266 (sign-in; 39,305 in
+# source). With the open Family PRs #3102 and #3108 the form ships about
+# 217,918, so each budget is about 10 percent over that.
+FORM_BUDGET = 240_000
+PAGE_BUDGET = 29_000
+# Shipped bytes as sent gzip-compressed (#3095), measured with the above:
+# the form 54,411 (about 56,085 with #3102 and #3108), of which
+# family-v1.js is 35,658; a page without the form at most 8,765 (sign-in).
+FORM_GZIP_BUDGET = 62_000
+PAGE_GZIP_BUDGET = 9_700
 # A stylesheet link or a script element, and the static path it names.
 ASSET = re.compile(
     r'<link rel="stylesheet" href="/static/([^"]+)">|<script src="/static/([^"]+)"'
@@ -102,18 +112,20 @@ def assets(html):
 
 
 def weight(paths, *, compressed=False):
-    """The bytes of the named static files, found as collectstatic would.
+    """The bytes of the named static files as collect-static ships them.
 
-    Raw by default; ``compressed`` counts each file as Caddy sends it to a
-    browser that accepts gzip: its collected ``.gz`` copy, or the file itself
-    when collect-static writes none.
+    Each is found as collectstatic would and counted after
+    ``shipped_bytes`` (whole-line comments blanked, #3109). Raw by default;
+    ``compressed`` counts each file as Caddy sends it to a browser that
+    accepts gzip: its collected ``.gz`` copy, or the file itself when
+    collect-static writes none.
     """
     total = 0
     for path in paths:
         found = finders.find(path)
         assert found, f"{path} is not a static file"
         with open(found, "rb") as handle:
-            data = handle.read()
+            data = shipped_bytes(path, handle.read())
         packed = gzip_sidecar(path, data) if compressed else None
         total += len(data if packed is None else packed)
     return total
@@ -167,3 +179,20 @@ def test_the_page_names_no_admin_asset_and_keeps_its_budget(name):
     assert "ui-v1" not in html
     budget = FORM_BUDGET if name == "family.html" else PAGE_BUDGET
     assert weight(paths) <= budget
+
+
+@pytest.mark.parametrize("name", PAGES)
+def test_the_page_ships_its_code_without_comment_lines(name):
+    """Every script and sheet a Family page links has its comment lines
+    blanked when collected (#3109).
+
+    The rule ships a file whole when it is unsure (a template literal or
+    string it cannot follow, say). For a Family file that would quietly
+    ship every comment again, so it fails here by name: rewrite the line
+    the rule cannot follow, rather than raise the budget.
+    """
+    for path in assets(PAGES[name]()):
+        with open(finders.find(path), encoding="utf-8") as handle:
+            text = handle.read()
+        assert strips(path), path
+        assert blank_comment_lines(text, script=path.endswith(".js")) is not None, path
