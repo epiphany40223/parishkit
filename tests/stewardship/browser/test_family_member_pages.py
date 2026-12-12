@@ -1,29 +1,33 @@
 """The Family form's Member pages in family panels (#2668, F3 of #2582).
 
-A Member's page is four panels (Name, About, Contact, Ministry
-participation); prefix, suffix, nickname and maiden name sit behind "More
-name fields", open whenever they hold anything; the language is one
-drop-down with a "Which language?" box only for Another language; the
-household question is three radio buttons that ask first; each Member field
+A Member's page is the household question, then Name, About, Contact and
+Ministry participation panels; prefix, suffix, nickname and maiden name sit
+behind "More name fields", open whenever they hold anything; the language
+is one drop-down with a "Which language?" box only for Another language;
+the household question is three radio buttons, first under Change details,
+whose moved out or died is confirmed in place (#3051); each Member field
 has one line for its error or its status; and the email opt-out is a
 checkbox that keeps a parish record's "no answer".
 """
 
 import re
+from copy import deepcopy
 
 import pytest
 
 from .test_components import axe_violations
-from .test_family_field_errors import PAGE_TOP, PLACES, assert_unmoved
+from .test_family_field_errors import PAGE_TOP, PLACES, assert_axe, assert_unmoved
 from .test_family_ministry import begin, ministry_form
 from .test_family_response import (
-    answer,
     expect,
     form_payload,
+    household,
     member_field,
     prepare,
     review,
     show,
+    unseen,
+    visit_every_page,
 )
 from .waits import eventually, painted
 
@@ -32,10 +36,13 @@ pytestmark = pytest.mark.parametrize(
 )
 
 PANELS = {
+    "household": ["confirmed"],
     "name": ["first_name", "middle_name", "last_name", "prefix", "suffix"],
-    "about": ["confirmed", "birth_date", "gender", "marital_status", "language"],
+    "about": ["birth_date", "gender", "marital_status", "language"],
     "contact": ["email", "mobile_phone", "home_phone", "work_phone"],
 }
+# The household question, its panel's heading and its group's name (#3051).
+QUESTION = "Does this person still live in this household?"
 
 
 def recorder(sent):
@@ -57,7 +64,8 @@ def submit_all(page):
 
 @pytest.mark.parametrize("width", [320, 390, 1366])
 def test_a_member_page_is_four_panels(page, component_origin, axe_source, width):
-    """Name, About, Contact, then the Ministry card and its choices (#2998)."""
+    """The household question first (#3051), then Name, About, Contact, then
+    the Ministry card and its choices (#2998)."""
     page.set_viewport_size({"width": width, "height": 844})
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
@@ -69,6 +77,7 @@ def test_a_member_page_is_four_panels(page, component_origin, axe_source, width)
     ).to_have_text(
         [
             "What the parish has",
+            QUESTION,
             "Name",
             "About Alex",
             "Contact",
@@ -122,10 +131,9 @@ def test_more_name_fields_start_closed_beside_the_card(page, component_origin):
     expect(more).to_have_attribute("open", "")
     # Moving the Member out and back redraws the form: the card's answer
     # and the open disclosure are drawn as the Family left them.
-    page.get_by_role("radio", name="Has moved out of this household").click()
-    answer(page)
+    household(page, "moved_household")
     expect(page.locator("#member-3-card")).to_have_count(0)
-    page.get_by_role("radio", name="Lives in this household").click()
+    household(page, "current")
     expect(page.locator("#member-3-card-edit")).to_be_checked()
     expect(page.locator("#member-3-details")).to_be_visible()
     expect(page.locator("#member-3-more-names")).to_have_attribute("open", "")
@@ -316,9 +324,10 @@ def test_the_card_lists_every_marked_field(page, component_origin):
     prepare(page, component_origin, form=form, submit=recorder(sent))
     show(page, page.locator("#member-3-card"))
     facts = card_facts(page)
+    # Household is always first (#3051), whatever is marked.
     assert [term for term, _ in facts] == [
-        "Nickname",
         "Household",
+        "Nickname",
         "Birth date",
         "Gender",
         "Marital status",
@@ -492,36 +501,445 @@ def test_a_recorded_other_language_and_a_missing_one(page, component_origin):
     expect(choice).to_have_attribute("aria-invalid", "true")
 
 
-def test_the_household_question_asks_first(page, component_origin):
-    """Three radio buttons; moved out or died asks, and No keeps the answer."""
-    sent = []
-    prepare(page, component_origin, form=form_payload(), submit=recorder(sent))
-    show(page, page.locator("#member-3-confirmed-current"))
-    here = page.get_by_role("radio", name="Lives in this household")
-    expect(page.get_by_role("group", name="Household")).to_be_visible()
-    expect(here).to_be_checked()
-    page.get_by_role("radio", name="Has moved out of this household").click()
-    expect(page.locator("#family-dialog-title")).to_have_text(
-        "Mark Alex Sample as moved out?"
+# The household answer's words (#3051), with the Member's name as typed.
+MOVED = (
+    "The parish office will review this move before updating its records. "
+    "Nothing else for {name} on this page{more} will be sent."
+)
+DIED = (
+    "The parish office will review this before updating its records. "
+    "Nothing else for {name} on this page{more} will be sent."
+)
+# "Lives in this household" after moved out or died was confirmed.
+BACK = "The rest of {name}’s page{more} will come back and be sent."
+# What the line says once Next or Review stopped on a waiting answer.
+STOP = "Choose “{button}” to confirm, or choose {keep}."
+MINISTRIES = ", including ministries,"
+# Whether an element lies wholly inside the window.
+IN_VIEW = """e => { const box = e.getBoundingClientRect();
+  return box.top >= 0 && box.bottom <= innerHeight; }"""
+# How far the page runs past both the window's place and the shown page's
+# content: what an anchored change left as blank page below the form.
+BLANK_BELOW = """() => {
+  const shown = document.querySelector("[data-page]:not([hidden])");
+  const end = Math.max(scrollY + innerHeight,
+    shown.getBoundingClientRect().bottom + scrollY);
+  return document.documentElement.scrollHeight - end; }"""
+# Record, once per batch of changes, the text of the household line
+# ``id`` whenever its own contents change in the page: a line drawn
+# already filled (or swapped in filled) records nothing, so a live region
+# announced only what is recorded.
+WATCH_LINE = """id => { window.lineSaid = [];
+  new MutationObserver((records) => {
+    if (records.some((record) => record.target.id === id))
+      window.lineSaid.push(document.getElementById(id)?.textContent ?? null);
+  }).observe(document.body, {subtree: true, childList: true, characterData: true});
+}"""
+
+
+def household_note(page, member="3"):
+    """A Member's household line: what a moved out or died answer will do."""
+    return page.locator(f"#member-{member}-confirmed-note")
+
+
+def household_button(page, member="3"):
+    """A Member's in-place household confirmation button (#3051)."""
+    return page.locator(f"#member-{member}-confirmed-confirm")
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("width", [320, 390, 1366])
+def test_the_household_question_is_confirmed_in_place(
+    page, component_origin, axe_source, width, scheme
+):
+    """First under Change details; confirmed in place, moving nothing (#3051).
+
+    Moved out or died shows one line and a primary button after the radios,
+    in reserved room, with the name as typed; "Lives in this household"
+    drops it. Only the button hides the rest; the chosen answer then stays
+    in view and focused (near the top it may move up, so it is not held
+    under the pointer), no long blank page is left, and the request is sent.
+    """
+    page.set_viewport_size({"width": width, "height": 844})
+    page.emulate_media(color_scheme=scheme)
+    errors, sent = [], []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    begin(page, component_origin, ministry_form(), recorder(sent))
+    show(page, page.locator("#member-3-card-edit")).check()
+    expect(page.locator("#member-3-details > .member-panel > h2")).to_have_text(
+        [QUESTION, "Name", "About Alex", "Contact"]
     )
-    page.keyboard.press("Escape")
-    expect(here).to_be_checked()
-    expect(here).to_be_focused()
-    page.get_by_role("radio", name="Has died").click()
-    expect(page.locator("#family-dialog-title")).to_have_text(
-        "Record that Alex Sample has died?"
-    )
-    answer(page, yes=False)
-    expect(here).to_be_checked()
-    page.get_by_role("radio", name="Has died").click()
-    answer(page)
-    expect(page.get_by_role("radio", name="Has died")).to_be_checked()
-    expect(page.get_by_role("radio", name="Has died")).to_be_focused()
-    expect(page.locator("#member-3-name-panel")).to_have_count(0)
+    # The question is read once: it names the group, and its panel is not
+    # a second, same-named region.
+    expect(page.get_by_role("group", name=QUESTION)).to_be_visible()
+    expect(page.get_by_role("region", name=QUESTION)).to_have_count(0)
+    expect(page.get_by_role("heading", name="Household", exact=True)).to_have_count(0)
+    note, button = household_note(page), household_button(page)
+    expect(note).to_have_text("")
+    expect(note).to_have_attribute("role", "status")
+    expect(button).to_be_hidden()
+    expect(button).to_have_attribute("aria-describedby", "member-3-confirmed-note")
+    before = page.evaluate(PLACES)
+    page.locator("#member-3-confirmed-moved_household").click()
+    expect(note).to_have_text(MOVED.format(name="Alex Sample", more=MINISTRIES))
+    expect(button).to_have_text("Alex Sample moved out")
+    expect(button).to_have_class(re.compile(r"\bbtn-primary\b"))
+    expect(button).not_to_have_class(re.compile(r"\bbtn-danger\b"))
+    expect(page.locator("dialog[open]")).to_have_count(0)
+    assert_unmoved(page, before)
+    died = page.locator("#member-3-confirmed-deceased_status")
+    died.click()
+    expect(note).to_have_text(DIED.format(name="Alex Sample", more=MINISTRIES))
+    expect(button).to_have_text("Alex Sample has died")
+    assert_unmoved(page, before)
+    # Nothing hides until the button is pressed.
+    expect(page.locator("#member-3-name-panel")).to_be_visible()
+    expect(page.locator("#member-3-ministry-card")).to_be_visible()
+    page.locator("#member-3-confirmed-current").click()
+    expect(note).to_have_text("")
+    expect(button).to_be_hidden()
+    assert_unmoved(page, before)
+    # A name edited meanwhile is the name the confirmation uses, and the
+    # radios still do not move.
+    page.locator("#member-3-first_name").fill("Alexander")
+    place = died.evaluate(PAGE_TOP)
+    died.click()
+    expect(button).to_have_text("Alexander Sample has died")
+    assert died.evaluate(PAGE_TOP) == pytest.approx(place, abs=0.75)
+    assert_axe(page, axe_source)
+    page.evaluate(WATCH_LINE, "member-3-confirmed-note")
+    show(page, button).click()
+    died = page.locator("#member-3-confirmed-deceased_status")
+    expect(died).to_be_checked()
+    expect(died).to_be_focused()
+    assert died.evaluate(IN_VIEW)
+    for gone in ["card", "name-panel", "about-panel", "ministry-card"]:
+        expect(page.locator(f"#member-3-{gone}")).to_have_count(0)
+    # The same line stays, without the button, then the death date. The
+    # redrawn line is filled a moment after the redraw, so it is announced.
+    line = DIED.format(name="Alexander Sample", more=MINISTRIES)
+    expect(household_note(page)).to_have_text(line)
+    eventually(page, "() => window.lineSaid", ["", line])
+    expect(household_button(page)).to_be_hidden()
     expect(page.locator("#member-3-death_date")).to_be_visible()
+    assert page.evaluate(BLANK_BELOW) <= 300
+    assert_axe(page, axe_source)
     submit_all(page)
     request = sent[0]["members"]["3"]
     assert request["deceased_status"] is True and request["confirmed"] is True
+    assert "moved_household" not in request and "first_name" not in request
+    assert "3" not in sent[0]["ministries"]["members"]
+    assert errors == []
+
+
+def test_arrow_keys_move_through_the_household_answers(page, component_origin):
+    """Arrowing only shows each answer's line; Next stops on one (#3051).
+
+    Next says what to do in the line under the radios, in its reserved
+    room, and focuses the button that line describes.
+    """
+    sent = []
+    prepare(page, component_origin, form=form_payload(), submit=recorder(sent))
+    current = show(page, page.locator("#member-3-confirmed-current"))
+    moved = page.locator("#member-3-confirmed-moved_household")
+    died = page.locator("#member-3-confirmed-deceased_status")
+    note, button = household_note(page), household_button(page)
+    current.focus()
+    page.keyboard.press("ArrowDown")
+    expect(moved).to_be_checked()
+    expect(moved).to_be_focused()
+    # No Ministry card here, so the words do not name ministries.
+    expect(note).to_have_text(MOVED.format(name="Alex Sample", more=""))
+    expect(button).to_have_text("Alex Sample moved out")
+    page.keyboard.press("ArrowDown")
+    expect(died).to_be_checked()
+    expect(died).to_be_focused()
+    expect(button).to_have_text("Alex Sample has died")
+    expect(page.locator("dialog[open]")).to_have_count(0)
+    expect(page.locator("#member-3-name-panel")).to_be_visible()
+    # Next stops on an answer not yet confirmed: the line says what to do,
+    # with the error look, and the button it describes takes focus. The
+    # line is the one notice, so the note by Next stays empty (#295).
+    before = page.evaluate(PLACES)
+    page.locator("[data-page-next]").click()
+    expect(button).to_be_focused()
+    expect(note).to_have_text(
+        STOP.format(button="Alex Sample has died", keep="Lives in this household")
+    )
+    expect(note).to_have_class(re.compile(r"\bfamily-error\b"))
+    expect(page.locator("[data-nav-error]")).to_be_hidden()
+    assert_unmoved(page, before)
+    # Back up the list (WebKit does not wrap from the last radio). The
+    # instruction gives way to the answer's words.
+    died.focus()
+    page.keyboard.press("ArrowUp")
+    expect(moved).to_be_checked()
+    expect(note).to_have_text(MOVED.format(name="Alex Sample", more=""))
+    expect(note).not_to_have_class(re.compile(r"\bfamily-error\b"))
+    expect(button).to_have_text("Alex Sample moved out")
+    page.keyboard.press("ArrowUp")
+    expect(current).to_be_checked()
+    expect(current).to_be_focused()
+    expect(note).to_have_text("")
+    expect(button).to_be_hidden()
+    submit_all(page)
+    request = sent[0]["members"]["3"]
+    assert request["first_name"] == "Alex"
+    assert not {"moved_household", "deceased_status", "confirmed"} & set(request)
+
+
+@pytest.mark.parametrize("width", [320, 1366])
+def test_review_stops_on_a_waiting_household_answer(page, component_origin, width):
+    """Review shows the waiting answer's page, line and button (#3051)."""
+    page.set_viewport_size({"width": width, "height": 844})
+    prepare(page, component_origin, form=form_payload(), submit=recorder([]))
+    visit_every_page(page)
+    household(page, "deceased_status", confirm=False)
+    assert review(page)
+    button = household_button(page)
+    expect(button).to_be_focused()
+    expect(household_note(page)).to_have_text(
+        STOP.format(button="Alex Sample has died", keep="Lives in this household")
+    )
+    # The note by Review names the question and its page for screen
+    # readers; sighted Families see the line under the radios.
+    nav = page.locator("[data-nav-error]")
+    expect(nav).to_have_text(f"Please check “{QUESTION}” on the “Alex Sample” page.")
+    assert unseen(nav)
+    assert button.evaluate(IN_VIEW)
+
+
+def test_a_waiting_answer_survives_a_rebuild_and_all_correct_drops_it(
+    page, component_origin
+):
+    """A rebuilt form draws it the same; All correct drops it (#3051).
+
+    All correct affirms the card's "Household: Lives in this household",
+    so a waiting moved out or died never stands behind it.
+    """
+    sent = []
+    prepare(page, component_origin, form=form_payload(), submit=recorder(sent))
+    household(page, "moved_household", confirm=False)
+    # Adding a proposed Member redraws the whole form.
+    show(page, page.get_by_role("button", name="Add a household member")).click()
+    expect(page.locator("[data-page]:not([hidden]) .member-card")).to_have_count(0)
+    moved = show(page, page.locator("#member-3-confirmed-moved_household"))
+    expect(moved).to_be_checked()
+    expect(page.locator("#member-3-card-edit")).to_be_checked()
+    expect(household_note(page)).to_have_text(MOVED.format(name="Alex Sample", more=""))
+    expect(household_button(page)).to_have_text("Alex Sample moved out")
+    page.locator("#member-3-card-ok").check()
+    expect(page.locator("#member-3-details")).to_be_hidden()
+    assert card_facts(page)[0] == ("Household", "Lives in this household")
+    expect(page.locator("#member-3-card-status")).to_contain_text("Marked correct.")
+    page.locator("#member-3-card-edit").check()
+    expect(page.locator("#member-3-confirmed-current")).to_be_checked()
+    expect(household_note(page)).to_have_text("")
+    expect(household_button(page)).to_be_hidden()
+    # The proposed Member's page needs a name; remove it to submit.
+    show(
+        page,
+        page.get_by_role("button", name="Remove proposed member", include_hidden=True),
+    ).click()
+    page.locator("#family-dialog [data-dialog-yes]").click()
+    submit_all(page)
+    assert not {"moved_household", "confirmed"} & set(sent[0]["members"]["3"])
+
+
+def test_a_stored_household_request_is_drawn_confirmed(page, component_origin):
+    """A form loaded with a request shows it confirmed (#3051).
+
+    The question, its line without a button and the death date; no card,
+    no other panel and no Ministry card.
+    """
+    form = ministry_form()
+    form["members"][0]["request"] = {
+        "deceased_status": True,
+        "confirmed": True,
+        "death_date": "2026-01-02",
+    }
+    begin(page, component_origin, form, None)
+    died = show(page, page.locator("#member-3-confirmed-deceased_status"))
+    expect(died).to_be_checked()
+    expect(household_note(page)).to_have_text(
+        DIED.format(name="Alex Sample", more=MINISTRIES)
+    )
+    expect(household_button(page)).to_be_hidden()
+    expect(page.locator("#member-3-death_date")).to_have_value("2026-01-02")
+    for gone in ["card", "name-panel", "about-panel", "ministry-card"]:
+        expect(page.locator(f"#member-3-{gone}")).to_have_count(0)
+
+
+def test_arrow_keys_never_undo_a_confirmed_answer(page, component_origin):
+    """After Has died, arrowing only shows lines; the date is kept (#3051).
+
+    "Lives in this household" is confirmed in place too, with its own line
+    and button, so arrowing, the wrap-around included, redraws nothing and
+    drops no typed death date. Next stops on a waiting answer here too.
+    """
+    sent = []
+    prepare(page, component_origin, form=form_payload(), submit=recorder(sent))
+    show(page, page.locator("#member-3-first_name")).fill("Alexander")
+    household(page, "deceased_status")
+    date = page.locator("#member-3-death_date")
+    date.fill("2026-01-02")
+    current, moved, died = (
+        page.locator(f"#member-3-confirmed-{value}")
+        for value in ["current", "moved_household", "deceased_status"]
+    )
+    note, button = household_note(page), household_button(page)
+    name = "Alexander Sample"
+    words = {
+        "current": (BACK.format(name=name, more=""), f"{name} still lives here"),
+        "moved_household": (MOVED.format(name=name, more=""), f"{name} moved out"),
+        "deceased_status": (DIED.format(name=name, more=""), None),
+    }
+    place = died.evaluate(PAGE_TOP)
+
+    def unchanged(radio, value):
+        """``radio`` holds the answer and focus; only its line and button
+        changed: nothing was redrawn, the radios did not move and the death
+        date is still as typed."""
+        expect(radio).to_be_checked()
+        expect(radio).to_be_focused()
+        line, label = words[value]
+        expect(note).to_have_text(line)
+        if label:
+            expect(button).to_have_text(label)
+        else:
+            expect(button).to_be_hidden()
+        expect(page.locator("#member-3-card")).to_have_count(0)
+        expect(date).to_have_value("2026-01-02")
+        assert died.evaluate(PAGE_TOP) == pytest.approx(place, abs=0.75)
+
+    died.focus()
+    page.keyboard.press("ArrowUp")
+    unchanged(moved, "moved_household")
+    page.keyboard.press("ArrowUp")
+    unchanged(current, "current")
+    # Next stops here too, naming the answer the form holds.
+    page.locator("[data-page-next]").click()
+    expect(button).to_be_focused()
+    expect(note).to_have_text(
+        STOP.format(button=f"{name} still lives here", keep="Has died")
+    )
+    current.focus()
+    if page.context.browser.browser_type.name == "webkit":
+        # WebKit does not wrap: down the list back to Has died.
+        page.keyboard.press("ArrowDown")
+        unchanged(moved, "moved_household")
+        page.keyboard.press("ArrowDown")
+        unchanged(died, "deceased_status")
+    else:
+        # The wrap-around: from the first radio up to the last, then down
+        # past it to the first, and back up.
+        page.keyboard.press("ArrowUp")
+        unchanged(died, "deceased_status")
+        page.keyboard.press("ArrowDown")
+        unchanged(current, "current")
+        page.keyboard.press("ArrowUp")
+        unchanged(died, "deceased_status")
+    submit_all(page)
+    request = sent[0]["members"]["3"]
+    assert request == {
+        "deceased_status": True,
+        "confirmed": True,
+        "death_date": "2026-01-02",
+    }
+
+
+def test_lives_in_this_household_undoes_a_confirmed_answer(page, component_origin):
+    """Its own button undoes it; the card and every edit come back (#3051).
+
+    A death date typed before the undo comes back with Has died.
+    """
+    sent = []
+    prepare(page, component_origin, form=form_payload(), submit=recorder(sent))
+    show(page, page.locator("#member-3-first_name")).fill("Alexander")
+    household(page, "deceased_status")
+    page.locator("#member-3-death_date").fill("2026-01-02")
+    expect(page.locator("#member-3-card")).to_have_count(0)
+    household(page, "current", confirm=False)
+    expect(household_note(page)).to_have_text(
+        BACK.format(name="Alexander Sample", more="")
+    )
+    button = household_button(page)
+    expect(button).to_have_text("Alexander Sample still lives here")
+    expect(page.locator("#member-3-card")).to_have_count(0)
+    button.click()
+    current = page.locator("#member-3-confirmed-current")
+    expect(current).to_be_checked()
+    expect(current).to_be_focused()
+    expect(page.locator("#member-3-card")).to_be_visible()
+    expect(page.locator("#member-3-first_name")).to_have_value("Alexander")
+    expect(household_note(page)).to_have_text("")
+    household(page, "deceased_status")
+    expect(page.locator("#member-3-death_date")).to_have_value("2026-01-02")
+    household(page, "current")
+    expect(page.locator("#member-3-card")).to_be_visible()
+    submit_all(page)
+    request = sent[0]["members"]["3"]
+    assert request["first_name"] == "Alexander"
+    assert not {"moved_household", "deceased_status"} & set(request)
+
+
+def test_the_line_and_button_follow_the_name_as_typed(page, component_origin):
+    """A shown line and button follow a name typed below them (#3051).
+
+    The field being typed in stays where it is on screen, also when the
+    longer name makes the room taller (a phone), and the line is swapped
+    in quietly, so it is not read at every keystroke.
+    """
+    page.set_viewport_size({"width": 320, "height": 844})
+    prepare(page, component_origin, form=form_payload())
+    household(page, "deceased_status", confirm=False)
+    first = page.locator("#member-3-first_name")
+    first.scroll_into_view_if_needed()
+    first.focus()
+    room = page.locator("#member-3-household-panel .household-confirm")
+    height = room.evaluate("e => e.offsetHeight")
+    top = first.evaluate("e => e.getBoundingClientRect().top")
+    page.evaluate(WATCH_LINE, "member-3-confirmed-note")
+    long = "Alexandrina Maximiliana Bartholomea"
+    first.fill(long)
+    expect(household_button(page)).to_have_text(f"{long} Sample has died")
+    expect(household_note(page)).to_have_text(
+        DIED.format(name=f"{long} Sample", more="")
+    )
+    assert room.evaluate("e => e.offsetHeight") > height
+    assert first.evaluate("e => e.getBoundingClientRect().top") == pytest.approx(
+        top, abs=0.75
+    )
+    expect(first).to_be_focused()
+    assert page.evaluate("() => window.lineSaid") == []
+
+
+def test_the_ministry_introduction_is_on_the_first_page_with_ministries(
+    page, component_origin
+):
+    """Never on a moved out Member's page: it moves to the next (#3051)."""
+    form = ministry_form()
+    second = deepcopy(form["members"][0])
+    second["id"] = "5"
+    next(f for f in second["fields"] if f["name"] == "first_name")["value"] = "Jordan"
+    form["members"].append(second)
+    form["ministries"]["members"]["5"] = {"current": [], "join": [], "leave": []}
+    form["content"]["ministry"] = "<p>Ministries serve our parish.</p>"
+    begin(page, component_origin, form, None)
+    intro = page.locator(".content-block", has_text="Ministries serve our parish.")
+
+    def placed():
+        """The page the introduction is on, and what follows it."""
+        return intro.evaluate(
+            "e => [e.closest('[data-page]').dataset.page, e.nextElementSibling.id]"
+        )
+
+    expect(intro).to_have_count(1)
+    assert placed() == ["member-3", "member-3-ministry-card"]
+    household(page, "moved_household")
+    expect(page.locator("#member-3-ministry-card")).to_have_count(0)
+    expect(intro).to_have_count(1)
+    assert placed() == ["member-5", "member-5-ministry-card"]
 
 
 @pytest.mark.parametrize("width", [320, 1366])
@@ -643,7 +1061,7 @@ def test_an_opt_out_refusal_takes_its_own_line(page, component_origin):
 
 
 def test_a_household_refusal_names_the_question(page, component_origin):
-    """Its link reads the legend and focuses the checked radio."""
+    """Its link reads the question and focuses the checked radio."""
     text = "Confirm exactly one household change."
     prepare(
         page,
@@ -657,7 +1075,7 @@ def test_a_household_refusal_names_the_question(page, component_origin):
     assert review(page)
     page.get_by_role("button", name="Submit to Sample Parish").click()
     link = page.locator("#family-flow-message a", has_text=text)
-    expect(link).to_have_text("Household: " + text)
+    expect(link).to_have_text(QUESTION + ": " + text)
     link.click()
     expect(page.get_by_role("radio", name="Lives in this household")).to_be_focused()
 

@@ -103,14 +103,22 @@ def reveal(page, locator):
         page.locator(f"#{closed['more']} > summary").click()
 
 
-def household(page, value, member="3"):
+def household(page, value, member="3", *, confirm=True):
     """Answer a Member's household question (#2668) by its radio button.
 
     ``value`` is the request it makes: "current", "moved_household" or
-    "deceased_status". Moved out and died then ask in the form's dialog.
+    "deceased_status". A change of answer is confirmed in place (#3051):
+    with ``confirm``, its button is then pressed, as a Family would, when
+    one shows (choosing the answer the form already holds only drops a
+    waiting one, with no button); without, the answer is left waiting.
+    The radio's change handler shows the button at once, so it is read
+    right after the click.
     """
     radio = show(page, page.locator(f"#member-{member}-confirmed-{value}"))
     radio.click()
+    button = page.locator(f"#member-{member}-confirmed-confirm")
+    if confirm and button.is_visible():
+        button.click()
     return radio
 
 

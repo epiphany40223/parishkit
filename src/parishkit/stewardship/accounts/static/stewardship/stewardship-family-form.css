@@ -137,6 +137,17 @@
    #2679). Its text stays the whole name for screen readers. */
 .fam-form .family-page[data-page^="member-"] > h1 { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .fam-form fieldset.household-choice { margin: var(--s2) 0 0; }
+/* The household answer's in-place confirmation (#3051): its line (and
+   button) share one grid cell with invisible copies of every wording the
+   line can show, Next's instruction included, so showing, changing or
+   dropping it moves nothing after it (UI-R-011). A long name wraps the
+   button between words. */
+.household-confirm { display: grid; margin: var(--s2) 0 0; }
+.household-confirm > * { grid-area: 1 / 1; min-width: 0; }
+.household-confirm-size { visibility: hidden; }
+.household-confirm p { margin: 0; }
+.fam-form .flow .household-confirm .btn { margin: var(--s2) 0 0; white-space: normal; text-align: center; }
+.household-confirm + .tip-line { margin-top: var(--s3); }
 /* More name fields: a disclosure at the end of the Name panel; what it opens
    comes after it, so opening it moves nothing above. */
 .more-names { margin: var(--s4) 0 0; border-top: 1px solid var(--border); }

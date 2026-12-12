@@ -17,7 +17,6 @@ from .test_family_response import (
     answer,
     expect,
     form_payload,
-    household,
     prepare,
     review,
     show,
@@ -124,7 +123,12 @@ def test_an_open_question_closes_when_the_session_ends(page, component_origin):
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
     begin(page, component_origin, paged_form(), None)
-    household(page, "moved_household")
+    # The household question no longer asks in a dialog (#3051); Cancel
+    # with a change still does.
+    show(page, page.get_by_label("First name (required)")).fill("Changed")
+    page.locator(".family-nav").get_by_role(
+        "button", name="Cancel and sign out"
+    ).click()
     dialog = page.locator("#family-dialog")
     expect(dialog).to_be_visible()
     page.clock.fast_forward(3_700_000)
@@ -162,23 +166,6 @@ def test_cancel_with_changes_asks_in_a_dialog(page, component_origin):
     cancel.click()
     answer(page)
     expect(page.locator("body")).to_have_text("Signed out")
-
-
-def test_a_household_change_asks_and_escape_keeps_the_status(page, component_origin):
-    """The earlier answer comes back, with focus, when not confirmed (#2668)."""
-    begin(page, component_origin, paged_form(), None)
-    current = show(page, page.locator("#member-3-confirmed-current"))
-    household(page, "moved_household")
-    dialog = page.get_by_role("dialog", name="Mark Alex Sample as moved out?")
-    expect(dialog).to_be_visible()
-    expect(dialog).to_contain_text("The parish office reviews the change")
-    page.keyboard.press("Escape")
-    expect(dialog).to_be_hidden()
-    expect(current).to_be_checked()
-    expect(current).to_be_focused()
-    household(page, "moved_household")
-    answer(page)
-    expect(page.locator("#member-3-confirmed-moved_household")).to_be_checked()
 
 
 def test_a_changed_value_is_marked_updated(page, component_origin):
