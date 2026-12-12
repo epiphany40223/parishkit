@@ -377,28 +377,46 @@ reaches them.
 ## Weight of Family pages
 
 Families often use an older phone on a slow connection, so each Family
-page's own stylesheets and scripts, counted in raw bytes, stay within a
-budget, and none is the classic Admin sheet or script (`ui-v1.*`). The
-budgets are about 10 percent over the weights measured when the dark scheme
-shipped: 320 KB for the Family form (its steps, Review and the thank-you
-page are one document) and 40 KB for any other page. The form weighed
-293 KB, against 962 KB before the revamp; `family-v1.js` is 201 KB of it.
-`test_family_page_weight.py` checks the budgets. Raising one is a reviewed
-decision that names what grew.
+page's own stylesheets and scripts, counted in the bytes that ship, stay
+within a budget, and none is the classic Admin sheet or script (`ui-v1.*`).
+The form weighed 293 KB when the dark scheme shipped, against 962 KB before
+the revamp. `test_family_page_weight.py` checks the budgets. Raising one is
+a reviewed decision that names what grew.
+
+The bytes that ship are not the source: `collect-static` empties every
+whole-line comment in the first-party scripts and stylesheets
+([production ingress](../operations/spec.md#production-ingress-and-tls),
+[#3109](https://github.com/epiphany40223/parishkit/issues/3109)), and the
+test weighs files through the same function. Comments cost a phone nothing
+once they are not sent, so a change never shortens a comment to fit a
+budget; the code stays commented for its maintainers. The budgets count raw
+shipped bytes, because what a phone parses is the cost they bound, and a
+comment that ships costs almost nothing to parse while it fills a raw
+budget all the same: on 2026-12-11 the form's 310 KB of source shipped as
+212 KB. Source bytes have no budget. The budgets are about 10 percent over
+the shipped weights measured then, counting the Family changes open that
+day ([#3102](https://github.com/epiphany40223/parishkit/pull/3102) and
+[#3108](https://github.com/epiphany40223/parishkit/pull/3108)): 240 KB for
+the Family form (its steps, Review and the thank-you page are one document;
+212 KB, of which `family-v1.js` is 150 KB, and 218 KB with those changes)
+and 29 KB for any other page (26 KB). Every script and stylesheet a Family
+page links must strip: one the rule ships whole fails the test by name.
 
 Phones download these files gzip-compressed
 ([production ingress](../operations/spec.md#production-ingress-and-tls),
 [#3095](https://github.com/epiphany40223/parishkit/issues/3095)), so what
-they transfer is far less than the raw weight. The budgets above stay in
-raw bytes, which is what a phone parses. The same test also checks each
-page's compressed weight, counted as Caddy sends it, against a second
-budget about 8 percent over the weight measured when compression shipped:
-100 KB for the Family form and 14 KB for any other page. The form then sent
-92 KB (310 KB raw), of which `family-v1.js` was 57 KB (208 KB raw). Growth
-in ordinary code reaches the raw budget first, which then had only 2 to 3
-percent left, so the raw budgets stay the binding ones. The compressed
-budgets are a backstop against losing compression: a file sent without its
-copy, or content that compresses far worse.
+they transfer is far less than the raw weight. The raw budgets above stay
+the binding ones. The same test also checks each page's compressed weight,
+counted as Caddy sends it, against a second budget about 10 percent over
+the shipped weight measured with them: 62 KB for the Family form (54 KB, or
+56 KB with the open changes) and 9.7 KB for any other page (8.8 KB). Growth
+in ordinary code reaches the raw budget first. The compressed budgets are a
+backstop against losing compression: a file sent without its copy, or
+content that compresses far worse. Counting gzip bytes as the binding
+budget was rejected
+([#2754](https://github.com/epiphany40223/parishkit/issues/2754)): raw growth
+is what a reviewer sees in the diff, and prose compresses worse than code,
+so a gzip budget would tax comments more per byte, not less.
 
 ## Prototypes
 
