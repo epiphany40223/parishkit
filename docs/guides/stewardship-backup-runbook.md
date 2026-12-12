@@ -1867,7 +1867,16 @@ image it runs, which the next scripted upgrade moves, and step 8 recreates
 `valkey` on the rendered one; the full stop starts both on the rendered
 images, without the upgrade's
 [version checks](stewardship-deployment-runbook.md#service-images-3126), so
-restore with an image whose PostgreSQL has the same major version. It refuses while a one-off container of the project still runs. Then,
+restore with an image whose PostgreSQL has the same major version. It
+refuses while a one-off container of the project still runs. Leave that
+container alone, even where Docker's own line says to stop it, because it may
+be a backup or an upload; wait until it has ended (the deployment runbook's
+[A one-off container that does not end](stewardship-deployment-runbook.md#a-one-off-container-that-does-not-end)
+says how to tell whether it still works), then resume with `--from 7`. When
+the refusal said that `postgres and valkey are stopped`, that run first asks
+for both to be started and names the command, `docker compose ... up --detach
+--wait postgres valkey`, with the prefix that
+[Restore for real](#restore-for-real) describes. Then,
 when the retargeted file renders the source rules, it reloads them and
 runs the image's hba check, which must answer `t` before any one-off
 connects (the log says `the rendered source rules are in force`); a failure
