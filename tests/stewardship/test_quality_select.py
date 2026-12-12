@@ -20,6 +20,7 @@ import ast
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 import time
@@ -4974,12 +4975,13 @@ def test_module_rule_selects_the_tests_of_every_file_using_a_changed_name(tmp_pa
         ),
         (
             {f"{DB}/conftest.py": "from tests.stewardship.limit_helper import limit\n"},
-            f"{LIMIT_HELPER} is imported by shared test code {DB}/conftest.py",
+            f"{NAV}: {LIMIT_HELPER} is imported by shared test code {DB}/conftest.py",
         ),
         # A candidate that cannot be parsed.
         (
             {UNMAPPED: "# nav\nLIMIT = (\n"},
-            f"cannot scan which files use LIMIT of {NAV}: {UNMAPPED} cannot be parsed",
+            f"{NAV}: cannot scan which files use LIMIT of {NAV}: "
+            f"{UNMAPPED} cannot be parsed",
         ),
         # The change itself is not attributable.
         (
@@ -5037,10 +5039,188 @@ def test_module_rule_doubts_an_unreadable_tree_and_stops_at_its_deadline(tmp_pat
     """No test sources means no scan; a passed deadline raises ModuleBudget."""
     root = checkout(tmp_path, MODULE_FILES)
     rules = module_rules(root, {NAV: NAV_TEXT}, sources=lambda: None)
-    assert rules(NAV) == (None, None, f"cannot scan which files use menu of {NAV}")
+    assert rules(NAV) == (
+        None,
+        None,
+        f"{NAV}: cannot scan which files use menu of {NAV}",
+    )
     rules = module_rules(root, {NAV: NAV_TEXT}, deadline=time.monotonic() - 1)
     with pytest.raises(qs.ModuleBudget):
         rules(NAV)
+
+
+UNIT = "tests/stewardship/test_ops_unit.py"
+PAGE_NAMES = "tests/stewardship/page_names.py"
+SHELL = "src/parishkit/ui/templates/parishkit/shell.html"
+MID = f"{TEMPLATES}/mid.html"
+
+
+def named_decision(reach):
+    """The refined decision for OPS_SQL, which only ``UNIT`` names."""
+    return qs.select([OPS_SQL], MAP, reach=reach, mentions=named({OPS_SQL: {UNIT}}))
+
+
+def template_decision(tmp_path, changes, path):
+    """The template-aware decision for ``path`` over ``TEMPLATE_FILES``."""
+    return template_select(template_checkout(tmp_path, changes), [path])
+
+
+def module_decision(tmp_path, changes):
+    """The module rule's decision for NAV's LIMIT change, as select returns
+    it (``(None, reason)`` for the whole group)."""
+    root = checkout(tmp_path, {**MODULE_FILES, **changes})
+    numbers, _, entry = module_rules(root, {NAV: NAV_TEXT})(NAV)
+    return (None, entry) if numbers is None else (numbers, None)
+
+
+@pytest.mark.parametrize(
+    "decide,changed,before,prefix",
+    [
+        # The refined rules' named-file scan: a test module naming the file
+        # cannot be traced, or shared test code imports it.
+        (
+            lambda tmp_path: named_decision(lambda path: None),
+            OPS_SQL,
+            f"cannot trace which test modules import {UNIT}",
+            f"{OPS_SQL}: ",
+        ),
+        (
+            lambda tmp_path: named_decision(
+                {UNIT: {"tests/stewardship/conftest.py"}}.get
+            ),
+            OPS_SQL,
+            f"{UNIT} is imported by shared test code tests/stewardship/conftest.py",
+            f"{OPS_SQL}: ",
+        ),
+        # The template rule's named-file scan, through the same check.
+        (
+            lambda tmp_path: template_decision(
+                tmp_path,
+                {
+                    PAGE_NAMES: 'PAGE = "stewardship/page.html"\n',
+                    f"{DB}/conftest.py": (
+                        "from tests.stewardship.page_names import PAGE\n"
+                    ),
+                },
+                PAGE,
+            ),
+            PAGE,
+            f"{PAGE_NAMES} is imported by shared test code {DB}/conftest.py",
+            f"{PAGE}: ",
+        ),
+        # A new template's namer, a shared-UI template a view renders, is
+        # judged in turn and refused.
+        (
+            lambda tmp_path: template_decision(
+                tmp_path,
+                {
+                    NEW: "new",
+                    SHELL: '{% include "stewardship/new.html" %}',
+                    "src/parishkit/stewardship/accounts/shell_views.py": (
+                        'NAME = "parishkit/shell.html"\n'
+                    ),
+                },
+                NEW,
+            ),
+            NEW,
+            f"{SHELL} is not a Stewardship .html template",
+            f"{NEW}: ",
+        ),
+        # Two levels: a new template named only by another new template,
+        # which the refused shared-UI template names. Each level adds its
+        # own prefix, so the intermediate namer stays in the reason.
+        (
+            lambda tmp_path: template_decision(
+                tmp_path,
+                {
+                    NEW: "new",
+                    MID: '{% include "stewardship/new.html" %}',
+                    SHELL: '{% include "stewardship/mid.html" %}',
+                    "src/parishkit/stewardship/accounts/shell_views.py": (
+                        'NAME = "parishkit/shell.html"\n'
+                    ),
+                },
+                NEW,
+            ),
+            NEW,
+            f"{SHELL} is not a Stewardship .html template",
+            f"{NEW}: {MID}: ",
+        ),
+        # The module rule: shared test code imports a helper using the
+        # name, or a file the name is followed into cannot be scanned.
+        (
+            lambda tmp_path: module_decision(
+                tmp_path,
+                {
+                    f"{DB}/conftest.py": (
+                        "from tests.stewardship.limit_helper import limit\n"
+                    )
+                },
+            ),
+            NAV,
+            f"{LIMIT_HELPER} is imported by shared test code {DB}/conftest.py",
+            f"{NAV}: ",
+        ),
+        (
+            lambda tmp_path: module_decision(
+                tmp_path, {UNMAPPED: "# accounts MAX\nMAX = (\n"}
+            ),
+            NAV,
+            f"cannot scan which files use MAX of {REEXPORT}: "
+            f"{UNMAPPED} cannot be parsed",
+            f"{NAV}: ",
+        ),
+        # The same doubt about the changed file itself is prefixed too, so
+        # every form of it starts with the changed path.
+        (
+            lambda tmp_path: module_decision(
+                tmp_path, {UNMAPPED: "# nav\nLIMIT = (\n"}
+            ),
+            NAV,
+            f"cannot scan which files use LIMIT of {NAV}: {UNMAPPED} cannot be parsed",
+            f"{NAV}: ",
+        ),
+        # Reasons that already named the changed path first are unchanged.
+        (
+            lambda tmp_path: qs.select(
+                [OPS_SQL],
+                MAP,
+                reach=lambda path: set(),
+                mentions=named({OPS_SQL: {f"{DB}/campaign_builders.py"}}),
+            ),
+            OPS_SQL,
+            f"{OPS_SQL} is named by shared test code {DB}/campaign_builders.py",
+            "",
+        ),
+        (
+            lambda tmp_path: module_decision(
+                tmp_path,
+                {f"{DB}/conftest.py": f"from {NAV_MODULE} import LIMIT\n"},
+            ),
+            NAV,
+            f"{NAV}: LIMIT is used by shared test code {DB}/conftest.py",
+            "",
+        ),
+    ],
+)
+def test_whole_group_reasons_name_the_changed_path_first(
+    tmp_path, decide, changed, before, prefix
+):
+    """Every whole-group reason names the changed path before any other file
+    (#2844 replay, recommendation 4). Where a rule followed the change into
+    another file (a test module naming or importing it, a template naming
+    it, a file its name was followed into) and the reason named only that
+    file, the changed path now leads it, and a template's namers add one
+    prefix per level. Only the text changes: ``before`` is the reason main
+    gave before this, ``prefix`` what now precedes it (empty when it
+    already named the changed path first), and the decision is still the
+    whole group, as it was."""
+    selection, why = decide(tmp_path)
+    assert selection is None
+    assert why == prefix + before
+    # The first file the reason names, whatever its extension, is the
+    # changed one.
+    assert re.search(r"[\w/-]+(?:\.[\w-]+)*\.\w+\b", why)[0] == changed
 
 
 def test_module_rule_runs_the_whole_group_for_an_unmapped_user(tmp_path):

@@ -889,7 +889,8 @@ def _named(path, reach, mentions):
     is a database test file is selected, with every database test file
     importing it; any other one selects its importers as a changed test
     module would (``_refined``), so a conftest or a shared builder that names
-    the file runs the whole group.
+    the file runs the whole group. Every reason names ``path``: one about a
+    test module naming it starts with ``path`` (see ``select``).
     """
     found = mentions(path)
     if found is None:
@@ -900,7 +901,9 @@ def _named(path, reach, mentions):
             return None, f"{path} is named by shared test code {item}"
         dependents, reason = _refined(item, reach)
         if dependents is None:
-            return None, reason
+            # _refined's reason names the test module naming the file, not
+            # the changed file itself (#2844 replay, recommendation 4).
+            return None, f"{path}: {reason}"
         selected |= dependents
         if _matches(item, DATABASE_TEST_FILES):
             selected.add(item)
@@ -1146,7 +1149,10 @@ class TemplateRules:
                 continue
             more, files, why = self._judge(item, seen | {item})
             if more is None:
-                return None, None, why
+                # The reason names the namer (``item``); lead with the
+                # template this judgement is about, so the outermost one
+                # is the changed path (``select``).
+                return None, None, f"{path}: {why}"
             indexes |= more
             tests |= files
         entry = {
@@ -1368,6 +1374,15 @@ def select(
     running the whole group; the selection then has a ``modules`` entry
     shaped like ``templates``. Any other ``global_change`` reason still
     runs the whole group.
+
+    A whole-group reason about one path names that changed path before any
+    other file, such as the test module naming or importing it, the
+    template naming it or the file using its names that forced the whole
+    group (``changed: other reason``), so a shadow report or a replay can
+    tell which change did (#2844 replay, recommendation 4). A template's
+    namers add one prefix per level (``changed: namer: other reason``).
+    Some reasons name the path later in their text (``cannot trace which
+    test modules import changed``), but never after another file.
     """
     if not paths:
         return None, "the diff lists no paths"
@@ -3138,7 +3153,12 @@ class ModuleRules(CheckoutScan):
             seen[(where, name)] = reader
             users = self.users(where, name)
             if users is None:
-                return None, None, self.unscannable(where, name)
+                # A followed file's doubt names that file; lead with the
+                # changed one (``select``). Always, even when ``where`` is
+                # the changed file, so every form of this doubt reads
+                # ``CHANGED: cannot scan ...``, as the import-time check's
+                # ScanError above does.
+                return None, None, f"{path}: {self.unscannable(where, name)}"
             for item, local in sorted(users.items()):
                 summary = self.summary(item)
                 full = set() if reader else _derived(local, summary["values"])
@@ -3155,7 +3175,9 @@ class ModuleRules(CheckoutScan):
                         return None, None, why
                     found, why = _refined(item, self.reach)
                     if found is None:
-                        return None, None, why
+                        # _refined names the test module using the name;
+                        # lead with the changed file (``select``).
+                        return None, None, f"{path}: {why}"
                     tests |= found
                     if _matches(item, DATABASE_TEST_FILES):
                         tests.add(item)
