@@ -77,9 +77,12 @@ LONG_PARAGRAPH_ALLOWED = {}
 # The page's introduction: everything between its heading and the first
 # block of data or controls (a form, table, list, section, panel or included
 # component). Help there must sit in the closed About panel; only a one-line
-# hint that prevents a likely mistake may stay visible.
+# hint that prevents a likely mistake may stay visible. The sign-in pages'
+# wrapper (#3076) holds the whole page, introduction included, so it does not
+# end it; a refusal's words would otherwise go uncounted.
 HEADER_END = re.compile(
-    r"<(?:form|table|section|dl|ul|ol|div|fieldset|aside)\b|{% include "
+    r'<(?!div class="sign-in-page">)'
+    r"(?:form|table|section|dl|ul|ol|div|fieldset|aside)\b|{% include "
 )
 # The notice class as a whole class name: "notice-error" alone is not one.
 NOTICE_CLASS = r'\bclass="(?:[^"]*\s)?notice(?=[\s"])[^"]*"'
@@ -101,17 +104,16 @@ INTRO_WORDS = 15
 # denied.html renders one refusal kind per page ({% if kind == ... %}), so
 # it is counted per kind (``intro_words_by_kind``) and each kind keeps its
 # own count: a kind's text can never grow into another kind's allowance.
-# The pre-#2116 kinds keep their old sizes (31 words together, as the whole
-# page was once counted); the Admin sign-in refusal kinds (#2116) carry the
-# Administrator-approved text that is the error itself. "" is the
-# ``{% else %}`` (generic) kind.
+# Each kind's first sentence is a notice, which is not counted (#3076); only
+# "no_access" says more (#2116, Administrator-approved text that is the error
+# itself). "" is the ``{% else %}`` (generic) kind.
 INTRO_ALLOWED = {
     "denied.html": {
-        "unavailable": 8,
-        "no_access": 58,
-        "unfinished": 22,
-        "rate_limited": 7,
-        "": 6,
+        "unavailable": 0,
+        "no_access": 41,
+        "unfinished": 0,
+        "rate_limited": 0,
+        "": 0,
     },
     "availability.html": 21,
 }

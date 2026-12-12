@@ -1,4 +1,4 @@
-{% extends 'stewardship/admin-base.html' %}{% load i18n stewardship %}
+{% extends 'stewardship/admin-page.html' %}{% load i18n static stewardship %}
 {% comment %}
   An Admin sign-in refusal, on the JavaScript-gated Admin base (#565). A
   Family refusal is family-denied.html (#2633), which security.login_denial
@@ -9,31 +9,30 @@
   verified for this person, and never says whether it was never added or
   removed. Its "Sign in with a different account" form starts the ordinary
   Google sign-in, which always asks Google for its account chooser.
+  What happened is a notice at the level #3100 gives it: a warning when only
+  waiting helps, otherwise an error.
 {% endcomment %}
 {% block title %}{% if kind == "unavailable" %}{% translate "Sign-in temporarily unavailable" %}{% elif kind == "no_access" %}{% translate "No access with this account" %}{% elif kind == "unfinished" %}{% translate "Sign-in didn't finish" %}{% elif kind == "rate_limited" %}{% translate "Too many sign-in attempts" %}{% else %}{% translate "Access unavailable" %}{% endif %}{% endblock %}
-{% block content %}<section class="flow panel">
+{% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-sign-in.css' %}">{% endblock %}
+{% block heading %}{% if kind == "unavailable" %}{% translate "Sign-in temporarily unavailable" %}{% elif kind == "no_access" %}{% translate "No access with this account" %}{% elif kind == "unfinished" %}{% translate "Sign-in didn't finish" %}{% elif kind == "rate_limited" %}{% translate "Too many sign-in attempts" %}{% else %}{% translate "Access unavailable" %}{% endif %}{% endblock %}
+{% block content %}<div class="sign-in-page">
   {% if kind == "unavailable" %}
-  <h1>{% translate "Sign-in temporarily unavailable" %}</h1>
-  <p>{% translate "Sign-in is temporarily unavailable. Please try again later." %}</p>
+  <div class="notice notice-warning" role="status"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><div class="notice-body"><p>{% translate "Sign-in is temporarily unavailable. Please try again later." %}</p></div></div>
   {% elif kind == "no_access" %}
-  <h1>{% translate "No access with this account" %}</h1>
-  <p>{% blocktranslate %}You signed in with Google as <strong>{{ account }}</strong>, but that address doesn't have access to the Administration portal.{% endblocktranslate %}</p>
+  <div class="notice notice-danger" role="alert"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg><div class="notice-body"><p>{% blocktranslate %}You signed in with Google as <strong>{{ account }}</strong>, but that address doesn't have access to the Administration portal.{% endblocktranslate %}</p></div></div>
   <p>{% translate "If the parish gave access to a different address, sign in with that one. It doesn't have to be a Gmail address, but it needs a Google Account." %}</p>
   <p>{% translate "Need access? Ask the parish staff member who manages access to this portal." %}</p>
   {% elif kind == "unfinished" %}
-  <h1>{% translate "Sign-in didn't finish" %}</h1>
-  <p>{% translate "Signing in with Google didn't complete. This can happen if it was cancelled or the sign-in page was open for a while." %}</p>
+  <div class="notice notice-danger" role="alert"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg><div class="notice-body"><p>{% translate "Signing in with Google didn't complete. This can happen if it was cancelled or the sign-in page was open for a while." %}</p></div></div>
   {% elif kind == "rate_limited" %}
-  <h1>{% translate "Too many sign-in attempts" %}</h1>
-  <p>{% translate "Too many sign-in attempts. Try again later." %}</p>
+  <div class="notice notice-warning" role="status"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><div class="notice-body"><p>{% translate "Too many sign-in attempts. Try again later." %}</p></div></div>
   {% else %}
-  <h1>{% translate "Access unavailable" %}</h1>
-  <p>{% translate "Sign-in is unavailable. Please try again." %}</p>
+  <div class="notice notice-danger" role="alert"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg><div class="notice-body"><p>{% translate "Sign-in is unavailable. Please try again." %}</p></div></div>
   {% endif %}
   {% if public_content %}<div class="content-block">{{ public_content|safe }}</div>{% endif %}
   {% if kind == "no_access" %}<form method="post" action="/admin/login">
     {% csrf_token %}{% button type="submit" %}{% translate "Sign in with a different account" %}{% endbutton %}
   </form>
-  <p><a href="/">{% translate "Family campaign portal" %}</a></p>
-  {% else %}<p><a href="{{ retry_path }}">{% translate "Try signing in again" %}</a></p>{% endif %}
-</section>{% endblock %}
+  <p class="sign-in-way"><a href="/">{% translate "Family campaign portal" %}</a></p>
+  {% else %}<p class="sign-in-way"><a href="{{ retry_path }}">{% translate "Try signing in again" %}</a></p>{% endif %}
+</div>{% endblock %}

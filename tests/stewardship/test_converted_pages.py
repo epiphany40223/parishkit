@@ -77,6 +77,15 @@ CONVERTED_GROUPS = {
         # F2: the Family form (#2648).
         "family.html",
     ),
+    # A10: the Admin pages drawn without the menu (#3076): sign-in, its
+    # refusals, and Open form's hand-off and refusal.
+    "sign-in": (
+        "login.html",
+        "local-sign-in.html",
+        "denied.html",
+        "open-form-handoff.html",
+        "open-form-refused.html",
+    ),
     # A2a: My review work and Review one at a time (#2756).
     "leader": (
         "my-review-work.html",
@@ -166,6 +175,8 @@ CONVERTED = tuple(page for pages in CONVERTED_GROUPS.values() for page in pages)
 CONVERTED_PARTS_GROUPS = {
     # F1: none; the Family base draws its own parts (#2633).
     "family": set(),
+    # A10: none (#3076).
+    "sign-in": set(),
     # A2a.
     "leader": set(),
     # A3.
