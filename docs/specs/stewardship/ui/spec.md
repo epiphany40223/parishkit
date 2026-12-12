@@ -50,6 +50,30 @@ decides by a page's base template:
   its Family information page, in family panels
   ([#2690](https://github.com/epiphany40223/parishkit/issues/2690)). Until
   a page converts, it is classic.
+- **Sign-in, its refusals and Open form's two pages are one card while no
+  one is signed in.** On the converted base, Administration sign-in, Local
+  test sign-in, Access denied, and Open form's hand-off and its refusal
+  ([#3076](https://github.com/epiphany40223/parishkit/issues/3076)) have no
+  menu without a signed-in person
+  ([the bare shell](../../ui-conventions/spec.md#the-shell)). The page
+  column is then one centred card on the subtle surface, as a short
+  [Family page](#shells) is, with its button as wide as the card. The
+  site footer ends the card. Open form's two pages keep the menu and the
+  ordinary page column for a signed-in person.
+  - What the page has to say is a notice with an icon
+    ([UI-R-022](../../ui-conventions/spec.md#buttons-and-status)). Signed
+    out, and setup cancelled, are information; what to do when a cancelled
+    setup was already finishing, and a local sign-in opened without its
+    link, are warnings.
+  - A refusal is a warning with `role="status"` when only waiting helps
+    (sign-in is unavailable for now, too many attempts), and otherwise an
+    error with `role="alert"`, the levels of
+    [#3100](https://github.com/epiphany40223/parishkit/issues/3100). Open
+    form's refusal is one page for every reason, so it is always the error
+    and its level reveals none.
+  - The words, the forms and where they post are the
+    [admin portal's](../admin-portal/spec.md#login-and-denial-behavior) and
+    [Open form's](../reports/spec.md#open-form), as before.
 - **The Campaign setup stepper on a converted page.** A converted
   Campaign setup step draws the same stepper and action row as a classic
   one, from the same templates, which keep their markup for the classic
@@ -104,6 +128,22 @@ decides by a page's base template:
   date inputs (the UI-R-018 [exception](#exceptions)), and keep every
   reserved line: the time's reading, the repeat summary, the gate hints
   and the test status.
+- **Finishing setup is converted ahead of the setup wizard's steps.** The
+  page that follows a confirmed first setup
+  ([#3075](https://github.com/epiphany40223/parishkit/issues/3075)) draws
+  no step bar, so it converts first; the setup wizard's other pages, which
+  all draw the bar, convert together. Its
+  [stage boxes](../ui-conventions/spec.md#stage-boxes) are one Progress
+  panel and keep their equal rows and reserved words. The line above them
+  is the family's error notice when setup could not finish, and its
+  information notice while the final load runs again, in one reserved
+  place. Once setup is complete, the family's success notice takes the
+  boxes' place, with Continue at the right. Cancel setup is a panel of its
+  own below, with the page's only red button, and goes when setup is
+  complete. A recorded cancellation is a warning notice, since the original
+  settings are still being put back. Sign out is secondary: it is never the
+  page's next step
+  ([UI-R-020](../../ui-conventions/spec.md#buttons-and-status)).
 - **The Pages and emails pages keep the email as it is read.** On the
   converted base, Pages and emails, the page and email editor with its
   review, Content history and its earlier versions, Preview and test
@@ -213,6 +253,35 @@ decides by a page's base template:
     The UX conventions keep the body's layout and components.
     (Administrator, 2026-12-03,
     [#2599](https://github.com/epiphany40223/parishkit/issues/2599).)
+- **The System pages keep their steps, reviews and reserved lines.** On the
+  converted base, Backup encryption key and Restore review
+  ([#3074](https://github.com/epiphany40223/parishkit/issues/3074), the
+  first of the group) are family panels, and each step still acts in
+  place. Backup encryption key keeps its standing caution as a family
+  warning notice, its steps in closed disclosures, and the reserved lines
+  its refusals and Clear the field show in
+  ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)). A
+  command is a plain code box; the challenge, copied but never pasted as
+  a command, is a dashed, tinted box with its own caption. Restore review
+  draws the held-email table and each step's outcome with the partials
+  Held emails draws.
+- **System health keeps its tiles, and its states need no start bar.** On
+  the converted base
+  ([#3074](https://github.com/epiphany40223/parishkit/issues/3074)) the
+  overall line, the tile grid, the actions and the live poll work as the
+  [health dashboard](../admin-portal/spec.md#health-dashboard) says. The
+  [status indicators](../ui-conventions/spec.md#status-indicators) there
+  keep their words, icon shapes and colour roles in the family's tokens,
+  without the start bar, as the family draws no side bar:
+  - Each state's border, on its tile and its details band, has that
+    state's full colour. An error's tile also has a thicker border all
+    round and a bold state word, so it still stands out more than a
+    warning.
+  - Each problem in a tile's details is a family notice of its own level
+    (danger for an error, warning for a warning), with that level's
+    status icon beside its sentence, from the same icon set as the tile's
+    row. A problem already handled (a refused change accepted once) is
+    drawn as a warning, whatever its level, and isn't counted in the row.
 - **Help moves page by page**, apart from the base template; see
   [help](#help).
 - A page converts whole, in one pull request. A test lists the converted

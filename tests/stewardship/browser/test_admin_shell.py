@@ -17,7 +17,6 @@ from parishkit.stewardship.web.design_tokens import COLORS, DARK_COLORS
 from .integration_dialog_components import SLACK
 from .keyboard import tab_to_next, tab_to_previous
 from .shell_components import BARE_PATH, HELP, PATH
-from .system_health_components import PAGE as SYSTEM_HEALTH
 from .test_components import axe_violations
 from .test_dark_scheme import rgb
 from .waits import eventually, has_attribute, visible
@@ -235,7 +234,7 @@ def test_the_js_panel_shows_without_javascript(browser_engine, component_origin)
 
 
 # Classic pages of different kinds, each now in the shell (#2662): a list
-# with its state choice, a form, a dense table, a dashboard, and a
+# with its state choice, a form, a dense table, a setup step, and a
 # confirmation dialog's worth of buttons. Each is swapped for a page still
 # classic when the revamp's group that holds it converts (#2420); each line
 # names its group.
@@ -249,8 +248,8 @@ CLASSIC = (
     "/parish-dialog",
     # System logs, the dense table: System (A8, #3074).
     "/logs",
-    # System health, the dashboard: System (A8, #3074).
-    SYSTEM_HEALTH,
+    # A setup step, the setup wizard (A9, #3075).
+    "/setup-check-failed",
     # Slack's Integration settings, the review dialog with its form's Save
     # and Remove Slack: System (A8, #3074). It took Users' place once Users
     # converted (#3073).

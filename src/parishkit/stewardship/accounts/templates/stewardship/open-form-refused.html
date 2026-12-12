@@ -1,4 +1,4 @@
-{% extends 'stewardship/admin-base.html' %}{% load i18n %}
+{% extends 'stewardship/admin-page.html' %}{% load i18n static %}
 {% comment %}
   Open form refused (#529). ``refusal`` is why (assisted_entry.Refusal, in the
   Timeline's own words, #3142), given only to a user who may open forms. The
@@ -7,7 +7,8 @@
   asks for sign-in.
 {% endcomment %}
 {% block title %}{% translate "Open form not available" %}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-sign-in.css' %}">{% endblock %}
+{% block heading %}{% translate "Open form not available" %}{% endblock %}
 {% block content %}
-<h1>{% translate "Open form not available" %}</h1>
-<p>{% if refusal %}{{ refusal.sentence }}{% else %}{% translate "This Family's form cannot be opened now." %}{% endif %} {% translate "Close this tab and reload the Admin portal." %}</p>
+<div class="sign-in-page"><div class="notice notice-danger" role="alert"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg><div class="notice-body"><p>{% if refusal %}{{ refusal.sentence }}{% else %}{% translate "This Family's form cannot be opened now." %}{% endif %} {% translate "Close this tab and reload the Admin portal." %}</p></div></div></div>
 {% endblock %}

@@ -90,7 +90,8 @@ def test_ministries_led_lists_every_name_as_one_unit():
         "</span>{% if not forloop.last %} {% endif %}{% endfor %}</span></td>"
     ) in source
     assert "ministries_label" not in source
-    css = CSS.read_text(encoding="utf-8")
+    # Every page that draws it is converted, so the converted pages' sheet does.
+    css = CSS.with_name("stewardship-parts.css").read_text(encoding="utf-8")
     assert re.search(r"^\.name-list \{[^}]*min-width: 12rem", css, re.M)
 
 

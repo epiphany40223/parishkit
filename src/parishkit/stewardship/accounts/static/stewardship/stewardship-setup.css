@@ -1,0 +1,65 @@
+/*
+ * The initial setup wizard's pages on the converted Admin base, in the
+ * family look (#3075, A9 of #2420). So far that is Finishing setup, the one
+ * page with no step bar; the others still draw setup-v1.css.
+ *
+ * Each page wraps its content in .setup-page. The notices, panels and
+ * buttons are the family's, and the stage boxes are stewardship-parts.css's.
+ * Linked from these pages' head blocks only; tokens only
+ * (test_converted_pages.py). Specification: docs/specs/stewardship/ui/spec.md,
+ * "Which pages this governs".
+ */
+
+/* ---- The page ------------------------------------------------------------ */
+
+/* The page's parts a step apart, and so are its live region's. */
+.setup-page > *, .setup-finishing-region > * { margin-block: 0; }
+.setup-page > * + *, .setup-finishing-region > * + * { margin-top: var(--s4); }
+/* A link alone on its line is a whole target (UI-A-004). */
+.setup-way a { display: inline-flex; align-items: center; min-height: 1.5rem; }
+
+/* ---- Finishing setup: the boxes and the line above them ------------------ */
+
+/* This list alone gives every row its tallest row's height (#2145), so a
+   wrapped second row is never shorter than the first. Only while it runs: a
+   failed setup's region (a failure stops the updates) keeps natural rows,
+   so the failure's long, unreserved explanation makes only its own row
+   taller. Once a final load has run again (Load again, #2506;
+   data-finishing-retried) the rows stay natural too, since switching from
+   natural to equal rows would move the boxes under the pointer; the final
+   load's box reserves its failure forms instead. Other lists keep natural
+   rows (UX conventions, "Stage boxes"). */
+.setup-finishing-region:not([data-finishing-state="failed"]):not([data-finishing-retried]) .stage-boxes { grid-auto-rows: 1fr; }
+/* The line above the boxes is one grid cell. Once Load again is in play it
+   holds the failure notice and the "running again" sentence, the one not
+   shown as an invisible copy (.reserve-ghost), so swapping one for the
+   other never moves the boxes (#2506). */
+.setup-finishing-notice { display: grid; }
+.setup-finishing-notice > .notice { grid-area: 1 / 1; margin: 0; }
+/* Load again sits under the failed step's words. Whatever it has to say
+   (why it is unavailable, that it was refused, or that the server could not
+   be reached) comes after the button and clear of it, in the room the box
+   reserves. ui-v1.js puts the last of these before the button, so it is
+   drawn after it: the button never moves under the pointer (UI-R-011). */
+.setup-load-again { margin-top: var(--s3); }
+.setup-load-again form { display: flex; flex-direction: column; align-items: flex-start; }
+.setup-load-again [data-in-place-error] { order: 1; }
+.stage-boxes .setup-load-again p { margin-top: var(--s2); }
+
+/* ---- Finishing setup: complete ------------------------------------------- */
+
+/* The result's heading at a notice's size, not a section's. */
+[data-finishing-done] h2 { font-size: var(--text-base); }
+/* Continue at the right, where the wizard's row keeps its next step. */
+.setup-page .setup-actions { display: flex; justify-content: flex-end; margin-top: var(--s4); }
+
+/* ---- Finishing setup: Cancel setup --------------------------------------- */
+
+/* A panel whose parts come from the status read's copy
+   (setup-cancel-form.html), so its first heading is drawn as the family's
+   panel header. Completion empties it, and then it draws nothing. */
+.setup-page > .setup-cancel { padding: 0; }
+.setup-cancel:not(:has(> *)) { display: none; }
+.setup-cancel > * { margin: var(--s3) var(--s4); }
+.setup-cancel > h2 { margin: 0; padding: var(--s3) var(--s4); border-bottom: 1px solid var(--border); font-size: var(--text-base); }
+.setup-cancel > :last-child { margin-bottom: var(--s4); }
