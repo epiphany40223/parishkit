@@ -52,7 +52,9 @@ MODULE_FIELDS = ("census", "ministry", "financial_enabled")
 # too, so the page's live check (ui-v1.js sayRequireOne) and the server
 # say the same thing in the same reserved line.
 MODULES_REFUSED = "choose_one"
-MODULES_MISSING = _("Choose Census, Ministry or Financial stewardship.")
+MODULES_MISSING = _(
+    "Choose at least one of Census, Ministry and Financial stewardship."
+)
 # The refusal of Ministry stewardship with no leader role ticked, also the
 # roles group's data-missing-hint and reserved-line size (#3066).
 ROLES_MISSING = _("Choose at least one role.")

@@ -646,7 +646,7 @@ def test_no_module_is_refused_at_the_module_group(auth_service, google):
     assert_refused_group(
         refused.content.decode(),
         "campaign-modules",
-        "Choose Census, Ministry or Financial stewardship.",
+        "Choose at least one of Census, Ministry and Financial stewardship.",
         "id_census",
     )
     assert ConfigurationChangeRequest.objects.count() == requests

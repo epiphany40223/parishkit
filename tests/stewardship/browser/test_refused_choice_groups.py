@@ -54,7 +54,7 @@ pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
 )
 
-MODULES = "Choose Census, Ministry or Financial stewardship."
+MODULES = "Choose at least one of Census, Ministry and Financial stewardship."
 
 
 class Group(NamedTuple):

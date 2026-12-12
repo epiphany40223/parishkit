@@ -822,7 +822,7 @@ def test_an_incomplete_or_empty_choice_is_refused(auth_service, google, change):
         (
             {"census": None},
             "campaign-modules",
-            "Choose Census, Ministry or Financial stewardship.",
+            "Choose at least one of Census, Ministry and Financial stewardship.",
             "id_census",
         ),
         (
