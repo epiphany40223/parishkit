@@ -571,29 +571,35 @@ MENU = (
     Entry("review_wizard", None, _campaign, any_of=REVIEW_STREAMS),
     Entry("census_changes", Capability.VIEW_CENSUS, CENSUS),
     Entry("ministry_report", Capability.MINISTRY_REPORT, MINISTRY, scoped=True),
+    # Each Family's pledge: Administrators and designated Staff (#3018).
     Entry("pledges_to_enter", Capability.FINANCIAL_DETAIL, FINANCIAL),
     Entry("information_queue", Capability.ADDITIONAL_FOLLOWUP, _downloaded(_campaign)),
     Entry("limitations_report", Capability.CAMPAIGN_REPORT, MINISTRY),
     # Reports and queries
     Entry("response_dashboard", Capability.CAMPAIGN_REPORT, _campaign),
     Entry("campaign_comparison", Capability.CAMPAIGN_REPORT, _campaign),
-    Entry("financial_report", Capability.FINANCIAL_DETAIL, FINANCIAL),
-    Entry("family_directory", Capability.FAMILY_CODES, _downloaded(_campaign)),
+    # Every Staff member opens it for the totals and charts; only the Family
+    # pledges designation adds the Family table and export (#3018).
+    Entry("financial_report", Capability.CAMPAIGN_REPORT, FINANCIAL),
+    # Every Staff member; codes, Open form and the downloads need the
+    # Family pledges designation on the page itself (#3018).
+    Entry("family_directory", Capability.FAMILY_DIRECTORY, _downloaded(_campaign)),
     # Parish data
     Entry("parish_settings", _ADMIN),
     Entry("branding_settings", _ADMIN),
     Entry("ministries", _ADMIN, _downloaded()),
     Entry("hosted_files", _ADMIN),
     # CONFIGURE is the Administrator's alone, so it implies the page's
-    # FINANCIAL_DETAIL too (Staff hold that one only).
+    # FINANCIAL_DETAIL too (Staff hold that one only with the Family pledges
+    # designation, #3018).
     Entry("past_campaigns", _ADMIN),
     Entry("source_refresh", _ADMIN),
     # Last, so /admin/parish/ still opens Parish settings for an
     # Administrator; Staff see the group with this one entry (#1011). Its
     # sections' detail pages check SYSTEM_LOGS, BACKGROUND_WORK,
-    # FAMILY_CODES or VIEW_CENSUS; every role holding any of them holds
-    # FAMILY_CODES, which the page's own admission confirms per section.
-    Entry("parishsoft_fixes", Capability.FAMILY_CODES),
+    # FAMILY_DIRECTORY or VIEW_CENSUS; every role holding any of them holds
+    # FAMILY_DIRECTORY, which the page's own admission confirms per section.
+    Entry("parishsoft_fixes", Capability.FAMILY_DIRECTORY),
     # Users and access
     Entry("users", Capability.MANAGE_USERS),
     Entry("signed_in_sessions", _ADMIN),

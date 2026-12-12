@@ -902,6 +902,9 @@ FAILURES = frozenset(
         # next one tries again (#1398; reports.export_cleanup.produce_discards).
         "export_discard",
         "fact_verification",
+        # A report totals update (report_facts) that used up its attempts
+        # (#3061; reports.fact_tasks._after_transition).
+        "report_facts",
         "source_retention",
         "family_engagement",
         # Administrator alerts and security notices (SQL triggers).

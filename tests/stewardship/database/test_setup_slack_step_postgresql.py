@@ -14,9 +14,9 @@ import pytest
 from parishkit.stewardship.accounts.setup_models import SetupAttempt, SetupDraftSection
 from parishkit.stewardship.accounts.setup_secret_models import SetupSealedCredential
 
+from .role_grants import web_login
+from .setup_builders import publish
 from .test_bootstrap_postgresql import bootstrapped  # noqa: F401
-from .test_runtime_auth_grants_postgresql import web_login
-from .test_setup_credentials_postgresql import publish
 from .test_setup_views_postgresql import post, setup_http, started  # noqa: F401
 
 pytestmark = pytest.mark.django_db(transaction=True)

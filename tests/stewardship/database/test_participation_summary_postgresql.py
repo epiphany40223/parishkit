@@ -266,7 +266,7 @@ def test_only_the_web_may_capture(scenario):  # noqa: F811
     """The worker renders captures but can never write one."""
     from parishkit.stewardship.deployment import ServiceRole
 
-    from .test_background_grants_postgresql import task_login
+    from .task_logins import task_login
 
     with task_login(ServiceRole.WORKER), connection.cursor() as cursor:
         cursor.execute(

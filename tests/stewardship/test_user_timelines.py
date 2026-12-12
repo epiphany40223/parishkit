@@ -55,31 +55,8 @@ from parishkit.stewardship.reports.timelines import (
 )
 from parishkit.stewardship.web.dates import using
 
-from .test_response_metrics import START
-
-USER = UUID(int=1866)
-MINUTE = timedelta(minutes=1)
-PERSON = Person(USER, "ann@example.org", "Adams, Ann", "staff")
-# Three activated configurations: the user was added as a Ministry leader,
-# made Staff, then removed.
-CONFIGURATIONS = [UUID(int=number) for number in (1, 2, 3, 4)]
-ACTIVATIONS = [
-    (configuration, START + number * MINUTE)
-    for number, configuration in enumerate(CONFIGURATIONS)
-]
-
-
-def email(number, purpose, state, *, mode="production", finished=True):
-    """One outbox row as the email read gives it."""
-    created = START + number * MINUTE
-    return {
-        "id": UUID(int=number),
-        "purpose": purpose,
-        "mode": mode,
-        "state": state,
-        "created_at": created,
-        "finished_at": created + MINUTE if finished else None,
-    }
+from .response_samples import START
+from .timeline_samples import ACTIVATIONS, CONFIGURATIONS, MINUTE, USER, email, timeline
 
 
 def test_session_words_cover_the_sign_in_group():
@@ -325,33 +302,6 @@ def test_parse_query_refuses_anything_else():
     for bad in ("mode=testing", "sort=what", "size=7", "user=x", "kind=pages"):
         with pytest.raises(ValueError):
             parse_query(QueryDict(bad))
-
-
-def timeline(count=3):
-    """A timeline of ``count`` sign-ins plus one email, one role change and
-    one page view (listed only under Pages viewed)."""
-    lines = ordered(
-        [
-            *role_changes(ACTIVATIONS[:1], {CONFIGURATIONS[0]: "staff"}),
-            *audit_lines(
-                [
-                    *(
-                        (START + number * MINUTE, "admin_login", None)
-                        for number in range(count)
-                    ),
-                    (START + MINUTE / 2, "family_directory_viewed", None),
-                ]
-            ),
-            *email_lines([email(9, "daily_digest", "delivered")]),
-        ]
-    )
-    rows = [(line.at, "admin_login", None) for line in lines if line.kind == "sessions"]
-    return UserTimeline(
-        PERSON,
-        summarize(rows, [email(9, "daily_digest", "delivered")], ("Choir",)),
-        lines,
-        ({"id": UUID(int=77), "disabled": False},),
-    )
 
 
 def render(records, query=None, values=None, *, show_codes=True):

@@ -32,11 +32,11 @@ from parishkit.stewardship.source.snapshots import promote_snapshot
 from parishkit.stewardship.storage import StorageInvariantError
 
 from .campaign_builders import add_draft
-from .test_background_grants_postgresql import task_login
-from .test_source_attempts_postgresql import configured, setup, stage
+from .source_builders import command, configured, permit
+from .task_logins import task_login
+from .test_source_attempts_postgresql import setup, stage
 from .test_source_fallback_postgresql import unseeded
-from .test_source_requests_postgresql import claim, command
-from .test_source_snapshots_postgresql import permit
+from .test_source_requests_postgresql import claim
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

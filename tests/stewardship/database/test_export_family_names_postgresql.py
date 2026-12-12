@@ -26,16 +26,15 @@ from parishkit.stewardship.source.snapshot_names import (
 from parishkit.stewardship.source.version_models import SnapshotFamily
 
 from ..test_financial_answers import CHECK, OPTIONS
-from .response_builders import activate_response_service, response_source
-from .test_background_grants_postgresql import task_login
+from .response_builders import activate_response_service, load_form, response_source
+from .role_grants import web_login
+from .source_builders import prepare, promote
+from .task_logins import task_login
 from .test_directory_exports_postgresql import _compact
 from .test_financial_exports_postgresql import capture
 from .test_financial_report_postgresql import pledge
 from .test_financial_source_postgresql import financial_source
 from .test_policy_postgresql import user
-from .test_response_http_postgresql import load_form
-from .test_runtime_auth_grants_postgresql import web_login
-from .test_source_families_postgresql import prepare, promote
 from .test_weekly_observation_postgresql import respond
 
 pytestmark = pytest.mark.django_db(transaction=True)

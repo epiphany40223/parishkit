@@ -14,7 +14,7 @@ from datetime import timedelta
 
 from parishkit.stewardship.accounts.sessions import database_now
 
-from . import test_setup_preparation_postgresql as setup_inputs
+from . import setup_inputs
 
 # The setup inputs dated_setup wraps, as imported, before any test patches.
 ORIGINALS = (setup_inputs.first_campaign, setup_inputs.schedule)

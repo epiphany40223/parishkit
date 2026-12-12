@@ -22,7 +22,7 @@ from parishkit.stewardship.observability import Event as LogEvent
 from parishkit.stewardship.source import send_hold
 
 from .campaign_builders import campaign_clock
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_family_mail_bulk_postgresql import (  # noqa: F401
     EXTRA,
     due,

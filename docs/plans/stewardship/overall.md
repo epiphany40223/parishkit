@@ -100,7 +100,10 @@ human merge-approval stops, including historical checkpoint wording below.
    correction diff: a triple-dot comparison to an unrelated old SHA may expand
    back to the full PR. A separate review-only snapshot may preserve the old
    parentage if its tree is verified identical to the implementation head;
-   record that mapping and never merge the review-only history.
+   record that mapping and never merge the review-only history. Each review
+   also reads the help topics that the
+   [help check](../../specs/stewardship/ui/spec.md#keeping-help-accurate)
+   lists, and checks that they still say what the code does.
 4. Fix every accepted Medium, High, and Critical finding. Push back on or discard
    inaccurate, duplicate, already-handled, or out-of-phase findings only with
    concrete evidence and a recorded rationale; use an existing later-phase owner

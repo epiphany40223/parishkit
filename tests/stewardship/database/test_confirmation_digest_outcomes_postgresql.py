@@ -20,10 +20,9 @@ from .report_builders import DAILY_INSTANT as DAILY
 from .report_builders import WEEKLY_INSTANT as WEEKLY
 from .report_builders import add_digest, execute, messages, produce, set_user
 from .response_builders import activate_response_service
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login, web_login
 from .test_catchup_preparation_postgresql import execution_arguments
 from .test_family_mail_preparation_postgresql import family_mail  # noqa: F401
-from .test_setup_mail_views_postgresql import web_login
 from .test_weekly_observation_postgresql import respond
 
 pytestmark = pytest.mark.django_db(transaction=True)

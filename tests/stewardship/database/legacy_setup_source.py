@@ -36,7 +36,7 @@ from parishkit.stewardship.storage import StorageInvariantError
 from parishkit.stewardship.web.contracts import check_version
 
 from .legacy_setup_loading import staged_load
-from .test_taskrun_postgresql import act, new
+from .taskrun_builders import act, new
 
 # The transaction-local setting that names why a load is discarded; the
 # attempt's audit trigger reads it into setup_source_voided and clears it.

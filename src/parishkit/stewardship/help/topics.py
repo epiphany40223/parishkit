@@ -26,7 +26,9 @@ DIRECTORY = Path(__file__).parent / "en"
 AUDIENCES = ("staff", "it")
 PHASES = ("before", "during", "after", "any")
 FIELDS = ("title", "audience", "summary", "pages", "roles", "phase")
-OPTIONAL = ("steps",)
+# ``covers`` and ``specs`` are only for the pull request help check
+# (``coverage``), which reads the repository's files; none of them is read here.
+OPTIONAL = ("steps", "covers", "specs")
 # Pages one address pattern serves several of, each with its own help, by the
 # argument that tells them apart.
 ARGUMENTS = {"integration_settings": frozenset(LABELS)}
@@ -156,7 +158,9 @@ class Topic:
 
     ``steps`` maps the anchors of some ``##`` headings to a line about their
     section, ``anchors`` each heading's anchor to the roles that see it, and
-    ``places`` each front matter field to the file line it is on.
+    ``places`` each front matter field to the file line it is on. ``covers``
+    (repository paths) and ``specs`` (``path#anchor`` spec sections) say what
+    else the topic describes, for the pull request help check (#3017).
     """
 
     slug: str
@@ -167,6 +171,8 @@ class Topic:
     roles: frozenset
     phase: str
     steps: MappingProxyType
+    covers: tuple
+    specs: tuple
     sections: tuple
     anchors: MappingProxyType
     places: MappingProxyType
@@ -313,6 +319,7 @@ def _fields(values, places, problems):
         except ValueError as error:
             problems.add(line("pages"), str(error))
     fields["pages"] = tuple(pages)
+    fields["covers"], fields["specs"] = tuple(names("covers")), tuple(names("specs"))
     steps = values.get("steps", {})
     if not isinstance(steps, dict):
         problems.add(

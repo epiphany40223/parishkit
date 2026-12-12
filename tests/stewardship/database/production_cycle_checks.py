@@ -23,7 +23,7 @@ from parishkit.stewardship.jobs.models import TaskRun
 from parishkit.stewardship.jobs.outbox_models import OutboxMessage
 
 from .campaign_builders import campaign_clock, command
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 
 
 def withdraw_before_start(campaign, actor):

@@ -46,15 +46,21 @@ def _reader(request):
     return actor
 
 
-def _refusal(topic):
-    """Why a person may not read ``topic``: the role its readers have.
+def _refusal(topic, actor):
+    """Why ``actor`` may not read ``topic``: the role its readers have.
 
     A topic Ministry leaders read is refused only to one who leads no
-    Ministry, which is about scope and not role.
+    Ministry, which is about scope and not role. A Staff topic refused to a
+    Staff member is one of the pages that need the Family pledges
+    designation (#3018), such as Pledges, so the refusal names it, as the
+    page's own does.
     """
     if "ministry_leader" in topic.roles:
         return AccessDenied("Access is unavailable.")
-    return role_denied_for("staff" if "staff" in topic.roles else "administrator")
+    if "staff" not in topic.roles:
+        return role_denied_for("administrator")
+    staff = role_level(actor.roles) == "staff" and not actor.pledges
+    return role_denied_for("pledges" if staff else "staff")
 
 
 def centre_context(actor, campaign):
@@ -119,7 +125,7 @@ def help_topic(request, topic):
                 link_label=_("Go to Help"),
             )
         if not access.sees(actor, found):
-            raise _refusal(found)
+            raise _refusal(found, actor)
         context = topic_context(actor, found)
         response = render(request, "stewardship/help-topic.html", context)
     except REFUSALS as error:

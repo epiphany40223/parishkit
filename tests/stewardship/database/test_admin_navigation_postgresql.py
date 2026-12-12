@@ -25,9 +25,9 @@ from . import test_parish_views_postgresql as parish
 from .auth_builders import signed_in
 from .campaign_builders import add_draft, change
 from .leader_builders import make_leader
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
+from .taskrun_builders import act, new
 from .test_report_workspace_postgresql import read
-from .test_taskrun_postgresql import act, new
 
 pytestmark = pytest.mark.django_db(transaction=True)
 STEPS = ["Make changes", "Review", "Apply"]

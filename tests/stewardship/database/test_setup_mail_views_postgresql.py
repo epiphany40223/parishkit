@@ -2,8 +2,6 @@
 
 # ruff: noqa: F811 -- imported pytest fixtures are injected by name.
 
-from functools import partial
-
 import pytest
 from django.test import Client
 
@@ -18,19 +16,16 @@ from parishkit.stewardship.accounts.setup_staging import cancel_setup
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.readiness_delivery import DeliveryOutcome
 
-from ..test_setup_forms import VALUES
-from .test_background_grants_postgresql import task_login
+from ..setup_samples import VALUES
+from .setup_builders import login
+from .task_logins import task_login, web_login
 from .test_bootstrap_postgresql import bootstrapped  # noqa: F401
 from .test_setup_mail_postgresql import claim
 from .test_setup_preview_postgresql import complete_draft
-from .test_setup_staging_postgresql import login
 from .test_setup_views_postgresql import post, setup_http  # noqa: F401
 
 pytestmark = pytest.mark.django_db(transaction=True)
 PATH = "/admin/setup/mail-test"
-# Error middleware can close its SQL connection; the replacement must retain
-# the actual web role instead of silently reconnecting as the fixture owner.
-web_login = partial(task_login, ServiceRole.WEB, exact=True, reconnect=True)
 
 
 def browser_for(service, monkeypatch, tmp_path):
@@ -137,7 +132,7 @@ def test_modified_preview_and_unexpected_recipient_fields_are_rejected(
             stage_credential,
         )
 
-        from ..test_integration_candidates import account
+        from ..setup_samples import account
 
         status = save_section(
             request,

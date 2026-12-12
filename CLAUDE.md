@@ -104,6 +104,10 @@ ParishKit contains reusable Python automation for Catholic parishes.
   issue with full context, analysis and rejected approaches, and add it to the
   board. Keep host addresses, deployment identifiers and credentials out of
   issues; this repository is public.
+- Keep Stewardship's Admin help accurate in the PR that changes the
+  behaviour it describes, and file an issue for stale help you notice outside
+  your change; see
+  [Keeping help accurate](docs/specs/stewardship/ui/spec.md#keeping-help-accurate).
 - Prefer shorter, simpler code when it remains clear, especially when that
   makes behavior easier to unit test. This code does not require ultra-high
   performance, but avoid gratuitously careless inefficiency.

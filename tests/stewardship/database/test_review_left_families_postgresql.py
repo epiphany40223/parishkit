@@ -21,7 +21,7 @@ from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.source.models import SourceCurrent
 
 from .auth_builders import signed_in
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_financial_report_postgresql import _rewrite_payload
 from .test_pledge_review_postgresql import pledged, staff_browser
 from .test_report_workspace_postgresql import read as get

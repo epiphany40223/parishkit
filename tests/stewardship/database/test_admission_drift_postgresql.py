@@ -21,7 +21,7 @@ from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.runtime_grants import runtime_grants
 
 from .role_grants import grant_runtime
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

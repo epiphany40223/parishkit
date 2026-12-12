@@ -27,7 +27,7 @@ from parishkit.stewardship.reports import workspace_views
 from ..policy_factory import address
 from .auth_builders import signed_in, unguarded
 from .campaign_builders import change
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_report_workspace_postgresql import read as get
 from .test_response_metrics_postgresql import funnel, open_form, respond  # noqa: F401
 
@@ -210,13 +210,16 @@ def test_every_figure_counts_the_chosen_population_with_a_family_that_left(
     from parishkit.stewardship.reports.materialization import materialize_fact_set
     from parishkit.stewardship.reports.statistics import StatisticsUnavailable
 
-    from .response_builders import activate_response_service, response_source
+    from .response_builders import (
+        activate_response_service,
+        answers_for,
+        load_form,
+        response_source,
+    )
+    from .response_builders import respond as submit
+    from .source_builders import permit, prepare, promote
     from .test_fact_materialization_postgresql import allocation
     from .test_financial_source_postgresql import financial_source
-    from .test_ministry_responses_postgresql import respond as submit
-    from .test_response_http_postgresql import answers_for, load_form
-    from .test_source_families_postgresql import prepare, promote
-    from .test_source_snapshots_postgresql import permit
 
     harness = response_service
     financial_source(harness)

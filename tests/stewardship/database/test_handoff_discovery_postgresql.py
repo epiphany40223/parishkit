@@ -6,14 +6,13 @@ import pytest
 from django.db import DatabaseError, connection, transaction
 
 from parishkit.config import ConfigError
-from parishkit.stewardship.accounts.credential_handoff import PrivateHandoff
-from parishkit.stewardship.accounts.cryptography import Key
 from parishkit.stewardship.accounts.handoff_discovery import (
     public_handoff,
     publish_handoff,
 )
 from parishkit.stewardship.accounts.handoff_models import PublicCredentialHandoff
 
+from .setup_builders import key
 from .test_credential_isolation_postgresql import identity, isolated_roles  # noqa: F401
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -46,11 +45,6 @@ def handoff_roles(request):
                 "GRANT SELECT, INSERT ON stewardship_public_credential_handoff "
                 f'TO "{role}"'
             )
-
-
-def key(target="slack", *, material=b"s" * 32):
-    """Fixed fake private bytes; publication must derive a different public key."""
-    return PrivateHandoff(target, Key("synthetic-handoff", "active", material))
 
 
 def test_web_discovers_encryption_only_and_target_can_open_it(handoff_roles):

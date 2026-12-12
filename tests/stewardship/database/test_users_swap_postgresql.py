@@ -38,16 +38,10 @@ from parishkit.stewardship.runtime_grants import (
 from parishkit.stewardship.source.source_status import NAME_NOT_RECORDED
 
 from .campaign_builders import initialized
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_portal_identity_guards_postgresql import forge, refused
-from .test_users_upgrade_postgresql import (
-    ADMINS,
-    _offline,
-    active_users,
-    arguments,
-    identity,
-    rules,
-)
+from .test_users_upgrade_postgresql import active_users, identity, rules
+from .user_builders import ADMINS, _offline, arguments
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -1811,11 +1805,12 @@ CLOSURE_REPLACED_ONLY = {
     # shifted read's check, collection and record, and 0225 (#2919) widens
     # 0222's with a cancelled change's author, and 0227 (#2996) widens
     # 0225's directory sorts with the envelope number, deliverable and
-    # Responded, so 0227's replacement, whose body holds every other
+    # Responded, and 0229 (#3061) widens 0227's failure words with
+    # report_facts, so 0229's replacement, whose body holds every other
     # earlier key, runs alone.
     "stewardship_safe_context_v1": (
-        ("stewardship_reports", "0061_directory_column_sorts"),
-        "'responded','responded_desc'",
+        ("stewardship_audit", "0015_report_facts_failure"),
+        "'retry_refusal','report_facts'",
     ),
     # 0109 also lets each capture trigger, the export history trigger and
     # the request guard admit the discard; the reruns of the files that made
@@ -2164,6 +2159,14 @@ CLOSURE_REPLACED_ONLY = {
     "stewardship_ministry_export_capture_v2": (
         ("stewardship_reports", "0058_drop_packet_capture"),
         "(#2399)",
+    ),
+    # 0230 (#3064) replaces 0196's runtime binding last, letting report_facts
+    # adopt an exact owner's generation once none of its runs holds a live
+    # lease: this key's value replaces 0196's entry above (in its place), so
+    # the restore installs 0230's body, which keeps 0185's and 0196's rules.
+    "stewardship_fact_runtime_binding_v1": (
+        ("stewardship_reports", "0062_report_facts_takeover"),
+        "active.lease_expires_at>clock_timestamp()",
     ),
 }
 
@@ -2798,6 +2801,9 @@ def swap_pending():
                 cursor.execute(f"DROP TABLE public.{table} CASCADE")
         for function in CLOSURE_CREATED:
             cursor.execute(f"DROP FUNCTION {function} CASCADE")
+        # 0228's function (#3018), which a full migration in the test creates
+        # again; ``finally`` reinstalls the file last.
+        cursor.execute("DROP FUNCTION public.stewardship_pledges_authorized_v1(uuid)")
         for statement in (
             *before_bounce_report(),
             *before_digest_funnel_charts(),
@@ -2921,6 +2927,20 @@ def swap_pending():
             restore_testing_credentials(
                 cursor, Path(module.FROZEN_SQL).read_text(encoding="utf-8")
             )
+            # Last: the reruns above (the swap's projection, 0109's captures,
+            # 0144's request check, 0181's pledge guard and 0215's assisted
+            # sign-in) put back bodies without the Family pledges designation
+            # (#3018). 0228 runs again whole; its one created function is
+            # dropped first, and each other statement can run again.
+            cursor.execute(
+                "DROP FUNCTION IF EXISTS public.stewardship_pledges_authorized_v1(uuid)"
+            )
+            module = sys.modules[
+                loader.disk_migrations[
+                    ("stewardship_accounts", "0047_family_pledges")
+                ].__module__
+            ]
+            cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
             restore_views(cursor, views_before, sources=schema_sources())
             for app, name, applied in removed:
                 # A test that ran the full migration recorded the row again.
@@ -3636,7 +3656,7 @@ def base_recovery_login(monkeypatch):
     exists (``pending_functions``), so the login's fixture grants skip each
     one the database lacks; otherwise this is ``task_login``.
     """
-    from . import test_background_grants_postgresql as background
+    from . import task_logins as background
 
     real = background.runtime_functions
 
@@ -3663,7 +3683,7 @@ def base_backup_login(monkeypatch):
     (``pending_tables``), so the login's fixture grants skip each one the
     database lacks; otherwise this is ``backup_login``.
     """
-    from . import test_background_grants_postgresql as background
+    from . import task_logins as background
     from .test_backup_postgresql import backup_login
 
     real = background.runtime_grants

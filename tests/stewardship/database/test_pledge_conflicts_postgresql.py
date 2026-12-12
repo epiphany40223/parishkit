@@ -26,7 +26,8 @@ from parishkit.stewardship.reports.pledge_models import (
     PledgeReview,
 )
 
-from .test_background_grants_postgresql import task_login
+from .source_builders import promote
+from .task_logins import task_login
 from .test_pledge_refresh_postgresql import (
     ANSWER,
     accepted,
@@ -36,7 +37,6 @@ from .test_pledge_refresh_postgresql import (
     row,
 )
 from .test_pledge_review_postgresql import admin, again, decide, pledged
-from .test_source_families_postgresql import promote
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

@@ -58,8 +58,8 @@ from parishkit.stewardship.readiness_delivery_worker import (
 )
 from parishkit.stewardship.readiness_delivery_worker import request_profile
 
+from .setup_samples import account
 from .test_family_delivery import EHLO_NAME, SETTINGS, sample
-from .test_integration_candidates import account
 from .test_provider_checks import payload as check_payload
 from .test_readiness_delivery import SETTINGS as READINESS_SETTINGS
 from .test_readiness_delivery import sample as readiness_sample

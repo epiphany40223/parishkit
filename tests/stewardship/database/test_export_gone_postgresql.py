@@ -17,7 +17,7 @@ from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.reports.export_models import ExportRequest
 
 from ..export_urls import export_action
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_export_views_postgresql import post
 from .test_family_mail_preparation_postgresql import family_mail  # noqa: F401
 from .test_report_workspace_postgresql import http_scenario, read  # noqa: F401
@@ -151,7 +151,7 @@ def test_the_window_ends_a_file_and_a_failed_exports_retry(
     from parishkit.stewardship.reports.export_models import ExportPublication
     from parishkit.stewardship.reports.export_tasks import export_handler
 
-    from .test_taskrun_postgresql import act
+    from .taskrun_builders import act
 
     setup, admin = http_scenario
     store, _, facts, _ = setup
@@ -229,7 +229,7 @@ def test_a_latest_data_exports_failed_calculation_ends_too(
     from parishkit.stewardship.reports import exact_services, export_services
     from parishkit.stewardship.reports.exact_models import ExactExportRequest
 
-    from .test_taskrun_postgresql import act
+    from .taskrun_builders import act
 
     setup, admin = http_scenario
     store = setup[0]

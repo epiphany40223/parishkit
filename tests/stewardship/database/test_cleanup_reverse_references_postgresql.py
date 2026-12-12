@@ -18,8 +18,8 @@ from parishkit.stewardship.campaigns.production_models import (
 from parishkit.stewardship.jobs.outbox_models import OutboxMessage
 
 from .campaign_builders import occurrence
+from .cleanup_builders import queued, run
 from .test_cleanup_batches_postgresql import make_testing_mail
-from .test_cleanup_tasks_postgresql import queued, run
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

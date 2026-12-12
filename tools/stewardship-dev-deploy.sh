@@ -441,7 +441,16 @@ cp -a "$root/cache/static" "$root/cache/static.previous"
 # say how to put the previous one back.
 trap 'echo "Static refresh failed partway. Restore with: find $root/cache/static -mindepth 1 -delete && cp -a $root/cache/static.previous/. $root/cache/static/" >&2' ERR
 find "$root/cache/static" -mindepth 1 -delete
+# BSD find only warns when a delete fails; check the tree is really empty.
+[ -z "$(find "$root/cache/static" -mindepth 1 -print -quit)" ]
 cp -a "$root/cache/static.next/." "$root/cache/static/"
+# Caddy sends a file's .gz copy to every gzip browser (#3095), so a .gz
+# left over from another release would be served in place of its file:
+# fail unless every .gz decompresses to the file beside it.
+orphan=$(find "$root/cache/static" -type f -name '*.gz' -exec sh -c \
+    'for f; do gzip -dc "$f" 2>/dev/null | cmp -s - "${f%.gz}" || echo "$f"; done' \
+    sh {} +)
+[ -z "$orphan" ] || { printf "Static .gz copies that do not match their files:\n%s\n" "$orphan" >&2; false; }
 trap - ERR
 rm -rf "$root/cache/static.next"
 

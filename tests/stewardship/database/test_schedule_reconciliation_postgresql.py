@@ -34,10 +34,11 @@ from .campaign_builders import (
     claimed_task,
     occurrence,
 )
-from .test_background_grants_postgresql import task_login
+from .outbox_builders import change, permit
+from .task_logins import task_login
 from .test_family_auth_postgresql import family_service  # noqa: F401
 from .test_outbox_boundaries_postgresql import sealed_inputs  # noqa: F401
-from .test_outbox_postgresql import change, claim, permit, provider_evidence, submit
+from .test_outbox_postgresql import claim, provider_evidence, submit
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

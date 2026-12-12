@@ -19,9 +19,9 @@ from parishkit.stewardship.jobs.family_mail_dispatch import begin_submission
 from parishkit.stewardship.jobs.outbox_validation import RenderInput
 
 from .campaign_builders import campaign_clock
-from .test_background_grants_postgresql import task_login
+from .family_mail_builders import claim
+from .task_logins import task_login
 from .test_delivery_resolution_postgresql import failed_delivery, resolve
-from .test_family_mail_dispatch_postgresql import claim
 from .test_family_mail_preparation_postgresql import family_mail  # noqa: F401
 from .test_policy_postgresql import user
 

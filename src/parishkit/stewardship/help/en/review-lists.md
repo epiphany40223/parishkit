@@ -5,6 +5,20 @@ summary: Find, decide, undo and download many items at once.
 pages: []
 roles: [administrator, staff]
 phase: during
+covers:
+  - src/parishkit/stewardship/web/review_worklist.py
+  - src/parishkit/stewardship/accounts/templates/stewardship/components/review-worklist.html
+  - src/parishkit/stewardship/accounts/templates/stewardship/components/review-worklist-actions.html
+  - src/parishkit/stewardship/accounts/templates/stewardship/components/review-worklist-dialog.html
+  - src/parishkit/stewardship/accounts/templates/stewardship/components/review-worklist-note.html
+  - src/parishkit/stewardship/accounts/templates/stewardship/components/review-worklist-row-forms.html
+  - src/parishkit/stewardship/accounts/templates/stewardship/components/review-worklist-row-posts.html
+  - src/parishkit/stewardship/accounts/templates/stewardship/components/review-worklist-value.html
+  - src/parishkit/stewardship/accounts/templates/stewardship/components/filter-actions.html
+  - src/parishkit/stewardship/accounts/templates/stewardship/table-selection.html
+specs:
+  - docs/specs/stewardship/review-pipeline/spec.md#review-worklist
+  - docs/specs/stewardship/review-pipeline/spec.md#undoing-a-terminal-stage
 ---
 
 A review list shows many items in one table, with a decision on each row.

@@ -39,8 +39,8 @@ so it cannot drift from the tests.
 
 Test code imports other test code by bare names too, because pytest puts
 ``tests/`` on the import path (``from test_parishsoft_source import
-family``, ``import shared_ui.toggletip``). Every closure here resolves those
-names the way pytest's ``sys.path`` does (``pytest_path``, #2981). A
+initialized``, ``import shared_ui.toggletip``). Every closure here resolves
+those names the way pytest's ``sys.path`` does (``pytest_path``, #2981). A
 top-level ``tests/test_*.py`` module needs only the operational scenarios
 unless a database test or a browser test can load it (``database_modules``,
 ``browser_modules``); one they can load runs their group too.
@@ -120,11 +120,15 @@ RULES = (
     # Static assets are served to browsers, never rendered by a database test.
     (("src/*/static/*",), frozenset({"browser", "compose"})),
     # Help topics (#2606): validate's non-database suite checks them, and
-    # compose-core runs it in the image that ships them. No page shows one
-    # yet; the rule gains the browser engines when one does.
+    # compose-core runs it in the image that ships them. Since the help
+    # centre (#2614), pages show them: the browser tests render every topic
+    # (help_components.py), and test_admin_help_postgresql.py checks each
+    # topic's links and audience through the portal. Both read the topics
+    # at run time (``topics.load_topics``), so no import edge or coverage
+    # record ties a topic to them (#2844 verification).
     (
         ("src/parishkit/stewardship/help/*.md",),
-        frozenset({"compose"}),
+        frozenset({"postgresql", "browser", "compose"}),
     ),
     # Browser-only and database-only tests keep the operational scenarios,
     # as before #2800, which only narrowed compose-core.
@@ -261,8 +265,8 @@ def pytest_path(root):
     directory of every module pytest imports itself (``PYTEST_FILES``):
     the first directory above it without an ``__init__.py``, which the
     default "prepend" import mode puts on ``sys.path``. For this checkout
-    that is ``tests/``, so ``from test_parishsoft_source import family``
-    loads ``tests/test_parishsoft_source.py`` and ``import
+    that is ``tests/``, so ``from test_parishsoft_source import
+    initialized`` loads ``tests/test_parishsoft_source.py`` and ``import
     shared_ui.toggletip`` loads ``tests/shared_ui/toggletip.py``.
     """
     bases = set()

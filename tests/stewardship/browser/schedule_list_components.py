@@ -50,9 +50,14 @@ checks need no database:
   unavailable (``GATED_REASON``), whose Review answers 400 with the page
   drawn again with "This and following" refused at the choice
   (``DAY_MOVED``), as the view refuses a time that moves a day.
+  ``EDIT_SERIES_REFUSED`` serves that refused page itself, so a check of
+  the refused choice's mark opens it at once (#3048).
   ``EDIT_PASSED``: Edit for Reminder 1 whose Apply posts to
   ``APPLY_PASSED``, which answers 409 with the server's refusal of a
   reviewed send time that has since passed (``send_time_passed``, #1464).
+  ``EDIT_SENT``: Edit for Reminder 1 whose Review answers with the review
+  of a schedule that has already sent email, so it says that email already
+  sent cannot be recalled (R40b; the shared irreversible caution, UI-R-024).
 - ``NEW_INITIAL_SCHEDULED`` and ``NEW_INITIAL_SENT``: New in a campaign
   whose Initial invitation is still to send, or already sent, drawn with
   the view's words for each (``initial_taken``, #2025), so choosing
@@ -209,7 +214,7 @@ from parishkit.stewardship.web.tables import whole_table
 
 from ..campaign_factory import campaign, schedule
 from ..content_factory import content
-from ..test_schedule_forms import data_for
+from ..schedule_rows import data_for
 from .automation_components import canonical
 
 # Between the invitation (October 1, 2054) and the reminders, so the list
@@ -237,8 +242,11 @@ EDIT_INITIAL = "/schedule-edit-initial"
 EDIT_CLOSED = "/schedule-edit-closed"
 EDIT_SERIES = "/schedule-edit-series"
 EDIT_SERIES_GATED = "/schedule-edit-series-gated"
+# The same Edit as its refused Review draws it again (#3048).
+EDIT_SERIES_REFUSED = "/schedule-edit-series-refused"
 EDIT_SERIES_RULE = "/schedule-edit-series-rule"
 EDIT_PASSED = "/schedule-edit-passed"
+EDIT_SENT = "/schedule-edit-sent"
 APPLY_PASSED = "/schedule-list/apply-passed"
 # The refusal of an Apply whose reviewed send time has passed (#1464), in
 # the server's words, as error_response answers the dialog's script.
@@ -1004,12 +1012,14 @@ def _review(
     blocking=0,
     series_notes=(),
     deleting=None,
+    delivered=0,
 ):
     """The review dialog's fragment for ``changes`` (schedule-review.html).
 
     A New review adding one schedule that sends once is the view's
     confirmation (``_sends_once``, #1356), as the server draws it.
-    ``deleting`` is Edit's Delete's scope (#1656).
+    ``deleting`` is Edit's Delete's scope (#1656). ``delivered`` is
+    build_preview's sum of the changes' sent email.
     """
     reviewed = {
         "campaign": {"pk": owner["id"], "active_configuration": owner["values"]},
@@ -1020,6 +1030,7 @@ def _review(
         "new": new,
         "series_notes": series_notes,
         "deleting": deleting,
+        "delivered": delivered,
     }
     return render_to_string(
         "stewardship/schedule-review.html",
@@ -1240,6 +1251,17 @@ def components(context, admin):
             series=series,
             refusals={"series": GATED_REASON},
         ),
+        EDIT_SERIES_REFUSED: _entry(
+            values,
+            owner,
+            emails,
+            rows,
+            schedule_row=first,
+            post_url=f"{EDIT_SERIES_GATED}/review",
+            series=series,
+            refusals={"series": GATED_REASON},
+            scope_error=DAY_MOVED_TEXT,
+        ),
         EDIT_PASSED: _entry(
             values,
             owner,
@@ -1248,6 +1270,14 @@ def components(context, admin):
             schedule_row=first,
             post_url=f"{EDIT_PASSED}/review",
             apply_url=APPLY_PASSED,
+        ),
+        EDIT_SENT: _entry(
+            values,
+            owner,
+            emails,
+            rows,
+            schedule_row=first,
+            post_url=f"{EDIT_SENT}/review",
         ),
         PENDING: _status(values, "validating"),
         NEW_INITIAL_SCHEDULED: _entry(
@@ -1344,6 +1374,21 @@ def components(context, admin):
             }
         ],
         new=False,
+    )
+    # The same edit of a schedule that has already sent email (R40b).
+    sent_review = _review(
+        owner,
+        [
+            {
+                "label": "Reminder",
+                "operation": "update",
+                "before": _side(first["values"], owner["values"]),
+                "after": _side(first["values"] | {"time": "13:30:00"}, owner["values"]),
+                "impact": {"delivered": 4, "cancellable": 3, "occurrences": 2},
+            }
+        ],
+        new=False,
+        delivered=4,
     )
     # One rule adds at most 30 reminders: one a day from October 2.
     repeated = _review(
@@ -1476,6 +1521,7 @@ def components(context, admin):
             f"{EDIT_SERIES}/review": (200, None, series_review),
             f"{EDIT_SERIES_RULE}/review": (200, None, rule_review),
             f"{EDIT_PASSED}/review": (200, None, edit_review),
+            f"{EDIT_SENT}/review": (200, None, sent_review),
             APPLY_PASSED: (
                 409,
                 None,

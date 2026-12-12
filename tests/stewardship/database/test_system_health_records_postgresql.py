@@ -37,9 +37,8 @@ from parishkit.stewardship.source.models import (
     SourceSnapshot,
 )
 
-from .role_grants import grant_runtime
-from .test_background_grants_postgresql import task_login
-from .test_runtime_auth_grants_postgresql import web_login
+from .role_grants import grant_runtime, web_login
+from .task_logins import task_login
 from .test_source_attempts_postgresql import setup
 
 pytestmark = pytest.mark.django_db(transaction=True)

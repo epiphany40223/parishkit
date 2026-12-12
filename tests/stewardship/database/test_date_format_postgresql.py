@@ -31,10 +31,10 @@ from parishkit.stewardship.web import dates
 from ..test_information_rendering import card_text
 from .auth_builders import signed_in
 from .campaign_builders import change
-from .test_background_grants_postgresql import task_login
+from .response_builders import load_form
+from .task_logins import task_login
 from .test_parish_views_postgresql import requested
 from .test_policy_postgresql import user
-from .test_response_http_postgresql import load_form
 from .test_response_revisit_postgresql import revisit
 from .test_weekly_observation_postgresql import respond
 
@@ -234,7 +234,7 @@ def test_receipt_uses_its_pinned_configuration_date_format(live_response_service
     from parishkit.stewardship.jobs.family_mail_dispatch import finish_submission
     from parishkit.stewardship.jobs.outbox_models import OutboxMessage
 
-    from .test_family_mail_dispatch_postgresql import claim
+    from .family_mail_builders import claim
     from .test_receipt_dispatch_postgresql import begin, receipt
 
     harness = live_response_service

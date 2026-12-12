@@ -312,12 +312,13 @@ def open_form(identity, *, current=True, eligible=True):
     return True, ""
 
 
-def hub_sections(values):
+def hub_sections(values, *, pledges=True):
     """The hub's content sections that apply to a campaign, as ``SECTIONS`` keys.
 
     ``values`` is the campaign configuration's values. The Family tab needs
     census; the Member tabs census or Ministry stewardship; Financial needs
-    Financial stewardship; the last tab needs Ministry stewardship (where
+    Financial stewardship, and a reader with the Family pledges designation
+    (``pledges``, #3018); the last tab needs Ministry stewardship (where
     cannot-participate answers are given) or Additional information. A tab
     whose subject is not in the campaign is left out (ui-conventions
     "Conditional fields").
@@ -326,7 +327,7 @@ def hub_sections(values):
     applies = {
         "family": "census" in modules,
         "members": "census" in modules or "ministry" in modules,
-        "financial": "financial" in modules,
+        "financial": "financial" in modules and pledges,
         "other": "ministry" in modules or bool(values.get("additional_information")),
     }
     return tuple(key for key in SECTIONS if applies[key])
@@ -373,7 +374,9 @@ def hub_reads(campaign, family, census, chosen, *, principal, parish_name):
     reader's role may not see reads nothing (both hub roles may, today).
     """
     values = campaign.active_configuration.values
-    sections = hub_sections(values)
+    sections = hub_sections(
+        values, pledges=allows(principal, Capability.FINANCIAL_DETAIL)
+    )
     modules = set(values.get("modules", ()))
     reads = {
         "hub_ministry": None,
@@ -730,7 +733,12 @@ def timeline(request, campaign_id, family_id):
             ).get()
             # The hub's Family and Member tabs (#1678): read on every load,
             # whichever tab is chosen, since the Member tabs' names need it.
-            sections = hub_sections(campaign.active_configuration.values)
+            # The Financial tab only for the Family pledges designation
+            # (#3018).
+            sections = hub_sections(
+                campaign.active_configuration.values,
+                pledges=allows(principal, Capability.FINANCIAL_DETAIL),
+            )
             census = None
             if "members" in sections:
                 census = read_hub_census(

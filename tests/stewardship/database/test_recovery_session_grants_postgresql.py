@@ -19,7 +19,7 @@ from parishkit.stewardship.runtime_database import offline_columns, offline_gran
 from parishkit.stewardship.runtime_grants import admit_columns
 
 from .campaign_builders import initialized
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_recovery_postgresql import arguments, session
 
 pytestmark = pytest.mark.django_db(transaction=True)

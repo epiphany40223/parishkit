@@ -30,7 +30,8 @@ from parishkit.stewardship.source.schedule_preview import (
 )
 
 from ..test_schedule_preview import BUSY, NIGHTLY_IN_GAP, ZONE, expected_runs, rules
-from .test_background_grants_postgresql import task_login
+from .source_builders import configured
+from .task_logins import task_login
 from .test_family_mail_prepare_ahead_postgresql import (  # noqa: F401
     dispatch_worker,
     families,
@@ -38,7 +39,6 @@ from .test_family_mail_prepare_ahead_postgresql import (  # noqa: F401
     invited,
 )
 from .test_refresh_frequency_postgresql import with_schedule
-from .test_source_attempts_postgresql import configured
 from .test_source_health_postgresql import publish
 
 pytestmark = pytest.mark.django_db(transaction=True)

@@ -32,12 +32,11 @@ from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.readiness_delivery import DeliveryOutcome
 from parishkit.stewardship.storage import StaleRecordError, StorageInvariantError
 
-from ..test_setup_forms import VALUES
-from .test_background_grants_postgresql import task_login
+from ..setup_samples import VALUES
+from .role_grants import target_login, web_login
+from .setup_builders import key
+from .task_logins import task_login
 from .test_bootstrap_postgresql import bootstrapped  # noqa: F401
-from .test_handoff_discovery_postgresql import key
-from .test_runtime_auth_grants_postgresql import web_login
-from .test_setup_exchange_postgresql import target_login
 from .test_setup_mail_postgresql import claim, signed_test
 from .test_setup_notifications_postgresql import ready
 from .test_setup_preview_postgresql import complete_draft
@@ -207,7 +206,7 @@ def test_a_changed_test_input_invalidates_the_prior_delivery_readiness(
 ):
     """A changed Testing recipient, with the key entered again for it, makes
     the earlier accepted test stale: Finish setup needs a new one (#1578)."""
-    from ..test_integration_candidates import account
+    from ..setup_samples import account
 
     request, attempt, _ = prepared(setup_service, monkeypatch, tmp_path)
     with web_login():

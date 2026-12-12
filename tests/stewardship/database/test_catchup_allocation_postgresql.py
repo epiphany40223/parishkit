@@ -22,7 +22,7 @@ from parishkit.stewardship.jobs.models import TaskRun
 from parishkit.stewardship.storage import StorageInvariantError
 
 from .campaign_builders import campaign_clock, command, draft_campaign, prepared_tokens
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

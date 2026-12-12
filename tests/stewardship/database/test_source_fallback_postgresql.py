@@ -27,13 +27,12 @@ from parishkit.stewardship.source.snapshots import promote_snapshot
 from parishkit.stewardship.storage import StorageInvariantError
 
 from .campaign_builders import add_draft
-from .test_source_attempts_postgresql import configured, setup, stage
-from .test_source_leases_postgresql import delay
+from .source_builders import command, configured, delay, permit
+from .taskrun_builders import act
+from .test_source_attempts_postgresql import setup, stage
 from .test_source_refreshing_postgresql import next_delta, seed_full
-from .test_source_requests_postgresql import claim, command
-from .test_source_snapshots_postgresql import permit
+from .test_source_requests_postgresql import claim
 from .test_source_superseding_postgresql import registry
-from .test_taskrun_postgresql import act
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

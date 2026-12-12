@@ -16,7 +16,7 @@ from parishkit.stewardship.reports.models import CampaignFactPointer
 
 from .campaign_builders import change
 from .fact_builders import fact_fixture, staged_facts
-from .test_source_snapshots_postgresql import permit
+from .source_builders import permit
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

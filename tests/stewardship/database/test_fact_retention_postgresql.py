@@ -29,8 +29,8 @@ from parishkit.stewardship.source.pins import release_snapshot_pin
 from parishkit.stewardship.source.snapshot_models import SourceSnapshotPin
 
 from .fact_builders import fact_fixture, staged_facts
+from .source_builders import permit
 from .test_fact_recovery_postgresql import retire
-from .test_source_snapshots_postgresql import permit
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

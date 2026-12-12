@@ -1,42 +1,15 @@
 """HTTP identity flows must work with web's actual closed table/column grants."""
 
-from contextlib import contextmanager
 from uuid import uuid4
 
 import pytest
-from django.db import connection
 from django.test import Client
 
-from parishkit.stewardship.deployment import ServiceRole
-from parishkit.stewardship.runtime_grants import runtime_functions, runtime_grants
-
-from .role_grants import grant_runtime
-from .test_family_auth_postgresql import family_service, login  # noqa: F401
+from .response_builders import login
+from .role_grants import web_login
+from .test_family_auth_postgresql import family_service  # noqa: F401
 
 pytestmark = pytest.mark.django_db(transaction=True)
-
-
-@contextmanager
-def web_login():
-    """Create a disposable exact login, never impersonate through inherited roles."""
-    role = "pk_stewardship_web"
-    with connection.cursor() as cursor:
-        cursor.execute("SELECT 1 FROM pg_roles WHERE rolname=%s", [role])
-        assert cursor.fetchone() is None
-        cursor.execute(f'CREATE ROLE "{role}" LOGIN NOINHERIT')
-    try:
-        with connection.cursor() as cursor:
-            tables, columns = runtime_grants(ServiceRole.WEB)
-            grant_runtime(
-                cursor, role, tables, columns, runtime_functions(ServiceRole.WEB)
-            )
-            cursor.execute(f'SET SESSION AUTHORIZATION "{role}"')
-        yield
-    finally:
-        with connection.cursor() as cursor:
-            cursor.execute("RESET SESSION AUTHORIZATION")
-            cursor.execute(f'DROP OWNED BY "{role}"')
-            cursor.execute(f'DROP ROLE "{role}"')
 
 
 @pytest.mark.parametrize("method", ["code", "token"])

@@ -69,6 +69,18 @@
 .mail-preview { border-color: var(--accent); }
 .mail-preview .panel-footer { justify-content: flex-start; }
 
+/* ---- Held emails ---------------------------------------------------------- */
+
+/* Its region keeps only the height the reader's place needs when an answer
+   is swapped in (data-keep-height), so closing a preview can shorten it.
+   The browser's scroll anchoring then followed what comes after the region
+   (the footer) and scrolled the table by as much under the pointer
+   (UI-R-011, #3117). Only what comes after is left out of the anchoring: the
+   page keeps it, so the delivery warning, which can appear above at any
+   time, still moves nothing (in WebKit, only once the reader has scrolled
+   since the last swap). */
+.mail-page[data-keep-height] ~ * { overflow-anchor: none; }
+
 /* ---- Mail queue ----------------------------------------------------------- */
 
 /* The tiles, then the other mode's line, which keeps one line's height while

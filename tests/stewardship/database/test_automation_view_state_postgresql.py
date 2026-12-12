@@ -30,8 +30,8 @@ from parishkit.stewardship.deployment import ServiceRole
 
 from .auth_builders import signed_in, unguarded
 from .automation_builders import command, paired, two_admins  # noqa: F401
+from .task_logins import task_login
 from .test_automation_sessions_postgresql import owner
-from .test_background_grants_postgresql import task_login
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

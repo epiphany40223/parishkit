@@ -22,9 +22,9 @@ from parishkit.stewardship.storage import StaleRecordError
 from .auth_builders import signed_in
 from .campaign_builders import campaign_clock
 from .leader_builders import grant_role
+from .task_logins import web_login
 from .test_admin_navigation_postgresql import flow_steps
 from .test_campaign_mail_postgresql import campaign_test  # noqa: F401
-from .test_setup_mail_views_postgresql import web_login
 from .test_setup_views_postgresql import post
 
 pytestmark = pytest.mark.django_db(transaction=True)

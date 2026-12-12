@@ -42,13 +42,8 @@ from parishkit.stewardship.source.snapshots import (
 )
 
 from ..source_samples import source
-from .source_builders import running_source_task
-from .test_source_families_postgresql import (  # noqa: F401
-    prepare,
-    setup,
-    source_singletons,
-)
-from .test_source_snapshots_postgresql import permit
+from .source_builders import permit, prepare, running_source_task
+from .test_source_families_postgresql import setup, source_singletons  # noqa: F401
 from .test_source_step_lock_postgresql import (  # noqa: F401
     holder,
     holds_work_order,

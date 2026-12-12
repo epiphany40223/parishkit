@@ -29,7 +29,7 @@ from parishkit.stewardship.jobs.scheduler import scheduler_session
 
 from .auth_builders import unguarded
 from .automation_builders import command, paired
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

@@ -236,6 +236,13 @@ def test_stop_go_live_confirms_in_the_dialog_then_opens_check(page, component_or
     focused(dialog.get_by_role("heading", name="Stop going live?"))
     expect(dialog).not_to_contain_text("discarded")
     expect(dialog).to_contain_text("Testing data already deleted is not restored.")
+    # What is never undone is the family's irreversible caution, and the
+    # dialog's description includes it, so it is heard as the dialog opens
+    # (UI-R-024).
+    expect(dialog).to_have_accessible_description(
+        "The campaign stays a Testing draft and Testing work can start again. "
+        "Testing data already deleted is not restored."
+    )
     dialog.get_by_role("button", name="Cancel").click()
     hidden(dialog)
     focused(stop)

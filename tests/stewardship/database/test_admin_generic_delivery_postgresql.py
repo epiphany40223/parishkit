@@ -30,10 +30,11 @@ from parishkit.stewardship.jobs.recipient_models import (
 )
 
 from .admin_cli_helpers.delivery import NOTE, credentials
+from .admin_cli_helpers.generic import runner
 from .automation_builders import paired
 from .campaign_builders import campaign_clock
 from .response_builders import activate_response_service
-from .test_admin_generic_postgresql import page_out, runner
+from .test_admin_generic_postgresql import page_out
 from .test_admin_generic_test_sends_postgresql import rings
 from .test_bounce_report_postgresql import ADDRESS, delivered
 from .test_delivery_resolution_postgresql import failed_delivery

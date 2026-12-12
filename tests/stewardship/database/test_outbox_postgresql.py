@@ -26,7 +26,7 @@ from parishkit.stewardship.jobs.outbox_models import (
     OutboxMessage,
     OutboxRender,
 )
-from parishkit.stewardship.jobs.outbox_storage import change_message, create_message
+from parishkit.stewardship.jobs.outbox_storage import create_message
 from parishkit.stewardship.jobs.outbox_validation import (
     DeliveryEvidence,
     DeliveryIdentity,
@@ -36,13 +36,9 @@ from parishkit.stewardship.storage import StaleRecordError, StorageInvariantErro
 
 from ..configuration_factory import configuration_version
 from ..test_outbox_validation import rendering
+from .outbox_builders import change, permit
 
 pytestmark = pytest.mark.django_db(transaction=True)
-
-
-def permit(*args):
-    """Synthetic owner proof for internal storage only; no runtime port is granted."""
-    return True
 
 
 def provider_evidence():
@@ -78,24 +74,6 @@ def inputs(tmp_path):
         correlation_id=uuid4(),
         command_id=uuid4(),
         admit=permit,
-    )
-
-
-def change(status, action, **options):
-    """Use the latest optimistic version while keeping each command independent."""
-    return change_message(
-        **(
-            dict(
-                message_id=status.message_id,
-                action=action,
-                command_id=uuid4(),
-                expected_version=status.version,
-                actor_id=status.worker_id or uuid4(),
-                correlation_id=uuid4(),
-                admit=permit,
-            )
-            | options
-        )
     )
 
 

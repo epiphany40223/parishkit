@@ -26,8 +26,7 @@ from parishkit.stewardship.readiness_delivery import DeliveryOutcome
 from ..content_factory import content
 from . import campaign_builders
 from .auth_builders import signed_in
-from .test_background_grants_postgresql import task_login
-from .test_setup_mail_views_postgresql import web_login
+from .task_logins import task_login, web_login
 from .test_setup_views_postgresql import post
 
 pytestmark = pytest.mark.django_db(transaction=True)

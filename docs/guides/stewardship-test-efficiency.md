@@ -57,7 +57,7 @@ output per group:
 | Documentation (see below) | none, `validate` only |
 | Templates under `src/` | `postgresql`, `browser`, `compose` |
 | Static assets under `src/` | `browser`, `compose` |
-| Help topics (`src/parishkit/stewardship/help/*.md`) | `compose` |
+| Help topics (`src/parishkit/stewardship/help/*.md`) | `postgresql`, `browser`, `compose` |
 | Python the browser tests can reach (see below) | all |
 | Other application Python | all but `browser` |
 | `tests/stewardship/*.py` the browser tests can reach | all but `compose` |
@@ -148,7 +148,7 @@ engines.
 Test code also imports other test code by bare names, because pytest's
 default "prepend" import mode puts `tests/` on `sys.path` (every test module
 and conftest under it has `tests/` as its first directory without an
-`__init__.py`): `from test_parishsoft_source import family` loads
+`__init__.py`): `from test_parishsoft_source import initialized` loads
 `tests/test_parishsoft_source.py`, and `import shared_ui.toggletip` loads
 `tests/shared_ui/toggletip.py`. Every closure here (browser reach, the
 compose-core host tests' modules, the database tests' closure below) and the
@@ -160,10 +160,15 @@ selector's import graph resolve those names the way pytest does
 A top-level `tests/test_*.py` module runs `postgresql` when the database
 tests' closure holds it: the static import closure of the database tree and
 the conftests pytest loads above it (`DATABASE_ROOTS`), through `tests.…`,
-relative and bare imports (`database_modules`). Database tests and the shared
-source sample builders import `tests/test_parishsoft_source.py` (and through
-it `tests/test_parishsoft.py`) that way. It runs `browser` when browser reach
-holds it, as above. Test code can also load a module with no import
+relative and bare imports (`database_modules`). Database tests import
+`tests/test_parishsoft_source.py` (and through it `tests/test_parishsoft.py`)
+that way. The shared source sample builders import only the ParishSoft
+samples, `tests/parishsoft_samples.py`, because shared test code never
+imports a test module: an edit to a test module would otherwise run every
+test that uses the builder (`tests/stewardship/test_helper_imports.py`
+guards this, [#3068](https://github.com/epiphany40223/parishkit/issues/3068)).
+A top-level test module runs `browser` when browser reach holds it, as above.
+Test code can also load a module with no import
 statement (`importlib.import_module`, `__import__`, `pytest.importorskip`, a
 `pytest_plugins` string, a `spec_from_file_location` path), so as a backstop
 a top-level test module a closure file names in a quoted module name, or in
@@ -222,7 +227,9 @@ rest:
 - `stewardship` is false only for a change to Sync's own paths or
   documentation alone, which then skips
   `validate`'s fast contracts, complete non-database suite and migration
-  drift check as well as every heavy group.
+  drift check as well as every heavy group and the pull request
+  [help check](../specs/stewardship/ui/spec.md#keeping-help-accurate)
+  (`help-check`, a small job that nothing needs).
 - `sync` runs Sync's test jobs, `sync-tests`, `sync-process` and
   `sync-podman`, for Sync's paths, infrastructure, shared non-Python files,
   and shared Python inside the static import closure of Sync's test run.
@@ -595,9 +602,11 @@ products is not run in full just because of its Sync files.
 A ready pull request whose `postgresql` group runs also computes the
 selection, in shadow mode
 ([#2844](https://github.com/epiphany40223/parishkit/issues/2844)), without
-applying it: every database test still runs. The point is to measure how
-often a selection would narrow the group, by how much, and whether it would
-ever have skipped a failing test, before any pull request relies on one.
+applying it: every database test still runs, apart from the one case in
+[Applied empty own-diff selection](#applied-empty-own-diff-selection). The
+point is to measure how often a selection would narrow the group, by how
+much, and whether it would ever have skipped a failing test, before any
+pull request relies on one.
 
 The selector computes two decisions from the same map and diff:
 
@@ -627,7 +636,14 @@ per-job load (never fewer than the two baseline carriers), the strict
 decision, the selector's own time and the age of the map's commit. The
 `stewardship-database-shadow` artifact (kept 14 days) holds the full report,
 `database-shadow.json`, and the refined selection itself,
-`database-shadow-selection.json`. Because the step runs in `validate`
+`database-shadow-selection.json`. A whole-group reason about one changed
+path names that path before any other file, such as the test module that
+names or imports it (`tools/x.sh: tests/stewardship/test_y.py is imported
+by shared test code ...`); some name it later in their text, but never
+after another file (`cannot trace which test modules import
+tests/stewardship/test_z.py`), so a report or a replay can tell which change ran the whole
+group. Doubts about the whole diff, such as a rule's spent budget or
+error, name no path. Because the step runs in `validate`
 before any shard can start, a shadow run's gh and git calls share a
 two-minute budget (`SHADOW_BUDGET_SECONDS`) rather than six; a spent budget
 reports `all: shadow skipped: ...`, and a failed artifact upload never fails
@@ -703,14 +719,180 @@ needs an explanation (a flaky test, or a selector gap to fix with a rule
 and a regression test in `test_quality_select.py`) before pull requests
 apply a selection. A test the map did not know counts as selected.
 
-Applying the selection to pull requests is one switch in `ci.yml`: set the
-"Select database tests" step's `SHADOW` to `false` for the strict rules, and
-add `--refine` to apply the refined ones. The shards then partition only the
-selection, and, as for an `affected` dispatch, they keep no coverage
+Applying every selection to pull requests is one switch in `ci.yml`: set
+the "Select database tests" step's `SHADOW` to `false` for the strict rules,
+and add `--refine` to apply the refined ones. The shards then partition only
+the selection, and, as for an `affected` dispatch, they keep no coverage
 evidence and the gate builds no coverage report or map. The merge
 checklist and `pr-ready` must say then that a narrowed database selection
 is enough. Release evidence never changes: dispatched full runs never
 select, and `quality_ci combine` refuses selected evidence.
+
+##### Applied empty own-diff selection
+
+One own-diff decision is applied on pull requests, not only reported
+([#2844](https://github.com/epiphany40223/parishkit/issues/2844), the third
+shadow report's first step, `quality_select.carriers_only`). In 88 own-diff
+decisions the refined rules selected no database test at all 9 times. Those
+diffs changed only styles, scripts, documentation, browser tests and the
+non-database test module `tests/stewardship/test_converted_sheet_rules.py`.
+The `postgresql` group still ran for those pull requests because the shard
+jobs also carry the non-database baseline, and its eleven jobs cost about
+150 runner-minutes more than the two carriers alone.
+
+The "Select database tests" step passes `--apply-empty` on pull requests
+only. It applies when all of these hold, and otherwise every shard job runs
+as before:
+
+- the run is a `pull_request` run (`GITHUB_EVENT_NAME`; the step itself
+  runs only for a ready one), never a push or a dispatch;
+- the own-diff refined decision (`CI_DATABASE_SHADOW_OWN`) is a subset that
+  selects nothing: no mapped test, no changed or importing test file (a new
+  database test file is one) and no unmapped `sql_rules` tests;
+- the own diff lists at least one path, and none of them is Python under
+  `src/` (coverage cannot credit code run at import, so a mapped file no test
+  executes maps to no test), a help topic
+  (`src/parishkit/stewardship/help/*`: `topics.load_topics` reads them, and
+  `test_admin_help_postgresql.py` checks every one) or a template (coverage
+  cannot see help topics or templates);
+- no path is quoted or unprintable: the selector lists the diff with
+  `git -c core.quotePath=false diff --name-only -z`, because git's default
+  C-quoting (`"src/.../caf\303\251.py"`) matches no pattern, and any path
+  that still starts with `"` keeps every job;
+- no path but Sync's own is one the database tests may load, run or read
+  by a name or path the refined rules do not follow
+  (`quality_select.path_refusals`, which needs the database tests' closure,
+  `quality_paths.database_modules`, to be known). It refuses:
+  - a symlink, and a path that a symlink under `tests/` points at or into;
+  - test-tree Python (`tests/**.py`) that is deleted, that the database
+    tests load, or that is a helper (not named `test_*.py`) outside
+    `tests/stewardship/browser/`;
+  - Python whose stem appears in the source of a module the database tests
+    load or of a test-tree helper, which is any `tests/**.py` file not
+    named `test_*.py` or `conftest.py`;
+  - any path whose file name appears in a string in one of those sources.
+
+The last condition is there because the refined rules judge test-tree
+Python by import edges alone, and their named-file scan reads only paths
+the group rules send to the PostgreSQL group, and no test-tree Python. A
+file that a database test runs, loads or reads by path, or by a name the
+import graph does not record, therefore gets an empty selection, though
+changing it changes what that test does. One case exists today:
+`tests/stewardship/family_mail_session_fakes.py` runs
+`tests/stewardship/fake_gmail_helper.py` as a subprocess for three
+database tests. The verification of this rule also built cases that do
+not exist today: a database test naming a browser-tree data file, a tool,
+a guide or a static file the group rules leave out; a closure module
+running a browser-tree script; a data file that only a helper run by path
+names; and a database-tree symlink to a non-database test module.
+
+Helpers are what tests run by path, and a helper may load a module or read
+a file in turn, so the rule refuses every changed helper outside the
+browser tree and every path that the database tests' modules or any
+helper names. A name inside a longer one counts, which refuses more, never
+less. Strings count, but docstrings and comments do not: many test
+docstrings cite `docs/specs/.../spec.md`, which would otherwise refuse
+every specification change. A conftest is not read as a helper: pytest
+loads one only for the tests under it, and the database tests' conftests
+are in their closure. A browser-tree file that nothing names is let
+through, because only the browser job runs that tree.
+
+The scan cannot see a path that the sources build only from pieces
+(`"test_" + name`, a directory and a glob, a directory in a variable). No
+text scan can; the next full run of `main` covers it.
+
+In the third report's window, 4 of the 6 qualifying runs still qualify.
+The two #3049 runs changed `tests/stewardship/browser/test_report_email_editor.py`,
+whose stem is part of four database test modules' text
+(`test_report_email_editor_postgresql`), so they now run every shard job.
+The second report's 3 changed `tests/shared_ui` helpers, which the rule
+refuses.
+
+So every path of a qualifying diff is one that no module the database
+tests load and no test-tree helper names, and one of these:
+
+- a path the group rules leave out of the PostgreSQL group: Sync's own
+  paths, and paths `quality_paths.needs` does not send to it, such as
+  static files, documentation and browser tests;
+- a browser-tree file, or a test module no database test file imports;
+- a file outside `src/` that is not test-tree Python and that no database
+  test names (the named-file scan), including files the group rules do not
+  recognise and send to every group, such as `README.md`, `.gitignore`,
+  `.grype.yaml`, an image or a new file at the repository root.
+
+Then the step writes that empty selection as the
+`stewardship-database-selection` artifact, sets `database_selection` to
+`subset` and sets `database_skip_jobs` to the non-carrier shard jobs as the
+shard matrix's `exclude` entries, so those jobs never start. Before it
+writes them, the step checks again that the selection is empty; if not,
+it names a selector fault and every shard job runs. Shard jobs 1 and 2,
+the carriers, run the complete non-database baseline as always, beside
+their partitions' share of the empty selection (tests added on `main`
+since the map, which any selection runs).
+
+Like any applied selection, such a run skips checks that only a full run
+makes. The carriers measure no coverage, and the gate does not run
+`quality_ci combine`. So these checks do not run for a qualifying pull
+request:
+
+- the coverage floor (80% of lines and of branches);
+- the checks that every partition reported, from an unchanged source
+  tree, and that every database test was accounted for;
+- the check that the baseline split's parts cover the whole non-database
+  baseline (`verify_baseline_split`).
+
+The next full run of `main` (the nightly run or a train's) makes all three
+again. A pull request that, say, deletes the only tests of some code and
+pulls coverage under the floor therefore fails that full run, not its own.
+
+The own pass decides nothing, and both outputs stay empty, which runs
+every job, in these cases:
+
+- a stacked pull request;
+- an own-pass error;
+- a budget spent before the own pass has listed its diff. After that, an
+  empty selection needs no further git or gh call, so a decision made past
+  the budget still applies;
+- a failure of the step before it writes its outputs.
+
+The step writes the selection file, then its outputs, then the job
+summary, so a failure after the outputs still leaves a consistent
+decision.
+
+"Re-run failed jobs" reuses validate, its outputs and its artifact, so the
+matrix and the gate agree with the first attempt. "Re-run all jobs" runs
+validate again, which may decide again with a newer map; its upload uses
+`overwrite: true`, so it replaces the earlier attempt's artifact instead
+of failing on the name, and the shards read the new decision.
+
+The step logs a `CI_DATABASE_APPLY carriers only: ...` or
+`CI_DATABASE_APPLY whole group: reason` line after the shadow lines, in the
+job summary too, and `pr-ready` prints it. The shadow decisions, their lines
+and the `stewardship-database-shadow` artifact are unchanged. Would-be-miss
+checks still run on the carriers' failures, but they cannot catch a miss
+of the applied decision itself: the database tests outside the selection
+never run in a carriers-only run, so nothing there can fail. Such a miss
+shows up only as a database test failure on a later full run of `main`,
+and nothing links that failure to the pull request that caused it. The
+`CI_DATABASE_APPLY carriers only` lines identify the carriers-only merges
+since the last green full run, which are the candidates.
+
+`stewardship-postgresql` accepts a matrix without its non-carrier jobs only
+for a ready pull request whose `postgresql` group ran, whose preflight
+passed and whose `database_selection` is `subset`, and only when
+`database_skip_jobs` parses as the one value the selector writes: jobs 3 to
+11, each `{"job": N}` with `N` a JSON integer. Anything else is a selector
+fault and fails the gate: a carrier (job 1 or 2), another set of jobs, a
+float, a string, an extra or repeated key, or text that is not JSON. When
+the matrix passes, the gate says that only the carriers ran and that the
+run is pull-request evidence, never release evidence. A
+`database_skip_jobs` output in any other run fails the gate. When validate
+itself failed, the gate says that the preflight failed rather than blaming
+the left-out jobs. Release evidence is unchanged: it needs a dispatched
+`CI (jobs: all)` (or `CI (stewardship: all)`) run, which never selects, and
+`quality_ci combine` refuses selected evidence. Other own-diff selections,
+and the template-aware and module-aware decisions, stay shadow-only until
+their measurements support applying them.
 
 ##### Template-aware shadow decisions
 
@@ -1263,14 +1445,18 @@ job's group classified `false`, and the job `skipped`.
 separately, so a template change can run one and skip the other.
 `stewardship-browser` also fails any run but a pull request's whose browser
 plan lacks an engine (#2788), so a dispatch's browser success always means
-every engine passed. Drafts,
+every engine passed. `stewardship-postgresql` accepts shard jobs left out of
+the matrix only in a ready pull request that applied its empty own-diff
+selection
+([Applied empty own-diff selection](#applied-empty-own-diff-selection)), and
+fails any other run that leaves one out. Drafts,
 failed or skipped preflight, missing classification, `jobs=all` dispatches
 of `product=all` or `product=stewardship`, a `product=sync` dispatch of any
 other ref (even with `jobs=affected`), failures and cancellations still
 fail. A skip in a `product=sync` run logs that the run is no Stewardship
 evidence. The PostgreSQL gate combines coverage, and keeps the database
 test map, only when the shards ran and measured every test, never on an
-`affected` dispatch.
+`affected` dispatch or a run that applied a selection.
 
 Sync's gate, `sync` (#2814), applies the same rule to `sync-tests`,
 `sync-process`, `sync-browser` and `sync-image`, each judged by its own
@@ -1323,12 +1509,19 @@ where `tools/ci/affected.py` and the browser plan print them, for the
 report only: the aggregates, Stewardship's three and `sync` (#2814), judge
 their own jobs' skips, and a run without one of them (such as a run from
 before `sync` existed) is not ready; `sync-podman`, which no aggregate
-gates, may skip with Sync's jobs. It reports the browser engines and the
+gates, may skip with Sync's jobs, and `help-check` for a Sync-only change.
+It prints the help check's `CI_HELP_CHECK` line from that job's log; that
+job's failure is the reason. It reports the browser engines and the
 `ci: all-engines` label without judging them, and the
 [shadow database selection](#shadow-selection-on-pull-requests) lines (from
 the map's commit and from the pull request's own diff, each also with the
 template rule, and the own diff with the module rule), which never change
-the verdict while every database test still runs.
+the verdict. It also prints validate's `CI_DATABASE_APPLY` line as
+`database shard jobs: ...`. When that says `carriers only`, the report names
+the own-diff decision as applied and says that only the carrier shard jobs
+ran by design: with `stewardship-postgresql` passed, the run is complete
+pull-request evidence
+([Applied empty own-diff selection](#applied-empty-own-diff-selection)).
 Reviews and `gh pr merge --match-head-commit` stay manual. It never merges,
 dispatches, cancels or edits.
 
@@ -1345,7 +1538,13 @@ items 2 to 6, 9 and part of 10; the rest stay manual.
    needed job. The aggregates prove this themselves: Stewardship's three for
    theirs, `sync` (#2814) for Sync's.
 4. The aggregates are `success`, and every shard under them ran or was
-   filter-skipped.
+   filter-skipped. A run whose `CI_DATABASE_APPLY` line says `carriers only`
+   ran only shard jobs 1 and 2 by design; with `stewardship-postgresql`
+   passed it is complete merge evidence (`pr-ready` says so). Such a run
+   does not check the coverage floor, that every partition reported or
+   that the baseline split covers the whole baseline; the next full run of
+   `main` does
+   ([Applied empty own-diff selection](#applied-empty-own-diff-selection)).
 5. The run is on the current head; a cancelled, superseded or other-SHA run
    does not count.
 6. A green PR run that selected every relevant group is enough. A CI,
@@ -1600,7 +1799,7 @@ files:
 
 - `baseline_partition` deals test files rather than nodes, heaviest first by
   their tests' baseline hints. On the suite of December 2026 (1,614 files)
-  the six parts' estimates came out equal; the heaviest file is about a
+  the six parts' estimates came out equal; the heaviest file was about a
   fifth of a part.
 - CI's validate job collects the baseline once, beside its contract tests,
   and `quality_ci baseline-split` writes each part's files and the count and
@@ -1655,6 +1854,43 @@ new group belongs there only when its setup is measurably shared and
 expensive. A member that names no collected test is ignored, and
 `test_quality_ci` checks that each member still names a real module-level
 test and that no test file belongs to two groups.
+
+The script tests then filled one part
+([#3133](https://github.com/epiphany40223/parishkit/issues/3133)). Every case
+without a hint weighed 1/16 s, but each of `test_upgrade_script.py`'s 413
+cases took about 1.45 s, so on 2026-12-12 its part took 1,363 to 1,513 s in
+three runs while other parts took 296 to 1,045 s. In the carrier logs of 26
+runs of 2026-12-08 to 2026-12-12, seventeen files took two thirds of the
+baseline's time. So `quality_sharding.BASELINE_FILE_CASE_SECONDS` now gives
+files of many slow cases their own seconds per case. `BASELINE_CASE_SECONDS`
+still wins, and holds the few slow cases of `test_quality_select.py`, whose
+other cases are quick. Every other case weighs 1/32 s.
+
+In those runs the same files took 0.65 to 1.45 times their median, depending
+on the runner. The real split of that day's suite projects to these slowest
+parts, collection included:
+
+| Suite | Weights | Ordinary runner | Slowest runner seen |
+| --- | --- | --- | --- |
+| 55,700 tests | before | 1,581 s (88%) | 2,293 s (over) |
+| 55,700 tests | after | 786 s (44%) | 1,139 s (63%) |
+| 39 more upgrade cases | before | 1,457 s (81%) | 2,112 s (over) |
+| 39 more upgrade cases | after | 840 s (47%) | 1,218 s (68%) |
+
+Add up to a fifth for parts that used to finish alone on their runner: equal
+parts now share it to the end.
+
+To measure again, take both carrier jobs' logs (`gh api
+--allow-escape-sequences repos/OWNER/REPO/actions/jobs/ID/logs`) from ten or
+more runs. A part logs a line of dots as each file ends, or each time the line
+fills, so a file took the time from the line before its first to its last.
+Divide by the runner's factor, the median over all files of their time there
+against their median time, then by the file's cases. Correct a rate that is
+off by about 30% or 15 s in all.
+
+A file stays whole, so weights cannot help once one outgrows a part.
+`test_upgrade_script.py` is nearly there; at about 800 cases its part would
+reach 70% of the deadline on an ordinary runner, so split the file before then.
 
 ### Deadline margin warnings
 

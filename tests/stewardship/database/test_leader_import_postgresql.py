@@ -32,7 +32,7 @@ from .automation_builders import paired
 from .campaign_builders import add_draft, change
 from .leader_builders import grant_role, leader, with_leaders
 from .response_builders import response_source
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_source_families_postgresql import publish
 from .user_builders import (
     USERS,

@@ -19,8 +19,7 @@ import pytest
 from parishkit.stewardship.audit.models import AuditContext
 from parishkit.stewardship.reports.export_models import ExportRequest
 
-from .admin_cli_helpers.generic import from_browser
-from .test_admin_generic_postgresql import form
+from .admin_cli_helpers.generic import form, from_browser
 from .test_family_mail_preparation_postgresql import family_mail  # noqa: F401
 from .test_report_selection_postgresql import pointer
 from .test_report_workspace_postgresql import http_scenario  # noqa: F401

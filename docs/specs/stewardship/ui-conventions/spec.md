@@ -767,7 +767,15 @@ never scrolls to show it (Administrator, pk-local review of
   clicked button's text is announced. A form whose region reads out its own
   new state through a live-status announcer (`data-live-announcer`) is marked
   `data-in-place-spoken` instead and announces nothing on success, so two
-  live regions never speak at once (Load ParishSoft data, #1404 PR 5).
+  live regions never speak at once (Load ParishSoft data, #1404 PR 5). So is
+  a form whose answer's outcome line takes focus (`data-in-place-focus`):
+  focus reads the line, which is then no live region, so the outcome is said
+  once (Held emails' Confirm,
+  [#3117](https://github.com/epiphany40223/parishkit/issues/3117)). That
+  departs from
+  [UI-R-010](../../ui-conventions/spec.md#controls-and-saving), which keeps
+  focus on the control and announces the result, because the control is
+  unavailable by then.
 - **Views the page script draws.** A view drawn by the page script from data
   the page already holds (from #1656, the
   [Campaign calendar](../admin-portal/spec.md#campaign-calendar)'s month
@@ -991,6 +999,14 @@ never scrolls to show it (Administrator, pk-local review of
   shorter status for a reader at the foot, which stays until the next change
   to the region (or a reload); a reader higher up the page needs little or
   no hold, so a long review followed by a short status leaves no large gap.
+  A reader a little above the foot then sees the region shrink by that
+  distance, and the browser's scroll anchoring follows what comes after the
+  region and moves everything above it by as much. Held emails therefore
+  leaves what comes after its region out of the anchoring
+  (`overflow-anchor: none`,
+  [#3117](https://github.com/epiphany40223/parishkit/issues/3117)). It keeps
+  the anchoring itself, since a notice that appears above the reader, such
+  as the delivery warning, would otherwise push the page down.
   Share options' form, a region of its own, is redrawn after Apply with the
   applied list and a fresh blank row, which is then the saved list its Save
   compares with ("Change an option to save it.").
@@ -1658,8 +1674,25 @@ message, the same markup Django forms render on the settings and setup
 pages), with the shared error mark and error-coloured message: on converted
 pages those of `stewardship-parts.css`, whose mark doubles the error edge
 so it is never colour alone (#2944), and on classic pages those of
-`ui-v1.css`. An error that concerns two fields (a date and a time) marks
-both and shows its message once, after them. Where a page also shows the error
+`ui-v1.css`. A checkbox or radio draws no border colour, so on converted
+pages its group carries that mark: a group with its own edge (Edit
+scheduled email's Apply this edit to) takes a
+[binary choice's](#binary-choices) doubled edge and forced-colours
+outline, and a group with none (a repeat rule's days and every
+`data-require-one` group of checkboxes, such as the report email editor's
+Charts) is outlined, 1 px outside a box's focus ring, which forced colours
+keep (a require-one group holding the days is left to their outline).
+Neither mark moves anything, and Apply this edit to keeps the room its
+refusal took once the first choice clears it
+([UI-A-006](../../ui-conventions/spec.md#accessibility),
+[UI-R-011](../../ui-conventions/spec.md#controls-and-saving),
+[#3048](https://github.com/epiphany40223/parishkit/issues/3048)). Two
+refusals mark no group yet: Create the campaign's Basic Families choice,
+whose radios no message describes, and the campaign modules' "at least
+one", said only as the form's error
+([#3065](https://github.com/epiphany40223/parishkit/issues/3065)). An error
+that concerns two fields (a date and a time) marks both and shows its
+message once, after them. Where a page also shows the error
 summary, the summary links to the first marked field and takes focus, as
 every Admin refusal summary does (#592). A review dialog's pane with its own
 status line says the refusal in that line instead
@@ -3117,7 +3150,9 @@ role may not open (from a bookmark, a shared link or a typed address) is
 told the role is the reason, never to sign in again: the page keeps the
 "Access unavailable" heading and says "This page is for Administrators.
 Your access doesn't include it." ("for Administrators and Staff" on a Staff
-page), then "Choose a page from the menu, or ask a parish Administrator if
+page, and "for people designated to see individual Family pledges" on a page
+that needs the
+[Family pledges designation](../spec.md#family-pledges-designation)), then "Choose a page from the menu, or ask a parish Administrator if
 you need this one.", with the usual Administration home link and no Sign in
 again link. Only a missing or ended session keeps the sign-in wording
 ("Your sign-in has ended…" or "Your session may have ended…", with Sign in
@@ -4063,7 +4098,10 @@ The portal and the emails share one visual style
   [status indicator](#status-indicators): the Warning and Error looks, and
   the Working look for information. A test checks their contrast in the
   light and dark schemes. Plain notices that are neutral
-  move to the information kind page by page.
+  move to the information kind page by page. A caution about what cannot
+  be undone is the family's irreversible caution on every page, classic or
+  converted
+  ([UI-R-024](../../ui-conventions/spec.md#buttons-and-status)).
 - **Cards and headings:** a card is a panel (`panel`) or a fieldset on
   ordinary markup, and a dialog is the same card: border, paper, the panel
   corner radius and the ink text. Headings take their size and weight from
@@ -5675,7 +5713,9 @@ inventory on #879 lists.
   file's placeholder name), Edit opens that part's own page, which returns to
   the table on save.
 - **Delete** opens a confirmation dialog in the page: a native modal
-  `<dialog>` that names what it removes and says what cannot be undone, with
+  `<dialog>` that names what it removes and says what cannot be undone (in
+  the family's irreversible caution,
+  [UI-R-024](../../ui-conventions/spec.md#buttons-and-status)), with
   the destructive action and Cancel. While it is open the rest of the page is
   inert and Tab stays inside it; Escape or Cancel closes it and changes
   nothing; focus returns to the control that opened it, or, when that row is

@@ -30,12 +30,12 @@ from parishkit.stewardship.audit.models import OperationalLog
 from parishkit.stewardship.audit.schemas import ContextKind, sanitize
 from parishkit.stewardship.observability import FailureKind
 
+from .admin_cli_helpers.generic import runner
 from .admin_cli_helpers.go_live import approved
-from .test_admin_generic_postgresql import runner
+from .snapshots import db_snapshots  # noqa: F401
 from .test_withdrawal_postgresql import (  # noqa: F401
     bootstrapped,
     config_role,
-    db_snapshots,
     ready_cleanup,
     ready_links,
     scheduled,

@@ -23,7 +23,7 @@ from parishkit.stewardship.accounts.schedule_forms import (
 
 from .campaign_factory import campaign, schedule
 from .content_factory import content
-from .test_schedule_forms import data_for
+from .schedule_rows import data_for
 
 CASES = json.loads(
     (Path(__file__).parent / "fixtures" / "schedule_window_cases.json").read_text()

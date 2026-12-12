@@ -42,8 +42,7 @@ from parishkit.stewardship.reports.weekly_models import (
 from parishkit.stewardship.reports.weekly_observation import decode_observation
 
 from .report_builders import digest_kinds_admitted, seed_digests, triggers_off
-from .source_builders import running_source_task
-from .test_source_snapshots_postgresql import permit
+from .source_builders import permit, running_source_task
 
 # The instants the digests were captured at: a morning of the fixture
 # campaign (October 1 to 31, 2054) and a Monday of it.

@@ -22,7 +22,9 @@ from parishkit.stewardship.web.presentation import parish_date
 
 from .financial_factory import CAMPAIGN, configuration
 
-STAFF = Principal(uuid4(), frozenset({"staff"}), frozenset())
+# Staff holding the Family pledges designation (#3018), and Staff without it.
+STAFF = Principal(uuid4(), frozenset({"staff"}), frozenset(), pledges=True)
+PLAIN = Principal(uuid4(), frozenset({"staff"}), frozenset())
 LEADER = Principal(uuid4(), frozenset({"ministry_leader"}), frozenset({9}))
 # Stable share-option identities are UUIDs; two more are no longer offered.
 ONLINE, OTHER, RETIRED, REMOVED = (
@@ -475,6 +477,24 @@ def test_period_years_word_the_comparison_period_as_the_family_form(
 ):
     """One year, a span of two, or nothing when the campaign has no period."""
     assert financial.period_years(start, end) == expected
+
+
+def test_staff_without_the_designation_get_the_summary_and_no_rows(monkeypatch):
+    """Without the Family pledges designation (#3018) the page has its totals
+    and no Family row, and any filter (a Family's name, say) is refused
+    before a statement runs: a narrowed summary would be that Family's."""
+    cursor = substitute(monkeypatch, (json.dumps(result()),))
+    for narrowed in (
+        FinancialQuery(search="Example"),
+        FinancialQuery(amount="nonzero"),
+    ):
+        with pytest.raises(PermissionError):
+            page(PLAIN, query=narrowed)
+    assert cursor.statements == []
+    shaped = page(PLAIN, query=FinancialQuery(sort="pledge_desc", page=2))
+    assert shaped["rows"] == []
+    assert shaped["summary"] == page(STAFF)["summary"]
+    assert page(STAFF)["rows"]
 
 
 def test_denial_and_unavailable_inputs_never_become_an_empty_report(monkeypatch):

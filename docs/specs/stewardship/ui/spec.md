@@ -108,8 +108,8 @@ decides by a page's base template:
   state, so a live update moves nothing. Their reviews (Start go-live, Stop
   go-live, Confirm Production, Cancel go-live) scroll in the dialog's body
   as the schedule pages' do, and each caution about what cannot be undone
-  keeps the warning tone it had, with the family's warning icon
-  ([UI-R-022](../../ui-conventions/spec.md#buttons-and-status)).
+  is the family's irreversible caution
+  ([UI-R-024](../../ui-conventions/spec.md#buttons-and-status)).
 - **Shared partials keep one markup.** A partial that classic and
   converted pages both draw (the Family hub's sections, row dialogs, link
   cards, the binary choice, the export row, the About panel, the review
@@ -122,7 +122,13 @@ decides by a page's base template:
   sheet. The toggletip is the exception: both draw the shared toggletip's
   markup ([#2728](https://github.com/epiphany40223/parishkit/issues/2728)),
   which `ui-v1.css` draws on a classic page, and the shared
-  `toggletip.css` with `stewardship-parts.css` on a converted one. A
+  `toggletip.css` with `stewardship-parts.css` on a converted one. The
+  family's irreversible caution
+  ([UI-R-024](../../ui-conventions/spec.md#buttons-and-status)) is another:
+  the confirmation dialog's caution and the review answers draw the
+  family's partial on both kinds of page, and on a classic page
+  `classic-bridge.css` gives it the family's look
+  ([#3050](https://github.com/epiphany40223/parishkit/issues/3050)). A
   converted page's breadcrumbs are the family's. A partial that only
   converted pages draw may use the family's markup instead, and a
   converted group's own layout is in a page sheet of its own
@@ -297,6 +303,76 @@ the approved [help-centre mockup](prototypes/admin-help-centre.html):
 When the help centre has its own spec, this section links it instead of
 listing the guide and the audiences.
 
+### Keeping help accurate
+
+Help is kept in step with the code in the pull request that changes the
+code, as [UI-R-006](../../ui-conventions/spec.md#help-topics) asks, and a
+help audit before each campaign backs that up (Administrator, 2026-12-10,
+[#3017](https://github.com/epiphany40223/parishkit/issues/3017)). Tests
+already fail when a topic names a page, link, anchor or control that is gone.
+No test can read prose that describes behaviour, such as "Apply sends the
+emails at the next mail window", so:
+
+- **The help check.** On every pull request (skipped, like Stewardship's
+  other checks, for a Sync-only change), CI's `help-check` job lists the
+  topics that the pull request's own diff covers. The pull request must
+  change each of them, or name it in a `Help checked:` line of its
+  description. If it does neither, the job fails (advisory: see below). It is a small job of its
+  own that no other job waits for, so a missing line never holds back the
+  other jobs, and it reports even when validate fails. It reads the
+  description when it runs, so rerunning that job after adding the line is
+  enough. `tools/ci/pr-ready` prints its verdict and topics. Run it before
+  pushing with
+  `python -m parishkit.stewardship.help.coverage --body-file <description>`.
+- **The `Help checked:` line** is
+  `Help checked: <topics> unchanged because <reason>`. Its topics are
+  separated by commas, semicolons or spaces, and each may be in backticks or
+  followed by `.`, `;` or `:`. The line may be a bulleted or numbered list
+  item, quoted, or both; its label may be bold, with the colon inside or
+  outside the bold; and case does not matter. The reason must be a real
+  one: a placeholder such as `...`, `…` or `<reason>`, or a reason with no
+  word in it, does not count. A line inside an HTML comment, which the
+  reviewer cannot see, does not count either. A comment is one whose `<!--`
+  starts a line, after optional spaces, and it runs to its `-->`, or to the
+  end of the description when it has none; an `<!--` later in a line is
+  shown as text.
+- **What a topic covers:** its pages' view modules, the templates those name,
+  the templates those templates name, and the page scripts those templates
+  load. A file that more than five topics' pages draw is shared UI and covers
+  none of them. Style sheets are not followed: they set how pages look,
+  which help seldom describes, and each serves a whole section. Pages that
+  one address serves, such as the integration settings pages, share their
+  files, so a change to one asks for each of their topics. A topic also
+  covers the paths in its optional `covers` front matter, for behaviour that
+  no page file shows, such as a job, a template whose name a view builds or
+  that a module it imports names, a template that a template tag draws, or a
+  shared part that the topic describes. A test fails for a template that no
+  Admin page draws and no topic covers, unless it is listed as no topic's
+  (Family and public pages, sign-in and error pages, the setup wizard and
+  shared parts). The `stewardship.help` package's docstring gives the
+  format.
+- **Spec links.** A topic stays task-focused and never restates a spec. Where
+  it sums up a rule, its optional `specs` front matter names the governing
+  Stewardship spec section, and a change to that section's lines counts as a
+  change the topic covers.
+- **Reviewer duty.** The independent review of each pull request reads the
+  topics the check lists, and checks that they still say what the code does.
+- **Stale help noticed in passing.** Whoever notices help that no longer
+  matches the code, outside the change at hand (an author, a reviewer, the
+  help check's list, or a user), files a `stewardship` issue naming the
+  topic, what it says and what is now true, rather than leaving it for the
+  next audit (Administrator, 2026-12-11). The help check stays advisory: it
+  reports, but it is not a required check, so it never blocks a merge.
+- **The help audit is a backstop, not the plan.** Run the
+  [help audit](../../../guides/stewardship-help-audit.md) before each
+  campaign and after each batch of UI revamp work. It is run when needed,
+  with no schedule to keep. It files one issue for each mismatch that a
+  second read confirms, with suggested wording.
+- **Guards grow.** When the audit finds a kind of drift that a test could
+  catch, such as a number or limit quoted in help that lives in
+  configuration, add a guard for that kind rather than relying on the audit
+  again.
+
 ## Size of Family pages
 
 Family and public pages use the family's comfortable size
@@ -323,14 +399,46 @@ reaches them.
 ## Weight of Family pages
 
 Families often use an older phone on a slow connection, so each Family
-page's own stylesheets and scripts, counted in raw bytes, stay within a
-budget, and none is the classic Admin sheet or script (`ui-v1.*`). The
-budgets are about 10 percent over the weights measured when the dark scheme
-shipped: 320 KB for the Family form (its steps, Review and the thank-you
-page are one document) and 40 KB for any other page. The form weighed
-293 KB, against 962 KB before the revamp; `family-v1.js` is 201 KB of it.
-`test_family_page_weight.py` checks the budgets. Raising one is a reviewed
-decision that names what grew.
+page's own stylesheets and scripts, counted in the bytes that ship, stay
+within a budget, and none is the classic Admin sheet or script (`ui-v1.*`).
+The form weighed 293 KB when the dark scheme shipped, against 962 KB before
+the revamp. `test_family_page_weight.py` checks the budgets. Raising one is
+a reviewed decision that names what grew.
+
+The bytes that ship are not the source: `collect-static` empties every
+whole-line comment in the first-party scripts and stylesheets
+([production ingress](../operations/spec.md#production-ingress-and-tls),
+[#3109](https://github.com/epiphany40223/parishkit/issues/3109)), and the
+test weighs files through the same function. Comments cost a phone nothing
+once they are not sent, so a change never shortens a comment to fit a
+budget; the code stays commented for its maintainers. The budgets count raw
+shipped bytes, because what a phone parses is the cost they bound, and a
+comment that ships costs almost nothing to parse while it fills a raw
+budget all the same: on 2026-12-11 the form's 310 KB of source shipped as
+212 KB. Source bytes have no budget. The budgets are about 10 percent over
+the shipped weights measured then, counting the Family changes open that
+day ([#3102](https://github.com/epiphany40223/parishkit/pull/3102) and
+[#3108](https://github.com/epiphany40223/parishkit/pull/3108)): 240 KB for
+the Family form (its steps, Review and the thank-you page are one document;
+212 KB, of which `family-v1.js` is 150 KB, and 218 KB with those changes)
+and 29 KB for any other page (26 KB). Every script and stylesheet a Family
+page links must strip: one the rule ships whole fails the test by name.
+
+Phones download these files gzip-compressed
+([production ingress](../operations/spec.md#production-ingress-and-tls),
+[#3095](https://github.com/epiphany40223/parishkit/issues/3095)), so what
+they transfer is far less than the raw weight. The raw budgets above stay
+the binding ones. The same test also checks each page's compressed weight,
+counted as Caddy sends it, against a second budget about 10 percent over
+the shipped weight measured with them: 62 KB for the Family form (54 KB, or
+56 KB with the open changes) and 9.7 KB for any other page (8.8 KB). Growth
+in ordinary code reaches the raw budget first. The compressed budgets are a
+backstop against losing compression: a file sent without its copy, or
+content that compresses far worse. Counting gzip bytes as the binding
+budget was rejected
+([#2754](https://github.com/epiphany40223/parishkit/issues/2754)): raw growth
+is what a reviewer sees in the diff, and prose compresses worse than code,
+so a gzip budget would tax comments more per byte, not less.
 
 ## Prototypes
 
@@ -459,7 +567,7 @@ the ParishKit rule.
 | [Secret fields](../ui-conventions/spec.md#secret-fields) | UI-R-017, UI-S-004 | Nothing | Its detail; one [exception](#exceptions) |
 | [Dates and times](../ui-conventions/spec.md#dates-and-times) | UI-R-018 | Nothing | Its detail, with the [exceptions](#exceptions) |
 | [Button emphasis](../ui-conventions/spec.md#button-emphasis), [button labels](../ui-conventions/spec.md#button-labels) | UI-R-020, UI-R-021 | "Green", for the accent | Their wording and placement rules |
-| [Status indicators](../ui-conventions/spec.md#status-indicators), [working spinner](../ui-conventions/spec.md#working-spinner) | UI-R-022, UI-R-023 | The icons and badges, for the family's | The states and their words |
+| [Status indicators](../ui-conventions/spec.md#status-indicators), [working spinner](../ui-conventions/spec.md#working-spinner) | UI-R-022, UI-R-023, UI-R-024 | The icons and badges, for the family's; on every page, classic too, the look of each caution about what cannot be undone, for the family's irreversible caution | The states and their words; each caution's words |
 | [Table fit](../ui-conventions/spec.md#table-fit-and-row-height), [empty tables](../ui-conventions/spec.md#empty-tables-and-lists), [row actions](../ui-conventions/spec.md#row-actions-and-confirmation) | UI-R-030, UI-R-031, UI-R-032 | Icons for review decisions ([exception](#exceptions)) | Their other detail |
 | [Wizards](../ui-conventions/spec.md#wizards), [stepper button row](../ui-conventions/spec.md#stepper-button-row) | UI-R-040 | Centred actions: Back is at the left and the primary button at the right | The other numbered rules |
 | [Accessibility](../ui-conventions/spec.md#accessibility-and-client-behavior), [shared visual style](../ui-conventions/spec.md#shared-visual-style), [colour scheme](../ui-conventions/spec.md#colour-scheme) | UI-A-001 to UI-A-007, the visual foundation, UI-V-001 to UI-V-003 | The type, colours and focus ring of pages, for the family's | Error pages, refusals and drag equivalents; emails, print, files and charts; the Appearance [exception](#exceptions) |

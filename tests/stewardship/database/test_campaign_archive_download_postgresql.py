@@ -49,7 +49,7 @@ from parishkit.stewardship.reports.models import CampaignFactPin
 from ..export_urls import export_action
 from .admin_cli_helpers.generic import form, from_browser
 from .campaign_builders import campaign_clock, close_campaign
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_campaign_comparison_postgresql import (  # noqa: F401
     CURRENT_YEAR,
     PLEDGES,
@@ -252,8 +252,8 @@ def test_closed_today_with_a_response_today_waits_for_the_next_day(scenario):
     from parishkit.stewardship.reports.materialization import materialize_fact_set
     from parishkit.stewardship.source.snapshot_models import SourceSnapshot
 
+    from .source_builders import permit
     from .test_fact_materialization_postgresql import allocation
-    from .test_source_snapshots_postgresql import permit
 
     harness, ready, browser, actor = scenario
     opened = harness.campaign.active_configuration.starts_at
@@ -579,8 +579,8 @@ def test_a_fact_set_that_misses_a_response_is_never_offered(scenario):
     from parishkit.stewardship.reports.materialization import materialize_fact_set
     from parishkit.stewardship.source.snapshot_models import SourceSnapshot
 
+    from .source_builders import permit
     from .test_fact_materialization_postgresql import allocation
-    from .test_source_snapshots_postgresql import permit
 
     harness, ready, browser, _ = scenario
     opened = harness.campaign.active_configuration.starts_at
@@ -605,9 +605,9 @@ def test_a_fact_set_that_misses_a_response_is_never_offered(scenario):
 def revise(harness, when):
     """Household 2 revises its pledge at ``when``."""
     from ..test_financial_answers import CHECK
+    from .response_builders import load_form
+    from .role_grants import web_login
     from .test_financial_report_postgresql import family_session, pledge
-    from .test_response_http_postgresql import load_form
-    from .test_runtime_auth_grants_postgresql import web_login
 
     with campaign_clock(when), web_login():
         family = family_session(harness, 2)

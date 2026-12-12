@@ -8,10 +8,10 @@ begin_fact_set directly and never consume interactive pending revisions.
 from dataclasses import replace
 from datetime import timedelta
 
-from django.db import transaction
+from django.db import IntegrityError, transaction
 
 from parishkit.stewardship.campaigns.models import Campaign
-from parishkit.stewardship.jobs.models import NONTERMINAL_STATES, TaskRun
+from parishkit.stewardship.jobs.models import TaskRun
 from parishkit.stewardship.jobs.ownership import database_now, lock_task_claim
 from parishkit.stewardship.source.snapshot_models import SourceSnapshot
 
@@ -27,6 +27,36 @@ from .facts import (
 from .inputs import FactInputs
 from .models import CampaignDailyFactSet, CampaignFactRebuildDemand
 from .recovery import recover_fact_set
+
+# Exact consumers whose building generation an ordinary claim may take over
+# once none of their runs holds a live lease (#3064). The database's fact
+# runtime binding (frozen migration 0230) admits the same owners and rule.
+EXACT_OWNERS = frozenset(
+    {"report_exact_export", "daily_digest_prepare", "report_email_prepare"}
+)
+# SQLSTATE check_violation, which the fact guards raise when they refuse.
+_CHECK_VIOLATION = "23514"
+
+
+class TakeoverRefused(FactUnavailable):
+    """The database refused a takeover claim_rebuild decided on (#3064).
+
+    Python and the fact runtime binding apply the same lease rule, so this
+    means they disagree: drift, or new code running before migration 0230.
+    The claim step gives its claim back cleanly, as for any unclaimable
+    window, and the give-back's WARNING names this class.
+    """
+
+
+def leased(root_id):
+    """Whether a run of task root ``root_id`` holds a live lease right now.
+
+    The database's clock decides, as the fact guards' own liveness check
+    does, so a worker's clock skew cannot misjudge an expired lease.
+    """
+    return TaskRun.objects.filter(
+        root_id=root_id, state="running", lease_expires_at__gt=database_now()
+    ).exists()
 
 
 def requested_inputs(demand):
@@ -131,21 +161,28 @@ def claim_rebuild(campaign_id, population_scope, claim, *, admit):
         record = begin_fact_set(inputs, claim, admit=admit)
         if record.state != "ready":
             owner = TaskRun.objects.get(pk=record.task_id)
-            if (
-                owner.task_type
-                in {
-                    "report_exact_export",
-                    "daily_digest_prepare",
-                    "report_email_prepare",
-                }
-                and not TaskRun.objects.filter(
-                    root_id=owner.root_id, state__in=NONTERMINAL_STATES
-                ).exists()
-            ):
-                # A cancelled/exhausted exact consumer must not strand the
-                # shared calculation. This ordinary owner freezes its own due
-                # window below; it never revives the former export request.
-                record = recover_fact_set(record.pk, claim, admit=admit)
+            if owner.task_type in EXACT_OWNERS and not leased(owner.root_id):
+                # An exact consumer holding no live lease (ended, waiting
+                # out a retry, queued again, or crashed) must not strand
+                # the shared calculation (#3064). This ordinary owner
+                # freezes its own due window below; it never revives the
+                # former request, which waits while this root is
+                # nonterminal and then reuses the ready generation. Its
+                # stale process can write no more rows: each chunk
+                # rechecks the live fence. No owner row lock is needed:
+                # every claim of these owners takes the work-order lock
+                # this step holds, and the SQL guards recheck liveness.
+                try:
+                    record = recover_fact_set(record.pk, claim, admit=admit)
+                except IntegrityError as error:
+                    # A guard refusal rolls the whole claim step back; the
+                    # caller then gives the claim back instead of sitting
+                    # out its lease. Any other error propagates as before.
+                    if getattr(error.__cause__, "sqlstate", None) != _CHECK_VIOLATION:
+                        raise
+                    raise TakeoverRefused(
+                        "The database refused the fact generation takeover."
+                    ) from error
         if record.state != "ready" and (
             record.state != "building"
             or record.task_id != claim.run_id

@@ -18,7 +18,7 @@ from parishkit.stewardship.accounts.setup_campaign import (
     require_source_check,
 )
 from parishkit.stewardship.accounts.setup_drafts import save_section
-from parishkit.stewardship.accounts.setup_models import SetupAttempt, SetupDraftSection
+from parishkit.stewardship.accounts.setup_models import SetupDraftSection
 from parishkit.stewardship.accounts.setup_staging import cancel_setup
 from parishkit.stewardship.campaigns.models import Campaign
 from parishkit.stewardship.campaigns.work_locks import work_transaction
@@ -26,23 +26,14 @@ from parishkit.stewardship.source.snapshot_models import SourceCurrent
 from parishkit.stewardship.web.refusals import UserFacingMissing
 
 from .legacy_setup_loading import staged_load
+from .role_grants import web_login
+from .setup_builders import completed, login
 from .setup_check_builders import checked, checked_setup
 from .test_bootstrap_postgresql import bootstrapped  # noqa: F401
-from .test_runtime_auth_grants_postgresql import web_login
-from .test_setup_loading_postgresql import pages, prepared, run
-from .test_setup_staging_postgresql import login, setup_service  # noqa: F401
+from .test_setup_staging_postgresql import setup_service  # noqa: F401
 from .test_setup_views_postgresql import post, setup_http  # noqa: F401
-from .test_source_refreshing_postgresql import fake_provider
 
 pytestmark = pytest.mark.django_db(transaction=True)
-
-
-def completed(service, monkeypatch):
-    """Exercise actual private handoff and loading rather than inventing a result."""
-    values, request = prepared(service, with_request=True)
-    fake_provider(monkeypatch, pages())
-    run(*values, complete=True)
-    return request, SetupAttempt.objects.get()
 
 
 def test_staged_load_is_private_and_unpublished(setup_service, monkeypatch):

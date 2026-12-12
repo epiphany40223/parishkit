@@ -10,8 +10,8 @@ from parishkit.stewardship.accounts.sessions import NamespacedCsrfMiddleware
 from parishkit.stewardship.campaigns.credential_models import FamilySession
 
 from .auth_builders import start
+from .response_builders import login
 from .test_family_auth_postgresql import family_service as family_service
-from .test_family_auth_postgresql import login
 
 pytestmark = pytest.mark.django_db(transaction=True)
 JSON = {"content_type": "application/json", "HTTP_ACCEPT": "application/json"}

@@ -37,13 +37,14 @@ from ..policy_factory import address
 from .auth_builders import signed_in, stale_sign_in
 from .campaign_builders import change
 from .response_builders import response_source
-from .test_background_grants_postgresql import task_login
+from .source_builders import prepare, promote
+from .task_logins import task_login
 from .test_directories_postgresql import page
 from .test_export_views_postgresql import post, restricted_download_pool
 from .test_information_followup_postgresql import search
 from .test_policy_postgresql import user
 from .test_report_workspace_postgresql import read
-from .test_source_families_postgresql import prepare, promote
+from .user_builders import convert, designate, user_id
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -363,6 +364,9 @@ def test_directory_export_staff_gates_and_service_boundaries(
         uuid4(),
         [{"operation": "add", "section": "login_rules", **rule}],
     )
+    # A users list, so the reader can hold the Family pledges designation
+    # the directory's code-bearing files need (#3018).
+    convert(store)
     google[0]["email"] = "reader@example.org"
     browser, login = signed_in()
     assert login.status_code == 302
@@ -376,6 +380,13 @@ def test_directory_export_staff_gates_and_service_boundaries(
         request_key=uuid4(),
         mac=harness.rings.mac,
     )
+    # Undesignated Staff get no code-bearing file, in SQL as in Python.
+    with (
+        task_login(ServiceRole.WEB, exact=True, reconnect=True),
+        pytest.raises(PermissionError),
+    ):
+        create_directory_export(store, actor, **(values | {"request_key": uuid4()}))
+    designate(store, "reader@example.org", True)
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
         request = create_directory_export(store, actor, **values)
         # The mail merge lists only Families without deliverable head email
@@ -441,13 +452,9 @@ def test_directory_export_staff_gates_and_service_boundaries(
             {
                 "operation": "update",
                 "section": "login_rules",
-                "id": rule["id"],
-                "values": {
-                    "roles": ["ministry_leader"],
-                    "grants": {
-                        "ministry_leader": rule["values"]["grants"]["ministry_leader"]
-                    },
-                },
+                "id": user_id(store, "reader@example.org"),
+                # A Ministry leader never holds the designation (#3018).
+                "values": {"role": "ministry_leader", "pledges": None},
             }
         ],
     )
@@ -724,7 +731,7 @@ def test_retried_exports_read_current_head_emails_after_compaction(
     from parishkit.stewardship.reports.export_services import retry_export
     from parishkit.stewardship.source.snapshot_models import SourceCurrent
 
-    from .test_taskrun_postgresql import act
+    from .taskrun_builders import act
 
     harness = live_response_service
     browser, _ = signed_in()

@@ -30,7 +30,7 @@ from parishkit.stewardship.mail_catcher import (
     workspace_transport,
 )
 
-from .test_integration_candidates import account
+from .setup_samples import account
 from .test_local_profile import configuration_for
 from .test_provider_checks import payload as check_payload
 

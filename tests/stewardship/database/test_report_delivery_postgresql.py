@@ -39,6 +39,7 @@ from parishkit.stewardship.source.snapshot_models import SourceSnapshotPin
 
 from .auth_builders import signed_in
 from .campaign_builders import campaign_clock, complete_empty_catchup
+from .family_mail_builders import claim
 from .report_builders import (
     DAILY_INSTANT,
     allocated,
@@ -52,7 +53,8 @@ from .report_builders import (
     users_form,
 )
 from .response_builders import activate_response_service
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
+from .taskrun_builders import act
 from .test_cleanup_batches_postgresql import delete_batch, running_request
 from .test_delivery_resolution_postgresql import (
     confirmed_unsent,
@@ -60,10 +62,8 @@ from .test_delivery_resolution_postgresql import (
     retry_admitted,
     unknown_inventory,
 )
-from .test_family_mail_dispatch_postgresql import claim
 from .test_family_mail_preparation_postgresql import family_mail  # noqa: F401
 from .test_policy_postgresql import user
-from .test_taskrun_postgresql import act
 
 pytestmark = pytest.mark.django_db(transaction=True)
 ADMIN = "admin@example.org"

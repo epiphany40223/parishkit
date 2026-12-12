@@ -5,11 +5,17 @@ summary: Look up Family codes, see how campaign mail reaches each Family, and pr
 pages: [family_directory]
 roles: [administrator, staff]
 phase: during
+covers:
+  - src/parishkit/stewardship/accounts/templates/stewardship/open-form-handoff.html
+  - src/parishkit/stewardship/accounts/templates/stewardship/open-form-refused.html
 ---
 
 Each row is a Family, with its [Family code](help:glossary#family-code). The
 list starts with the Families in this campaign now. Share a code only with its
 own Family. Choose a Family's name to open its [Timeline](help:timeline).
+
+Codes, Open form and the downloads appear only for Administrators and for
+Staff an Administrator has designated to see individual Family pledges.
 
 ## Find a Family {#find}
 

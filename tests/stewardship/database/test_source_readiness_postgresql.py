@@ -12,8 +12,8 @@ from parishkit.stewardship.jobs.operational_policy import IncidentPolicy
 from parishkit.stewardship.source.readiness import source_readiness
 
 from .campaign_builders import add_draft
-from .test_background_grants_postgresql import task_login
-from .test_source_attempts_postgresql import configured
+from .source_builders import configured
+from .task_logins import task_login
 from .test_source_health_postgresql import publish, source_singletons  # noqa: F401
 
 pytestmark = pytest.mark.django_db(transaction=True)

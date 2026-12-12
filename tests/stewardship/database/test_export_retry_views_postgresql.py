@@ -7,9 +7,9 @@ from uuid import uuid4
 import pytest
 from django.urls import reverse
 
+from .role_grants import web_login
 from .test_export_jobs_postgresql import run_export, scenario  # noqa: F401
 from .test_export_views_postgresql import create, http_scenario, post  # noqa: F401
-from .test_runtime_auth_grants_postgresql import web_login
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -85,8 +85,8 @@ def failed_cleanup(setup_and_browser):
     from parishkit.stewardship.jobs.scheduler import scheduler_session
     from parishkit.stewardship.reports.export_cleanup import produce_cleanup
 
+    from .taskrun_builders import act
     from .test_export_cleanup_postgresql import expire_publication
-    from .test_taskrun_postgresql import act
 
     setup, _ = setup_and_browser
     request = create(setup_and_browser)

@@ -25,8 +25,8 @@ from parishkit.stewardship.jobs.models import TaskRun
 from parishkit.stewardship.jobs.recipient_models import RecipientRefusal
 from parishkit.stewardship.system_health import _facts, find_problems
 
+from .task_logins import task_login
 from .test_address_retry_refusal_postgresql import refused_permanently
-from .test_background_grants_postgresql import task_login
 from .test_family_mail_preparation_postgresql import family_mail  # noqa: F401
 from .test_family_mail_worker_postgresql import dispatch_worker  # noqa: F401
 

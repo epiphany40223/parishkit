@@ -23,12 +23,9 @@ from parishkit.stewardship.reports.models import (
     CampaignFactPointer,
 )
 
-from .response_builders import response_source
-from .source_builders import running_source_task
-from .test_family_auth_postgresql import login
+from .response_builders import login, response_source
+from .source_builders import permit, prepare, promote, running_source_task
 from .test_response_submission_postgresql import form_and_answers, submit
-from .test_source_families_postgresql import prepare, promote
-from .test_source_snapshots_postgresql import permit
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

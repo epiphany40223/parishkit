@@ -14,7 +14,7 @@ import pytest
 from ..test_financial_answers import CHECK, OTHER
 from .test_family_financial import final_submit, financial_form
 from .test_family_ministry import begin
-from .test_family_response import answer, expect, show
+from .test_family_response import expect, show
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "webkit"], indirect=True
@@ -274,8 +274,11 @@ def test_household_status_keeps_the_page_still(phone, component_origin):
     stays_put(
         page,
         page.locator("#member-3-confirmed-moved_household"),
-        # The form asks first, in its dialog (#2648); focus then returns.
-        lambda: (moved.click(), answer(page)),
+        # Confirmed in place (#3051); focus then returns to the answer.
+        lambda: (
+            moved.click(),
+            page.locator("#member-3-confirmed-confirm").click(),
+        ),
     )
     expect(page.locator("#member-3-confirmed-moved_household")).to_be_checked()
 

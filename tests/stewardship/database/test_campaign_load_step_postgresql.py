@@ -38,7 +38,7 @@ from .auth_builders import signed_in, unguarded
 from .campaign_builders import command
 from .credential_builders import keys, populate
 from .leader_builders import grant_role
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_campaign_stepper_postgresql import status_of, stepper
 from .test_share_views_postgresql import setup
 

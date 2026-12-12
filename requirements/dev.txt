@@ -55,7 +55,7 @@ cryptography==50.0.1
     #   pyjwt
 cycler==0.12.1
     # via matplotlib
-django==5.2.17
+django==5.2.20
     # via
     #   parishkit (pyproject.toml)
     #   django-allauth

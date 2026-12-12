@@ -322,7 +322,7 @@ def test_cleanup_resumes_on_new_claim_without_losing_checkpoints(intent, crashed
     """Explicit retry and a crash after checkpoint both retain exact progress."""
     from parishkit.stewardship.jobs.storage import _status as task_status
 
-    from .test_taskrun_postgresql import act as task_act
+    from .taskrun_builders import act as task_act
     from .test_taskrun_postgresql import expire
 
     status = batch(
@@ -387,7 +387,7 @@ def test_exhausted_crash_recovery_records_failure_and_allows_explicit_retry(
     """Task recovery can finish before the domain starts or after a checkpoint."""
     from parishkit.stewardship.jobs.storage import _status as task_status
 
-    from .test_taskrun_postgresql import act as task_act
+    from .taskrun_builders import act as task_act
     from .test_taskrun_postgresql import expire
 
     status = begin_transition(**intent)
@@ -447,7 +447,7 @@ def test_task_recovery_success_requires_committed_domain_completion(
     """Only a crash after domain completion may recover the task as succeeded."""
     from parishkit.stewardship.jobs.storage import _status as task_status
 
-    from .test_taskrun_postgresql import act as task_act
+    from .taskrun_builders import act as task_act
     from .test_taskrun_postgresql import expire
 
     status = begin_transition(**intent)
@@ -642,7 +642,7 @@ def test_production_cancel_suboperations_retain_the_same_proposal(intent):
 @pytest.mark.parametrize("foreign", [False, True])
 def test_production_claim_cannot_lock_an_unrelated_root(intent, foreign):
     """Missing or foreign task IDs fail before admission or domain mutation."""
-    from .test_taskrun_postgresql import new
+    from .taskrun_builders import new
 
     status = begin_transition(**intent)
     run_id = new().run_id if foreign else uuid4()
@@ -663,7 +663,7 @@ def test_recovery_can_mirror_delayed_or_new_child_failures(intent, new_child):
     """Recovery compares both same-run fences and later retry-chain positions."""
     from parishkit.stewardship.jobs.storage import _status as task_status
 
-    from .test_taskrun_postgresql import act as task_act
+    from .taskrun_builders import act as task_act
     from .test_taskrun_postgresql import expire
 
     status = batch(start(begin_transition(**intent)))

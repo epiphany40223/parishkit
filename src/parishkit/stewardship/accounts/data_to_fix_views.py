@@ -126,7 +126,7 @@ SECTIONS = (
     # campaign.
     Section(
         "unreachable_families",
-        Capability.FAMILY_CODES,
+        Capability.FAMILY_DIRECTORY,
         "family_directory",
         query="?reach=neither",
         reason=admin_navigation.MENU_REASONS["family_directory"],

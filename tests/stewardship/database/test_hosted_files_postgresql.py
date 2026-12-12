@@ -35,8 +35,8 @@ from .campaign_builders import (
     change,
     policy_operation_id,
 )
+from .task_logins import task_login
 from .test_admin_refusal_log_postgresql import entries
-from .test_background_grants_postgresql import task_login
 from .test_campaign_views_postgresql import apply, post
 from .test_content_views_postgresql import values
 from .test_family_mail_dispatch_postgresql import prepare as prepare_mail

@@ -63,13 +63,12 @@ from parishkit.stewardship.runtime_grants import runtime_grants
 from ..test_outbox_validation import rendering
 from .campaign_builders import command
 from .credential_builders import sealed_for
+from .outbox_builders import change, permit
 from .test_family_auth_postgresql import family_service  # noqa: F401
 from .test_key_retirement_postgresql import proof_owner
 from .test_outbox_postgresql import (  # noqa: F401
-    change,
     claim,
     inputs,
-    permit,
     provider_evidence,
     submit,
 )

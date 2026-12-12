@@ -37,7 +37,7 @@ from parishkit.stewardship.responses.models import AdditionalInformationItem
 from ..export_urls import export_action
 from .auth_builders import signed_in
 from .response_builders import follow_up
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_export_views_postgresql import post, restricted_download_pool
 from .test_information_followup_postgresql import search
 from .test_policy_postgresql import user

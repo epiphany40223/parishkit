@@ -41,10 +41,10 @@ from ..policy_factory import address, user
 from ..test_outbox_validation import rendering
 from .auth_builders import signed_in
 from .campaign_builders import change as change_policy
+from .outbox_builders import permit
 from .response_builders import activate_response_service
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_operational_fanout_postgresql import consume, schedule
-from .test_outbox_postgresql import permit
 from .user_builders import add_rules, convert, user_id, users
 
 pytestmark = pytest.mark.django_db(transaction=True)

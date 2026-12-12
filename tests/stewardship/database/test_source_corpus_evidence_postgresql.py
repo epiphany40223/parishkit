@@ -29,9 +29,8 @@ from parishkit.stewardship.source.snapshots import begin_snapshot, stage_entitie
 from parishkit.stewardship.source.version_models import ENTITY_MODELS
 
 from .refresh_harness import force_unchanged, promoted_full
-from .source_builders import running_source_task, source_corpus
+from .source_builders import permit, running_source_task, source_corpus
 from .test_source_families_postgresql import source_singletons  # noqa: F401
-from .test_source_snapshots_postgresql import permit
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

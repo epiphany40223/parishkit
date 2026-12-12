@@ -47,9 +47,8 @@ from parishkit.stewardship.jobs.storage import enqueue
 from ..policy_factory import address
 from .auth_builders import signed_in, unguarded
 from .campaign_builders import change
-from .test_background_grants_postgresql import task_login
-from .test_cleanup_inventory_postgresql import settle_test_receipts
-from .test_cleanup_tasks_postgresql import run
+from .cleanup_builders import run, settle_test_receipts
+from .task_logins import task_login
 from .test_upgrade_parity_postgresql import ROOT
 
 pytestmark = pytest.mark.django_db(transaction=True)

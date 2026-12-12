@@ -2345,7 +2345,7 @@ stream one at a time exactly when its Review work page is in their menu:
 | --- | --- | --- | --- |
 | Census changes | `census_changes` (`VIEW_CENSUS`, census on) | Administrators, Staff | the Family, then each changed Member |
 | Ministry requests | `ministry_report` (`MINISTRY_REPORT`, scoped) | Administrators, Staff, Ministry leaders (their Ministries only) | one Member |
-| Pledges | `pledges_to_enter` (`FINANCIAL_DETAIL`) | Administrators, Staff | one Family |
+| Pledges | `pledges_to_enter` (`FINANCIAL_DETAIL`) | Administrators, Staff with the [Family pledges designation](../spec.md#family-pledges-designation) | one Family |
 | Limitations | `limitations_report` (`CAMPAIGN_REPORT`, Ministry stewardship on) | Administrators, Staff | the Family (only with a Family answer: the financial one, its Pledges page, or Cannot attend Mass), then each Member with a Limitations answer |
 | Additional information | `information_queue` (`ADDITIONAL_FOLLOWUP`) | Administrators, Staff | one Family |
 

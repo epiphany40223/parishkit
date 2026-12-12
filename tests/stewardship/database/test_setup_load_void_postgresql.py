@@ -41,19 +41,16 @@ from .legacy_setup_source import (
     VOID_SETTING,
     start_source_load,
 )
+from .role_grants import web_login
+from .setup_builders import CANDIDATE, login, pages
 from .setup_lookup_builders import answered_and_chosen
-from .test_background_grants_postgresql import task_login
+from .source_builders import fake_provider
+from .task_logins import task_login
+from .taskrun_builders import act, new
 from .test_bootstrap_postgresql import bootstrapped  # noqa: F401
-from .test_runtime_auth_grants_postgresql import web_login
-from .test_setup_credentials_postgresql import CANDIDATE
-from .test_setup_loading_postgresql import (
-    installer_reply,
-    pages,
-    queued,
-)
-from .test_setup_staging_postgresql import login, setup_service  # noqa: F401
-from .test_source_refreshing_postgresql import fake_provider
-from .test_taskrun_postgresql import act, expire, new
+from .test_setup_loading_postgresql import installer_reply, queued
+from .test_setup_staging_postgresql import setup_service  # noqa: F401
+from .test_taskrun_postgresql import expire
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

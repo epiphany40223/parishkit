@@ -20,11 +20,9 @@ from parishkit.stewardship.source.snapshots import promote_snapshot
 from parishkit.stewardship.source.superseding import cancel_superseded_refresh
 
 from .campaign_builders import add_draft, initialized
+from .source_builders import command, delay, permit
 from .test_source_attempts_postgresql import setup, stage
-from .test_source_leases_postgresql import delay
 from .test_source_outcomes_postgresql import abandon
-from .test_source_requests_postgresql import command
-from .test_source_snapshots_postgresql import permit
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

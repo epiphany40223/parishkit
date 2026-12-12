@@ -34,9 +34,9 @@ from parishkit.stewardship.campaigns.models import (
 )
 
 from ..source_samples import source
+from .admin_cli_helpers.generic import form, runner
 from .admin_cli_helpers.settings import shares_draft
 from .automation_builders import paired
-from .test_admin_generic_postgresql import form, runner
 from .test_admin_generic_test_sends_postgresql import rings
 from .test_family_maintenance_postgresql import family, maintenance
 from .test_live_end_date_postgresql import installed, live

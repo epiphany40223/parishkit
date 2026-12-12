@@ -22,10 +22,8 @@ from ..financial_factory import configuration, record
 from ..source_samples import TODAY
 from .campaign_builders import change
 from .response_builders import response_source
-from .source_builders import running_source_task
-from .test_runtime_auth_grants_postgresql import web_login
-from .test_source_families_postgresql import promote
-from .test_source_snapshots_postgresql import permit
+from .role_grants import web_login
+from .source_builders import permit, promote, running_source_task
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

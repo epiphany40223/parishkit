@@ -47,7 +47,7 @@ from .auth_builders import signed_in
 from .campaign_builders import change, initialized
 from .test_recovery_postgresql import arguments as recovery_arguments
 from .test_schedule_entry_postgresql import setup as with_saved_emails
-from .test_users_upgrade_postgresql import arguments as upgrade_arguments
+from .user_builders import arguments as upgrade_arguments
 from .user_builders import convert
 
 pytestmark = pytest.mark.django_db(transaction=True)

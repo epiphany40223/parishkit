@@ -302,7 +302,7 @@ def test_an_acknowledgement_names_an_existing_critical_entry():
 
     from parishkit.stewardship.deployment import ServiceRole
 
-    from .test_background_grants_postgresql import task_login
+    from .task_logins import task_login
 
     critical(Event.SOURCE_INVALID)
     target = OperationalLog.objects.get(level="CRITICAL")

@@ -30,7 +30,10 @@ from parishkit.stewardship.source.models import SourceCurrent
 from parishkit.stewardship.workflows.models import RefreshCheck
 
 from ..census_factory import address, member
-from .test_background_grants_postgresql import task_login
+from ..source_samples import TODAY
+from .response_builders import ministry_source
+from .source_builders import prepare, promote
+from .task_logins import task_login
 from .test_census_refresh_sources_postgresql import (
     answered,
     entered,
@@ -38,7 +41,6 @@ from .test_census_refresh_sources_postgresql import (
     refresh,
 )
 from .test_census_review_postgresql import fresh
-from .test_ministry_responses_postgresql import ministry_source
 from .test_publication_plans_postgresql import owner
 from .test_refresh_checks_postgresql import (  # noqa: F401 (started: fixture)
     BASE,
@@ -46,7 +48,6 @@ from .test_refresh_checks_postgresql import (  # noqa: F401 (started: fixture)
     checks,
     started,
 )
-from .test_source_families_postgresql import TODAY, prepare, promote
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -582,8 +583,7 @@ def quick(harness, *, family=None, added=False, worker=False, **record):
         stage_entities,
     )
 
-    from .source_builders import running_source_task
-    from .test_source_snapshots_postgresql import permit
+    from .source_builders import permit, running_source_task
 
     data = ministry_source()
     data.members[3].update(BASE | record)

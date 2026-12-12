@@ -554,13 +554,18 @@ def test_an_error_page_shows_no_step_or_placed_trail():
 
 
 def _principal(role):
-    """A real principal for a role; a Ministry leader holds one Ministry."""
+    """A real principal for a role; a Ministry leader holds one Ministry.
+
+    ``designated`` is Staff with the Family pledges designation (#3018).
+    """
     from parishkit.stewardship.accounts.policy import Principal
 
+    designated = role == "designated"
     return Principal(
         uuid4(),
-        frozenset({role}),
+        frozenset({"staff" if designated else role}),
         frozenset({9}) if role == "ministry_leader" else frozenset(),
+        pledges=designated,
     )
 
 
@@ -590,7 +595,7 @@ CAMPAIGNS = {
         for state in ("scheduled", "active", "closed", "archived", "purging")
     },
 }
-ROLES = ("administrator", "staff", "ministry_leader")
+ROLES = ("administrator", "designated", "staff", "ministry_leader")
 # Which entries each role sees, whatever the mode or campaign state: Review
 # work, then Reports and queries (R39 findings 1 and 4).
 REPORTS = [
@@ -660,7 +665,14 @@ SHAPES = {
     "administrator": SPEC_ORDER,
     # Staff see Parish data with its one entry for them (#1011).
     # and Mail with Report emails alone, read-only (#1786).
-    "staff": ["report_emails", *REPORTS, "parishsoft_fixes"],
+    "designated": ["report_emails", *REPORTS, "parishsoft_fixes"],
+    # Without the Family pledges designation, no Pledges (#3018); Financial
+    # stewardship stays, for its totals and charts.
+    "staff": [
+        "report_emails",
+        *(name for name in REPORTS if name != "pledges_to_enter"),
+        "parishsoft_fixes",
+    ],
     "ministry_leader": ["review_wizard", "ministry_report"],
 }
 
@@ -1345,9 +1357,12 @@ def test_open_counts_read_once_per_request_and_only_for_offered_entries(
     cases = (
         # Both queues and the To enter by hand count (ENTRY_COUNT, which
         # replaced Roster changes to enter's, R39) for Staff: every Ministry.
-        ("staff", active, {**pledges, "ministry_entry": 6}),
+        ("designated", active, {**pledges, "ministry_entry": 6}),
+        # Staff without the Family pledges designation have no Pledges
+        # entry, so its count is not read (#3018).
+        ("staff", active, {**queues, "ministry_entry": 6}),
         # A draft has nothing to enter yet, so its roster count is not read.
-        ("staff", draft, pledges),
+        ("designated", draft, pledges),
         # With the census: Staff and an Administrator both count To review
         # and Conflict, never Ready to update.
         (

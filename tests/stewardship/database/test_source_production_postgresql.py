@@ -30,8 +30,7 @@ from parishkit.stewardship.source.refresh_models import (
 
 from ..test_source_cadence import next_nightly_slot
 from .campaign_builders import add_draft, change, restored_runtime
-from .test_source_attempts_postgresql import configured
-from .test_source_requests_postgresql import command
+from .source_builders import command, configured
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

@@ -31,10 +31,10 @@ from parishkit.stewardship.responses.models import AdditionalInformationItem
 from .campaign_builders import campaign_clock
 from .report_builders import DAILY_INSTANT, WEEKLY_INSTANT, add_digest, allocated
 from .response_builders import response_source
-from .test_background_grants_postgresql import task_login
+from .source_builders import prepare, promote
+from .task_logins import task_login
 from .test_information_limitation_review_postgresql import decide, staff_actor
 from .test_ministry_reports_postgresql import actor as principal_for
-from .test_source_families_postgresql import prepare, promote
 from .test_weekly_observation_postgresql import respond
 
 pytestmark = pytest.mark.django_db(transaction=True)

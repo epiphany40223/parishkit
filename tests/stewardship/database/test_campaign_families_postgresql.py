@@ -50,9 +50,7 @@ from .campaign_builders import (
 )
 from .credential_builders import keys
 from .refresh_harness import Refreshes
-from .source_builders import running_source_task
-from .test_source_families_postgresql import reconcile
-from .test_source_snapshots_postgresql import permit
+from .source_builders import permit, reconcile, running_source_task
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

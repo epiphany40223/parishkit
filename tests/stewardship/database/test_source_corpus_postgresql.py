@@ -1,7 +1,8 @@
 """The shared source converter's exact output survives normalized SQL storage."""
 
 import pytest
-from test_parishsoft_source import initialized, page
+from parishsoft_samples import page
+from test_parishsoft_source import initialized
 
 from parishkit.stewardship.source.corpus import normalize_core
 from parishkit.stewardship.source.giving import load_giving

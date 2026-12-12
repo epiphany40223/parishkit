@@ -135,7 +135,7 @@ def install_backup_key(image, keys, root, configuration, *, recorded_image):
 
 def operator_sql(file, project, configuration, query):
     """One query as the operator login inside the database container."""
-    from .test_operational_compose import compose_run
+    from .compose_commands import compose_run
 
     return compose_run(
         file,
@@ -157,7 +157,7 @@ def operator_sql(file, project, configuration, query):
 
 def stop_online(file, project):
     """Restore step 1: stop every running service but PostgreSQL and Valkey."""
-    from .test_operational_compose import compose_run
+    from .compose_commands import compose_run
 
     running = compose_run(
         file, project, "ps", "--services", "--status", "running"
@@ -375,7 +375,7 @@ def empty_database_directory(volume, configuration, image):
 
 def restore_database(file, project, configuration, deployment, dump):
     """Restore steps 5 and 6 on the new, empty cluster, as the runbook says."""
-    from .test_operational_compose import compose_run
+    from .compose_commands import compose_run
 
     layout = RuntimeLayout(configuration)
     compose_run(
@@ -445,7 +445,7 @@ def restore_database(file, project, configuration, deployment, dump):
 
 def wait_for_web(file, project, configuration):
     """Step 8 on a drill host: ``web`` alone, its health check, then ``health``."""
-    from .test_operational_compose import compose_run
+    from .compose_commands import compose_run
 
     web = str(RuntimeLayout(configuration).service_directory / "web.yaml")
     compose_run(file, project, "up", "--detach", "--no-deps", "web", timeout=120)
@@ -492,7 +492,7 @@ def check_backup_restore(
     ``invariants`` is one operator query whose answer must survive the
     restore unchanged.
     """
-    from .test_operational_compose import compose_run
+    from .compose_commands import compose_run
 
     stop_online(file, project)
     before = operator_sql(file, project, configuration, ROW_COUNTS)
@@ -562,7 +562,7 @@ def check_restore_grants(
     file (uploader-password-check) and its source rule holds from the
     backup-uploader profile.
     """
-    from .test_operational_compose import compose_run
+    from .compose_commands import compose_run
 
     layout = RuntimeLayout(configuration)
     grants = (

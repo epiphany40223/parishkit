@@ -10,8 +10,7 @@ import pytest
 
 from parishkit.stewardship.responses.models import Submission
 
-from .response_builders import activate_response_service
-from .test_ministry_responses_postgresql import start
+from .response_builders import activate_response_service, start
 from .test_seed_proposed_member_postgresql import seed_submit
 
 pytestmark = pytest.mark.django_db(transaction=True)

@@ -32,7 +32,7 @@ from parishkit.stewardship.responses.models import (
 )
 
 from ..census_factory import address
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_census_pipeline_review_postgresql import decide, prepared
 from .test_census_resolution_postgresql import leader
 from .test_review_work_postgresql import matches, principal_of

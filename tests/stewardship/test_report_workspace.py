@@ -21,7 +21,7 @@ from parishkit.stewardship.reports.spreadsheets import participation_xlsx
 from parishkit.stewardship.reports.workspace import RenderedReport, ReportQuery
 from parishkit.stewardship.reports.workspace_views import statistics_panel
 
-from .test_daily_digest_content import document
+from .digest_samples import document
 
 
 @pytest.mark.parametrize(

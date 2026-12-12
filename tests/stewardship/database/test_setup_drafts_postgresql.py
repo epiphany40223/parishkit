@@ -16,11 +16,12 @@ from parishkit.stewardship.accounts.setup_staging import begin_setup, cancel_set
 from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.storage import StaleRecordError
 
-from ..test_setup_forms import VALUES
+from ..setup_samples import VALUES
+from .role_grants import web_login
+from .setup_builders import login
 from .test_bootstrap_postgresql import bootstrapped  # noqa: F401
-from .test_runtime_auth_grants_postgresql import web_login
 from .test_setup_expiry_postgresql import sweep
-from .test_setup_staging_postgresql import login, setup_service  # noqa: F401
+from .test_setup_staging_postgresql import setup_service  # noqa: F401
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

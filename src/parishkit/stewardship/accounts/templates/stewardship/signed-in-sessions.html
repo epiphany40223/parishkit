@@ -38,8 +38,8 @@
   </table>
   </div>
   </form>
-  {% translate "Sign out {name}?" as title_one %}{% translate "Sign out {count} sessions?" as title_many %}{% translate "The session ends at once; its person's next click goes to the sign-in page." as body %}{% translate "They can sign in again with Google if they still have access. To remove access, delete their user on the Users page." as caution %}{% translate "Sign out" as accept %}
-  {% include "stewardship/components/confirm-dialog.html" with dialog_id="session-sign-out" form_id="signed-in-actions" fallback="sessions-heading" title_one=title_one title_many=title_many body=body caution=caution accept=accept done_one=_("Signed out {name}.") done_many=_("Signed out {count} sessions.") %}
+  {% translate "Sign out {name}?" as title_one %}{% translate "Sign out {count} sessions?" as title_many %}{% translate "The session ends at once; its person's next click goes to the sign-in page." as body %}{% translate "They can sign in again with Google if they still have access. To remove access, delete their user on the Users page." as plain_note %}{% translate "Sign out" as accept %}
+  {% include "stewardship/components/confirm-dialog.html" with dialog_id="session-sign-out" form_id="signed-in-actions" fallback="sessions-heading" title_one=title_one title_many=title_many body=body plain_note=plain_note accept=accept done_one=_("Signed out {name}.") done_many=_("Signed out {count} sessions.") %}
   {% else %}<p>{% translate "No one is signed in now." %}</p>{% endif %}
   </div>
 </section>

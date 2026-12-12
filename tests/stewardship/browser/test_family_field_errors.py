@@ -9,7 +9,6 @@ from .test_family_financial import OTHER, financial_form
 from .test_family_maintenance import AXE
 from .test_family_pages import begin, capture, next_page, paged_form
 from .test_family_response import (
-    answer,
     expect,
     form_payload,
     household,
@@ -475,7 +474,6 @@ def test_a_death_date_error_moves_nothing(page, component_origin, axe_source, wi
     page.set_viewport_size({"width": width, "height": 900})
     prepare(page, component_origin, form=form_payload())
     household(page, "deceased_status")
-    answer(page)
     death = field(page, "death_date")
     before = page.evaluate(PLACES)
     death.fill("2999-01-01")

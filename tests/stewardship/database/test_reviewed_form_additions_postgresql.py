@@ -32,6 +32,9 @@ from parishkit.stewardship.responses.models import (
     Submission,
 )
 
+from .response_builders import answers_for, ministry_source, post, respond
+from .role_grants import web_login
+from .source_builders import prepare, promote
 from .test_census_add_page_postgresql import rows_of, worklist
 from .test_census_additions_postgresql import (
     add,
@@ -40,12 +43,7 @@ from .test_census_additions_postgresql import (
     member_form,
 )
 from .test_census_pipeline_review_postgresql import decide, prepared
-from .test_ministry_responses_postgresql import (
-    ministry_source,
-    respond,
-    revisit,
-)
-from .test_response_http_postgresql import answers_for, post
+from .test_ministry_responses_postgresql import revisit
 from .test_reviewed_form_postgresql import (
     again,
     drawn_before_the_release,
@@ -53,8 +51,6 @@ from .test_reviewed_form_postgresql import (
     household_field,
     member_field,
 )
-from .test_runtime_auth_grants_postgresql import web_login
-from .test_source_families_postgresql import prepare, promote
 from .test_strict_phase_order_postgresql import SCHEMA, Rollback, body
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -500,7 +496,7 @@ def second_family(harness):
 def test_a_family_never_sees_another_familys_addition(response_service, monkeypatch):
     """Two Families, a parish-added change on each: each reviewed form draws
     only its own value, and the other's is nowhere in its form data."""
-    from . import test_ministry_responses_postgresql as ministry
+    from . import response_builders as ministry
 
     monkeypatch.setattr(ministry, "ministry_source", two_family_source)
     harness, _, staff, rows = prepared(response_service)
@@ -828,7 +824,7 @@ def test_the_check_refuses_another_familys_addition(response_service, monkeypatc
     """A 'parish' entry naming another Family's addition, its value sent
     back as drawn, is refused: the check binds the addition to this Family
     (and to the answer's own Member)."""
-    from . import test_ministry_responses_postgresql as ministry
+    from . import response_builders as ministry
 
     monkeypatch.setattr(ministry, "ministry_source", two_family_source)
     harness, _, staff, rows = prepared(response_service)

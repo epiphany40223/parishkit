@@ -7,8 +7,8 @@ from parishkit.stewardship.observability import DEBUG_LOGGING_VARIABLE
 
 from ..policy_factory import address
 from .auth_builders import signed_in
+from .role_grants import web_login
 from .test_bootstrap_postgresql import bootstrapped  # noqa: F401
-from .test_runtime_auth_grants_postgresql import web_login
 from .test_security_events_postgresql import home, signed_in_as
 from .test_setup_views_postgresql import setup_http  # noqa: F401
 from .user_builders import add_rules, web

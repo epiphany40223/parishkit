@@ -43,13 +43,12 @@ from parishkit.stewardship.audit.models import AuditContext, AuditEvent
 from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.storage import StaleRecordError
 
-from ..test_setup_forms import VALUES
+from ..setup_samples import VALUES
 from .legacy_setup_source import start_source_load
+from .role_grants import target_login, web_login
+from .setup_builders import CANDIDATE, staged
 from .setup_lookup_builders import answer_lookup, choose, found
 from .test_bootstrap_postgresql import bootstrapped  # noqa: F401
-from .test_runtime_auth_grants_postgresql import web_login
-from .test_setup_credentials_postgresql import CANDIDATE, staged
-from .test_setup_exchange_postgresql import target_login
 from .test_setup_staging_postgresql import setup_service  # noqa: F401
 from .test_setup_views_postgresql import post, setup_http, started  # noqa: F401
 
@@ -363,7 +362,7 @@ def test_lookups_need_the_work_lock_and_are_never_deleted(setup_service):
 
 def test_the_page_lists_and_chooses_several_organizations(setup_http, google):
     """Greyed and unknown organizations, Check again, and a refused choice."""
-    from .test_setup_credentials_postgresql import publish
+    from .setup_builders import publish
 
     private = publish("parishsoft")
     with web_login():
@@ -414,7 +413,7 @@ def test_the_page_lists_and_chooses_several_organizations(setup_http, google):
 
 def test_a_failed_lookup_is_shown_at_the_key_field(setup_http, google):
     """The error's words at the key field; Try again only when unreachable."""
-    from .test_setup_credentials_postgresql import publish
+    from .setup_builders import publish
 
     private = publish("parishsoft")
     with web_login():
@@ -449,7 +448,7 @@ def test_a_failed_lookup_is_shown_at_the_key_field(setup_http, google):
 
 def test_more_than_twenty_organizations_add_a_filter_box(setup_http, google):
     """The type-to-filter box appears only above 20 organizations."""
-    from .test_setup_credentials_postgresql import publish
+    from .setup_builders import publish
 
     private = publish("parishsoft")
     with web_login():
@@ -473,7 +472,7 @@ def test_keeping_the_saved_key_after_a_failed_lookup_clears_the_lookup(
     """The saved key pasted again, its lookup failed, then kept by leaving
     the field empty: the failed lookup goes, the key keeps its organization,
     and nothing holds Check parish data back."""
-    from .test_setup_credentials_postgresql import publish
+    from .setup_builders import publish
 
     private = publish("parishsoft")
     with web_login():

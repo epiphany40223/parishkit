@@ -21,8 +21,8 @@ from ..policy_factory import address
 from ..source_samples import source
 from .auth_builders import signed_in
 from .campaign_builders import add_draft, change, command
+from .task_logins import task_login
 from .test_admin_navigation_postgresql import STEPS, flow_steps
-from .test_background_grants_postgresql import task_login
 from .test_parish_views_postgresql import digest, token
 from .test_source_families_postgresql import (
     publish,

@@ -31,9 +31,9 @@ from parishkit.stewardship.source.models import SourceCurrent, SourceMutationLea
 from parishkit.stewardship.source.production import SourceProducer, produce_refreshes
 from parishkit.stewardship.source.refresh_models import SourceRefreshTick
 
-from .test_background_grants_postgresql import task_login
+from .source_builders import command, configured
+from .task_logins import task_login
 from .test_refresh_frequency_postgresql import with_frequency, with_schedule
-from .test_source_attempts_postgresql import configured
 from .test_source_health_postgresql import (
     at_instant,
     future_observation,
@@ -42,7 +42,6 @@ from .test_source_health_postgresql import (
     publish,
     stale_offset,
 )
-from .test_source_requests_postgresql import command
 
 pytestmark = pytest.mark.django_db(transaction=True)
 # 13:23 parish time (America/New_York): a daytime full refresh at 12:00 is due.

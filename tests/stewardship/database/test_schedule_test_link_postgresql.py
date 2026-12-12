@@ -19,12 +19,12 @@ from parishkit.stewardship.campaigns.models import Campaign
 
 from ..content_factory import content
 from . import campaign_builders
+from .snapshots import db_snapshots  # noqa: F401
+from .task_logins import web_login
 from .test_campaign_mail_postgresql import campaign_test  # noqa: F401
-from .test_setup_mail_views_postgresql import web_login
 from .test_withdrawal_postgresql import (  # noqa: F401
     bootstrapped,
     config_role,
-    db_snapshots,
     ready_cleanup,
     ready_links,
     scheduled,

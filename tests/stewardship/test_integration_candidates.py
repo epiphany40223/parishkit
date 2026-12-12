@@ -1,31 +1,17 @@
 """Private local parsing is not provider authentication or configuration readiness."""
 
-import json
 from unittest.mock import Mock
 
 import pytest
 
 from parishkit.config import ConfigError
 from parishkit.stewardship.accounts.integration_candidates import (
-    GOOGLE_TOKEN_URI,
     slack_candidate,
     workspace_candidate,
     workspace_info,
 )
 
-
-def account(**overrides):
-    """Synthetic service-account shape; key parsing is independently exercised."""
-    return json.dumps(
-        {
-            "type": "service_account",
-            "private_key": "synthetic-private-value",
-            "client_email": "service@example.iam.gserviceaccount.com",
-            "client_id": "123456789",
-            "token_uri": GOOGLE_TOKEN_URI,
-            **overrides,
-        }
-    ).encode()
+from .setup_samples import account
 
 
 def test_workspace_candidate_reuses_shared_memory_loader(monkeypatch):

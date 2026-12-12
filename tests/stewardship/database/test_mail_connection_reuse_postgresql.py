@@ -24,7 +24,7 @@ from parishkit.stewardship.jobs.outbox_models import OutboxEvent, OutboxMessage
 from parishkit.stewardship.jobs.queues import WorkQueue
 
 from . import test_family_mail_bulk_postgresql as bulk
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_family_mail_bulk_postgresql import families  # noqa: F401
 from .test_family_mail_preparation_postgresql import family_mail  # noqa: F401
 from .test_family_mail_worker_postgresql import dispatch_worker  # noqa: F401

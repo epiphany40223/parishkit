@@ -65,6 +65,8 @@ WRITERS = {
     "reports/export_cleanup.py": [
         ({"worker"}, "failure", {E.TASK_FAILED}, {"CRITICAL"})
     ],
+    # A report_facts run that ends failed (#3061).
+    "reports/fact_tasks.py": [({"worker"}, "failure", {E.TASK_FAILED}, {"CRITICAL"})],
     "reports/verification_tasks.py": [
         ({"worker"}, "failure", {E.TASK_FAILED}, {"CRITICAL"}),
         ({"worker"}, "task", {E.FACT_DRIFT}, {"CRITICAL"}),

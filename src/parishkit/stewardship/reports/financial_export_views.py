@@ -6,6 +6,8 @@ from django.core.exceptions import ObjectDoesNotExist
 from django.views.decorators.http import require_POST
 
 from parishkit.stewardship.accounts.authentication import denial, runtime
+from parishkit.stewardship.accounts.policy import Capability
+from parishkit.stewardship.accounts.role_refusal import require
 from parishkit.stewardship.storage import StorageInvariantError
 from parishkit.stewardship.web.dates import (
     UnknownZone,
@@ -29,7 +31,11 @@ def create(request, campaign_id):
     """Queue one complete capture of the applied filters; the page is not a pin."""
     try:
         service = runtime()
-        principal = _principal(request, service.store)
+        # Each Family's pledge: the Family pledges designation (#3018), with
+        # its role refusal for anyone without it.
+        principal = require(
+            _principal(request, service.store), Capability.FINANCIAL_DETAIL
+        )
         # An unknown campaign is a denial, never a filter problem with a link
         # back to a page that would only deny again.
         admit_report_read(campaign_id)

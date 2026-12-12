@@ -33,17 +33,21 @@ from parishkit.stewardship.responses.models import (
 from ..census_factory import address
 from ..policy_factory import address as rule
 from .campaign_builders import change
-from .response_builders import activate_response_service
-from .test_background_grants_postgresql import task_login
+from .response_builders import (
+    activate_response_service,
+    answers_for,
+    load_form,
+    respond,
+    start,
+)
+from .role_grants import web_login
+from .task_logins import task_login
 from .test_census_conflict_postgresql import conflicted
 from .test_census_resolution_postgresql import leader
 from .test_census_review_postgresql import fresh
-from .test_ministry_responses_postgresql import respond, start
 from .test_policy_postgresql import user
 from .test_publication_plans_postgresql import owner
 from .test_publication_worker_postgresql import _replaced
-from .test_response_http_postgresql import answers_for, load_form
-from .test_runtime_auth_grants_postgresql import web_login
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

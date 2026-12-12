@@ -24,7 +24,7 @@ from parishkit.stewardship.audit.models import OperationalLog
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.observability import Event, SafeJsonFormatter
 
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

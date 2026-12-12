@@ -29,8 +29,8 @@ from parishkit.stewardship.jobs.service_status_models import ServiceStatus
 from ..policy_factory import address
 from .auth_builders import signed_in, unguarded
 from .campaign_builders import campaign_clock, change
+from .task_logins import task_login
 from .test_accept_once_postgresql import unrelated
-from .test_background_grants_postgresql import task_login
 from .test_delivery_resolution_postgresql import failed_delivery
 from .test_family_mail_preparation_postgresql import family_mail  # noqa: F401
 from .test_mail_halt_clear_postgresql import (
@@ -171,8 +171,9 @@ def test_pk_admin_post_clears_the_halt_as_the_page_does(
     """Through ``pk-admin`` (#2780): the preview asks for one mailbox check
     and holds Confirm; once the check passed, the preview again offers
     Confirm, which records the clear signal and its event once."""
+    from .admin_cli_helpers.generic import form, runner
     from .automation_builders import paired
-    from .test_admin_generic_postgresql import form, page_out, runner
+    from .test_admin_generic_postgresql import page_out
     from .test_admin_generic_test_sends_postgresql import rings
 
     halt = halted()

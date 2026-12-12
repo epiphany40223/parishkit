@@ -36,7 +36,7 @@ from .campaign_builders import (
 )
 from .credential_builders import populate
 from .response_builders import activate_response_service
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_family_auth_postgresql import family_service  # noqa: F401
 from .test_response_submission_postgresql import form_and_answers, submit
 

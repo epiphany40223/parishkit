@@ -15,7 +15,6 @@ from parishkit.stewardship.accounts.models import PortalSession, PortalUser
 from parishkit.stewardship.accounts.sessions import (
     database_now,
     end_admin,
-    issue_admin,
     sign_in_instant,
 )
 from parishkit.stewardship.accounts.setup_drafts import view_draft
@@ -31,8 +30,9 @@ from parishkit.stewardship.audit.schemas import Action
 from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.storage import StaleRecordError
 
+from .setup_builders import login
+from .taskrun_builders import act, new
 from .test_bootstrap_postgresql import bootstrapped  # noqa: F401
-from .test_taskrun_postgresql import act, new
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -42,29 +42,6 @@ def setup_service(bootstrapped):  # noqa: F811
     """A real minimal applied bootstrap contains no Parish or campaign configuration."""
     store, _, _, _ = bootstrapped
     return SimpleNamespace(store=store, configured=lambda: False)
-
-
-def login(service, *, authenticated_at=None):
-    """Issue durable authority after a synthetic verified Google boundary.
-
-    ``authenticated_at`` models an older Google sign-in; it defaults to now.
-    """
-    # One transaction, as the sign-in's: the PortalUser insert guard admits
-    # only a verification stamped inside the inserting transaction (#389).
-    with transaction.atomic():
-        user, _ = PortalUser.objects.get_or_create(
-            google_subject="synthetic-setup-admin",
-            defaults={"email": "admin@example.org", "verified_at": database_now()},
-        )
-    request = RequestFactory().post("/admin/setup")
-    request.session = SessionStore()
-    issue_admin(
-        request,
-        user.pk,
-        store=service.store,
-        authenticated_at=authenticated_at or database_now(),
-    )
-    return request
 
 
 def test_an_hour_old_sign_in_keeps_its_draft(setup_service):

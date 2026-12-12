@@ -34,7 +34,7 @@ from parishkit.stewardship.jobs.queues import WorkQueue
 
 from .auth_builders import signed_in
 from .leader_builders import leader
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_family_mail_bulk_postgresql import _expire_leases
 from .test_leader_emails_postgresql import (  # noqa: F401
     PAUSE,

@@ -31,15 +31,14 @@ from parishkit.stewardship.source.setup_final_tasks import TASK_TYPE
 from parishkit.stewardship.source.snapshot_models import SourceCurrent, SourceSnapshot
 
 from .credential_builders import keys
-from .test_background_grants_postgresql import task_login
+from .setup_builders import pages, wait_for_source
+from .source_builders import fake_provider
+from .task_logins import task_login, web_login
 from .test_bootstrap_postgresql import bootstrapped  # noqa: F401
 from .test_configuration_service_postgresql import config_role  # noqa: F401
 from .test_setup_cancellation_views_postgresql import client_for
-from .test_setup_final_loading_postgresql import prepared, wait_for_source
-from .test_setup_loading_postgresql import pages
-from .test_setup_mail_views_postgresql import web_login
+from .test_setup_final_loading_postgresql import prepared
 from .test_setup_views_postgresql import setup_http  # noqa: F401
-from .test_source_refreshing_postgresql import fake_provider
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

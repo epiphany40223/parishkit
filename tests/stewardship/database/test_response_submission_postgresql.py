@@ -23,7 +23,7 @@ from parishkit.stewardship.source.models import SourceSnapshotPin
 
 from ..census_factory import household
 from .response_builders import response_source
-from .test_source_families_postgresql import prepare, promote
+from .source_builders import prepare, promote
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -205,7 +205,7 @@ def test_raw_sql_cannot_rewrite_submission_history(response_service):
 
 
 def test_final_submit_runs_with_restricted_web_grants(response_service):
-    from .test_runtime_auth_grants_postgresql import web_login
+    from .role_grants import web_login
 
     with web_login():
         form, answers = form_and_answers(response_service)
@@ -219,7 +219,7 @@ def test_live_submission_commits_selectors_followup_receipt_and_fact_demand(
 ):
     from contextlib import nullcontext
 
-    from .test_runtime_auth_grants_postgresql import web_login
+    from .role_grants import web_login
 
     harness = live_response_service
     with web_login() if restricted else nullcontext():

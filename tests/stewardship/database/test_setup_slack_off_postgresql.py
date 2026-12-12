@@ -29,7 +29,7 @@ from parishkit.stewardship.audit.models import AuditEvent
 from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.deployment import ServiceRole
 
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_bootstrap_postgresql import bootstrapped  # noqa: F401
 from .test_setup_notifications_postgresql import ready
 from .test_setup_staging_postgresql import setup_service  # noqa: F401

@@ -399,6 +399,10 @@ def test_local_caddyfile_renders_only_the_local_profile(profile):
 # use OpenTelemetry and the metrics stack, templates parses HTML with
 # golang.org/x/net/html, and acme_server stores in badger (zstd).
 SCAN_IGNORE_DIRECTIVES = {"encode", "tracing", "templates", "metrics", "acme_server"}
+# file_server's precompressed formats. gzip's module only names the .gz
+# suffix, so Caddy sends collect-static's stored bytes and runs no
+# compression code (#3095); another format means re-checking .grype.yaml.
+PRECOMPRESSED = ["precompressed", "gzip"]
 
 
 def caddyfile_directives(text):
@@ -452,16 +456,19 @@ def test_caddy_keeps_the_configuration_the_scan_ignores_rely_on(tmp_path, profil
     The Security scan ignores Caddy image findings only because this
     deployment cannot reach them (#2450; the entries and their review-by
     date are owned by #2497): no zstd encoder, tracing, templates, metrics
-    or ACME server in the rendered Caddyfile, the admin endpoint off, and a
-    healthcheck that is busybox ``nc`` (no OpenSSL or zlib, unlike wget or
-    curl over HTTPS). If this test fails, re-check those entries' reasons
-    in .grype.yaml before changing it.
+    or ACME server in the rendered Caddyfile, static files precompressed as
+    gzip only (#3095: stored bytes sent as they are, nothing compressed or
+    decoded), the admin endpoint off, and a healthcheck that is busybox
+    ``nc`` (no OpenSSL or zlib, unlike wget or curl over HTTPS). If this
+    test fails, re-check those entries' reasons in .grype.yaml before
+    changing it.
     """
     configuration = configuration_for(profile, tmp_path)
     compose, documents = render_runtime(configuration, image=IMAGES[profile])
     caddyfile = documents[RuntimeLayout(configuration).service_directory / "Caddyfile"]
     lines = caddyfile_directives(caddyfile)
     assert {words[0] for words in lines}.isdisjoint(SCAN_IGNORE_DIRECTIVES)
+    assert [words for words in lines if words[0] == "precompressed"] == [PRECOMPRESSED]
     assert ["admin", "off"] in lines
     shell, command = compose["services"]["caddy"]["healthcheck"]["test"]
     assert shell == "CMD-SHELL"

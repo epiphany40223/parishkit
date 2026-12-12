@@ -57,7 +57,7 @@ from ..campaign_factory import schedule as schedule_row
 from .auth_builders import auth_service, google, signed_in, unguarded  # noqa: F401
 from .automation_builders import paired
 from .campaign_builders import campaign_clock, change
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_family_mail_bulk_postgresql import (
     EXTRA,
     Provider,
@@ -795,7 +795,7 @@ def test_the_resume_plan_and_planning_skip_a_stopped_reminders_resend(
         if reader == "resume":
             # The resume an Administrator makes, whose effect applies the
             # plan: Pause and resume mail's, through pk-admin post.
-            from .test_admin_generic_postgresql import runner as generic_runner
+            from .admin_cli_helpers.generic import runner as generic_runner
 
             run = generic_runner(auth_service, monkeypatch, tmp_path, harness.rings)
             _, secret, _ = paired(auth_service)

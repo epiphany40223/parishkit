@@ -22,7 +22,7 @@ from parishkit.stewardship.jobs.storage import _status, change_run, retry_failed
 from parishkit.stewardship.storage import StorageInvariantError
 
 from .campaign_builders import change, initialized, restored_runtime
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_branding_postgresql import advance, branding_patch, ready
 from .test_branding_setup_postgresql import graphics
 

@@ -286,7 +286,7 @@ def test_worker_login_compacts_without_the_global_work_lock(history, monkeypatch
     """The real worker role may run retention, and never under 736220/1."""
     from parishkit.stewardship.deployment import ServiceRole
 
-    from .test_background_grants_postgresql import task_login
+    from .task_logins import task_login
 
     original = compaction._reclaim_memberships
     probed = []
@@ -578,7 +578,7 @@ def test_rejected_membership_delete_requires_the_live_compaction_lease(lease, ro
     from parishkit.stewardship.deployment import ServiceRole
 
     from .auth_builders import unguarded
-    from .test_background_grants_postgresql import task_login
+    from .task_logins import task_login
 
     snapshot_id = _rejected_snapshot()
     membership = ENTITY_MODELS["family"][1]

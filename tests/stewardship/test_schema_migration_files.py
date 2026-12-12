@@ -716,6 +716,15 @@ FROZEN = {
     "0227_directory_column_sorts.sql": (
         "1ac52a51ad4a45cb548d9f7f5e325dce79e5740424bd95eed7c9b16740cc1600"
     ),
+    "0228_family_pledges.sql": (
+        "e3cf784feaeee79be944b2b5c6b577505bb7b071cc5adc709672ed4c09c01457"
+    ),
+    "0229_report_facts_failure.sql": (
+        "f955e05be4847f669ed3d71a8248a470b6d9047a91aa9d11746fb54ebeceb489"
+    ),
+    "0230_report_facts_takeover.sql": (
+        "72bc81d6f25e2222007e8fa554cf2333e9fdc54835c98802d8e38dbd44343bfb"
+    ),
 }
 
 

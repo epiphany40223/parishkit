@@ -22,9 +22,9 @@ from parishkit.stewardship.source.refresh_status import full_refresh_status
 from parishkit.stewardship.source.snapshots import promote_snapshot
 
 from .campaign_builders import change
-from .test_source_attempts_postgresql import configured, setup, stage
-from .test_source_requests_postgresql import claim, command
-from .test_source_snapshots_postgresql import permit
+from .source_builders import command, configured, permit
+from .test_source_attempts_postgresql import setup, stage
+from .test_source_requests_postgresql import claim
 
 pytestmark = pytest.mark.django_db(transaction=True)
 NOW = datetime(2026, 9, 11, 17, 23, 42, tzinfo=UTC)

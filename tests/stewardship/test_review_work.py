@@ -492,7 +492,8 @@ def test_an_unreadable_count_shows_its_cards_without_numbers(monkeypatch):
         raise DatabaseError("boom")
 
     monkeypatch.setattr(review_work, "_read", fail)
-    staff = Principal(uuid4(), frozenset({"staff"}), frozenset())
+    # Staff holding the Family pledges designation (#3018) see Pledges.
+    staff = Principal(uuid4(), frozenset({"staff"}), frozenset(), pledges=True)
     counts = review_work.read_counts(staff, uuid4())
     assert counts == {
         Stream.CENSUS: None,
@@ -502,6 +503,9 @@ def test_an_unreadable_count_shows_its_cards_without_numbers(monkeypatch):
         Stream.MINISTRY: None,
         "leader": None,
     }
+    # Without it, no Pledges stream at all.
+    plain = Principal(uuid4(), frozenset({"staff"}), frozenset())
+    assert Stream.FINANCIAL not in review_work.read_counts(plain, uuid4())
     stages = {
         "ministry_report": {"to_review": 2, "to_enter_by_hand": 1},
         "census_changes": {"to_review": 4, "to_enter_by_hand": 1},

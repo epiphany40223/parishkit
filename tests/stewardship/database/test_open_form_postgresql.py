@@ -32,7 +32,7 @@ from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.responses.models import Submission
 
 from .auth_builders import signed_in, unguarded
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_report_workspace_postgresql import read as get
 from .test_response_submission_postgresql import form_and_answers, submit
 

@@ -45,13 +45,15 @@ from parishkit.stewardship.reports.weekly_digest import (
 )
 from parishkit.stewardship.web import dates
 
+from .comparison_samples import found
+from .digest_samples import document as daily_document
+from .digest_samples import funnel_metrics
 from .legacy_digest_compilers import (
     legacy_render_daily_digest,
     legacy_render_weekly_digest,
 )
-from .test_daily_digest_content import document as daily_document
-from .test_daily_digest_content import funnel_metrics, long_document
-from .test_digest_comparison import found, png
+from .test_daily_digest_content import long_document
+from .test_digest_comparison import png
 from .test_digest_content import arguments
 from .test_weekly_digest_content import INSTANT
 from .test_weekly_digest_content import document as weekly_document

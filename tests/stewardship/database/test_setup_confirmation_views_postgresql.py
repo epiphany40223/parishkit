@@ -7,10 +7,10 @@ import pytest
 from parishkit.stewardship.accounts.models import PortalSession
 from parishkit.stewardship.accounts.setup_models import SetupAttempt
 
+from .task_logins import web_login
 from .test_bootstrap_postgresql import bootstrapped  # noqa: F401
 from .test_setup_cancellation_views_postgresql import client_for
 from .test_setup_confirmation_postgresql import prepared
-from .test_setup_mail_views_postgresql import web_login
 from .test_setup_preview_postgresql import complete_draft
 from .test_setup_views_postgresql import post, setup_http  # noqa: F401
 

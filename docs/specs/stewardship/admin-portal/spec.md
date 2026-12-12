@@ -7261,9 +7261,11 @@ their secondary action in every state, never as the primary. It confirms in
 the shared dialog (a confirmation): title "Stop going live?"; one sentence
 worded for the state ("Testing data deletion stops at the next safe
 point." or "The prepared Family links are discarded."), always followed by
-"Testing data already deleted is not restored. The campaign stays a
-Testing draft and Testing work can start again."; **Apply** and
-**Cancel**. Apply cancels cleanup and any link preparation through their
+"The campaign stays a Testing draft and Testing work can start again.";
+then the caution "Testing data already deleted is not restored." in the
+family's irreversible caution
+([UI-R-024](../../ui-conventions/spec.md#buttons-and-status)), which the
+dialog's description includes; **Apply** and **Cancel**. Apply cancels cleanup and any link preparation through their
 existing cancellation and discard paths, releases the gate and the refresh
 hold, and opens Check, which shows **Stopping** until cleanup has stopped
 and the links are discarded, then the status line ("Go-live stopped at 3:42
@@ -7449,9 +7451,13 @@ ordinary planner with the restored link, coalesced with any reminder then due;
 the page itself sends nothing. It says how many emailable Families an undecided
 invitation keeps from getting reminders, keeps a send listed once it is
 decided, and draws every outcome and refusal after the table, so nothing moves under the pointer. Cancel returns focus to the send's
-button that opened the preview; after a confirm that button is unavailable
-(the send is decided), so focus moves to the list's heading and the outcome is
-announced. With no hold for the current
+button that opened the preview; after a confirm that settles the send that
+button is unavailable, so focus moves to the outcome, which takes the
+preview's place below the table, and a screen reader says it once
+([UX conventions](../ui-conventions/spec.md#in-place-controls)). A refused
+confirm returns focus to that button while it is available. Closing a
+preview moves the table only as far as focus needs to show its target.
+With no hold for the current
 campaign it says so. During a review it redirects to the Restore review page,
 and a decision whose preview came from before a review began settles nothing.
 Holds of another campaign are not shown: they cannot be decided. The command
@@ -9388,6 +9394,12 @@ the record. The roles are levels, and each includes everything below it:
 3. **Administrator** has everything Staff has and can see and change
    everything.
 
+Beside the role, a Staff user may hold the
+[Family pledges designation](../spec.md#family-pledges-designation)
+([#3018](https://github.com/epiphany40223/parishkit/issues/3018)), which
+lets them see and review individual Family pledges, Family codes and Open
+form. Every Administrator holds it by role; a Ministry leader cannot.
+
 People sign in with the Google account of their user's email address
 ([login and denial behavior](#login-and-denial-behavior)). The Name is a plain
 label: it is not tied to a ParishSoft Member, and only an Administrator changes
@@ -9431,7 +9443,9 @@ preview before it.
 
 The page opens with **New user** above one table of users. Its columns are
 Email (the row header, the most relevant column), Name, Role, Last successful
-sign-in and the row actions. Email, Name, Role and Last successful sign-in
+sign-in and the row actions. A designated Staff user's Role cell adds a small
+**Family pledges** chip after the role; an Administrator's has none, since
+every Administrator holds it. Email, Name, Role and Last successful sign-in
 sort on the server; Role sorts by level (Administrator first on the first
 choice), and Last successful sign-in shows the newest successful Google
 sign-in of any identity with that address, as every table cell shows a
@@ -9496,18 +9510,37 @@ fields:
   page (and the only Administrator's) the lower roles are unavailable, with
   the reason in a line under the roles that is reserved while empty (#563);
   the server refuses that change anyway.
+- **Family pledges**, under the roles, one checkbox, "Can see individual
+  Family pledges", with the help line "Their amounts, frequencies and share
+  methods, and the Pledges review work. Campaign totals stay visible to all
+  Staff." It is offered only while Staff is chosen
+  ([conditional fields](../ui-conventions/spec.md#conditional-fields)); New
+  starts with it unticked. While Administrator is chosen the same place
+  says "Family pledges: always (Administrator)", and while Ministry leader
+  is chosen it says "Family pledges: not offered to Ministry leaders", so
+  the place keeps one height whatever the role and nothing below it moves
+  ([no layout shift](../ui-conventions/spec.md#no-layout-shift)). Choosing
+  another role than Staff drops the designation; the
+  [designation](../spec.md#family-pledges-designation) says what it gives.
 
 On Edit, the button reads **Save** and its dialog, "Save this user change?",
 is a [compact review](../ui-conventions/spec.md#review-dialog) (#1356): one
 line per changed field, such as "Role: Staff → Ministry leader", since the
 old value is the one thing the page no longer shows (the Email never
 changes, and the page shows it), with the warning when the change makes the
-person an Administrator or no longer one. On New, the
-button reads **Add the user** and its dialog, "Add this user?", is a
+person an Administrator or no longer one. A change of the designation is
+its own line, "Family pledges: No → Yes" (or "Yes → No"), and a role change
+that drops it shows that line too; an Administrator's line reads "Always"
+([#3018](https://github.com/epiphany40223/parishkit/issues/3018)). Granting
+it adds one plain sentence: the person will see each Family's pledge
+amounts, frequencies and share methods, Family codes and Open form. On New,
+the button reads **Add the user** and its dialog, "Add this user?", is a
 [confirmation](../ui-conventions/spec.md#review-dialog) (#1356), since every
 value is on the form behind it: one sentence says the user is added and can
 then sign in with the account of that address, and the dialog adds only the
-warning when the new user is an Administrator. **Apply** records one
+warning when the new user is an Administrator, or that same sentence when
+the new Staff user is designated. The designation is part of the user's
+configuration change, so it is audited as a role change is. **Apply** records one
 configuration change. Review and Apply follow the [review dialog](../ui-conventions/spec.md#review-dialog):
 Edit's Save is unavailable until a value changes, and once the change is applied
 the reader returns to Users, whose status line says what was applied. An unknown
@@ -11585,6 +11618,11 @@ statements). They use the web login's existing grants; nothing new is
 audited.
 
 ### Hub Financial tab
+
+The tab is drawn only for a reader who may open
+[Pledges](../reports/spec.md#pledges): Administrators, and Staff with the
+[Family pledges designation](../spec.md#family-pledges-designation). For anyone else the hub has no Financial stewardship tab, and a
+`tab=financial` address falls back to the Timeline tab.
 
 **Slice 3.** The Financial stewardship tab shows the Family's current live pledge (its
 effective live response's financial answers) exactly as

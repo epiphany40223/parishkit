@@ -40,8 +40,8 @@ def answer_lookup(private=None, answer=None):
     ``publish``; by default its fixed test key), which opens the staged
     key; ``answer`` is the helper's answer (default ``found()``).
     """
-    from .test_handoff_discovery_postgresql import key
-    from .test_setup_exchange_postgresql import target_login
+    from .role_grants import target_login
+    from .setup_builders import key
 
     private = key("parishsoft") if private is None else private
 
@@ -57,7 +57,7 @@ def answer_lookup(private=None, answer=None):
 
 def choose(request, service, attempt_id, organization_id=1):
     """Choose ``organization_id`` from the open lookup, as the web page does."""
-    from .test_runtime_auth_grants_postgresql import web_login
+    from .role_grants import web_login
 
     lookup = current_lookup(attempt_id)
     version = SetupAttempt.objects.get(pk=attempt_id).version

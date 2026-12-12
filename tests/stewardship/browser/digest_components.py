@@ -13,8 +13,8 @@ from parishkit.stewardship.reports.digest_presentation import (
 )
 from parishkit.stewardship.reports.digest_views import daily_rows
 
-from ..test_daily_digest_content import document, funnel_metrics
-from ..test_digest_comparison import found as comparison_fixture
+from ..comparison_samples import found as comparison_fixture
+from ..digest_samples import document, funnel_metrics
 
 
 def components(context, admin):

@@ -113,6 +113,10 @@ def test_ci_explicitly_requires_postgresql_verification():
         "JOBS": "${{ inputs.jobs }}",
         "PRODUCT": "${{ inputs.product }}",
         "REF": "${{ github.ref }}",
+        # Shard jobs a ready pull request's empty own-diff selection left
+        # out (#2844), which only that applied selection may do.
+        "SKIP_JOBS": "${{ needs.validate.outputs.database_skip_jobs }}",
+        "SELECTION": "${{ needs.validate.outputs.database_selection }}",
     }
     # The behavioral gate test also executes failure/cancelled/skipped results;
     # explanatory output is not part of the protection contract.

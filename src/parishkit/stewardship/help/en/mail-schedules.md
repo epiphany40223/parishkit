@@ -5,6 +5,8 @@ summary: Plan when the invitation and each reminder go out.
 pages: [schedule_settings, schedule_new, schedule_edit, schedule_delete]
 roles: [administrator]
 phase: before
+covers:
+  - src/parishkit/stewardship/accounts/templates/stewardship/repeat-dates-preview.html
 ---
 
 Each schedule sends one saved email on a date within the campaign dates.

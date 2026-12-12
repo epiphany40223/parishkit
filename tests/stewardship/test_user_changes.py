@@ -41,7 +41,11 @@ def test_a_new_user_is_normalized_and_defaults_to_ministry_leader():
     )
     assert DEFAULT_ROLE == "ministry_leader"
     assert change.operation == "add" and change.before is None
-    assert change.after == {"name": "Person, New", "role": "ministry_leader"}
+    assert change.after == {
+        "name": "Person, New",
+        "role": "ministry_leader",
+        "pledges": False,
+    }
     assert not change.grants_administrator
     (operation,) = patch
     assert operation["operation"] == "add" and operation["section"] == "login_rules"
@@ -82,7 +86,9 @@ def test_an_edit_changes_only_what_differs():
     (change,), patch = plan_changes(
         RECORDS, [{"id": STAFF["id"], "role": "administrator"}]
     )
-    assert change.changed == ["role"] and change.grants_administrator
+    # Made an Administrator, the user now holds Family pledges by role
+    # (#3018), so Review says so too.
+    assert change.changed == ["role", "pledges"] and change.grants_administrator
     assert patch == [
         {
             "operation": "update",
@@ -97,6 +103,83 @@ def test_an_edit_changes_only_what_differs():
     assert refused([{"id": user()["id"], "role": "staff"}])[0] == "missing"
     repeated = [{"id": STAFF["id"], "name": "A"}, {"id": STAFF["id"], "name": "B"}]
     assert refused(repeated) == ("repeated", None, 1)
+
+
+def _values(changes_patch):
+    """The one patch operation's values."""
+    (_change,), (operation,) = changes_patch
+    return operation.get("values")
+
+
+def test_the_family_pledges_designation_is_a_staff_users_alone():
+    """Only Staff take the designation (#3018); it is a key only when held,
+    is taken away by removing the key, and a move off Staff drops it."""
+    # Added designated: the key is in the values, and Review says so.
+    (change,), (operation,) = plan_changes(
+        RECORDS,
+        [{"email": "n@example.org", "name": "N", "role": "staff", "pledges": True}],
+    )
+    assert operation["values"]["pledges"] is True and change.grants_pledges
+    # Added undesignated: no key at all.
+    assert "pledges" not in _values(
+        plan_changes(
+            RECORDS,
+            [
+                {
+                    "email": "n@example.org",
+                    "name": "N",
+                    "role": "staff",
+                    "pledges": False,
+                }
+            ],
+        )
+    )
+    # Never on another role, nor anything but a bool.
+    for role in ("ministry_leader", "administrator"):
+        entry = {"email": "n@example.org", "name": "N", "role": role, "pledges": True}
+        assert refused([entry])[:2] == ("pledges_invalid", "pledges")
+    assert refused([{"id": STAFF["id"], "pledges": "yes"}])[:2] == (
+        "pledges_invalid",
+        "pledges",
+    )
+    # Ticked on a saved Staff user: "Family pledges: No → Yes".
+    (change,), patch = plan_changes(RECORDS, [{"id": STAFF["id"], "pledges": True}])
+    assert change.changed == ["pledges"] and change.grants_pledges
+    assert patch[0]["values"] == {"pledges": True}
+    designated = STAFF | {"values": STAFF["values"] | {"pledges": True}}
+    records = [ADMIN, designated]
+    # Unticked: the key goes (None removes it, ``request_patch``).
+    (change,), patch = plan_changes(records, [{"id": STAFF["id"], "pledges": False}])
+    assert change.changed == ["pledges"] and not change.grants_pledges
+    assert patch[0]["values"] == {"pledges": None}
+    # A Name change keeps it; a move off Staff drops it, which Review shows.
+    assert _values(plan_changes(records, [{"id": STAFF["id"], "name": "S"}])) == {
+        "name": "S"
+    }
+    (change,), patch = plan_changes(
+        records, [{"id": STAFF["id"], "role": "ministry_leader"}]
+    )
+    assert change.changed == ["role", "pledges"]
+    assert patch[0]["values"] == {"role": "ministry_leader", "pledges": None}
+    assert refused(
+        [{"id": STAFF["id"], "role": "ministry_leader", "pledges": True}], records
+    )[:2] == ("pledges_invalid", "pledges")
+    # The same tick again is no change.
+    assert refused([{"id": STAFF["id"], "pledges": True}], records)[0] == "unchanged"
+    # An Administrator demoted to designated Staff saw pledges by role, so
+    # Review does not say they will now; a Ministry leader made designated
+    # Staff does.
+    second = user("second@example.org")
+    (change,), patch = plan_changes(
+        [ADMIN, second], [{"id": second["id"], "role": "staff", "pledges": True}]
+    )
+    assert patch[0]["values"] == {"role": "staff", "pledges": True}
+    assert change.changed == ["role", "pledges"] and not change.grants_pledges
+    leader = user("leader@example.org", "ministry_leader", "Leader")
+    (change,), _ = plan_changes(
+        [ADMIN, leader], [{"id": leader["id"], "role": "staff", "pledges": True}]
+    )
+    assert change.grants_pledges
 
 
 def test_the_last_administrator_stays():

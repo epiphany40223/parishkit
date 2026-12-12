@@ -44,11 +44,12 @@ from parishkit.stewardship.jobs.queues import WorkQueue
 from parishkit.stewardship.jobs.storage import _status, enqueue, retry_failed
 from parishkit.stewardship.storage import StaleRecordError
 
+from .cleanup_builders import queued, run
 from .response_builders import response_source
-from .test_background_grants_postgresql import task_login
-from .test_cleanup_tasks_postgresql import queued, run
-from .test_source_families_postgresql import prepare, promote
-from .test_taskrun_postgresql import act, expire
+from .source_builders import prepare, promote
+from .task_logins import task_login
+from .taskrun_builders import act
+from .test_taskrun_postgresql import expire
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

@@ -35,7 +35,7 @@ from parishkit.stewardship.reports.pledge_review import (
 )
 from parishkit.stewardship.web.review_worklist import StaleDecision, WorklistDecision
 
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_ministry_exports_postgresql import leader
 from .test_pledge_refresh_postgresql import ANSWER, accepted, checks, refresh, row
 from .test_pledge_review_postgresql import (

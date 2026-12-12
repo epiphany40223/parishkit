@@ -27,8 +27,12 @@ from parishkit.stewardship.accounts.cryptography import CryptographicError
 from parishkit.stewardship.accounts.family_authentication import (
     runtime as family_runtime,
 )
-from parishkit.stewardship.accounts.policy import Capability
-from parishkit.stewardship.accounts.role_refusal import RoleDenied, require
+from parishkit.stewardship.accounts.policy import Capability, allows
+from parishkit.stewardship.accounts.role_refusal import (
+    RoleDenied,
+    require,
+    role_denied,
+)
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 from parishkit.stewardship.accounts.sessions import authenticated_admin
 from parishkit.stewardship.audit.schemas import Action, ActorKind, Outcome
@@ -76,11 +80,21 @@ FIELD_LINES = {"exact_code": "directory-filters"}
 
 
 def _principal(request, store, *, read_only=False):
-    """Manual codes are ordinary Admin/Staff data, not a public-login capability."""
+    """The directory is every Staff member's; its codes are not (#3018).
+
+    The page needs ``FAMILY_DIRECTORY``; a Family's code, Open form and the
+    downloads, which hold codes, need ``FAMILY_CODES`` too, the Family
+    pledges designation's (``codes``).
+    """
     principal = authenticated_admin(
         request, store=store, activity=not read_only, read_only=read_only
     )
-    return require(principal, Capability.FAMILY_CODES)
+    return require(principal, Capability.FAMILY_DIRECTORY)
+
+
+def codes(principal):
+    """Whether ``principal`` sees Family codes and Open form here (#3018)."""
+    return allows(principal, Capability.FAMILY_CODES)
 
 
 # Closed, non-private values a link may carry (GET): the reach presets (such
@@ -197,16 +211,17 @@ def _mailing_rows(rows):
         )
 
 
-def _column_count(postal, dates, counts, checks, *, testing=False):
+def _column_count(postal, dates, counts, checks, *, testing=False, code=True):
     """How many columns the table has, for its "No matching Families." row.
 
-    Family, Family DUID, Envelope number, Family code, Campaign email
-    deliverable and Contact details always; Responded in Production only
-    (it reads live responses, so a Testing view leaves it out rather than
-    mix modes, #933); the response columns, What to check and the two
-    mailing columns when shown.
+    Family, Family DUID, Envelope number, Campaign email deliverable and
+    Contact details always; Family code for a reader who may see codes
+    (``code``, #3018); Responded in Production only (it reads live
+    responses, so a Testing view leaves it out rather than mix modes, #933);
+    the response columns, What to check and the two mailing columns when
+    shown.
     """
-    fixed = 6 if testing else 7
+    fixed = (6 if testing else 7) - (0 if code else 1)
     return fixed + len(dates) + len(counts) + int(checks) + (2 if postal else 0)
 
 
@@ -237,6 +252,11 @@ def directory(request, campaign_id):
             raise ValueError("Directory filters require private POST state.")
         parameters = (request.GET if request.GET else request.POST).copy()
         parameters.pop("csrfmiddlewaretoken", None)
+        # A reader who may not see codes has no Exact Family code field, so
+        # a request naming one was not made from the page (#3018).
+        shows_codes = codes(principal)
+        if not shows_codes and parameters.get("exact_code"):
+            raise role_denied(Capability.FAMILY_CODES)
         # Whose responses are read follows the site's mode (#2324), for
         # Administrators only (``shown_mode``): an old link's or form's mode
         # is refused, as an unknown field is.
@@ -293,7 +313,9 @@ def directory(request, campaign_id):
         def authorize(guard):
             """An earlier cookie, report or code match never grants stale access."""
             current = _principal(request, service.store, read_only=True)
-            if current.identity != principal.identity:
+            if current.identity != principal.identity or (
+                shows_codes and not codes(current)
+            ):
                 raise PermissionError("Directory access changed.")
             admit_mode(current, query.mode)
             admit_report_read(campaign_id)
@@ -303,7 +325,12 @@ def directory(request, campaign_id):
             nonlocal count, total, query
             rings = family_runtime()
             report = directory_page(
-                campaign_id, query, postal=postal, general=rings.general, mac=rings.mac
+                campaign_id,
+                query,
+                postal=postal,
+                general=rings.general,
+                mac=rings.mac,
+                codes=shows_codes,
             )
             moved = clamp_query(query, report["total"], PAGE_SIZE)
             if moved is not None:
@@ -314,6 +341,7 @@ def directory(request, campaign_id):
                     postal=postal,
                     general=rings.general,
                     mac=rings.mac,
+                    codes=shows_codes,
                 )
             count = len(report["rows"])
             total = report["total"]
@@ -324,7 +352,11 @@ def directory(request, campaign_id):
                 admit_campaign(campaign_id, mutating=True)
             except PermissionError:
                 mutable = False
-            testing = testing_codes_context(campaign_id, principal)
+            testing = (
+                testing_codes_context(campaign_id, principal)
+                if shows_codes
+                else {"testing_codes": False, "family_test_url": None}
+            )
             report_url = reverse("admin:family_directory")
             # The response columns the Response choice shows (#933):
             # Submissions follows the envelope number and the dates follow
@@ -379,7 +411,11 @@ def directory(request, campaign_id):
                         counts,
                         query.check != "any",
                         testing=query.mode == "testing",
+                        code=shows_codes,
                     ),
+                    # Codes, Open form, the Exact Family code filter and
+                    # the downloads (#3018).
+                    "show_codes": shows_codes,
                     # Where Back from an Open form tab returns (#529): this
                     # page, with its filters, sort and page.
                     "page_path": request.get_full_path(),

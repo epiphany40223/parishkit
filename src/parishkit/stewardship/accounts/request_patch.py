@@ -387,6 +387,11 @@ def _build_records(
                     and values.get("reminder_workgroup", "") is None
                 ):
                     existing["values"].pop("reminder_workgroup", None)
+                # Taking away the Family pledges designation (#3018), or a
+                # user's move off Staff, removes the optional key: a user
+                # without it has no key at all.
+                if section == "login_rules" and values.get("pledges", "") is None:
+                    existing["values"].pop("pledges", None)
                 # A daily digest's Compared with past campaigns (#1018) is
                 # saved only while on, so a complete schedule record (the
                 # Schedules form sends every key, including ``kind``) without
@@ -614,7 +619,8 @@ def _build_users_recovery_candidate(base, patch, *, candidate_id):
 
     Exactly one operation: it adds a new Administrator user, or raises one
     existing user who is not yet an Administrator to Administrator and
-    changes nothing else about them. Every other user and every other
+    changes nothing else about them, except that a designated Staff user's
+    ``pledges`` key comes off (#3018). Every other user and every other
     section stays as it was. Over a users bootstrap (#993), recovery during
     initial setup, the candidate stays a users bootstrap: the base's own
     schema, which ``_build_records`` also revalidates the base under. A
@@ -642,12 +648,15 @@ def _build_users_recovery_candidate(base, patch, *, candidate_id):
         ),
         None,
     )
+    # A raised Staff user's Family pledges key (#3018) must come off with
+    # the raise, since only Staff may carry it: exactly ``pledges: None``,
+    # and only when the key is there.
+    raised = {"role": "administrator"}
+    if old is not None and "pledges" in old:
+        raised["pledges"] = None
     if patch[0]["values"].get("role") != "administrator" or (
         old is not None
-        and (
-            old["role"] == "administrator"
-            or patch[0]["values"] != {"role": "administrator"}
-        )
+        and (old["role"] == "administrator" or patch[0]["values"] != raised)
     ):
         _invalid()
     return result

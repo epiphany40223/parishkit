@@ -1496,6 +1496,14 @@ only entries of the form `{kind: "user", id, email, name, role}`:
   characters; it is a label, not a link to a ParishSoft Member; and
 - `role`: exactly one of `ministry_leader`, `staff` and `administrator`. There
   is no empty role, no explicit deny, no domain and no grant provenance.
+- `pledges`: optional, and only `true` on a `staff` user: the
+  [Family pledges designation](../spec.md#family-pledges-designation)
+  ([#3018](https://github.com/epiphany40223/parishkit/issues/3018)). A user
+  without it has no `pledges` key, so the schema keeps one form per user and
+  configurations written before it stay valid under the same `users-v10`
+  name. An Administrator holds the designation by role and a Ministry leader
+  never does, so the key is refused on either; changing a designated user's
+  role away from Staff removes the key in the same change.
 
 Activation materializes each user as one row of the `AddressRule` projection
 (`stewardship_address_rule`), which gains `name` and `role` columns. Its
@@ -1504,7 +1512,14 @@ Activation materializes each user as one row of the `AddressRule` projection
 `["staff", "ministry_leader"]` and `ministry_leader` is
 `["ministry_leader"]`. A check constraint ties `roles` to `role`, so the two
 never disagree, and every SQL check that tests `roles` with `?` or `?|` keeps
-its meaning without restating the ladder. Python resolves an address to its
+its meaning without restating the ladder. A `pledges` boolean column
+(frozen migration 0228, default false) holds the designation; the policy
+projection trigger (`stewardship_policy_projection_v1`) requires it to match
+the YAML entry's key, and a check constraint (`address_rule_pledges`) allows
+it only on a `staff` row. `stewardship_pledges_authorized_v1(user)` answers
+whether a current, enabled portal user holds the designation now (an
+Administrator, or a designated Staff user) from this projection, and the
+SQL rechecks the designation names use it. Python resolves an address to its
 one user's role, or to nothing, and treats the roles as levels. The session
 admission, Ministry scope, export authorization and policy projection and
 completeness functions read only this projection.

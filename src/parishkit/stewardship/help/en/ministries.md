@@ -5,6 +5,10 @@ summary: See the Ministries in the latest ParishSoft data, and who leads them.
 pages: [ministries]
 roles: [administrator]
 phase: any
+covers:
+  - src/parishkit/stewardship/accounts/templates/stewardship/ministries-leaders.html
+  - src/parishkit/stewardship/accounts/templates/stewardship/ministries-catalog.html
+  - src/parishkit/stewardship/accounts/templates/stewardship/ministries-by-ministry.html
 ---
 
 This page lists the Ministries in the newest ParishSoft data and who leads

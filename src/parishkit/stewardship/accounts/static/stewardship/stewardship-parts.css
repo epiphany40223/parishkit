@@ -70,10 +70,9 @@
    colours, which drop the shadow and repaint the border, an outline inside
    the border marks it while focus is elsewhere. None of it changes the
    control's size (UI-R-011). A checkbox or radio is left out, as a native
-   box draws no border colour and would draw the shadow as a stray square.
-   Only a .choice-pair (below) or .repeat-days group carries a mark for
-   its refused boxes; the require-one groups and the schedule series
-   scope have only their error line for now (#3048). */
+   box draws no border colour and would draw the shadow as a stray square;
+   a binary choice and the refused groups below carry the mark instead
+   (#3048). */
 .page :where(input:not([type=checkbox], [type=radio]), select, textarea)[aria-invalid="true"] { border-color: var(--danger); box-shadow: inset 0 0 0 1px var(--danger); }
 .page :where(input:not([type=checkbox], [type=radio]), select, textarea)[aria-invalid="true"]:focus-visible { outline-offset: 2px; }
 @media (forced-colors: active) {
@@ -152,6 +151,35 @@ fieldset.choice-pair:has(input[aria-invalid="true"]) > .choice-pair-options { bo
   fieldset.choice-pair:has(input[aria-invalid="true"]) > .choice-pair-options { outline: 1px solid CanvasText; outline-offset: -2px; }
 }
 fieldset.choice-pair > .help { margin-top: var(--s1); }
+
+/* ---- A refused group of checkboxes or radios ----------------------------- */
+
+/* A native box draws no border colour, so a refused box is marked by its
+   group, never by colour alone (UI-A-006, UI-R-022, #3048), and the mark
+   moves nothing (UI-R-011). A group with its own edge and padding, the
+   schedule entry's series scope (schedule-series-scope.html), is marked as
+   a binary choice is: the error edge doubled by an inset shadow inside
+   its padding and, in forced colours, which drop the shadow, an outline
+   inside the border. A group with no edge or padding to double, the
+   repeat rule's days (#1915) and every data-require-one group of
+   checkboxes (refused by the server, or in place by ui-v1.js's
+   sayRequireOne or refuseAtFields), is outlined instead: a shadow there
+   would run under its legend and first box, while an outline takes no
+   room and forced colours repaint it rather than drop it. The outline
+   stands 1 px outside a box's focus ring (2 px wide, 2 px out), so the
+   two never merge into one band where a box sits flush with its group's
+   edge. A require-one group that holds the days is left to their
+   outline, so it is marked once. Two refusals mark no group yet (#3065):
+   Create the campaign's Basic Families choice, whose radios no message
+   describes, and Campaign settings' "at least one module", said only as
+   the form's error. :is() takes its most specific argument's weight,
+   (0,4,1) here, for every argument: a rule meant to restyle one of these
+   outlines must outweigh that. */
+fieldset.schedule-series:has(input[type=radio][aria-invalid="true"]) { border-color: var(--danger); box-shadow: inset 0 0 0 1px var(--danger); }
+@media (forced-colors: active) {
+  fieldset.schedule-series:has(input[type=radio][aria-invalid="true"]) { outline: 1px solid CanvasText; outline-offset: -2px; }
+}
+:is(.repeat-days:has(> label > input[aria-invalid="true"]), [data-require-one]:not(:has(.repeat-days)):has(input[type=checkbox][aria-invalid="true"])) { outline: 2px solid var(--danger); outline-offset: calc(var(--s1) + 1px); border-radius: var(--radius-sm); }
 
 /* ---- The "i" toggletip ----------------------------------------------------
    The shared toggletip (parishkit/toggletip.js and toggletip.css, which
@@ -680,10 +708,11 @@ ul.notice-body { margin: 0; padding-inline-start: var(--s5); }
 .time-reading { min-height: 1lh; margin: var(--s1) 0 0; color: var(--text-muted); font-size: var(--text-sm); }
 .time-reading.is-error { color: var(--danger); font-weight: 600; }
 /* The repeat rule's weekdays (components/repeat-rule.html) wrap side by
-   side; no day chosen outlines the group, which takes no room (#1915). */
+   side; no day chosen outlines the group, which takes no room (#1915; its
+   refused outline is with the other refused groups, after the binary
+   choice). */
 .repeat-days { display: flex; flex-wrap: wrap; column-gap: var(--s5); }
 .page .repeat-days > label { display: inline-flex; min-height: 1.5rem; font-weight: 400; }
-.repeat-days:has(> label > input[aria-invalid="true"]) { outline: 2px solid var(--danger); outline-offset: var(--s1); border-radius: var(--radius-sm); }
 /* A repeat rule's date list awaiting a newer answer: muted in place. */
 [data-repeat-preview][aria-busy="true"], [data-repeat-preview][aria-busy="true"] * { color: var(--text-muted); cursor: progress; }
 /* The schedule preview (components/occurrences.html): a day's times in

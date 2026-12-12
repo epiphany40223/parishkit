@@ -18,11 +18,16 @@ Roles are levels, each including everything below it:
 - Staff: also sees every Ministry.
 - Administrator: can see and change everything, including users.
 
+A Staff user may also be given Family pledges: they then see each Family's
+pledge, its code and Open form, and the Pledges review work. Other Staff see
+campaign totals only. Administrators always have it; Ministry leaders can't.
+
 ## Add or change a user {#change}
 
 1. Choose **New user**, or a user's Edit icon.
 2. For a new user, enter the **Email**: ParishSoft names that list the address
-   are suggested for the Name. Choose the role.
+   are suggested for the Name. Choose the role, and for Staff whether they
+   **Can see individual Family pledges**.
 3. Choose **Add the user**, or **Save** on Edit user, check the change and
    choose **Apply**. Nothing takes effect until the status says Applied.
 

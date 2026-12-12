@@ -180,11 +180,31 @@ RETURNS boolean LANGUAGE sql STABLE SET search_path TO pg_catalog,public,pg_temp
             stewardship_ministry_scope_authorized_v1(user_uuid,request.authorization_scope)
         WHEN request.report='family_timeline' THEN
             -- One Family's full timeline is the page's view of Administrators
-            -- and Staff (#1799), for the requester as for anyone else.
-            stewardship_export_authorized_v1(user_uuid)
+            -- and Staff (#1799), for the requester as for anyone else. A file
+            -- requested by someone who held the Family pledges designation
+            -- (#3018, migration 0228) under the configuration it was
+            -- requested under may hold the Family's code and pledge lines,
+            -- so it then needs the designation now too: a requester who
+            -- loses it can no longer download it. (The role check stays
+            -- last: migration 0144's check reads it beside campaign_archive.)
+            (stewardship_pledges_authorized_v1(user_uuid) OR NOT EXISTS(
+                SELECT 1 FROM stewardship_portal_user u
+                JOIN stewardship_address_rule a
+                    ON a.configuration_id=request.configuration_id AND a.email=lower(u.email)
+                WHERE u.id=request.requester_id
+                  AND (a.roles OPERATOR(pg_catalog.?) 'administrator'
+                      OR (a.pledges AND a.roles OPERATOR(pg_catalog.?) 'staff'))))
+            AND stewardship_export_authorized_v1(user_uuid)
         WHEN request.report='campaign_archive' THEN
             -- The campaign archive workbook holds each Family's giving
             -- (migration 0084): Administrators only, as Past campaigns.
             stewardship_export_authorized_v1(user_uuid,true)
+        WHEN request.report IN ('financial','family_directory','postal_outreach') THEN
+            -- Each Family's pledge, or each Family's code (#3018, migration
+            -- 0228): the Family pledges designation, for the requester as
+            -- for anyone else, so a requester who loses it can no longer
+            -- download an earlier file. (After campaign_archive: migration
+            -- 0144's check reads the two arms before it as adjacent.)
+            stewardship_pledges_authorized_v1(user_uuid)
         ELSE stewardship_export_authorized_v1(user_uuid) END
 $$;

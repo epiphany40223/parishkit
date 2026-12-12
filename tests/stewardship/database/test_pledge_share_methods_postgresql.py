@@ -39,7 +39,7 @@ from parishkit.stewardship.web.review_worklist import StaleDecision, WorklistDec
 
 from ..sql_operators import bare_operators
 from ..test_financial_answers import CHECK, OTHER
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_pledge_review_postgresql import Actor, admin, decide, pledged, state
 
 pytestmark = pytest.mark.django_db(transaction=True)

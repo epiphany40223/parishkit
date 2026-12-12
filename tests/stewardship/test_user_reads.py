@@ -64,6 +64,7 @@ def test_rules_form_lists_granting_address_rules_with_their_highest_role():
             "email": "admin@example.org",
             "name": None,
             "role": "administrator",
+            "pledges": False,
             "last_login": None,
             "identities": [],
         },
@@ -72,6 +73,7 @@ def test_rules_form_lists_granting_address_rules_with_their_highest_role():
             "email": "staff@example.org",
             "name": None,
             "role": "staff",
+            "pledges": False,
             "last_login": LATE,
             # Every recorded identity of the address, in ID order, for the
             # row's sign-in activity and Edit user's disabled line.
@@ -100,6 +102,11 @@ def test_users_form_lists_every_user_with_its_name():
         ("leader@example.org", "Smith, Ann", "ministry_leader"),
     ]
     assert rows[1]["last_login"] == EARLY
+    # A designated Staff user's row carries the Family pledges chip (#3018).
+    designated = user("staff@example.org", "staff", "Staff")
+    designated["values"]["pledges"] = True
+    (row,) = user_list([designated], [])
+    assert row["pledges"] is True
 
 
 def test_users_sort_as_the_users_table():

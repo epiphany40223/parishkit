@@ -24,10 +24,10 @@ from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.responses.baselines import issue_baseline
 
 from .auth_builders import unguarded
-from .test_background_grants_postgresql import task_login
-from .test_cleanup_tasks_postgresql import queued, run
-from .test_family_auth_postgresql import login
-from .test_runtime_auth_grants_postgresql import web_login
+from .cleanup_builders import queued, run
+from .response_builders import login
+from .role_grants import web_login
+from .task_logins import task_login
 
 pytestmark = pytest.mark.django_db(transaction=True)
 FAMILY = "/family/presence"

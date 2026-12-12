@@ -16,6 +16,7 @@ from parishkit.stewardship.web.content import MAX_IMAGE_BYTES
 
 from .auth_builders import signed_in, stale_sign_in
 from .automation_builders import post
+from .role_grants import web_login
 from .test_admin_refusal_log_postgresql import entries, user_id
 from .test_artwork_views_postgresql import draft, staged
 from .test_bootstrap_postgresql import bootstrapped  # noqa: F401
@@ -25,7 +26,6 @@ from .test_branding_views_postgresql import (
     upload,
 )
 from .test_branding_views_postgresql import post as post_files
-from .test_runtime_auth_grants_postgresql import web_login
 from .test_setup_views_postgresql import post as setup_post
 from .test_setup_views_postgresql import setup_http, started  # noqa: F401
 

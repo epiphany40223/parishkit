@@ -20,7 +20,8 @@
 #   - it refuses unless ROOT carries the local marker and YAML says
 #     `profile: local`, so it can never run on another deployment;
 #   - IMAGE is the LOCAL image tag built inside the VM, which must exist
-#     already; nothing is pulled and no registry digest is checked;
+#     already; it is not pulled and no registry digest is checked (a
+#     PostgreSQL, Valkey or Caddy image that moves is still fetched);
 #   - the backup is still required, but LOCAL has no off-host target, so
 #     an off-site state of not_configured is accepted alongside uploaded;
 #   - the off-site uploader's contract checks (#235: the backup profile's
@@ -111,6 +112,8 @@ echo "Log: $log"
 # direction is taken (runbook, step 6 and Rollback).
 phase=prepare
 resumed=0
+# Where the last lines send whoever rolls back a run that left web down.
+roll_back="runbook, Rollback"
 work=$(mktemp -d)
 finish() {
     rc=$?
@@ -137,7 +140,7 @@ finish() {
                 echo "==> Failed before the retarget, with web already stopped when this run began:"
                 echo "    nothing is started; caddy serves the maintenance page. Re-run with the same"
                 echo "    digest (with the STEWARDSHIP_USERS_* variables if the release notes announce"
-                echo "    the users upgrade), or roll back (runbook, Rollback)."
+                echo "    the users upgrade), or roll back ($roll_back)."
             elif [ "$phase" = background ]; then
                 echo "==> Failed before web stopped; restarting the background services."
                 restart_background
@@ -162,7 +165,7 @@ finish() {
                     echo "    Re-run the rollback with the same digest, or upgrade again; if retarget-image"
                     echo "    refused, see the runbook's Rollback section (a field the newer release added)."
                 else
-                    echo "    Re-run with the same digest, or roll back (runbook, Rollback)."
+                    echo "    Re-run with the same digest, or roll back ($roll_back)."
                 fi ;;
         esac
     fi
@@ -646,7 +649,7 @@ layout_full_stop() {
         return 1
     }
     rows=$(layout_containers) || return 1
-    layout_busy "$rows" "nothing was stopped." || return 1
+    layout_busy "$rows" "postgres and valkey were not stopped." || return 1
     # Through Compose, for their own stop grace periods (PostgreSQL's
     # shutdown checkpoint); the rest stopped already or stop in a minute.
     layout_limited 600 "stopping postgres and valkey" "${dc[@]}" stop postgres valkey >/dev/null || return 1
@@ -934,6 +937,177 @@ copy_lock_take() {
 }
 # END off-site copy lock (#235).
 
+# The images of postgres, valkey and caddy (#3126; operations specification,
+# "Production upgrades", *Service images*). Nothing else in an upgrade
+# recreates postgres or valkey, so a release that only moves one of their
+# pinned images would leave the old container running. Step 1 compares the
+# running containers with the images the target release pins, and fetches
+# what moves, while the site is up; step 3 recreates what moved; step 6
+# checks what runs. Only this script uses these, so they are not in the
+# blocks shared with pk-restore.
+image_digest() {
+    # image_digest REFERENCE: print the sha256 digest REFERENCE pins:
+    # NAME@sha256:HEX, or LOCAL's derived fake-clock image, whose tag is its
+    # base image's digest (local.clock.faketime_image). Fails for any other
+    # reference, an empty one included.
+    local pinned='(@sha256:|^parishkit-stewardship-local-faketime-[a-z]+:)([0-9a-f]{64})$'
+    [[ $1 =~ $pinned ]] || return 1
+    echo "${BASH_REMATCH[2]}"
+}
+rendered_image() {
+    # The image the Compose file renders for service $1. In fake-clock mode
+    # this is the base image of the override's derived one, whose tag carries
+    # the same digest.
+    jq -r --arg service "$1" '.services[$service].image // empty' "$compose"
+}
+image_change() {
+    # image_change SERVICE REFERENCE: compare the image Docker says SERVICE's
+    # container was created from with REFERENCE, by digest. Sets
+    # image_differs to one line saying what differs, and leaves it empty only
+    # when exactly one container runs, is healthy, and both digests were
+    # read and agree; sets image_running to that container's own reference.
+    # A digest or an inspection that cannot be read says so and fails: it
+    # is never "no difference". The inspection stays in
+    # $work/service-SERVICE.json for image_can_move.
+    local service=$1 reference=$2 ids rows want have
+    image_differs=""
+    image_running=""
+    want=$(image_digest "$reference") ||
+        { echo "The release names no image digest for $service ('$reference')." >&2; return 1; }
+    ids=$(limited "$query_limit" "finding the $service container" docker ps --all --quiet \
+        --filter "label=com.docker.compose.project=$project" \
+        --filter "label=com.docker.compose.service=$service" \
+        --filter "label=com.docker.compose.oneoff=False") ||
+        { echo "Could not ask Docker for the $service container." >&2; return 1; }
+    if [ -z "$ids" ]; then
+        echo '[]' >"$work/service-$service.json"
+        image_differs="$service has no container"
+        return 0
+    fi
+    # shellcheck disable=SC2086 # one container id per word
+    limited "$query_limit" "inspecting the $service container" \
+        docker inspect $ids >"$work/service-$service.json" ||
+        { echo "Could not inspect the $service container." >&2; return 1; }
+    # One line per container: its state, then its image reference. A run
+    # whose new image did not start leaves a container that Docker calls
+    # running AND restarting, or briefly "starting" again: only a healthy
+    # one counts (one without a health check does too), so that the repeat
+    # does not take it for done.
+    rows=$(jq -er '.[] | .State as $state
+        | (if $state.Restarting == true then "restarting"
+           elif $state.Running != true then "stopped"
+           else ($state.Health.Status // "none" | if . == "none" then "healthy" else . end)
+           end) + " " + (.Config.Image // "")' "$work/service-$service.json") ||
+        { echo "Could not read Docker's answer about the $service container." >&2; return 1; }
+    case "$rows" in
+        *"$NEWLINE"*) image_differs="$service has several containers"; return 0 ;;
+        "healthy "*) ;;
+        "stopped "*) image_differs="$service is not running"; return 0 ;;
+        *) image_differs="$service is ${rows%% *}"; return 0 ;; # restarting, unhealthy, starting
+    esac
+    have=$(image_digest "${rows#healthy }") ||
+        { echo "Docker names no image digest for the running $service container ('${rows#healthy }')." >&2; return 1; }
+    image_running=${rows#healthy }
+    [ "$have" = "$want" ] || image_differs="$service runs $image_running, not the release's $reference"
+}
+image_fetch() {
+    # image_fetch REFERENCE: have the image on this host, pulling it only
+    # when it is missing (a repeat or a rollback needs no registry for it),
+    # and leave its inspection in $work/image.json for image_can_move.
+    limited "$query_limit" "looking for $1" docker image inspect "$1" >"$work/image.json" 2>/dev/null && return 0
+    limited "$pull_limit" "pulling $1" docker pull --quiet "$1" >/dev/null &&
+        limited "$query_limit" "inspecting $1" docker image inspect "$1" >"$work/image.json"
+}
+image_declares() {
+    # image_declares NAME FILE: the environment variable NAME that the
+    # container or image inspected in FILE was built with, or nothing.
+    jq -r --arg name "$1=" \
+        '[.[0].Config.Env[]? | select(startswith($name)) | ltrimstr($name)][0] // empty' "$2"
+}
+image_can_move() {
+    # image_can_move SERVICE REFERENCE: after image_change and image_fetch,
+    # whether SERVICE's data can be opened by REFERENCE. The official images
+    # name their version in PG_MAJOR and VALKEY_VERSION, which the container
+    # carries too. Refuses, saying why:
+    # - another PostgreSQL major version, either way: each version's image
+    #   keeps its data in a directory of its own (PGDATA names the version),
+    #   so it would not fail but start on another, usually EMPTY, database;
+    # - another Debian release under the same major version (the pgdgNN in
+    #   PG_VERSION): its C library may sort text differently, which breaks
+    #   the text indexes without an error;
+    # - an older Valkey line (9.2 to 9.1): it may refuse the newer line's
+    #   data files and not start;
+    # - a version that cannot be told.
+    # With no container left there is nothing to compare. For postgres that
+    # is a full stop that stopped partway, and the run that began it passed
+    # this check; for valkey also the runbook's way past the second refusal.
+    local service=$1 reference=$2 name have want debian='pgdg[0-9]+' line='^([0-9]{1,4})\.([0-9]{1,4})(\.|$)' have_line want_line
+    case "$service" in
+        postgres) name=PG_MAJOR ;;
+        valkey) name=VALKEY_VERSION ;;
+        *) return 0 ;;
+    esac
+    [ "$(jq length "$work/service-$service.json")" != 0 ] || return 0
+    have=$(image_declares "$name" "$work/service-$service.json")
+    want=$(image_declares "$name" "$work/image.json")
+    if [ "$service" = postgres ]; then
+        if [[ $have =~ ^[0-9]+$ ]] && [ "$have" = "$want" ]; then
+            # The same major version: compare the Debian releases instead.
+            have=$(image_declares PG_VERSION "$work/service-$service.json")
+            want=$(image_declares PG_VERSION "$work/image.json")
+            if [[ $have =~ $debian ]]; then
+                have=${BASH_REMATCH[0]}
+                if [[ $want =~ $debian ]]; then
+                    want=${BASH_REMATCH[0]}
+                    [ "$have" != "$want" ] || return 0
+                    echo "This $mode would move PostgreSQL to an image built on another Debian release" >&2
+                    echo "($have to $want), which may sort text differently: its text indexes must be" >&2
+                    echo "rebuilt, which this script does not do." >&2
+                    echo "Follow the release notes; see $runbook#service-images-3126." >&2
+                    return 1
+                fi
+            fi
+        elif [[ $have =~ ^[0-9]+$ ]] && [[ $want =~ ^[0-9]+$ ]]; then
+            echo "This $mode would move PostgreSQL from major version $have to $want. That needs a data" >&2
+            echo "upgrade of its own, which this script does not do: the new image would not open" >&2
+            echo "this database but start on another data directory, usually an empty one." >&2
+            echo "Follow the release notes; see $runbook#service-images-3126." >&2
+            return 1
+        fi
+    elif [[ $have =~ $line ]]; then
+        have_line=$((10#${BASH_REMATCH[1]} * 10000 + 10#${BASH_REMATCH[2]}))
+        if [[ $want =~ $line ]]; then
+            want_line=$((10#${BASH_REMATCH[1]} * 10000 + 10#${BASH_REMATCH[2]}))
+            [ "$want_line" -lt "$have_line" ] || return 0
+            echo "This $mode would move Valkey back from $have to $want, which may refuse the newer" >&2
+            echo "version's data files and not start. See $runbook#service-images-3126" >&2
+            echo "for how to give it an empty data directory first." >&2
+            return 1
+        fi
+    fi
+    echo "Could not tell which $service version the move is from or to (running: ${have:-unknown}," >&2
+    echo "$reference: ${want:-unknown}), so it cannot be shown to be safe." >&2
+    return 1
+}
+
+postgres_down() {
+    # Whether the Compose file's postgres is known not to run healthy;
+    # image_differs then says how. Not when it only runs another image.
+    image_change postgres "$(rendered_image postgres)" || return 1
+    [ -n "$image_differs" ] && [[ $image_differs != "postgres runs "* ]]
+}
+put_back_first() {
+    # Once the full stop may have left postgres down: what a rollback needs,
+    # which is never a database restore.
+    echo "If postgres does not start on its image, that alone is no reason to restore the" >&2
+    echo "database: a rollback first needs the previous images put back by hand; see" >&2
+    echo "$runbook#service-images-3126." >&2
+    roll_back="runbook, Service images, first"
+}
+limiter_note() {
+    echo "    valkey restarted: expect one \"Login rate limiter state was lost\" alert (limiter_state_lost), which clears by itself about five minutes after web starts"
+}
+
 # The offline phase holds the off-site copy lock (after step 1, below) with
 # util-linux flock; refuse now, before step 1's backup and copy, as
 # pk-restore does, rather than find it missing hours later.
@@ -996,11 +1170,32 @@ if [ "$resumed" = 1 ]; then
     phase=stopped
     changes=$(layout_changes) ||
         { echo "Could not compare the database layout with what Docker runs; refusing." >&2; exit 1; }
+    why="the database layout changes"
+    # layout_changes takes a postgres that keeps crashing (Docker calls it
+    # running) for a running one; step 1 would then blame the schema.
+    if [ -z "$changes" ] && postgres_down; then
+        why="postgres does not run"
+        changes=$image_differs
+    fi
     if [ -n "$changes" ]; then
-        step "Finishing the full stop an earlier run began (the database layout changes)"
+        step "Finishing the full stop an earlier run began ($why)"
         printf '%s\n' "$changes" | sed 's/^/    /'
-        layout_full_stop ||
-            { echo "The full stop did not finish; caddy serves the maintenance page. Fix the cause and repeat." >&2; exit 1; }
+        # The full stop starts the file's postgres image, so it must open
+        # this data (the earlier run checked; a file retargeted by hand was
+        # not). Nothing has stopped yet.
+        reference=$(rendered_image postgres)
+        if ! image_change postgres "$reference" ||
+            { [ -n "$image_differs" ] && ! { image_fetch "$reference" && image_can_move postgres "$reference"; }; }; then
+            echo "Could not show that postgres can start on $reference; refusing the full stop." >&2
+            exit 1
+        fi
+        if ! layout_full_stop; then
+            echo "The full stop did not finish; caddy serves the maintenance page. Fix the cause and repeat" >&2
+            echo "(a one-off container that still ran: wait a minute)." >&2
+            put_back_first
+            exit 1
+        fi
+        limiter_note
     fi
 fi
 
@@ -1204,6 +1399,35 @@ else
         { echo "The pulled image does not carry $image; refusing." >&2; exit 1; }
 fi
 
+# The images the target release pins for postgres, valkey and caddy (#3126),
+# asked of the release itself: the running Compose file names the previous
+# release's, or, after an upgrade that moved none of them, an image nothing
+# runs. Every release has these three constants, so a rollback can ask too.
+# Named like a one-off, so a kill at the limit or a signal's trap removes the
+# container. Any failure here, a failed pull included, leaves the site as it
+# was. Prints nothing when every service already runs its image.
+oneoff_name=$oneoff_prefix-service-images
+rc=0
+limited "$render_limit" "asking the release for its service images" "${isolated[@]}" --name "$oneoff_name" \
+    --entrypoint python "$image" -c 'import json; from parishkit.stewardship import runtime_topology as t; print(json.dumps({"postgres": t.POSTGRES_IMAGE, "valkey": t.VALKEY_IMAGE, "caddy": t.CADDY_IMAGE}))' \
+    </dev/null >"$work/service-images.json" || rc=$?
+oneoff_name=""
+[ "$rc" -eq 0 ] || { echo "Could not ask $image which service images it pins; refusing." >&2; exit 1; }
+for service in postgres valkey caddy; do
+    reference=$(jq -r --arg service "$service" '.[$service] // empty' "$work/service-images.json") ||
+        { echo "Could not read the service images $image pins; refusing." >&2; exit 1; }
+    image_change "$service" "$reference" ||
+        { echo "Could not compare the image $service runs with the release's; refusing." >&2; exit 1; }
+    [ -n "$image_differs" ] || continue
+    case "$image_differs" in
+        "$service runs "*) step "1. Fetching the image $service moves to" ;;
+        *) step "1. Checking the release's image for $service" ;;
+    esac
+    echo "    $image_differs"
+    image_fetch "$reference" || { echo "Could not fetch $reference; refusing." >&2; exit 1; }
+    image_can_move "$service" "$reference" || { echo "Refusing the $mode." >&2; exit 1; }
+done
+
 # An upgrade collects the new release's static tree; a rollback reuses the
 # tree the upgrade kept for the previous release when it is still there and
 # holds files (the static storage keeps no manifest to verify against, so
@@ -1256,6 +1480,11 @@ check() {
 refuse_rollback() {
     # An image-only rollback is possible only when the schema and every
     # runtime grant already match the previous image (runbook, Rollback).
+    if postgres_down; then
+        echo "$image_differs, so it could not answer the previous image's upgrade check." >&2
+        put_back_first
+        exit 1
+    fi
     echo "The previous image's upgrade check answered: $(head -3 <<<"$1")" >&2
     echo "The schema or a grant differs from what $image expects, so an image-only" >&2
     echo "rollback is not possible; this script never restores a database." >&2
@@ -2080,17 +2309,62 @@ fi
 # with the rendered networks and command, before anything else needs them.
 # Later upgrades find nothing to change. A failure leaves caddy's maintenance
 # page up (phase offline), and the run is safe to repeat.
+#
+# The same full stop recreates postgres when its image moved (#3126). When
+# only valkey's did, valkey is recreated alone and postgres keeps running,
+# which takes seconds: the only services that sign in to it are stopped, no
+# one-off has a route to it, and its data is a bind mount (pk-restore's step
+# 8 recreates it the same way). Step 1 fetched the images and refused a move
+# the data would not survive.
 changes=$(layout_changes) ||
     { echo "Could not compare the database layout with what Docker runs; the maintenance page stays up." >&2; exit 1; }
-if [ -n "$changes" ]; then
-    step "3. Full stop: the database layout changes (networks or PostgreSQL's command)"
-    printf '%s\n' "$changes" | sed 's/^/    /'
+compare_stores() {
+    # Set postgres_move and valkey_move to what differs, or stop the run.
+    image_change postgres "$(rendered_image postgres)" && postgres_move=$image_differs &&
+        image_change valkey "$(rendered_image valkey)" && valkey_move=$image_differs && return 0
+    echo "Could not compare the images postgres and valkey run with the rendered ones; the maintenance page stays up." >&2
+    exit 1
+}
+compare_stores
+if [ -n "$changes$postgres_move" ]; then
+    if [ -n "$changes" ]; then
+        step "3. Full stop: the database layout changes (networks or PostgreSQL's command)"
+        printf '%s\n' "$changes" | sed 's/^/    /'
+    else
+        step "3. Full stop: PostgreSQL's image changes"
+    fi
+    for move in "$postgres_move" "$valkey_move"; do
+        [ -z "$move" ] || echo "    $move"
+    done
     if ! layout_full_stop; then
         echo "The full stop did not finish; caddy serves the maintenance page. Fix the cause" >&2
-        echo "and repeat the $mode with the same digest ($runbook, Database connection sources)." >&2
+        echo "(a one-off container that still ran: wait a minute) and repeat the $mode with" >&2
+        echo "the same digest ($runbook, Database connection sources)." >&2
+        put_back_first
         exit 1
     fi
     echo "    postgres and valkey run with the rendered networks and command"
+elif [ -n "$valkey_move" ]; then
+    step "3. Recreating valkey on its new image (postgres keeps running)"
+    echo "    $valkey_move"
+    if ! compose_quiet "$up_limit" "recreating valkey" \
+        up --detach --wait --wait-timeout "$wait_timeout" --force-recreate --no-deps valkey; then
+        echo "valkey did not start on its new image; caddy serves the maintenance page. Fix the" >&2
+        echo "cause and repeat the $mode with the same digest, or roll back; see" >&2
+        echo "$runbook#service-images-3126." >&2
+        exit 1
+    fi
+fi
+if [ -n "$changes$postgres_move$valkey_move" ]; then
+    compare_stores
+    if [ -n "$postgres_move$valkey_move" ]; then
+        echo "postgres and valkey were recreated but do not run the rendered images; the maintenance page stays up:" >&2
+        for move in "$postgres_move" "$valkey_move"; do
+            [ -z "$move" ] || echo "    $move" >&2
+        done
+        exit 1
+    fi
+    limiter_note
 fi
 
 # PostgreSQL's per-login source rules (#2111): with the full stop above
@@ -2323,6 +2597,26 @@ for id in $(limited "$query_limit" "listing the project's containers" "${dc[@]}"
     case "$value" in ""|"PARISHKIT_DEBUG_LOGGING=$debug") ;; *) problems+=("$name: $value") ;; esac
 done
 [ "$(jq -r '.services.web.image' "$compose")" = "$image" ] || problems+=("web does not name $image")
+# What postgres, valkey and caddy really run (#3126), from Docker and not
+# from the Compose file, which names the new image whether or not it runs.
+running_images=""
+for service in postgres valkey caddy; do
+    if ! image_change "$service" "$(rendered_image "$service")"; then
+        problems+=("$service: could not compare the image it runs with the rendered one (above)")
+    elif [ -n "$image_differs" ]; then
+        problems+=("$image_differs")
+    fi
+    # The container's own reference without its digest, then the digest's
+    # first 12 digits: "postgres:18.7-trixie (0123456789ab)".
+    label=unknown
+    if [ -n "$image_running" ]; then
+        digest=$(image_digest "$image_running")
+        label=${image_running%":$digest"}
+        label="${label%@sha256} (${digest:0:12})"
+    fi
+    running_images+="${running_images:+, }$service $label"
+done
+echo "    service images: $running_images"
 if [ "$mode" = upgrade ]; then
     # The worker drains preparation and the mail consumers send in batches
     # of B; both must render the batch carried over. With none carried, the

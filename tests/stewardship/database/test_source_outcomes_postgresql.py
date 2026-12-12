@@ -28,13 +28,11 @@ from parishkit.stewardship.source.snapshots import promote_snapshot
 from parishkit.stewardship.storage import StaleRecordError, StorageInvariantError
 
 from .campaign_builders import add_draft, restored_runtime
-from .source_builders import running_source_task
+from .source_builders import command, delay, permit, running_source_task
+from .taskrun_builders import act
 from .test_source_attempts_postgresql import setup, stage
-from .test_source_leases_postgresql import delay
 from .test_source_requests_postgresql import claim as claim_request
-from .test_source_requests_postgresql import command
-from .test_source_snapshots_postgresql import permit
-from .test_taskrun_postgresql import act, expire
+from .test_taskrun_postgresql import expire
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

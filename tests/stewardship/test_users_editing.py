@@ -149,6 +149,60 @@ def test_admin_edits_refuse_what_the_users_form_forbids(operation):
         edit(users_version(), operation)
 
 
+def test_the_family_pledges_key_is_a_staff_users_and_comes_off_with_none():
+    """The designation (#3018): ``pledges: true`` on a Staff user only; an
+    update of None removes the key."""
+    designate = {"operation": "update", "id": STAFF["id"], "values": {"pledges": True}}
+    granted = edit(users_version(), designate)
+    rows = granted.candidate.document()["sections"]["login_rules"]
+    staff = next(row for row in rows if row["id"] == STAFF["id"])
+    assert staff["values"]["pledges"] is True
+    taken = edit(
+        granted.candidate,
+        {"operation": "update", "id": STAFF["id"], "values": {"pledges": None}},
+    )
+    rows = taken.candidate.document()["sections"]["login_rules"]
+    assert "pledges" not in next(r for r in rows if r["id"] == STAFF["id"])["values"]
+    for operation in (
+        # Never on an Administrator or a Ministry leader, and only true.
+        {"operation": "update", "id": ADMIN["id"], "values": {"pledges": True}},
+        {"operation": "update", "id": STAFF["id"], "values": {"pledges": False}},
+        {
+            "operation": "add",
+            "id": str(uuid4()),
+            "values": {
+                "kind": "user",
+                "email": "leader@example.org",
+                "name": "Leader",
+                "role": "ministry_leader",
+                "pledges": True,
+            },
+        },
+    ):
+        with pytest.raises(ConfigError):
+            edit(users_version(), operation)
+    # A designated Staff user made Administrator keeps no key: the role
+    # alone gives it.
+    with pytest.raises(ConfigError):
+        edit(
+            granted.candidate,
+            {
+                "operation": "update",
+                "id": STAFF["id"],
+                "values": {"role": "administrator"},
+            },
+        )
+    promoted = edit(
+        granted.candidate,
+        {
+            "operation": "update",
+            "id": STAFF["id"],
+            "values": {"role": "administrator", "pledges": None},
+        },
+    )
+    assert roles_of(promoted)["staff@example.org"] == ("Staff, Sam", "administrator")
+
+
 def test_an_ordinary_edit_never_converts_sign_in_rules():
     """Adding a user to a configuration of sign-in rules is refused."""
     with pytest.raises(ConfigError):
@@ -229,6 +283,45 @@ def test_recovery_raises_an_existing_user_and_keeps_everything_else():
         recover(users_version(), "staff@example.org", name="Someone Else")
     with pytest.raises(ConfigError, match="already an Administrator"):
         recover(users_version(), "admin@example.org")
+
+
+def test_recovery_raises_a_designated_staff_user_and_drops_the_pledges_key():
+    """A designated Staff user (#3018) recovers: the key comes off exactly."""
+    designated = {**STAFF, "values": {**STAFF["values"], "pledges": True}}
+    patch, result = recover(users_version(ADMIN, designated), "staff@example.org")
+    assert patch[0]["values"] == {"role": "administrator", "pledges": None}
+    rows = result.candidate.document()["sections"]["login_rules"]
+    staff = next(row for row in rows if row["id"] == STAFF["id"])
+    assert staff["values"] == {
+        "kind": "user",
+        "email": "staff@example.org",
+        "name": "Staff, Sam",
+        "role": "administrator",
+    }
+    # The format admits the key's removal only where the key is, and only
+    # as None: an undesignated user's raise stays exactly the role.
+    for base, values in (
+        (users_version(), {"role": "administrator", "pledges": None}),
+        (users_version(ADMIN, designated), {"role": "administrator"}),
+        (
+            users_version(ADMIN, designated),
+            {"role": "administrator", "pledges": True},
+        ),
+    ):
+        with pytest.raises(ConfigError):
+            build_candidate(
+                base,
+                [
+                    {
+                        "operation": "update",
+                        "section": "login_rules",
+                        "id": STAFF["id"],
+                        "values": values,
+                    }
+                ],
+                candidate_id=uuid4(),
+                request_schema=users.RECOVERY_SCHEMA,
+            )
 
 
 @pytest.mark.parametrize(

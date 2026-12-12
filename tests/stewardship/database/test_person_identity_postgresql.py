@@ -33,8 +33,8 @@ from ..policy_factory import user
 from ..test_outbox_validation import rendering
 from .admin_cli_helpers.status import admin, one  # noqa: F401
 from .auth_builders import signed_in
+from .outbox_builders import permit
 from .response_builders import activate_response_service
-from .test_outbox_postgresql import permit
 from .test_sent_mail_postgresql import call_as
 from .test_timelines_postgresql import as_web
 from .test_user_timelines_postgresql import get, timeline_path, update

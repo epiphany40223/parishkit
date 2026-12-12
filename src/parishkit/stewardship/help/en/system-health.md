@@ -5,6 +5,17 @@ summary: See whether mail, ParishSoft refreshes, backups and the services are wo
 pages: [system_health]
 roles: [administrator]
 phase: any
+covers:
+  - src/parishkit/stewardship/accounts/templates/stewardship/system-health-panel-backups.html
+  - src/parishkit/stewardship/accounts/templates/stewardship/system-health-panel-debug.html
+  - src/parishkit/stewardship/accounts/templates/stewardship/system-health-panel-mail.html
+  - src/parishkit/stewardship/accounts/templates/stewardship/system-health-panel-resave.html
+  - src/parishkit/stewardship/accounts/templates/stewardship/system-health-panel-source.html
+  - src/parishkit/stewardship/accounts/templates/stewardship/system-health-panel-source-form.html
+  - src/parishkit/stewardship/accounts/templates/stewardship/system-health-panel-version.html
+  - src/parishkit/stewardship/accounts/templates/stewardship/system-health-loaded-tip.html
+  - src/parishkit/stewardship/accounts/templates/stewardship/parishsoft-unlisted-giving.html
+  - src/parishkit/stewardship/accounts/templates/stewardship/parishsoft-unlisted-owner.html
 ---
 
 The line at the top says whether everything is working. Each area below is a

@@ -39,15 +39,12 @@ from parishkit.stewardship.jobs.storage import _status
 
 from .auth_builders import signed_in
 from .campaign_builders import campaign_clock, complete_empty_catchup
+from .family_mail_builders import deliver, family_owner
 from .response_builders import activate_response_service, response_source
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_family_mail_dispatch_postgresql import prepare
 from .test_family_mail_preparation_postgresql import family_mail  # noqa: F401
-from .test_family_mail_worker_postgresql import (  # noqa: F401
-    deliver,
-    dispatch_worker,
-    family_owner,
-)
+from .test_family_mail_worker_postgresql import dispatch_worker  # noqa: F401
 from .test_recipient_suppressions_postgresql import refresh
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -281,7 +278,8 @@ def test_an_abandoned_follow_up_is_unknown_and_never_resent(
 ):
     """A worker lost after "submitting" commits leaves the outcome unknown:
     recovery records that, after the provider deadline, and never sends."""
-    from .test_taskrun_postgresql import act, expire
+    from .taskrun_builders import act
+    from .test_taskrun_postgresql import expire
 
     monkeypatch.setattr(address_retry, "PROVIDER_SECONDS", 1)
     with campaign_clock(ScheduleDefinition.objects.get().current_revision.due_at):
@@ -581,7 +579,8 @@ def later_reminder(harness, family_id, *, accepted):
     from parishkit.stewardship.jobs.outbox_validation import DeliveryIdentity
 
     from ..test_outbox_validation import rendering
-    from .test_outbox_postgresql import change, permit, submit
+    from .outbox_builders import change, permit
+    from .test_outbox_postgresql import submit
 
     key = uuid4()
     later = create_message(

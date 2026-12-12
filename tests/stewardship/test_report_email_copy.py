@@ -27,7 +27,7 @@ from parishkit.stewardship.reports.report_email_copy import (
 from parishkit.stewardship.storage import StorageInvariantError
 from parishkit.stewardship.web.stat_tiles import UNKNOWN
 
-from .test_participation_rendering import document as participation
+from .participation_samples import document as participation
 
 TEMPLATES = Path(__file__).parents[2] / "src/parishkit/stewardship/accounts/templates"
 SEND = "/admin/mail/report-emails/sends/5d1e0c63-55a5-4b8f-9d36-1d8f0fdf2a11/"

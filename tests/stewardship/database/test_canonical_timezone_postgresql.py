@@ -22,7 +22,7 @@ from parishkit.stewardship.schema_primitives import timezone_links, timezone_nam
 
 from .. import configuration_factory
 from .campaign_builders import campaign_clock
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_campaign_comparison_postgresql import (  # noqa: F401
     first_day,
     scenario,

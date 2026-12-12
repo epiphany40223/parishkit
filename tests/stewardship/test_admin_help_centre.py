@@ -349,16 +349,20 @@ def test_topics_are_grouped_by_menu_group_in_its_order(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "slug,kind,words",
+    "slug,actor,kind,words",
     [
-        ("connect-parishsoft", RoleDenied, "for Administrators."),
-        ("during-the-campaign", RoleDenied, "for Administrators and Staff."),
-        ("ministry-requests", AccessDenied, None),
+        ("connect-parishsoft", STAFF, RoleDenied, "for Administrators."),
+        ("during-the-campaign", LEADER, RoleDenied, "for Administrators and Staff."),
+        ("ministry-requests", LEADS_NOTHING, AccessDenied, None),
+        # A Staff member without the Family pledges designation (#3018) is
+        # told the topic's page needs it, as the page itself says.
+        ("pledges", STAFF, RoleDenied, "designated to see individual Family pledges"),
+        ("pledges", LEADER, RoleDenied, "for Administrators and Staff."),
     ],
 )
-def test_a_topic_is_refused_for_the_role_its_readers_have(slug, kind, words):
+def test_a_topic_is_refused_for_the_role_its_readers_have(slug, actor, kind, words):
     """A leader's topic is refused only to a leader of nothing: scope, not role."""
-    error = help_views._refusal(topics.load_topics()[slug])
+    error = help_views._refusal(topics.load_topics()[slug], actor)
     assert type(error) is kind
     if words:
         assert words in str(error.refusal.message)

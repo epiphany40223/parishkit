@@ -33,25 +33,23 @@ from parishkit.stewardship.responses.models import Submission
 
 from ..campaign_factory import schedule
 from ..content_factory import content
+from . import setup_inputs
 from . import test_go_live_cleanup_postgresql as cleanup_inputs
-from . import test_setup_preparation_postgresql as setup_inputs
 from . import test_setup_preview_postgresql as preview_inputs
+from .confirmation_builders import fresh, prepare
 from .dated_setup import dated_setup
 from .plan_work import analyze_all
-from .test_background_grants_postgresql import task_login
+from .response_builders import answers_for, post
+from .response_builders import login as family_login
+from .snapshots import db_snapshots  # noqa: F401
+from .task_logins import task_login, web_login
 from .test_confirmation_readiness_postgresql import (  # noqa: F401
     bootstrapped,
     config_role,
-    db_snapshots,
-    prepare,
     ready_cleanup,
     ready_links,
     setup_service,
 )
-from .test_confirmation_sql_postgresql import fresh
-from .test_family_auth_postgresql import login as family_login
-from .test_response_http_postgresql import answers_for, post
-from .test_setup_mail_views_postgresql import web_login
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

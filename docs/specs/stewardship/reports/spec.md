@@ -591,6 +591,32 @@ at most one follow-up build without losing newer demand. Duplicate delivery of
 a hint does not advance watermarks or reset timers. Failed/interrupted work
 retains its frozen inputs and is recoverable without clearing newer demand.
 
+Once the claim step holds the deployment-wide work-order lock, it waits at
+most five seconds for any one row lock, since the worker's lease renewal
+waits behind it
+([#3061](https://github.com/epiphany40223/parishkit/issues/3061)). When the
+step cannot proceed (a lock wait reached that limit, or the window cannot be
+claimed now, such as while another live builder holds the exact
+generation; a generation whose exact owner holds no live lease is taken
+over instead, as described below for exact requests), the attempt rolls
+back and gives its claim back at once with a retry, instead of waiting out
+its lease. A stopped lock wait retries after
+30 seconds, then 1, 2 and 4 minutes. A window that cannot be claimed
+retries a lease (60 seconds) later than that, so its attempts stay as far
+apart as when each sat out its lease, and a competing build has as long to
+finish. Each attempt is logged after its retry is set, with the outcome it
+really got: a stopped lock wait is a timeout entry (what, limit, elapsed,
+outcome). If the give-back is refused (another root has frozen the window,
+the campaign is no longer admitted, or the lease was lost), the attempt
+ends through lease expiry as before, and its entry says failed. Once the
+inputs are frozen the worker renews its lease before it calculates. A build
+has five attempts, counting both these retries and lost leases; when the
+last one fails, the run fails for good with a CRITICAL `task_failed` entry
+(failure `report_facts`), which opens the Background task failed incident
+and its alert, so an Administrator learns that the totals stopped
+updating. As with a failed fact verification, a later update that succeeds
+does not resolve the incident.
+
 The worker rebuilds only affected dates where that is provably equivalent and
 otherwise rebuilds the complete small campaign series. Historical-scope changes
 normally affect the current campaign-local date and later dates; a new current-
@@ -608,6 +634,32 @@ an existing ready/building generation with the same key and never chase later
 submissions, including on retry. Pinning protects the required input records
 before the build starts. Priority affects claim order, not preemption of a
 running build, and an exact request never consumes newer interactive demand.
+
+An exact request (an export, or a report email's preparation) keeps a
+generation it is building only while a run of its task holds a live lease,
+measured by the database's clock. When an ordinary build's claim step finds
+the generation it needs building under such a request that holds no live
+lease (it is waiting out a retry, is queued again, or stopped without
+finishing), the ordinary build takes the generation over and finishes it,
+instead of giving its claim back until the request returns
+([#3064](https://github.com/epiphany40223/parishkit/issues/3064)). It never
+takes a generation from a request with a live lease, nor from any other
+kind of owner. A request that returns while the ordinary build owns its
+generation waits while that build's task is unfinished, whether or not it
+holds a live lease, and then reuses the ready generation, so the two never
+pass it back and forth. A report email's wait uses its retry attempts. A
+former owner's process that outlived its lease can write no more rows:
+every chunk rechecks the live lease. The database's fact guards refuse a
+takeover outside this rule; if they ever refuse one the claim step decided
+on, the attempt gives its claim back as for a window that cannot be
+claimed, and its log entry names the refusal.
+
+This ties the request to the ordinary build. If that build fails for good
+after taking the generation over (it raises its own Background task failed
+incident), the generation stays unfinished under it: a waiting export then
+fails too, and a report email uses up its attempts and that send fails.
+Retrying the ordinary build does not retry them; each needs its own retry
+once the build is retried.
 
 If the exact current input generation is not ready, the interactive report shows
 the last complete generation only together with a conspicuous, non-blocking
@@ -1279,7 +1331,9 @@ the campaign's name and Counted at, then, in the Timeline tab, a summary that bo
   status bar, the pause and resume pages, the Mail queue's Family send
   panel, Family email history and the test-email results use the same
   words.
-- **Family code**, for roles that may see Family codes (`FAMILY_CODES`; the
+- **Family code**, for users who may see Family codes (`FAMILY_CODES`:
+  Administrators, and Staff with the
+  [Family pledges designation](../spec.md#family-pledges-designation); the
   code is neither decrypted nor shown otherwise), as the directory shows it,
   with **Open form** (described below), as the directory has. Unlike the
   directory, which explains Open form in its About panel, the page says
@@ -1627,7 +1681,8 @@ reduced view keeps none, and Ministry leaders still cannot open the page
 **Open form** lets Staff fill in the form for a Family over the phone
 ([#529](https://github.com/epiphany40223/parishkit/issues/529)). It is a
 CSRF-protected POST, from the [timeline](#timeline) or the directory, for
-roles that may see Family codes; it is refused, with one plain page that
+users who may see Family codes (Administrators, and Staff with the
+[Family pledges designation](../spec.md#family-pledges-designation)); it is refused, with one plain page that
 gives no reason, unless the system is in Production and the Family is in the
 current campaign with a code. A signed-in Admin's refusal is audited as a
 denied `family_form_opened` (the Admin and the Family asked for, no reason).
@@ -1649,10 +1704,37 @@ code sign-in, recording `family_assisted_login` (the Admin and the new
 Family session). Every refusal shows the same page, and a used or expired
 hand-off counts against the browser's address like a wrong code. A response
 submitted in that session records the Admin in its `entered_by_id` (frozen
-migration 0065). The Admin's session and role are checked only when the
-hand-off is redeemed: if they end later while the Family tab is open, the
-Family session continues until its own timeout, like any Family session, and
-a response submitted in it is still marked as entered by Staff. Pages and
+migration 0065). The Admin's session is checked only when the hand-off is
+redeemed: if it ends later (the Admin signs out, or it times out) while the
+Family tab is open, the Family session continues until its own timeout, like
+any Family session, and a response submitted in it is still marked as
+entered by Staff. The Admin's access, by contrast, is checked again on every
+request of the Family session Open form started
+([#3036](https://github.com/epiphany40223/parishkit/issues/3036)), as it
+stands at that request. Once the user who opened it can no longer use Open
+form (demoted below Staff, Staff without the
+[Family pledges designation](../spec.md#family-pledges-designation), or
+removed or disabled), whatever change took the access away, every later
+request of that Family session is refused as an ended Family session's is,
+so nothing more can be submitted in it. Access is judged at each request,
+not when it changes: a loss undone before the session's next request (a
+designation removed by mistake and given back, say) ends nothing. The tab
+shows the standard "Your session has ended" notice, saying its unsubmitted
+changes are not saved, at its first refused request
+([when the session ends](../parishioner-portal/spec.md#form-state-and-navigation)):
+its presence beat (within 30 seconds while the tab is visible), a
+keepalive, a form load or Submit. The end is recorded (the session revoked,
+and "Session ended" on the Timeline) by the first refused Family page load,
+presence beat or keepalive. A refused form load or Submit records nothing,
+as for any ended session, but the tab keeps sending presence beats, so the
+next one records it. If the tab is closed, or stays hidden until the
+session would have timed out, no "Session ended" is recorded; the session is
+refused all the same. The check is the assisted sign-in's own SQL
+(`stewardship_export_authorized_v1` and `stewardship_pledges_authorized_v1`
+for the session's `assisted_by_id`; a database test keeps the two alike),
+two small indexed lookups in the active users list, so it needs no session
+index and no schema change. Only a session Open form started is checked: a
+Family's own sessions, codes and links are never touched by it. Pages and
 lists say only "Entered by Staff", never who: who opened the form is in the
 System logs. The receipt email is the ordinary one. No Family code or link is
 created, replaced or cancelled, so emailed codes and links keep working.
@@ -1686,10 +1768,14 @@ own code, link or session.
   0188), not the Family's `stewardship_family_login_v1`. It takes the
   Family's code (never a link) and the Admin portal session named in the
   hand-off, requires that session to be live and its user a current
-  Administrator or Staff member, and records that user on the new Family
+  Administrator, or a Staff member with the
+  [Family pledges designation](../spec.md#family-pledges-designation)
+  (frozen migration 0228), and records that user on the new Family
   session (`stewardship_family_session.assisted_by_id`). Only that function
-  writes the column, and the session's guard keeps it immutable. The
-  Family's own sign-in is unchanged and still refuses after the end.
+  writes the column, and the session's guard keeps it immutable. That
+  user's access is then checked again on every request of the session, as
+  [above](#open-form). The Family's own sign-in is unchanged and still
+  refuses after the end.
 - **What is admitted.** That session's admission
   (`lifecycle.staff_entry_admitted`) is the Family portal's, plus the
   current Production campaign once it has started and while it is
@@ -1806,7 +1892,13 @@ any Family's timeline. A document over it is refused like any malformed
 capture, with no message of its own: the bound was raised rather than
 given a "too many lines" error (#1799). The Family code is never
 captured: the worker decrypts it into the file, under the key-set lock,
-only when the requester may see Family codes. The status page, download, Retry, Cancel and the short
+only when the requester may see Family codes and held the
+[Family pledges designation](../spec.md#family-pledges-designation) under
+the configuration the export was requested under. Such a file, which can
+also hold pledge lines, then needs the designation for its download too, in
+the service and in SQL (`stewardship_export_request_authorized_v1`,
+migration 0228, #3018): a requester who loses the designation can no
+longer download it. The status page, download, Retry, Cancel and the short
 download window are the shared
 [point-in-time](../operations/spec.md#point-in-time-exports) lifecycle's.
 The request records `export_requested` with its line count, and the download
@@ -1999,7 +2091,14 @@ the source for report emails'
 
 ## Campaign Family directory
 
-**Access:** Admin and Staff.
+**Access:** Admin and Staff. The Family code column, the Exact Family code
+filter, the Testing-mode code note, [Open form](#open-form) and the
+downloads (both files hold each Family's code) are for Administrators and
+Staff with the [Family pledges designation](../spec.md#family-pledges-designation). A Staff member without it sees the rest of the page,
+with one line where the download row would be: "Downloads hold Family
+codes, so they are offered only to people designated to see individual
+Family pledges." A request that carries an Exact Family code, or asks for
+a download, gets the designation's role refusal.
 
 One **Campaign Family directory** page serves both Family-code
 lookup and postal outreach; they were separate pages until
@@ -3690,14 +3789,17 @@ opens the shared [review dialog](../ui-conventions/spec.md#review-dialog) as
 a confirmation, since the table already shows every value. Its title asks
 "Write 12 changes for 5 Members to ParishSoft?", and its sentence says:
 "Each Member's contact record in ParishSoft is read again, and only these
-changes are written; nothing else changes. 2 Members are held back. This
-cannot be undone from here." It offers **Apply** and **Cancel**. Apply posts
-the plan and the counts shown, and the server confirms the plan and queues
-its run in one transaction (`confirm_and_publish`), re-checking every rule
-the data workflow lists: Production mode, the switch on, the plan less than
-an hour old, every planned change at the version the plan recorded, the
-counts equal to the plan's, and no change being written by another
-unfinished plan. A repeated Apply returns the same run.
+changes are written; nothing else changes. 2 Members are held back." The
+caution "This cannot be undone from here." follows in the family's
+irreversible caution
+([UI-R-024](../../ui-conventions/spec.md#buttons-and-status)), and the
+dialog's description includes both. It offers **Apply** and **Cancel**.
+Apply posts the plan and the counts shown, and the server confirms the plan
+and queues its run in one transaction (`confirm_and_publish`), re-checking
+every rule the data workflow lists: Production mode, the switch on, the
+plan less than an hour old, every planned change at the version the plan
+recorded, the counts equal to the plan's, and no change being written by
+another unfinished plan. A repeated Apply returns the same run.
 
 The button is unavailable, with its reason in its reserved line, when the
 plan writes nothing, in Testing mode, while a run is queued or running,
@@ -3875,7 +3977,18 @@ ships with the update switched off.
 
 ## Financial stewardship detail
 
-**Access:** Admin and Staff only.
+**Access:** Admin and Staff only. The Family table and its export are for
+Administrators and Staff with the [Family pledges designation](../spec.md#family-pledges-designation)
+([#3018](https://github.com/epiphany40223/parishkit/issues/3018)). A Staff
+member without it sees the page's heading, Families counted choice and
+summary of the whole population (its tiles and charts), and, in place of the
+Filters panel, the Matching Families line, the table and the export row, one
+information notice: "Individual Family pledges are shown only to people
+designated to see them. Ask an Administrator." It is a notice, not a
+refusal, since nothing is wrong. The page then takes no filter and no page:
+a request that carries one gets the designation's role refusal, since the
+summary of a narrowed set (one Family's name, say) would be that Family's
+pledge.
 
 This required report closes the operational path for report/export-only
 pledges. One row per currently effective live Family response. Every export
@@ -4130,7 +4243,9 @@ facts, from the response each Edit reviewed onward
 
 ### Pledges
 
-**Access:** Admin and Staff only; no Ministry leader sees it.
+**Access:** Administrators, and Staff with the [Family pledges designation](../spec.md#family-pledges-designation); no Ministry leader sees
+it. For anyone else the menu entry and its count are left out, and a direct
+address gets the designation's role refusal.
 
 **Pledges** (`/admin/reports/financial/pledges/`,
 [#1686](https://github.com/epiphany40223/parishkit/issues/1686)) is the
@@ -4312,7 +4427,7 @@ no box and no action icons, and its Actions cell is an "Open in Pledges"
 link that opens Pledges at that stage, named for screen readers by its row
 ("Open in Pledges: the answer of" and the Family's name, which starts with the visible
 text, so voice control finds it). It is listed for viewers who may
-open Pledges (Administrators and Staff) while the campaign has the
+open Pledges (Administrators, and Staff with the [Family pledges designation](../spec.md#family-pledges-designation)) while the campaign has the
 financial module, only while Show is everything (the Show choices name the
 two Limitations answers only) and matching the search as Pledges' search
 does. Its stage counts in the Stage choice whose value it shares (To

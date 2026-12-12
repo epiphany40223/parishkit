@@ -58,8 +58,7 @@ from parishkit.stewardship.reports.review_sections import Part, Section
 from parishkit.stewardship.reports.review_streams import EVERY, STREAMS
 from parishkit.stewardship.reports.review_wizard import SORTS, WAITING
 
-from ..test_hub_actions import HOME_ID, census_worklist, hub_rows, pledge_tab
-from ..test_hub_census import ANSWERS, NAMES
+from ..hub_samples import ANSWERS, HOME_ID, NAMES, census_worklist, hub_rows, pledge_tab
 from .review_work_components import CAMPAIGN, COUNTS, chrome
 from .timeline_components import HOME_CHANGE
 
@@ -112,7 +111,8 @@ MEMBER_CHANGES = {
     },
 }
 RUN = UUID(int=2123)
-STAFF = Principal(UUID(int=2123), frozenset({"staff"}))
+# Staff with the Family pledges designation (#3018), who see every stream.
+STAFF = Principal(UUID(int=2123), frozenset({"staff"}), pledges=True)
 LEADER = Principal(UUID(int=2397), frozenset({"ministry_leader"}), frozenset({9}))
 CONTEXTS = {
     "census": {

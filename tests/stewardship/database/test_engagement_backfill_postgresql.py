@@ -11,7 +11,7 @@ from parishkit.stewardship.campaigns.engagement_models import FamilyEngagement
 from parishkit.stewardship.responses.baselines import issue_baseline
 
 from .auth_builders import unguarded
-from .test_runtime_auth_grants_postgresql import web_login
+from .role_grants import web_login
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

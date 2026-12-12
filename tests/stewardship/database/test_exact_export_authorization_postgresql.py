@@ -18,7 +18,7 @@ from parishkit.stewardship.reports.export_tasks import load_document
 from parishkit.stewardship.reports.models import CampaignDailyFactSet
 
 from ..policy_factory import address
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_exact_exports_postgresql import request_exact, run_exact
 from .test_export_authorization_postgresql import add_policy
 from .test_fact_materialization_postgresql import respond
@@ -133,8 +133,8 @@ def test_ready_matching_request_prevents_compaction_before_handoff(
     facts = CampaignDailyFactSet.objects.get()
     from parishkit.stewardship.reports.materialization import materialize_fact_set
 
+    from .source_builders import permit
     from .test_fact_materialization_postgresql import allocation
-    from .test_source_snapshots_postgresql import permit
 
     newer, owner = allocation(response_service, population="current")
     materialize_fact_set(newer.pk, owner, admit=permit)

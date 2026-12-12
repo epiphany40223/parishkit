@@ -11,11 +11,9 @@ from parishkit.stewardship.source.snapshot_models import SourceCurrent, SourceSn
 
 from .campaign_builders import add_draft
 from .credential_builders import keys
-from .test_source_attempts_postgresql import configured
-from .test_source_execution_postgresql import handler, run
+from .source_builders import command, configured, fake_provider, pages, run
+from .test_source_execution_postgresql import handler
 from .test_source_families_postgresql import source_singletons  # noqa: F401
-from .test_source_refreshing_postgresql import fake_provider, pages
-from .test_source_requests_postgresql import command
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

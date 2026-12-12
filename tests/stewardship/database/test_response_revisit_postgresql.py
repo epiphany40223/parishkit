@@ -18,10 +18,9 @@ from parishkit.stewardship.responses.models import (
 )
 from parishkit.stewardship.source.models import SourceSnapshotPin
 
-from .response_builders import response_source
-from .test_family_auth_postgresql import login
+from .response_builders import login, response_source
+from .source_builders import prepare, promote
 from .test_response_submission_postgresql import form_and_answers, submit
-from .test_source_families_postgresql import prepare, promote
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -36,7 +35,7 @@ def test_promotion_keeps_an_open_change_whose_member_left(
     Member instead."""
     from parishkit.stewardship.deployment import ServiceRole
 
-    from .test_background_grants_postgresql import task_login
+    from .task_logins import task_login
 
     harness = live_response_service
     form, answers = form_and_answers(harness)
@@ -71,7 +70,7 @@ def test_changed_promotions_release_only_unused_comparison_pins(live_response_se
     """Three refreshes retain immutable inputs plus the final shared comparison."""
     from parishkit.stewardship.deployment import ServiceRole
 
-    from .test_background_grants_postgresql import task_login
+    from .task_logins import task_login
 
     harness = live_response_service
     form, answers = form_and_answers(harness)
@@ -103,7 +102,7 @@ def test_response_reconciliation_uses_exact_restricted_worker(live_response_serv
     """Existing pending responses must not force broad worker answer-read authority."""
     from parishkit.stewardship.deployment import ServiceRole
 
-    from .test_background_grants_postgresql import task_login
+    from .task_logins import task_login
 
     harness = live_response_service
     form, answers = form_and_answers(harness)

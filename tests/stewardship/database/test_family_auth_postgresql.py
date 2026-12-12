@@ -29,6 +29,7 @@ from parishkit.stewardship.campaigns.rehearsals import invalidate_rehearsal
 from .auth_builders import unguarded
 from .campaign_builders import add_draft, campaign_clock
 from .credential_builders import family_code, family_link, keys, populate, rehearse
+from .response_builders import login
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -65,17 +66,6 @@ def family_service(auth_service, settings):
             family_code(ring, family),
             family_link(ring, family),
         )
-
-
-def login(code, client=None):
-    """Exercise the rendered CSRF form and actual cookie namespace."""
-    client = client or Client(enforce_csrf_checks=True)
-    assert client.get("/").status_code == 200
-    response = client.post(
-        "/",
-        {"code": code, "csrfmiddlewaretoken": client.cookies["pk_family_csrf"].value},
-    )
-    return client, response
 
 
 def test_session_epoch_cannot_be_rebound_by_direct_update(family_service):

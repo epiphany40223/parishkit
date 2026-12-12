@@ -27,13 +27,13 @@ from parishkit.stewardship.responses.models import Submission
 
 from ..content_factory import content
 from .campaign_builders import campaign_clock, change, draft_campaign
+from .role_grants import web_login
 from .test_family_mail_test_postgresql import (  # noqa: F401
     code_of,
     deliver,
     family_test,
     prepare_tests,
 )
-from .test_runtime_auth_grants_postgresql import web_login
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

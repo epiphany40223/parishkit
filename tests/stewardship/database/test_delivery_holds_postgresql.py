@@ -19,11 +19,11 @@ from parishkit.stewardship.jobs.delivery_reads import read_sending_holds
 from parishkit.stewardship.service_status import ServiceStatusReporter
 
 from .campaign_builders import campaign_clock
-from .test_background_grants_postgresql import task_login
+from .role_grants import web_login
+from .task_logins import task_login
 from .test_family_mail_dispatch_postgresql import prepare
 from .test_family_mail_preparation_postgresql import family_mail  # noqa: F401
 from .test_mail_daily_limit_postgresql import submit
-from .test_runtime_auth_grants_postgresql import web_login
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

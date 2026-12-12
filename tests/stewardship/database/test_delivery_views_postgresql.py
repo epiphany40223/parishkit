@@ -56,18 +56,20 @@ from ..test_outbox_validation import rendering
 from .auth_builders import signed_in
 from .campaign_builders import campaign_clock, change
 from .family_link_checks import link_reads, timeline_link
+from .family_mail_builders import claim
+from .outbox_builders import change as change_outbox
+from .outbox_builders import permit
 from .report_builders import DAILY_INSTANT as DIGEST_INSTANT
 from .report_builders import allocated as daily_allocated
 from .response_builders import activate_response_service, response_source
-from .test_background_grants_postgresql import task_login
-from .test_family_mail_dispatch_postgresql import claim, prepare
+from .source_builders import prepare as prepare_source
+from .source_builders import promote
+from .task_logins import task_login
+from .test_family_mail_dispatch_postgresql import prepare
 from .test_family_mail_preparation_postgresql import family_mail  # noqa: F401
-from .test_outbox_postgresql import change as change_outbox
 from .test_outbox_postgresql import claim as claim_task
-from .test_outbox_postgresql import permit, provider_evidence, submit
+from .test_outbox_postgresql import provider_evidence, submit
 from .test_recipient_suppressions_postgresql import email, refused, remember
-from .test_source_families_postgresql import prepare as prepare_source
-from .test_source_families_postgresql import promote
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -1145,8 +1147,8 @@ def test_preparation_retry_form_preserves_failed_task_and_hides_stale_action(
     from parishkit.stewardship.jobs.models import TaskRun
     from parishkit.stewardship.jobs.storage import _status
 
+    from .taskrun_builders import act
     from .test_family_mail_preparation_postgresql import allocate
-    from .test_taskrun_postgresql import act
 
     browser, _ = signed_in()
     with campaign_clock(ScheduleDefinition.objects.get().current_revision.due_at):

@@ -21,7 +21,7 @@ from .auth_builders import signed_in, unguarded
 from .campaign_builders import campaign_clock
 from .report_builders import DAILY_INSTANT as INSTANT
 from .report_builders import add_digest, allocated
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_export_views_postgresql import post, restricted_download_pool
 from .test_family_mail_preparation_postgresql import family_mail  # noqa: F401
 from .test_report_selection_postgresql import pointer
@@ -309,7 +309,7 @@ def test_native_export_creation_status_cancel_and_restricted_download(
     from parishkit.stewardship.jobs.storage import _status
     from parishkit.stewardship.reports.export_tasks import export_handler
 
-    from .test_taskrun_postgresql import act
+    from .taskrun_builders import act
 
     claimed = act(_status(job.task), "claim")
     act(claimed, "permanent_failure")

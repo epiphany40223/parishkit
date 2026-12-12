@@ -1,5 +1,7 @@
 """Household controls in the real tab-local response flow on all browser engines."""
 
+import re
+
 import pytest
 
 from parishkit.stewardship.responses.census import blank_address, us_regions
@@ -7,7 +9,7 @@ from parishkit.stewardship.responses.census import blank_address, us_regions
 from ..census_factory import address
 from .keyboard import tab_to_next
 from .test_family_response import answer, expect, form_payload, prepare, review, show
-from .waits import eventually
+from .waits import eventually, has_count, has_text
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -124,6 +126,119 @@ def test_same_as_home_confirmation_and_separate_draft_restore(page, component_or
         "456 Separate Street"
     )
     expect(page.locator("#family-home_address-line1")).to_have_value("789 Updated Home")
+
+
+def review_value(page, term):
+    """The value Review shows for the Family census fact named ``term``."""
+    return page.locator(
+        f"xpath=//dt[normalize-space()='{term}']/following-sibling::dd[1]"
+    )
+
+
+def test_review_names_a_same_as_home_mailing_address(page, component_origin):
+    """#3084: a checked "same as home" reads "Same as home address" on Review.
+
+    The parish has no mailing address, so the copy is marked Updated. Unchecked
+    again, with a mailing address typed, Review shows that address instead.
+    """
+    prepare(page, component_origin)
+    same = page.get_by_label("Mailing address is the same as home address")
+    fill_address(page, "home_address", address())
+    show(page, same).check()
+    assert review(page)
+    mailing = review_value(page, "Mailing address")
+    has_text(mailing, re.compile(r"^Same as home address\b"))
+    has_count(mailing.locator(".family-updated"), 1)
+    expect(review_value(page, "Home address")).to_contain_text("123 Sample Street")
+    page.get_by_role("button", name="Back to edit").click()
+    show(page, same).uncheck()
+    fill_address(page, "mailing_address", address(line1="456 Separate Street"))
+    assert review(page)
+    has_text(mailing, re.compile(r"^456 Separate Street, Louisville, KY, 40223, US\b"))
+    has_count(mailing.locator(".family-updated"), 1)
+
+
+def test_same_as_home_submits_the_edited_home_as_mailing(page, component_origin):
+    """#3084: home edited while "same as home" is checked is sent as mailing too.
+
+    Review shows only the label, not the copy, so this checks the copy itself:
+    the submitted mailing address is the edited home address, as the server's
+    same-as-home check requires.
+    """
+    submissions = []
+
+    def submit(route):
+        """Capture the final aggregate request."""
+        submissions.append(route.request.post_data_json)
+        route.fulfill(json={"accepted": True})
+
+    prepare(page, component_origin, submit=submit)
+    same = page.get_by_label("Mailing address is the same as home address")
+    fill_address(page, "home_address", address())
+    show(page, same).check()
+    show(page, page.locator("#family-home_address-line1")).fill("789 Edited Home")
+    assert review(page)
+    mailing = review_value(page, "Mailing address")
+    has_text(mailing, re.compile(r"^Same as home address\b"))
+    has_count(mailing.locator(".family-updated"), 1)
+    page.get_by_role("button", name="Submit to Sample Parish").click()
+    expect(
+        show(
+            page,
+            page.get_by_role(
+                "heading", name="Thank you!", exact=True, include_hidden=True
+            ),
+        )
+    ).to_be_visible()
+    edited = address(line1="789 Edited Home")
+    family = submissions[0]["answers"]["family"]
+    assert family["home_address"] == edited
+    assert family["mailing_address"] == edited
+    assert family["mailing_same_as_home"] is True
+
+
+def test_review_shows_a_mailing_address_that_does_not_match_home(
+    page, component_origin
+):
+    """#3084: the label needs matching addresses, not just the checked box.
+
+    The server never sends the box checked over unequal addresses, but if a
+    form did (as the #3079 screenshot fixture did), Review shows the mailing
+    address that would be sent rather than "Same as home address".
+    """
+    form = form_payload()
+    for field in form["household"]["fields"]:
+        if field["name"] == "home_address":
+            field["available"] = True
+            field["value"] = address()
+        elif field["name"] == "mailing_address":
+            field["available"] = True
+            field["value"] = address(line1="456 Separate Street")
+    form["household"]["mailing_same_as_home"] = True
+    prepare(page, component_origin, form=form)
+    assert review(page)
+    has_text(
+        review_value(page, "Mailing address"),
+        re.compile(r"^456 Separate Street, Louisville, KY, 40223, US\b"),
+    )
+
+
+def test_review_same_as_home_matching_records_is_not_updated(page, component_origin):
+    """#3084: a same-as-home mailing address the parish already has is not Updated."""
+    form = form_payload()
+    for field in form["household"]["fields"]:
+        if field["name"] != "email_opt_out":
+            field["available"] = True
+            field["value"] = address()
+    form["household"]["mailing_same_as_home"] = True
+    prepare(page, component_origin, form=form)
+    expect(
+        show(page, page.get_by_label("Mailing address is the same as home address"))
+    ).to_be_checked()
+    assert review(page)
+    mailing = review_value(page, "Mailing address")
+    has_text(mailing, "Same as home address")
+    has_count(mailing.locator(".family-updated"), 0)
 
 
 def test_us_rules_do_not_block_international_address(page, component_origin):

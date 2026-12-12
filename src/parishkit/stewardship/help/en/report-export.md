@@ -5,6 +5,11 @@ summary: Download a file from an export's own address, which no page links.
 pages: [report_export]
 roles: [administrator]
 phase: any
+covers:
+  - src/parishkit/stewardship/accounts/templates/stewardship/report-export.html
+  - src/parishkit/stewardship/accounts/templates/stewardship/report-export-error.html
+  - src/parishkit/stewardship/accounts/templates/stewardship/report-export-gone.html
+  - src/parishkit/stewardship/accounts/templates/stewardship/report-exact.html
 ---
 
 Every export button in the portal downloads its file on the same page, and no

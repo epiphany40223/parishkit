@@ -21,12 +21,12 @@ from parishkit.stewardship.audit.models import AuditEvent
 from parishkit.stewardship.campaigns.models import ScheduleOccurrence
 from parishkit.stewardship.readiness_delivery import DeliveryOutcome
 
+from .task_logins import web_login
 from .test_campaign_mail_postgresql import (  # noqa: F401
     KEY,
     campaign_test,
     deliver,
 )
-from .test_setup_mail_views_postgresql import web_login
 from .test_setup_views_postgresql import post
 
 pytestmark = pytest.mark.django_db(transaction=True)

@@ -43,8 +43,8 @@ from parishkit.stewardship.jobs.storage import _status, enqueue
 from parishkit.stewardship.runtime_background import bind_authority
 
 from .campaign_builders import campaign_clock, command, draft_campaign
+from .taskrun_builders import act as task_act
 from .test_boundary_production_postgresql import scheduled  # noqa: F401
-from .test_taskrun_postgresql import act as task_act
 from .test_taskrun_postgresql import expire
 
 pytestmark = pytest.mark.django_db(transaction=True)

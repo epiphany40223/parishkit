@@ -4371,7 +4371,7 @@ BEGIN
             'roles', NEW.roles);
         IF NEW.domain <> lower(NEW.domain) OR NEW.domain = 'gmail.com'
            OR NEW.roles = '[]'::jsonb
-           OR NOT NEW.roles <@ '["staff", "ministry_leader"]'::jsonb THEN
+           OR NOT NEW.roles OPERATOR(pg_catalog.<@) '["staff", "ministry_leader"]'::jsonb THEN
             RAISE EXCEPTION 'Invalid hosted domain grant' USING ERRCODE = '23514';
         END IF;
     ELSIF TG_TABLE_NAME = 'stewardship_address_rule'
@@ -4382,6 +4382,12 @@ BEGIN
         -- AND, and this trigger also fires on tables without that column.
         actual := jsonb_build_object('kind', 'user', 'email', NEW.email,
             'name', NEW.name, 'role', NEW.role);
+        -- The Family pledges designation (#3018, migration 0228): the YAML
+        -- entry has "pledges": true exactly when the column is set; a user
+        -- without it has no key. Read through to_jsonb, as role is.
+        IF coalesce((to_jsonb(NEW)->>'pledges')::boolean, false) THEN
+            actual := actual || '{"pledges": true}'::jsonb;
+        END IF;
         IF NEW.email <> lower(btrim(NEW.email)) THEN
             RAISE EXCEPTION 'Invalid user' USING ERRCODE = '23514';
         END IF;
@@ -4392,7 +4398,7 @@ BEGIN
         expected := expected - 'grants';
         IF NEW.email <> lower(NEW.email)
            OR NEW.creation_origin NOT IN ('manual', 'chair-seed')
-           OR NOT NEW.roles <@
+           OR NOT NEW.roles OPERATOR(pg_catalog.<@)
                '["administrator", "staff", "ministry_leader"]'::jsonb THEN
             RAISE EXCEPTION 'Invalid address grant' USING ERRCODE = '23514';
         END IF;
@@ -4401,7 +4407,8 @@ BEGIN
         expected := expected->'grants'->NEW.role;
         IF expected IS NULL OR NEW.origins = '{}'::jsonb
            OR NEW.role NOT IN ('administrator', 'staff', 'ministry_leader')
-           OR (NEW.origins ? 'chair-seed' AND NEW.role <> 'ministry_leader') THEN
+           OR (NEW.origins OPERATOR(pg_catalog.?) 'chair-seed'
+               AND NEW.role <> 'ministry_leader') THEN
             RAISE EXCEPTION 'Invalid grant provenance' USING ERRCODE = '23514';
         END IF;
     ELSE
@@ -5911,7 +5918,7 @@ BEGIN
                 'smtp_systemic','smtp_unavailable','web_health_check','web_unresponsive',
                 'admin_command','admin_command_outcome_unknown','digest_funnel_chart',
                 'digest_activity_chart','digest_comparison_chart',
-                'retry_refusal') THEN RETURN false; END IF;
+                'retry_refusal','report_facts') THEN RETURN false; END IF;
         -- Which check found a shifted ParishSoft read, and the collection it
         -- was reading (#2911): closed words
         -- (parishsoft_pagination.SHIFT_CHECKS, SOURCE_COLLECTIONS).

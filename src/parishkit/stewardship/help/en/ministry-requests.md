@@ -5,6 +5,11 @@ summary: Decide the requests Families made to join or leave a Ministry.
 pages: [ministry_report, ministry_followup_item]
 roles: [administrator, staff, ministry_leader]
 phase: during
+covers:
+  - src/parishkit/stewardship/accounts/templates/stewardship/ministry-worklist-add.html
+  - src/parishkit/stewardship/accounts/templates/stewardship/ministry-worklist-edit.html
+  - src/parishkit/stewardship/accounts/templates/stewardship/ministry-worklist-export.html
+  - src/parishkit/stewardship/accounts/templates/stewardship/ministry-worklist-filters.html
 ---
 
 When a Family asks to join or leave a Ministry, the request waits here until

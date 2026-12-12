@@ -19,10 +19,10 @@ from parishkit.stewardship.jobs.queues import WorkQueue
 from parishkit.stewardship.provider_checks import ProviderCheckOwnershipLost
 from parishkit.stewardship.readiness_delivery import DeliveryOutcome
 
-from .test_background_grants_postgresql import task_login
+from .role_grants import target_login
+from .setup_builders import key
+from .task_logins import task_login
 from .test_bootstrap_postgresql import bootstrapped  # noqa: F401
-from .test_handoff_discovery_postgresql import key
-from .test_setup_exchange_postgresql import target_login
 from .test_setup_mail_postgresql import (
     age_delivery,
     claim,
@@ -139,7 +139,7 @@ def test_cancel_while_waiting_for_private_relay_settles_task_without_submission(
     """A cancellation between credential polls is not a permanently failed send."""
     from parishkit.stewardship.accounts.setup_staging import cancel_setup
 
-    from .test_runtime_auth_grants_postgresql import web_login
+    from .role_grants import web_login
 
     request, attempt, _, _, delivery = prepared(setup_service, monkeypatch, tmp_path)
     publish = tasks.publish_recipient
@@ -218,7 +218,7 @@ def test_real_ephemeral_relay_reaches_one_maintained_provider_boundary(
     with task_login(ServiceRole.MAIL_DISPATCH, exact=True, reconnect=True):
         assert execute(delivery)
     provider.assert_called_once()
-    from ..test_integration_candidates import account
+    from ..setup_samples import account
 
     assert provider.call_args.args[0] == account()
     assert SetupMailDelivery.objects.get().state == "accepted"

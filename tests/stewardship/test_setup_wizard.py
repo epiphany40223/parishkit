@@ -1,6 +1,5 @@
 """The one ordered wizard page list drives stepper state and Back/Continue links."""
 
-from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -8,25 +7,7 @@ import pytest
 from parishkit.stewardship.accounts.setup_policy import SetupState
 from parishkit.stewardship.accounts.setup_wizard import PAGES, build
 
-from .test_setup_forms import VALUES
-
-
-def draft(
-    sections=None,
-    *,
-    state=SetupState.COLLECTING,
-    checked=False,
-):
-    """A detached stand-in carrying only what the stepper reads.
-
-    ``checked`` is whether the parish data check of the current connection
-    is ready (#2201).
-    """
-    return SimpleNamespace(
-        status=SimpleNamespace(state=state, attempt_id=uuid4(), version=3),
-        sections=sections or {},
-        source_checked=checked,
-    )
+from .setup_samples import VALUES, draft
 
 
 def states(wizard):

@@ -9,8 +9,9 @@ that reaches only the configured organization is read exactly as before.
 from pathlib import Path
 
 import pytest
+from parishsoft_samples import member, page
 from test_parishsoft import Response, Session
-from test_parishsoft_source import member, page, response
+from test_parishsoft_source import response
 
 from parishkit.config import ConfigError
 from parishkit.parishsoft import (

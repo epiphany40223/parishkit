@@ -54,15 +54,15 @@ from parishkit.stewardship.storage import StaleRecordError
 
 from .auth_builders import signed_in
 from .campaign_builders import campaign_clock
+from .family_mail_builders import claim
 from .report_builders import WEEKLY_INSTANT, add_digest, begin, set_user
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
+from .taskrun_builders import act
 from .test_delivery_resolution_postgresql import resolve
-from .test_family_mail_dispatch_postgresql import claim
 from .test_family_mail_preparation_postgresql import family_mail  # noqa: F401
 from .test_policy_postgresql import user
 from .test_report_email_editor_postgresql import started
 from .test_report_email_preview_postgresql import FIRST_SEND, daily_sent
-from .test_taskrun_postgresql import act
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

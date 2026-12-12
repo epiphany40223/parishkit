@@ -23,6 +23,8 @@ from parishkit.stewardship.reports.facts import FactUnavailable
 
 from ..test_financial_answers import CHECK
 from .campaign_builders import campaign_clock
+from .response_builders import load_form
+from .role_grants import web_login
 from .test_campaign_comparison_postgresql import (  # noqa: F401
     PLEDGES,
     first_day,
@@ -30,8 +32,6 @@ from .test_campaign_comparison_postgresql import (  # noqa: F401
     scenario,
 )
 from .test_financial_report_postgresql import family_session, pledge
-from .test_response_http_postgresql import load_form
-from .test_runtime_auth_grants_postgresql import web_login
 
 pytestmark = pytest.mark.django_db(transaction=True)
 CONVERTED = datetime(2054, 10, 20, 9, 0, tzinfo=UTC)
@@ -141,12 +141,10 @@ def test_ministry_choices_carry_their_names_from_the_reviewed_snapshot(
 
     from ..census_factory import member
     from ..test_financial_answers import OPTIONS
-    from .response_builders import activate_response_service
+    from .response_builders import activate_response_service, answers_for, respond
+    from .source_builders import permit
     from .test_fact_materialization_postgresql import allocation
     from .test_financial_source_postgresql import financial_source
-    from .test_ministry_responses_postgresql import respond
-    from .test_response_http_postgresql import answers_for
-    from .test_source_snapshots_postgresql import permit
 
     harness = response_service
     financial_source(

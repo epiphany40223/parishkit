@@ -4,18 +4,22 @@ from dataclasses import dataclass, replace
 from uuid import UUID, uuid4
 
 import pytest
+from django.test import Client
 
 from parishkit.stewardship.accounts.family_authentication import FamilyRuntime
 from parishkit.stewardship.campaigns.credential_models import FamilyCampaign
 from parishkit.stewardship.campaigns.models import Campaign
+from parishkit.stewardship.responses.models import Submission
 from parishkit.stewardship.source.models import SourceCurrent, SourceMutationLease
 
 from ..campaign_factory import campaign as campaign_record
+from ..census_factory import address
 from ..source_samples import source
 from .campaign_builders import add_draft, campaign_clock, change
+from .campaign_builders import change as change_configuration
 from .credential_builders import family_code, keys, rehearse
-from .test_family_auth_postgresql import login
-from .test_source_families_postgresql import prepare, promote
+from .role_grants import web_login
+from .source_builders import prepare, promote
 
 
 @dataclass
@@ -55,7 +59,7 @@ def activate_response_service(harness):
     from parishkit.stewardship.responses.models import SubmissionReceiptOccurrence
 
     from .campaign_builders import command
-    from .test_cleanup_tasks_postgresql import queued, run
+    from .cleanup_builders import queued, run
 
     if SubmissionReceiptOccurrence.objects.filter(
         submission__campaign=harness.campaign, outbox__isnull=False
@@ -217,3 +221,138 @@ def follow_up(store, actor, item, *, needed=True, done=False, note=""):
         )
         item.refresh_from_db()
     return revision
+
+
+def login(code, client=None):
+    """Exercise the rendered CSRF form and actual cookie namespace."""
+    client = client or Client(enforce_csrf_checks=True)
+    assert client.get("/").status_code == 200
+    response = client.post(
+        "/",
+        {"code": code, "csrfmiddlewaretoken": client.cookies["pk_family_csrf"].value},
+    )
+    return client, response
+
+
+def post(client, path, payload):
+    """Use the real disjoint cookie and CSRF token, not a bypassed request."""
+    return client.post(
+        path,
+        payload,
+        content_type="application/json",
+        HTTP_X_CSRFTOKEN=client.cookies["pk_family_csrf"].value,
+    )
+
+
+def load_form(harness):
+    """The baseline request contains only entry consent, never response fields."""
+    response = post(harness.client, "/family/form", {})
+    assert response.status_code == 200, response.content
+    return response.json()["form"]
+
+
+def answers_for(form):
+    """Construct the complete declared aggregate exactly as the in-memory UI does."""
+    return {
+        "family": {
+            **{field["name"]: field["value"] for field in form["household"]["fields"]},
+            "mailing_same_as_home": form["household"]["mailing_same_as_home"],
+        }
+        if form["household"]
+        else {},
+        "members": {
+            member["id"]: member["request"]
+            or {field["name"]: field["value"] for field in member["fields"]}
+            for member in form["members"]
+        },
+        "proposed_members": {
+            member["id"]: {field["name"]: field["value"] for field in member["fields"]}
+            for member in form["proposed_members"]
+        },
+        "additional_information": form["additional_information"],
+        "ministries": {
+            group: {
+                key: {
+                    action: value
+                    for action, value in entry.items()
+                    if action != "current"
+                }
+                for key, entry in form["ministries"][group].items()
+                if group == "proposed_members"
+                or not next(
+                    member["request"]
+                    for member in form["members"]
+                    if member["id"] == key
+                )
+            }
+            for group in ("members", "proposed_members")
+        }
+        if form["ministries"] is not None
+        else {},
+        **(
+            {"financial": form["financial"]["answers"]} if form.get("financial") else {}
+        ),
+    }
+
+
+def ministry_source():
+    """One current Ministry and one offered join, with deterministic labels."""
+    data = response_source()
+    data.ministry_types[9] = {"id": 9, "name": "Food pantry"}
+    data.ministry_type_memberships[9] = {"membership": []}
+    return data
+
+
+def configure(harness, *, census=True, selected=(4, 9), patches=()):
+    """Use actual journaled configuration application, never direct projections."""
+    store = harness.service.store
+    result = change_configuration(
+        store,
+        store.active(),
+        uuid4(),
+        [
+            {
+                "operation": "update",
+                "section": "campaigns",
+                "id": str(harness.campaign.pk),
+                "values": {
+                    "modules": ["census", "ministry"] if census else ["ministry"],
+                    "ministry_duids": list(selected),
+                },
+            },
+            *patches,
+        ],
+    )
+    assert result.state == "applied"
+    harness.campaign.refresh_from_db()
+
+
+def start(harness, *, census=True):
+    """Promote complete Ministry inputs, then admit a newly issued exact form."""
+    snapshot, claim = prepare(ministry_source())
+    harness.snapshot = promote(snapshot, claim, harness.campaign, harness.rings)
+    configure(harness, census=census)
+    return load_form(harness)
+
+
+def respond(harness, form, answers):
+    """A real CSRF-protected definitive submission ends its Family session."""
+    result = post(
+        harness.client,
+        "/family/submit",
+        {"baseline": form["baseline"], "answers": answers},
+    )
+    assert result.status_code == 200, result.content
+    assert result.json()["accepted"]
+    return Submission.objects.order_by("-family_version").first()
+
+
+def submit_live(harness):
+    """One response that renames Member 3, an automatic change, and gives the
+    Family a new home address, a By-hand change (no verified address read)."""
+    with web_login():
+        form = load_form(harness)
+        answers = answers_for(form)
+        answers["members"]["3"]["first_name"] = "Requested"
+        answers["family"]["home_address"] = address(line1="9 Census Way")
+        return respond(harness, form, answers)

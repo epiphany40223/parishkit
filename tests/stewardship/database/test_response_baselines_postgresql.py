@@ -16,7 +16,7 @@ from parishkit.stewardship.responses.baselines import (
 from parishkit.stewardship.responses.models import FamilyFormBaseline, Submission
 from parishkit.stewardship.source.models import SourceSnapshotPin
 
-from .test_family_auth_postgresql import login
+from .response_builders import login
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -210,7 +210,7 @@ def test_session_housekeeping_releases_answer_free_metadata(response_service):
 
 def test_real_web_grants_issue_replace_and_cancel_baseline(response_service):
     """Exercise closed operational grants, not just the privileged schema owner."""
-    from .test_runtime_auth_grants_postgresql import web_login
+    from .role_grants import web_login
 
     with web_login():
         first = issue(response_service).baseline

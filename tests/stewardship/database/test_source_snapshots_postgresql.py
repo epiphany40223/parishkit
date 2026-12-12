@@ -2,7 +2,6 @@
 
 import json
 from dataclasses import replace
-from itertools import batched
 
 import pytest
 from django.db import IntegrityError, connection, transaction
@@ -23,7 +22,6 @@ from parishkit.stewardship.source.snapshots import (
     begin_snapshot,
     complete_snapshot,
     finish_snapshot,
-    promote_snapshot,
     reconstruct_snapshot,
     stage_entities,
     validate_snapshot,
@@ -31,7 +29,13 @@ from parishkit.stewardship.source.snapshots import (
 from parishkit.stewardship.source.version_models import ENTITY_MODELS, SourceFamily
 from parishkit.stewardship.storage import StorageInvariantError
 
-from .source_builders import running_source_task, source_corpus
+from .source_builders import (
+    permit,
+    prepared,
+    publish,
+    running_source_task,
+    source_corpus,
+)
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -41,37 +45,6 @@ def source_singletons():
     """Recreate only idle/empty migration seeds after disposable test flush."""
     SourceMutationLease.objects.get_or_create(singleton=True)
     SourceCurrent.objects.get_or_create(singleton=True)
-
-
-def permit(*args):
-    """Synthetic owning admission; runtime consumers supply concrete policy checks."""
-    return True
-
-
-def prepared(corpus=None, claim=None):
-    """Stage complete synthetic provider evidence under a real source fence."""
-    corpus = source_corpus() if corpus is None else corpus
-    claim = claim or acquire_source(**running_source_task(), phase="full")
-    snapshot = begin_snapshot(claim, organization_id=100, admit=permit)
-    for kind, entities in corpus.items():
-        # Staging accepts bounded batches, as the real refresh sends them.
-        for batch in batched(entities.items(), 500) if entities else [()]:
-            stage_entities(
-                snapshot.pk, claim, kind=kind, entities=dict(batch), admit=permit
-            )
-    snapshot = finish_snapshot(
-        snapshot.pk,
-        claim,
-        expected_counts={kind: len(rows) for kind, rows in corpus.items()},
-        cursor={"watermark": "synthetic-1"},
-        admit=permit,
-    )
-    return snapshot, claim
-
-
-def publish(snapshot, claim, reconcile=permit):
-    """Keep synthetic reconciliation explicit instead of a production bypass default."""
-    return promote_snapshot(snapshot.pk, claim, admit=permit, reconcile=reconcile)
 
 
 def test_staging_is_invisible_until_the_complete_corpus_promotes():

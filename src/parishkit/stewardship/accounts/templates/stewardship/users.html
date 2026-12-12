@@ -79,7 +79,7 @@ time zone (data-compact, date-format-v1.js), as other dense tables do
   {% for row in table.rows %}<tr>
     <th scope="row"><a href="{{ row.timeline_url }}" class="cell-ellipsis" title="{{ row.email }}">{{ row.email }}</a></th>
     <td><span class="cell-ellipsis" title="{{ row.name }}">{{ row.name }}</span></td>
-    <td class="nowrap">{{ row.role_label }}</td>
+    <td class="nowrap">{{ row.role_label }}{% if row.pledges %} {# The Family pledges designation (#3018): a designated Staff user's chip; an Administrator holds it by role, so has none. #}<span class="status-badge">{% translate "Family pledges" %}</span>{% endif %}</td>
     <td class="nowrap">{% if row.last_login %}<time datetime="{{ row.last_login|instant }}" data-local-instant data-compact>{{ row.last_login|instant }}</time>{% else %}{% translate "Never" %}{% endif %}</td>
     {% if row.deletable %}{% table_actions name=row.email edit=row.edit_url delete=row.id confirm="user-delete" field="user_id" confirm_name=row.confirm_name post=delete_url version=base_digest %}{% else %}{% table_actions name=row.email edit=row.edit_url %}{% endif %}
   </tr>{% empty %}<tr><td colspan="5">{% translate "No users yet. Select New user to add one." %}</td></tr>{% endfor %}

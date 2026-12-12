@@ -21,7 +21,7 @@ from parishkit.stewardship.reports.statistics import calculate_statistics
 from parishkit.stewardship.reports.statistics_selection import capture_statistics
 
 from ..test_financial_answers import CHECK
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_financial_report_postgresql import report
 from .test_pledge_review_postgresql import admin, again, decide, pledged
 from .test_pledge_share_methods_postgresql import edit

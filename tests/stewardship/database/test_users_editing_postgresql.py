@@ -38,7 +38,7 @@ from .campaign_builders import change, initialized
 from .role_grants import seed_user
 from .test_portal_identity_guards_postgresql import forge, refused
 from .test_recovery_postgresql import arguments as recovery_arguments
-from .test_users_upgrade_postgresql import arguments as upgrade_arguments
+from .user_builders import arguments as upgrade_arguments
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -312,7 +312,7 @@ def test_recovery_runs_as_the_admin_recovery_login_in_every_state(
     """
     from parishkit.stewardship.deployment import ServiceRole
 
-    from .test_background_grants_postgresql import task_login
+    from .task_logins import task_login
     from .test_recovery_session_grants_postgresql import admit
     from .test_users_upgrade_postgresql import refuse_in_sql
 

@@ -29,10 +29,8 @@ from parishkit.stewardship.responses.models import ProposalResolution, ProposedC
 
 from ..policy_factory import address as rule
 from .campaign_builders import change
-from .response_builders import activate_response_service
-from .test_background_grants_postgresql import task_login
-from .test_census_changes_postgresql import submit_live
-from .test_ministry_responses_postgresql import start
+from .response_builders import activate_response_service, start, submit_live
+from .task_logins import task_login
 from .test_policy_postgresql import user
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -312,9 +310,9 @@ def test_migration_self_check_refuses_the_old_guard_and_installs_the_new():
 def resubmit(harness):
     """The Family answers again with a different first name, superseding
     the earlier proposal through the existing replacement path."""
-    from .test_ministry_responses_postgresql import respond, revisit
-    from .test_response_http_postgresql import answers_for
-    from .test_runtime_auth_grants_postgresql import web_login
+    from .response_builders import answers_for, respond
+    from .role_grants import web_login
+    from .test_ministry_responses_postgresql import revisit
 
     with web_login():
         form = revisit(harness)

@@ -22,7 +22,7 @@ from parishkit.stewardship.responses.models import AdditionalInformationItem
 
 from .auth_builders import signed_in
 from .response_builders import follow_up
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_hide_gone_members_postgresql import SCHEMA_FILES, definition
 from .test_report_workspace_postgresql import read
 from .test_response_revisit_postgresql import revisit

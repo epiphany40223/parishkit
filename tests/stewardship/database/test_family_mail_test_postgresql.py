@@ -62,10 +62,10 @@ from . import campaign_builders
 from .auth_builders import signed_in, unguarded
 from .campaign_builders import campaign_clock, change
 from .credential_builders import family_link
-from .test_background_grants_postgresql import task_login
-from .test_family_auth_postgresql import login
-from .test_family_mail_dispatch_postgresql import claim
-from .test_runtime_auth_grants_postgresql import web_login
+from .family_mail_builders import claim
+from .response_builders import login
+from .role_grants import web_login
+from .task_logins import task_login
 from .test_setup_views_postgresql import post
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -509,7 +509,7 @@ def test_at_most_ten_tests_may_be_in_progress_per_campaign(family_test, monkeypa
 
 def test_scheduler_settles_stale_tickets_and_worker_cancels_their_tasks(family_test):
     """A revoked Admin cancels queued tickets; a failed task marks its ticket failed."""
-    from .test_taskrun_postgresql import act
+    from .taskrun_builders import act
 
     harness, browser, path, _ = family_test
     (first,), _ = request_tickets(browser, path, [1])
@@ -901,7 +901,8 @@ def abandon_until_settled(message, owner):
     from parishkit.stewardship.jobs.dispatch import recover_hint
     from parishkit.stewardship.jobs.family_mail_dispatch import TASK_TYPE as DISPATCH
 
-    from .test_taskrun_postgresql import act, expire
+    from .taskrun_builders import act
+    from .test_taskrun_postgresql import expire
 
     rounds = 0
     while True:
@@ -990,7 +991,8 @@ def abandon(message, times):
     """Abandon the message's task the given number of times without recovery."""
     from threading import Event
 
-    from .test_taskrun_postgresql import act, expire
+    from .taskrun_builders import act
+    from .test_taskrun_postgresql import expire
 
     status = _status(TaskRun.objects.get(pk=message.task_id))
     for _ in range(times):
@@ -1091,7 +1093,8 @@ def test_recovery_of_an_already_cancelled_test_only_settles_the_task(family_test
     from parishkit.stewardship.jobs.family_mail_delivery_tasks import delivery_handler
     from parishkit.stewardship.jobs.family_mail_dispatch import TASK_TYPE as DISPATCH
 
-    from .test_taskrun_postgresql import act, expire
+    from .taskrun_builders import act
+    from .test_taskrun_postgresql import expire
 
     harness, browser, path, _ = family_test
     request_tickets(browser, path, [1])

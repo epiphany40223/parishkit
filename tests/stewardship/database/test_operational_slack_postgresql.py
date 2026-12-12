@@ -38,7 +38,7 @@ from parishkit.stewardship.operational_delivery import OperationalSlack
 from parishkit.stewardship.readiness_delivery import DeliveryOutcome
 
 from .campaign_builders import change
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_operational_routing_postgresql import configured_routing
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -243,7 +243,8 @@ def test_forced_shutdown_waits_for_real_deadline_then_never_resends(
     """Lost process drainage cannot invent acceptance or overlap its provider."""
     from parishkit.stewardship.provider_checks import ProviderCheckDrainFailure
 
-    from .test_taskrun_postgresql import act, expire
+    from .taskrun_builders import act
+    from .test_taskrun_postgresql import expire
 
     (identifier,) = schedule()
 
@@ -425,7 +426,8 @@ def test_slack_submission_rejects_wrong_fingerprint_and_scheduler_reads(slack_se
 )
 def test_recovery_uses_committed_fact_after_task_transition_loss(slack_setup, outcome):
     """Missing Task finalization neither resends accepted work nor loses safe retry."""
-    from .test_taskrun_postgresql import act, expire
+    from .taskrun_builders import act
+    from .test_taskrun_postgresql import expire
 
     (identifier,) = schedule()
     with task_login(ServiceRole.WORKER, exact=True):

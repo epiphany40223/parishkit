@@ -37,15 +37,15 @@ from . import test_setup_preview_postgresql as preview_inputs
 from .campaign_builders import advance, campaign_clock
 from .preview_builders import assert_out_of_date, previews_aged
 from .report_builders import add_digest
+from .setup_inputs import stage
+from .snapshots import db_snapshots  # noqa: F401
+from .task_logins import web_login
 from .test_campaign_mail_postgresql import deliver
 from .test_outbox_postgresql import claim
-from .test_setup_mail_views_postgresql import web_login
-from .test_setup_preparation_postgresql import stage
 from .test_setup_views_postgresql import post
 from .test_withdrawal_postgresql import (  # noqa: F401
     bootstrapped,
     config_role,
-    db_snapshots,
     ready_cleanup,
     ready_links,
     scheduled,
@@ -450,9 +450,9 @@ def test_failed_initial_defers_only_its_family_not_campaign_resume(
         from parishkit.stewardship.deployment import ServiceRole
         from parishkit.stewardship.jobs.family_mail_dispatch import FamilyDeliveryHeld
 
+        from .family_mail_builders import claim as claim_delivery
         from .report_builders import begin
-        from .test_background_grants_postgresql import task_login
-        from .test_family_mail_dispatch_postgresql import claim as claim_delivery
+        from .task_logins import task_login
 
         held_reminder = OutboxMessage.objects.get(pk=waiting.message_id)
         with task_login(ServiceRole.MAIL_DISPATCH, exact=True):
@@ -620,14 +620,15 @@ def test_confirmed_unsent_initial_clears_the_real_resume_guard(
     from parishkit.stewardship.jobs.delivery_states import DeliveryAction as Action
 
     from .campaign_builders import advance
+    from .outbox_builders import change
+    from .taskrun_builders import act
     from .test_delivery_resolution_postgresql import (
         confirmed_unsent,
         resolve,
         unknown_inventory,
     )
-    from .test_outbox_postgresql import change, submit
+    from .test_outbox_postgresql import submit
     from .test_policy_postgresql import user
-    from .test_taskrun_postgresql import act
 
     item = delivery_scheduled
     occurrence, status = future_message(item)

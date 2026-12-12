@@ -44,7 +44,7 @@ from .campaign_builders import campaign_clock, complete_empty_catchup
 from .credential_builders import populate
 from .plan_work import analyze_all, assert_linear_plan, statement_limit
 from .response_builders import activate_response_service
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_family_auth_postgresql import family_service  # noqa: F401
 from .test_family_schedule_planning_postgresql import add_reminders
 from .test_outbox_boundaries_postgresql import control

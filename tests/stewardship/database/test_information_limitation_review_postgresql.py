@@ -45,12 +45,11 @@ from parishkit.stewardship.responses.models import (
 )
 
 from .auth_builders import signed_in
-from .response_builders import activate_response_service
-from .test_background_grants_postgresql import task_login
+from .response_builders import activate_response_service, answers_for, respond, start
+from .role_grants import web_login
+from .task_logins import task_login
 from .test_limitations_report_postgresql import STAFF, submit_live
-from .test_ministry_responses_postgresql import respond, revisit, start
-from .test_response_http_postgresql import answers_for
-from .test_runtime_auth_grants_postgresql import web_login
+from .test_ministry_responses_postgresql import revisit
 from .test_weekly_observation_postgresql import respond as respond_text
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -806,7 +805,7 @@ def submit_everyone(harness):
     """A live response in which Member 3, a Member the Family adds on the
     form and the Family itself each give their limitation."""
     from ..census_factory import member
-    from .test_response_http_postgresql import load_form
+    from .response_builders import load_form
 
     with web_login():
         form = load_form(harness)

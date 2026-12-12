@@ -19,7 +19,9 @@ response Staff typed in from the Family's own. Now it is a two-step hand-off:
    that the Admin may still see Family codes, then signs the browser in as
    the Family through the ordinary code sign-in (``issue_family``), whose
    SQL re-proves the Family's code. The Family session records who opened it,
-   and a submission in that session is marked ``entered_by_id``. In Testing
+   and a submission in that session is marked ``entered_by_id``. Each
+   request of that session checks that its opener may still use Open form
+   (``opener_may_open``, #3036), and ends it once they may not. In Testing
    it is a Testing session of the current rehearsal, whose form shows the
    Testing banner (#205).
 
@@ -37,7 +39,7 @@ from uuid import UUID
 
 from django.conf import settings
 from django.core.exceptions import ObjectDoesNotExist
-from django.db import transaction
+from django.db import connection, transaction
 from django.http import HttpResponseRedirect
 from django.shortcuts import render
 from django.urls import Resolver404, resolve, reverse
@@ -313,6 +315,31 @@ def _live_admin(record):
         # A removed or disabled portal user, or policy that cannot load.
         return False
     return may_open(principal)
+
+
+def opener_may_open(user_id):
+    """Whether the user who opened an Open form Family session may still use it.
+
+    Called on each request of a Family session Open form started
+    (``family_authentication.authenticated_family``, #3036), so the session
+    ends once its opener is demoted below Staff, loses the Family pledges
+    designation (#3018), or is removed or disabled, whichever path made the
+    change (Edit user, a users change, the projection or the upgrade). It is
+    the assisted sign-in's own check
+    (``stewardship_family_assisted_login_v1``; a database test pins the two
+    together): two small SQL functions, each a single-row indexed lookup of
+    the active users list, not ``current_principal``'s whole policy reload,
+    so it stays cheap on every Family request. The opener's Admin session is
+    not checked here: signing out of the Admin portal leaves the Family
+    session as it is.
+    """
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT public.stewardship_export_authorized_v1(%s)"
+            " AND public.stewardship_pledges_authorized_v1(%s)",
+            [user_id, user_id],
+        )
+        return cursor.fetchone()[0] is True
 
 
 def _family_code(service, record):

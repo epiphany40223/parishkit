@@ -18,6 +18,7 @@ from parishkit.stewardship.family_delivery import FamilyDeliveryStatus as Status
 
 from ..family_mail_session_fakes import LIMIT
 from .campaign_builders import campaign_clock
+from .family_mail_builders import deliver
 from .test_family_mail_dispatch_postgresql import prepare
 from .test_family_mail_preparation_postgresql import family_mail  # noqa: F401
 from .test_family_mail_session_postgresql import (  # noqa: F401
@@ -26,10 +27,7 @@ from .test_family_mail_session_postgresql import (  # noqa: F401
     task,
     wait_past,
 )
-from .test_family_mail_worker_postgresql import (  # noqa: F401
-    deliver,
-    dispatch_worker,
-)
+from .test_family_mail_worker_postgresql import dispatch_worker  # noqa: F401
 from .test_mail_send_stats_postgresql import (  # noqa: F401
     fresh_admission,
     per_message_owner,

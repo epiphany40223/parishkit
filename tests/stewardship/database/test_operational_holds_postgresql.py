@@ -26,7 +26,7 @@ from parishkit.stewardship.jobs.storage import _status
 from parishkit.stewardship.observability import Event
 
 from ..log_samples import sample as log_sample
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_operational_dispatch_postgresql import allocated
 from .test_operational_fanout_postgresql import schedule
 from .test_operational_routing_postgresql import routing as routing_fixture

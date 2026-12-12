@@ -21,14 +21,14 @@ from parishkit.stewardship.reports.export_services import (
 
 from ..policy_factory import address, assignment
 from .campaign_builders import change
-from .test_background_grants_postgresql import task_login
+from .role_grants import web_login
+from .task_logins import task_login
 from .test_export_jobs_postgresql import (  # noqa: F401
     request_export,
     run_export,
     scenario,
 )
 from .test_policy_postgresql import user
-from .test_runtime_auth_grants_postgresql import web_login
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -97,7 +97,7 @@ def test_admin_retries_staff_export_without_changing_owner(scenario):  # noqa: F
     from parishkit.stewardship.jobs.storage import _status
     from parishkit.stewardship.reports.export_tasks import TASK_TYPE, export_handler
 
-    from .test_taskrun_postgresql import act
+    from .taskrun_builders import act
 
     add_policy(scenario, address("staff@example.org", ("staff",)))
     store, admin, facts, root = scenario

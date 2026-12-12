@@ -25,14 +25,14 @@ from parishkit.stewardship.workflows.models import MinistryRequest
 from .auth_builders import signed_in
 from .campaign_builders import campaign_clock, change, close_campaign, command
 from .packet_projection import packet, sections
-from .test_background_grants_postgresql import task_login
+from .response_builders import answers_for, respond, start
+from .task_logins import task_login
 from .test_ministry_followup_postgresql import member_gone
 from .test_ministry_followup_postgresql import read as followup
 from .test_ministry_reports_postgresql import actor, page, setup
-from .test_ministry_responses_postgresql import respond, revisit, start
+from .test_ministry_responses_postgresql import revisit
 from .test_parish_views_postgresql import digest
 from .test_policy_postgresql import user
-from .test_response_http_postgresql import answers_for
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -505,7 +505,7 @@ def test_only_an_addition_needs_the_catalog_function(
     The real installer login holds the grant and adds Ministries elsewhere;
     setup completion runs as the worker (test_setup_completion_postgresql).
     """
-    from . import test_background_grants_postgresql as grants
+    from . import task_logins as grants
 
     harness = setup(response_service)
     monkeypatch.setattr(grants, "runtime_functions", lambda *a, **k: frozenset())

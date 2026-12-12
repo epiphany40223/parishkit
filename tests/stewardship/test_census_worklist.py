@@ -43,7 +43,7 @@ from parishkit.stewardship.web.review_worklist import (
 )
 from parishkit.stewardship.web.tables import paginate
 
-from .test_census_changes import SUBMITTED, row
+from .census_factory import SUBMITTED, row
 
 
 @pytest.fixture(autouse=True)

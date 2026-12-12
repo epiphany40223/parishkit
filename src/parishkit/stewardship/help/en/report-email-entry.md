@@ -5,6 +5,8 @@ summary: Choose a report email's recipients, schedule and blocks.
 pages: [report_email_new, report_email_edit]
 roles: [administrator]
 phase: any
+covers:
+  - src/parishkit/stewardship/accounts/templates/stewardship/report-email-preview.html
 ---
 
 Choose a name, **Recipients**, a **Schedule** and **Blocks**.

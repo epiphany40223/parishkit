@@ -30,13 +30,9 @@ from parishkit.stewardship.source.version_models import (
 )
 from parishkit.stewardship.source.windows import GivingPeriod
 
-from .source_builders import source_corpus
-from .test_background_grants_postgresql import task_login
-from .test_source_snapshots_postgresql import (  # noqa: F401
-    prepared,
-    publish,
-    source_singletons,
-)
+from .source_builders import prepared, publish, source_corpus
+from .task_logins import task_login
+from .test_source_snapshots_postgresql import source_singletons  # noqa: F401
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

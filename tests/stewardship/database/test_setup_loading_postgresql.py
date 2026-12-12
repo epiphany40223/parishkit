@@ -15,12 +15,10 @@ from parishkit.stewardship.accounts.setup_drafts import save_section
 from parishkit.stewardship.accounts.setup_exchange_models import SetupSourceResult
 from parishkit.stewardship.accounts.setup_models import SetupAttempt
 from parishkit.stewardship.accounts.setup_staging import cancel_setup
-from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.deployment import ServiceRole
-from parishkit.stewardship.jobs.dispatch import Execution, Handler, execute_hint
+from parishkit.stewardship.jobs.dispatch import execute_hint
 from parishkit.stewardship.jobs.lifetime import maintain_execution
 from parishkit.stewardship.jobs.models import TaskRun, TaskRunEvent
-from parishkit.stewardship.jobs.ownership import TaskClaim
 from parishkit.stewardship.jobs.queues import WorkQueue
 from parishkit.stewardship.local import LOCAL_PARISHSOFT_KEY
 from parishkit.stewardship.local.fake_parishsoft import (
@@ -32,18 +30,11 @@ from parishkit.stewardship.local.synthetic_parish import generate, is_child
 from parishkit.stewardship.source.credentials import SourceCredential
 from parishkit.stewardship.source.load_progress import collections
 from parishkit.stewardship.source.models import SourceMutationLease
-from parishkit.stewardship.source.setup_admission import admit_setup_task
-from parishkit.stewardship.source.setup_handoff import (
-    EphemeralSetupRecipient,
-    SetupCredentialScope,
-)
 from parishkit.stewardship.source.snapshot_models import SourceCurrent, SourceSnapshot
 from parishkit.stewardship.storage import StorageInvariantError
 
-from ..source_samples import provider_pages
-from ..test_setup_forms import VALUES
+from ..setup_samples import VALUES
 from .legacy_setup_exchange import (
-    publish_recipient,
     receive_credential,
     relay_pending,
 )
@@ -52,79 +43,15 @@ from .legacy_setup_execution import (
     setup_source_handler,
 )
 from .legacy_setup_loading import load_setup_source
-from .legacy_setup_source import bind_load, start_source_load
-from .test_background_grants_postgresql import task_login
+from .legacy_setup_source import start_source_load
+from .role_grants import target_login, web_login
+from .setup_builders import pages, prepared, run, staged
+from .source_builders import fake_provider
+from .task_logins import task_login
 from .test_bootstrap_postgresql import bootstrapped  # noqa: F401
-from .test_runtime_auth_grants_postgresql import web_login
-from .test_setup_credentials_postgresql import staged
-from .test_setup_exchange_postgresql import target_login
 from .test_setup_staging_postgresql import setup_service  # noqa: F401
-from .test_source_refreshing_postgresql import fake_provider
 
 pytestmark = pytest.mark.django_db(transaction=True)
-
-
-def prepared(service, *, with_request=False, organization_id=1):
-    """Set up original-login public input and a real target-isolated key exchange.
-
-    The key's chosen organization is ``organization_id`` (#1554).
-    """
-    SourceCurrent.objects.get_or_create(singleton=True)
-    request, attempt, receipt, private = staged(
-        service, organization_id=organization_id
-    )
-    with web_login():
-        save_section(
-            request,
-            service,
-            attempt.attempt_id,
-            step="parish",
-            values=VALUES["parish"],
-            expected_version=attempt.version,
-        )
-    task, source = bind_load(attempt.attempt_id)
-    claim = TaskClaim(task.run_id, source.task_fence, source.worker_id)
-    recipient = EphemeralSetupRecipient(
-        SetupCredentialScope(
-            attempt.attempt_id, receipt.identifier, claim, source.fence
-        )
-    )
-    with task_login(ServiceRole.WORKER, exact=True):
-        exchange_id = publish_recipient(recipient.public)
-    with target_login():
-        assert relay_pending(private)
-    handler = Handler(
-        WorkQueue.SOURCE, admit_setup_task, lambda _: None, scope=work_transaction
-    )
-    values = (
-        Execution(claim, handler, TaskRun.objects.get(pk=task.run_id).correlation_id),
-        source,
-        recipient,
-        exchange_id,
-    )
-    return (values, request) if with_request else values
-
-
-def run(execution, source, recipient, exchange_id, *, credential=None, complete=False):
-    """Keep all real database connections and renewal on the exact worker identity."""
-    with task_login(ServiceRole.WORKER, exact=True, reconnect=True):
-        credential = credential or receive_credential(recipient)
-        with maintain_execution(execution):
-            with execution.maintain_source(source):
-                snapshot = load_setup_source(
-                    execution, source, exchange_id=exchange_id, credential=credential
-                )
-            if complete:
-                complete_setup_load(execution, source)
-            return snapshot
-
-
-def pages(**options):
-    """Match the staged synthetic organization, without a financial query window."""
-    values = provider_pages(**options)
-    values[0][0]["organizationID"] = 1
-    values[1][0]["registeredOrganizationID"] = 1
-    return values
 
 
 def test_worker_loads_ready_corpus_without_publishing_setup(setup_service, monkeypatch):

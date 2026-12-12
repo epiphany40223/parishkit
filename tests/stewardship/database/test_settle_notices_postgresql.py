@@ -33,7 +33,8 @@ from parishkit.stewardship.jobs.storage import _status
 from .admin_cli_helpers.delivery import NOTE
 from .auth_builders import unguarded
 from .automation_builders import paired
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
+from .taskrun_builders import act
 from .test_mail_halt_clear_postgresql import (
     dispatch_settle,
     halt_row,
@@ -44,7 +45,6 @@ from .test_mail_halt_clear_postgresql import (
     web_clear,
 )
 from .test_sent_mail_postgresql import notices
-from .test_taskrun_postgresql import act
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -257,8 +257,8 @@ def test_pk_admin_post_settles_a_notice_as_the_page_does(
     """Through ``pk-admin`` (#2780): the notice's page asks what was found,
     offering no resend; "It was not sent" with a note records it as not
     sent, and its page then asks nothing more."""
+    from .admin_cli_helpers.generic import runner as generic_runner
     from .test_admin_generic_postgresql import page_out
-    from .test_admin_generic_postgresql import runner as generic_runner
     from .test_admin_generic_test_sends_postgresql import rings
 
     message = uncertain_notice(response_service.service.store)

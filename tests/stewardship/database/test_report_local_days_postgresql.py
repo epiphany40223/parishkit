@@ -23,7 +23,7 @@ from parishkit.stewardship.reports.ministries import MinistryQuery
 from parishkit.stewardship.responses.models import AdditionalInformationItem
 from parishkit.stewardship.web.dates import browser_day_start
 
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_ministry_exports_postgresql import create
 from .test_ministry_reports_postgresql import page, setup
 from .test_policy_postgresql import user

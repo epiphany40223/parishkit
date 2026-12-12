@@ -37,19 +37,8 @@ from parishkit.stewardship.web.digest_content import (
     validate_digest_body,
 )
 
-from .test_comparison_exports import NOTE, bands, comparison
-from .test_daily_digest_content import document as digest_document
-
-CHECKSUM = "0123456789abcdef" * 4
-
-
-def found(**options):
-    """Slice 6's day-3 comparison, with each imported year's checksum."""
-    value = comparison(**options)
-    return replace(
-        value,
-        checksums=tuple((item.year, CHECKSUM) for item in value.imported),
-    )
+from .comparison_samples import CHECKSUM, NOTE, bands, found
+from .digest_samples import document as digest_document
 
 
 def png(width=1760, height=620):
@@ -369,7 +358,7 @@ def test_a_withheld_render_sends_every_number_without_server_charts(renderer):
 
     from parishkit.stewardship.reports.digest_comparison import withheld
 
-    from .test_chart_specs import metrics
+    from .response_samples import metrics
 
     value = replace(with_section(), funnel=metrics(), mode="production")
     result = render_daily_digest(

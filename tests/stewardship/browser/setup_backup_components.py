@@ -22,7 +22,7 @@ from parishkit.stewardship.accounts.setup_forms import (
 )
 from parishkit.stewardship.accounts.setup_wizard import BY_KEY
 
-from ..test_setup_final_steps import wizard as final_wizard
+from ..setup_samples import wizard as final_wizard
 from .setup_order_components import FINISH_READY as FINISH
 
 STEP = BY_KEY["backup"].url

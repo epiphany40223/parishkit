@@ -5,6 +5,8 @@ summary: Compare this campaign with past campaigns on the same campaign day.
 pages: [campaign_comparison]
 roles: [administrator, staff]
 phase: during
+covers:
+  - src/parishkit/stewardship/accounts/templates/stewardship/campaign-comparison-error.html
 ---
 
 This page compares this campaign with the past campaigns an Administrator

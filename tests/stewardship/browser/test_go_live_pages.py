@@ -224,11 +224,12 @@ DIALOG = """(dialog) => {
 }"""
 
 # Each dialog: the page that opens it, its button, the dialog's name and
-# whether it has a caution about what cannot be undone (Stop go-live's
-# answer says it in its one sentence instead).
+# whether it has a caution about what cannot be undone (each does: Stop
+# go-live's "Testing data already deleted is not restored." is the
+# family's irreversible caution too, UI-R-024, #3056).
 DIALOGS = {
     "start": (GO_LIVE, "Start go-live", "Start going live?", True),
-    "stop": (PREPARE, "Stop go-live", "Stop going live?", False),
+    "stop": (PREPARE, "Stop go-live", "Stop going live?", True),
     "confirm": (CONFIRM, "Confirm Production", "Go live now?", True),
     "cancel": ("/production-scheduled", "Cancel go-live", "Cancel go-live?", True),
 }

@@ -15,7 +15,7 @@ from django.db import connection
 
 from parishkit.stewardship.deployment import ServiceRole
 
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 
 # packet_contacts' statement, with the selection and history as parameters.
 PROJECTION = (

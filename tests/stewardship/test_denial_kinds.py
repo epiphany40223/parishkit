@@ -99,6 +99,11 @@ ROLE_TEXTS = {
     "staff": (
         "This page is for Administrators and Staff. Your access doesn't include it."
     ),
+    # The Family pledges designation's capabilities name it (#3018).
+    "pledges": (
+        "This page is for people designated to see individual Family pledges. "
+        "Your access doesn't include it."
+    ),
 }
 
 
@@ -111,8 +116,9 @@ ROLE_TEXTS = {
         ("background_work", "administrator"),
         ("publish_census", "administrator"),
         ("campaign_report", "staff"),
-        ("financial_detail", "staff"),
-        ("family_codes", "staff"),
+        ("family_directory", "staff"),
+        ("financial_detail", "pledges"),
+        ("family_codes", "pledges"),
     ],
 )
 def test_a_role_refusal_names_the_roles_that_hold_the_page(capability, level):

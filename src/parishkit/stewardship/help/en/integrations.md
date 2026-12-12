@@ -5,6 +5,8 @@ summary: Change the Google Workspace mail, outgoing address and Slack settings, 
 pages: [integrations, integration_settings/google_workspace, integration_settings/email, integration_settings/slack]
 roles: [administrator]
 phase: any
+covers:
+  - src/parishkit/stewardship/accounts/templates/stewardship/setup-mail.html
 ---
 
 [Integrations](page:integrations) lists the outside services, each with the

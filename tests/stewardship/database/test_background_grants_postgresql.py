@@ -1,12 +1,9 @@
 """Exercise general task ownership with actual restricted producer/consumer SQL."""
 
-from contextlib import contextmanager
 from uuid import uuid4
 
 import pytest
 from django.db import DatabaseError, connection, transaction
-from django.db.backends.signals import connection_created
-from psycopg import sql
 
 from parishkit.stewardship.audit.schemas import Action, ActorKind, Outcome
 from parishkit.stewardship.audit.services import record_action
@@ -18,60 +15,14 @@ from parishkit.stewardship.jobs.phases import TaskPhase
 from parishkit.stewardship.jobs.scanning import collect_hints
 from parishkit.stewardship.jobs.scheduler import scheduler_session
 from parishkit.stewardship.jobs.storage import enqueue
-from parishkit.stewardship.runtime_grants import (
-    admit_columns,
-    runtime_functions,
-    runtime_grants,
-)
 
 from .campaign_builders import draft_campaign
 from .credential_builders import family_campaign
 from .response_builders import live_response_service  # noqa: F401
-from .role_grants import grant_runtime
+from .task_logins import task_login
 from .test_work_admission_postgresql import ordinary
 
 pytestmark = pytest.mark.django_db(transaction=True)
-
-
-@contextmanager
-def task_login(service, *, reconnect=False, exact=True, name=None):
-    """Create a fresh fixture role; exact-name probes never adopt existing roles.
-
-    SQL binds task claims and transitions to the provisioned login names
-    (stewardship_task_type_login_v1), so the exact name is the default. A
-    random name (exact=False) models an unrecognized login. The "download"
-    stream login writes no tasks and keeps its random name unless ``name``
-    gives the login's name (code that tells logins apart by name needs it).
-    """
-    name = name or (
-        ("pk_stewardship_" + service.value.replace("-", "_"))
-        if exact and isinstance(service, ServiceRole)
-        else "test_background_" + uuid4().hex
-    )
-    role = sql.Identifier(name)
-    with connection.cursor() as cursor:
-        cursor.execute(sql.SQL("CREATE ROLE {} LOGIN NOINHERIT").format(role))
-
-    def restrict_connection(sender, connection, **kwargs):
-        """Keep provider socket closure and renewal threads on the same test role."""
-        with connection.cursor() as cursor:
-            cursor.execute(sql.SQL("SET SESSION AUTHORIZATION {}").format(role))
-
-    try:
-        tables, columns = runtime_grants(service)
-        with connection.cursor() as cursor:
-            grant_runtime(cursor, name, tables, columns, runtime_functions(service))
-            cursor.execute(sql.SQL("SET SESSION AUTHORIZATION {}").format(role))
-        if reconnect:
-            connection_created.connect(restrict_connection, weak=False)
-        admit_columns(connection, tables, columns)
-        yield
-    finally:
-        connection_created.disconnect(restrict_connection)
-        with connection.cursor() as cursor:
-            cursor.execute("RESET SESSION AUTHORIZATION")
-            cursor.execute(sql.SQL("DROP OWNED BY {}").format(role))
-            cursor.execute(sql.SQL("DROP ROLE {}").format(role))
 
 
 def source_handler(campaign):

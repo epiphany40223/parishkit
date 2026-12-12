@@ -28,7 +28,7 @@ from parishkit.stewardship.upgrade_check import (
     writer_guard_installed,
 )
 
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 
 pytestmark = pytest.mark.django_db(transaction=True)
 MIGRATIONS = (

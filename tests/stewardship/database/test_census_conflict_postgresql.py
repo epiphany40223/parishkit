@@ -31,7 +31,7 @@ from parishkit.stewardship.responses.publication import (
     plan_entity,
 )
 
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_census_bulk_review_postgresql import bulk
 from .test_census_edit_postgresql import edit
 from .test_census_resolution_postgresql import leader, prepared, resubmit
@@ -452,8 +452,8 @@ def test_a_new_parishsoft_value_withdraws_an_accepted_approval(
     from parishkit.stewardship.responses import reconciliation
 
     from .response_builders import response_source
+    from .source_builders import prepare, promote
     from .test_response_submission_postgresql import form_and_answers, submit
-    from .test_source_families_postgresql import prepare, promote
 
     harness = live_response_service
     earlier, claim = prepare(response_source())
@@ -504,8 +504,8 @@ def accepted_over_a_conflict(harness):
     from parishkit.stewardship.responses import reconciliation
 
     from .response_builders import response_source
+    from .source_builders import prepare, promote
     from .test_response_submission_postgresql import form_and_answers, submit
-    from .test_source_families_postgresql import prepare, promote
 
     def promoted(first_name, *, keep=False):
         """Promote a read holding ``first_name`` (see above)."""
@@ -584,9 +584,9 @@ def test_a_resubmission_does_not_carry_an_accepted_approval(
     approval goes back to To review; SQL refuses carrying it."""
     from parishkit.stewardship.responses import proposals
 
+    from .role_grants import web_login
     from .test_response_revisit_postgresql import revisit
     from .test_response_submission_postgresql import form_and_answers, submit
-    from .test_runtime_auth_grants_postgresql import web_login
 
     harness = live_response_service
     form, answers = form_and_answers(harness)

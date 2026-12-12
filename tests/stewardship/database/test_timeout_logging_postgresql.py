@@ -182,7 +182,7 @@ def test_append_only_logins_record_timeouts_but_cannot_forge_events(service):
 
     from parishkit.stewardship.deployment import ServiceRole
 
-    from .test_background_grants_postgresql import task_login
+    from .task_logins import task_login
 
     statement = (
         "INSERT INTO stewardship_operational_log "

@@ -62,8 +62,8 @@ from parishkit.stewardship.reports.selection import current_inputs
 from .auth_builders import signed_in
 from .campaign_builders import campaign_clock
 from .report_builders import add_digest, execute
-from .source_builders import running_source_task
-from .test_background_grants_postgresql import task_login
+from .source_builders import permit, running_source_task
+from .task_logins import task_login
 from .test_campaign_comparison_postgresql import in_process
 from .test_exact_exports_postgresql import request_exact, run_exact
 from .test_ministry_reports_postgresql import actor
@@ -76,7 +76,6 @@ from .test_open_form_postgresql import (  # noqa: F401
 from .test_policy_postgresql import user
 from .test_report_email_send_now_postgresql import request as send_now
 from .test_response_submission_postgresql import form_and_answers, submit
-from .test_source_snapshots_postgresql import permit
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

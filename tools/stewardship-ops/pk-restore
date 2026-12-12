@@ -1242,7 +1242,7 @@ layout_full_stop() {
         return 1
     }
     rows=$(layout_containers) || return 1
-    layout_busy "$rows" "nothing was stopped." || return 1
+    layout_busy "$rows" "postgres and valkey were not stopped." || return 1
     # Through Compose, for their own stop grace periods (PostgreSQL's
     # shutdown checkpoint); the rest stopped already or stop in a minute.
     layout_limited 600 "stopping postgres and valkey" "${dc[@]}" stop postgres valkey >/dev/null || return 1

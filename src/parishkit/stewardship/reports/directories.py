@@ -475,21 +475,27 @@ def selection_parameters(campaign_id, query, *, postal, mac, rehearsal=None):
     return parameters
 
 
-def add_codes(campaign_id, rows, *, general):
+def add_codes(campaign_id, rows, *, general, codes=True):
     """Decrypt only the selected identities under the caller's key/read barriers.
 
     Also adds each row's presentation values: the reason label, the address
     lines and ``display_name``, the surname followed by the heads of household
     (the same string the SQL selection searched and ordered by), plus the
-    response values (``add_responses``).
+    response values (``add_responses``). ``codes`` False (a reader without
+    the Family pledges designation, #3018) decrypts nothing: every
+    ``code`` is None.
     """
-    identities = {
-        str(row.pk): row
-        for row in FamilyCampaign.objects.filter(
-            campaign_id=campaign_id,
-            pk__in=[row["family_id"] for row in rows if row["family_id"]],
-        ).only("id", "code_ciphertext")
-    }
+    identities = (
+        {
+            str(row.pk): row
+            for row in FamilyCampaign.objects.filter(
+                campaign_id=campaign_id,
+                pk__in=[row["family_id"] for row in rows if row["family_id"]],
+            ).only("id", "code_ciphertext")
+        }
+        if codes
+        else {}
+    )
     for row in rows:
         identity = identities.get(row["family_id"])
         row["code"] = (
@@ -729,13 +735,15 @@ def add_head_emails(source_id, rows, *, current=False):
     return chosen[1] if fallback else None
 
 
-def directory_page(campaign_id, query, *, postal, general, mac):
+def directory_page(campaign_id, query, *, postal, general, mac, codes=True):
     """Read one SQL page, then decrypt only its codes under the caller's read guard.
 
     Campaign identity/code values never change during retained campaign life.
     The key-inventory lock prevents rotation between selection and decryption;
     the outer campaign read guard prevents purge through response completion.
     No Family session, public limiter or opaque email token is involved.
+    ``codes`` False (a reader without the Family pledges designation, #3018)
+    decrypts none: every row's ``code`` is None.
     """
     with key_set_lock(general, mac):
         parameters = selection_parameters(campaign_id, query, postal=postal, mac=mac)
@@ -750,7 +758,7 @@ def directory_page(campaign_id, query, *, postal, general, mac):
         report = json.loads(result[0])
         # The rehearsal a Testing page read, for its export form (#933).
         report["rehearsal"] = parameters.get("epoch")
-        add_codes(campaign_id, report["rows"], general=general)
+        add_codes(campaign_id, report["rows"], general=general, codes=codes)
         add_head_emails(report["metadata"]["source_id"], report["rows"])
         metadata = report["metadata"]
         metadata["source_as_of"] = datetime.fromisoformat(metadata["source_as_of"])

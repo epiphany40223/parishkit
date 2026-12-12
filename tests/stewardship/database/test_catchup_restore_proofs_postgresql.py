@@ -26,7 +26,7 @@ from parishkit.stewardship.jobs.lifetime import maintain_execution
 from .campaign_builders import campaign_clock, command, draft_campaign, restored_runtime
 from .credential_builders import family_campaign
 from .report_builders import add_digest
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_catchup_preparation_postgresql import execution_arguments
 from .test_family_schedule_planning_postgresql import add_reminders
 

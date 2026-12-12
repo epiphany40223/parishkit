@@ -21,13 +21,13 @@ from parishkit.stewardship.accounts.campaign_mail_models import CampaignMailTest
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 from parishkit.stewardship.readiness_delivery import DeliveryOutcome
 
+from .snapshots import db_snapshots  # noqa: F401
+from .task_logins import web_login
 from .test_delivery_control_postgresql import accepted_sender_check, sender_check
-from .test_setup_mail_views_postgresql import web_login
 from .test_setup_views_postgresql import post
 from .test_withdrawal_postgresql import (  # noqa: F401
     bootstrapped,
     config_role,
-    db_snapshots,
     ready_cleanup,
     ready_links,
     scheduled,

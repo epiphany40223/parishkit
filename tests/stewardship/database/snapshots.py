@@ -1205,3 +1205,57 @@ def db_snapshots(request, tmp_path_factory, django_db_setup):
     finally:
         del stash[SESSION_SNAPSHOTS]
         snapshots.sweep()
+
+
+def limiter_keys(limiter):
+    """The Valkey keys under ``limiter``'s namespace.
+
+    A database snapshot holds no Valkey state, so a chained level freezes
+    only while the test's limiter namespace is empty (#2742).
+    """
+    return list(limiter.client.scan_iter(limiter.namespace + ":*"))
+
+
+def freeze_level(request, level, recipe):
+    """Snapshot a chained ``level`` above ``ready_cleanup``, when allowed.
+
+    Only in a test's setup phase, and only while the test's limiter holds
+    no Valkey state; otherwise the test simply continues with its build.
+    """
+    snapshots = request.getfixturevalue("db_snapshots")
+    if not snapshots.enabled or not snapshots.in_setup():
+        return
+    key = chain(request.node).keys[level]
+    held = limiter_keys(request.getfixturevalue("real_limiter"))
+    if held:
+        snapshots.say(f"snapshot {key}: not frozen: Valkey holds {held}")
+        return
+    snapshots.freeze(key, recipe=recipe, files=request.getfixturevalue("tmp_path"))
+
+
+def current_recipe(state):
+    """The chain's recipe with the login and provider calls as they stand now.
+
+    A level above ``ready_cleanup`` extends this with its own part before
+    it freezes: the login object it shares has moved on (a fresh sign-in
+    replaces its session), and the provider may have served more calls.
+    The campaign stays the object ``ready_cleanup`` returned.
+    """
+    login = state.live["login"]
+    return dict(
+        state.recipe,
+        session=(login.session.session_key, login.session.modified),
+        portal_session=login.portal_session,
+        principal=login.principal,
+        calls=list(state.live["calls"]),
+    )
+
+
+def patch_names(monkeypatch, settings, since):
+    """The names of the patches and settings made after ``since``, no values.
+
+    A chained level's settings hold objects (an ``AuthRuntime``) whose text
+    differs in every test, so only the names can be compared.
+    """
+    _, changes = applied_patches(monkeypatch, settings, since)
+    return [change.partition("=")[0] for change in changes]

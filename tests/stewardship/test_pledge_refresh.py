@@ -26,7 +26,8 @@ from parishkit.stewardship.reports.pledge_review import offered, placement
 from parishkit.stewardship.responses.refresh_checks import CheckState
 from parishkit.stewardship.web.review_worklist import NOT_SEEN, NOW_MATCHES, build
 
-from .test_pledge_review import STAFF, item, pledge_row, review
+from .pledge_samples import item, pledge_row, review
+from .test_pledge_review import STAFF
 
 AT = datetime(2054, 10, 6, 15, 30, tzinfo=UTC)
 

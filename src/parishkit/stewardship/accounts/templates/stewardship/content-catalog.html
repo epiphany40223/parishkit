@@ -37,7 +37,7 @@ posts to content_delete. The section (id email-templates) is the region
 ui-v1.js redraws from data-refresh-url (this page's address) once the
 deletion is applied. The server refuses to delete an email a schedule sends,
 or the confirmation email, anyway (content_delete_views).
-{% endcomment %}{% translate "Delete {name}?" as title_one %}{% translate "Delete {count} emails?" as title_many %}{% translate "Deleting removes the email from this campaign's email templates. A past campaign still shows the text it actually used." as body %}{% translate "Email already sent is never changed. If any chosen email is now sent by a schedule, nothing is deleted." as caution %}{% translate "Delete" as accept %}
+{% endcomment %}{% translate "Delete {name}?" as title_one %}{% translate "Delete {count} emails?" as title_many %}{% translate "Deleting removes the email from this campaign's email templates. A past campaign still shows the text it actually used." as body %}{% translate "Email already sent is never changed. If any chosen email is now sent by a schedule, nothing is deleted." as plain_note %}{% translate "Delete" as accept %}
 <section id="email-templates" class="panel" data-table-region data-refresh-url="{{ refresh_url }}" aria-labelledby="email-templates-title"><div class="panel-header"><h2 id="email-templates-title">{% translate "Email templates" %}</h2></div><div class="panel-body">{% for email in emails %}<h3 id="{{ email.heading_id }}" tabindex="-1">{{ email.label }}</h3>
 {% if email.revisions %}{% if email.deletable %}<form method="post" action="{{ delete_url }}" id="{{ email.form_id }}" data-select-table data-row-actions data-missing-hint="{% translate 'Select at least one email to delete.' %}">{% csrf_token %}<input type="hidden" name="base_digest" value="{{ base_digest }}">
 <div class="bulk-bar">{% button type="button" variant="secondary" data-bulk-action data-confirm-open=email.dialog_id %}{% translate "Delete selected" %}{% endbutton %}{% include "stewardship/table-selection.html" %}</div>
@@ -64,7 +64,7 @@ or the confirmation email, anyway (content_delete_views).
   </tr>{% endfor %}</tbody>
 </table>
 </div>{% if email.deletable %}</form>
-{% include "stewardship/components/confirm-dialog.html" with dialog_id=email.dialog_id form_id=email.form_id fallback=email.heading_id title_one=title_one title_many=title_many body=body caution=caution accept=accept done_one=_("Deleted {name}.") done_many=_("Deleted {count} emails.") %}{% endif %}{% else %}<p>{% translate "No template yet. Select Create template to add one." %}</p>{% endif %}
+{% include "stewardship/components/confirm-dialog.html" with dialog_id=email.dialog_id form_id=email.form_id fallback=email.heading_id title_one=title_one title_many=title_many body=body plain_note=plain_note accept=accept done_one=_("Deleted {name}.") done_many=_("Deleted {count} emails.") %}{% endif %}{% else %}<p>{% translate "No template yet. Select Create template to add one." %}</p>{% endif %}
 <p class="content-create"><a href="{{ email.url }}">{% if email.singleton %}{% translate "Edit confirmation email" %}{% else %}{% translate "Create template" %}{% endif %}</a></p>{% endfor %}
 <p class="help">{% translate "An email a schedule sends can't be deleted; choose another email for that schedule first. Deleting one doesn't change campaigns that already used it." %}</p></div></section>
 <p><a href="{% url 'admin:campaign_settings' %}">{% translate "Open Campaign settings" %}</a></p>

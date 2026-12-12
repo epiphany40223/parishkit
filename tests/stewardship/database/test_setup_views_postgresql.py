@@ -11,11 +11,11 @@ from parishkit.stewardship.accounts.setup_forms import initial_values
 from parishkit.stewardship.accounts.setup_models import SetupAttempt, SetupDraftSection
 from parishkit.stewardship.web.presentation import phone
 
-from ..test_setup_forms import VALUES
+from ..setup_samples import VALUES
 from . import auth_builders
 from .auth_builders import signed_in
+from .role_grants import web_login
 from .test_bootstrap_postgresql import bootstrapped  # noqa: F401
-from .test_runtime_auth_grants_postgresql import web_login
 from .test_setup_expiry_postgresql import sweep
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -265,7 +265,7 @@ def test_sign_out_and_cancel_handles_loading_and_already_ended_attempts(
 
     from parishkit.stewardship.campaigns.work_locks import work_transaction
 
-    from .test_taskrun_postgresql import new
+    from .taskrun_builders import new
 
     browser = started()
     row = SetupAttempt.objects.get()

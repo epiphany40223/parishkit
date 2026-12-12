@@ -5,73 +5,27 @@ worklist decorates them (``hub_actions``), and the panel draws them through
 the worklist's own includes, posting to the stream's page.
 """
 
-from dataclasses import replace
 from html import unescape
-from uuid import UUID
 
 from parishkit.stewardship.pipeline import Stage
-from parishkit.stewardship.reports.census_changes import (
-    EVERY_STAGE,
-    CensusQuery,
-    select,
-    shape,
-)
-from parishkit.stewardship.reports.census_worklist import worklist_page
 from parishkit.stewardship.reports.hub_actions import attach, census_subject
 from parishkit.stewardship.reports.hub_census import FieldRow
 from parishkit.stewardship.reports.hub_census import shape as hub_shape
-from parishkit.stewardship.web.tables import paginate
 
-from .test_census_changes import row
-from .test_hub_census import ANSWERS, NAMES, ROWS, render
+from .hub_samples import (
+    ANSWERS,
+    HOME_ID,
+    NAMES,
+    census_worklist,
+    family_tab,
+    hub_rows,
+    pledge_tab,
+)
+from .test_hub_census import render
 
-STAFF = frozenset({"staff"})
-# The hub's Family tab's change (the home address) and the first Member's,
-# with the ids their census worklist items carry.
-HOME_ID = "11111111-0000-4000-8000-000000000001"
+# The first Member's change's census worklist item id (``HOME_ID`` is the
+# Family tab's).
 NAME_ID = "11111111-0000-4000-8000-000000000003"
-
-
-def hub_rows():
-    """``test_hub_census``'s change rows, each with an item id."""
-    found = []
-    for index, change in enumerate(ROWS, 1):
-        found.append(change | {"id": f"11111111-0000-4000-8000-{index:012d}"})
-    return found
-
-
-def census_worklist(*items, roles=STAFF, mutable=True, prefix="hub-family-census"):
-    """The census worklist a hub tab reads: ``items`` as Census changes shapes
-    them, every stage, unpaged, posting to Census changes. An item's
-    ``shaped`` values are set after shaping (``withdraws``: the open
-    addition an Accept withdraws, as ``census_changes`` links it)."""
-    query = CensusQuery(stage=EVERY_STAGE)
-    rows = []
-    for item in items:
-        item = dict(item)
-        after = item.pop("shaped", {})
-        rows.append(shape(row(**item)) | after)
-    result = select(rows, query, administrator=False)
-    result["roles"] = roles
-    result["replacements"] = {}
-    worklist, _table = worklist_page(
-        result,
-        query,
-        paginate(result["rows"], {"size": "all"}),
-        "/admin/reports/census/",
-        mutable=mutable,
-        prefix=prefix,
-    )
-    worklist.answer_page = False
-    return worklist
-
-
-def family_tab(worklist):
-    """The hub's census with the Family tab given ``worklist``'s actions."""
-    census = hub_shape(ANSWERS, NAMES, hub_rows())
-    return census.__class__(
-        census_subject(census.family, worklist), census.members, census.census
-    )
 
 
 def test_a_change_is_given_its_items_row_and_stage():
@@ -182,74 +136,6 @@ def test_accept_carries_the_census_pages_withdraw_warning():
     assert f'data-confirm-warning="{accept["warning"]}"' in page
 
 
-PLEDGE_ID = UUID("22222222-0000-4000-8000-000000000002")
-
-
-def pledge_tab(fresh=False, wide=False):
-    """The Financial tab with Pledges' worklist for one pledge: an edited one
-    To enter by hand, or with ``fresh`` one To review.
-
-    With ``wide`` every amount is $99,999.99 (#2258): the Family's answer,
-    ParishSoft's Baseline and, when edited, the Reviewer's value, so the
-    browser can check each stays on one line."""
-    from decimal import Decimal
-
-    from parishkit.stewardship.reports import pledge_review_views as views
-    from parishkit.stewardship.reports.hub_actions import (
-        items_of,
-        reviewed_rows,
-        shown,
-    )
-    from parishkit.stewardship.reports.hub_streams import financial_tab
-    from parishkit.stewardship.reports.money import MoneyAmount
-
-    from .test_hub_streams import METADATA, shaped_pledge
-    from .test_pledge_review import item, pledge_row, review
-
-    money = {}
-    found = None
-    if wide:
-        money = {"annual": MoneyAmount(9999999)}
-        found = item(
-            "to_enter_by_hand",
-            review("accepted_edited", amount=Decimal("99999.99"), frequency="monthly"),
-        )
-    source = pledge_row(item() if fresh else found, **money)
-    # One pledge in both states, so a redraw from one to the other finds
-    # the same row (the browser's focus-return test).
-    source = pledge_row(replace(source["item"], submission_id=PLEDGE_ID), **money)
-    worklist = views.page_context(
-        [source],
-        views.EVERY,
-        {"paging": {}, "search": ""},
-        STAFF,
-        mutable=True,
-        notice=None,
-        prefix="hub-financial-pledges",
-    )["worklist"]
-    worklist.answer_page = False
-    if wide:
-        # The longest amount inside text: "Monthly ($8,333.33 each)".
-        money |= {
-            "source_pledge": MoneyAmount(9999999),
-            "installment": MoneyAmount(833333),
-        }
-    tab = financial_tab(shaped_pledge(id=source["id"], **money), METADATA)
-    addition = attach(tab.pledge.addition, items_of(worklist))
-    return tab.__class__(
-        tab.pledge.__class__(
-            tab.pledge.key,
-            tab.pledge.label,
-            reviewed_rows(tab.pledge.rows, addition.item),
-            addition=addition,
-            actions=shown(worklist, (addition,)),
-        ),
-        contributions=tab.contributions,
-        years=tab.years,
-        through=tab.through,
-    )
-
-
 def test_the_pledge_edit_offers_every_frequency_and_shows_the_reviewers_value():
     """The pledge's Edit is Pledges' editor with all its frequencies, and
     an edited pledge shows its Reviewer's value in the Changed table's
@@ -345,7 +231,7 @@ def test_an_edits_share_methods_are_named_by_short_label():
     from parishkit.stewardship.reports.hub_actions import reviewed_rows
     from parishkit.stewardship.reports.hub_streams import financial_tab
 
-    from .test_hub_streams import METADATA, shaped_pledge
+    from .hub_samples import METADATA, shaped_pledge
 
     rows = financial_tab(shaped_pledge(), METADATA).pledge.rows
     item = {

@@ -11,7 +11,7 @@ from parishkit.stewardship import admin_cli
 from parishkit.stewardship.audit.models import AuditContext
 from parishkit.stewardship.deployment import ServiceRole
 
-from ..test_background_grants_postgresql import task_login
+from ..task_logins import task_login
 from .status import without_web_runtimes
 
 

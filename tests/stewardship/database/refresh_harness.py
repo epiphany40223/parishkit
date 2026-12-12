@@ -33,14 +33,17 @@ from parishkit.stewardship.source.windows import RefreshWindow
 from ..source_samples import source
 from .campaign_builders import add_draft
 from .credential_builders import keys
-from .source_builders import running_source_task
-from .test_background_grants_postgresql import task_login
-from .test_source_attempts_postgresql import configured
-from .test_source_execution_postgresql import run
-from .test_source_leases_postgresql import delay
-from .test_source_refreshing_postgresql import fake_provider, pages
-from .test_source_requests_postgresql import command
-from .test_source_snapshots_postgresql import permit
+from .source_builders import (
+    command,
+    configured,
+    delay,
+    fake_provider,
+    pages,
+    permit,
+    run,
+    running_source_task,
+)
+from .task_logins import task_login
 
 
 def stage(snapshot, claim, corpus, cursor):
@@ -152,8 +155,8 @@ def refresh_configured(service, ring, monkeypatch, tmp_path):
     ParishSoft credential is the worker's. Only ParishSoft is faked, with the
     same corpus. Returns the promoted snapshot.
     """
-    from .test_setup_final_loading_postgresql import wait_for_source
-    from .test_setup_loading_postgresql import pages as setup_pages
+    from .setup_builders import pages as setup_pages
+    from .setup_builders import wait_for_source
 
     wait_for_source()
     compiled = refresh_handler(

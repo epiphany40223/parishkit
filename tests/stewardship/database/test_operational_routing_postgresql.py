@@ -30,7 +30,7 @@ from parishkit.stewardship.storage import StorageInvariantError
 from ..configuration_factory import configuration_document, configuration_version
 from ..policy_factory import address, domain
 from .campaign_builders import change, restored_runtime
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

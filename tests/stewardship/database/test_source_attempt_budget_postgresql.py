@@ -37,11 +37,10 @@ from parishkit.stewardship.source.models import (
 )
 from parishkit.stewardship.source.outcomes import counted_attempt, recovery_plan
 
-from .test_background_grants_postgresql import task_login
-from .test_source_attempts_postgresql import configured
-from .test_source_leases_postgresql import delay
+from .source_builders import command, configured, delay
+from .task_logins import task_login
 from .test_source_outcomes_postgresql import abandon, status
-from .test_source_requests_postgresql import claim, command
+from .test_source_requests_postgresql import claim
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

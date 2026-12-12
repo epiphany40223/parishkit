@@ -37,7 +37,7 @@ from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.jobs.debug_switch_models import DebugOffSwitch
 
 from .auth_builders import signed_in
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_backup_postgresql import backup_login, now
 
 pytestmark = pytest.mark.django_db(transaction=True)

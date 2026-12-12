@@ -70,6 +70,12 @@ The browser checks need no database:
   while another Administrator remains, the same; ``EDIT``: Edit user for
   the Ministry leader, with two identities, one disabled, whose Review posts
   to ``EDIT_REVIEW``, which answers with the change of that user's role.
+- ``LIST_PLEDGES``: Users with ``DESIGNATED``, a Staff user holding the
+  Family pledges designation (#3018), whose Role cell has its chip, beside
+  ``STAFF``, who has none. ``EDIT_PLEDGES``: Edit user for ``DESIGNATED``,
+  whose Family pledges box is ticked; its Review posts to
+  ``PLEDGES_REVIEW``, which answers with the box unticked: "Family pledges:
+  Yes → No".
 
 ``POSTS`` lists the fixture server's answers to the pages' POSTs; it is
 filled in by ``components``, before the server starts.
@@ -153,6 +159,10 @@ STALE_REFUSAL = "Another Administrator changed the users meanwhile."
 EDIT = "/user-edit"
 EDIT_ONLY = "/user-edit-only"
 EDIT_OWN = "/user-edit-own"
+# The Family pledges designation (#3018).
+LIST_PLEDGES = "/users-pledges"
+EDIT_PLEDGES = "/user-edit-pledges"
+PLEDGES_REVIEW = "/user-edit-pledges/review"
 # The signed-in Administrator the pages are drawn for.
 READER = "admin@example.org"
 IMPORT = "/users/leaders/import"
@@ -198,6 +208,8 @@ ADMIN = user("admin@example.org", "administrator", "Admin, Ada")
 SECOND = user("second@example.org", "administrator", "Second, Sal")
 STAFF = user(LONG_EMAIL, "staff", LONG_NAME)
 LEADER = user("leader@example.org", "ministry_leader", "Leader, Lee")
+DESIGNATED = user("pledges@example.org", "staff", "Pledges, Pat")
+DESIGNATED["values"]["pledges"] = True
 MOMENT = datetime(2026, 9, 19, 15, 4, tzinfo=UTC)
 
 
@@ -405,7 +417,11 @@ def _entry(
     initial = (
         {"role": "ministry_leader"}
         if record is None
-        else {"name": current["name"], "role": current["role"]}
+        else {
+            "name": current["name"],
+            "role": current["role"],
+            "pledges": current.get("pledges") is True,
+        }
     )
     # The page reads the identities from PortalUser; here, from the sample.
     known = [
@@ -499,6 +515,18 @@ def components(context, admin):
         {
             "change": edited,
             "lines": review_lines(edited),
+            "preview": "synthetic-preview",
+        },
+    )
+    # Unticking the Family pledges designation (#3018).
+    (unticked,), _patch = plan_changes(
+        [*records, DESIGNATED], [{"id": DESIGNATED["id"], "pledges": False}]
+    )
+    pledges_review = render_to_string(
+        "stewardship/user-review.html",
+        {
+            "change": unticked,
+            "lines": review_lines(unticked),
             "preview": "synthetic-preview",
         },
     )
@@ -636,6 +664,12 @@ def components(context, admin):
         NEW_REFUSED: _entry(values, records, apply=APPLY_REFUSED),
         EDIT_ONLY: _entry(values, [ADMIN, STAFF], record=ADMIN, post=EDIT_ONLY),
         EDIT_OWN: _entry(values, records, record=ADMIN, post=EDIT_OWN),
+        LIST_PLEDGES: _list(
+            values, [ADMIN, DESIGNATED, STAFF], refresh=LIST_PLEDGES, emails=[]
+        ),
+        EDIT_PLEDGES: _entry(
+            values, [*records, DESIGNATED], record=DESIGNATED, post=PLEDGES_REVIEW
+        ),
         APPLIED: ("text/html", status),
         PENDING: ("text/html", pending),
         LIST_PENDING: _list(values, records, delete=DELETE_PENDING),
@@ -721,6 +755,7 @@ def components(context, admin):
             ),
             REVIEW_POST: (200, None, review),
             EDIT_REVIEW: (200, None, edit_review),
+            PLEDGES_REVIEW: (200, None, pledges_review),
             REVIEW_INVALID: (
                 400,
                 None,

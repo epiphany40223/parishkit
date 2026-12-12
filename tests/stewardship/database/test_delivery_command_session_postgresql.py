@@ -27,11 +27,11 @@ from parishkit.stewardship.source.snapshot_models import SourceCurrent
 from .auth_builders import signed_in
 from .campaign_builders import campaign_clock
 from .response_builders import activate_response_service
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
+from .taskrun_builders import act
 from .test_delivery_resolution_postgresql import failed_delivery
 from .test_family_mail_preparation_postgresql import allocate, family_mail  # noqa: F401
 from .test_recipient_suppressions_postgresql import refused, remember
-from .test_taskrun_postgresql import act
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

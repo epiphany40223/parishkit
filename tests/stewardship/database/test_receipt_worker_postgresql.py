@@ -20,17 +20,17 @@ from parishkit.stewardship.jobs.queues import WorkQueue
 from parishkit.stewardship.jobs.storage import _status
 
 from .auth_builders import signed_in
+from .family_mail_builders import claim, deliver
 from .response_builders import activate_response_service, response_source
-from .test_background_grants_postgresql import task_login
-from .test_family_mail_dispatch_postgresql import claim
+from .task_logins import task_login
+from .taskrun_builders import act
 from .test_family_mail_worker_postgresql import (  # noqa: F401
-    deliver,
     dispatch_worker,
     family_mail,
 )
 from .test_receipt_dispatch_postgresql import begin, receipt
 from .test_recipient_suppressions_postgresql import refresh
-from .test_taskrun_postgresql import act, expire
+from .test_taskrun_postgresql import expire
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

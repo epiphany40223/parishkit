@@ -64,6 +64,10 @@ FILE_TOKEN_BLOCKS = {
         f"{BRIDGE} .classic-body",
         f'{BRIDGE}[data-theme="dark"]',
         f'{BRIDGE}[data-theme="dark"] .classic-body',
+        # The family's irreversible caution keeps the family's line in a
+        # classic body (UI-R-024).
+        f"{BRIDGE} .classic-body .notice[data-irreversible-caution]",
+        f'{BRIDGE}[data-theme="dark"] .classic-body .notice[data-irreversible-caution]',
     },
 }
 # The select arrow and its dark twin draw in their scheme's ink

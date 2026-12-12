@@ -15,7 +15,7 @@ from parishkit.stewardship.accounts.policy import current_principal
 from parishkit.stewardship.deployment import ServiceRole
 
 from ..automation_builders import pairing, start
-from ..test_background_grants_postgresql import task_login
+from ..task_logins import task_login
 from .status import without_web_runtimes
 
 

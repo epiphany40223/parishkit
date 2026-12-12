@@ -104,12 +104,21 @@ from .user_changes import (
     only_administrator,
     own_user_ids,
     plan_changes,
+    pledges_shown,
     refuse_own_demotion,
     saved_users,
 )
 from .user_reads import USER_SORTING, applied_users, policy_identities, user_list
-from .user_rows import ROLE_HELP, ROLE_LABELS
-from .users_schema import NAME_LIMIT
+from .user_rows import (
+    PLEDGES_ALWAYS,
+    PLEDGES_HELP,
+    PLEDGES_LABEL,
+    PLEDGES_NOT_OFFERED,
+    PLEDGES_SHOWN,
+    ROLE_HELP,
+    ROLE_LABELS,
+)
+from .users_schema import NAME_LIMIT, PLEDGES_ROLE
 
 SALT = "stewardship-users-preview-v1"
 # The users table's query-string prefix, so the ParishSoft Ministry leaders
@@ -200,6 +209,16 @@ class UserForm(AdminForm):
         choices=[(role, ROLE_LABELS[role]) for role in reversed(ROLE_LABELS)],
         initial=DEFAULT_ROLE,
         widget=forms.RadioSelect,
+    )
+    # The Family pledges designation (#3018), offered only while Staff is
+    # chosen (the page's data-show-when disables it otherwise, so it is not
+    # sent); ``_entries`` drops it for any other role.
+    pledges = forms.BooleanField(
+        label=PLEDGES_LABEL,
+        required=False,
+        widget=forms.CheckboxInput(
+            attrs={"aria-describedby": "id_pledges_help id_pledges_error"}
+        ),
     )
 
     def __init__(self, *args, new=True, **kwargs):
@@ -498,6 +517,10 @@ def _entry_context(
         "form": form,
         "new": user is None,
         "user": user,
+        "pledges_role": PLEDGES_ROLE,
+        "pledges_help": PLEDGES_HELP,
+        "pledges_always": PLEDGES_ALWAYS,
+        "pledges_not_offered": PLEDGES_NOT_OFFERED,
         "roles": [
             {
                 "value": role,
@@ -552,11 +575,17 @@ def _entry_page(request, context, *, status=200):
 
 
 def _entries(form, user_id):
-    """The change document's one entry for a valid page."""
+    """The change document's one entry for a valid page.
+
+    The Family pledges designation (#3018) is sent for a Staff user only:
+    the box is offered only then, and any other role drops it.
+    """
     data = form.cleaned_data
+    entry = {"name": data["name"], "role": data["role"]}
+    entry["pledges"] = data["pledges"] and data["role"] == PLEDGES_ROLE
     if user_id is None:
-        return [{"email": data["email"], "name": data["name"], "role": data["role"]}]
-    return [{"id": user_id, "name": data["name"], "role": data["role"]}]
+        return [{"email": data["email"]} | entry]
+    return [{"id": user_id} | entry]
 
 
 def _refuse(form, refused):
@@ -597,6 +626,11 @@ def review_lines(change):
     fields = {
         "name": (_("Name"), lambda values: values["name"]),
         "role": (_("Role"), lambda values: ROLE_LABELS.get(values["role"])),
+        # "Family pledges: No → Yes", or "Always" for an Administrator (#3018).
+        "pledges": (
+            _("Family pledges"),
+            lambda values: PLEDGES_SHOWN[pledges_shown(values)],
+        ),
     }
     return [
         {"label": label, "before": shown(change.before), "after": shown(change.after)}
@@ -649,7 +683,13 @@ def _entry(request, service, actor, user_id=None):
     if posted is not None and (
         form_action(
             posted,
-            preview_fields={"base_digest", "name", "role", *(["email"] if new else [])},
+            preview_fields={
+                "base_digest",
+                "name",
+                "role",
+                "pledges",
+                *(["email"] if new else []),
+            },
         )
         != "preview"
     ):
@@ -667,7 +707,11 @@ def _entry(request, service, actor, user_id=None):
         initial = (
             {"role": DEFAULT_ROLE}
             if new
-            else {"name": user["name"], "role": user["role"]}
+            else {
+                "name": user["name"],
+                "role": user["role"],
+                "pledges": user.get("pledges") is True,
+            }
         )
         form = UserForm(posted, initial=initial, new=new)
         own = acting_email(actor.identity)

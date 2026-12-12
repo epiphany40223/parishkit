@@ -13,8 +13,8 @@ from parishkit.stewardship.web.presentation import phone
 
 from ..content_factory import content
 from .campaign_builders import campaign_clock, change
-from .test_response_http_postgresql import answers_for, load_form, post
-from .test_runtime_auth_grants_postgresql import web_login
+from .response_builders import answers_for, load_form, post
+from .role_grants import web_login
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

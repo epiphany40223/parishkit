@@ -36,13 +36,13 @@ from parishkit.stewardship.accounts.users_schema import require_users_form
 from parishkit.stewardship.source.setup_completion import complete_setup
 
 from .credential_builders import keys
+from .role_grants import web_login
+from .setup_builders import pages
+from .source_builders import fake_provider
 from .test_bootstrap_postgresql import bootstrapped  # noqa: F401
 from .test_configuration_service_postgresql import config_role  # noqa: F401
-from .test_runtime_auth_grants_postgresql import web_login
 from .test_setup_final_loading_postgresql import load, prepared, queued
-from .test_setup_loading_postgresql import pages
 from .test_setup_staging_postgresql import setup_service  # noqa: F401
-from .test_source_refreshing_postgresql import fake_provider
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

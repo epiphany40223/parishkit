@@ -28,15 +28,14 @@ from parishkit.stewardship.responses import submission as submit_module
 from parishkit.stewardship.responses.models import Submission
 
 from ..test_financial_answers import CHECK, OPTIONS
-from .response_builders import activate_response_service
-from .test_background_grants_postgresql import task_login
+from .response_builders import activate_response_service, answers_for, load_form
+from .role_grants import web_login
+from .task_logins import task_login
 from .test_financial_report_postgresql import pledge
 from .test_financial_source_postgresql import financial_source
 from .test_ministry_responses_postgresql import revisit
 from .test_pledge_refresh_postgresql import ANSWER, checks, refresh, row
 from .test_pledge_review_postgresql import admin, again, decide, forge, pledged
-from .test_response_http_postgresql import answers_for, load_form
-from .test_runtime_auth_grants_postgresql import web_login
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

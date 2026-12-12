@@ -390,7 +390,7 @@ def test_a_production_weekly_report_shows_the_response_funnel():
     """The daily report's funnel rows, after the requests, before the button (#477)."""
     from parishkit.stewardship.web.report_markup import STYLES
 
-    from .test_daily_digest_content import funnel_metrics
+    from .digest_samples import funnel_metrics
 
     result = render(replace(document(), funnel=funnel_metrics(), mode="production"))
     validate_weekly_body(result.html, result.text)
@@ -433,7 +433,7 @@ def test_a_testing_weekly_report_says_where_the_funnel_is():
 )
 def test_weekly_funnel_requires_production_metrics(changes):
     """Only a Production report carries a funnel, and only real metrics."""
-    from .test_daily_digest_content import funnel_metrics
+    from .digest_samples import funnel_metrics
 
     if changes.get("funnel") == "metrics":
         changes = {**changes, "funnel": funnel_metrics()}
@@ -445,7 +445,7 @@ def test_the_weekly_saved_page_context_shares_the_daily_panel():
     """``funnel_context`` gives both saved pages the same rows and note."""
     from parishkit.stewardship.reports.digest_funnel import funnel_context
 
-    from .test_daily_digest_content import funnel_metrics
+    from .digest_samples import funnel_metrics
 
     context = funnel_context(funnel_metrics(), "production")
     assert [row[:2] for row in context["funnel_stages"]] == [

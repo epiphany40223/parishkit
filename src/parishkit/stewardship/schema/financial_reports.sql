@@ -427,9 +427,13 @@ BEGIN
         RAISE EXCEPTION 'Financial export snapshots are immutable' USING ERRCODE='23514';
     END IF;
     PERFORM stewardship_export_campaign_lock_v1(NEW.campaign_id,false);
-    -- Administrators and Staff are exactly who hold financial detail; a
-    -- Ministry leader never captures money, whatever the application asked.
+    -- Each Family's pledge is for Administrators and Staff with the Family
+    -- pledges designation (#3018, migration 0228); a Ministry leader or an
+    -- undesignated Staff member never captures it, whatever the
+    -- application asked. The role check stays, as earlier migrations'
+    -- checks read it.
     IF NOT stewardship_export_authorized_v1(NEW.actor_id)
+       OR NOT stewardship_pledges_authorized_v1(NEW.actor_id)
        OR NOT stewardship_export_admitted_v1(NEW.campaign_id,true)
        OR current_user='pk_stewardship_worker'
        OR NOT EXISTS(SELECT 1 FROM stewardship_system_configuration
@@ -437,7 +441,7 @@ BEGIN
     THEN RAISE EXCEPTION 'Financial export capture is unavailable' USING ERRCODE='23514'; END IF;
     NEW.created_at:=statement_timestamp();
     NEW.document:=stewardship_financial_report_v1(NEW.campaign_id,NEW.parameters,NULL,NULL);
-    IF NEW.document IS NULL OR NEW.document ?| ARRAY['disabled','unavailable'] THEN
+    IF NEW.document IS NULL OR NEW.document OPERATOR(pg_catalog.?|) ARRAY['disabled','unavailable'] THEN
         RAISE EXCEPTION 'Financial export inputs are unavailable' USING ERRCODE='23514';
     END IF;
     NEW.source_id:=(NEW.document->'metadata'->>'source_id')::uuid;

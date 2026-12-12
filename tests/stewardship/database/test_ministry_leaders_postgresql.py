@@ -47,13 +47,12 @@ from ..policy_factory import address, assignment
 from .auth_builders import OMIT, signed_in
 from .campaign_builders import change
 from .leader_builders import FAMILIES, leader, promote_leaders, with_leaders
-from .response_builders import activate_response_service
-from .test_background_grants_postgresql import task_login
-from .test_ministry_responses_postgresql import configure, ministry_source
+from .response_builders import activate_response_service, configure, ministry_source
+from .role_grants import web_login
+from .source_builders import prepare, promote
+from .task_logins import task_login
 from .test_policy_postgresql import user
 from .test_portal_identity_guards_postgresql import forge
-from .test_runtime_auth_grants_postgresql import web_login
-from .test_source_families_postgresql import prepare, promote
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

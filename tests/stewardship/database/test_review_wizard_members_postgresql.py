@@ -20,12 +20,13 @@ from parishkit.stewardship.reports.review_run_models import ReviewRun
 from ..census_factory import member
 from ..policy_factory import address
 from .campaign_builders import change
-from .test_background_grants_postgresql import task_login
+from .response_builders import answers_for, respond
+from .role_grants import web_login
+from .task_logins import task_login
 from .test_census_pipeline_review_postgresql import decide, prepared
 from .test_census_worklist_page_postgresql import ROUTE, staff_browser
 from .test_hub_actions_postgresql import dialog_fields
-from .test_ministry_responses_postgresql import respond, revisit
-from .test_response_http_postgresql import answers_for
+from .test_ministry_responses_postgresql import revisit
 from .test_review_wizard_postgresql import location, start
 from .test_review_wizard_sections_postgresql import (
     heading,
@@ -34,7 +35,6 @@ from .test_review_wizard_sections_postgresql import (
     section,
     statements,
 )
-from .test_runtime_auth_grants_postgresql import web_login
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -194,10 +194,10 @@ def test_a_ministry_pages_contact_details_follow_the_request_pages_rule(
     page show it (#2398); Staff still get the email."""
     from parishkit.stewardship.workflows.models import MinistryRequest
 
+    from .response_builders import ministry_source
+    from .source_builders import promote
     from .test_ministry_exports_postgresql import leader
     from .test_ministry_reports_postgresql import prepare, setup
-    from .test_ministry_responses_postgresql import ministry_source
-    from .test_source_families_postgresql import promote
 
     harness = setup(response_service)
     data = ministry_source()
@@ -255,8 +255,8 @@ def test_a_limitations_member_page(response_service, google):
     from parishkit.stewardship.responses.limitation_review import answer_id
 
     from .response_builders import activate_response_service
+    from .response_builders import start as started
     from .test_ministry_exports_postgresql import leader
-    from .test_ministry_responses_postgresql import start as started
     from .test_review_work_postgresql import submit
 
     harness = response_service

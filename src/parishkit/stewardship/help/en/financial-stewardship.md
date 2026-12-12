@@ -11,6 +11,10 @@ Each row is one Family's current pledge. A later answer replaces an earlier
 one, and Testing answers are left out. This page never changes ParishSoft. To
 decide pledges, use [Pledges](page:pledges_to_enter).
 
+Staff see the table and its downloads only when an Administrator has
+designated them to see individual Family pledges; otherwise the page shows the
+totals and charts.
+
 ## Choose which Families count {#counted}
 
 **Families counted** sets the summary, the table and the exports, as on

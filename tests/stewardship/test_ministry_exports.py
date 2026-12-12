@@ -139,19 +139,15 @@ def test_shared_authorization_keeps_request_model_boundaries(
 @pytest.mark.parametrize("report", ["family_directory", "postal_outreach"])
 @pytest.mark.parametrize("codes", [True, False], ids=["codes", "no-codes"])
 def test_directory_exports_recheck_family_codes(monkeypatch, report, codes):
-    """A requester who loses Family codes can't reuse an earlier code export."""
-    actor = Principal(uuid4(), frozenset({"staff"}), frozenset())
-    request = ExportRequest(requester_id=actor.identity, report=report)
-    real = export_services.allows
+    """A requester who loses Family codes can't reuse an earlier code export.
 
-    def allows(principal, capability, *args):
-        """Staff policy, with Family codes narrowed away when ``codes`` is off."""
-        if capability == export_services.Capability.FAMILY_CODES and not codes:
-            return False
-        return real(principal, capability, *args)
+    Family codes are the Family pledges designation's (#3018): Staff without
+    it never hold them.
+    """
+    actor = Principal(uuid4(), frozenset({"staff"}), frozenset(), pledges=codes)
+    request = ExportRequest(requester_id=actor.identity, report=report)
 
     monkeypatch.setattr(export_services, "current_principal", lambda *_: actor)
-    monkeypatch.setattr(export_services, "allows", allows)
     if codes:
         assert export_services.authorize(None, actor.identity, request=request) == actor
     else:
@@ -160,6 +156,22 @@ def test_directory_exports_recheck_family_codes(monkeypatch, report, codes):
     # Other reports keep campaign reporting alone.
     other = ExportRequest(requester_id=actor.identity, report="participation")
     assert export_services.authorize(None, actor.identity, request=other) == actor
+
+
+@pytest.mark.parametrize("pledges", [True, False], ids=["designated", "plain"])
+def test_financial_exports_recheck_the_family_pledges_designation(monkeypatch, pledges):
+    """Each Family's pledge in a financial file is the designation's (#3018).
+
+    A Staff requester without it (or who loses it) can't fetch one.
+    """
+    actor = Principal(uuid4(), frozenset({"staff"}), frozenset(), pledges=pledges)
+    request = ExportRequest(requester_id=actor.identity, report="financial")
+    monkeypatch.setattr(export_services, "current_principal", lambda *_: actor)
+    if pledges:
+        assert export_services.authorize(None, actor.identity, request=request) == actor
+    else:
+        with pytest.raises(PermissionError):
+            export_services.authorize(None, actor.identity, request=request)
 
 
 @pytest.mark.parametrize("context,valid", AUDIT_SCOPE_CASES)

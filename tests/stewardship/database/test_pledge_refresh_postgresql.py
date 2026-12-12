@@ -40,13 +40,11 @@ from parishkit.stewardship.web.review_worklist import NOT_SEEN
 from ..financial_factory import record
 from ..source_samples import TODAY
 from .response_builders import response_source
-from .source_builders import running_source_task
-from .test_background_grants_postgresql import task_login
+from .source_builders import permit, promote, running_source_task
+from .task_logins import task_login
 from .test_pledge_review_postgresql import admin, again, decide, pledged
 from .test_refresh_checks_postgresql import started  # noqa: F401
 from .test_review_work_postgresql import matches, principal_of
-from .test_source_families_postgresql import promote
-from .test_source_snapshots_postgresql import permit
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

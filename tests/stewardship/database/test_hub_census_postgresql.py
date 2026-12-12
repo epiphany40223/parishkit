@@ -28,15 +28,14 @@ from ..census_factory import address, member
 from ..policy_factory import address as rule_address
 from .auth_builders import signed_in
 from .campaign_builders import change
-from .response_builders import response_source
-from .test_background_grants_postgresql import task_login
+from .response_builders import answers_for, load_form, response_source
+from .role_grants import web_login
+from .source_builders import prepare, promote
+from .task_logins import task_login
 from .test_census_resolution_postgresql import prepared, resolve
 from .test_census_review_postgresql import review
 from .test_member_requests_postgresql import revisit, send
 from .test_report_workspace_postgresql import read as get
-from .test_response_http_postgresql import answers_for, load_form
-from .test_runtime_auth_grants_postgresql import web_login
-from .test_source_families_postgresql import prepare, promote
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

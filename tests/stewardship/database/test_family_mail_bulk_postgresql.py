@@ -46,7 +46,7 @@ from . import response_builders
 from .auth_builders import unguarded
 from .campaign_builders import campaign_clock, complete_empty_catchup
 from .response_builders import activate_response_service
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_family_mail_preparation_postgresql import family_mail  # noqa: F401
 from .test_family_mail_worker_postgresql import (  # noqa: F401
     KEY,

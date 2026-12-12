@@ -21,7 +21,8 @@ from .auth_builders import signed_in
 from .campaign_builders import add_draft, campaign_clock, command
 from .credential_builders import keys, populate
 from .plan_work import analyze_all, rows_read_by
-from .test_family_auth_postgresql import family_service, login  # noqa: F401
+from .response_builders import login
+from .test_family_auth_postgresql import family_service  # noqa: F401
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

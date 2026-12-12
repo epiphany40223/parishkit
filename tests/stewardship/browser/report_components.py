@@ -21,8 +21,7 @@ from parishkit.stewardship.reports.workspace_views import (
     statistics_panel,
 )
 
-from ..test_daily_digest_content import document
-from ..test_response_dashboard import page_context
+from ..digest_samples import document, page_context
 from .automation_components import canonical
 
 # The Response dashboard's real address (#1537), where its choices lead.

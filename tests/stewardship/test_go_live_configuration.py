@@ -65,7 +65,7 @@ def test_complete_configuration_resolves_selected_family_template():
 
 def test_a_report_email_needs_no_email_template():
     """A report email (#1786) compiles its own body, so it selects none."""
-    from .test_report_schedule import report
+    from .report_samples import report
 
     document, owner = configured()
     document["sections"]["schedules"].append(

@@ -19,7 +19,6 @@ import vl_convert
 from matplotlib.colors import CSS4_COLORS
 
 from parishkit.stewardship.archive.workbook import BAND_EDGES
-from parishkit.stewardship.jobs.send_history import SendKey
 from parishkit.stewardship.reports import chart_specs
 from parishkit.stewardship.reports import comparison_charts as charts
 from parishkit.stewardship.reports.chart_assets import VEGA_LITE_SCHEMA
@@ -41,11 +40,7 @@ from parishkit.stewardship.reports.participation import ParticipationDay
 from parishkit.stewardship.reports.response_metrics import (
     ActivityBucket,
     ResponseMetrics,
-    ResponseScope,
-    SendMarker,
     Stage,
-    activity_series,
-    stage_counts,
 )
 from parishkit.stewardship.web.dates import using
 from parishkit.stewardship.web.design_tokens import (
@@ -55,52 +50,9 @@ from parishkit.stewardship.web.design_tokens import (
     hex6,
 )
 
+from .participation_samples import document as participation
+from .response_samples import NEW_YORK, ROWS, START, metrics
 from .test_comparison_charts import comparison
-from .test_participation_rendering import document as participation
-from .test_response_metrics import ROWS, START
-
-NEW_YORK = "America/New_York"
-
-
-def metrics(families=ROWS, *, grain="hour", sends=True):
-    """Synthetic metrics over the response-metrics test rows."""
-    scope = ResponseScope(uuid4())
-    return ResponseMetrics(
-        scope=scope,
-        as_of=START + timedelta(days=1),
-        timezone=NEW_YORK,
-        grain=grain,
-        families=families,
-        stages=stage_counts(families),
-        skipped_responded=0,
-        submitted_uninvited=0,
-        submitted_again=1,
-        activity=activity_series(families, ZoneInfo(NEW_YORK), grain),
-        sends=(
-            (
-                SendMarker(
-                    SendKey(uuid4(), uuid4(), "production", 1),
-                    "initial",
-                    "Invitation",
-                    START - timedelta(minutes=5),
-                    len(families),
-                    START - timedelta(minutes=4),
-                    START,
-                ),
-                SendMarker(
-                    SendKey(uuid4(), uuid4(), "production", 1),
-                    "reminder",
-                    "Reminder 1",
-                    START + timedelta(hours=20),
-                    0,
-                    None,
-                    None,
-                ),
-            )
-            if sends
-            else ()
-        ),
-    )
 
 
 def test_funnel_chart_carries_the_stage_counts_everywhere():

@@ -19,7 +19,7 @@ from parishkit.stewardship.reports.money import MoneyAmount
 from parishkit.stewardship.reports.pledge_review import placement
 from parishkit.stewardship.responses.refresh_checks import CheckState
 
-from ..test_pledge_review import ONLINE, item, pledge_row, review
+from ..pledge_samples import ONLINE, item, pledge_row, review
 
 PATH = "/pledges"
 # Pledges a refresh checked (#1704): Entered incorrectly, Not seen in

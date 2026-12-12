@@ -1,6 +1,8 @@
 """Immutable YAML policy projections and separately mutable Google identities."""
 
 from django.db import models
+from django.db.models.functions import Coalesce
+from django.db.models.lookups import Exact
 
 from parishkit.stewardship.storage import (
     ImmutableRecord,
@@ -61,7 +63,9 @@ class AddressRule(PolicyProjection):
     one ``role``, and ``roles`` is that role's cumulative set, so every SQL
     check of ``roles`` keeps its meaning; it has no origin and no grants.
     ``address_rule_shape`` keeps the two shapes apart and ties ``roles`` to
-    ``role``.
+    ``role``. ``pledges`` is the Family pledges designation (#3018), which
+    only a Staff user's row may carry (``address_rule_pledges``); an
+    Administrator holds it by role, so its row never sets it.
     """
 
     email = models.EmailField()
@@ -70,6 +74,7 @@ class AddressRule(PolicyProjection):
     creation_operation = models.UUIDField(null=True)
     name = models.CharField(max_length=200, null=True)
     role = models.CharField(max_length=32, null=True)
+    pledges = models.BooleanField(default=False, db_default=False)
 
     class Meta(PolicyProjection.Meta):
         db_table = "stewardship_address_rule"
@@ -90,6 +95,13 @@ class AddressRule(PolicyProjection):
                     "administrator", ["administrator", "ministry_leader", "staff"]
                 ),
                 name="address_rule_shape",
+            ),
+            # NULL-safe (#3018 review): a sign-in rule's NULL role must not
+            # pass, as ``role = 'staff'`` alone would let it.
+            models.CheckConstraint(
+                condition=models.Q(pledges=False)
+                | Exact(Coalesce("role", models.Value("")), "staff"),
+                name="address_rule_pledges",
             ),
         ]
 

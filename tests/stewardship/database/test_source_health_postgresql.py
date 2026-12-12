@@ -41,11 +41,11 @@ from parishkit.stewardship.source.snapshots import promote_snapshot
 from ..log_samples import sample as log_sample
 from .campaign_builders import add_draft, change, restored_runtime
 from .refresh_harness import delta_cursor
+from .source_builders import command, configured, permit
 from .test_bootstrap_postgresql import bootstrapped as bootstrap_fixture
 from .test_operational_collection_postgresql import consume, schedule
-from .test_source_attempts_postgresql import configured, stage
-from .test_source_requests_postgresql import claim, command
-from .test_source_snapshots_postgresql import permit
+from .test_source_attempts_postgresql import stage
+from .test_source_requests_postgresql import claim
 
 pytestmark = pytest.mark.django_db(transaction=True)
 bootstrapped = bootstrap_fixture

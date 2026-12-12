@@ -38,13 +38,12 @@ from parishkit.stewardship.deployment import ServiceRole
 from ..policy_factory import address, domain
 from .campaign_builders import add_draft, change, initialized
 from .role_grants import seed_user
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_portal_identity_guards_postgresql import forge, refused
 from .test_recovery_session_grants_postgresql import admit
+from .user_builders import ADMINS, _offline, arguments
 
 pytestmark = pytest.mark.django_db(transaction=True)
-
-ADMINS = ["admin@example.org", "second@example.org"]
 
 
 def rules():
@@ -69,26 +68,6 @@ def identity(email, hosted="example.org", *, disabled=False, signed_in=True):
     if signed_in:
         AuditEvent.objects.create(event_type="admin_login", actor_id=portal.pk)
     return portal
-
-
-def arguments(administrators=ADMINS, operation_id=None):
-    """Bind one operation to a synthetic operator and confirmed deployment."""
-    return dict(
-        operation_id=uuid4() if operation_id is None else operation_id,
-        operator_name="Test operator",
-        reason="Users revamp",
-        deployment_id=SystemConfiguration.objects.get().pk,
-        confirmed_administrators=administrators,
-        correlation_id=uuid4(),
-        offline_interlock=_offline,
-    )
-
-
-def _offline():
-    """No application services run against this disposable test deployment."""
-    from contextlib import nullcontext
-
-    return nullcontext()
 
 
 def active_users(store):
@@ -538,7 +517,7 @@ def test_member_names_follow_the_default_order(tmp_path):
     from .credential_builders import keys
     from .leader_builders import leader, with_leaders
     from .response_builders import response_source
-    from .test_source_families_postgresql import prepare, promote
+    from .source_builders import prepare, promote
 
     store, _, _ = initialized(
         tmp_path,

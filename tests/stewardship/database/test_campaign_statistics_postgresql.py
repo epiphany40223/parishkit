@@ -16,7 +16,7 @@ from parishkit.stewardship.reports.statistics_selection import (
 )
 
 from .plan_work import analyze_all, assert_linear_plan
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_financial_source_postgresql import financial_source
 from .test_policy_postgresql import user
 
@@ -123,9 +123,13 @@ def test_compiled_roles_can_capture_without_new_mutation_authority(
 @pytest.mark.parametrize("live", [False, True])
 def test_latest_live_annual_pledge_counts_a_family_once(response_service, live):
     """Use real form validation/submission, never synthetic response INSERTs."""
-    from .response_builders import activate_response_service
-    from .test_ministry_responses_postgresql import respond, revisit
-    from .test_response_http_postgresql import answers_for, load_form
+    from .response_builders import (
+        activate_response_service,
+        answers_for,
+        load_form,
+        respond,
+    )
+    from .test_ministry_responses_postgresql import revisit
 
     harness = response_service
     financial_source(harness)
@@ -187,8 +191,8 @@ def test_source_inactivation_removes_the_family_from_active_statistics(
     live_response_service,
 ):
     from .response_builders import response_source
+    from .source_builders import prepare, promote
     from .test_fact_materialization_postgresql import respond
-    from .test_source_families_postgresql import prepare, promote
 
     harness = live_response_service
     respond(harness)
@@ -346,9 +350,8 @@ def test_archived_financial_observation_does_not_follow_a_new_global_source(
 
     from .campaign_builders import campaign_clock, close_campaign, command
     from .response_builders import activate_response_service, response_source
-    from .test_source_families_postgresql import prepare
-    from .test_source_snapshots_postgresql import permit
-    from .test_taskrun_postgresql import act
+    from .source_builders import permit, prepare
+    from .taskrun_builders import act
 
     retained, _ = financial_source(response_service)
     harness = activate_response_service(response_service)
@@ -390,7 +393,7 @@ def test_reference_population_capture_is_one_query_and_within_page_budget(
     from time import perf_counter
 
     from .response_builders import response_source
-    from .test_source_families_postgresql import prepare, promote
+    from .source_builders import prepare, promote
 
     data = replace(
         response_source(),
@@ -444,7 +447,7 @@ def test_reference_population_capture_is_one_query_and_within_page_budget(
 
 def test_nonparishioner_head_address_never_enters_private_projection(response_service):
     from .response_builders import response_source
-    from .test_source_families_postgresql import prepare, promote
+    from .source_builders import prepare, promote
 
     data = response_source()
     data.families[2]["registeredOrganizationID"] = 8
@@ -513,9 +516,13 @@ def test_higher_testing_sequence_cannot_override_first_live_observation(
 ):
     from parishkit.stewardship.responses.models import Submission
 
-    from .response_builders import activate_response_service
-    from .test_ministry_responses_postgresql import respond, revisit
-    from .test_response_http_postgresql import answers_for, load_form
+    from .response_builders import (
+        activate_response_service,
+        answers_for,
+        load_form,
+        respond,
+    )
+    from .test_ministry_responses_postgresql import revisit
 
     harness = response_service
     for index in range(2):
@@ -582,7 +589,7 @@ def test_unmapped_pledge_stays_out_of_the_all_families_total(
 def test_invalid_head_email_text_never_leaves_capture(response_service, has_valid):
     """Invalid-only heads and invalid companions are not calculation inputs."""
     from .response_builders import response_source
-    from .test_source_families_postgresql import prepare, promote
+    from .source_builders import prepare, promote
 
     data = response_source()
     data.members[3]["emailAddress"] = (

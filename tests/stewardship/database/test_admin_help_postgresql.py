@@ -56,7 +56,10 @@ def test_each_role_reads_its_topics_and_is_refused_the_rest(auth_service, google
     assert "<h1>Help</h1>" in body
     assert '<a href="/admin/help/" aria-current="page">Help</a>' in body
     assert page["Cache-Control"] == "no-store"
-    reader = access.reader(role)
+    # The Staff reader holds no Family pledges designation (#3018), so the
+    # topics of Pledges are refused to them.
+    reader = access.reader(role, pledges=False)
+    assert role != "staff" or not access.sees(reader, topics.load_topics()["pledges"])
     for slug, topic in topics.load_topics().items():
         answer = browser.get(reverse("admin:help_topic", args=[slug]), **HTML)
         text = answer.content.decode()
@@ -71,6 +74,12 @@ def test_each_role_reads_its_topics_and_is_refused_the_rest(auth_service, google
             assert "Access unavailable" in text
             assert "Your access doesn" in text
             assert topic.title not in text and topic.summary not in text
+            # A Staff member refused a Staff topic is told it needs the
+            # Family pledges designation (#3018), as its page says.
+            designation = "people designated to see individual Family pledges"
+            assert (designation in text) is (
+                role == "staff" and access.sees(access.reader("staff"), topic)
+            ), slug
     # Help is a help page, not parish data: reading it is not audited.
     assert AuditEvent.objects.count() == before
     # Its foot entry is on every other page of the portal too.

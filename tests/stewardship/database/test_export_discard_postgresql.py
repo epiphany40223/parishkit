@@ -32,14 +32,14 @@ from parishkit.stewardship.reports.export_models import (
 from parishkit.stewardship.reports.export_services import cancel_export
 from parishkit.stewardship.reports.models import CampaignFactPin
 
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
+from .taskrun_builders import act
 from .test_export_cleanup_postgresql import expire_publication
 from .test_export_jobs_postgresql import (  # noqa: F401
     request_export,
     run_export,
     scenario,
 )
-from .test_taskrun_postgresql import act
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -474,8 +474,8 @@ def test_compaction_removes_an_ended_exports_generation(tmp_path, monkeypatch):
     from parishkit.stewardship.reports.retention import compact_facts
 
     from .fact_builders import fact_fixture, staged_facts
+    from .source_builders import permit
     from .test_policy_postgresql import user
-    from .test_source_snapshots_postgresql import permit
 
     inputs, owner, source = fact_fixture(tmp_path)
     CampaignCredentialState.objects.get_or_create(campaign_id=inputs.campaign_id)

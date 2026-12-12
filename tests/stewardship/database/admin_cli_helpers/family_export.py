@@ -13,7 +13,7 @@ from parishkit.stewardship.reports.export_models import ExportRequest
 from parishkit.stewardship.reports.export_services import TASK_TYPE
 from parishkit.stewardship.reports.export_tasks import export_handler
 
-from ..test_background_grants_postgresql import task_login
+from ..task_logins import task_login
 
 
 def render(service, root, export_id):

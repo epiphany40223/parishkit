@@ -5,6 +5,9 @@ summary: Act on what Members and Families said they cannot do.
 pages: [limitations_report]
 roles: [administrator, staff]
 phase: during
+covers:
+  - src/parishkit/stewardship/accounts/templates/stewardship/limitations-worklist-export.html
+  - src/parishkit/stewardship/accounts/templates/stewardship/limitations-worklist-filters.html
 ---
 
 This list holds Members who cannot take part in any Ministry. It also holds

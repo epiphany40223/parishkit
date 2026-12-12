@@ -26,7 +26,7 @@ from parishkit.stewardship.responses.census_review import (
 )
 from parishkit.stewardship.responses.models import ProposalReview, ProposedChange
 
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_census_resolution_postgresql import leader, prepared, resubmit
 from .test_census_review_postgresql import fresh, review
 from .test_publication_plans_postgresql import owner

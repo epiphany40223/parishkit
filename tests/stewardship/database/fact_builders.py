@@ -10,8 +10,7 @@ from parishkit.stewardship.source.models import SourceMutationLease
 from parishkit.stewardship.source.snapshot_models import SourceCurrent
 
 from .campaign_builders import draft_campaign
-from .source_builders import running_source_task
-from .test_source_snapshots_postgresql import permit, prepared, publish
+from .source_builders import permit, prepared, publish, running_source_task
 
 
 def fact_fixture(tmp_path):

@@ -35,7 +35,7 @@ from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.jobs.backup_models import BackupRequest, BackupRun
 
 from .auth_builders import signed_in
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_backup_postgresql import FACTS, backup_login, now, recorded
 
 pytestmark = pytest.mark.django_db(transaction=True)

@@ -24,7 +24,7 @@ from parishkit.stewardship.workflows.models import (
     MinistryWorkflowRevision,
 )
 
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_ministry_exports_postgresql import leader
 from .test_ministry_reports_postgresql import actor, setup
 from .test_ministry_review_postgresql import decide, requests

@@ -26,11 +26,10 @@ from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.storage import StaleRecordError
 
-from .test_background_grants_postgresql import task_login
+from .role_grants import target_login, web_login
+from .setup_builders import key
+from .task_logins import task_login
 from .test_bootstrap_postgresql import bootstrapped  # noqa: F401
-from .test_handoff_discovery_postgresql import key
-from .test_runtime_auth_grants_postgresql import web_login
-from .test_setup_exchange_postgresql import target_login
 from .test_setup_mail_postgresql import claim, prepared
 from .test_setup_staging_postgresql import setup_service  # noqa: F401
 
@@ -79,7 +78,7 @@ def test_isolated_workspace_relays_once_without_reading_message_or_family_data(
     row = SetupMailExchange.objects.get(pk=identifier)
     assert row.replied_at is not None and "synthetic-private" not in row.ciphertext
     with task_login(ServiceRole.MAIL_DISPATCH, exact=True):
-        from ..test_integration_candidates import account
+        from ..setup_samples import account
 
         assert receive_credential(recipient).value == account()
         with (

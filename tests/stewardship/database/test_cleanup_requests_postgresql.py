@@ -10,7 +10,7 @@ from parishkit.stewardship.campaigns.production_models import (
     ProductionTransitionRequest,
 )
 
-from .test_cleanup_tasks_postgresql import queued, run
+from .cleanup_builders import queued, run
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -143,8 +143,8 @@ def test_external_outbox_reference_rejects_capture(response_service, routing):
     from parishkit.stewardship.jobs.delivery_states import DeliveryAction
 
     from .campaign_builders import occurrence
+    from .outbox_builders import change
     from .test_cleanup_inventory_postgresql import mixed_mail
-    from .test_outbox_postgresql import change
 
     messages = mixed_mail(response_service)
     change(messages["testing_override"], DeliveryAction.CANCEL_UNSENT)
@@ -183,7 +183,7 @@ def test_historical_gate_distinguishes_completed_from_active_purge(
     from parishkit.stewardship.deployment import ServiceRole
     from parishkit.stewardship.storage import StorageInvariantError
 
-    from .test_background_grants_postgresql import task_login
+    from .task_logins import task_login
 
     # Like the control-journal fixtures, load only future purge sentinel states
     # as the disposable schema owner. BG-11 is not implemented here. Every

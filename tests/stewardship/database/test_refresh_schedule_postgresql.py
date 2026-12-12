@@ -32,13 +32,13 @@ from parishkit.stewardship.source.refresh_models import (
 from parishkit.stewardship.source.refresh_rules import stored_settings
 
 from .campaign_builders import change
+from .source_builders import command
 from .test_refresh_frequency_postgresql import (
     forged_tick,
     scope_of,
     with_schedule,
     with_stored_schedule,
 )
-from .test_source_requests_postgresql import command
 
 pytestmark = pytest.mark.django_db(transaction=True)
 NOW = datetime(2026, 9, 11, 17, 23, 42, tzinfo=UTC)
@@ -372,7 +372,7 @@ def test_the_scheduler_login_requests_and_inserts_the_catch_up(tmp_path, monkeyp
     """The guard's activation walk and normalization run under the scheduler login."""
     from parishkit.stewardship.deployment import ServiceRole
 
-    from .test_background_grants_postgresql import task_login
+    from .task_logins import task_login
 
     effective = schedule_change(tmp_path, monkeypatch, new=NEW_DEFAULT)
     with transaction.atomic():

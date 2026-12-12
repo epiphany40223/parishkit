@@ -37,15 +37,17 @@ from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.jobs.models import TaskRun
 from parishkit.stewardship.jobs.storage import _status
 
+from .admin_cli_helpers.generic import form, runner
 from .admin_cli_helpers.go_live import approved, confirmed
 from .automation_builders import paired
-from .test_admin_generic_postgresql import form, runner
+from .snapshots import db_snapshots  # noqa: F401
+from .task_logins import web_login
+from .taskrun_builders import act
 from .test_admin_generic_test_sends_postgresql import rings
 from .test_go_live_confirm_postgresql import (  # noqa: F401
     bootstrapped,
     config_role,
     confirmable,
-    db_snapshots,
     ready_cleanup,
     ready_links,
     setup_service,
@@ -60,8 +62,6 @@ from .test_go_live_prepare_postgresql import (  # noqa: F401
 from .test_go_live_sequencing_postgresql import refreshed, run_link_task, start
 from .test_scheduler_link_preparation_postgresql import discard
 from .test_scheduler_link_preparation_postgresql import prepare as prepare_links
-from .test_setup_mail_views_postgresql import web_login
-from .test_taskrun_postgresql import act
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

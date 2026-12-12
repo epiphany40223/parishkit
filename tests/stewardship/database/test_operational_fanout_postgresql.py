@@ -43,7 +43,7 @@ from parishkit.stewardship.jobs.scheduler import scheduler_session
 from ..log_samples import sample as log_sample
 from ..policy_factory import address
 from .campaign_builders import change
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_operational_routing_postgresql import routing as routing_fixture
 
 routing = routing_fixture

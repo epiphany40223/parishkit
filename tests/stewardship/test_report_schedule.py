@@ -17,6 +17,8 @@ from parishkit.stewardship.campaigns.schedule_evaluation import (
     SchedulePlan,
 )
 
+from .report_samples import report
+
 CASES = json.loads(
     (Path(__file__).parent / "fixtures" / "report_slot_cases.json").read_text()
 )["cases"]
@@ -26,33 +28,6 @@ NEW_YORK = {
     "start_date": "2026-10-05",
     "end_date": "2026-11-06",
 }
-
-
-def report(**values):
-    """Valid report values with ``values`` replacing the defaults."""
-    base = {
-        "campaign_id": "6f1c5a52-6c3e-4f2f-9a59-0f4b3c1f2e10",
-        "kind": "report",
-        "name": "Report",
-        "subject": "",
-        "intro_html": "",
-        "intro_text": "",
-        "recipients": [{"group": "administrators"}],
-        "schedule": {
-            "type": "repeat",
-            "frequency": "daily",
-            "from": "campaign_start",
-            "until": "campaign_end",
-            "time": "07:00:00",
-        },
-        "as_of": "send_time",
-        "blocks": [{"block": "response_funnel", "version": 1, "options": {}}],
-        "content_required": False,
-        "skip_dates": [],
-        "paused_ranges": [],
-        "slot_basis": "send_date",
-    }
-    return base | values
 
 
 def due(plan, slot):

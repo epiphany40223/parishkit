@@ -34,9 +34,10 @@ from .campaign_builders import (
     draft_campaign,
     end_request,
 )
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
+from .taskrun_builders import act
 from .test_boundary_tasks_postgresql import run
-from .test_taskrun_postgresql import act, expire
+from .test_taskrun_postgresql import expire
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

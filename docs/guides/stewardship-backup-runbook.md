@@ -1862,7 +1862,12 @@ the networks `caddy` is not on, never a volume, and starts `postgres` and
 as the
 [deployment runbook](stewardship-deployment-runbook.md#database-connection-sources-2111)
 describes for the upgrade; the log says `the database layout changes`.
-It refuses while a one-off container of the project still runs. Then,
+It does not compare images. Without that full stop, `postgres` stays on the
+image it runs, which the next scripted upgrade moves, and step 8 recreates
+`valkey` on the rendered one; the full stop starts both on the rendered
+images, without the upgrade's
+[version checks](stewardship-deployment-runbook.md#service-images-3126), so
+restore with an image whose PostgreSQL has the same major version. It refuses while a one-off container of the project still runs. Then,
 when the retargeted file renders the source rules, it reloads them and
 runs the image's hba check, which must answer `t` before any one-off
 connects (the log says `the rendered source rules are in force`); a failure

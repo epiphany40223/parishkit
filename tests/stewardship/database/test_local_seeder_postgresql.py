@@ -291,8 +291,8 @@ def test_wizard_logo_is_accepted_by_the_real_draft_owner(
     from parishkit.stewardship.accounts.setup_drafts import view_draft
     from parishkit.stewardship.local import seed_web
 
-    from .test_runtime_auth_grants_postgresql import web_login
-    from .test_setup_campaign_postgresql import completed
+    from .role_grants import web_login
+    from .setup_builders import completed
 
     media = tmp_path / "media"
     media.mkdir(mode=0o700)

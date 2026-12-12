@@ -43,12 +43,18 @@ from parishkit.stewardship.storage import StorageInvariantError
 from .activation_builders import activation_window, errors, recorded_holds
 from .campaign_builders import add_draft
 from .credential_builders import keys
-from .source_builders import running_source_task
-from .test_source_attempts_postgresql import configured, setup, stage
-from .test_source_leases_postgresql import delay
-from .test_source_refreshing_postgresql import fake_provider, pages, seed_full
-from .test_source_requests_postgresql import command
-from .test_source_snapshots_postgresql import permit
+from .source_builders import (
+    command,
+    configured,
+    delay,
+    fake_provider,
+    pages,
+    permit,
+    run,
+    running_source_task,
+)
+from .test_source_attempts_postgresql import setup, stage
+from .test_source_refreshing_postgresql import seed_full
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -66,16 +72,6 @@ def handler(tmp_path, credential, *, reconcile):
     path.write_bytes(credential.value)
     path.chmod(0o600)
     return refresh_handler(credential_path=path, reconcile=reconcile)
-
-
-def run(receipt, compiled):
-    """The real hint dispatcher owns the Task and independent renewal lifetime."""
-    return execute_hint(
-        receipt.task_root_id,
-        queue=WorkQueue.SOURCE,
-        worker_id=uuid4(),
-        handlers={TASK_TYPE: compiled},
-    )
 
 
 def test_full_execution_promotes_family_effects_and_acknowledges(tmp_path, monkeypatch):

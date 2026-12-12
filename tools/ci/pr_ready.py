@@ -21,8 +21,8 @@ ready. In that run:
   Sync job's skip only when validate's matching output was ``false`` (a
   filter skip), never one caused by a failed or cancelled need; a skipped
   aggregate (push runs only), a missing one (a run from before it existed),
-  or a skipped job this module does not know, is a reason; sync-podman,
-  which no aggregate gates, may be skipped (``UNGATED``).
+  or a skipped job this module does not know, is a reason; sync-podman and
+  help-check, which no aggregate gates, may be skipped (``UNGATED``).
 
 validate's outputs are not in the API, so they come from validate's log for
 the report:
@@ -37,7 +37,16 @@ for the pull request's own diff alone, ``CI_DATABASE_SHADOW_TEMPLATE``
 and ``CI_DATABASE_SHADOW_OWN_TEMPLATE`` lines with both again under the
 template rule, and a ``CI_DATABASE_SHADOW_OWN_MODULE`` line with the own
 diff under the module rule too; the tool reports them without judging them,
-since every database test still runs.
+since every database test still runs. The exception is its
+``CI_DATABASE_APPLY`` line (``quality_select.carriers_only``): ``carriers
+only`` means the own-diff selection was empty and applied, so only the
+carrier shard jobs ran and the others never started. That run is complete
+pull-request evidence, judged like any other (the ``stewardship-postgresql``
+aggregate accepts the missing jobs only for that decision), and the report
+says so; ``whole group`` means every shard job ran. The help-check job (#3017)
+prints a ``CI_HELP_CHECK`` line naming the help topics the change covers, which the
+tool reports for the reviewer from that job's log; a failed check is already
+a reason, as that job's failure.
 """
 
 import argparse
@@ -78,10 +87,14 @@ AGGREGATED = (
     "sync-browser",
     "sync-image",
 )
-# Jobs no aggregate gates, whose skip is fine: sync-podman proves a fact
-# about the runner (#2225), and needs only validate, whose own failure is
-# already a reason, so its only other skip is the filter's.
-UNGATED = ("sync-podman",)
+# Jobs no aggregate gates, whose skip is fine, and why it is: sync-podman
+# proves a fact about the runner (#2225), and needs only validate, whose own
+# failure is already a reason, so its only other skip is the filter's; the
+# help check (#3017) skips for a Sync-only change.
+UNGATED = {
+    "sync-podman": "not gated; skipped with Sync's jobs",
+    "help-check": "not gated; skipped for a Sync-only change",
+}
 OUTPUT_LINE = re.compile(rf"^\S+ ({'|'.join(OUTPUTS)})=(true|false)\s*$")
 PLAN_LINE = re.compile(r"CI_BROWSER_PLAN \S+: (\d+) job\(s\) testing ?(.*?)\s*$")
 # Only the selector's own line: a log timestamp, then the token, so a test's
@@ -97,6 +110,12 @@ SHADOW_OWN_TEMPLATE_LINE = re.compile(
 SHADOW_OWN_MODULE_LINE = re.compile(
     r"^\S+ CI_DATABASE_SHADOW_OWN_MODULE ((?:subset|all): .*?)\s*$"
 )
+# Whether the empty own-diff selection applied (#2844): "carriers only"
+# when only the carrier shard jobs ran, or "whole group" and why not.
+APPLY_LINE = re.compile(
+    r"^\S+ CI_DATABASE_APPLY ((?:carriers only|whole group): .*?)\s*$"
+)
+APPLIED = "carriers only"
 # The shadow decisions' lines and how the report names each (#2844).
 SHADOW_LINES = (
     (SHADOW_LINE, "database selection (shadow, not applied)"),
@@ -111,6 +130,8 @@ SHADOW_LINES = (
         "database selection, own diff, module rule (shadow, not applied)",
     ),
 )
+# The help-check job's line (#3017): its verdict and the topics it names.
+HELP_LINE = re.compile(r"^\S+ CI_HELP_CHECK (.*?)\s*$")
 ENGINE_IN_NAME = re.compile(r"(\w+):\d+/\d+")
 # Exit statuses (2 is argparse's usage error, and also a gh or git error).
 EXIT = {"READY": 0, "NOT READY": 1, "WAIT": 3}
@@ -193,16 +214,46 @@ def validate_outputs(log):
     return outputs, plan
 
 
-def database_shadow(log, pattern=SHADOW_LINE):
-    """Return validate's shadow database selection line (#2844), or None.
+def report_line(log, pattern=SHADOW_LINE):
+    """Return one of a job's report lines from its log, or None.
 
-    ``pattern`` picks the line: the map-commit decision's by default, or
-    ``SHADOW_OWN_LINE`` for the own-diff decision's.
+    ``pattern`` picks the line: one of validate's, the shadow database
+    selection's (#2844) for the map-commit decision by default,
+    ``SHADOW_OWN_LINE`` for the own-diff decision's or another of
+    ``SHADOW_LINES``; or the help-check job's (``HELP_LINE``, #3017). The
+    first match wins.
     """
     for line in log.splitlines():
         if match := pattern.match(line):
             return match[1]
     return None
+
+
+def database_lines(shadows, applied):
+    """Report the shadow decisions and whether the empty selection applied.
+
+    ``shadows`` holds each ``SHADOW_LINES`` decision (or None) and
+    ``applied`` the ``CI_DATABASE_APPLY`` decision (or None, as in a run
+    from before it or one whose database group did not run). When it
+    applied, the own-diff decision is named as applied, not shadow, and a
+    note says the missing shard jobs are by design: the run is complete
+    pull-request evidence, as the ``stewardship-postgresql`` aggregate
+    judges.
+    """
+    carriers = applied is not None and applied.startswith(f"{APPLIED}:")
+    lines = []
+    for (pattern, label), shadow in zip(SHADOW_LINES, shadows, strict=True):
+        if carriers and pattern is SHADOW_OWN_LINE:
+            label = "database selection, own diff (APPLIED: carrier shard jobs only)"
+        lines.append(f"{label}: {shadow or 'none'}")
+    lines.append(f"database shard jobs: {applied or 'none'}")
+    if carriers:
+        lines.append(
+            "  only the carrier shard jobs ran, by design (#2844): with "
+            "stewardship-postgresql passed, this run is complete pull-request "
+            "evidence (never release evidence)"
+        )
+    return lines
 
 
 def natural(name):
@@ -220,7 +271,7 @@ def skip_note(base, reasons):
     if base in AGGREGATED:
         return "  (its aggregate judges this skip)"
     if base in UNGATED:
-        return "  (not gated; skipped with Sync's jobs)"
+        return f"  ({UNGATED[base]})"
     reasons.append(f"unmodelled job {base} skipped")
     return "  (UNMODELLED SKIP)"
 
@@ -356,18 +407,29 @@ def judge_run(chosen, runs, fetch, repo, labels, reasons, pending):
     jobs = fetch_jobs(fetch, repo, chosen["id"])
     validate = next((j for j in jobs if j["name"] == "validate"), None)
     outputs, plan, shadows = {}, None, [None] * len(SHADOW_LINES)
+    applied = None
     if validate and validate["status"] == "completed":
         try:
             log = fetch(f"repos/{repo}/actions/jobs/{validate['id']}/logs")
             outputs, plan = validate_outputs(log)
-            shadows = [database_shadow(log, pattern) for pattern, _ in SHADOW_LINES]
+            shadows = [report_line(log, pattern) for pattern, _ in SHADOW_LINES]
+            applied = report_line(log, APPLY_LINE)
         except RuntimeError as error:
             lines.append(f"  validate log unavailable: {error}")
+    # The help-check job's line (#3017), once that job has run.
+    help_job = next((j for j in jobs if j["name"] == "help-check"), None)
+    help_check = None
+    if help_job and help_job["conclusion"] in ("success", "failure"):
+        try:
+            log = fetch(f"repos/{repo}/actions/jobs/{help_job['id']}/logs")
+            help_check = report_line(log, HELP_LINE)
+        except RuntimeError as error:
+            lines.append(f"  help-check log unavailable: {error}")
     shown = " ".join(f"{name}={outputs.get(name, '?')}" for name in OUTPUTS)
     lines.append(f"validate outputs: {shown}")
     lines.append(engines_line(jobs, outputs, plan, labels))
-    for (_, label), shadow in zip(SHADOW_LINES, shadows, strict=True):
-        lines.append(f"{label}: {shadow or 'none'}")
+    lines += database_lines(shadows, applied)
+    lines.append(f"help check: {help_check or 'none'}")
     lines.append("jobs:")
     before = len(reasons)
     lines += judge_jobs(jobs, finished, reasons, pending)

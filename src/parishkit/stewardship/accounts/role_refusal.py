@@ -26,7 +26,13 @@ from parishkit.stewardship.web.refusals import (
     annotate,
 )
 
-from .policy import LEADER_CAPABILITIES, STAFF_CAPABILITIES, Capability, allows
+from .policy import (
+    LEADER_CAPABILITIES,
+    PLEDGE_CAPABILITIES,
+    STAFF_CAPABILITIES,
+    Capability,
+    allows,
+)
 
 # The sentence for each role level a capability needs. Fixed literals only:
 # never the capability's own name.
@@ -35,6 +41,12 @@ _FOR_ADMINISTRATORS = _(
 )
 _FOR_STAFF = _(
     "This page is for Administrators and Staff. Your access doesn't include it."
+)
+# A page (or a page's part) that needs the Family pledges designation
+# (#3018): naming the designation tells a Staff member what to ask for.
+_FOR_PLEDGES = _(
+    "This page is for people designated to see individual Family pledges. "
+    "Your access doesn't include it."
 )
 
 
@@ -84,30 +96,41 @@ def role_denied(capability):
     Only a capability that no Ministry leader holds gets the role wording.
     A Ministry leader's capabilities are scoped to the Ministries it leads,
     so their refusals are about scope, not role, and keep the generic
-    denial; so do the Family capabilities, which no Admin page checks.
+    denial; so do the Family capabilities, which no Admin page checks. A
+    capability of the Family pledges designation (#3018) names it.
     """
     if capability in LEADER_CAPABILITIES or capability in {
         Capability.FAMILY_READ,
         Capability.FAMILY_SUBMIT,
     }:
         return AccessDenied("Access is unavailable.")
+    if capability in PLEDGE_CAPABILITIES:
+        return role_denied_for("pledges")
     staff = capability in STAFF_CAPABILITIES
     return role_denied_for("staff" if staff else "administrator")
+
+
+# Each refusal level's sentence.
+_LEVEL_SENTENCES = {
+    "staff": _FOR_STAFF,
+    "administrator": _FOR_ADMINISTRATORS,
+    "pledges": _FOR_PLEDGES,
+}
 
 
 def role_denied_for(level):
     """The role refusal for a page gated by role level, not one capability.
 
-    ``level`` is ``"staff"`` (Administrators and Staff) or
-    ``"administrator"`` (Administrators only). For pages that check a role
-    or a set of sections directly, so they need not borrow an unrelated
-    capability to name who may open them. The caller has already checked
-    that the session is current.
+    ``level`` is ``"staff"`` (Administrators and Staff), ``"administrator"``
+    (Administrators only) or ``"pledges"`` (the Family pledges designation,
+    #3018). For pages that check a role or a set of sections directly, so
+    they need not borrow an unrelated capability to name who may open them.
+    The caller has already checked that the session is current.
     """
-    if level not in {"staff", "administrator"}:
-        raise ValueError("A role refusal level is staff or administrator.")
+    if level not in _LEVEL_SENTENCES:
+        raise ValueError("A role refusal level is staff, administrator or pledges.")
     return RoleDenied(
-        _FOR_STAFF if level == "staff" else _FOR_ADMINISTRATORS,
+        _LEVEL_SENTENCES[level],
         fix=_(
             "Choose a page from the menu, or ask a parish Administrator if you "
             "need this one."

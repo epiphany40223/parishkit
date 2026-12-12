@@ -20,7 +20,7 @@ fixture's Chairperson column is untouched.
 from copy import deepcopy
 from uuid import uuid4
 
-from .test_source_families_postgresql import prepare, promote
+from .source_builders import prepare, promote
 
 # The fixture Families a leader Member can belong to: the memberless Family 2
 # registered elsewhere, the active registered Family 1, and an added Family

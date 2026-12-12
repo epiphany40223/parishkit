@@ -13,8 +13,9 @@ from parishkit.stewardship.accounts.branding_staging import (
 from parishkit.stewardship.accounts.setup_staging import begin_setup, cancel_setup
 from parishkit.stewardship.web.content import prepare_graphics
 
+from .setup_builders import login
 from .test_bootstrap_postgresql import bootstrapped  # noqa: F401
-from .test_setup_staging_postgresql import login, setup_service  # noqa: F401
+from .test_setup_staging_postgresql import setup_service  # noqa: F401
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -64,7 +65,7 @@ def test_setup_logo_cannot_be_adopted_and_cancelled_attempt_cannot_use_it(
     from parishkit.stewardship.deployment import ServiceRole
     from parishkit.stewardship.jobs.dispatch import WorkQueue, execute_hint
 
-    from .test_background_grants_postgresql import task_login
+    from .task_logins import task_login
     from .test_branding_cleanup_postgresql import produce
 
     tasks = produce()

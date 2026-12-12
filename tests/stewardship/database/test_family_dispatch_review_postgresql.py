@@ -23,11 +23,12 @@ from parishkit.stewardship.jobs.ownership import database_now
 from parishkit.stewardship.jobs.storage import _status
 
 from .campaign_builders import campaign_clock, complete_empty_catchup
+from .family_mail_builders import claim, deliver
 from .response_builders import activate_response_service
-from .test_background_grants_postgresql import task_login
-from .test_family_mail_dispatch_postgresql import claim, prepare
+from .task_logins import task_login
+from .test_family_mail_dispatch_postgresql import prepare
 from .test_family_mail_preparation_postgresql import family_mail  # noqa: F401
-from .test_family_mail_worker_postgresql import deliver, dispatch_worker  # noqa: F401
+from .test_family_mail_worker_postgresql import dispatch_worker  # noqa: F401
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -172,7 +173,8 @@ def test_pre_submission_crash_recovery_respects_budget(
     from parishkit.stewardship.jobs.dispatch import recover_hint
     from parishkit.stewardship.jobs.queues import WorkQueue
 
-    from .test_taskrun_postgresql import act, expire
+    from .taskrun_builders import act
+    from .test_taskrun_postgresql import expire
 
     harness, path = dispatch_worker
     monkeypatch.setattr(worker, "MAX_ATTEMPTS", 1)
@@ -214,7 +216,8 @@ def test_failed_occurrence_update_rolls_back_uncertainty(
     from parishkit.stewardship.jobs.queues import WorkQueue
     from parishkit.stewardship.storage import StorageInvariantError
 
-    from .test_taskrun_postgresql import act, expire
+    from .taskrun_builders import act
+    from .test_taskrun_postgresql import expire
 
     harness, path = dispatch_worker
     original = QuerySet.update
@@ -295,7 +298,8 @@ def test_recovered_and_ordinary_holds_do_not_consume_failure_budget(
     """A hold's immutable phase survives recovery; a later real failure counts."""
     from parishkit.stewardship.jobs.phases import TaskPhase
 
-    from .test_taskrun_postgresql import act, expire
+    from .taskrun_builders import act
+    from .test_taskrun_postgresql import expire
 
     harness, _ = dispatch_worker
     with campaign_clock(ScheduleDefinition.objects.get().current_revision.due_at):

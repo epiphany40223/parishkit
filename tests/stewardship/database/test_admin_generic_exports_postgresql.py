@@ -30,6 +30,7 @@ from parishkit.stewardship.reports.export_models import ExportRequest
 from .admin_cli_helpers.export import read_only_session
 from .admin_cli_helpers.generic import form, generic
 from .admin_cli_helpers.task_retry import approved_by_browser
+from .taskrun_builders import act
 from .test_export_cleanup_postgresql import expire_publication
 from .test_export_jobs_postgresql import run_export, scenario  # noqa: F401
 from .test_export_views_postgresql import (  # noqa: F401
@@ -38,7 +39,6 @@ from .test_export_views_postgresql import (  # noqa: F401
     post,
     restricted_download_pool,
 )
-from .test_taskrun_postgresql import act
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

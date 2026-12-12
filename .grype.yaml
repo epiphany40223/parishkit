@@ -323,6 +323,23 @@ ignore:
       type: go-module
       location: /usr/bin/caddy
 
+  # zstd decoder FSE/huff0 table panic on a crafted frame (High), fixed in
+  # klauspost/compress 1.20.2. Same component and same reachability as
+  # GO-2026-6865 above: Caddy decodes zstd only through the importers our
+  # Caddyfiles never configure (#3060).
+  - vulnerability: GHSA-fpmh-frq8-7rj8
+    reason: >-
+      Unreachable: no zstd importer (encode/zstd, timberjack file logs,
+      acme_server badger storage) is configured. #3060, review by
+      2027-01-31 (#2497).
+    include-aliases: true
+    package:
+      name: github.com/klauspost/compress
+      version: v1.20.1
+      type: go-module
+      location: /usr/bin/caddy
+
+
   # OpenTelemetry W3C baggage parsing allocation amplification (Medium) and
   # attribute length limit bypass (Medium). Only Caddy's tracing handler
   # extracts baggage or records span and log attributes; our Caddyfile

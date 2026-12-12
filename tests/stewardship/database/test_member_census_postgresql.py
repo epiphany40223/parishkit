@@ -17,13 +17,11 @@ from parishkit.stewardship.responses.member_census import MEMBER_FIELDS
 from parishkit.stewardship.responses.models import ProposedChange, Submission
 from parishkit.stewardship.source.models import SourceSnapshotPin
 
-from .response_builders import response_source
-from .test_background_grants_postgresql import task_login
-from .test_family_auth_postgresql import login
-from .test_response_http_postgresql import answers_for, load_form, post
+from .response_builders import answers_for, load_form, login, post, response_source
+from .role_grants import web_login
+from .source_builders import prepare, promote
+from .task_logins import task_login
 from .test_response_submission_postgresql import form_and_answers, submit
-from .test_runtime_auth_grants_postgresql import web_login
-from .test_source_families_postgresql import prepare, promote
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

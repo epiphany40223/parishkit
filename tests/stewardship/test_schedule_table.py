@@ -12,7 +12,7 @@ from parishkit.stewardship.accounts.schedule_table import (
 from parishkit.stewardship.web.tables import whole_table
 
 from .campaign_factory import campaign, schedule
-from .test_schedule_forms import data_for
+from .schedule_rows import data_for
 
 OWNER = campaign()
 VALUES = OWNER["values"]
@@ -187,7 +187,7 @@ def test_content_review_rows_leave_out_report_emails(monkeypatch):
 
     from parishkit.stewardship.accounts import content_views
 
-    from .test_report_schedule import report
+    from .report_samples import report
 
     report_email = {"id": "report-1", "values": report(campaign_id=OWNER["id"])}
     records = saved() + [report_email]

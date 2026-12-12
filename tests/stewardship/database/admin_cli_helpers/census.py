@@ -15,9 +15,7 @@ from parishkit.stewardship.reports import census_change_views
 
 from ..automation_builders import pairing
 from ..automation_builders import start as start_pairing
-from ..response_builders import activate_response_service
-from ..test_census_changes_postgresql import submit_live
-from ..test_ministry_responses_postgresql import start
+from ..response_builders import activate_response_service, start, submit_live
 
 
 def with_roles(monkeypatch, roles, ministries=frozenset()):

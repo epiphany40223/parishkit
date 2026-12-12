@@ -31,7 +31,7 @@ from ..archive_factory import campaign, set_metadata, workbook_bytes
 from ..policy_factory import address
 from .auth_builders import signed_in
 from .campaign_builders import change
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_campaign_archive_import_postgresql import in_process
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -291,7 +291,7 @@ def test_a_file_over_the_limit_is_the_file_fields_error(auth_service, google):
 
 
 def test_staff_are_refused_before_the_body_is_read(auth_service, google):
-    """Staff hold FINANCIAL_DETAIL, not CONFIGURE: no page, no Review."""
+    """Staff never hold CONFIGURE, designated (#3018) or not: no page, no Review."""
     rule = address("staff@example.org", ("staff",))
     change(
         auth_service.store,

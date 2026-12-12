@@ -16,9 +16,9 @@ from parishkit.stewardship.responses.validation import (
     validate_baseline,
 )
 
+from .response_builders import login
 from .response_builders import response_source as source
-from .test_family_auth_postgresql import login
-from .test_source_families_postgresql import prepare, promote
+from .source_builders import prepare, promote
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -110,7 +110,7 @@ def test_replaced_baseline_cannot_be_submitted(response_service):
 
 
 def test_reconstruction_works_under_restricted_web_login(response_service):
-    from .test_runtime_auth_grants_postgresql import web_login
+    from .role_grants import web_login
 
     with web_login():
         form = issue_baseline(

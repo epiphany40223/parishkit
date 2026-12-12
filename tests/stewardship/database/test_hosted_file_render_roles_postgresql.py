@@ -30,8 +30,9 @@ from parishkit.stewardship.web.content import render_template
 
 from ..content_factory import content
 from .campaign_builders import add_draft, campaign_clock, change
-from .test_background_grants_postgresql import task_login
-from .test_family_mail_dispatch_postgresql import claim, prepare
+from .family_mail_builders import claim
+from .task_logins import task_login
+from .test_family_mail_dispatch_postgresql import prepare
 from .test_family_mail_preparation_postgresql import family_mail  # noqa: F401
 from .test_receipt_dispatch_postgresql import begin as begin_receipt
 from .test_receipt_dispatch_postgresql import receipt

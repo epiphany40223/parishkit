@@ -5,6 +5,14 @@ summary: Decide the changes Families made to their details, and bring ParishSoft
 pages: [census_changes]
 roles: [administrator, staff]
 phase: during
+covers:
+  - src/parishkit/stewardship/accounts/templates/stewardship/census-worklist-add.html
+  - src/parishkit/stewardship/accounts/templates/stewardship/census-worklist-export.html
+  - src/parishkit/stewardship/accounts/templates/stewardship/census-worklist-filters.html
+  - src/parishkit/stewardship/accounts/templates/stewardship/census-worklist-member.html
+  - src/parishkit/stewardship/accounts/templates/stewardship/census-worklist-member-correct.html
+  - src/parishkit/stewardship/accounts/templates/stewardship/census-worklist-value.html
+  - src/parishkit/stewardship/accounts/templates/stewardship/components/census-address-editor.html
 ---
 
 Each row is one detail a Family changed, with its

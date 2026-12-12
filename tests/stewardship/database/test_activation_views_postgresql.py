@@ -47,22 +47,25 @@ from parishkit.stewardship.storage import StaleRecordError
 from parishkit.stewardship.web.contracts import PageWindow
 from parishkit.stewardship.web.refusals import UserFacingStale
 
+from .cleanup_builders import run
 from .credential_builders import key_ring
 from .preview_builders import previews_aged
-from .snapshots import applied_patches, chain
-from .test_background_grants_postgresql import task_login
-from .test_cleanup_tasks_postgresql import run
+from .snapshots import (  # noqa: F401
+    applied_patches,
+    chain,
+    current_recipe,
+    db_snapshots,
+    freeze_level,
+    patch_names,
+)
+from .task_logins import task_login, web_login
+from .taskrun_builders import act
 from .test_go_live_cleanup_postgresql import (  # noqa: F401
     bootstrapped,
     config_role,
-    current_recipe,
-    db_snapshots,
-    patch_names,
     ready_cleanup,
     setup_service,
 )
-from .test_setup_mail_views_postgresql import web_login
-from .test_taskrun_postgresql import act
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -91,32 +94,6 @@ class Links:
         return activation_progress.control(
             self.login, self.service, self.campaign_id, self.request_id, token=token
         )
-
-
-def limiter_keys(limiter):
-    """The Valkey keys under ``limiter``'s namespace.
-
-    A database snapshot holds no Valkey state, so a chained level freezes
-    only while the test's limiter namespace is empty (#2742).
-    """
-    return list(limiter.client.scan_iter(limiter.namespace + ":*"))
-
-
-def freeze_level(request, level, recipe):
-    """Snapshot a chained ``level`` above ``ready_cleanup``, when allowed.
-
-    Only in a test's setup phase, and only while the test's limiter holds
-    no Valkey state; otherwise the test simply continues with its build.
-    """
-    snapshots = request.getfixturevalue("db_snapshots")
-    if not snapshots.enabled or not snapshots.in_setup():
-        return
-    key = chain(request.node).keys[level]
-    held = limiter_keys(request.getfixturevalue("real_limiter"))
-    if held:
-        snapshots.say(f"snapshot {key}: not frozen: Valkey holds {held}")
-        return
-    snapshots.freeze(key, recipe=recipe, files=request.getfixturevalue("tmp_path"))
 
 
 def lasting_links_patches(settings, service, limiter):

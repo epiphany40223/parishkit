@@ -19,8 +19,8 @@ from parishkit.stewardship.jobs.operational_models import (
     OperationalNotice,
 )
 
+from .role_grants import web_login
 from .test_limiter_recovery_postgresql import prior_episode, prior_healthy_window
-from .test_runtime_auth_grants_postgresql import web_login
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

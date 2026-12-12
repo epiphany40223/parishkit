@@ -14,7 +14,7 @@ from parishkit.stewardship.accounts.setup_drafts import save_section
 from parishkit.stewardship.accounts.setup_models import SetupAttempt
 from parishkit.stewardship.deployment import DeploymentProfile
 
-from ..test_setup_forms import VALUES
+from ..setup_samples import VALUES
 
 # What the helper answers for the synthetic parish unless a test says otherwise.
 CHECKED = {
@@ -27,7 +27,7 @@ CHECKED = {
 
 def queue_check(request, service, attempt_id):
     """Check parish data, as the page's button does, under the web login."""
-    from .test_runtime_auth_grants_postgresql import web_login
+    from .role_grants import web_login
 
     version = SetupAttempt.objects.get(pk=attempt_id).version
     with web_login():
@@ -42,8 +42,8 @@ def answer_check(private=None, answer=None):
     helper's answer (default ``CHECKED``). Returns whether a check was
     answered.
     """
-    from .test_handoff_discovery_postgresql import key
-    from .test_setup_exchange_postgresql import target_login
+    from .role_grants import target_login
+    from .setup_builders import key
 
     private = key("parishsoft") if private is None else private
     with (
@@ -73,8 +73,8 @@ def checked_setup(service):
     from parishkit.stewardship.source.models import SourceMutationLease
     from parishkit.stewardship.source.snapshot_models import SourceCurrent
 
-    from .test_runtime_auth_grants_postgresql import web_login
-    from .test_setup_credentials_postgresql import staged
+    from .role_grants import web_login
+    from .setup_builders import staged
 
     # The source pointer and lease the final load uses, as the setup load's
     # tests make them (a fresh install has both rows).

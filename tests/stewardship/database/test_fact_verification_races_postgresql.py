@@ -16,8 +16,8 @@ from parishkit.stewardship.reports.materialization import (
 )
 from parishkit.stewardship.reports.retention import compact_facts
 
+from .source_builders import permit
 from .test_fact_materialization_postgresql import allocation
-from .test_source_snapshots_postgresql import permit
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

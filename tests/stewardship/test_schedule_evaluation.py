@@ -16,7 +16,7 @@ from parishkit.stewardship.campaigns.schedule_evaluation import (
 )
 
 from .campaign_factory import campaign, schedule
-from .test_report_schedule import report
+from .report_samples import report
 
 FUTURE = datetime(2058, 1, 1, tzinfo=UTC)
 # Before the factory campaign starts.

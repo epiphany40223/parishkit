@@ -25,14 +25,15 @@ from parishkit.stewardship.jobs.storage import _status
 from parishkit.stewardship.runtime_grants import login_name
 
 from .auth_builders import signed_in
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
+from .taskrun_builders import act, new
 from .test_export_jobs_postgresql import scenario  # noqa: F401
 from .test_export_views_postgresql import create, http_scenario  # noqa: F401
 from .test_ministry_exports_postgresql import create as create_ministry_export
 from .test_ministry_exports_postgresql import leader
 from .test_ministry_reports_postgresql import setup as ministry_setup
 from .test_report_workspace_postgresql import read
-from .test_taskrun_postgresql import act, expire, new
+from .test_taskrun_postgresql import expire
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

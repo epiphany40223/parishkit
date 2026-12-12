@@ -27,7 +27,7 @@ from parishkit.stewardship.jobs.leader_email_models import (
 from .admin_cli_helpers.generic import form, generic, out
 from .admin_cli_helpers.status import admin, one  # noqa: F401
 from .automation_builders import paired
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_leader_emails_postgresql import (  # noqa: F401
     admin_id,
     begin,
@@ -145,7 +145,8 @@ def test_sent_mail_takes_the_ministry_leader_purpose(
 ):
     """``pk-admin get deliveries purpose=leader_email`` lists the Ministry
     leader emails, as Sent mail's Purpose filter does (#1562, #2780)."""
-    from .test_admin_generic_postgresql import page_out, runner
+    from .admin_cli_helpers.generic import runner
+    from .test_admin_generic_postgresql import page_out
     from .test_admin_generic_test_sends_postgresql import rings
 
     harness, _browser = production

@@ -30,10 +30,10 @@ from parishkit.stewardship.jobs.storage import change_run
 from parishkit.stewardship.readiness_delivery import DeliveryOutcome
 from parishkit.stewardship.storage import StaleRecordError, StorageInvariantError
 
-from ..test_setup_forms import VALUES
-from .test_background_grants_postgresql import task_login
+from ..setup_samples import VALUES
+from .role_grants import web_login
+from .task_logins import task_login
 from .test_bootstrap_postgresql import bootstrapped  # noqa: F401
-from .test_runtime_auth_grants_postgresql import web_login
 from .test_setup_preview_postgresql import complete_draft
 from .test_setup_staging_postgresql import setup_service  # noqa: F401
 

@@ -32,7 +32,7 @@ from parishkit.stewardship.security_delivery import SecurityMail
 
 from ..policy_factory import address
 from .campaign_builders import change
-from .test_background_grants_postgresql import task_login
+from .task_logins import task_login
 from .test_operational_routing_postgresql import routing as routing_fixture
 from .test_security_fanout_postgresql import consume, granted, schedule
 
@@ -216,7 +216,8 @@ def test_abandoned_security_submission_becomes_uncertain(routing, monkeypatch):
     """Use a real short lease and deadline; recovery cannot reopen the provider."""
     from parishkit.stewardship.jobs.dispatch import recover_hint
 
-    from .test_taskrun_postgresql import act, expire
+    from .taskrun_builders import act
+    from .test_taskrun_postgresql import expire
 
     store, _, _, _ = routing
     recipient = allocated(routing)[0]

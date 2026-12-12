@@ -44,6 +44,8 @@ from parishkit.stewardship.responses.models import (
 from parishkit.stewardship.storage import StaleRecordError
 
 from .campaign_builders import campaign_clock, close_campaign
+from .family_mail_builders import claim
+from .outbox_builders import change as change_delivery
 from .report_builders import (
     allocated,
     begin,
@@ -53,20 +55,17 @@ from .report_builders import (
     revoke_admin,
     weekly_allocated,
 )
-from .test_background_grants_postgresql import task_login
+from .response_builders import answers_for
+from .response_builders import login as family_login
+from .response_builders import post as family_post
+from .snapshots import db_snapshots  # noqa: F401
+from .task_logins import task_login, web_login
 from .test_delivery_control_postgresql import accepted_sender_check, sender_check
-from .test_family_auth_postgresql import login as family_login
-from .test_family_mail_dispatch_postgresql import claim
-from .test_outbox_postgresql import change as change_delivery
 from .test_outbox_postgresql import provider_evidence
-from .test_response_http_postgresql import answers_for
-from .test_response_http_postgresql import post as family_post
-from .test_setup_mail_views_postgresql import web_login
 from .test_setup_views_postgresql import post
 from .test_withdrawal_postgresql import (  # noqa: F401
     bootstrapped,
     config_role,
-    db_snapshots,
     ready_cleanup,
     ready_links,
     scheduled,
@@ -594,7 +593,7 @@ def test_closed_resolution_cancels_a_family_message_with_no_task_left(
     from parishkit.stewardship.jobs.models import TaskRun
     from parishkit.stewardship.jobs.storage import _status
 
-    from .test_taskrun_postgresql import act
+    from .taskrun_builders import act
 
     item = scheduled
     _, family = future_message(item)
@@ -662,8 +661,8 @@ def test_closed_resolution_never_strands_an_uncertain_family_message(scheduled):
     from parishkit.stewardship.jobs.models import TaskRun
     from parishkit.stewardship.jobs.storage import _status
 
+    from .taskrun_builders import act
     from .test_outbox_postgresql import submit
-    from .test_taskrun_postgresql import act
 
     item = scheduled
     _, family = future_message(item)
@@ -732,9 +731,9 @@ def test_closed_paused_receipt_resend_follows_the_held_resolution(
     from parishkit.stewardship.jobs.models import TaskRun
     from parishkit.stewardship.jobs.storage import _status
 
+    from .taskrun_builders import act
     from .test_delivery_resolution_postgresql import resolve, retry_admitted
     from .test_policy_postgresql import user
-    from .test_taskrun_postgresql import act
 
     item = scheduled
     # Receipt resolution is keyless, so the resolver's key rings stay empty.
@@ -824,13 +823,13 @@ def test_confirmed_unsent_receipt_clears_the_resume_guard(
     from parishkit.stewardship.jobs.models import TaskRun
     from parishkit.stewardship.jobs.storage import _status
 
+    from .taskrun_builders import act
     from .test_delivery_resolution_postgresql import (
         confirmed_unsent,
         resolve,
         unknown_inventory,
     )
     from .test_policy_postgresql import user
-    from .test_taskrun_postgresql import act
 
     item = scheduled
     # Receipt resolution is keyless, so the resolver's key rings stay empty.
@@ -908,12 +907,12 @@ def test_closed_skip_counts_only_a_removed_recipients_failed_report(
     from parishkit.stewardship.jobs.models import TaskRun
     from parishkit.stewardship.jobs.storage import _status
 
+    from .taskrun_builders import act
     from .test_delivery_resolution_postgresql import (
         confirmed_unsent,
         resolve,
         unknown_inventory,
     )
-    from .test_taskrun_postgresql import act
 
     item = scheduled
     harness = SimpleNamespace(

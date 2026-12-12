@@ -11,10 +11,10 @@ from parishkit.stewardship.accounts.setup_models import (
     SetupConfigurationAbort,
 )
 
+from .role_grants import web_login
+from .setup_builders import login
 from .test_bootstrap_postgresql import bootstrapped  # noqa: F401
-from .test_runtime_auth_grants_postgresql import web_login
 from .test_setup_configuration_postgresql import selected
-from .test_setup_staging_postgresql import login
 from .test_setup_views_postgresql import post, setup_http  # noqa: F401
 
 pytestmark = pytest.mark.django_db(transaction=True)

@@ -25,12 +25,13 @@ from parishkit.stewardship.storage import StaleRecordError
 
 from ..test_outbox_validation import rendering
 from .campaign_builders import admit_test_work, advance, campaign_clock
-from .test_outbox_postgresql import change, claim, permit, provider_evidence, submit
-from .test_setup_mail_views_postgresql import web_login
+from .outbox_builders import change, permit
+from .snapshots import db_snapshots  # noqa: F401
+from .task_logins import web_login
+from .test_outbox_postgresql import claim, provider_evidence, submit
 from .test_withdrawal_postgresql import (  # noqa: F401
     bootstrapped,
     config_role,
-    db_snapshots,
     ready_cleanup,
     ready_links,
     scheduled,
@@ -103,7 +104,7 @@ def future_message(item, *, definition=None):
 
 def fail_retained(row, message):
     """Retain a genuinely failed task, occurrence and proven-unaccepted message."""
-    from .test_taskrun_postgresql import act
+    from .taskrun_builders import act
 
     with campaign_clock(row.due_at):
         task = claim(message)
@@ -201,8 +202,8 @@ def test_waiting_withdrawal_rechecks_start_and_boundary_winner(scheduled):
     from parishkit.stewardship.deployment import ServiceRole
     from parishkit.stewardship.jobs.scheduler import scheduler_session
 
+    from .task_logins import task_login
     from .test_activation_sql_races_postgresql import wait_for_work_lock
-    from .test_background_grants_postgresql import task_login
     from .test_boundary_tasks_postgresql import run
 
     item = scheduled

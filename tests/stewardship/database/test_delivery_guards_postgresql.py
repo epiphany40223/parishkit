@@ -25,13 +25,12 @@ from parishkit.stewardship.jobs.storage import change_run, enqueue, retry_failed
 from parishkit.stewardship.storage import StorageInvariantError
 
 from .campaign_builders import prepared_tokens
+from .outbox_builders import change, permit
 from .test_family_auth_postgresql import family_service  # noqa: F401
 from .test_outbox_boundaries_postgresql import sealed_inputs  # noqa: F401
 from .test_outbox_postgresql import (  # noqa: F401
-    change,
     claim,
     inputs,
-    permit,
     provider_evidence,
     submit,
 )
