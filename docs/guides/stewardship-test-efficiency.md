@@ -550,6 +550,28 @@ included; a spent cap, a file the scan cannot parse, or an error in it
 runs the whole group, and the logged reason names the cap and the time
 spent, the file followed and the one it cannot parse, or the error's
 type.
+Code run once per process from another file counts as well (the
+[deliberate breaks](https://github.com/epiphany40223/parishkit/issues/2844)
+found the gap: `system_health`'s cached `_image_migrations` runs
+`upgrade_check.disk_migrations`, so coverage credited it only to the first
+test of each process, and a selection missed six failing tests). With the
+checkout scan (`quality_select.once_change`), a changed, added or removed
+function that a cached function, an `AppConfig.ready()` method or
+import-time code of any checkout file reaches through calls
+(`CheckoutScan.once_map`) runs the whole group: the reach follows the
+file's own functions and classes (a class reached reaches its methods and
+its bases), `self.helper()` and other calls on an object the scan cannot
+type to the file's own function of that name, and other modules' functions
+and classes through the file's imports. Within the changed file, a
+function a cached function or `ready()` calls, directly or through the
+file's other functions, is caught without the scan
+(`help/topics.read_topics`, which the cached `load_topics` calls). Only
+calls count, and decorators, which are called: a function only passed or
+stored (a URL pattern's view, a table of handlers, a `sorted` key, a
+lambda's body), or called from a nested function's body, is not followed,
+nor is a call on another module's object (`service.run()`) or on a call's
+result. The scan costs about 10 seconds once per run and counts against
+the same 30-second cap.
 Every git and gh call has a one-minute limit and the whole selection a
 six-minute budget, inside the step's ten minutes; a kill or a spent budget
 is logged with its limit and elapsed time and runs the whole group, as does
@@ -560,17 +582,13 @@ changed function's lines cannot observe the change. Code an ordinary
 function runs only once per process, for example a session-scoped fixture
 or a hand-written memo, is credited only to the first test that ran it (or
 to none); code run in a subprocess (such as the upgrade-parity test's)
-carries no test context at all. The cross-module check follows classes
-only ([#3031](https://github.com/epiphany40223/parishkit/issues/3031)): a
-changed function counts only through a class in its own file, one owning
-it or one whose methods call it. A top-level function another file's
-import-time code calls, directly or through that file's own class, keeps
-a narrow verdict: with `helper` in A, a class in B whose method calls
-`helper`, and C building B's class at import, a change to `helper` gives
-no reason. Following functions too ran the whole group for about a third
-of the otherwise narrow files in 300 merged pull requests, nearly all
-views a URL module wraps or functions a test decorator receives, which
-import never calls. The check also follows names only, so it misses code
+carries no test context at all. The cross-module class check follows
+classes only ([#3031](https://github.com/epiphany40223/parishkit/issues/3031)):
+following every name import-time code reads ran the whole group for about
+a third of the otherwise narrow files in 300 merged pull requests, nearly
+all views a URL module wraps or functions a test decorator receives, which
+import never calls. The once-per-process check above follows calls
+instead, so those stay narrow. The checks follow names only, so they miss code
 run at import through a use the scan cannot see: a computed `getattr`, key
 or import (literal names count: `getattr(module, "Name")`, also as
 `builtins.getattr`, a literal key of `vars(module)` or `module.__dict__`,

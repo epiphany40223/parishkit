@@ -5835,7 +5835,12 @@ def cross_module(root, path, old, new, clock=None):
         scan.deadline = deadline
         return scan.run_at_import(path, names)
 
-    return qs.global_change(old, new, clock=clock, elsewhere=elsewhere)
+    def once(names, deadline):
+        """The once-per-process scan of ``path``'s changed functions."""
+        scan.deadline = deadline
+        return scan.run_once(path, names)
+
+    return qs.global_change(old, new, clock=clock, elsewhere=elsewhere, once=once)
 
 
 def used_at_import(user, name):
@@ -6072,9 +6077,9 @@ def used_at_import(user, name):
                 "def f(a: list[Rule]):\n    return a\n",
             )
         ),
-        # A function a class built elsewhere calls runs the whole group; a
-        # top-level function another module calls at import, which no class
-        # reads, is left out by design (see _used_elsewhere).
+        # A function a class built elsewhere calls runs the whole group; so
+        # does a top-level function another module calls at import, which
+        # no class reads (once_change, #2844's break 07).
         (
             {RULE_USER: IMPORT_RULE + "\nDEFAULT = Rule()\n"},
             RULES_TEXT.replace("return 1", "return 2"),
@@ -6083,7 +6088,8 @@ def used_at_import(user, name):
         (
             {RULE_USER: f"from {RULES_MODULE} import compute\n\nLIMIT = compute()\n"},
             RULES_TEXT.replace("return 1", "return 2"),
-            None,
+            f"changes compute, which import-time code in {RULE_USER} reaches "
+            "once per process",
         ),
         # Nothing runs it at import: a function body, a table storing it, a
         # URL pattern's view, or no other file at all.
@@ -6225,6 +6231,239 @@ def test_cross_module_check_runs_only_for_changed_functions(tmp_path):
     assert calls == [["Rule", "make_rule"]] * 2
 
 
+# Code run once per process (#2844's deliberate breaks, break 07): coverage
+# credits what a cached function, AppConfig.ready() or import-time code runs
+# to the first test that ran it, so a changed function it reaches, in its
+# own file or another, runs the whole group.
+CACHED = "from functools import cache\n\n\n"
+HELPERS = "def a():\n    return 1\n\n\ndef b():\n    return a()\n\n\n"
+ONCE_PER_PROCESS = "once per process"
+
+
+@pytest.mark.parametrize(
+    "tail,reason",
+    [
+        # A cached function calls the changed function, directly ...
+        (
+            "@cache\ndef c():\n    return a()\n",
+            f"changes a, which cached c calls {ONCE_PER_PROCESS}",
+        ),
+        # ... or through the file's other functions; lru_cache and
+        # cached_property count as well.
+        (
+            "@cache\ndef c():\n    return b()\n",
+            f"changes a, which cached c calls {ONCE_PER_PROCESS}",
+        ),
+        (
+            "class K:\n    @cached_property\n    def p(self):\n        return b()\n",
+            f"changes a, which cached p calls {ONCE_PER_PROCESS}",
+        ),
+        # An AppConfig's ready() calling it ...
+        (
+            "class C(AppConfig):\n    def ready(self):\n        b()\n",
+            f"changes a, which ready() calls {ONCE_PER_PROCESS}",
+        ),
+        # ... but not another function named ready, nor a function no
+        # cached code reaches.
+        ("def ready():\n    return b()\n", None),
+        ("def c():\n    return b()\n", None),
+    ],
+)
+def test_global_change_runs_what_cached_code_reaches_in_its_file(tail, reason):
+    """A changed function its own file's cached function or ready() calls,
+    directly or through other functions, is a global change (#2844)."""
+    old = CACHED + HELPERS + tail
+    assert qs.global_change(old, old.replace("return 1", "return 2")) == reason
+
+
+ONCE_TEXT = HELPERS + "class Rule:\n    def check(self):\n        return 1\n"
+ONCE_OTHER = "src/parishkit/stewardship/web/rule_cache.py"
+ONCE_CHANGES = {
+    "a": ONCE_TEXT.replace("return 1\n\n\ndef b", "return 2\n\n\ndef b"),
+    "check": ONCE_TEXT.replace("        return 1", "        return 2"),
+}
+
+
+def reached_once(user, name="a"):
+    """The reason ``cross_module`` gives for a change to ``name`` with
+    ``user`` as the other file's text."""
+    return (
+        f"changes {name if name == 'a' else 'Rule.check'}, which {user} "
+        f"{ONCE_PER_PROCESS}"
+    )
+
+
+@pytest.mark.parametrize(
+    "user,changed,reason",
+    [
+        # Another file's cached function calls it, by any import ...
+        *(
+            (
+                CACHED + head + f"\n\n@cache\ndef c():\n    return {call}\n",
+                "a",
+                f"cached c in {ONCE_OTHER} reaches",
+            )
+            for head, call in (
+                (f"from {RULES_MODULE} import a", "a()"),
+                (f"from {RULES_MODULE} import a as helper", "helper()"),
+                ("from . import rules", "rules.a()"),
+                (f"import {RULES_MODULE} as r", "r.a()"),
+                (f"import {RULES_MODULE}", f"{RULES_MODULE}.a()"),
+                # ... through the changed file's own functions ...
+                (f"from {RULES_MODULE} import b", "b()"),
+                # ... or the other file's own.
+                (
+                    f"from {RULES_MODULE} import b\n\n\ndef mine():\n    return b()\n",
+                    "mine()",
+                ),
+            )
+        ),
+        # A class built there reaches its methods.
+        (
+            CACHED + f"from {RULES_MODULE} import Rule\n\n\n"
+            "@cache\ndef c():\n    return Rule()\n",
+            "check",
+            f"cached c in {ONCE_OTHER} reaches",
+        ),
+        # An AppConfig's ready() and import-time code count too.
+        (
+            f"from django.apps import AppConfig\n\nfrom {RULES_MODULE} import a\n\n\n"
+            "class C(AppConfig):\n    def ready(self):\n        a()\n",
+            "a",
+            f"ready() in {ONCE_OTHER} reaches",
+        ),
+        (
+            f"from {RULES_MODULE} import a\n\nLIMIT = a()\n",
+            "a",
+            f"import-time code in {ONCE_OTHER} reaches",
+        ),
+        (
+            f"from {RULES_MODULE} import a\n\n\n@a\ndef f():\n    return 1\n",
+            "a",
+            f"import-time code in {ONCE_OTHER} reaches",
+        ),
+        # A default value runs where its function is defined (#2844 review
+        # A, mutant MC) ...
+        (
+            f"from {RULES_MODULE} import a\n\n\ndef f(x=a()):\n    return x\n",
+            "a",
+            f"import-time code in {ONCE_OTHER} reaches",
+        ),
+        # ... a class built there reaches its bases' methods (mutant MB;
+        # defined inside the cached function, so no import-time code uses
+        # Rule) ...
+        (
+            CACHED + f"from {RULES_MODULE} import Rule\n\n\n"
+            "@cache\ndef c():\n    class Sub(Rule):\n        pass\n\n"
+            "    return Sub()\n",
+            "check",
+            f"cached c in {ONCE_OTHER} reaches",
+        ),
+        # ... and an attribute call on an object the scan cannot type
+        # (self.helper()) reaches the file's own function of that name
+        # (mutant MA).
+        (
+            "from functools import cached_property\n\n"
+            f"from {RULES_MODULE} import a\n\n\n"
+            "class Holder:\n    @cached_property\n    def value(self):\n"
+            "        return self.helper()\n\n    def helper(self):\n"
+            "        return a()\n",
+            "a",
+            f"cached value in {ONCE_OTHER} reaches",
+        ),
+        # Code that only stores, passes or defers it, or an uncached
+        # function calling it, does not.
+        *(
+            (f"from {RULES_MODULE} import a, b\n\n{form}", "a", None)
+            for form in (
+                "TABLE = {'a': a}\n",
+                "KEY = sorted([1], key=b)\n",
+                "ACTIONS = [lambda: b()]\n",
+                "def f():\n    return b()\n",
+                "def f():\n    def g():\n        return b()\n\n    return g\n",
+                "if __name__ == '__main__':\n    b()\n",
+            )
+        ),
+    ],
+)
+def test_global_change_runs_what_other_files_run_once(tmp_path, user, changed, reason):
+    """A changed function another file's cached function, ready() or
+    import-time code reaches by calls through any import is a global
+    change; one only stored, passed or called from ordinary function bodies
+    is not (#2844, break 07)."""
+    new = ONCE_CHANGES[changed]
+    root = checkout(tmp_path, {RULES: new, ONCE_OTHER: user})
+    assert qs.global_change(ONCE_TEXT, new) is None
+    expected = None if reason is None else reached_once(reason, changed)
+    assert cross_module(root, RULES, ONCE_TEXT, new) == expected
+
+
+def test_once_check_doubts_and_budget_run_the_whole_group(tmp_path, monkeypatch):
+    """An unparsable or unreadable checkout, a spent cap and an unexpected
+    error each run the whole group with a reason; no changed function means
+    no scan (#2844)."""
+    new = ONCE_CHANGES["a"]
+    root = checkout(tmp_path, {RULES: new, ONCE_OTHER: "X = (\n"})
+    assert cross_module(root, RULES, ONCE_TEXT, new) == (
+        "cannot be checked for code run once per process: "
+        f"{ONCE_OTHER} cannot be parsed"
+    )
+    before, after = ast.parse(ONCE_TEXT), ast.parse(new)
+    unreadable = qs.CheckoutScan(root, lambda: None)
+    assert qs.once_change(
+        before, after, None, lambda names, deadline: unreadable.run_once(RULES, names)
+    ) == (
+        "cannot be checked for code run once per process: cannot read the "
+        "checkout's Python files"
+    )
+
+    def spent(names, deadline):
+        """Find the deadline passed."""
+        raise qs.ModuleBudget
+
+    assert qs.once_change(before, after, {"seconds": 0.0}, spent).startswith(
+        "was not checked for code run once per process: its "
+        f"{qs.IMPORT_BUDGET_SECONDS} s cap was spent after "
+    )
+    clock = {"seconds": qs.IMPORT_BUDGET_SECONDS + 1.0}
+    assert qs.once_change(before, after, clock, spent).startswith(
+        "was not checked for code run once per process"
+    )
+
+    def broken(names, deadline):
+        """An unexpected error."""
+        raise RuntimeError("source text")
+
+    assert qs.once_change(before, after, None, broken) == (
+        "cannot be checked for code run once per process (RuntimeError)"
+    )
+    calls = []
+    assert qs.once_change(before, before, None, calls.append) is None
+    assert calls == []
+    # The scan itself stops at its deadline.
+    scan = qs.CheckoutScan(root, lambda: {}, deadline=time.monotonic() - 1)
+    with pytest.raises(qs.ModuleBudget):
+        scan.once_map()
+
+
+def test_once_map_finds_the_real_break_07_and_help_topics():
+    """The checkout's own cases: system_health's cached _image_migrations
+    runs upgrade_check.disk_migrations, and help/centre's cached _centre
+    reaches topics.read_topics (#2844's break 07 and its same-file twin)."""
+    scan = qs.CheckoutScan(ROOT, lambda: {})
+    reached = scan.once_map()
+    assert reached[("src/parishkit/stewardship/upgrade_check.py", "disk_migrations")]
+    assert reached[("src/parishkit/stewardship/help/topics.py", "read_topics")]
+    # The same-file case needs no scan: load_topics is cached.
+    topics = (ROOT / "src/parishkit/stewardship/help/topics.py").read_text()
+    marker = "    topics, problems = {}, []\n"
+    assert topics.count(marker) == 1
+    changed = topics.replace(marker, marker + "    raise RuntimeError\n")
+    assert qs.global_change(topics, changed) == (
+        f"changes read_topics, which cached load_topics calls {ONCE_PER_PROCESS}"
+    )
+
+
 def test_module_rule_runs_what_other_files_run_at_import(tmp_path):
     """The module rule shares the cross-module check: a changed constant
     beside a body change to a class another file builds at import runs the
@@ -6285,6 +6524,44 @@ def test_decisions_run_the_whole_group_for_a_class_another_file_builds(tmp_path)
         root, tmp_path / "maps-idle", 14, RepoTools([row], maps={"7": MAP})
     )
     assert strict[0] is not None and strict[0]["tests"] == [TESTS[0]]
+
+
+def test_decisions_run_the_whole_group_for_code_another_file_runs_once(tmp_path):
+    """decide_shadow wires the once-per-process check into every decision,
+    the applied own-diff template-aware one included: a changed function
+    another file's cached function calls runs the whole group (#2844 break
+    07; review A, mutant MH). Called from an ordinary function, the
+    change stays narrow."""
+    user = "src/parishkit/stewardship/accounts/form_cache.py"
+    cached = (
+        "from functools import cache\n\n"
+        "from parishkit.stewardship.forms import f\n\n\n"
+        "@cache\ndef c():\n    return f()\n"
+    )
+    changed = FORMS_TEXT.replace("return 1", "return 2")
+
+    def decisions(where, text):
+        """Every decision for a pull request changing f's body."""
+        root, mapped, _ = pull_request(
+            where, {}, {FORMS: changed}, {FORMS: FORMS_TEXT, user: text}
+        )
+        row = {**run(7), "headSha": mapped}
+        tools = RepoTools([row], maps={"7": MAP})
+        strict, refined, _, own, _ = qs.decide_shadow(
+            root, where / "maps", 14, tools, own=True
+        )
+        return strict, refined, own
+
+    strict, refined, own = decisions(tmp_path / "cached", cached)
+    reason = f"{FORMS} changes f, which cached c in {user} reaches {ONCE_PER_PROCESS}"
+    mine = (own[key] for key in ("strict", "refined", "template", "module"))
+    for decision in (strict, refined, *mine):
+        assert decision[0] is None
+        assert decision[1].endswith(reason), decision[1]
+    idle = cached.replace("@cache\n", "")
+    _, _, own = decisions(tmp_path / "idle", idle)
+    assert own["template"][0] is not None
+    assert own["template"][0]["tests"] == [TESTS[0]]
 
 
 def test_real_classes_other_files_build_at_import():
