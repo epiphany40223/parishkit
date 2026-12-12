@@ -1,9 +1,28 @@
-{% extends 'stewardship/admin-base.html' %}{% load i18n static stewardship %}
+{% extends 'stewardship/admin-page.html' %}{% load i18n static stewardship %}
 {% block title %}{% translate "Refresh from ParishSoft" %}{% endblock %}
-{% block head %}<script src="{% static 'stewardship/live-status-v1.js' %}" defer></script>{% endblock %}
-{% block content %}{% with wizard=admin_chrome.campaign_wizard %}{% with load_step=wizard.current.key %}
-<h1>{% translate "Refresh from ParishSoft" %}</h1>
-{% aboutpage "source-refresh" %}{% if load_step == 'load' %}<p>{% translate "Loading reads the campaign's Families, Family codes and giving from ParishSoft with one full refresh. It usually takes a few minutes." %}</p>
+{% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-refresh.css' %}">
+<script src="{% static 'stewardship/live-status-v1.js' %}" defer></script>{% endblock %}
+{% block heading %}{% translate "Refresh from ParishSoft" %}{% endblock %}
+{% block content %}{% comment %}
+Refresh from ParishSoft (refresh_views.source_refresh), which is also the
+Campaign setup wizard's Load ParishSoft data step. A converted page (#3071,
+Parish data; the Campaign setup steps converted in A5c of #2420): the
+family look on admin-page.html, which draws the heading, the Campaign setup
+stepper while the wizard applies (stewardship-stepper.css, so the step bar
+has the family accent like every other step) and the step's action row.
+The About panel comes first; the rest is wrapped in .refresh-page, and the
+page sheet stewardship-refresh.css, linked from this page only, lays it
+out: the Load step's state as one family panel, and outside the wizard the
+data's age as a panel with Refresh now and the requested run's status
+below it. The shared partials drawn here (the stage boxes, the Background
+task's status, the full refresh status, the still-running line) keep their
+markup, drawn by stewardship-parts.css; the Load step's own status region
+(campaign-load-status.html) keeps its markup too, and the page sheet draws
+its reserved lines and button slot. The URL, view, forms, POST targets,
+audit, server checks, live status polling and every reserved line are as
+they were on the classic base.
+{% endcomment %}
+{% aboutpage "source-refresh" %}{% if admin_chrome.campaign_wizard.current.key == 'load' %}<p>{% translate "Loading reads the campaign's Families, Family codes and giving from ParishSoft with one full refresh. It usually takes a few minutes." %}</p>
 <p>{% translate "The boxes show each part of the load in order: not started, in progress, done or failed. While the load runs this page updates by itself, so there is nothing to press; you can also leave the page and come back, since the load goes on. Once it is done, continue to the next step. Going live needs the loaded data." %}</p>
 <p>{% translate "If the load does not finish, See what went wrong opens its Background task, and Try again starts a new load." %}</p>
 <p>{% translate "Loading changes nothing in ParishSoft and sends no mail. Once the data is loaded, the scheduled ParishSoft refreshes keep it up to date." %}</p>{% else %}<p>{% translate "A full refresh reads every Family, Member and Ministry from ParishSoft again and uses the result once it completes. It runs in the background, and this page shows its progress below the button." %}</p>
@@ -11,7 +30,7 @@
 <p>{% blocktranslate trimmed with minutes=lateness_minutes %}“ParishSoft data as of” is when the newest data was read from ParishSoft, normally the last full refresh. “Connection” says only whether ParishSoft answers. If a scheduled full refresh is more than {{ minutes }} minutes late, Administrators are alerted.{% endblocktranslate %}</p>
 <p>{% translate "Refreshing changes nothing in ParishSoft and sends no mail. Requesting another refresh while a full refresh is waiting to run may join that run rather than adding another." %}</p>
 <p>{% translate "Re-read every Family, Member and Ministry from ParishSoft now, instead of waiting for the next scheduled refresh." %}</p>{% endif %}{% endaboutpage %}
-{% if load_step == 'load' %}{% comment %}Load ParishSoft data, step 2 of the Campaign setup stepper (#1404 PR 5): while the stepper is drawn on this page
+{% with wizard=admin_chrome.campaign_wizard %}{% with load_step=wizard.current.key %}<div class="refresh-page">{% if load_step == 'load' %}{% comment %}Load ParishSoft data, step 2 of the Campaign setup stepper (#1404 PR 5): while the stepper is drawn on this page
   (wizard.current.key "load"), the page shows exactly one state of the campaign's data, chosen on the server (wizard.load_view):
   not loaded (the full refresh's stage boxes all waiting, and Load the campaign's ParishSoft data), loading (the boxes follow the run,
   with no button), loaded (every box done, the Family count and the data's age; the action row then offers Continue) or failed
@@ -20,9 +39,9 @@
   it ends re-reads this page in place, so the stepper, the action row and this region switch to the next state with no reload. The
   button posts in place and its answer also redraws the action row. The region keeps its height (data-keep-height) and every state
   draws the same summary line, boxes and reserved count line, so nothing moves under the pointer (no layout shift). The button sits
-  in a slot as tall as the taller of its two labels in every state (campaign-load-action, ui-v1.css), so when the pressed button goes
+  in a slot as tall as the taller of its two labels in every state (campaign-load-action, stewardship-refresh.css), so when the pressed button goes
   the action row below stays put. The page's announcer sits outside the region so an in-place answer never replaces it; the button
-  says nothing itself (data-in-place-spoken), since that announcer reads out the region's new state. Outside the stepper the page is unchanged.{% endcomment %}<p class="visually-hidden" role="status" data-live-announcer="campaign-load"></p>
+  says nothing itself (data-in-place-spoken), since that announcer reads out the region's new state. The announcer and the region stand in one family panel, the step's state.{% endcomment %}<section class="panel"><p class="visually-hidden" role="status" data-live-announcer="campaign-load"></p>
 <div id="refresh-run" class="campaign-load" data-in-place-region data-keep-height>
 {% include 'stewardship/campaign-load-status.html' with load=wizard.load_view load_task=wizard.load_task stages=wizard.load_stages progress=wizard.load_progress notice=wizard.load_notice families=wizard.families as_of=full_refresh.data_as_of %}
 {% translate "Load the campaign's ParishSoft data" as load_label %}{% translate "Try again" as again_label %}<div class="campaign-load-action">{% if wizard.load == 'offer' or wizard.load == 'failed' %}<form method="post" action="{% url 'admin:source_refresh' %}#refresh-run" data-in-place="refresh-request" data-in-place-only="campaign-step-actions" data-in-place-spoken>
@@ -30,7 +49,7 @@
   {% button type="submit" data-campaign-load-start %}{% if wizard.load == 'failed' %}{% translate "Try again" %}{% else %}{% translate "Load the campaign's ParishSoft data" %}{% endif %}{% endbutton %}
 </form>{% endif %}
 <span class="button campaign-load-ghost" aria-hidden="true" data-label="{{ load_label }}"></span><span class="button campaign-load-ghost" aria-hidden="true" data-label="{{ again_label }}"></span></div>
-</div>
+</div></section>
 {% else %}{# A region of its own, so the in-place re-read once the requested run ends shows the new data age too; data-keep-height keeps that re-read from moving the button or the status below it if the panel shrinks. #}<div id="refresh-latest" data-in-place-region data-keep-height><section class="panel">
   {% if full_refresh %}{% include "stewardship/full-refresh-status.html" with status=full_refresh can_view_task=True on_refresh_page=True %}{% endif %}
   {% if pending.running %}<p class="notice">{% translate "A refresh is running now. No second refresh starts beside it; the one you request will follow it as soon as it finishes." %}</p>
@@ -51,4 +70,4 @@
 {% if run_task_id %}{% include 'stewardship/background-task-status.html' with region_id="refresh-run" %}
 <p><a href="{% url 'admin:background_task_page' run_task_id %}">{% translate "View this refresh's Background task" %}</a></p>{% endif %}
 </div>
-{% endif %}{% endwith %}{% endwith %}{% endblock %}
+{% endif %}</div>{% endwith %}{% endwith %}{% endblock %}

@@ -952,8 +952,9 @@ main nav.table-nav a, .table-nav-disabled { padding: .35rem .9rem; min-height: 3
    on a phone with no sideways scroll. The status word always carries the
    state; the mark (a bullet, the working spinner, a check, a cross or a
    pause) and the colour only reinforce it. Loading parish data and
-   Finishing setup (setup wizard), Load ParishSoft data (Campaign setup)
-   and a ParishSoft refresh's Background task status (#1579) draw it.
+   Finishing setup (setup wizard) and a ParishSoft refresh's Background
+   task status (#1579) draw it; Load ParishSoft data (Campaign setup) is a
+   converted page, drawn by stewardship-parts.css (#3071).
    Rows are natural height: a box is as tall as its content (and its
    reserve, below) needs. */
 .stage-boxes { list-style: none; margin: 0 0 1rem; padding: 0; display: grid; gap: .5rem; grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr)); }
@@ -1022,42 +1023,6 @@ main nav.table-nav a, .table-nav-disabled { padding: .35rem .9rem; min-height: 3
 .stage-boxes > .stage-uncertain { border-style: dashed; border-color: var(--ink); }
 .stage-status { font-size: .925rem; font-variant-numeric: tabular-nums; }
 .stage-boxes li p { margin: .25rem 0 0; font-size: .925rem; }
-/* Load ParishSoft data (campaign-load-status.html, #1404 PR 5): the line
-   after the stage boxes (records checked, or the Family count) is reserved
-   in every state, so its text coming and going moves nothing below it. */
-.campaign-load-count { min-height: 1lh; }
-/* While the load waits for a worker, that line says so (stages.QUEUED,
-   #1916). It shares one grid cell with an invisible copy of that sentence,
-   so the line is as tall as the sentence at every width in every state, and
-   nothing below moves when the sentence gives way to the records checked. */
-.campaign-load-count-slot { display: grid; margin-block: 0 1rem; }
-.campaign-load-count-slot > * { grid-area: 1 / 1; margin: 0; }
-/* Its summary line shares one grid cell with invisible, aria-hidden copies
-   of every state's wording (with all its links), so the cell is as tall as
-   the longest wording at every width, zoom and engine's text metrics, and
-   the boxes below never move when the state changes. A fixed line count
-   cannot do this: Firefox wraps the no-Families wording to six lines at
-   320px where Chromium and WebKit wrap it to five (#1618). The cell keeps
-   the paragraph's bottom margin; the summary stretches to fill the cell.
-   Likewise the line after the boxes keeps two lines on a phone, where the
-   Family count with the data's age wraps, so the action row below never
-   moves down when the load ends. */
-.campaign-load-summary-slot { display: grid; margin-block: 0 1rem; }
-.campaign-load-summary-slot > * { grid-area: 1 / 1; margin: 0; }
-.campaign-load-summary-ghost { visibility: hidden; }
-@media (max-width: 40rem) { .campaign-load-count { min-height: 2lh; } }
-/* Its button's slot (source-refresh.html) is one grid cell holding the
-   button, when there is one, over invisible copies of both its labels
-   (Load and Try again), so it is as tall as the taller button at every width
-   and zoom in every state: when the pressed button goes, the action row
-   below it never moves up under the pointer (#1517 review, L1). The action
-   row's Continue slot on the Load step holds the same kind of copy until
-   Continue comes (campaign-step-actions.html). */
-.campaign-load-action { display: grid; justify-items: start; }
-.campaign-load-action > * { grid-area: 1 / 1; }
-.campaign-load-action > form { display: flex; }
-.campaign-load-ghost { visibility: hidden; }
-.campaign-load-ghost::before { content: attr(data-label); }
 .button-large { font-size: 1.1rem; padding: .8rem 1.75rem; }
 /* Export actions (#1679, components/export-actions.html): one row of small
    outlined buttons, one per format, smaller and quieter than the primary
