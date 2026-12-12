@@ -71,6 +71,10 @@ PAGES = {
     # table and the Families the form cannot open, sorted by heading.
     "/publication-checked": "Update ParishSoft",
     "/admin/system/source-form/": "Families the form cannot open",
+    # Ministries (#3072, slice 2): the Leaders and Leaders by Ministry
+    # tabs' tables, sorted by heading.
+    "/ministries-leaders?tab=leaders": "Ministries",
+    "/ministries-leaders?tab=by-ministry": "Ministries",
 }
 # The pages whose grids the page script draws after load.
 DRAWN = {

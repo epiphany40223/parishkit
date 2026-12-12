@@ -239,7 +239,10 @@ def test_the_js_panel_shows_without_javascript(browser_engine, component_origin)
 # so the samples stay classic as those groups land.
 # Parish settings (/parish-dialog) took Share options' place as the form
 # once Share options converted (#2774).
-CLASSIC = ("/ministries", "/parish-dialog", "/logs", SYSTEM_HEALTH, "/users")
+# Background work (/background), a list with its state choice, took
+# Ministries' place once Ministries, the last classic page of tabs,
+# converted (#3072); the System group (A8, #3074) converts it.
+CLASSIC = ("/background", "/parish-dialog", "/logs", SYSTEM_HEALTH, "/users")
 
 # The layout of each element of the classic body, its box measured from the
 # body's own corner. Colours, shadows and the corner radius change by design,

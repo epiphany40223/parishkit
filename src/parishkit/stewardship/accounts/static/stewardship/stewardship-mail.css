@@ -328,21 +328,9 @@ fieldset.choice-question { margin: 0; padding: 0; border: 0; }
 [data-view-pair] .segmented-choice-options button[aria-pressed="true"] { background: var(--surface); color: var(--text); box-shadow: 0 0 0 1px var(--border); }
 .report-preview-text { margin: 0; font-family: var(--font-mono); font-size: var(--text-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
 /* The email, in the Preview and a saved copy's Show the email as it was
-   sent, is drawn as a recipient reads it: in the light scheme whatever the
-   page's, as light-dark() resolves to its light half inside it. The page's
-   style policy drops the email's inline styles, so its headings, links and
-   table headers read the family's tokens there. Its words break only
-   where a line would overflow, as a mail program breaks them, never to
-   narrow a column ("Respo" / "nse"); what is still too wide scrolls inside
-   the email. */
-.report-email-copy { padding: var(--s4); border: 1px solid var(--border); border-radius: var(--radius); color-scheme: light; background: var(--surface); color: var(--text); overflow-wrap: break-word; overflow-x: auto; }
-.report-email-copy img { max-width: 100%; height: auto; }
-/* Its closing button (a bgcolor cell holding a link) takes the portal
-   button's colours; the cell's bgcolor alone would leave the link in the
-   link colour on the accent. Only the button's cell: the share bars are
-   bgcolor cells too, and each segment keeps its own colour. */
-.report-email-copy td[bgcolor]:has(> a) { background: var(--accent); }
-.report-email-copy td[bgcolor] > a { display: inline-block; padding: var(--s2) var(--s4); color: var(--accent-on); font-weight: 600; text-decoration: none; }
+   sent (.report-email-copy), is drawn as a recipient reads it, in the
+   light scheme; Email Ministry leaders' sample on the Users page draws it
+   too, so its rules are stewardship-parts.css's (#3073). */
 
 /* ---- A report send's saved copy and its saved request ---------------------- */
 

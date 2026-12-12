@@ -167,6 +167,9 @@ CONVERTED_GROUPS = {
         "update-parishsoft.html",
         "source-form.html",
         "source-form-error.html",
+        # A6 slice 2, Ministries with its three tab panels, which only it
+        # draws (#3072).
+        "ministries.html",
     ),
 }
 CONVERTED = tuple(page for pages in CONVERTED_GROUPS.values() for page in pages)

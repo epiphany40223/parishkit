@@ -11,6 +11,14 @@ a user, a Ministry leader user who leads nothing, and a leader with no
 usable email (``NO_EMAIL``) who leads Choir and, alone, Parish council.
 The Leaders table's Member heading, sorted the other way, is served at its
 own address (``SORTED``).
+
+The converted page's other states (#3072, slice 2) have addresses of their
+own, each drawn as the view draws it: the Catalog with the campaign's
+Ministry selections linked (``CAMPAIGN``), with no Ministries yet
+(``EMPTY``) and with a search that matches none (``FILTERED``); both
+leaders tabs with no current campaign that asks about Ministries
+(``NONE``); and both leaders tabs while the leaders cannot be read
+(``UNREADABLE``), whose notice stands in for the table.
 """
 
 from datetime import UTC, datetime
@@ -24,12 +32,19 @@ from parishkit.stewardship.accounts.ministry_views import (
     BY_MINISTRY_PREFIX,
     CATALOG_SORTING,
     LEADERS_PREFIX,
+    PARTS,
     TABS_ID,
     ministry_tabs,
 )
+from parishkit.stewardship.web.part_status import part_status
 from parishkit.stewardship.web.tables import paginate
 
 PAGE = "/ministries-leaders"
+CAMPAIGN = f"{PAGE}-campaign"
+EMPTY = f"{PAGE}-empty"
+FILTERED = f"{PAGE}-filtered"
+NONE = f"{PAGE}-none"
+UNREADABLE = f"{PAGE}-unreadable"
 MANY = [
     "Altar servers",
     "Bereavement ministry",
@@ -135,12 +150,14 @@ SORTED = f"{PAGE}?{leaders_table({}).heading_query('name')}"
 
 
 def components(context, admin):
-    """The page on each tab, and the Leaders table re-sorted."""
+    """The page on each tab, the Leaders table re-sorted, and the page's
+    other states (#3072)."""
 
-    def render(parameters, extra):
-        """The page for ``parameters`` with its chosen tab's context."""
+    def render(parameters, extra, path=PAGE):
+        """The page at ``path`` for ``parameters`` with its chosen tab's
+        context."""
         page = {
-            "tabs": ministry_tabs(PAGE, parameters),
+            "tabs": ministry_tabs(path, parameters),
             "tabs_id": TABS_ID,
             "admin_chrome": admin,
         }
@@ -149,15 +166,26 @@ def components(context, admin):
             render_to_string("stewardship/ministries.html", context | page | extra),
         )
 
-    catalog = {
-        "table": paginate(
-            [{"duid": 1, "name": "Choir", "included": True}],
-            {},
-            carry=(("q", ""),),
-            sorting=CATALOG_SORTING,
-        ),
-        "query": "",
+    def catalog_of(rows, query=""):
+        """The Catalog tab's context for ``rows`` searched by ``query``."""
+        return {
+            "table": paginate(rows, {}, carry=(("q", query),), sorting=CATALOG_SORTING),
+            "query": query,
+        }
+
+    catalog = catalog_of([{"duid": 1, "name": "Choir", "included": True}])
+    selections = {
+        "url": "/campaign-settings#ministry-selections",
+        "label": "Campaign settings → Ministry selections",
     }
+    linked = catalog_of(
+        [
+            {"duid": 1, "name": "Choir", "included": True},
+            {"duid": 2, "name": "Prayer shawl ministry", "included": False},
+        ]
+    ) | {"campaign_link": selections}
+    unreadable = part_status(PARTS["leaders"], shown=3, retry=True)
+    unreadable_coverage = part_status(PARTS["by-ministry"], shown=3, retry=True)
     with_leaders = {"leaders": leaders_table({}), "not_users": 1, "no_email": 1}
     return {
         PAGE: render({}, catalog),
@@ -173,5 +201,20 @@ def components(context, admin):
                 "not_users": 1,
                 "no_email": 1,
             },
+        ),
+        CAMPAIGN: render({}, linked, CAMPAIGN),
+        EMPTY: render({}, catalog_of([]), EMPTY),
+        FILTERED: render({"q": "Zither"}, catalog_of([], "Zither"), FILTERED),
+        f"{NONE}?tab=leaders": render({"tab": "leaders"}, {"no_campaign": True}, NONE),
+        f"{NONE}?tab=by-ministry": render(
+            {"tab": "by-ministry"}, {"no_campaign": True}, NONE
+        ),
+        f"{UNREADABLE}?tab=leaders": render(
+            {"tab": "leaders"}, {"leaders_status": unreadable}, UNREADABLE
+        ),
+        f"{UNREADABLE}?tab=by-ministry": render(
+            {"tab": "by-ministry"},
+            {"leaders_status": unreadable_coverage},
+            UNREADABLE,
         ),
     }
