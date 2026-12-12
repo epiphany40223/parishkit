@@ -607,6 +607,9 @@ sequence with the commands that exist.
      says what it checks.
    - Pull it: `docker pull NEW_DIGEST`. The package is public (since
      2026-11-29), so no registry login is needed.
+   - Compare the PostgreSQL, Valkey and Caddy images it pins with what runs,
+     and pull any that differ: [Service images](#service-images-3126). Stop
+     if PostgreSQL's major version would change.
    - Collect its static files: create an empty `cache/static.next` owned by
      `10001:10001` with mode `0700` and run `collect-static` into it in the
      new image, exactly as first installation does. Nothing serves that
@@ -683,6 +686,9 @@ sequence with the commands that exist.
    section above). If the command was interrupted, run it again with
    the same digest. Details:
    [release image guide](stewardship-release-image.md#retargeting-re-renders-the-generated-documents).
+   When step 1 found another PostgreSQL or Valkey image, recreate that
+   service now, as [Service images](#service-images-3126) says: nothing in
+   the later steps does.
 4. **Migrate.** First run step 1's query as the database superuser, in a
    read-only session, now that nothing online can change the answer:
    `docker compose -f COMPOSE_FILE -p PROJECT exec -T -e PGOPTIONS='-c default_transaction_read_only=on' postgres psql -U pk_stewardship_operator -d DATABASE -At -v ON_ERROR_STOP=1 < upgrade-check.sql`,
@@ -914,11 +920,12 @@ bulk send batch carried over when it is not the default 20 (there is no
 bulk switch to carry since #2520); migration and grants only when step 4's
 check answers anything but `t`; the static tree refreshed in place with the
 replaced tree kept at `cache/static.PREVIOUS_DIGEST`; `web`, then `caddy`
-(recreated only when its loaded Caddyfile differs), then the remaining
+(recreated only when its loaded Caddyfile or its image differs), then the remaining
 online services; and the checks: health, every online service running and
 healthy, `PARISHKIT_DEBUG_LOGGING=0` in every container, the Compose file
-naming the new digest, the worker and mail-dispatch documents rendering
-the carried bulk send batch, the application
+naming the new digest, the image each of `postgres`, `valkey` and `caddy`
+really runs ([Service images](#service-images-3126)), the worker and
+mail-dispatch documents rendering the carried bulk send batch, the application
 version, the public origin answering, and the worker and mail-dispatch
 process counts; step 6 reads the service list from the re-rendered
 Compose file, so a service the new release adds is started and checked. A
@@ -1101,7 +1108,8 @@ docker compose -f COMPOSE -p stewardship exec -T postgres \
 
 It prints `/etc/postgresql/hba/pg_hba.conf` (the rendered rules); the
 stock file in the data directory means the rules are not in force. Every
-later upgrade finds the networks unchanged and prints no full stop.
+later upgrade finds the networks unchanged and prints no full stop, unless
+it moves [PostgreSQL's image](#service-images-3126).
 
 To run the upgrade's hba check by hand, render it in the running image as
 step 1 renders the upgrade check (same isolation, runtime root read-only):
@@ -1145,9 +1153,9 @@ anything else, prints `Finishing the full stop an earlier run began` and
 finishes it, so its checks and backup see a running database:
 
 - `One-off containers of stewardship are still running (backup-worker);
-  nothing was stopped.` A cron backup was running. Wait for it to finish
-  (`docker ps` no longer lists it), then repeat the run. The same line
-  ending `postgres and valkey are stopped.` means one started during the
+  postgres and valkey were not stopped.` A cron backup was running. Wait for
+  it to finish (`docker ps` no longer lists it), then repeat the run. The same
+  line ending `postgres and valkey are stopped.` means one started during the
   full stop; wait for it the same way and repeat.
 - `FAILED: ...` or `TIMEOUT: ... killed after Ns (limit Ns)`, then `The
   full stop did not finish`. The line names the step that failed
@@ -1158,7 +1166,9 @@ finishes it, so its checks and backup see a running database:
   one on this address space` (or similar) in the lines below it: another
   network on the host overlaps a subnet the deployment YAML's
   `runtime_network` names; `docker network ls` and `docker network
-  inspect` show which. Fix that, then repeat, or roll back (below).
+  inspect` show which. Fix that, then repeat. To roll back instead while
+  `postgres` is down, first put the previous images back by hand
+  ([Service images](#service-images-3126)).
 - `After the full stop the database layout still differs from the
   rendered one`: something recreated a network or PostgreSQL differently
   from the file (the lines below it say what). Look at `docker network
@@ -1203,6 +1213,179 @@ release's checkout; it finishes the change.
 `pk-restore` does the same full stop in its step 7 when a set from before
 this release is restored with an image that has the rules (see the backup
 runbook's [Scripted same-host restore](stewardship-backup-runbook.md#scripted-same-host-restore)).
+
+### Service images (#3126)
+
+A release pins the images of `postgres`, `valkey` and `caddy`. The
+[scripted upgrade](#scripted-upgrade) and the
+[scripted rollback](#scripted-rollback) move each running service to the
+pinned image (operations specification,
+[Production upgrades](../specs/stewardship/operations/spec.md#production-upgrades),
+*Service images*). Upgrades made with a checkout from before this did not move
+`postgres` or `valkey`, so the first one made with it may also catch up on an
+image an earlier release already pinned.
+
+**What you see.** Every run ends with one line that names what really runs:
+
+```text
+    service images: postgres postgres:18.7-trixie (c69930380214), valkey valkey/valkey:9.2.2 (1789cb9924bd), caddy caddy:2.11.9-alpine (003a97808e78)
+```
+
+A run that moves nothing prints nothing else about images. One that moves
+only Valkey also shows, in steps 1 and 3:
+
+```text
+==> HH:MM:SS (+Ns) 1. Fetching the image valkey moves to
+    valkey runs valkey/valkey:9.2.1@sha256:..., not the release's valkey/valkey:9.2.2@sha256:...
+==> HH:MM:SS (+Ns) 3. Recreating valkey on its new image (postgres keeps running)
+    valkey runs valkey/valkey:9.2.1@sha256:..., not the release's valkey/valkey:9.2.2@sha256:...
+    valkey restarted: expect one "Login rate limiter state was lost" alert (limiter_state_lost), which clears by itself about five minutes after web starts
+```
+
+The fetch happens while the site is up. The recreate adds about ten seconds to
+the time `web` is down (Valkey's first health check comes after ten). A service
+whose container is missing, stopped, restarting or not healthy is recreated
+too; step 1 then says `1. Checking the release's image for SERVICE` and what is
+wrong. When PostgreSQL's image moves, step 3 says
+`3. Full stop: PostgreSQL's image changes` instead and recreates both, as in
+[Database connection sources](#database-connection-sources-2111): a minute or
+two, with the same refusal while a one-off container still runs.
+
+**The alert.** Recreating Valkey, alone or in a full stop, opens the alert
+"Login rate limiter state was lost" (`limiter_state_lost`): the sign-in limiter
+sees a new Valkey. It needs no
+action and clears by itself after five healthy minutes. Look into it only if
+it stays open longer.
+
+**Refusals before anything stops.** The site keeps running in each case,
+unless the run repeats one that had already left the maintenance page up: the
+page then stays. The run's last lines say which.
+
+- `Could not ask IMAGE which service images it pins`, or
+  `The release names no image digest for SERVICE`: the release image did not
+  answer, or is not one of this project's. Check the digest and repeat.
+- `Could not fetch ...`, with a `TIMEOUT:` line when the fetch passed its
+  limit of an hour: the registry did not answer. Repeat later.
+- `... would move PostgreSQL from major version 18 to 19`: do not work around
+  this. The new image would not open the database; it would start on another,
+  usually empty, one. The release notes of such a release must say how the
+  data is upgraded; until then stay on the current release.
+- `... would move PostgreSQL to an image built on another Debian release`
+  (`pgdg13 to pgdg14`): the same advice. The new image would open the
+  database, but its C library may sort text differently, so text indexes must
+  be rebuilt first or they give wrong answers without an error.
+- `... would move Valkey back from 9.2.2 to 9.1.4`: see the rollback below.
+- `Could not tell which ... version the move is from or to`, or
+  `Docker names no image digest for the running ... container`: the container
+  was not created from this project's Compose file. Look at
+  `docker inspect --format '{{.Config.Image}}' CONTAINER`, and compare it
+  with the file's `image` for that service. For `postgres` or `valkey`, if
+  the version is the same, `docker compose ... up --detach --wait
+  --force-recreate --no-deps SERVICE` recreates it from the file; do that in a
+  quiet moment, since the site loses it for a few seconds.
+
+**Refusals after `web` stopped.** The maintenance page stays up, no data is
+lost, and repeating the run with the same digest is safe:
+
+- `One-off containers of PROJECT are still running (...)`: a cron backup was
+  running. Wait a minute and repeat.
+- `Could not compare the images postgres and valkey run with the rendered
+  ones`: Docker did not answer; the line before says what failed. Repeat.
+- `postgres and valkey were recreated but do not run the rendered images`: the
+  next lines say what runs instead. Look at
+  `docker compose -f COMPOSE_FILE -p PROJECT ps --all` before repeating.
+- `Could not show that postgres can start on IMAGE; refusing the full stop`,
+  only in a run that finishes an earlier one: the Compose file names a
+  PostgreSQL image of another version, most likely after a retarget by hand.
+  Run `retarget-image` with the right digest (below), then repeat.
+- `postgres does not run` or `The full stop did not finish`: see the next
+  paragraph.
+
+In the final check, `NOT healthy:` with `SERVICE runs ...`: `web` is serving,
+but that service does not run the release's image. Repeat the run.
+
+**A new image that does not start** leaves the maintenance page up. Read
+`docker compose -f COMPOSE_FILE -p PROJECT logs SERVICE`, fix the cause and
+repeat the run with the same digest, or roll back. It is no reason to restore
+the database.
+
+- *Valkey:* run the [scripted rollback](#scripted-rollback). If the release
+  moved it to a new line (9.2 to 9.3), that is refused until its data
+  directory is emptied, as *What a rollback does* says below.
+- *PostgreSQL:* put the previous images back by hand first, because the
+  rollback's check and backup need a running database. Without that, the
+  rollback only tries the new image once more and stops.
+
+  `PREVIOUS_DIGEST` is in the log of the **first** run that failed
+  (`/var/log/stewardship-upgrade-TIMESTAMP.log` on the host), in the line
+  `Upgrading PROJECT (...) from PREVIOUS_DIGEST to NEW_DIGEST`; a repeat's log
+  names the new digest twice. `docker compose ls --all` gives `COMPOSE_FILE`.
+  With every online service still stopped, and `caddy` running (it shows the
+  maintenance page), run on the host:
+
+  ```sh
+  docker run --rm --init --network none --user 10001:10001 --read-only \
+    --cap-drop ALL --security-opt no-new-privileges:true \
+    --tmpfs /tmp:rw,nosuid,nodev,noexec,mode=1777 \
+    --mount type=bind,source=RUNTIME_ROOT,target=RUNTIME_ROOT \
+    --mount type=bind,source=/path/to/deployment.yaml,target=/run/operator.yaml,readonly \
+    PREVIOUS_DIGEST retarget-image --config /run/operator.yaml --image PREVIOUS_DIGEST
+  docker compose -f COMPOSE_FILE -p PROJECT rm --stop --force postgres valkey
+  docker network prune --force --filter label=com.docker.compose.project=PROJECT
+  docker compose -f COMPOSE_FILE -p PROJECT up --detach --wait postgres valkey
+  ```
+
+  The first writes the previous release's files again. The second and third
+  remove the two containers and this project's unused networks, so that the
+  last one works whether or not the release also changed the database networks;
+  `caddy` keeps its own. No data is touched: it is in the runtime root, and the
+  major version is the same. Then run the
+  [scripted rollback](#scripted-rollback) to `PREVIOUS_DIGEST`. If the previous
+  PostgreSQL does not start either, the new image was not the cause: read its
+  log before anything else.
+
+**What a rollback does to each service.** It moves each one to the image the
+previous release pins, with the same steps and the same lines:
+
+- `postgres`: back to the older minor version, through the full stop. The data
+  needs nothing, since the format is the same within a major version. Another
+  major version is refused.
+- `valkey`: back to the older patch, recreated alone. Valkey 9.2.2 and 9.2.1
+  write the same file format. An older line (9.2 to 9.1) is refused, because
+  it may not start on the newer line's files. To go back that far, with every
+  online service but `caddy` stopped (the maintenance page is then up), stop
+  and remove the `valkey` container, empty the deployment's `valkey` data
+  directory (it holds no authoritative data, #2450), and run the rollback.
+- `caddy`: back to the older image in step 6, with no other effect.
+
+Run the rollback from a checkout with this change. An older checkout's rollback
+leaves `postgres` and `valkey` on the newer images. They keep working with the
+previous release, and the next upgrade from a current checkout moves them.
+
+**By hand.** The images the release pins:
+
+```sh
+docker run --rm --network none --entrypoint python NEW_DIGEST -c \
+  'from parishkit.stewardship import runtime_topology as t; print(t.POSTGRES_IMAGE, t.VALKEY_IMAGE, t.CADDY_IMAGE, sep="\n")'
+```
+
+and what runs:
+
+```sh
+docker inspect --format '{{.Config.Image}}' \
+  $(docker compose -f COMPOSE_FILE -p PROJECT ps --quiet postgres valkey caddy)
+```
+
+Compare the digests, and for PostgreSQL the major version, before anything
+stops; `docker pull` what differs. After step 3, and before step 4, run
+`docker compose -f COMPOSE_FILE -p PROJECT up --detach --wait --force-recreate --no-deps SERVICE`
+for `postgres` or `valkey`, whichever differs. Step 6 recreates `caddy`.
+
+[`pk-restore`](stewardship-backup-runbook.md#scripted-same-host-restore)
+recreates `valkey` on the image the restored release pins. It leaves
+`postgres` on the image it runs, which the next scripted upgrade moves, unless
+the database layout changes: its full stop then starts both on the restored
+release's images, without the version checks above.
 
 ### Users upgrade (#952)
 
@@ -2047,7 +2230,10 @@ Rolling back from a release that pins Valkey 9.2 to one that pins Valkey
 preamble and `dump.rdb`, and 9.1.4's strict RDB version check refuses it,
 so `valkey` does not start. Before starting the rolled-back services, put
 back a pre-upgrade copy of the deployment's `valkey` data directory, or
-empty it; Valkey holds no authoritative data (#2450).
+empty it; Valkey holds no authoritative data (#2450). The scripted rollback
+refuses this move before anything stops;
+[Service images](#service-images-3126) says how to make it, and what a
+rollback does to `postgres`, `valkey` and `caddy` otherwise.
 
 An application-only rollback is possible only when the new release changed
 neither the schema nor any runtime grant. Every release that carries a
@@ -2144,6 +2330,10 @@ The previous release's image is normally still on the host, since the
 [scripted upgrade](#scripted-upgrade)'s image pruning keeps the replaced
 release and the newest few others; if it was removed, the rollback's pull
 fetches it again.
+A rollback to a release that pins another PostgreSQL or Valkey image moves
+the running service back to it. When the upgrade failed because the new
+PostgreSQL did not start, the rollback first needs commands run by hand, and no
+database restore ([Service images](#service-images-3126)).
 A rollback from the release that added PostgreSQL's source rules also
 stops everything but `caddy` once and must run from that release's
 checkout (see [Database connection sources](#database-connection-sources-2111)).

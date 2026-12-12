@@ -2004,8 +2004,13 @@ the upload and that invocation. Local mode differs in exactly these ways:
   says `profile: local`, so it can never run on another deployment;
 - the image is the [local tag](#origin-proxy-and-image) built inside the VM
   from the packed checkout a moment before (the laptop half builds it while
-  the deployment still runs, so a build failure changes nothing); nothing is
-  pulled and no registry digest is checked;
+  the deployment still runs, so a build failure changes nothing); it is not
+  pulled and no registry digest is checked. A PostgreSQL, Valkey or Caddy
+  image that moves is fetched and recreated as in Production (operations
+  specification,
+  [Production upgrades](../operations/spec.md#production-upgrades),
+  *Service images*); under the fake clock the comparison reads the base
+  image's digest from the derived image's tag;
 - it uses project `parishkit-local` and the LOCAL rendering;
 - it requires the pre-upgrade backup to succeed (not best effort), accepting
   an off-site copy state of `not_configured` (LOCAL copies off site only
