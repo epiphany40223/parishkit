@@ -32,6 +32,9 @@ SYNC_SHARED_TESTS = (
     # and base template, and the ARIA check scans src/parishkit/sync (#2864).
     TESTS / "test_ui_shell.py",
     TESTS / "test_no_aria_element_reflection.py",
+    # The irreversible-caution guard reads every product's templates, Sync's
+    # too (#3050).
+    TESTS / "test_ui_irreversible_caution.py",
 )
 
 

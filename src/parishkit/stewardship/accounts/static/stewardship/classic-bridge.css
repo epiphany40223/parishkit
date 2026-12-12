@@ -3,8 +3,10 @@
  *
  * admin-base.html loads it first, before ui-v1.css and the page's own
  * classic sheets, and marks the page's own content with the classic-body
- * class. It goes when the last page converts (Z of #2420). It does four
- * things, each checked by test_classic_bridge.py:
+ * class. It goes when the last page converts (Z of #2420). It does five
+ * things, the first four checked by test_classic_bridge.py and the fifth
+ * by both test_classic_bridge.py (its line's colour) and
+ * browser/test_irreversible_caution.py (its look):
  *
  * 1. It loads the family layer, the shared shell and Stewardship's sheets
  *    inside cascade layers. A layered rule loses to every rule of
@@ -22,6 +24,8 @@
  *    shell outside the classic body reverts to its layers, so it draws as
  *    on a converted page, and the classic body gets back what it inherited
  *    from the classic html, body and main.
+ * 5. It draws the family's irreversible caution (UI-R-024) in a classic
+ *    body as on a converted page.
  */
 
 @layer classic-first, parishkit, shell, stewardship, classic-body;
@@ -150,6 +154,9 @@ html.admin-document.admin-document {
 /* A classic warning draws its line and its icons in --warning-border, which
    needs 3:1; the family's is a softer border, for the shell's notices. */
 html.admin-document.admin-document .classic-body { --warning-border: #8f4a0b; }
+/* The family's irreversible caution (5, below) keeps the family's softer
+   line: its icon, not its line, marks it. */
+html.admin-document.admin-document .classic-body .notice[data-irreversible-caution] { --warning-border: #eccb85; }
 
 @media screen {
   html.admin-document.admin-document[data-theme="dark"] {
@@ -178,6 +185,7 @@ html.admin-document.admin-document .classic-body { --warning-border: #8f4a0b; }
     --progress-track: #17191e;
   }
   html.admin-document.admin-document[data-theme="dark"] .classic-body { --warning-border: #f0b453; }
+  html.admin-document.admin-document[data-theme="dark"] .classic-body .notice[data-irreversible-caution] { --warning-border: #6d5322; }
 }
 
 /* ---- 4. The shell stays the family's ------------------------------------- */
@@ -201,3 +209,28 @@ html.admin-document.admin-document .classic-body { --warning-border: #8f4a0b; }
 :is(html, body, .pk-skip-link, .shell, .main, .page):not(#pk-shell),
 :is(.topbar, .sidebar, .page-foot, .page-notices):not(#pk-shell),
 :is(.topbar, .sidebar, .page-foot, .page-notices) :not(#pk-shell, .classic-body *) { all: revert-layer; }
+
+/* ---- 5. The family's irreversible caution keeps its look ---------------- */
+
+/* The family's irreversible caution (parishkit/irreversible-caution.html,
+   UI-R-024) is drawn by partials classic pages share, such as the
+   confirmation dialog. In a classic body ui-v1.css's .notice draws its box
+   and the family's .notice rules are taken back (2, above), so this gives
+   it the family notice's layout, room, corners and size again: the icon in
+   a column of its own beside the words, and a line all round with no
+   status bar, in the family's warning tone and line (3, above). The
+   family layer still gives the icon its size and colour. Only family
+   tokens, so it follows the family's values; the class weight outranks
+   ui-v1.css's .notice rules, which load later. */
+.classic-body .notice[data-irreversible-caution] {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s2) var(--s3);
+  padding: var(--s3) var(--s4); border-inline-start-width: 1px;
+  border-radius: var(--radius-lg); font-size: var(--text-md);
+}
+/* ui-v1.css's unlayered .notice > :first-child takes the top margin off the
+   icon, which beats the family's layered .notice > .icon offset; give it
+   back, the family's value (parishkit.css), so the icon sits against the
+   first line as it does on a converted page. The icon is named by its
+   element: .icon is also the shared shell's, which the bridge names only
+   in its guard (4). */
+.classic-body .notice[data-irreversible-caution] > svg { margin-top: .15rem; }

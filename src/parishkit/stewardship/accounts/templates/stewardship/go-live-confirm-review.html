@@ -34,7 +34,7 @@
 <dl><dt>{% translate "Families with an eligible email address" %}</dt><dd>{{ email_eligibility|out_of }}</dd>
 <dt>{% translate "Family emails due at once" %}</dt><dd>{{ families.messages|number }}</dd>
 <dt>{% translate "Report emails due at once" %}</dt><dd>{{ report_messages|number }}</dd></dl>
-<p class="notice">{% translate "Families can open the form and emails start being sent. This cannot be undone after the campaign starts." %}</p>
+{% translate "Families can open the form and emails start being sent. This cannot be undone after the campaign starts." as caution %}{% include "parishkit/irreversible-caution.html" with caution=caution %}
 <p><label for="go-live-confirm-typed">{% translate "Type Production to confirm" %}</label><br><input id="go-live-confirm-typed" name="typed" form="go-live-confirm-review-apply" required pattern="\s*Production\s*" autocomplete="off" spellcheck="false" data-review-require data-missing-hint="{% translate 'Type Production exactly as shown to confirm.' %}"></p>
 {% if accept %}<p>{% blocktranslate trimmed %}Nothing is sent until you choose {{ accept }}.{% endblocktranslate %}</p>
 {% endif %}{% url 'admin:go_live_confirm' as apply_url %}{% reviewapply id="go-live-confirm-review-apply" url=apply_url confirm="irreversible" %}<input type="hidden" name="review" value="{{ review }}" data-review-preview>{% endreviewapply %}

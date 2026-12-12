@@ -214,6 +214,11 @@ IMAGE_PLATE = re.compile(
     r"|@supports not \(color: light-dark\(#000, #fff\)\)"
 )
 
+# The family's template partials (parishkit.ui's templates/parishkit/),
+# which classic and converted pages alike may draw: the irreversible caution
+# (UI-R-024, #3050), which classic-bridge.css draws in a classic body.
+FAMILY_PARTIALS = {"parishkit/irreversible-caution.html"}
+
 COMMENT = re.compile(r"{%\s*comment\s*%}.*?{%\s*endcomment\s*%}|{#.*?#}", re.S)
 EXTENDS = re.compile(r"{%\s*extends\s+(.+?)\s*%}")
 
@@ -282,6 +287,10 @@ def test_only_a_new_base_loads_the_family_layer_and_its_sheets(name):
     text = source(name)
     if name != "admin-base.html":
         assert "classic-bridge" not in text
+    # A family partial is markup, not a sheet: classic and converted pages
+    # draw it alike (the bridge draws it in a classic body).
+    for partial in FAMILY_PARTIALS:
+        text = text.replace(f'{{% include "{partial}"', "{% include")
     if name in CONVERTED:
         for shared in ("icons.svg", "toggletip.css", "toggletip.js"):
             text = text.replace("{% static 'parishkit/" + shared + "' %}", "")
@@ -382,11 +391,20 @@ def test_a_classic_page_loads_the_bridge_then_its_classic_sheets():
 
 
 def test_the_shared_app_is_installed_for_its_static_files_only():
-    """No template, model or URL comes with it, and its static files are all
-    under its own parishkit/ namespace."""
+    """No model or URL comes with it, and its static files are all under its
+    own parishkit/ namespace, as are its templates: the family's partials
+    alone (FAMILY_PARTIALS), no page."""
     assert settings.INSTALLED_APPS.count("parishkit.ui") == 1
     app = Path(parishkit.ui.__file__).parent
-    assert not (app / "templates").exists()
+    templates = app / "templates"
+    # Every file but dot files (a stray .DS_Store), as below.
+    found = {
+        path.relative_to(templates).as_posix()
+        for path in templates.rglob("*")
+        if path.is_file()
+        and not any(part.startswith(".") for part in path.relative_to(templates).parts)
+    }
+    assert found == FAMILY_PARTIALS
     for module in ("models", "urls", "views"):
         assert importlib.util.find_spec(f"parishkit.ui.{module}") is None, module
     # collect-static ignores dot files (a stray .DS_Store), and so does this.
