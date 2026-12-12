@@ -90,10 +90,11 @@
 /* The Admin wizards' action rows (ui-conventions "Stepper button row",
    #1936): the setup wizard's (.setup-actions, setup-navigation.html and
    setup-test-actions.html) and Campaign setup's (.campaign-step-actions:
-   campaign-step-actions.html, Create the campaign and the Go live pages).
+   campaign-step-actions.html and Create the campaign; the Go live pages
+   are converted, #2775, and stewardship-stepper.css draws their row).
    Three fixed slots, as the Family form's bar: Back at the left edge, the
    step's secondary alternative centered (Continue without schedules for
-   now, Stop go-live), the one primary at the right edge. Each control
+   now), the one primary at the right edge. Each control
    names its slot (data-nav-slot), so a step without Back or without a
    middle action leaves that slot empty and the others stay where they are.
    Controls align to the line's top, so a label that wraps moves no other
@@ -118,9 +119,9 @@
    long primary; with normal wrapping each word's width is its column's
    minimum, so Back keeps one line and the primary wraps between words. */
 :is(.setup-actions, .campaign-step-actions) > [data-nav-slot] { overflow-wrap: normal; }
-/* A form in a slot (Continue, Stop go-live, a go-live primary) drops the
-   global button margin, as the primary's own button does, so the slots'
-   buttons are equally tall and line up. */
+/* A form in a slot (Continue) drops the global button margin, as the
+   primary's own button does, so the slots' buttons are equally tall and
+   line up. */
 :is(.setup-actions, .campaign-step-actions) > form button { margin: 0; }
 /* Narrower, three long labels no longer fit one line, and the labels differ
    from step to step, so the row does not shorten them (as the Family bar
@@ -149,23 +150,6 @@
 .campaign-step-primary [data-step-inactive] { visibility: hidden; }
 /* Its status line keeps one line's height while empty (no layout shift). */
 .campaign-step-status { min-block-size: 1.5em; margin-block: .25rem 0; }
-/* Production activation's row and the two lines above it (#1585 slice 5)
-   keep their space in every state, so Retry going away, or a state's
-   longer line, moves nothing under the pointer (no layout shift): the row
-   is one button tall even when empty, and each line keeps the rows the
-   longest state's text needs at that width: two on a wide screen, three
-   up to 37.5rem and five on a phone, where the failed state's lines wrap
-   that far in Chromium and Firefox. The state's heading keeps two rows
-   below 45rem, where the longest one wraps, and three on a phone. */
-.production-actions { min-block-size: var(--button-min-height); }
-.production-actions button { margin: 0; }
-.production-line { min-block-size: 2lh; }
-@media (max-width: 45rem) { .production-heading { min-block-size: 2lh; } }
-@media (max-width: 37.5rem) { .production-line { min-block-size: 3lh; } }
-@media (max-width: 26rem) {
-  .production-heading { min-block-size: 3lh; }
-  .production-line { min-block-size: 5lh; }
-}
 @media (forced-colors: active) {
   .setup-steps [aria-current="step"] { outline: 3px solid CanvasText; }
   .setup-step-done .setup-step-number { forced-color-adjust: none; background: Highlight; color: HighlightText; }

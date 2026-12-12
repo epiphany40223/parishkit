@@ -1,4 +1,4 @@
-{% load i18n stewardship %}{% comment %}
+{% load i18n static stewardship %}{% comment %}
   The Start go-live dialog's answers (admin-portal spec, "Go live page",
   Check; #1585 slice 2), drawn by go_live_views._start_answer into the
   shared review dialog of go-live-check.html, never a page of its own.
@@ -16,6 +16,11 @@
     check, run again at Apply, failed; or something the check covered
     changed. Go-live the same Administrator already started is no refusal:
     go_live_views answers it with the step in progress instead.
+
+  Only Go live's Check step, a converted page (#2775), draws it: the caution
+  is a family warning notice with the warning icon (UI-R-022), in the
+  classic notice's tone, and the counts are laid out by
+  stewardship-go-live.css.
 {% endcomment %}{% if start.preview %}{% with cleanup=start.preview.cleanup %}<div data-review-answer data-review-done="{% translate 'Go-live started.' %}">
 <ul id="go-live-start-summary" class="go-live-start-steps">
 <li>{% translate "Testing data is deleted." %}</li>

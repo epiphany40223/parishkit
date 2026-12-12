@@ -1,7 +1,8 @@
 {% load i18n %}{% comment %}
 Stage boxes (UX conventions, "Stage boxes"): one box per major stage of a
 long piece of work, in order, left to right, wrapping on a narrow screen
-(.stage-boxes in ui-v1.css). ``stages`` is a list of {key, label, state,
+(.stage-boxes in ui-v1.css on a classic page, stewardship-parts.css on a
+converted one). ``stages`` is a list of {key, label, state,
 status} (accounts/stages.py words ``status``); ``state`` is done, active,
 waiting, failed or uncertain (a settled outcome nobody can confirm: a
 test email the mail service did not acknowledge), or operator (Finishing
