@@ -12,11 +12,14 @@
 // As the choice changes it posts the form to the section's count preview
 // (data-preview-url) and puts the answer in the reserved status line, in
 // place: how many Families match in the latest ParishSoft data and how many
-// can be emailed, or what the choice lacks. Only the latest answer is
-// shown. While no Family matches, the form's gate (data-require-complete)
-// holds Create the campaign with the status line's own words, so the hint
-// says what the line says: what an incomplete choice lacks, or that a
-// complete one matches nothing (#2135 review). The hold is a
+// can be emailed. Only the latest answer is shown. An incomplete choice has
+// no count, and the line stays empty: the group that lacks a choice says so
+// in its own reserved line (#3066), so the words are said once. While no
+// Family matches, the form's gate (data-require-complete) holds Create the
+// campaign with the answer's reason (an incomplete choice's words, which
+// the drawn page gives as the line's data-reason) or the status line's own
+// words, so the hint says what is missing, or that a complete choice
+// matches nothing (#2135 review). The hold is a
 // data-client-error on the section's Basic/Advanced toggle, outside both
 // panels: the shared editor reads an error on an Advanced field as a choice
 // Basic cannot show, which a no-match hold is not. When a preview fails, the
@@ -94,7 +97,8 @@
     if (emailable.textContent !== answer.emailable) emailable.textContent = answer.emailable || "";
     if (time) time.hidden = !answer.emailable;
     line.dataset.matches = String(answer.matches || 0);
-    hold(root, answer.matches ? "" : answer.count || root.dataset.noMatch || "");
+    line.dataset.reason = answer.reason || "";
+    hold(root, answer.matches ? "" : answer.reason || answer.count || root.dataset.noMatch || "");
   };
 
   const pending = new WeakMap(); // root → {timer, controller}
@@ -131,12 +135,13 @@
     const root = node.closest(ROOT);
     if (root) preview(root);
   }));
-  // The page as drawn: hold the gate with its line's words when its own
-  // count found nothing.
+  // The page as drawn: hold the gate with its reason, or its line's words,
+  // when its own count found nothing.
   const start = () => document.querySelectorAll(ROOT).forEach((root) => {
     const line = root.querySelector("[data-families-preview]");
     if (line?.dataset.matches !== "0") return;
-    hold(root, line.querySelector("[data-families-count]")?.textContent
+    hold(root, line.dataset.reason
+      || line.querySelector("[data-families-count]")?.textContent
       || root.dataset.noMatch || "");
   });
   start();

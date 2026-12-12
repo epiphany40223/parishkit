@@ -44,6 +44,18 @@ LEADER_ROLES_HELP = _(
     "needs a user; import leaders on the Users page. Choose at least one "
     "role; changes take effect on their next page."
 )
+# The module boxes, of which a campaign needs at least one.
+MODULE_FIELDS = ("census", "ministry", "financial_enabled")
+# The refusal of no module ticked (#3065): the form's own error, as no one
+# box is wrong, with this code, said at the module group
+# (CampaignForm.module_errors). Its words are the group's data-missing-hint
+# too, so the page's live check (ui-v1.js sayRequireOne) and the server
+# say the same thing in the same reserved line.
+MODULES_REFUSED = "choose_one"
+MODULES_MISSING = _("Choose Census, Ministry or Financial stewardship.")
+# The refusal of Ministry stewardship with no leader role ticked, also the
+# roles group's data-missing-hint and reserved-line size (#3066).
+ROLES_MISSING = _("Choose at least one role.")
 # The financial fields Financial stewardship requires.
 FINANCIAL_REQUIRED = (
     "financial_start",
@@ -132,6 +144,14 @@ class LeaderRoleChoices(forms.MultipleChoiceField):
 
 class CampaignForm(AdminForm):
     """Complete structural fields, validated against the same canonical YAML rules."""
+
+    # For campaign-fields.html, which draws the module group's refusal and
+    # gives it as the group's data-missing-hint, and the roles' words.
+    MODULES_MISSING = MODULES_MISSING
+    ROLES_MISSING = ROLES_MISSING
+    # The error summary links the module group's refusal, a form-level
+    # error, to the group's first box (admin_editing.summary_errors).
+    summary_targets = {MODULES_REFUSED: MODULE_FIELDS[0]}
 
     name = forms.CharField(label=_("Campaign name"), max_length=254)
     year_label = forms.CharField(
@@ -348,10 +368,13 @@ class CampaignForm(AdminForm):
         data = super().clean()
         if self.errors:
             return data
-        if not any(data[name] for name in ("census", "ministry", "financial_enabled")):
-            raise forms.ValidationError(
-                _("Enable at least one campaign module."), code="choose_one"
-            )
+        if not any(data[name] for name in MODULE_FIELDS):
+            # Said at the module group (#3065): every box is marked, so the
+            # group is outlined and the first tick clears every mark and
+            # the group's line together (ui-v1.js clearFieldError).
+            for name in MODULE_FIELDS:
+                self.fields[name].widget.attrs["aria-invalid"] = "true"
+            raise forms.ValidationError(MODULES_MISSING, code=MODULES_REFUSED)
         if not data["ministry"] and data["ministry_duids"]:
             self.add_error(
                 "ministry_duids",
@@ -471,7 +494,30 @@ class CampaignForm(AdminForm):
         The template groups them so the page can require at least one, as
         clean() does.
         """
-        return [self[name] for name in ("census", "ministry", "financial_enabled")]
+        return [self[name] for name in MODULE_FIELDS]
+
+    def _own_errors(self, modules):
+        """The form's own errors that are (``modules`` True) or are not the
+        module group's refusal, as an error list the template draws."""
+        return self.error_class(
+            [
+                error
+                for error in self.non_field_errors().as_data()
+                if (error.code == MODULES_REFUSED) == modules
+            ],
+            error_class="nonfield",
+            renderer=self.renderer,
+        )
+
+    @property
+    def module_errors(self):
+        """The module group's refusal, drawn in the group's line (#3065)."""
+        return self._own_errors(True)
+
+    @property
+    def top_errors(self):
+        """The form's other own errors, drawn at the top of the form."""
+        return self._own_errors(False)
 
     @property
     def financial_fields(self):
@@ -547,9 +593,7 @@ class CampaignSettingsForm(CampaignForm):
         ):
             self.add_error(
                 "ministry_leader_roles",
-                forms.ValidationError(
-                    _("Choose at least one role."), code="choose_one"
-                ),
+                forms.ValidationError(ROLES_MISSING, code="choose_one"),
             )
         return data
 

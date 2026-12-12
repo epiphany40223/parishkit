@@ -306,12 +306,15 @@ def test_user_name_asks_for_last_first(new):
 
 
 def test_leader_roles_need_one_ticked_while_shown():
-    """The leader roles are a data-require-one group with the server's words."""
+    """The leader roles are a data-require-one group with the server's words
+    (the form's ROLES_MISSING), drawn by the shared choice group (#3066)."""
     source = (TEMPLATES / "campaign-fields.html").read_text(encoding="utf-8")
     assert (
-        "<div data-require-one data-missing-hint=\"{% translate 'Choose at least "
-        "one role.' %}\">{{ form.ministry_leader_roles.as_field_group }}"
+        '{% include "stewardship/components/choice-group.html" with '
+        "field=form.ministry_leader_roles missing=form.ROLES_MISSING only %}"
     ) in source
+    group = (TEMPLATES / "components/choice-group.html").read_text(encoding="utf-8")
+    assert 'data-require-one data-missing-hint="{{ missing }}"' in group
 
 
 def test_hidden_settings_are_marked_for_the_change_gate():

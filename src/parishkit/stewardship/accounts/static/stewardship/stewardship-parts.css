@@ -169,17 +169,18 @@ fieldset.choice-pair > .help { margin-top: var(--s1); }
    stands 1 px outside a box's focus ring (2 px wide, 2 px out), so the
    two never merge into one band where a box sits flush with its group's
    edge. A require-one group that holds the days is left to their
-   outline, so it is marked once. Two refusals mark no group yet (#3065):
-   Create the campaign's Basic Families choice, whose radios no message
-   describes, and Campaign settings' "at least one module", said only as
-   the form's error. :is() takes its most specific argument's weight,
-   (0,4,1) here, for every argument: a rule meant to restyle one of these
-   outlines must outweigh that. */
+   outline, so it is marked once. Create the campaign's Basic Families
+   choice (campaign-families-section.html), whose radios each stand with
+   their help line (.choice-with-help) in a panel with no edge, is outlined
+   the same way (#3065): its refusal describes the panel, so the first
+   choice clears both radios' marks, and the outline with them. :is() takes
+   its most specific argument's weight, (0,4,2) here, for every argument: a
+   rule meant to restyle one of these outlines must outweigh that. */
 fieldset.schedule-series:has(input[type=radio][aria-invalid="true"]) { border-color: var(--danger); box-shadow: inset 0 0 0 1px var(--danger); }
 @media (forced-colors: active) {
   fieldset.schedule-series:has(input[type=radio][aria-invalid="true"]) { outline: 1px solid CanvasText; outline-offset: -2px; }
 }
-:is(.repeat-days:has(> label > input[aria-invalid="true"]), [data-require-one]:not(:has(.repeat-days)):has(input[type=checkbox][aria-invalid="true"])) { outline: 2px solid var(--danger); outline-offset: calc(var(--s1) + 1px); border-radius: var(--radius-sm); }
+:is(.repeat-days:has(> label > input[aria-invalid="true"]), [data-require-one]:not(:has(.repeat-days)):has(input[type=checkbox][aria-invalid="true"]), fieldset.editor-mode-panel:has(> .choice-with-help > input[type=radio][aria-invalid="true"])) { outline: 2px solid var(--danger); outline-offset: calc(var(--s1) + 1px); border-radius: var(--radius-sm); }
 
 /* ---- The "i" toggletip ----------------------------------------------------
    The shared toggletip (parishkit/toggletip.js and toggletip.css, which
