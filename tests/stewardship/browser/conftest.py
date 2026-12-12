@@ -127,6 +127,7 @@ from .delivery_components import components as delivery_components
 from .digest_components import components as digest_components
 from .directory_components import components as directory_components
 from .directory_components import open_form_posts
+from .family_error_components import components as family_error_components
 from .family_test_components import components as family_test_components
 from .family_test_components import posts as family_test_posts
 from .financial_components import components as financial_components
@@ -1726,9 +1727,7 @@ def component_responses():
             "/family-ended",
             "family-unavailable",
             {
-                "availability_message": (
-                    "This parish's census / stewardship campaign has ended."
-                ),
+                "availability_message": "2055 Stewardship Renewal has ended.",
                 "availability_content": "<p>Thank you for taking part.</p>",
                 "availability_ended": True,
             },
@@ -1738,8 +1737,11 @@ def component_responses():
             "/family-not-yet",
             "family-unavailable",
             {
-                "availability_message": "The campaign opens on January 5.",
+                "availability_message": (
+                    "2055 Stewardship Renewal opens on January 5, 2055."
+                ),
                 "availability_ended": False,
+                "availability_opens": True,
             },
         ),
         # Open form refused on the Family side (#529).
@@ -2264,6 +2266,7 @@ def component_responses():
     responses.update(user_timeline_components(context, admin))
     responses.update(security_components(context, admin))
     responses.update(not_found_components(context, admin))
+    responses.update(family_error_components(context, admin))
     responses.update(public_pages_components(context, admin))
     responses.update(go_live_components(context, admin))
     responses.update(pause_components(context, admin))

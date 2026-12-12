@@ -1,0 +1,186 @@
+/*
+ * The Users menu group's pages on the converted Admin base, in the family
+ * look (#3073, A7 of #2420): Users, New and Edit user, and a user's
+ * Timeline (part 1); Signed-in sessions, Automation access and its
+ * approval page (part 2).
+ *
+ * Each page wraps its content after the About panel in .users-page, and
+ * every rule here is held to it, so nothing reaches another converted page.
+ * On Users each table region (the users, the ParishSoft Ministry leaders
+ * without a user, Email Ministry leaders) is a family panel, its heading in
+ * the panel's header; each keeps its reserved lines (the delete reason, the
+ * never-signed-in count, the status lines above the regions), so a redraw
+ * or a reason appearing moves nothing (UI-R-011). New and Edit user's form
+ * is a family panel, its fields in the body and its buttons in the footer;
+ * the fields keep their classic markup, which ui-v1.js and users-v2.js
+ * read, so this sheet lays them out as family fields instead of renaming
+ * them: each role's radio beside its name with its line under it, the
+ * Family pledges place one grid cell as tall as its tallest line, and the
+ * Name's help and the Email's error each one line, cut short. The shared
+ * partials (the table navigator, sort headings, row actions, the selection
+ * bar, the cells cut short, the review and confirmation dialogs, the
+ * status lines and the email's copy) are stewardship-parts.css's. Signed-in
+ * sessions and Automation access are family panels round their table
+ * regions, Automation access's notices one more; each approval state is
+ * one panel, the review's facts a list of label and value. Behaviour
+ * stays in ui-v1.js, users-v2.js and live-status-v1.js, through data
+ * attributes. Linked from these pages' head blocks only; tokens only
+ * (test_converted_pages.py). Specification: docs/specs/stewardship/ui/spec.md,
+ * "Which pages this governs".
+ */
+
+/* ---- The page ------------------------------------------------------------ */
+
+/* The page's parts a step apart, as one column: a gap, so a part that is
+   not drawn (a closed dialog) leaves no space, and a paragraph's or status
+   line's own margin adds none. */
+.users-page { display: flex; flex-direction: column; gap: var(--s4); }
+.users-page > :is(p, .review-outcome-row) { margin: 0; }
+/* A panel's body starts at its own room: the table navigator's top margin
+   adds none. */
+.users-page section.panel > .panel-body > :first-child { margin-top: 0; }
+.users-page section.panel > .panel-body > :last-child { margin-bottom: 0; }
+
+/* ---- Users ----------------------------------------------------------------- */
+
+/* Each row of the users table is one line: a long email or Name is cut
+   short (stewardship-parts.css, .cell-ellipsis) and shown whole in its
+   title (#952, the recorded exception to "Table fit and row height"); a
+   narrow screen scrolls the table in its region. */
+.users-page .users-table :is(th, td) { white-space: nowrap; }
+/* Cut a little shorter than elsewhere, so the whole table, Actions
+   included, fits beside the sidebar at desktop widths. */
+.users-page .users-table .cell-ellipsis { max-width: 14rem; }
+/* The link to every leader, a step under the section's help line. */
+.users-page #leaders-all-link { margin: var(--s2) 0 0; font-size: var(--text-md); }
+/* The never-signed-in count wraps to two lines on a phone while the empty
+   text fits one, so a narrow screen reserves two lines and the line never
+   changes height between them (#1593). */
+@media (max-width: 40rem) { .users-page #users-never-signed-in { min-height: 2lh; } }
+/* Email Ministry leaders' review lists each leader's Ministries and open
+   requests one to a line, with no markers. */
+.users-page .leader-emails-review ul { margin: 0; padding: 0; list-style: none; }
+/* Its See the email sample (#2419), folded under the review; the email's
+   copy is drawn in the light scheme (stewardship-parts.css). */
+.users-page details.email-sample { margin: var(--s3) 0 0; }
+.users-page details.email-sample > summary { min-height: 1.5rem; color: var(--accent-text); font-weight: 600; cursor: pointer; }
+.users-page details.email-sample > :not(summary) { margin: var(--s2) 0 0; }
+
+/* ---- New and Edit user ------------------------------------------------------- */
+
+/* The fields, one after another in the panel's body. */
+.users-page .user-entry .panel-body > .field:last-child { margin-bottom: 0; }
+/* Edit's Email, which never changes: its label and the address. */
+.users-page .user-entry .field-label { margin: 0; font-size: var(--text-md); font-weight: 600; }
+.users-page .user-entry .user-email { margin: 0; font-size: var(--text-md); }
+.users-page .user-entry .field > .notice { margin-top: var(--s2); }
+/* New's Name help line says what the Email's lookup found (#952). It is one
+   line high in every state, cut short with an ellipsis (whole in its title
+   and to screen readers), so a long answer never moves the roles below
+   (#736). The Email's error line the lookup fills is cut short the same
+   way, so on a phone "This address is already a user." never takes a
+   second line. */
+.users-page .user-entry .names-help { height: 1lh; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.users-page .user-entry [data-email-error] > li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Each role's radio beside its name, its plain-language line under the
+   name; the Family pledges checkbox alike. */
+.users-page .user-entry .choice { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--s2); align-items: start; }
+.users-page .user-entry .choice > input { grid-row: 1; grid-column: 1; }
+.users-page .user-entry .choice > label { grid-row: 1; grid-column: 2; margin: 0; }
+.users-page .user-entry .choice > .help { grid-column: 2; margin: var(--s1) 0 0; }
+.users-page .user-roles .choice + .choice { margin-top: var(--s3); }
+/* The reason the lower roles are unavailable keeps its line while empty
+   (#563), so it appearing never moves a control. */
+.users-page #user-roles-reason { min-height: 1lh; margin: var(--s3) 0 0; }
+/* The Family pledges designation (#3018): the Staff checkbox and the other
+   roles' lines share one grid cell, so the tallest reserves the height and
+   choosing a role moves nothing below (UI-R-011). A line hidden by
+   data-show-when keeps its box, invisible. */
+.users-page .user-pledges { display: grid; }
+.users-page .user-pledges > * { grid-area: 1 / 1; min-width: 0; }
+.users-page .user-pledges > [hidden] { display: block !important; visibility: hidden; }
+/* The footer: the button, Cancel and Save's unavailable reason on one
+   line, the complete gate's reserved hint under them. */
+.users-page .user-entry-save { flex-direction: column; align-items: flex-start; gap: var(--s2); }
+.users-page .user-entry-save > p:first-child { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); margin: 0; font-size: var(--text-md); }
+.users-page .user-entry-save > .help { max-width: none; margin: 0; }
+/* Edit user's Sign-in activity and a user's Timeline summary: one quiet
+   button per recorded account, a list with no bullets. */
+.users-page :is(#user-sign-in-activity ul, ul.timeline-accounts) { margin: 0; padding: 0; list-style: none; }
+.users-page :is(#user-sign-in-activity, .timeline-accounts) li + li { margin-top: var(--s1); }
+/* A long button name ("See this user's entries in System logs") wraps
+   within the column on a phone instead of pushing the page sideways. */
+.users-page :is(#user-sign-in-activity, .timeline-accounts) .link-button { padding-inline: 0; white-space: normal; text-align: start; }
+
+/* ---- A user's Timeline -------------------------------------------------- */
+
+/* The summary's and each Family panel's fields are stewardship-reports.css's
+   (.timeline-summary), as on a Family's Timeline; under them, the notes and
+   the account list keep a step from the fields. */
+.users-page .timeline-summary dl + :is(p, ul) { margin-top: var(--s4); }
+/* A panel's own lines (a Family's DUID, why it has no fields) at the
+   fields' size. */
+.users-page .timeline-summary .panel-body > p { font-size: var(--text-md); }
+.users-page .timeline-summary .panel-body > p:last-child { margin-bottom: 0; }
+
+/* ---- Signed-in sessions and Automation access ------------------------------ */
+
+/* A region drawn empty (no automation notices pending; ended sessions not
+   asked for) keeps its place in the page, so an in-place redraw fills it,
+   but takes no step: its end margin cancels the column's gap after it.
+   With nothing in it the page's heading, not the region, takes focus
+   after a redraw (ui-v1.js). "Empty" is "no element inside", not :empty,
+   so whitespace a template leaves in the region still counts as empty. */
+.users-page > :is([data-in-place-region], [data-table-region]):not(:has(*)) { margin-bottom: calc(-1 * var(--s4)); }
+/* A session's host, a short identifier, on one line. The sessions'
+   tables have many columns of one-line times (Approved over Expires in
+   one of them), so their cells sit a little closer than other tables' and
+   the whole table, Actions included, fits beside the sidebar at desktop
+   widths; a narrow screen scrolls it in its region (UI-R-030). */
+.users-page .automation-table code { white-space: nowrap; }
+.users-page .automation-table :is(th, td) { padding-inline: var(--s2); }
+.users-page .automation-table :is(th, td):first-child { padding-inline-start: var(--s4); }
+/* A long Administrator email or session label is cut short, whole in its
+   title and to screen readers, as on Users (#952), so a real address never
+   pushes Revoke out of view; the Administrator's " (you)" stays beside
+   it, on its line. The ended table's How it ended wraps between
+   words, never within one, so the table fits beside the sidebar too. */
+.users-page .automation-table tbody th { white-space: nowrap; }
+.users-page .automation-table .cell-ellipsis { display: inline-block; max-width: 10rem; vertical-align: top; }
+/* Approved over Expires: the heading's two sort controls sit one above
+   the other, so each is a 24 px target (WCAG 2.5.8), as in the review
+   work tables (stewardship-review.css). */
+.users-page .automation-table .stacked-heading .sort-link { min-height: 24px; }
+/* Include ended sessions, over the live table. */
+.users-page #automation-filter { margin: 0; }
+/* The automation notices: what they mean, folded under the heading, then
+   one notice a line with its Acknowledge under it. */
+.users-page details.inline-help { margin: 0 0 var(--s3); font-size: var(--text-md); }
+.users-page details.inline-help > summary { min-height: 1.5rem; color: var(--accent-text); font-weight: 600; cursor: pointer; }
+.users-page details.inline-help > p { margin: var(--s2) 0 0; }
+.users-page .automation-notice-list { margin: 0 0 var(--s4); padding: 0; list-style: none; font-size: var(--text-md); }
+.users-page .automation-notice-list > li { padding: var(--s3) 0; border-bottom: 1px solid var(--border); }
+.users-page .automation-notice-list .inline-form { display: block; margin-top: var(--s2); }
+.users-page #automation-notices .panel-body > p { font-size: var(--text-md); }
+
+/* ---- Approve an automation session ------------------------------------- */
+
+/* The review: its warning, the request's facts and the full-scope line a
+   step apart; the fields, then Approve and Cancel. */
+.users-page .approval-review .panel-body > .notice { margin: 0 0 var(--s5); }
+.users-page .approval-review .panel-body > p { font-size: var(--text-md); }
+/* The request's facts: each label beside its value, or over it on a
+   phone; a long label or address wraps within the column. */
+.users-page .approval-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--s2) var(--s5); margin: 0 0 var(--s5); font-size: var(--text-md); }
+.users-page .approval-facts dt { color: var(--text-muted); }
+.users-page .approval-facts dd { margin: 0; font-weight: 500; overflow-wrap: anywhere; }
+@media (max-width: 30rem) {
+  .users-page .approval-facts { grid-template-columns: minmax(0, 1fr); row-gap: 0; }
+  .users-page .approval-facts dd:not(:last-child) { margin-bottom: var(--s3); }
+}
+.users-page #automation-days { max-width: 8rem; }
+.users-page #automation-code { max-width: 16rem; }
+.users-page .panel-body > p.approval-cancel { margin: var(--s3) 0 0; }
+/* Code entry: Continue, its reserved hint under it. */
+.users-page #automation-code-hint { margin: var(--s2) 0 0; }
+.users-page section[role=status] .panel-body > p { font-size: var(--text-md); }

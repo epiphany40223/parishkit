@@ -50,7 +50,7 @@ def test_optional_public_help_failure_keeps_fixed_safe_fallback(
         assert response.status_code == (200 if slot == "login_help" else 403)
         assert b"synthetic-private-diagnostic" not in response.content
         assert (
-            b" login</h1>"
+            b" sign-in</h1>"
             if slot == "login_help"
             else b"This Family code cannot be found or used."
         ) in response.content
@@ -293,16 +293,27 @@ def test_public_lifecycle_content_uses_only_public_substitutions(
         assert "Lifecycle instructions for <strong>" in body
         assert "Private [][][][][][]" in body
         assert "valid@example.org" not in body and "family-code" not in body
-        assert ("starts on" if slot == "pre_start" else "has ended") in body
+        # Either page's notice stands in only for missing content (#3089).
+        assert "opens on" not in body and "has ended" not in body
     select_content(harness, slot, "<p>Replacement lifecycle instructions</p>")
     with campaign_clock(moment), web_login():
         body = harness.client.get("/").content.decode()
         assert "Replacement lifecycle instructions" in body
         assert "Lifecycle instructions for" not in body
+    # Without the parish's content the notice stands in for it (#3089).
+    remove_content(harness, slot)
+    with campaign_clock(moment), web_login():
+        body = harness.client.get("/").content.decode()
+        assert "Replacement lifecycle instructions" not in body
+        assert ("opens on" if slot == "pre_start" else "has ended.") in body
 
 
 def remove_content(harness, slot):
-    """Remove a selected page revision, as the editor's "remove" choice does."""
+    """Remove a selected page revision, as the editor's "remove" choice does.
+
+    A page outside ``LEGACY_PAGE_REFERENCES`` (such as the lifecycle pages)
+    is found by its slot and has no campaign reference to drop.
+    """
     store = harness.service.store
     version = store.active()
     campaign = next(
@@ -310,6 +321,17 @@ def remove_content(harness, slot):
         for row in version.document()["sections"]["campaigns"]
         if row["id"] == str(harness.campaign.pk)
     )
+    if slot not in LEGACY_PAGE_REFERENCES:
+        old_id = next(
+            row["id"]
+            for row in version.document()["sections"]["content"]
+            if row["values"]["campaign_id"] == campaign["id"]
+            and row["values"]["kind"] == "page"
+            and row["values"]["slot"] == slot
+        )
+        patch = [{"operation": "remove", "section": "content", "id": old_id}]
+        assert change(store, version, uuid4(), patch).state == "applied"
+        return
     old_id = campaign["values"]["content_versions"][slot]
     versions = dict(campaign["values"]["content_versions"])
     del versions[slot]

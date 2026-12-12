@@ -31,9 +31,8 @@
     check, run again at Apply, failed.
 
   Only Go live's Confirm Production step, a converted page (#2775), draws
-  it: the caution is a family warning notice with the warning icon
-  (UI-R-022), in the classic notice's tone, and the typed word's label
-  stands over its box, with no line break between them.
+  it: the caution is the family's irreversible caution (UI-R-024), and the
+  typed word's label stands over its box, with no line break between them.
 {% endcomment %}{% if review %}{% if shown.target != 'scheduled' and families.messages|add:report_messages %}{% blocktranslate count count=families.messages|add:report_messages with number=families.messages|add:report_messages|number asvar accept trimmed %}Go live and send {{ number }} email{% plural %}Go live and send {{ number }} emails{% endblocktranslate %}{% endif %}<div data-review-answer data-review-done="{% translate 'Production confirmed.' %}" data-review-title="{% if shown.target == 'scheduled' %}{% translate 'Schedule the campaign?' %}{% else %}{% translate 'Go live now?' %}{% endif %}" data-review-describedby="go-live-confirm-summary"{% if accept %} data-review-accept="{{ accept }}"{% endif %}>
 {% with readiness=shown.preview.readiness %}<p id="go-live-confirm-summary">{% if readiness.target_state == 'scheduled' %}{% translate "The campaign is scheduled to start" %} <time data-local-instant datetime="{{ readiness.campaign.active_configuration.starts_at|instant }}">{{ readiness.campaign.active_configuration.starts_at|instant }}</time>{% translate "; nothing is sent until then." %}{% else %}{% translate "The campaign becomes active at once, and the emails due at once are sent." %}{% endif %}</p>{% endwith %}
 <dl><dt>{% translate "Families with an eligible email address" %}</dt><dd>{{ email_eligibility|out_of }}</dd>

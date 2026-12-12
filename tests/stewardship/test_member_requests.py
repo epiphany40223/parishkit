@@ -86,6 +86,8 @@ def test_death_date_is_optional_civil_not_future_and_not_before_recorded_birth(v
             today=TODAY,
         )
     assert set(error.value.fields) == {"death_date"}
+    # The Family's name for the field, "Date of death" (#3089).
+    assert error.value.fields["death_date"].startswith("Enter a valid date of death,")
 
 
 @pytest.mark.parametrize("value", ["", "1960-01-01", "2024-02-29", "2026-09-13"])

@@ -85,8 +85,12 @@ def runtime():
     return service
 
 
-def _optional_public_help(slot):
-    """Optional public instructions never replace the fixed entry/error fallback."""
+def optional_public_help(slot):
+    """Optional public instructions never replace the fixed entry/error fallback.
+
+    Also read by the Family error page (``web.error_pages``, #3083) for the
+    access-denied contact text.
+    """
     from parishkit.stewardship.responses.availability import public_help
 
     content = ""
@@ -106,7 +110,7 @@ def _login_title():
     read falls back to the neutral title rather than an error page."""
     from parishkit.stewardship.responses.availability import family_login_title
 
-    title = _("Family login")
+    title = _("Family sign-in")
     service = getattr(settings, "STEWARDSHIP_FAMILY_RUNTIME", None)
     if isinstance(service, FamilyRuntime):
         with suppress(ConfigError, DatabaseError, ValueError), transaction.atomic():
@@ -141,7 +145,7 @@ def denied(kind="", *, status=403, retry=None, branding=None):
         kind = "unavailable"
     response = login_denial(
         status=status,
-        public_content=_optional_public_help("access_denied"),
+        public_content=optional_public_help("access_denied"),
         kind=kind,
         branding=branding,
     )
@@ -175,6 +179,7 @@ def _availability(request, page, *, status=200):
             "availability_message": page.message,
             "availability_content": page.content,
             "availability_ended": page.ended,
+            "availability_opens": page.opens,
         },
         status=status,
     )
@@ -609,7 +614,7 @@ def entry(request):
                 request,
                 "stewardship/family-login.html",
                 {
-                    "login_help": _optional_public_help("login_help"),
+                    "login_help": optional_public_help("login_help"),
                     "login_title": _login_title(),
                 },
             )

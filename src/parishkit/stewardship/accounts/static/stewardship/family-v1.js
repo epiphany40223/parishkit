@@ -20,12 +20,21 @@
   // The family's icon sprite (parishkit/icons.svg), named by family.html so
   // its static address is the server's.
   const ICONS = root.dataset.icons || "";
-  // The screen's h1 (the campaign's name, family.html) while no page of the
-  // form is drawn (#2648): every drawn screen brings its own h1 (frame()
-  // hides this one); the session-ended, load-failure and maintenance
-  // screens show it, so each screen has exactly one.
+  // The screen's h1 (family.html) while no page of the form is drawn
+  // (#2648): every drawn screen brings its own h1 (frame() hides this one);
+  // the session-ended, load-failure and maintenance screens show it, each
+  // with its own words (data-*-text, #3086), so each screen has one.
   const screenTitle = document.getElementById("family-title");
-  const showTitle = (shown) => { if (screenTitle) screenTitle.hidden = !shown; };
+  function showTitle(shown, kind = null) {
+    // Show or hide the screen's h1; shown, it has ``kind``'s words (ended,
+    // failed or maintenance) and focus, so the reader starts there.
+    if (!screenTitle) return;
+    screenTitle.hidden = !shown;
+    if (!shown) return;
+    const words = kind && screenTitle.dataset[kind + "Text"];
+    if (words) screenTitle.textContent = words;
+    focusTop(screenTitle);
+  }
   let form = null, answers = null, initial = null, busy = false, finished = false;
   let accepted = false, submissionAttempted = false;
   let uncertainSubmission = false;
@@ -46,9 +55,10 @@
   // draws them the same. Neither is ever sent: they only show or hide fields.
   const cardChoices = new Map(), moreOpen = new Map();
   // Per existing Member (#3051): a household answer chosen but not yet
-  // confirmed, kept so a rebuilt form draws it the same, and the death
-  // date of an undone "Has died", kept so confirming it again brings the
-  // date back. Never sent: only the confirming button makes a request.
+  // confirmed, kept so a rebuilt form draws it the same, and the date of
+  // death of an undone "Has passed away", kept so confirming it again
+  // brings the date back. Never sent: only the confirming button makes a
+  // request.
   const householdPending = new Map(), deathDates = new Map();
   // The Member whose household answer was just confirmed, so its redrawn
   // line is announced, and how long after the redraw (a live region drawn
@@ -121,14 +131,21 @@
   // Family's financial records or choices.
   const REFRESHED_FINANCIAL = "Financial records or choices changed. " +
     "Review the updated information before submitting again.";
-  function say(text) {
+  // A proposed Member's page and Review panel (#3089).
+  const NEW_MEMBER = "New household member — the parish office will add this person after checking.";
+  // Any unanswered conflict, beside the buttons (#3089).
+  const KEEP = "Make a choice above first.";
+  function say(text, kind = null) {
     // The flow's one message, as a family notice: its icon, then the words
     // (and, for refused fields, the list fieldErrors adds). Its text is
     // exactly the words, as before (#2648). Emptied by textContent, which
     // even a browser too old for the form has, so its Try again still shows.
+    // A ``kind`` ("warning" for a failed load, #3086) gives the notice its
+    // colour and icon (UI-R-022); else it is neutral, with the info icon.
     message.textContent = "";
+    message.className = kind ? "notice notice-" + kind : "notice";
     if (text) {
-      icon("info", message);
+      icon(kind || "info", message);
       node("p", text, node("div", null, message, {class: "notice-body"}));
     }
     message.hidden = !text;
@@ -344,22 +361,22 @@
     actions.replaceChildren();
   }
   function expired() {
+    // The session-ended screen (#3086): the form emptied, its focused h1,
+    // and family.html's block, whose notice has the reason
+    // family-session-v1.js showed and either the unsent line or, after an
+    // uncertain submission, the check-it line.
     if (accepted) return;
     clear();
     finished = true;
     cancel.hidden = true;
-    // The single red notice (family.html) says so and links to sign-in; a
-    // server rejection can end the session before the timer does. Only an
-    // uncertain submission changes its wording.
     say("");
-    showTitle(true);
-    const notice = document.getElementById("session-expired");
-    notice.querySelector("[data-session-expired-text]").textContent = submissionAttempted ?
-      "Your session has ended. If you just submitted, sign in again to check your last submission time." :
-      "Your session has ended. Unsubmitted changes have not been saved.";
-    notice.dataset.expired = "";
-    notice.hidden = false;
+    const screen = document.getElementById("session-expired");
+    screen.querySelector("[data-session-unsent]").hidden = submissionAttempted;
+    screen.querySelector("[data-session-uncertain]").hidden = !submissionAttempted;
+    screen.dataset.expired = "";
+    screen.hidden = false;
     document.getElementById("session-warning").hidden = true;
+    showTitle(true, "ended");
   }
   // Set when the server says an Administrator closed the portal for maintenance.
   let closedForMaintenance = false;
@@ -370,7 +387,14 @@
       headers: {"Content-Type": "application/json", "X-CSRFToken": csrf,
         "Accept": "application/json"}, body: JSON.stringify(body)
     });
-    if (response.status === 403) { submissionAttempted = uncertainSubmission; expired(); return null; }
+    if (response.status === 403) {
+      // family-session-v1.js marks why and announces the end (calling
+      // expired() once); expired() then words the screen for this request.
+      submissionAttempted = uncertainSubmission;
+      document.dispatchEvent(new Event("stewardship:family-refused"));
+      expired();
+      return null;
+    }
     if (response.status === 503 && response.headers.get("Content-Type")?.includes("application/json")) {
       // An Administrator closed the Family portal for maintenance. The server
       // refused the request before any view ran, so nothing was saved and a
@@ -590,6 +614,7 @@
     root.replaceChildren();
     actions.replaceChildren();
     showTitle(false);
+    quietCancel(false);
     session.dataset.presenceSection = section;
   }
   function heading(text, section) {
@@ -915,7 +940,7 @@
   // card's Household fact uses the first answer's words exactly.
   const HOUSEHOLD_QUESTION = "Does this person still live in this household?";
   const HOUSEHOLD_ANSWERS = [["current", "Lives in this household"],
-    ["moved_household", "Has moved out of this household"], ["deceased_status", "Has died"]];
+    ["moved_household", "Has moved out of this household"], ["deceased_status", "Has passed away"]];
   function householdWords(member, index, value, now) {
     // The household question's words for answer ``value`` while ``now`` is
     // the answer the form holds (#3051): ``line``, what choosing it will do;
@@ -931,7 +956,7 @@
     const line = back ? "The rest of " + name + "’s page" + ministries + " will come back and be sent." :
       "The parish office will review this" + (value === "moved_household" ? " move" : "") +
       " before updating its records. Nothing else for " + name + " on this page" + ministries + " will be sent.";
-    const button = name + (back ? " still lives here" : value === "moved_household" ? " moved out" : " has died");
+    const button = name + (back ? " still lives here" : value === "moved_household" ? " moved out" : " has passed away");
     const keep = HOUSEHOLD_ANSWERS.find(([answer]) => answer === now)[1];
     return {line, button, stop: "Choose “" + button + "” to confirm, or choose " + keep + "."};
   }
@@ -1008,7 +1033,7 @@
       const value = householdPending.get(member.id);
       if (!value) return;
       householdPending.delete(member.id);
-      // A death date typed earlier comes back when Has died is confirmed again.
+      // A date typed earlier comes back when Has passed away is confirmed again.
       if (request?.deceased_status) deathDates.set(member.id, request.death_date);
       requests[member.id] = value === "current" ? null : {[value]: true, confirmed: true,
         ...(value === "deceased_status" ? {death_date: deathDates.get(member.id) || ""} : {})};
@@ -1077,12 +1102,12 @@
     };
     if (request?.deceased_status) {
       const deathId = "member-" + member.id + "-death_date";
-      tipLabel("Death date (optional)", deathId, "The parish reviews the date and the deceased-status " +
-        "request separately. Entering a date does not change parish records by itself.", panel);
+      tipLabel("Date of death (optional)", deathId, "The parish office checks the date before it " +
+        "changes its records.", panel);
       const input = node("input", null, panel, {id: deathId, type: "date", max: form.today,
         "aria-describedby": deathId + "-inline-error"});
       input.value = request.death_date;
-      const definition = {name: "death_date", label: "Death date", kind: "date", required: false};
+      const definition = {name: "death_date", label: "Date of death", kind: "date", required: false};
       errorLine(panel, deathId + "-inline-error", Object.values(fieldMessages(definition)));
       input.addEventListener("input", () => { request.death_date = input.value; input.setCustomValidity(""); });
       const validate = () => validateField(input, definition);
@@ -1103,7 +1128,7 @@
       [["Keep my household request", conflict.edited], ["Use the updated response", conflict.refreshed]].forEach(([label, value], index) => {
         let summary;
         if (terminal) summary = value?.moved_household ? "No longer in household" : value?.deceased_status ?
-          "Deceased, date: " + (value.death_date ? calendarDate(value.death_date) : "not provided") : "Still in household";
+          "Passed away, date: " + (value.death_date ? calendarDate(value.death_date) : "not provided") : "Still in household";
         else summary = value ? [value.first_name, value.last_name].filter(Boolean).join(" ") || "Proposed member" : "Remove proposed member";
         const choose = node("button", label + ": " + summary, group, {type: "button"});
         choose.addEventListener("click", () => {
@@ -1125,7 +1150,7 @@
       class: "member-section"});
     node("legend", memberName(member, index), group, {class: "visually-hidden"});
     if (member.proposed) {
-      node("p", "Proposed addition — parish staff will follow up. This does not automatically create a parish record.", group, {class: "changed"});
+      node("p", NEW_MEMBER, group, {class: "changed"});
       const remove = node("button", "Remove proposed member", group, {type: "button"});
       remove.addEventListener("click", async () => {
         const removing = await ask({title: "Remove this proposed household member from this response?",
@@ -1574,8 +1599,9 @@
       label.append(document.createTextNode(" Birth date is unknown"));
       // Always shown, so ticking the box moves nothing (#1674). It is also
       // the visible reason the greyed birth-date field names.
-      node("p", "Choosing Unknown clears and turns off the birth date field. " +
-        "It requests removal of any recorded birth date, subject to parish review.", group,
+      // A proposed Member has no recorded date to remove (#3089).
+      node("p", "Check this box if you don't know the birth date." + (member.proposed ? "" :
+        " The parish office will remove any date it has after checking."), group,
         {id: id + "-unknown-help", class: "muted"});
       unknown.setAttribute("aria-describedby", id + "-unknown-help");
       input.setAttribute("aria-describedby", input.getAttribute("aria-describedby") + " " + id + "-unknown-help");
@@ -2185,8 +2211,8 @@
     // records are incomplete or changed while the Family was editing.
     const value = form.financial;
     // Calendar dates use the parish date format (date-format-v1.js).
-    const dates = window.ParishDates;
-    if (value.contributions.available && value.through_date) {
+    const dates = window.ParishDates, shown = value.contributions.available && value.through_date;
+    if (shown) {
       // "towards your <year> pledge of $y" only when there was one to give
       // towards; otherwise "in <year>". The server names the years (#1923).
       const pledged = value.pledge.available && Number(value.pledge.amount) > 0;
@@ -2195,9 +2221,10 @@
           " towards your " + value.comparison.years + " pledge of " + value.pledge.display + "." :
           " in " + value.comparison.years + "."), parent);
     }
-    // Either notice is the family's, with its icon (#2681), same words.
-    if (!value.pledge.available || !value.contributions.available) familyNotice("info",
-      "Financial records are unavailable or incomplete; this is not a zero balance. You can still enter your pledge.", parent);
+    // Either notice is the family's, with its icon (#2681); "all of" only
+    // under the history (#3089).
+    if (!value.pledge.available || !value.contributions.available) familyNotice("info", "We can't show " +
+      (shown ? "all of " : "") + "your giving history right now. You can still make your pledge.", parent);
     if (value.refreshed) familyNotice("warning", REFRESHED_FINANCIAL, parent);
   }
   function pledgePeriod(parent) {
@@ -2205,14 +2232,14 @@
     const {start, end} = form.financial.upcoming, dates = window.ParishDates;
     const day = (value) => dates ? dates.date(value) : value;
     node("p", "This pledge is for the stewardship period of " + day(start) + " – " + day(end) +
-      ". This form records your intention only. It does not take a payment or request bank or card credentials.", parent);
+      ". This form records your intention only. It does not take a payment or ask for bank or card details.", parent);
   }
   function financialEditor(parent, validators, deferValidation = () => false) {
     const removed = conflicts.get("financial.removed");
     if (removed && removed.choice === undefined) {
       const group = node("fieldset", null, parent, {"data-conflict": "financial.removed"});
-      node("legend", "Financial stewardship was disabled while you were editing.", group);
-      node("button", "Discard edits to the disabled financial section", group, {type: "button"}).addEventListener("click", () => {
+      node("legend", "The parish stopped taking pledges while you were editing.", group);
+      node("button", "Discard your pledge changes", group, {type: "button"}).addEventListener("click", () => {
         removed.choice = 0; edit();
       });
     }
@@ -3020,15 +3047,13 @@
     if (focus) focusTop(page.element.querySelector("h1"));
   }
   function navButton(short, rest, parent, attributes, chevron = "") {
-    // A bar button whose label shortens on a phone (#1933): the visible text
-    // is short, then rest in a span that stewardship-family-form.css hides
-    // below 40rem, so the row stays on one line. The full label is always
-    // its accessible name, and it starts with the visible word (WCAG label
-    // in name). Back points left and Next right (#2648): a chevron before or
-    // after the words, decorative.
+    // A bar button whose label shortens on a phone (#1933): short, then rest
+    // in a span stewardship-family-form.css hides below 40rem, so the row
+    // stays one line. The full label is its name, which holds the visible
+    // words (WCAG label in name). Back's chevron points left, Next's right
+    // (#2648), decorative.
     const button = node("button", null, parent, rest ? {...attributes, "aria-label": short + rest} : attributes);
-    // The words are one inline run, so the button's flex gap (between them
-    // and the chevron) never splits "Cancel" from " and sign out".
+    // One inline run, so the flex gap (to the chevron) never splits it.
     const words = node("span", short, button, {class: "family-nav-label"});
     if (rest) node("span", rest, words, {class: "family-nav-long"});
     if (chevron === "left") button.prepend(icon("chevron-left"));
@@ -3036,13 +3061,14 @@
     return button;
   }
   function cancelSlot(nav) {
-    // Cancel and sign out in the editing pages' middle slot (#1933). The row
-    // is outside the page's own #family-cancel form, so this button submits
-    // that form by its form attribute: the same form, confirmation and
-    // sign-out as before. The page's own button is hidden meanwhile, so only
-    // one Cancel shows. Returns the button.
+    // Cancel and sign out in the editing pages' middle slot (#1933). It
+    // submits the page's own #family-cancel form (outside the row) by its
+    // form attribute, and that form's button hides meanwhile, so one Cancel
+    // shows. A phone shows "Sign out", as its dialog says (#3089). Returns it.
     const button = navButton("Cancel", " and sign out", nav, {type: "submit", form: cancel.id,
       class: "button-secondary btn-quiet", "data-nav-slot": "action"});
+    button.querySelector(".family-nav-label").classList.add("family-nav-long");
+    node("span", "Sign out", button, {class: "family-nav-phone"});
     cancelButton.hidden = true;
     return button;
   }
@@ -3143,7 +3169,7 @@
     const conflict = unresolvedConflict(page.element);
     if (conflict) {
       const control = reveal(conflict.querySelector("input, button"));
-      navNote("Please choose a value for each changed record.", control);
+      navNote(KEEP, control);
       control?.focus();
       return false;
     }
@@ -3337,7 +3363,7 @@
       if (conflict) {
         showPage(pageOf(conflict), {focus: false});
         const control = reveal(conflict.querySelector("input, button"));
-        navNote("Please choose a value for each changed record.", control);
+        navNote(KEEP, control);
         control?.focus();
         return;
       }
@@ -3483,7 +3509,7 @@
         const value = values[definition.name];
         const changed = changedOf(definition);
         const display = fact(list, definition.label, definition.name === "birth_date" && value === "unknown" ?
-          "Unknown — request parish review of removing any recorded birth date" :
+          "Unknown" + (member.proposed ? "" : " — the parish office will remove any date it has after checking") :
           (definition.kind === "phone" ? Phone.format(value) :
             definition.kind === "date" && value ? calendarDate(value) : value) ||
             (!member.proposed && !definition.available ? "Not available in parish records" : "Not provided"));
@@ -3535,12 +3561,12 @@
       if (!member.proposed && requests[member.id]) {
         const request = requests[member.id];
         node("p", request.moved_household ? "Requested change: no longer a member of this household." :
-          "Requested change: deceased. Death date: " +
+          "Requested change: has passed away. Date of death: " +
           (request.death_date ? calendarDate(request.death_date) : "Not provided"), panel, {class: "changed"});
-        node("p", "Parish staff will review this request. Other edits for this person are not included.", panel);
+        node("p", "The parish office will review this request. Other edits for this person are not included.", panel);
         return;
       }
-      if (member.proposed) node("p", "Proposed household addition — parish staff will follow up.", panel, {class: "changed"});
+      if (member.proposed) node("p", NEW_MEMBER, panel, {class: "changed"});
       memberReview(member, panel);
       ministryReview(member, panel);
     });
@@ -3649,6 +3675,12 @@
   }
   const start = document.getElementById("family-start");
   const entry = document.getElementById("family-entry");
+  function quietCancel(quiet) {
+    // On the load-failure and maintenance screens Cancel and sign out is a
+    // quiet link under Try again, the one emphasized action (#3086).
+    cancelButton.classList.toggle("btn-quiet", quiet);
+    cancel.classList.toggle("family-cancel-quiet", quiet);
+  }
   async function begin() {
     // Load the Family's form. Both modes open it as soon as the page loads;
     // a Family following a real invitation should not meet an extra click
@@ -3656,26 +3688,27 @@
     // the Try again button so the Family isn't left with nothing.
     if (busy) return;
     busy = true; start.disabled = true;
-    const retry = () => {
-      // Show Try again and move keyboard focus to the message beside it, so
-      // a keyboard or screen-reader user lands where the problem is explained.
-      // No page is drawn, so the screen's own h1 shows (#2648).
-      showTitle(true);
+    const retry = (kind) => {
+      // No page is drawn, so the screen's own h1 shows (#2648), saying what
+      // happened, with focus; Try again is the one full-width action (#3086).
       entry.hidden = false;
-      if (!message.hidden) message.focus();
+      quietCancel(true);
+      showTitle(true, kind);
     };
-    const failed = (text) => { say(text); retry(); };
+    const failed = (text) => { say(text, "warning"); retry("failed"); };
     try {
       const result = await send("/family/form", {});
       if (!result && closedForMaintenance && !finished) {
         // Closed for maintenance: keep the notice and offer a retry.
-        retry();
+        retry("maintenance");
         return;
       }
       if (!result || finished) return;
       if (result.form) { say(""); accept(result.form, false); }
-      else failed("The campaign form is not available. Please try again later.");
-    } catch { failed("The campaign form could not be loaded. Please try again."); }
+      else failed("Your form isn't available right now. Please try again later.");
+    } catch {
+      failed("Your form couldn't be loaded. Check your internet connection, then try again.");
+    }
     finally { busy = false; start.disabled = false; }
   }
   start.addEventListener("click", begin);

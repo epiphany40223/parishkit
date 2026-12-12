@@ -612,8 +612,8 @@ def test_failed_branding_lookup_keeps_the_denial_with_a_neutral_header(
     assert b"synthetic-private-diagnostic" not in response.content
 
 
-ENDED = b"This parish&#x27;s census / stewardship campaign has ended."
-ENDED_HEADING = b"<h1>Sorry, the campaign is over</h1>"
+# The ended page's heading; its notice shows only without parish content.
+ENDED = b"<h1>Sorry, the campaign is over</h1>"
 
 
 def _after_close(service):
@@ -675,7 +675,7 @@ def test_after_close_every_link_and_code_gets_one_identical_ended_page(
         response for response in responses if response.has_header("Retry-After")
     ]
     page = responses[0].content
-    assert ENDED_HEADING in page and ENDED in page
+    assert ENDED in page
     assert b"Check again" not in page
     assert not [text for text in DENIAL_TEXTS if text in page]
     # The same page / shows, rendered with the same template and text.

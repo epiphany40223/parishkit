@@ -1,7 +1,8 @@
-{% extends 'stewardship/admin-base.html' %}{% load i18n stewardship %}
+{% extends 'stewardship/admin-page.html' %}{% load i18n static stewardship %}
 {% block title %}{% translate "Automation access" %}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-users.css' %}">{% endblock %}
+{% block heading %}{% translate "Automation access" %}{% endblock %}
 {% block content %}
-<h1>{% translate "Automation access" %}</h1>
 {% aboutpage "automation-access" %}
 <p>{% translate "An automation session lets the server's command line act as the Administrator who approved it, until it expires or is revoked. Revoke a session as soon as its task is done; it stops working at its next command." %}</p>
 <p>{% translate "Each live session has Revoke in its Actions column. Revoke asks first, then moves the session out of the live list; a revoked session can't be used again." %}</p>
@@ -26,10 +27,24 @@
   its query follows the page state) and then redraws both regions from
   data-refresh-url. There is no bulk bar: revoking is one deliberate choice
   per session.
-{% endcomment %}
+  A converted page (#3073, part 2; A7 of #2420): the family look on
+  admin-page.html, which draws the heading. The About panel comes first;
+  the rest is wrapped in .users-page, laid out by the Users group's page
+  sheet stewardship-users.css. The notices, the live sessions and the
+  ended sessions are family panels, each heading in its panel's header;
+  every region keeps its id, its redraw and its place, empty or not. So
+  each table fits beside the sidebar at laptop width (UX conventions,
+  "Table fit and row height"), Approved and Expires share one cell, one
+  over the other, under a heading with both sort controls (as the review
+  work tables stack their dates), and a long Administrator address or
+  session label is cut short, whole in its title, as on Users. The
+  shared partials (sort headings, row actions, the confirmation dialog)
+  keep their markup, drawn by stewardship-parts.css.
+{% endcomment %}<div class="users-page">
 {# This Administrator's automation notices (ADM-11), here beside the sessions they name since #1673; Home shows only their count and links here. #}{% if notices %}{% include "stewardship/automation-notices.html" %}{% endif %}
 <section class="panel" aria-labelledby="automation-live-heading">
-  <h2 id="automation-live-heading" tabindex="-1">{% translate "Live sessions" %}</h2>
+  <div class="panel-header"><h2 id="automation-live-heading" tabindex="-1">{% translate "Live sessions" %}</h2></div>
+  <div class="panel-body">
   <form method="get" action="#ended-table" id="automation-filter" data-in-place="automation-filter" data-in-place-message="{% translate 'Session lists updated.' %}" data-table-sync>
     {% for name, value in sort_fields %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
     <label><input type="checkbox" name="ended" value="yes" id="include-ended" autocomplete="off" aria-controls="ended-table" data-submit-on-change data-applied="{{ include_ended|yesno:'true,false' }}" data-message-on="{% translate 'Ended sessions shown.' %}" data-message-off="{% translate 'Ended sessions hidden.' %}"{% if include_ended %} checked{% endif %}> {% translate "Include ended sessions" %}</label>
@@ -38,14 +53,13 @@
   {% if live_table.rows %}
   <form method="post" action="{% url 'admin:automation_sessions' %}{% if state_query %}?{{ state_query }}{% endif %}#live-table" id="session-actions" data-row-actions>{% csrf_token %}
   <div class="table-scroll" tabindex="0" role="region" aria-labelledby="automation-live-caption">
-  <table><caption id="automation-live-caption">{% translate "Sessions that can act as an Administrator now" %}</caption>
-  <thead><tr>{% translate "Administrator" as heading %}{% sort_heading live_table "administrator" heading %}{% translate "Label" as heading %}{% sort_heading live_table "label" heading %}{% translate "Scope" as heading %}{% sort_heading live_table "scope" heading %}{% translate "Approved" as heading %}{% sort_heading live_table "created" heading %}{% translate "Expires" as heading %}{% sort_heading live_table "expires" heading %}{% translate "Last used" as heading %}{% sort_heading live_table "used" heading %}<th scope="col">{% translate "Host" %}</th><th scope="col">{% translate "Actions" %}</th></tr></thead>
+  <table class="data-table automation-table"><caption id="automation-live-caption">{% translate "Sessions that can act as an Administrator now" %}</caption>
+  <thead><tr>{% translate "Administrator" as heading %}{% sort_heading live_table "administrator" heading %}{% translate "Label" as heading %}{% sort_heading live_table "label" heading %}{% translate "Scope" as heading %}{% sort_heading live_table "scope" heading %}{% translate "Approved" as heading %}{% translate "Expires" as second %}{% sort_heading_pair live_table "created" heading "expires" second %}{% translate "Last used" as heading %}{% sort_heading live_table "used" heading %}<th scope="col">{% translate "Host" %}</th><th scope="col">{% translate "Actions" %}</th></tr></thead>
   <tbody>{% for row in live_table.rows %}<tr>
-    <th scope="row">{{ row.principal_email|default:_("unknown") }}{% if row.own %} ({% translate "you" %}){% endif %}</th>
-    <td>{{ row.label }}</td>
+    <th scope="row">{% firstof row.principal_email _("unknown") as who %}<span class="cell-ellipsis" title="{{ who }}">{{ who }}</span>{% if row.own %} ({% translate "you" %}){% endif %}</th>
+    <td><span class="cell-ellipsis" title="{{ row.label }}">{{ row.label }}</span></td>
     <td>{{ row.scope_label }}</td>
-    <td class="nowrap"><time datetime="{{ row.created_at|instant }}" data-local-instant data-compact>{{ row.created_at|instant }}</time></td>
-    <td class="nowrap"><time datetime="{{ row.expires_at|instant }}" data-local-instant data-compact>{{ row.expires_at|instant }}</time></td>
+    <td><span class="stack-line nowrap"><span class="visually-hidden">{% translate "Approved" %}: </span><time datetime="{{ row.created_at|instant }}" data-local-instant data-compact>{{ row.created_at|instant }}</time></span><span class="stack-line nowrap"><span class="visually-hidden">{% translate "Expires" %}: </span><time datetime="{{ row.expires_at|instant }}" data-local-instant data-compact>{{ row.expires_at|instant }}</time></span></td>
     <td class="nowrap">{% if row.last_used_at %}<time datetime="{{ row.last_used_at|instant }}" data-local-instant data-compact>{{ row.last_used_at|instant }}</time>{% else %}{% translate "Never" %}{% endif %}</td>
     <td><code>{{ row.host }}</code></td>
     {% table_actions name=row.label delete=row.id confirm="session-revoke" field="session_id" verb="revoke" %}
@@ -57,20 +71,20 @@
   {% include "stewardship/components/confirm-dialog.html" with dialog_id="session-revoke" form_id="session-actions" fallback="automation-live-heading" title_one=title_one title_many=title_many body=body caution=caution accept=accept done_one=_("Revoked {name}.") done_many=_("Revoked {count} sessions.") %}
   {% elif include_ended %}<p>{% translate "No live sessions. Select Approve a session to give a command line Administrator access." %}</p>
   {% else %}<p>{% translate "No live sessions. Tick “Include ended sessions” to see your past ones." %}</p>{% endif %}
-  </div>
+  </div></div>
 </section>
 <div id="ended-table" data-table-region>{% if include_ended %}
 <section class="panel" aria-labelledby="automation-ended-heading">
-  <h2 id="automation-ended-heading">{% translate "Your ended sessions" %}</h2>
+  <div class="panel-header"><h2 id="automation-ended-heading">{% translate "Your ended sessions" %}</h2></div>
+  <div class="panel-body">
   {% if ended_table.rows %}
   <div class="table-scroll" tabindex="0" role="region" aria-labelledby="automation-ended-caption">
-  <table><caption id="automation-ended-caption">{% translate "Your automation sessions that ended in the last 30 days" %}</caption>
-  <thead><tr>{% translate "Label" as heading %}{% sort_heading ended_table "label" heading %}{% translate "Scope" as heading %}{% sort_heading ended_table "scope" heading %}{% translate "Approved" as heading %}{% sort_heading ended_table "created" heading %}{% translate "Expires" as heading %}{% sort_heading ended_table "expires" heading %}{% translate "Last used" as heading %}{% sort_heading ended_table "used" heading %}{% translate "Ended" as heading %}{% sort_heading ended_table "ended" heading %}<th scope="col">{% translate "Host" %}</th><th scope="col">{% translate "How it ended" %}</th></tr></thead>
+  <table class="data-table automation-table"><caption id="automation-ended-caption">{% translate "Your automation sessions that ended in the last 30 days" %}</caption>
+  <thead><tr>{% translate "Label" as heading %}{% sort_heading ended_table "label" heading %}{% translate "Scope" as heading %}{% sort_heading ended_table "scope" heading %}{% translate "Approved" as heading %}{% translate "Expires" as second %}{% sort_heading_pair ended_table "created" heading "expires" second %}{% translate "Last used" as heading %}{% sort_heading ended_table "used" heading %}{% translate "Ended" as heading %}{% sort_heading ended_table "ended" heading %}<th scope="col">{% translate "Host" %}</th><th scope="col">{% translate "How it ended" %}</th></tr></thead>
   <tbody>{% for row in ended_table.rows %}<tr>
-    <th scope="row">{{ row.label }}</th>
+    <th scope="row"><span class="cell-ellipsis" title="{{ row.label }}">{{ row.label }}</span></th>
     <td>{{ row.scope_label }}</td>
-    <td class="nowrap"><time datetime="{{ row.created_at|instant }}" data-local-instant data-compact>{{ row.created_at|instant }}</time></td>
-    <td class="nowrap"><time datetime="{{ row.expires_at|instant }}" data-local-instant data-compact>{{ row.expires_at|instant }}</time></td>
+    <td><span class="stack-line nowrap"><span class="visually-hidden">{% translate "Approved" %}: </span><time datetime="{{ row.created_at|instant }}" data-local-instant data-compact>{{ row.created_at|instant }}</time></span><span class="stack-line nowrap"><span class="visually-hidden">{% translate "Expires" %}: </span><time datetime="{{ row.expires_at|instant }}" data-local-instant data-compact>{{ row.expires_at|instant }}</time></span></td>
     <td class="nowrap">{% if row.last_used_at %}<time datetime="{{ row.last_used_at|instant }}" data-local-instant data-compact>{{ row.last_used_at|instant }}</time>{% else %}{% translate "Never" %}{% endif %}</td>
     <td class="nowrap">{% if row.ended_at %}<time datetime="{{ row.ended_at|instant }}" data-local-instant data-compact>{{ row.ended_at|instant }}</time>{% else %}{% translate "Not yet recorded" %}{% endif %}</td>
     <td><code>{{ row.host }}</code></td>
@@ -79,7 +93,8 @@
   </table>
   </div>
   {% else %}<p>{% translate "None of your sessions ended in the last 30 days." %}</p>{% endif %}
+  </div>
 </section>
 {% endif %}</div>
 <p>{% button variant="primary" href=approval_url %}{% translate "Approve a session" %}{% endbutton %}</p>
-{% endblock %}
+</div>{% endblock %}

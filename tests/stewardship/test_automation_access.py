@@ -169,8 +169,10 @@ def test_by_default_live_sessions_come_first_and_ended_ones_are_hidden(page):
     """The live table is the first table; the box is unticked; no ended table."""
     status, html = page()
     assert status == 200
-    first = html.split("<table", 1)[1]
-    assert first.startswith('><caption id="automation-live-caption">')
+    # The first table's opening tag (its family classes, #3073) ends at
+    # its caption.
+    first = html.split("<table", 1)[1].split(">", 1)[1]
+    assert first.startswith('<caption id="automation-live-caption">')
     assert html.index("Live sessions") < html.index("Approve a session")
     box = html.split('id="include-ended"')[1].split(">")[0]
     assert 'name="ended" value="yes"' in html and "checked" not in box

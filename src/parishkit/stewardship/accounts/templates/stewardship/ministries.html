@@ -1,7 +1,20 @@
-{% extends 'stewardship/admin-base.html' %}{% load i18n static stewardship %}
+{% extends 'stewardship/admin-page.html' %}{% load i18n static stewardship %}
 {% block title %}{% translate "Ministries" %}{% endblock %}
-{% block content %}
-<h1>{% translate "Ministries" %}</h1>
+{% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-ministries.css' %}">{% endblock %}
+{% block heading %}{% translate "Ministries" %}{% endblock %}
+{% block content %}{% comment %}
+Ministries (ministry_views). A converted page (#3072, the Parish data
+pages, A6 of #2420; slice 2): the family look on admin-page.html, which
+draws the heading. The About panel comes first; the tabs follow, wrapped in
+.ministries-page, which the page sheet stewardship-ministries.css lays out
+(each panel's parts a step apart, a cut-short value and the name lists).
+The tab row and panels are the shared tab component's
+(components/tabs.html, drawn by stewardship-parts.css, as on the Timeline);
+the panels (ministries-catalog.html, ministries-leaders.html,
+ministries-by-ministry.html) are drawn only here. The URL, view, tabs
+(in place, by keyboard, the chosen tab in the address), sorting, paging,
+exports, audit and server checks are as they were on the classic base.
+{% endcomment %}
 {% aboutpage "ministries" %}<p>{% translate "This page lists the Ministries in the latest ParishSoft data and who leads them. It changes nothing." %}</p><p>{% translate "Catalog lists every Ministry and whether it is in the current campaign. Families see the Ministries chosen for the campaign that ParishSoft still lists." %}</p><p>{% translate "Leaders lists each person ParishSoft names as a leader of this campaign's Ministries, with the Ministries they lead, and each Ministry leader user who leads none. Leaders by Ministry turns that around: each of this campaign's Ministries with its leaders, and whether each one is a user." %}</p><p>{% translate "A leader is someone with one of the Ministry leader roles chosen in Campaign settings, on that Ministry in ParishSoft. They can sign in only once they are a user: import them on Users. To change who leads a Ministry, change the role in ParishSoft; the change shows here after the next refresh." %} {% translate "A leader whose ParishSoft contact record has no usable email address can't sign in or be imported until one is added in ParishSoft. Both tabs name them so you can fix them: Leaders shows “No usable email in ParishSoft” as their email, and Leaders by Ministry says “no usable email” after their name." %} {% translate "On Leaders by Ministry, a Ministry whose leaders all lack a usable email address ends with “No leader with a usable email in ParishSoft”, one whose leaders include no user ends with “No leader is a user”, and one ParishSoft lists no leader for says “No leader in ParishSoft”." %}</p>{% endaboutpage %}
-{% translate "Ministries views" as tabs_label %}{% include "stewardship/components/tabs.html" with tabs_id=tabs_id label=tabs_label tabs=tabs %}
+<div class="ministries-page">{% translate "Ministries views" as tabs_label %}{% include "stewardship/components/tabs.html" with tabs_id=tabs_id label=tabs_label tabs=tabs %}</div>
 {% endblock %}

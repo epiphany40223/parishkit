@@ -50,6 +50,14 @@ UPDATING = "/publication-updating"
 UPDATE_FINISHED_STATUS = "/publication-update-finished-status"
 UPDATED = "/publication-updated"
 STOPPED = "/publication-stopped"
+# The states only the fit test draws (#3072): a check made in Testing mode
+# (the notice a parish running a Testing campaign sees), a Ready change for
+# a Member no longer in their Family, and a check that failed, generally or
+# because ParishSoft's contact read is not confirmed yet.
+TESTING = "/publication-testing"
+AWAY = "/publication-away"
+CHECK_FAILED = "/publication-check-failed"
+CHECK_UNCONFIRMED = "/publication-check-unconfirmed"
 COUNTS = {"write_fields": 2, "write_entities": 2, "blocked_entities": 1}
 
 
@@ -124,8 +132,10 @@ def components(context, admin):
             },
         }
 
-    def run(state):
-        """The status region's values for the check in ``state``."""
+    def run(state, unconfirmed=False):
+        """The status region's values for the check in ``state``, stopped
+        because ParishSoft's contact read is not confirmed if
+        ``unconfirmed``."""
         return {
             "task": task(
                 CHECK_RUN,
@@ -137,7 +147,7 @@ def components(context, admin):
             "run_task_id": CHECK_RUN,
             "region_id": PUBLICATION_CHECK,
             "publication_check": True,
-            "read_unconfirmed": False,
+            "read_unconfirmed": unconfirmed,
             "status_url": CHECK_STATUS + "?view=publication",
         }
 
@@ -169,12 +179,18 @@ def components(context, admin):
         update=None,
         rows=None,
         refreshing=False,
+        testing=False,
+        away=0,
+        unconfirmed=False,
         key=5281,
     ):
         """The page with ``gate`` holding Check ParishSoft, the check in
         ``state`` below it, and with ``plan``, the newest check's table,
         its ``offer`` (Update by default), the update run in ``update`` and
-        the table's ``rows`` after that run."""
+        the table's ``rows`` after that run. ``testing`` marks the check as
+        made in Testing mode, ``away`` counts Ready changes for Members no
+        longer in their Family, and ``unconfirmed`` words a failed check as
+        stopped by an unconfirmed contact read."""
         view = table = None
         if plan:
             rows = rows or [
@@ -184,7 +200,7 @@ def components(context, admin):
             ]
             view = {
                 "plan": SimpleNamespace(
-                    pk=PLAN, created_at=now - timedelta(minutes=2), testing=False
+                    pk=PLAN, created_at=now - timedelta(minutes=2), testing=testing
                 ),
                 "checked_by": "admin@example.org",
                 "rows": rows,
@@ -203,11 +219,13 @@ def components(context, admin):
         return render_to_string(
             "stewardship/update-parishsoft.html",
             page
-            | (run(state) if state else {})
+            | (run(state, unconfirmed) if state else {})
             | extra
             | {
                 "enabled": enabled,
-                "waiting": {"changes": 3, "members": 2, "away": 0} if enabled else None,
+                "waiting": (
+                    {"changes": 3, "members": 2, "away": away} if enabled else None
+                ),
                 "gate": gate if enabled else publication.OFF,
                 "view": view,
                 "table": table,
@@ -231,6 +249,10 @@ def components(context, admin):
         CHECK_FINISHED_STATUS: fragment(run("succeeded")),
         CHECKED: draw(state="succeeded", plan=True, key=5282),
         OFF: draw(enabled=False),
+        TESTING: draw(state="succeeded", plan=True, testing=True),
+        AWAY: draw(away=1),
+        CHECK_FAILED: draw(state="failed"),
+        CHECK_UNCONFIRMED: draw(state="failed", unconfirmed=True),
         RUNNING: draw(
             gate=publication.RUNNING,
             plan=True,

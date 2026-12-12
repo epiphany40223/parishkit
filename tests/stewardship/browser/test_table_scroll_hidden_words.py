@@ -31,6 +31,13 @@ CHROMIUM = pytest.mark.parametrize("browser_engine", ["chromium"], indirect=True
 PAGES = {
     # Pages and emails.
     "/content-catalog": "Pages and emails",
+    # Users: the users, the ParishSoft Ministry leaders without a user and
+    # Email Ministry leaders, sorted by heading (#3073).
+    "/users": "Users",
+    # Signed-in sessions and Automation access with its ended sessions,
+    # each sort heading's order (#3073, part 2).
+    "/admin/users/sessions/": "Signed-in sessions",
+    "/admin/users/automation/?ended=yes": "Automation access",
     # The schedule pages: the schedule list, its dates pane and Edit, the
     # table of sends, and the wizard's Suggested report emails.
     "/schedule-list-long-names": "Dates and mail schedules",
@@ -70,6 +77,14 @@ PAGES = {
     "/hub-pledge-wide": "Adams, Ann",
     # Go live's Testing responses list (#2775 part 5 converted it).
     GO_LIVE_FAMILIES: "Testing responses",
+    # The Parish data group's ParishSoft pages (#3072): the newest check's
+    # table and the Families the form cannot open, sorted by heading.
+    "/publication-checked": "Update ParishSoft",
+    "/admin/system/source-form/": "Families the form cannot open",
+    # Ministries (#3072, slice 2): the Leaders and Leaders by Ministry
+    # tabs' tables, sorted by heading.
+    "/ministries-leaders?tab=leaders": "Ministries",
+    "/ministries-leaders?tab=by-ministry": "Ministries",
 }
 # The pages whose grids the page script draws after load.
 DRAWN = {

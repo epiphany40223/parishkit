@@ -29,11 +29,11 @@ pytestmark = pytest.mark.parametrize(
 
 # Each converted page's fixture path and its heading.
 PAGES = {
-    "/family-login": "Family login",
+    "/family-login": "Family sign-in",
     "/denied-code": "Family code not accepted",
     "/denied-link": "Family link not accepted",
     "/denied-unavailable": "Sign-in temporarily unavailable",
-    "/family-not-yet": "Campaign availability",
+    "/family-not-yet": "This campaign hasn't opened yet",
     "/family-ended": "Sorry, the campaign is over",
     "/family-maintenance": "Sorry, the site is temporarily unavailable",
     "/family-assist-refused": "Open form not available",
@@ -106,8 +106,10 @@ def test_each_page_works_without_javascript(browser_engine, component_origin, pa
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])
 @pytest.mark.parametrize("width", [304, 320])
+# The ended page with parish content has no notice (#3089), so the
+# not-yet page stands for the availability page here.
 @pytest.mark.parametrize(
-    "path", ["/denied-code", "/family-ended", "/family-maintenance"]
+    "path", ["/denied-code", "/family-not-yet", "/family-maintenance"]
 )
 def test_a_notice_keeps_its_icon_beside_its_text_at_320(
     page, component_origin, path, width, scheme

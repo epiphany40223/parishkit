@@ -258,13 +258,15 @@ details.filter-panel[open] > summary::before { transform: rotate(45deg); }
 details.comparison-notes > summary { font-size: var(--text-lg); font-weight: 600; }
 details.comparison-notes h3 { margin: var(--s4) 0 var(--s2); }
 /* A list of labels beside their values (the data notes, and a Family's
-   Timeline summary below): the labels in one column; stacked on a phone. */
-details.comparison-notes dl, #timeline-summary > dl { display: grid; grid-template-columns: minmax(6rem, max-content) minmax(0, 1fr); gap: var(--s2) var(--s6); margin: 0; font-size: var(--text-md); }
-details.comparison-notes dt, #timeline-summary dt { font-weight: 600; color: var(--text-muted); }
-details.comparison-notes dd, #timeline-summary dd { margin: 0; }
+   Timeline summary below, which a user's Timeline draws too in its
+   .timeline-summary panels, #3073): the labels in one column; stacked on
+   a phone. */
+details.comparison-notes dl, #timeline-summary > dl, .timeline-summary dl { display: grid; grid-template-columns: minmax(6rem, max-content) minmax(0, 1fr); gap: var(--s2) var(--s6); margin: 0; font-size: var(--text-md); }
+details.comparison-notes dt, #timeline-summary dt, .timeline-summary dt { font-weight: 600; color: var(--text-muted); }
+details.comparison-notes dd, #timeline-summary dd, .timeline-summary dd { margin: 0; }
 @media (max-width: 40rem) {
-  details.comparison-notes dl, #timeline-summary > dl { grid-template-columns: minmax(0, 1fr); gap: var(--s1); }
-  details.comparison-notes dd, #timeline-summary dd { margin-bottom: var(--s2); }
+  details.comparison-notes dl, #timeline-summary > dl, .timeline-summary dl { grid-template-columns: minmax(0, 1fr); gap: var(--s1); }
+  details.comparison-notes dd, #timeline-summary dd, .timeline-summary dd { margin-bottom: var(--s2); }
 }
 
 /* ---- Financial stewardship and the Campaign Family directory (#2760) ---- */
@@ -324,7 +326,7 @@ p.notice { max-width: none; }
 
 /* The summary: each field's label beside its value, as the data notes
    draw theirs (above); a Family's Open form sits under its code. */
-#timeline-summary dd > .open-form { margin-top: var(--s2); }
+#timeline-summary dd > .open-form, .timeline-summary dd > .open-form { margin-top: var(--s2); }
 /* The filter bar: Kind grows into the row's room from a short start, and
    From and Through keep a date box's width, so Kind, the two days and the
    two filter buttons share one row at 1280 px, with Linux's wider fonts

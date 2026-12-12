@@ -70,6 +70,8 @@ CONVERTED_GROUPS = {
         "family-unavailable.html",
         "family-maintenance.html",
         "family-assist-refused.html",
+        # The Family error pages (#3083).
+        "family-error.html",
         "hosted-file-unavailable.html",
         "public-about.html",
         "public-privacy.html",
@@ -160,10 +162,34 @@ CONVERTED_GROUPS = {
         "go-live-families.html",
         "production-progress.html",
     ),
+    # A7: the Users pages; part 1, Users, New and Edit user, and a user's
+    # Timeline; part 2, Signed-in sessions, Automation access and its
+    # approval page (#3073).
+    "users": (
+        "users.html",
+        "user-entry.html",
+        "user-timeline.html",
+        "signed-in-sessions.html",
+        "automation-access.html",
+        "automation-approval.html",
+    ),
     # H2: the help centre and its topics, converted from the start (#2614).
     "help": (
         "help-centre.html",
         "help-topic.html",
+    ),
+    # Parish data: Refresh from ParishSoft, which the Campaign setup wizard
+    # visits as its Load step (#3071).
+    "parish": (
+        "source-refresh.html",
+        # A6 slice 1, the ParishSoft pages: Update ParishSoft, and Families
+        # the form cannot open with its refusal (#3072).
+        "update-parishsoft.html",
+        "source-form.html",
+        "source-form-error.html",
+        # A6 slice 2, Ministries with its three tab panels, which only it
+        # draws (#3072).
+        "ministries.html",
     ),
 }
 CONVERTED = tuple(page for pages in CONVERTED_GROUPS.values() for page in pages)
@@ -201,8 +227,20 @@ CONVERTED_PARTS_GROUPS = {
         "go-live-confirm-review.html",
         "production-cancel-review.html",
     },
+    # A7: Automation access's notices region (part 2); the leader reviews
+    # are answers the dialog draws, not includes (#3073).
+    "users": {"automation-notices.html"},
     # H2.
     "help": {"help-leaders.html"},
+    # Parish data: the Load step's status region, drawn only by Refresh
+    # from ParishSoft and the polled fragments that redraw it (#3071).
+    "parish": {
+        "campaign-load-status.html",
+        # A6 slice 2: the shared tabs, drawn by the Timeline and Ministries
+        # alone once Ministries converted, so ui-v1.css no longer draws
+        # them (#3072).
+        "components/tabs.html",
+    },
 }
 CONVERTED_PARTS = set().union(*CONVERTED_PARTS_GROUPS.values())
 # Converted parts no template includes: review answers a view renders into a

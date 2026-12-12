@@ -276,7 +276,10 @@ def add_fields(form, data):
         # A post with a Basic choice may leave it out; absent is Required,
         # as the page draws it.
         required=False,
-        widget=forms.RadioSelect,
+        # The ids the section's binary choice draws its radios with
+        # (choice-pair.html, "families-registered"), so an error summary's
+        # link reaches the first one (admin_editing.summary_errors).
+        widget=forms.RadioSelect(attrs={"id": "families-registered"}),
     )
     form.fields[GROUPS] = forms.TypedMultipleChoiceField(
         label=_("In any of these Family groups"),
@@ -383,11 +386,8 @@ def describe(rule, groups=None):
 
 
 def preview_line(data, rule):
-    """The count preview's words: ``{"count", "emailable", "matches"}``.
-
-    ``rule`` None means the choice is incomplete, and ``count`` then says
-    what is missing (the caller passes that message as ``rule``'s reason).
-    """
+    """The count preview's words for a complete ``rule``:
+    ``{"count", "emailable", "matches"}``."""
     if data is None:
         return {
             "count": str(_("There is no ParishSoft data yet.")),
@@ -410,6 +410,24 @@ def preview_line(data, rule):
     }
 
 
+def posted_line(data, cleaned):
+    """The count preview for a bound section's ``cleaned`` data over
+    ``data`` (the latest snapshot, or None): ``preview_line``'s words for a
+    complete choice. An incomplete choice is counted as nothing, with no
+    words (#3066): the group that lacks a choice says what is missing in
+    its own reserved line (the server's refusal, or the page's live
+    require-one check), so the count line never says it a second time. Its
+    ``reason`` is those words, which hold Create the campaign
+    (campaign-families-v1.js).
+    """
+    rule, _field, message = posted_rule(
+        cleaned, data.groups if data is not None else ()
+    )
+    if rule is None:
+        return {"count": "", "emailable": "", "matches": 0, "reason": str(message)}
+    return preview_line(data, rule)
+
+
 class SectionForm(AdminForm):
     """The section's fields alone, for the count preview's post."""
 
@@ -423,28 +441,31 @@ def section_context(form):
     """What the section's template draws beyond its fields.
 
     ``mode`` is the mode it opens in (Basic unless a bound form chose
-    Advanced), ``line`` the count preview for the shown choice, ``as_of``
-    the snapshot's promotion instant and ``groups`` each offered group's
-    name by id, which the page script maps a preset with.
+    Advanced), ``line`` the count preview for the shown choice
+    (``posted_line``), ``as_of`` the snapshot's promotion instant,
+    ``groups`` each offered group's name by id, which the page script maps
+    a preset with, and ``words`` the section's refusals.
     """
     import json
 
     data = getattr(form, "families_source", None)
     if form.is_bound and hasattr(form, "cleaned_data"):
         mode = "advanced" if form.cleaned_data.get(MODE) == "advanced" else "basic"
-        rule, _field, message = posted_rule(
-            form.cleaned_data, data.groups if data is not None else ()
-        )
+        line = posted_line(data, form.cleaned_data)
     else:
-        mode, rule, message = "basic", campaign_families.DEFAULT, None
-    line = (
-        {"count": str(message), "emailable": "", "matches": 0}
-        if rule is None
-        else preview_line(data, rule)
-    )
+        mode, line = "basic", preview_line(data, campaign_families.DEFAULT)
     return {
         "mode": mode,
         "line": line,
+        # Each group's refusal words, the server's own (posted_rule,
+        # families_rule), which the template gives the groups as their
+        # data-missing-hint and reserved-line size (#3066).
+        "words": {
+            "no_match": NO_MATCH,
+            "no_preset": NO_PRESET_CHOSEN,
+            "no_group": NO_GROUP_CHOSEN,
+            "no_status": NO_STATUS_CHOSEN,
+        },
         "as_of": data.promoted_at if data is not None else None,
         "groups": json.dumps(
             {str(group.id): group.name for group in (data.groups if data else ())}
