@@ -84,8 +84,14 @@ def host_script():
     return HOST.read_text()
 
 
-def executable_stub(bin_dir, name, body):
-    """Write a bash stand-in into a directory that can run it."""
+def executable_stub(bin_dir, name, body, shell="bash"):
+    """Write a stand-in into a directory that can run it.
+
+    Its first line names the shell by path: `env` would be one more program
+    to start for each call. A stand-in that one case calls a hundred times
+    (#3139) runs in `sh`, which starts in half of bash's time; its echo may
+    expand backslashes, so such a body prints an argument with printf.
+    """
     bin_dir.mkdir(parents=True, exist_ok=True)
     probe = bin_dir / "probe"
     if not probe.exists():
@@ -98,7 +104,7 @@ def executable_stub(bin_dir, name, body):
         except PermissionError:
             pytest.skip("the temporary directory cannot run the stand-in programs")
     path = bin_dir / name
-    path.write_text(f"#!/usr/bin/env bash\n{body}\n")
+    path.write_text(f"#!{shutil.which(shell)}\n{body}\n")
     path.chmod(0o755)
 
 
@@ -521,6 +527,10 @@ def test_without_a_timeout_command_nothing_reaches_the_host(tmp_path):
 # restarting postgres answers no `exec`. FAKE_DEBIAN is the Debian release
 # the containers' PostgreSQL is built on (the images' is 13; an empty one
 # names none).
+#
+# A case makes 60 to 200 of these calls, so what every call runs is written
+# with bash's own commands where that reads as well: a `cat`, `tr` or `touch`
+# here is a process per call (#3139).
 FAKE_DOCKER = r"""
 echo "$*" >>"$FAKE_LOG"
 # PS-R-012: a call the stand-in `timeout` did not start has no time limit.
@@ -532,7 +542,7 @@ if [ -n "$FAKE_HANG" ] && [[ "$*" == *"$FAKE_HANG"* ]]; then
     exec /bin/sleep 60
 fi
 stopped="$FAKE_STATE/stopped"
-touch "$stopped"
+: >>"$stopped"
 # FAKE_WEB_DOWN: web is down when the run begins, as after one that failed.
 [ -z "${FAKE_WEB_DOWN-}" ] || grep -qxF web "$stopped" || echo web >>"$stopped"
 all=(postgres valkey web worker scheduler mail-dispatch caddy)
@@ -540,6 +550,12 @@ if [ -e "$FAKE_STATE/retargeted" ] && [ -n "$FAKE_SERVICES_AFTER" ]; then
     read -r -a all <<<"$FAKE_SERVICES_AFTER"
 fi
 last=${*: -1}
+recall() {
+    # recall NAME [DEFAULT]: the line kept in FAKE_STATE/NAME, or DEFAULT.
+    local line=${2-}
+    [ ! -e "$FAKE_STATE/$1" ] || read -r line <"$FAKE_STATE/$1"
+    echo "$line"
+}
 json() {
     recorded=true
     [ -z "$FAKE_BACKUP_UNRECORDED" ] || recorded=false
@@ -560,10 +576,10 @@ json() {
 # the first TIMES calls that begin with CALL, as Docker does when a one-off
 # is gone or on a network: a `rm` still removes the containers it finds.
 # FAKE_SLOW ("SECONDS CALL") makes each such call take that long.
-seconds() { cat "$FAKE_STATE/clock" 2>/dev/null || echo 0; }
+seconds() { recall clock 0; }
 oneoff() {
     [ -n "${FAKE_ONEOFF-}" ] || [ "$(seconds)" -lt "$(
-        cat "$FAKE_STATE/oneoff_ends" 2>/dev/null || echo "${FAKE_ONEOFF_ENDS:-0}")" ]
+        recall oneoff_ends "${FAKE_ONEOFF_ENDS:-0}")" ]
 }
 times() {
     # times NAME MOST: count a use of NAME; whether there were at most MOST.
@@ -589,11 +605,10 @@ if [ -n "${FAKE_ONEOFF_MID-}" ] && [[ "$*" == *" stop postgres valkey" ]] &&
     times mid "${FAKE_ONEOFF_MID% *}"; then
     echo $(($(seconds) + ${FAKE_ONEOFF_MID#* })) >"$FAKE_STATE/oneoff_ends"
 fi
-layout=$(cat "$FAKE_STATE/layout" 2>/dev/null || echo "${FAKE_LAYOUT_RUNNING-}")
+layout=$(recall layout "${FAKE_LAYOUT_RUNNING-}")
 # run_host upper-cases the FAKE_* names it is given.
-upper=$(tr '[:lower:]' '[:upper:]' <<<"$layout")
-networks_var=FAKE_NETWORKS_$upper
-postgres_var=FAKE_POSTGRES_$upper
+networks_var=FAKE_NETWORKS_${layout^^}
+postgres_var=FAKE_POSTGRES_${layout^^}
 pinned() {
     local fake=FAKE_PIN_${1^^} pin=PIN_${1^^}
     echo "${!fake-${!pin}}"
@@ -607,8 +622,7 @@ derived() {
 }
 runs() {
     local fake=FAKE_RUN_${1^^} pin=PIN_${1^^}
-    cat "$FAKE_STATE/image-$1" 2>/dev/null ||
-        echo "${!fake-$(derived "$1" "${!pin}")}"
+    recall "image-$1" "${!fake-$(derived "$1" "${!pin}")}"
 }
 moved() {
     # An `up` recreated SERVICE from the Compose file's image.
@@ -644,15 +658,16 @@ state_of() {
 }
 container() {
     # container SERVICE [MEMBERS]: its `docker inspect` object.
-    local up=true restarting=false health
+    local up=true restarting=false health image
+    image=$(runs "$1")
     running "$1" || up=false
     health=$(state_of "$1")
     [ "$health" != restarting ] || { restarting=true; health=unhealthy; }
     health=', "Health": {"Status": "'$health'"}'
     [[ $health != *none* ]] || health=""
     echo '{"State": {"Running": '"$up"', "Restarting": '"$restarting$health"'},' \
-        '"Config": {"Image": "'"$(runs "$1")"'",' \
-        '"Env": '"$(declares container "$(runs "$1")")${2-}"'}'"${3-}"'}'
+        '"Config": {"Image": "'"$image"'",' \
+        '"Env": '"$(declares container "$image")${2-}"'}'"${3-}"'}'
 }
 if [[ "$*" == *" exec -T "*" postgres psql "* ]] &&
     [ "$(state_of postgres)" = restarting ]; then
@@ -759,11 +774,12 @@ case "$*" in
         [ -e "$FAKE_STATE/postgres_removed" ] || echo id-postgres ;;
     "inspect id-postgres")
         # Without a layout, postgres runs on the networks the file renders.
-        on=${!postgres_var:-$(jq -c '.services.postgres.networks // {}
-            | with_entries(.key |= "stewardship_" + .)' "$FAKE_COMPOSE")}
         # FAKE_POSTGRES_CMD: the command postgres runs until starting
         # postgres and valkey recreates it; then the rendered one (#2625).
-        cmd=$(jq -c '.services.postgres.command // null' "$FAKE_COMPOSE")
+        { read -r on; read -r cmd; } < <(jq -c '.services.postgres
+            | (.networks // {} | with_entries(.key |= "stewardship_" + .)),
+            (.command // null)' "$FAKE_COMPOSE")
+        on=${!postgres_var:-$on}
         [ -z "${FAKE_POSTGRES_CMD:-}" ] || [ -e "$FAKE_STATE/postgres_recreated" ] ||
             cmd=$FAKE_POSTGRES_CMD
         echo "[$(container postgres ', "Cmd": '"$cmd" \
@@ -837,10 +853,8 @@ case "$*" in
             exit 1
         fi
         case "$last" in valkey | caddy) moved "$last" ;; esac
-        for s in "$@"; do
-            grep -vxF -e "$s" "$stopped" >"$stopped.new" || true
-            mv "$stopped.new" "$stopped"
-        done ;;
+        printf '%s\n' "$@" | grep -vxF -f - "$stopped" >"$stopped.new" || true
+        mv "$stopped.new" "$stopped" ;;
     *" ps --services --status running")
         printf '%s\n' "${all[@]}" | grep -vxF -f "$stopped" || true ;;
     *" config --services") printf '%s\n' "${all[@]}" ;;
@@ -955,7 +969,7 @@ case "$*" in
         if [ -n "$FAKE_HBA_RULES" ]; then
             # The source rules (#2111): PostgreSQL's command names the
             # mounted file, and the application services name their documents.
-            jq -n --arg i "$last" --arg c "$(dirname "$FAKE_COMPOSE")" '{services: {
+            jq -n --arg i "$last" --arg c "${FAKE_COMPOSE%/*}" '{services: {
                 web: {image: $i, command: ["runtime", "--config", "\($c)/web.yaml"]},
                 worker: {command: ["runtime", "--config", "\($c)/worker.yaml"]},
                 migration: {profiles: ["migration"],
@@ -983,11 +997,11 @@ case "$*" in
             [ "$role" != mail-dispatch ] || [ -z "$mail" ] ||
                 role_fields=', "bulk_send_batch": '"$mail$latency$window"
             echo '{"deployment": {'"${role_fields#, }"'}}' \
-                >"$(dirname "$FAKE_COMPOSE")/$role.yaml"
+                >"${FAKE_COMPOSE%/*}/$role.yaml"
         done
         # web.yaml keeps its other inputs; only the window and the
         # publication switch are re-rendered.
-        web="$(dirname "$FAKE_COMPOSE")/web.yaml"
+        web="${FAKE_COMPOSE%/*}/web.yaml"
         key=.deployment.export_download_window_minutes
         if [ -n "$minutes" ]; then
             jq "$key = $minutes" "$web" >"$web.new"
@@ -1002,8 +1016,7 @@ case "$*" in
         fi
         rm -f "$web.new"
         if [ -n "$FAKE_RENDER_LAYOUT" ]; then
-            upper=$(tr '[:lower:]' '[:upper:]' <<<"$FAKE_RENDER_LAYOUT")
-            rendered_var=FAKE_COMPOSE_$upper
+            rendered_var=FAKE_COMPOSE_${FAKE_RENDER_LAYOUT^^}
             jq --arg image "$last" '.services.web.image = $image' \
                 <<<"${!rendered_var}" >"$FAKE_COMPOSE"
             echo "$FAKE_RENDER_LAYOUT" >"$FAKE_STATE/rendered"
@@ -1277,12 +1290,19 @@ def run_host(
     # its first answer plus that clock, so a wait passes its limit without
     # taking any time, and a slow machine changes nothing. With the real
     # `timeout`, which measures real time, `date` is the real one as well.
+    # A fraction of a second is a real but shorter wait: the script sleeps
+    # one only between its looks, 50 at most, at a process that is ending,
+    # and that takes real time.
+    read_clock = (
+        'clock=0; [ ! -e "$FAKE_STATE/clock" ] || read -r clock <"$FAKE_STATE/clock"; '
+    )
     executable_stub(
         bin_dir,
         "sleep",
-        'clock="$FAKE_STATE/clock"; [[ "$*" =~ ^[0-9]+$ ]] || exit 0; '
-        'echo $(($(cat "$clock" 2>/dev/null || echo 0) + $1)) >"$clock.new"; '
-        'mv "$clock.new" "$clock"',
+        f'case $* in "" | *[!0-9]*) exec {shutil.which("sleep")} 0.002 ;; esac; '
+        f'{read_clock}echo $((clock + $1)) >"$FAKE_STATE/clock.new"; '
+        'mv "$FAKE_STATE/clock.new" "$FAKE_STATE/clock"',
+        shell="sh",
     )
     if not real_timeout:
         executable_stub(
@@ -1291,8 +1311,8 @@ def run_host(
             f'real={shutil.which("date")}; began="$FAKE_STATE/began"; '
             '[ "$*" = "-u +%s" ] || exec "$real" "$@"; '
             '[ -s "$began" ] || "$real" -u +%s >"$began"; '
-            'clock=$(cat "$FAKE_STATE/clock" 2>/dev/null || echo 0); '
-            'echo $(($(cat "$began") + clock))',
+            f'read -r start <"$began"; {read_clock}echo $((start + clock))',
+            shell="sh",
         )
     # The off-site copy lock and crontabs (#235): util-linux flock is not on
     # every test host, so the stand-in records each call and exits with
