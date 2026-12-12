@@ -1,23 +1,29 @@
 """The Users menu group's pages on the converted base (#3073).
 
-A7 of #2420, part 1: Users, New and Edit user, and a user's Timeline stand
-on admin-page.html in the family look. Each state here loads no ui-v1.css, fits 1366 and
-320 px with no sideways page scroll (the UI conventions' "Product facts":
-every page works at 320 px; a wide table scrolls inside its own region,
-UI-R-030), passes axe in light and dark (UI-A-002), and keeps the heading
-the base draws with its About panel first after it (after a refused form's
-summary). Every family notice has its icon beside its text (UI-R-022), and
-every reserved line keeps its line while empty (UI-R-011). Email Ministry
-leaders' See the email sample is drawn light in the dark scheme, as the
-email is read. The pages' behaviour (deleting in place, the review dialogs,
-the ParishSoft name lookup, the Family pledges designation, the leaders'
-import and email) is test_users_page.py's, test_leader_import_page.py's,
-test_leader_emails_page.py's and test_leader_import_then_email.py's,
-unchanged.
+A7 of #2420: Users, New and Edit user, and a user's Timeline (part 1), and
+Signed-in sessions, Automation access and its approval page (part 2) stand
+on admin-page.html in the family look. Each state here loads no ui-v1.css,
+fits 1366 and 320 px with no sideways page scroll (the UI conventions'
+"Product facts": every page works at 320 px; a wide table scrolls inside
+its own region, UI-R-030), passes axe in light and dark (UI-A-002), and
+keeps the heading the base draws with its About panel first after it (after
+a refused form's summary). Every family notice has its icon beside its text
+(UI-R-022), and every reserved line keeps its line while empty (UI-R-011).
+Email Ministry leaders' See the email sample is drawn light in the dark
+scheme, as the email is read. The pages' behaviour (deleting in place, the
+review dialogs, the ParishSoft name lookup, the Family pledges designation,
+the leaders' import and email, signing a session out, revoking, the
+notices' acknowledgements and the approval's code gate) is
+test_users_page.py's, test_leader_import_page.py's,
+test_leader_emails_page.py's, test_leader_import_then_email.py's,
+test_signed_in_sessions.py's, test_automation.py's and
+test_editor_gates.py's, unchanged.
 """
 
 import pytest
 
+from . import automation_components as automation
+from . import signed_in_components as signed_in
 from . import user_components as users
 from . import user_timeline_components as timelines
 from .test_admin_notices import open_page
@@ -34,6 +40,9 @@ NEW = "New user"
 EDIT = "Edit user"
 # The sample user's Name, the Timeline's heading.
 NAMED = "Adams, Ann"
+SESSIONS = "Signed-in sessions"
+ACCESS = "Automation access"
+APPROVAL = "Approve an automation session"
 # Each page state and its heading: Users with every table (sorted), with
 # only the reader (nothing to import or email), with a Family pledges
 # designation, with wide leader rows, with its leaders unread (the part's
@@ -41,7 +50,11 @@ NAMED = "Adams, Ann"
 # Ministries) and with a queued email; New user, blank and refused; Edit
 # user for a Ministry leader with a disabled sign-in account, for the only
 # Administrator (the roles locked) and for a designated Staff user; a
-# user's Timeline, alone and as a Member of three Families.
+# user's Timeline, alone and as a Member of three Families; Signed-in
+# sessions, and one whose Sign out found its session already ended;
+# Automation access with its live sessions, with its ended ones too and
+# with two automation notices; and the approval page's code entry, a
+# refused code, the review and the approved result.
 PAGES = {
     users.LIST: USERS,
     users.SINGLE: USERS,
@@ -57,11 +70,21 @@ PAGES = {
     users.EDIT_PLEDGES: EDIT,
     timelines.PAGE: NAMED,
     timelines.FAMILIES: NAMED,
+    signed_in.PAGE: SESSIONS,
+    signed_in.ALREADY_ENDED: SESSIONS,
+    automation.ACCESS: ACCESS,
+    automation.ACCESS + "?ended=yes": ACCESS,
+    automation.NOTICES_PAGE + "?two=1": ACCESS,
+    automation.APPROVAL: APPROVAL,
+    automation.REFUSED: APPROVAL,
+    automation.REVIEW: APPROVAL,
+    automation.APPROVED: APPROVAL,
 }
 # The states that draw one family notice: Email Ministry leaders with no
-# current campaign with Ministries (information) and Edit user with a
-# disabled sign-in account (danger).
-NOTICED = {users.EMAILS_UNAVAILABLE, users.EDIT}
+# current campaign with Ministries (information), Edit user with a
+# disabled sign-in account (danger) and the approval's review, whose
+# warning to approve only a code you started is a danger notice.
+NOTICED = {users.EMAILS_UNAVAILABLE, users.EDIT, automation.REVIEW}
 # What only that state says, so a fixture that stops drawing its state
 # fails here rather than passing on a page without it.
 SAYS = {
@@ -70,6 +93,13 @@ SAYS = {
     users.EDIT: "is disabled and can't sign in",
     users.EDIT_ONLY: "Sign-in activity",
     timelines.FAMILIES: "This Family's form records are unavailable right now",
+    signed_in.PAGE: "zed@example.org",
+    automation.ACCESS + "?ended=yes": "Your ended sessions",
+    automation.NOTICES_PAGE + "?two=1": "A command was turned away",
+    automation.APPROVAL: "Enter the user code",
+    automation.REFUSED: "That code does not match a pending request",
+    automation.REVIEW: "Approve only a code you started",
+    automation.APPROVED: "can now act as you",
 }
 
 # The page's own layout, as test_parishsoft_pages.py reads it: whether a
@@ -147,8 +177,57 @@ def test_a_users_page_fits_and_passes_axe_on_the_family_base(
     }
     if path in SAYS:
         assert SAYS[path] in page.locator(".users-page").inner_text()
+    # The already-ended answer is a hidden line the dialog announces, which
+    # inner_text cannot see; it must be drawn.
+    if path == signed_in.ALREADY_ENDED:
+        assert page.locator("[data-confirm-announce]").count() == 1
     assert axe_violations(page, axe_source) == []
     assert problems == []
+
+
+# Each session table's scroll region at 1366 px: whether it scrolls
+# sideways, and each row action whose right edge passes the region's
+# visible box (0.5 px for subpixel rounding).
+FIT = """(region) => {
+  const box = document.querySelector('#' + region + ' .table-scroll');
+  const right = box.getBoundingClientRect().left + box.clientLeft + box.clientWidth;
+  return {
+    scrolls: box.scrollWidth > box.clientWidth,
+    hidden: [...box.querySelectorAll('.table-actions button')]
+      .filter((b) => b.getBoundingClientRect().right > right + 0.5)
+      .map((b) => b.textContent.trim() || b.title),
+  };
+}"""
+
+
+@pytest.mark.parametrize(
+    "path,regions",
+    [
+        (automation.ACCESS + "?ended=yes", ("live-table", "ended-table")),
+        (signed_in.PAGE, ("sessions-table",)),
+    ],
+)
+def test_the_session_tables_fit_beside_the_sidebar_at_1366(
+    page, component_origin, path, regions
+):
+    """The UI conventions' "Table fit and row height": at 1366 px, beside
+    the sidebar, each session table fits its panel with no sideways scroll,
+    so every Revoke and Sign out is in view, with the fixture's long
+    Administrator address and space-less label (cut short) and the ended
+    table's How it ended wrapping between words (#3073). Measured in the
+    Linux image too, whose fonts are wider than macOS's."""
+    open_page(page, component_origin, path, width=1366)
+    styled(page)
+    for region in regions:
+        assert page.evaluate(FIT, region) == {"scrolls": False, "hidden": []}, region
+    if path.startswith(automation.ACCESS):
+        # The long address really is in the table, cut short but whole in
+        # its title and to screen readers.
+        cell = page.locator("#live-table tbody .cell-ellipsis").filter(
+            has_text=automation.OTHER_EMAIL
+        )
+        assert cell.get_attribute("title") == automation.OTHER_EMAIL
+        assert cell.evaluate("e => e.scrollWidth > e.clientWidth")
 
 
 # The sample's computed colour scheme and background, and the page's

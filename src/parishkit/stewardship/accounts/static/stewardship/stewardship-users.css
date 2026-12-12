@@ -1,7 +1,8 @@
 /*
  * The Users menu group's pages on the converted Admin base, in the family
- * look (#3073, A7 of #2420; part 1): Users, New and Edit user, and a
- * user's Timeline.
+ * look (#3073, A7 of #2420): Users, New and Edit user, and a user's
+ * Timeline (part 1); Signed-in sessions, Automation access and its
+ * approval page (part 2).
  *
  * Each page wraps its content after the About panel in .users-page, and
  * every rule here is held to it, so nothing reaches another converted page.
@@ -18,7 +19,10 @@
  * Name's help and the Email's error each one line, cut short. The shared
  * partials (the table navigator, sort headings, row actions, the selection
  * bar, the cells cut short, the review and confirmation dialogs, the
- * status lines and the email's copy) are stewardship-parts.css's. Behaviour
+ * status lines and the email's copy) are stewardship-parts.css's. Signed-in
+ * sessions and Automation access are family panels round their table
+ * regions, Automation access's notices one more; each approval state is
+ * one panel, the review's facts a list of label and value. Behaviour
  * stays in ui-v1.js, users-v2.js and live-status-v1.js, through data
  * attributes. Linked from these pages' head blocks only; tokens only
  * (test_converted_pages.py). Specification: docs/specs/stewardship/ui/spec.md,
@@ -118,3 +122,65 @@
    fields' size. */
 .users-page .timeline-summary .panel-body > p { font-size: var(--text-md); }
 .users-page .timeline-summary .panel-body > p:last-child { margin-bottom: 0; }
+
+/* ---- Signed-in sessions and Automation access ------------------------------ */
+
+/* A region drawn empty (no automation notices pending; ended sessions not
+   asked for) keeps its place in the page, so an in-place redraw fills it,
+   but takes no step: its end margin cancels the column's gap after it.
+   With nothing in it the page's heading, not the region, takes focus
+   after a redraw (ui-v1.js). "Empty" is "no element inside", not :empty,
+   so whitespace a template leaves in the region still counts as empty. */
+.users-page > :is([data-in-place-region], [data-table-region]):not(:has(*)) { margin-bottom: calc(-1 * var(--s4)); }
+/* A session's host, a short identifier, on one line. The sessions'
+   tables have many columns of one-line times (Approved over Expires in
+   one of them), so their cells sit a little closer than other tables' and
+   the whole table, Actions included, fits beside the sidebar at desktop
+   widths; a narrow screen scrolls it in its region (UI-R-030). */
+.users-page .automation-table code { white-space: nowrap; }
+.users-page .automation-table :is(th, td) { padding-inline: var(--s2); }
+.users-page .automation-table :is(th, td):first-child { padding-inline-start: var(--s4); }
+/* A long Administrator email or session label is cut short, whole in its
+   title and to screen readers, as on Users (#952), so a real address never
+   pushes Revoke out of view; the Administrator's " (you)" stays beside
+   it, on its line. The ended table's How it ended wraps between
+   words, never within one, so the table fits beside the sidebar too. */
+.users-page .automation-table tbody th { white-space: nowrap; }
+.users-page .automation-table .cell-ellipsis { display: inline-block; max-width: 10rem; vertical-align: top; }
+/* Approved over Expires: the heading's two sort controls sit one above
+   the other, so each is a 24 px target (WCAG 2.5.8), as in the review
+   work tables (stewardship-review.css). */
+.users-page .automation-table .stacked-heading .sort-link { min-height: 24px; }
+/* Include ended sessions, over the live table. */
+.users-page #automation-filter { margin: 0; }
+/* The automation notices: what they mean, folded under the heading, then
+   one notice a line with its Acknowledge under it. */
+.users-page details.inline-help { margin: 0 0 var(--s3); font-size: var(--text-md); }
+.users-page details.inline-help > summary { min-height: 1.5rem; color: var(--accent-text); font-weight: 600; cursor: pointer; }
+.users-page details.inline-help > p { margin: var(--s2) 0 0; }
+.users-page .automation-notice-list { margin: 0 0 var(--s4); padding: 0; list-style: none; font-size: var(--text-md); }
+.users-page .automation-notice-list > li { padding: var(--s3) 0; border-bottom: 1px solid var(--border); }
+.users-page .automation-notice-list .inline-form { display: block; margin-top: var(--s2); }
+.users-page #automation-notices .panel-body > p { font-size: var(--text-md); }
+
+/* ---- Approve an automation session ------------------------------------- */
+
+/* The review: its warning, the request's facts and the full-scope line a
+   step apart; the fields, then Approve and Cancel. */
+.users-page .approval-review .panel-body > .notice { margin: 0 0 var(--s5); }
+.users-page .approval-review .panel-body > p { font-size: var(--text-md); }
+/* The request's facts: each label beside its value, or over it on a
+   phone; a long label or address wraps within the column. */
+.users-page .approval-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--s2) var(--s5); margin: 0 0 var(--s5); font-size: var(--text-md); }
+.users-page .approval-facts dt { color: var(--text-muted); }
+.users-page .approval-facts dd { margin: 0; font-weight: 500; overflow-wrap: anywhere; }
+@media (max-width: 30rem) {
+  .users-page .approval-facts { grid-template-columns: minmax(0, 1fr); row-gap: 0; }
+  .users-page .approval-facts dd:not(:last-child) { margin-bottom: var(--s3); }
+}
+.users-page #automation-days { max-width: 8rem; }
+.users-page #automation-code { max-width: 16rem; }
+.users-page .panel-body > p.approval-cancel { margin: var(--s3) 0 0; }
+/* Code entry: Continue, its reserved hint under it. */
+.users-page #automation-code-hint { margin: var(--s2) 0 0; }
+.users-page section[role=status] .panel-body > p { font-size: var(--text-md); }

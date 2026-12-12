@@ -41,9 +41,12 @@ def test_access_lists_every_live_session_first(two_admins, google):  # noqa: F81
     page = other.get(ACCESS)
     assert page.status_code == 200
     html = page.content.decode()
-    # The first table on the page is the live one (#621).
-    assert html.split("<table", 1)[1].startswith(
-        '><caption id="automation-live-caption">'
+    # The first table on the page is the live one (#621); its opening tag
+    # (its family classes, #3073) ends at its caption.
+    assert (
+        html.split("<table", 1)[1]
+        .split(">", 1)[1]
+        .startswith('<caption id="automation-live-caption">')
     )
     assert "admin@example.org" in html
     assert "launch &lt;assistant&gt;" in html
