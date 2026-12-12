@@ -70,9 +70,10 @@
 
 /* The fields, one after another in the panel's body. */
 .users-page .user-entry .panel-body > .field:last-child { margin-bottom: 0; }
-/* Edit's Email, which never changes: its label and the address. */
+/* Edit's Email, which never changes: its label and the address, whole, a
+   long one on two lines on a phone. */
 .users-page .user-entry .field-label { margin: 0; font-size: var(--text-md); font-weight: 600; }
-.users-page .user-entry .user-email { margin: 0; font-size: var(--text-md); }
+.users-page .user-entry .user-email { margin: 0; font-size: var(--text-md); overflow-wrap: anywhere; }
 .users-page .user-entry .field > .notice { margin-top: var(--s2); }
 /* New's Name help line says what the Email's lookup found (#952). It is one
    line high in every state, cut short with an ellipsis (whole in its title
