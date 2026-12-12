@@ -1,9 +1,18 @@
-{% extends 'stewardship/admin-base.html' %}{% load i18n stewardship %}
+{% extends 'stewardship/admin-page.html' %}{% load i18n static stewardship %}
 {% block title %}{% translate "Testing responses" %}{% endblock %}
-{% block content %}
-<h1>{% translate "Testing responses" %}</h1>
+{% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-go-live.css' %}">{% endblock %}
+{% block heading %}{% translate "Testing responses" %}{% endblock %}
+{% block data_line %}{{ campaign.active_configuration.name }}{% endblock %}
+{% block content %}{% comment %}
+Testing responses (go_live_views.testing_families), a sub-page of Go live's Check
+step. A converted page (#2775, A5c part 5 of #2420): the family look on
+admin-page.html, which draws the heading and the campaign's name on its
+data line. The table, its navigator and sort headings are the shared
+partials stewardship-parts.css draws; stewardship-go-live.css spaces the
+page inside its .go-live-page wrapper.
+{% endcomment %}
 {% aboutpage "go-live-families" %}<p>{% translate "Families that still have Testing responses to delete. Cleanup deletes their Testing responses, not the Families themselves or the Family codes they will use after go-live." %}</p>{% endaboutpage %}
-<p>{{ campaign.active_configuration.name }}</p>
+<div class="go-live-page">
 {% translate "Testing responses pages" as navigator_label %}
 <div id="{{ table.anchor }}" data-table-region>
 {% include "stewardship/table-navigator.html" with table=table label=navigator_label %}
@@ -12,4 +21,4 @@
 </tbody></table></div>
 {% include "stewardship/table-navigator.html" with table=table label=navigator_label %}
 </div>
-{% endblock %}
+</div>{% endblock %}
