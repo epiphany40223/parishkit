@@ -18,7 +18,6 @@ from .test_components import axe_violations
 from .test_family_financial import financial_form
 from .test_family_pages import paged_form
 from .test_family_response import (
-    answer,
     expect,
     household,
     member_field,
@@ -206,7 +205,6 @@ def test_review_of_a_member_with_a_request_has_no_groups(page, component_origin)
     """A household request is shown alone, as before."""
     prepare(page, component_origin, form=paged_form())
     household(page, "moved_household")
-    answer(page)
     pledge(page, "0")
     assert review(page)
     member = page.locator(".review-panel").filter(

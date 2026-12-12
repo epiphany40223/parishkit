@@ -5,7 +5,6 @@ from copy import deepcopy
 import pytest
 
 from .test_family_response import (
-    answer,
     expect,
     form_payload,
     household,
@@ -263,7 +262,6 @@ def test_terminal_choice_omits_all_in_step_ministry_edits(page, component_origin
         ),
     ).check()
     household(page, "moved_household")
-    answer(page)
     assert page.get_by_text("Ministry participation", exact=True).count() == 0
     review(page)
     assert "Food pantry" not in page.locator("main").inner_text()

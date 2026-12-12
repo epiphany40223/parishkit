@@ -264,12 +264,14 @@ Steps are assembled from enabled modules:
 2. Family census, when enabled.
 3. One Member page per current active Member when census or Ministry
    stewardship is enabled; its census and Ministry subsections appear only when
-   their respective modules are enabled. The Member census and Ministry
-   introductions appear on the first Member page only: the Member census
-   introduction at the top of the page, and the Ministry introduction just
-   above that Member's Ministry participation card, which it describes
-   (above the open Ministry choices of a Member without a card, or where
-   they would be, for a Member without them). Their defaults are
+   their respective modules are enabled. The Member census introduction
+   appears at the top of the first Member page only. The Ministry
+   introduction appears once, on the first Member page with Ministry
+   choices, just above that Member's Ministry participation card, which it
+   describes (above the open Ministry choices of a Member without a card);
+   a Member who moved out or died never shows it
+   ([household question](#household-question),
+   [#3051](https://github.com/epiphany40223/parishkit/issues/3051)). Their defaults are
    one short paragraph each. On a 390×844 phone with the default
    introductions, the page's first control is visible without scrolling; on
    a page with a summary card, the whole All correct answer is, also when
@@ -439,14 +441,18 @@ shown to Families. For a non-terminal Member, census fields are:
   required text.
 
 A Member's page groups these fields in panels, each with its heading
-([#2668](https://github.com/epiphany40223/parishkit/issues/2668)):
+([#2668](https://github.com/epiphany40223/parishkit/issues/2668)): for an
+existing Member, first the [household question](#household-question), whose
+heading is the question itself
+([#3051](https://github.com/epiphany40223/parishkit/issues/3051)); then
 **Name** (first, middle and last name, then a "More name fields" disclosure
 holding prefix, suffix, nickname and maiden name), **About** the person (the
 heading follows the first name as it is typed, on one line that ends in an
-ellipsis for a long name, so typing moves nothing; then the
-household question below, birth date, gender, marital status and language),
-**Contact** (email, then mobile, home and work phone), and then the
-Member's [Ministry participation](#ministry-stewardship) card. The page's own heading,
+ellipsis for a long name, so typing moves nothing; then birth date, gender,
+marital status and language), **Contact** (email, then mobile, home and work
+phone), and then the Member's
+[Ministry participation](#ministry-stewardship) card. A proposed Member has
+no household question, so its page starts with Name. The page's own heading,
 the Member's name, follows the first and last name the same way: one line
 that ends in an ellipsis for a long name, its text still the whole name for
 screen readers, so typing never moves the field being typed in
@@ -454,13 +460,16 @@ screen readers, so typing never moves the field being typed in
 
 An existing Member's page starts with a summary card, "What the parish has"
 ([#2668](https://github.com/epiphany40223/parishkit/issues/2668)): the
-household answer, birth date, marital status, language, email and mobile
-phone, and every other field the form marks (Updated, awaiting parish
-review, or Added by the parish), each with its mark. The card asks "Are
-these details right?", answered **All correct** or **Change details**.
-Change details shows the Name, About and Contact panels directly after the
-card; All correct hides them again, keeps any edit made meanwhile, and the
-card then lists the edited fields as Updated. A field that shows an error
+household answer, always first and in the words of the question's first
+answer ("Household: Lives in this household",
+[#3051](https://github.com/epiphany40223/parishkit/issues/3051)), then birth
+date, marital status, language, email and mobile phone, and every other
+field the form marks (Updated, awaiting parish review, or Added by the
+parish), each with its mark. The card asks "Are these details right?",
+answered **All correct** or **Change details**. Change details shows the
+household question and the Name, About and Contact panels directly after
+the card; All correct hides them again, keeps any edit made meanwhile, and
+the card then lists the edited fields as Updated. A field that shows an error
 when All correct hides it is listed with that error, and the status line
 asks the Family to fix it under Change details instead of saying "Marked
 correct" (Next would stop on it anyway). Ministry participation follows
@@ -547,19 +556,89 @@ and required ([conditional fields](../ui-conventions/spec.md#conditional-fields)
 [#1674](https://github.com/epiphany40223/parishkit/issues/1674)). The answer is
 one value, a date or Unknown, so a date is never sent with Unknown.
 
-Two mutually exclusive terminal choices precede the remaining fields, as the
-"Household" question at the top of About, answered with three radio buttons
-("Lives in this household", "Has moved out of this household", "Has died"):
+### Household question
+
+Two mutually exclusive terminal choices precede the remaining fields. They
+are the household question, the first panel under Change details, before
+Name, since its answer decides whether anything else on the page applies
+([#3051](https://github.com/epiphany40223/parishkit/issues/3051)). The
+panel's heading is the question, "Does this person still live in this
+household?", which also names its group of three radio buttons ("Lives in
+this household", "Has moved out of this household", "Has died"), so the
+panel never reads "Household" twice:
 
 - this person is no longer a member of this Family household; or
 - this person is deceased, with optional death date.
 
-Selecting either requires confirmation in a dialog ("Mark *name* as moved
-out?" or "Record that *name* has died?"; "Keep as it was" or Escape keeps
-the earlier answer), disables/skips all other census and
-Ministry inputs for that Member, and creates a manual semantic request. Prior
-in-step edits are ignored on final payload. A Family may mark every current
-Member terminal and still submit so Staff can resolve the household.
+Every change of answer is confirmed in place, not in a dialog
+([#3051](https://github.com/epiphany40223/parishkit/issues/3051)). Directly
+after the radios, one line says what will happen, followed by a button that
+confirms it:
+
+- moved out: "The parish office will review this move before updating its
+  records. Nothing else for *name* on this page will be sent.", with the
+  button "*name* moved out";
+- died: "The parish office will review this before updating its records.
+  Nothing else for *name* on this page will be sent.", with the button
+  "*name* has died";
+- "Lives in this household", once moved out or died is confirmed: "The rest
+  of *name*’s page will come back and be sent.", with the button "*name*
+  still lives here".
+
+When the Member has a Ministry card, the line names it: "Nothing else for
+*name* on this page, including ministries, will be sent." or "The rest of
+*name*’s page, including ministries, will come back and be sent." *Name* is
+the Member's name as the form holds it, following a name typed meanwhile.
+The button is the primary (green) style: the answer is a request the parish
+reviews and the Family can reverse until it submits, so it is not a
+destructive action
+([UI-R-020](../../ui-conventions/spec.md#buttons-and-status),
+[button emphasis](../ui-conventions/spec.md#button-emphasis)); red stays
+for "Remove proposed member". The button is described by the line. The
+line is a polite live region, and the question names the radio group only
+(its panel is not a second region of the same name), so it is read once.
+
+Choosing an answer only shows its line and button, so arrow keys move
+between the radios, the wrap-around included, without confirming or undoing
+anything. Choosing the answer the form holds again drops the waiting one,
+and so does the card's All correct, which affirms "Household: Lives in this
+household". While an answer waits for its button, a rebuilt form keeps it,
+and Next and Review stop on it, so it is never silently left out: the line
+then says what to do, with the error look ("Choose “*name* has died” to
+confirm, or choose Lives in this household."), and the button takes focus.
+The line is that stop's one visible notice
+([#295](https://github.com/epiphany40223/parishkit/issues/295)); Review's
+note naming the question and its page is for screen readers.
+
+Beside the card, the line and button sit in room reserved for every wording
+the line can show, the stop's included, so showing, changing or dropping
+them moves nothing ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)).
+The room is sized with the name as the page was drawn, since resizing it
+while the name is edited would move the Name panel below it
+([#2679](https://github.com/epiphany40223/parishkit/issues/2679)). A name
+lengthened since then can need one more line, which pushes down only what
+follows the room, never the radios; a line already shown follows the name
+as it is typed, and the window scrolls by any change in height, so the
+field being typed in stays still.
+
+Pressing the button for moved out or died disables/skips all other census
+and Ministry inputs for that Member: the card, the other panels and the
+Ministry card are no longer drawn, and the page shows only the question,
+the same line (without the button, announced once drawn) and, for a death,
+the optional death date. It creates the same manual semantic request as
+before. There the room is reserved for the line's wordings but not the
+button, which appears after the radios and pushes only the death date down,
+so no blank gap sits between the line and the date. Prior in-step edits
+are ignored on the final payload, but kept: pressing "*name* still lives
+here" undoes the answer, and the card, the panels and the edits come back.
+A death date typed before an undo comes back when "Has died" is confirmed
+again. Because content above the question goes or comes back, the chosen
+answer stays in view and focused, but near the top of the page it can move
+up rather than staying under the pointer. As after any change that redraws
+the page around the control the Family used, the page then keeps only the
+height its scroll position needs, so no long blank page remains below. A
+Family may mark every current Member terminal and still submit so Staff can
+resolve the household.
 
 ## Proposed Members
 
