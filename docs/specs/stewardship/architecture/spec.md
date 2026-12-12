@@ -438,7 +438,11 @@ lifetime.
 
 While a Family form is visible, the conforming client schedules a CSRF-protected
 activity keepalive after keyboard, input, pointer, or touch interaction, at most
-once every five minutes. Merely focusing a tab, receiving a timer event, or
+once every five minutes. Two exceptions keep a Family who is still working
+signed in: the session-ending warning's Stay signed in button sends one at
+once, and one that fails while that warning shows is retried about 30
+seconds later, since the server paces only successful renewals
+([#3086](https://github.com/epiphany40223/parishkit/issues/3086)). Merely focusing a tab, receiving a timer event, or
 leaving it visible does not cause the supplied client to send one. The server
 does not treat the client's activity claim as trustworthy or attempt to prove a
 human interaction: any correctly authenticated, CSRF-valid keepalive within the

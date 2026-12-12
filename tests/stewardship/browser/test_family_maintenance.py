@@ -55,10 +55,10 @@ def test_a_form_load_during_maintenance_offers_a_retry(page, component_origin, t
     expect(message).not_to_contain_text("answers")
     retry = page.get_by_role("button", name="Try again")
     expect(retry).to_be_visible()
-    # The screen keeps exactly one h1, the campaign's name (#2648).
+    # The screen keeps exactly one h1 (#2648), the maintenance page's (#3086).
     expect(page.get_by_role("heading", level=1)).to_have_count(1)
     expect(page.get_by_role("heading", level=1)).to_have_text(
-        page.locator(".fam-campaign").inner_text()
+        "Sorry, the site is temporarily unavailable"
     )
     retry.click()
     expect(page.locator("[data-step-link]").first).to_be_attached()
@@ -114,5 +114,7 @@ def test_a_session_ending_after_a_maintenance_refusal_says_nothing_was_submitted
     button.click()
     notice = page.locator("#session-expired")
     expect(notice).to_be_visible()
-    expect(notice).to_contain_text("Unsubmitted changes have not been saved.")
-    expect(notice).not_to_contain_text("If you just submitted")
+    expect(notice).to_contain_text(
+        "Answers you had not submitted were not sent to the parish."
+    )
+    expect(notice.get_by_text("If you just submitted")).to_be_hidden()

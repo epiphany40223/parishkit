@@ -138,6 +138,16 @@ invitation never meets an unexplained extra click (#466). Only when the form
 cannot be loaded, or the site is
 [closed for maintenance](../admin-portal/spec.md#family-portal-maintenance),
 does the page say so and offer a **Try again** button that loads it again.
+A failed load is a failure
+([UI-R-022](../../ui-conventions/spec.md#buttons-and-status),
+[#3086](https://github.com/epiphany40223/parishkit/issues/3086)): its first-level
+heading is "The form didn't load", a warning notice says what happened, the
+full-width **Try again** button follows it, and **Cancel and sign out** is a
+quiet link under it, so only one action is emphasized. Closed for maintenance
+has the heading of the
+[maintenance page](../admin-portal/spec.md#family-portal-maintenance),
+"Sorry, the site is temporarily unavailable", with the same button and link.
+Keyboard focus moves to the heading.
 
 One server response supplies a normalized baseline/effective form payload,
 the enabled step definitions, and the server-issued baseline reference defined
@@ -165,23 +175,77 @@ answers, using the rate-limited
 Passive presence polling does not extend the session, though each heartbeat
 does advance the Family's durable
 [engagement record](../data/spec.md#family-engagement) to the furthest form
-step reached. The expiry warning offers
-continued interaction when the idle deadline can still be refreshed and states
-when the absolute four-hour deadline cannot be extended. When the session ends,
-a single red notice says so (and that unsubmitted changes were not saved, or,
-after an uncertain submission, to sign in again to check it) with one "Sign in
-again" link; in Testing it sits below the Testing banner, which is always the
-top-most bar, above the page title. The tab shows it when its own timer runs
-out, or as soon as the server answers one of its requests (a form load,
-Submit, keepalive, or the presence beat it sends every 30 seconds while
-visible) that the session has ended, so a session the server ends early,
-such as one
-[Open form](../reports/spec.md#open-form) started whose opener has lost
-Open form, shows the notice within about 30 seconds even while the Family is
-only typing. A question the form was asking closes
-unanswered and changes nothing. That screen, like a form that could not load
-or a site closed for maintenance, keeps one first-level heading: the
-campaign's name.
+step reached.
+
+Five minutes before the session's nearer deadline, a warning notice shows
+just above the sticky button row, part of the same bar (at the screen's
+foot on a screen without the row), so it is in view wherever the Family has
+scrolled; it takes no focus. A polite status says its words whole when it
+appears or changes kind, then only the minutes left ("4 minutes left.") as
+each minute passes. It grows the bar upwards over the page: the page, the
+scroll position and the bar's buttons do not move, and the page's scroll
+padding grows with it, so a focused field is never hidden under it
+([#3086](https://github.com/epiphany40223/parishkit/issues/3086)). The band
+itself does appear and close over what lies under it, which
+[UI-R-011](../../ui-conventions/spec.md#controls-and-saving) does not allow;
+Stewardship's UI conventions record it, with the reasons, as a
+[named exception](../ui-conventions/spec.md#no-layout-shift). So a press
+meant for the page never lands on the band, nor a double tap's second tap on
+what was under it, a pointer press that starts inside the band's box within
+half a second after it appears or closes is ignored. It counts down in whole
+minutes:
+
+- **The idle deadline:** "You'll be signed out in 5 minutes unless you keep
+  working. Your answers aren't sent until you submit." Its **Stay signed in**
+  button sends the keepalive at once (a press while an automatic one is
+  under way waits for its answer); while it runs, the button is busy and a
+  line above it says "Keeping you signed in…" beside the shared spinner
+  ([UI-R-023](../../ui-conventions/spec.md#buttons-and-status)). When the
+  returned deadline is more than five minutes away the warning closes;
+  when the renewal brings the idle deadline up to the four-hour limit, the
+  warning becomes the four-hour one below. Either way keyboard focus, if it
+  was on the button, returns to where it was before the button, or else to
+  the page's heading. A refused keepalive ends the session as below; any
+  other failure keeps the warning and says, above the button, "Your session
+  couldn't be extended. Check your connection, then try again.", and the
+  automatic keepalive is then retried about 30 seconds later rather than
+  five minutes later, so a Family who keeps working stays signed in.
+- **The four-hour limit,** when it is the binding deadline (the idle
+  deadline, which never passes it, has reached it): "You'll be signed
+  out in 5 minutes, when your session reaches its four-hour limit. Your
+  answers aren't sent until you submit." There is no Stay signed in button,
+  since nothing can extend that limit. Only this warning mentions it.
+
+When the session ends, the form is emptied and the screen says so: its one
+first-level heading is "Your session has ended", which takes keyboard focus;
+in Testing it sits below the Testing banner, which is always the top-most
+bar. A single error notice gives the reason, as far as the tab knows it:
+
+- the idle deadline passed: "You were signed out after an hour without
+  activity.";
+- the four-hour limit passed: "Your session reached its four-hour limit, so
+  you were signed out.";
+- the server ended it first: "You are no longer signed in. You may have
+  signed out in another tab or window."
+
+The notice then says "Answers you had not submitted were not sent to the
+parish.", or, after an uncertain submission, "If you just submitted, sign in
+again to check your last submission time." A line says how ("To continue, use
+the personal link in your invitation email, or your Family code.") above a
+full-width **Sign in again** button to the sign-in page, the Family code
+page ([UI-R-003](../../ui-conventions/spec.md#pages-and-navigation)). An
+[Open form](../reports/spec.md#open-form) session's ended screen is the same
+for now. The tab shows the screen when its own timer runs out, or as soon as
+the server answers one of its requests (a form load, Submit, keepalive, or
+the presence beat it sends every 30 seconds while visible) that the session
+has ended, so a session the server ends early, such as one
+[Open form](../reports/spec.md#open-form) started whose opener has lost Open
+form, ends within about 30 seconds even while the Family is only typing. A
+refusal within a minute of a deadline is read as that deadline passing,
+since the tab's clock trails the server's by the time the page took to load
+and start, which on a slow phone can be many seconds. A page whose deadlines
+cannot be read gives the server's reason. A question the form was asking
+closes unanswered and changes nothing.
 
 Each step is its own page. Back/Next controls preserve the in-memory state,
 move focus to the step heading, and never send the response; Next on every page
