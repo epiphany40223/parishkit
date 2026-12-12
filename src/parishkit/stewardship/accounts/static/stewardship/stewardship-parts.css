@@ -248,8 +248,10 @@ fieldset.schedule-series:has(input[type=radio][aria-invalid="true"]) { border-co
 /* Every converted page with a paged or sortable table draws these: the
    Response dashboard (#2759), the review worklists (#2767) and the Mail
    pages (#2766). They keep the Reports sheet's look, which the Response
-   dashboard has on main. */
-.table-nav { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2) var(--s4); margin: var(--s3) 0; font-size: var(--text-sm); color: var(--text-muted); }
+   dashboard has on main. The line is as tall as its controls, so one with
+   only the count (a table that fits one page, #3147) is as tall as one
+   with controls and the table under it never moves (UI-R-011). */
+.table-nav { min-height: var(--control-h-sm); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2) var(--s4); margin: var(--s3) 0; font-size: var(--text-sm); color: var(--text-muted); }
 .table-nav .table-count { margin: 0; }
 .table-nav-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
 .table-nav-controls form { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin: 0; }

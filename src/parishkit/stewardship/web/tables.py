@@ -5,11 +5,13 @@ several tables can page independently on one page: ``page`` (a 1-based page
 number), ``size`` (rows per page, one of ``PAGE_SIZES`` or ``all``) and
 ``sort`` (one of the table's whitelisted sort tokens, see ``Sorting``). The
 template include ``stewardship/table-navigator.html`` renders the matching
-controls above and below a table, the ``sort_heading`` template tag renders
-each sortable column heading, and ``ui-v1.js`` adds row selection for tables
-that offer bulk actions and re-sorts or re-pages a table in place, without a
-full page load, when its template wraps it in a ``data-table-region`` element
-with the table's ``anchor`` id (see the admin-portal spec).
+controls above and below a table (only the count, above, while the whole
+table fits one page: ``TablePage.fits``, #3147), the ``sort_heading``
+template tag renders each sortable column heading, and ``ui-v1.js`` adds row
+selection for tables that offer bulk actions and re-sorts or re-pages a table
+in place, without a full page load, when its template wraps it in a
+``data-table-region`` element with the table's ``anchor`` id (see the
+admin-portal spec).
 
 A table whose filters are public travels in the query string (``method``
 "get"): navigator and heading controls are plain links and a GET form. A
@@ -291,6 +293,25 @@ class TablePage:
         return self.first_index + len(self.rows) - 1 if self.rows else 0
 
     @property
+    def _offered(self):
+        """The page sizes the table offers, smallest first, the one in use too."""
+        return sorted({*self.sizes, *([self.size] if self.size else [])})
+
+    @property
+    def fits(self):
+        """Whether the whole table fits the smallest page size it offers (#3147).
+
+        The navigator then shows only the count, above the table: no control
+        could do anything. It is the smallest size that decides, not the one
+        in use, so a reader who chose a larger one can still go back. A count
+        that stopped short, or that the view never made, is not the whole
+        table's, so it keeps the controls; so does a page past the first,
+        which needs Previous.
+        """
+        known = self.count is not None and not self.capped
+        return known and self.number == 1 and self.count <= self._offered[0]
+
+    @property
     def size_choices(self):
         """(value, label, selected) for every rows-per-page option.
 
@@ -298,8 +319,7 @@ class TablePage:
         older bookmarked URL that the page still accepts) is listed too, so
         the control always shows the size actually in use.
         """
-        sizes = sorted({*self.sizes, *([self.size] if self.size else [])})
-        choices = [(str(size), str(size), size == self.size) for size in sizes]
+        choices = [(str(size), str(size), size == self.size) for size in self._offered]
         if self.allow_all:
             choices.append((ALL, "All", self.size is None))
         return choices

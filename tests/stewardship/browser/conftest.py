@@ -668,10 +668,16 @@ def component_responses():
     # The Ministries page on its Catalog tab, the default (#2418).
     catalog_tab = {"tabs": ministry_tabs("/ministries", {}), "tabs_id": TABS_ID}
 
-    def ministries_table(parameters, search=""):
+    def ministries_table(parameters, search="", more=0):
         """The two-row Ministry catalog table under the given sort/page choice,
-        narrowed to the names containing ``search`` (a filter, #484)."""
+        narrowed to the names containing ``search`` (a filter, #484). ``more``
+        Ministries named between the two make it too long for one page
+        (#3147)."""
         rows = [ministry, ministry | {"duid": 12346, "name": "Lectors"}]
+        rows += [
+            ministry | {"duid": 20000 + number, "name": f"Greeters {number:02}"}
+            for number in range(1, more + 1)
+        ]
         return paginate(
             [row for row in rows if search in row["name"]],
             parameters,
@@ -2161,24 +2167,31 @@ def component_responses():
         ),
         # The pages the shared tables' own controls lead to, at the exact
         # query strings those controls carry (#478): the Ministry table
-        # sorted by name the other way, at 25 rows per page (the navigator's
-        # own form, then each direction of the Ministry heading), and page 2
-        # of the background tasks.
+        # sorted by name the other way, and a longer one, so it has paging
+        # controls (#3147), at 25 rows per page (the navigator's own form,
+        # then each direction of the Ministry heading); and page 2 of the
+        # background tasks.
+        (
+            "/ministries?" + ministries_table({}).heading_query("name"),
+            "ministries",
+            catalog_tab | {"table": ministries_table({"sort": "-name"}), "query": ""},
+        ),
         *(
             (
-                "/ministries?" + query,
+                "/ministries-long" + query,
                 "ministries",
-                catalog_tab | {"table": ministries_table(chosen), "query": ""},
+                catalog_tab | {"table": ministries_table(chosen, more=58), "query": ""},
             )
             for query, chosen in (
-                (ministries_table({}).heading_query("name"), {"sort": "-name"}),
-                (ministries_table({"size": "25"}).query(1), {"size": "25"}),
+                ("", {}),
+                ("?" + ministries_table({"size": "25"}).query(1), {"size": "25"}),
                 (
-                    ministries_table({"size": "25"}).heading_query("name"),
+                    "?" + ministries_table({"size": "25"}).heading_query("name"),
                     {"size": "25", "sort": "-name"},
                 ),
                 (
-                    ministries_table({"size": "25", "sort": "-name"}).heading_query(
+                    "?"
+                    + ministries_table({"size": "25", "sort": "-name"}).heading_query(
                         "name"
                     ),
                     {"size": "25", "sort": "name"},

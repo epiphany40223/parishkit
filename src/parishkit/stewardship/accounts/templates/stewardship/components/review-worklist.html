@@ -83,7 +83,7 @@
 <td class="table-actions review-actions" data-label="{% translate 'Actions' %}">{% include "stewardship/components/review-worklist-actions.html" %}</td></tr>
 {% empty %}<tr><td colspan="{{ w.span }}">{% if w.stage == "all" %}{% translate "Nothing to review yet. Items are listed here as Families' answers report them." %}{% elif w.stage == "to_review_conflict" %}{% translate "Nothing is at these stages. Choose another Stage above to see more." %}{% else %}{% translate "Nothing is at this stage. Choose another Stage above to see more." %}{% endif %}</td></tr>{% endfor %}</tbody></table></div>
 {% if w.selectable %}</div>{% endif %}
-{% include "stewardship/table-navigator.html" with table=table label=w.pages_label %}
+{% include "stewardship/table-navigator.html" with table=table label=w.pages_label below=True %}
 {% include "stewardship/components/review-worklist-row-forms.html" with rows=table.rows view_fields=table.view_fields answer_page=w.answer_page %}
 {% include "stewardship/components/review-worklist-row-posts.html" with rows=table.rows view_fields=table.view_fields %}
 </div>

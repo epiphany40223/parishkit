@@ -77,6 +77,6 @@ server refuses to delete or rename one anyway (hosted_file_views).
 </form>
 {% translate "Delete {name}?" as title_one %}{% translate "Delete {count} files?" as title_many %}{% translate "Deleting a file breaks its link everywhere, including in emails already sent, which then show a “no longer available” page." as body %}{% translate "This cannot be undone. If any chosen file is in use, nothing is deleted." as caution %}{% translate "Delete" as accept %}
 {% include "stewardship/components/confirm-dialog.html" with dialog_id="hosted-file-delete" form_id="hosted-file-actions" fallback="hosted-file-table" title_one=title_one title_many=title_many body=body caution=caution accept=accept done_one=_("Deleted {name}.") done_many=_("Deleted {count} files.") %}
-{% include "stewardship/table-navigator.html" with table=table label=navigator_label %}
+{% include "stewardship/table-navigator.html" with table=table label=navigator_label below=True %}
 </div>
 {% endblock %}

@@ -605,7 +605,7 @@ def test_count_line_names_the_families_it_counts(response, population):
 def test_directory_headings_and_pages_post_private_filters():
     """Family and DUID headings sort through the installed selection's closed
     vocabulary; every control is a POST form, so the private search never
-    reaches a URL, and the page shows "Page N of M"."""
+    reaches a URL, and the page shows how many Families it lists."""
     from uuid import UUID
 
     from parishkit.stewardship.reports.report_paging import pop_page_size
@@ -623,7 +623,7 @@ def test_directory_headings_and_pages_post_private_filters():
             "csrf_token": "token",
         },
     )
-    assert 'aria-sort="ascending"' in html and "Page 1 of 1" in html
+    assert 'aria-sort="ascending"' in html and "Showing 1–1 of 1" in html
     assert '<input type="hidden" name="sort" value="name_desc">' in html
     assert '<input type="hidden" name="sort" value="duid">' in html
     assert "private" not in "".join(

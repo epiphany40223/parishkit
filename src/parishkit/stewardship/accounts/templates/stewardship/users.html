@@ -97,7 +97,7 @@ status notice) keep their markup, drawn by stewardship-parts.css.
   </tbody>
 </table>
 </div>
-{% include "stewardship/table-navigator.html" with table=table label=navigator_label %}
+{% include "stewardship/table-navigator.html" with table=table label=navigator_label below=True %}
 <p class="help" id="users-delete-reason">{{ delete_reason }}</p>
 <p class="help" id="users-never-signed-in">{% if never_signed_in %}{% blocktranslate count count=never_signed_in %}{{ count }} Ministry leader has never signed in.{% plural %}{{ count }} Ministry leaders have never signed in.{% endblocktranslate %}{% else %}{% translate "Every Ministry leader has signed in." %}{% endif %}</p>
 {% translate "Delete {name}?" as title_one %}{% translate "Delete {count} users?" as title_many %}{% translate "This person can no longer sign in to the Admin portal, and their open sessions end on their next request. The address can be added again later as a new user." as body %}{% translate "Delete" as accept %}
@@ -162,7 +162,7 @@ list wraps only between names; the numeric Member DUID never wraps.
   </table>
   </div>
 </form>
-{% include "stewardship/table-navigator.html" with table=leaders label=leader_navigator_label %}
+{% include "stewardship/table-navigator.html" with table=leaders label=leader_navigator_label below=True %}
 {% if leaders_unreachable %}<p class="help" id="leaders-unreachable">{% blocktranslate count count=leaders_unreachable %}{{ count }} ParishSoft Ministry leader has no email address in ParishSoft, so can't sign in and isn't listed here. The Ministries page's Leaders tab names them.{% plural %}{{ count }} ParishSoft Ministry leaders have no email address in ParishSoft, so can't sign in and aren't listed here. The Ministries page's Leaders tab names them.{% endblocktranslate %}</p>{% endif %}{% endif %}
 </div></section>
 {# Outside the leaders region, so the tables redrawn behind it between its two steps keep it open (#2419). #}
@@ -218,7 +218,7 @@ automatically.
   </table>
   </div>
 </form>
-{% include "stewardship/table-navigator.html" with table=emails label=emails_navigator_label %}
+{% include "stewardship/table-navigator.html" with table=emails label=emails_navigator_label below=True %}
 {% translate "Email Ministry leaders" as emails_title %}{% include "stewardship/components/confirm-dialog.html" with review=True dialog_id="emails-review" title=emails_title apply_url=emails_url outcome_id="emails-outcome" fallback="emails-table-title" %}
 {% endif %}
 </div></section>

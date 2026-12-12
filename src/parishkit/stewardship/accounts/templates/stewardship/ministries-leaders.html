@@ -38,7 +38,7 @@
     </tbody>
   </table>
   </div>
-{% include "stewardship/table-navigator.html" with table=leaders label=navigator_label %}
+{% include "stewardship/table-navigator.html" with table=leaders label=navigator_label below=True %}
 </div>
 {% if leaders.rows %}<p class="help" id="ministry-leaders-not-users">{% if not_users %}{% blocktranslate count count=not_users %}{{ count }} leader isn't a user yet, so can't sign in. Import leaders on Users.{% plural %}{{ count }} leaders aren't users yet, so can't sign in. Import leaders on Users.{% endblocktranslate %}{% if no_email %} {% endif %}{% endif %}{% if no_email %}{% blocktranslate count count=no_email %}{{ count }} leader has no usable email in ParishSoft, so can't sign in or be imported until one is added there.{% plural %}{{ count }} leaders have no usable email in ParishSoft, so can't sign in or be imported until one is added there.{% endblocktranslate %}{% endif %}{% if not not_users and not no_email %}{% translate "Every leader listed is a user." %}{% endif %}</p>
 <div class="export-pane">

@@ -147,7 +147,7 @@ def test_ministry_table_pages_and_keeps_filters(auth_service, google):
     publish(two_ministries())
     browser, _ = signed_in()
     body = browser.get(URL + "?size=25&page=9").content.decode()
-    assert "Showing 1–2 of 2" in body and 'name="page" value="1"' in body
+    assert "Showing 1–2 of 2" in body and "table-nav-controls" not in body
     body = browser.get(URL + "?q=Lect&size=all").content.decode()
     assert "Lectors" in body and "Choir" not in body
     assert 'name="q" value="Lect"' in body

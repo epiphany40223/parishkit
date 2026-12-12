@@ -148,7 +148,7 @@ def test_listing_sorts_every_column_on_the_server():
     html = page(
         {"table": paginate(rows, {"sort": "-name", "size": "25"}, sorting=sorting)},
     )
-    assert 'aria-sort="descending"' in html and "Page 1 of 1" in html
+    assert 'aria-sort="descending"' in html and "Showing 1–3 of 3" in html
     assert '<input type="hidden" name="sort" value="-name">' in html
 
 

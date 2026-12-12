@@ -729,13 +729,12 @@ def test_delivery_lists_sort_on_the_server_and_count_pages(response_service, goo
     ]
     assert addresses(sort="-address", size=25, page=1)[0] == "c@example.org"
     html = browser.get(path, {"sort": "-address"}).content.decode()
-    assert 'aria-sort="descending"' in html and "Page 1 of 1" in html
-    assert "Showing 1–3 of 3" in html
+    assert 'aria-sort="descending"' in html and "Showing 1–3 of 3" in html
     assert '<input type="hidden" name="sort" value="-address">' in html
     listing = browser.get("/admin/mail/sent/", {"sort": "-purpose", "state": "all"})
     assert listing.status_code == 200
     html = listing.content.decode()
-    assert 'aria-sort="descending"' in html and "Page 1 of 1" in html
+    assert 'aria-sort="descending"' in html and "Showing 1–3 of 3" in html
     # Its headings are POST forms carrying the filters (#1562).
     assert (
         '<input type="hidden" name="state" value="all">'

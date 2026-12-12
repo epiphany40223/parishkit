@@ -1,10 +1,18 @@
 """The shared Admin table pager: sizes, page clamping and navigator links."""
 
+import re
+from importlib import resources
+from pathlib import Path
 from urllib.parse import parse_qs
 
 import pytest
 
-from parishkit.stewardship.web.tables import paginate, table_parameters, whole_table
+from parishkit.stewardship.web.tables import (
+    PAGE_SIZES,
+    paginate,
+    table_parameters,
+    whole_table,
+)
 
 ROWS = list(range(1, 131))
 
@@ -348,6 +356,103 @@ def test_table_anchors_are_unique_per_prefix():
     assert paginate(ROWS, {}).anchor == "table"
     assert paginate(ROWS, {}, prefix="members_").anchor == "members-table"
     assert paginate(ROWS, {}, prefix="b-").anchor == "b-table"
+
+
+@pytest.mark.parametrize(
+    ("count", "values", "sizes", "fits"),
+    [
+        (0, {}, PAGE_SIZES, True),
+        (1, {}, PAGE_SIZES, True),
+        (25, {}, PAGE_SIZES, True),
+        # One row more needs the controls, whatever the size in use: a reader
+        # who chose a size that holds every row can still go back to 25.
+        (26, {}, PAGE_SIZES, False),
+        (30, {"size": "50"}, PAGE_SIZES, False),
+        (30, {"size": "all"}, PAGE_SIZES, False),
+        # A saved link's page and size still apply to a table that fits.
+        (25, {"size": "all"}, PAGE_SIZES, True),
+        (25, {"page": "9", "size": "25"}, PAGE_SIZES, True),
+        # The daily table's smallest size is 5 (#1537).
+        (5, {}, (5, *PAGE_SIZES), True),
+        (6, {}, (5, *PAGE_SIZES), False),
+    ],
+)
+def test_a_table_fits_when_every_row_fits_its_smallest_size(count, values, sizes, fits):
+    """What decides is the whole row count and the smallest size offered
+    (#3147), never the rows or the size shown."""
+    assert paginate(range(count), values, sizes=sizes).fits is fits
+
+
+def test_a_windowed_table_fits_only_by_a_whole_count():
+    """A count that stopped short, one never made, a page past the first and
+    an accepted smaller size not every row fits all keep the controls."""
+    from parishkit.stewardship.web.contracts import PageWindow
+    from parishkit.stewardship.web.tables import window_table
+
+    def fits(window, rows, has_next=False, **extra):
+        """Whether the table over this window fits one page."""
+        return window_table(window, range(rows), has_next, **extra).fits
+
+    assert fits(PageWindow(1, 50), 3, total=(3, False))
+    assert not fits(PageWindow(1, 50), 3, total=(3, True))
+    assert not fits(PageWindow(1, 50), 3)
+    assert not fits(PageWindow(2, 50), 0, total=(3, False))
+    assert not fits(PageWindow(1, 7), 7, True, total=(8, False))
+    assert fits(PageWindow(1, 7), 7, total=(7, False))
+
+
+@pytest.mark.parametrize("method", ["get", "post"])
+def test_a_table_that_fits_shows_only_its_count_above(method):
+    """The navigator of a table that fits is its count, once: no page number,
+    no form or link, no landmark, and nothing below the table (#3147)."""
+    from dataclasses import replace
+
+    from django.template.loader import render_to_string
+
+    def drawn(table, **place):
+        """The navigator drawn above the table, or ``below=True``."""
+        return render_to_string(
+            "stewardship/table-navigator.html",
+            {"table": replace(table, method=method), "label": "Pages", **place},
+        )
+
+    short = paginate(range(5), {})
+    above = drawn(short)
+    assert " ".join(re.sub(r"<[^>]+>", "", above).split()) == "Showing 1–5 of 5"
+    assert 'class="table-nav" data-table-label="Pages"' in above
+    for gone in ("<nav", "<form", "<a ", "<select", "Page 1", "csrf"):
+        assert gone not in above, gone
+    assert drawn(short, below=True).strip() == ""
+    empty = drawn(paginate([], {}))
+    assert re.sub(r"<[^>]+>", "", empty).split() == ["No", "rows"]
+    # One row too many: the controls, the same above and below.
+    long = paginate(range(26), {"size": "50"})
+    assert drawn(long) == drawn(long, below=True)
+    assert "Page 1 of 1" in drawn(long) and "Rows per page" in drawn(long)
+
+
+def test_every_page_draws_its_navigator_above_and_below_alike():
+    """Each template draws one table's navigator twice, the second time with
+    ``below=True``, and passes nothing else: whether the controls show is the
+    shared navigator's to decide, never a page's (#3147)."""
+    include = re.compile(
+        r"""\{% include ["']stewardship/table-navigator\.html["'] with (.*?) %\}"""
+    )
+    root = Path(resources.files("parishkit.stewardship")) / "accounts/templates"
+    drawn = {}
+    for path in sorted(root.rglob("*.html")):
+        source = path.read_text()
+        tables = {}
+        found = include.findall(source)
+        assert len(found) == source.count('include "stewardship/table-navigator'), path
+        for words in found:
+            table, label, *below = words.split()
+            assert table.startswith("table=") and label.startswith("label="), path
+            tables.setdefault((table, label), []).append(below)
+        for pair in tables.values():
+            assert pair == [[], ["below=True"]], path
+        drawn |= {path.name: tables} if tables else {}
+    assert len(drawn) >= 20
 
 
 def test_every_control_ends_in_the_table_anchor():

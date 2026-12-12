@@ -189,7 +189,9 @@ def test_task_listing_sorts_on_the_server_and_counts_its_pages(auth_service, goo
     past = browser.get(BASE, {"size": 1, "page": 9}).json()
     assert past["page"] == 2 and past["tasks"][0]["id"] == str(first.run_id)
     page = browser.get("/admin/system/background/", {"size": 25, "page": 9}).content
-    assert b"Page 1 of 1" in page and b"No rows on this page" not in page
+    assert (
+        b"Showing 1\xe2\x80\x932 of 2" in page and b"No rows on this page" not in page
+    )
     # A queued task has no heartbeat; newest heartbeat first lists the
     # claimed task first, never the tasks without one.
     claimed = act(new(), "claim")
@@ -201,7 +203,7 @@ def test_task_listing_sorts_on_the_server_and_counts_its_pages(auth_service, goo
     page = browser.get("/admin/system/background/", {"sort": "state", "size": 25})
     assert page.status_code == 200
     html = page.content.decode()
-    assert 'aria-sort="ascending"' in html and "Page 1 of 1" in html
+    assert 'aria-sort="ascending"' in html and "Showing 1–3 of 3" in html
     assert "sort=-state" in html
 
 
