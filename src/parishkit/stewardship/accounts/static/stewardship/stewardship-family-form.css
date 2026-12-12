@@ -357,6 +357,36 @@ label.limitation { margin-block: var(--s4); font-weight: 600; }
   .family-nav-error { padding: var(--s2) var(--s3); font-size: var(--text-sm); }
 }
 
+/* ---- The bar: the session warning above the button row ---------------- */
+
+/* family.html's .family-dock (#3086): the session warning, then the
+   button row, sticky as one, so the warning is in view wherever the Family
+   has scrolled. It grows the bar upwards over the page (the named exception
+   to No layout shift, Stewardship UI conventions spec); the page and the
+   buttons stay put. Stay signed in sits at the notice's foot (under the
+   words on a phone, beside them from 40rem), so the working and error lines
+   above it never move it. */
+.family-dock { position: sticky; bottom: 0; z-index: 10; }
+.family-warning {
+  padding: var(--s2) max(var(--s4), 50% - 21rem + var(--s4));
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+.family-warning .notice { padding: var(--s2) var(--s3); }
+.family-warning .notice-body p + p { margin-top: var(--s2); }
+.family-warning .notice-action { align-self: end; margin: 0; }
+.family-warning-working .spinner { margin-inline-end: var(--s2); }
+
+/* ---- Session ended and load failure ------------------------------------ */
+
+/* The session-ended screen (#3086): notice, sign-in line, one button. */
+.family-ended > .notice { margin-bottom: var(--s4); }
+.family-ended .notice-body p + p { margin-top: var(--s2); }
+.family-ended > p { margin: 0 0 var(--s3); }
+/* A failed load: Try again, then a quiet, centred Cancel and sign out. */
+#family-entry { margin: 0; }
+#family-cancel.family-cancel-quiet { text-align: center; }
+
 /* ---- Confirmations ------------------------------------------------------ */
 
 .family-dialog .dialog-header h2 { font-size: var(--text-xl); }
