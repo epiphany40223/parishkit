@@ -46,6 +46,9 @@ FAMILY_PAGES = {
     "family-assist-refused.html": CONVERTED_FAMILY_BASE,
     # A Family sign-in refusal; denied.html is the Admin one (#2633).
     "family-denied.html": CONVERTED_FAMILY_BASE,
+    # A failed page load on a Family address; error.html is the Admin one
+    # (#3083).
+    "family-error.html": CONVERTED_FAMILY_BASE,
     "family-login.html": CONVERTED_FAMILY_BASE,
     "family-maintenance.html": CONVERTED_FAMILY_BASE,
     "family-unavailable.html": CONVERTED_FAMILY_BASE,

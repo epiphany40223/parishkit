@@ -22,7 +22,13 @@ from django.utils.translation import gettext_lazy as _
 
 from ..deployment import DeploymentProfile
 from .contracts import MESSAGES, ErrorCode, FieldError, validation_response
-from .namespaces import ADMIN_COOKIES, ADMIN_HOME, admin_return_path, is_admin
+from .namespaces import (
+    ADMIN_COOKIES,
+    ADMIN_HOME,
+    ADMIN_PREFIX,
+    admin_return_path,
+    is_admin,
+)
 from .refusals import Refusal
 
 # The sign-in page's fixed flag (``?ended=1``) for a page load whose Admin
@@ -112,11 +118,90 @@ _NO_PAGE = Refusal(
     ),
 )
 
+# Family addresses (#3083): a failed page load there is the Family card
+# (family-error.html) in Family words; every other address keeps error.html.
+# Only /family/ is the rule here: "/" and "/access/…" (the sign-in routes the
+# access gate also treats as Family) answer with family_authentication's own
+# pages and today report no typed error, so they never reach error_page.
+FAMILY_PREFIX = "/family/"
+# The words of the Family card's one button, which the classic page also
+# uses for its way on outside both portals.
+_SIGN_IN_PAGE = _("Go to the sign-in page")
+# The Family card's (heading, notice, next step) for each case (the
+# Stewardship UI spec, "Family error pages"). Family words only: the Family
+# portal has no menu, no Administrator and no mode, so the page never shows
+# an Admin refusal's own text (scripts still get it in the JSON). The one
+# button is "Go to the sign-in page", so a next step may name it.
+_FAMILY_NO_PAGE = (
+    _("Page not found"),
+    _("There is no page at this address."),
+    _(
+        "The link may be incomplete or out of date. Check the address, or go "
+        "to the sign-in page to continue."
+    ),
+)
+_FAMILY_NOT_FOUND = (
+    _("Page unavailable"),
+    _("This item may have been removed, or the link may be incomplete."),
+    _("Go to the sign-in page to continue."),
+)
+_FAMILY_GUIDANCE = {
+    ErrorCode.INVALID: (
+        _("Check your answers"),
+        _("Some of what was sent could not be accepted."),
+        _(
+            "Go back, check your answers, and send them again. If this keeps "
+            "happening, go to the sign-in page and open your form again."
+        ),
+    ),
+    ErrorCode.REQUIRED: (
+        _("Check your answers"),
+        _("Something that is needed was missing."),
+        _("Go back, fill in what is needed, and send your answers again."),
+    ),
+    ErrorCode.STALE: (
+        _("This information changed"),
+        _("This information changed after you opened the page."),
+        _(
+            "Go to the sign-in page and open your form again to see the "
+            "current information, then make your change again."
+        ),
+    ),
+    ErrorCode.UNAVAILABLE: (
+        _("Temporarily unavailable"),
+        _("This page is temporarily unavailable."),
+        # The page's one control is the sign-in button, so the advice names it
+        # (Retry-After is only seconds).
+        _("Wait a moment, then go to the sign-in page to try again."),
+    ),
+    ErrorCode.DENIED: (
+        _("Access unavailable"),
+        _(
+            "You may have been signed out, or this page is not open to your "
+            "Family code or link."
+        ),
+        _("Sign in again with your Family code or the link in your email."),
+    ),
+    ErrorCode.NOT_AVAILABLE: (
+        _("Not available right now"),
+        _("This is not available right now."),
+        _(
+            "The campaign may not be open at the moment. Go to the sign-in page "
+            "to see what you can do now."
+        ),
+    ),
+    ErrorCode.GONE: (
+        _("Page unavailable"),
+        _("This link no longer works."),
+        _("Go to the sign-in page to start again."),
+    ),
+}
+
 # Portal addresses whose untyped 404s become the styled page: the Admin
 # portal, and the Family portal in its own layout. Everything else (static
 # assets, branding images, hosted files, probes, stray addresses) keeps the
 # plain normalized 404 from the security middleware.
-_STYLED_PREFIXES = ("/admin/", "/family/")
+_STYLED_PREFIXES = (ADMIN_PREFIX, FAMILY_PREFIX)
 
 
 def not_found_response():
@@ -238,7 +323,8 @@ def _back_path(request):
 
     After a form POST that is the form's own page. After a failed page load it
     is the same-origin Referer, when that is a valid Admin page other than the
-    failed one. Family pages have only their fixed home link.
+    failed one. Any other address gets none: Family addresses have their own
+    page (``_family_error_page``) with one fixed way on.
     """
     if not is_admin(request):
         return None
@@ -312,6 +398,9 @@ def error_page(request, response, *, live=None):
     found the session live, so it is not checked twice; None checks here.
     """
     setattr(request, ERROR_PAGE_ATTRIBUTE, True)
+    if request.path_info.startswith(FAMILY_PREFIX):
+        # Decided before anything Admin: a Family page checks no session.
+        return _family_error_page(request, response)
     errors = response.stewardship_errors
     admin = is_admin(request)
     code = errors[0].code
@@ -341,6 +430,8 @@ def error_page(request, response, *, live=None):
         page_fix = refusal.page_fix if request.method == "POST" else None
         guidance = page_fix or refusal.fix or guidance
         title = refusal.title or title
+    # Outside /admin/ (no view there reports a typed error today; Family
+    # addresses returned above) the one way on is the Family sign-in page.
     home = ADMIN_HOME if admin else "/"
     sign_in = ("/admin/login" if admin else "/") if code == ErrorCode.DENIED else None
     if signed_in or (refusal is not None and not refusal.sign_in):
@@ -360,8 +451,9 @@ def error_page(request, response, *, live=None):
         # The refusal's own link is the sign-in; never show it twice.
         sign_in = None
     context = {
-        # Admin errors extend the JavaScript-gated Admin base (#565); Family
-        # errors keep the ungated base.
+        # Admin errors extend the JavaScript-gated Admin base (#565). Family
+        # addresses have their own page above (#3083); any other address
+        # (no view there reports a typed error today) keeps the ungated base.
         "admin": admin,
         "title": title,
         "guidance": guidance,
@@ -372,7 +464,7 @@ def error_page(request, response, *, live=None):
         "sign_in": sign_in,
         "back": None if signed_out else _back_path(request),
         "home": None if signed_out else home,
-        "home_label": _("Administration home") if admin else _("Family portal home"),
+        "home_label": _("Administration home") if admin else _SIGN_IN_PAGE,
         # The chrome's forms need this even without request context.
         "csrf_token": get_token(request),
         # So does the chrome's LOCAL wording (#619): the outage fallback below
@@ -392,6 +484,17 @@ def error_page(request, response, *, live=None):
         # Admin chrome reads current configuration. When an outage caused this
         # error, still explain it, without the navigation that needs the data.
         content = render_to_string("stewardship/error.html", context)
+    return _page_response(response, content)
+
+
+def _page_response(response, content):
+    """The HTML page ``content`` in place of the typed ``response``.
+
+    It keeps the refusal's status, its cookie changes (a revoked session's
+    cookie deletion must still reach the browser) and its ``Retry-After``,
+    is never cached, stays marked as a safe error, and varies on the
+    headers that chose the page over the JSON.
+    """
     page = HttpResponse(content, status=response.status_code)
     page.cookies = response.cookies
     page.stewardship_safe_error = True
@@ -400,6 +503,75 @@ def error_page(request, response, *, live=None):
         page["Retry-After"] = response["Retry-After"]
     patch_vary_headers(page, NEGOTIATION_HEADERS)
     return page
+
+
+def _family_extras(request, *, contact):
+    """The Family card's parish branding and, when ``contact``, its contact text.
+
+    The same campaign-wide lookups the refused-code page makes
+    (``family_authentication.denied``), and nothing about the Family, the
+    session or the address: the request only caches the configuration
+    read (``branding_context.display_parish``). Each lookup returns nothing
+    when it cannot read the configuration, so a failure only leaves its
+    part out: the header then says "Parish campaign".
+
+    The contact text is read only when a parish is shown. Without one (no
+    campaign yet, a restore under review, or a failed read) the campaign's
+    text must not show either: during a restore review it would be the
+    restored, not yet reviewed campaign's (#3083 review M1). That also
+    spares an outage a second failed connection attempt.
+    """
+    from ..accounts.branding_context import parish_branding
+    from ..accounts.family_authentication import optional_public_help
+
+    branding = parish_branding(request).get("parish_branding") or {}
+    return {
+        "parish_branding": branding,
+        "public_content": (
+            optional_public_help("access_denied") if branding and contact else ""
+        ),
+    }
+
+
+def _family_error_page(request, response):
+    """The Family card for a typed error on a Family address (#3083).
+
+    The Stewardship UI spec's "Family error pages": a heading, one notice,
+    a next step and one "Go to the sign-in page" button, in Family words
+    chosen by the case alone (no page, a view's 404, or the first error's
+    closed code). Only a denial adds the parish's access-denied contact
+    text, which parishes write for a refused code or link. A temporary
+    outage (503) is a warning with ``role="status"``, anything else an
+    error with ``role="alert"`` (#3100; UI-R-022). An Admin refusal's own
+    text, title and link are never shown: they are written for the Admin
+    portal.
+
+    The page itself renders without the request: no context processor
+    runs, so nothing reads the Admin chrome or a session, and no CSRF
+    cookie is set (the page has no form). The LOCAL banner's flags are
+    passed in, as the Admin page's outage fallback does.
+    """
+    code = response.stewardship_errors[0].code
+    if getattr(response, "stewardship_no_page", False):
+        title, message, guidance = _FAMILY_NO_PAGE
+    elif response.status_code == 404:
+        title, message, guidance = _FAMILY_NOT_FOUND
+    else:
+        title, message, guidance = _FAMILY_GUIDANCE[code]
+    denied = response.status_code != 404 and code == ErrorCode.DENIED
+    context = {
+        "title": title,
+        "message": message,
+        "guidance": guidance,
+        "warning": response.status_code == 503,
+        "local_environment": _is_local(),
+    } | _family_extras(request, contact=denied)
+    if context["local_environment"]:
+        from ..accounts.branding_context import local_banner
+
+        context.update(local_banner())
+    content = render_to_string("stewardship/family-error.html", context)
+    return _page_response(response, content)
 
 
 def sign_in_address(request, *, ended):
