@@ -2392,7 +2392,8 @@
     target.scrollIntoView({block: "nearest"});
     // A form marked data-in-place-spoken (Load ParishSoft data's button,
     // #1404 PR 5) says nothing on success: the region it changes reads out
-    // its own new state through its live-status announcer, and a second
+    // its own new state through its live-status announcer, or its outcome line
+    // takes focus and is read (Held emails' Confirm, #3117), and a second
     // message in another live region at the same moment could cut it off.
     if (!refused) {
       if (!owner?.hasAttribute("data-in-place-spoken")) {

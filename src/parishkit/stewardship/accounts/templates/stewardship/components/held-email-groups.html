@@ -8,8 +8,10 @@
   emails; the confirm posts the send's undecided hold count (`settles`).
   Closing a preview during a review returns focus to "Check again…". After
   release, Cancel returns it to the row's button that opened the preview;
-  after a confirm that button is unavailable (the send is decided), so focus
-  moves to the region's heading and the outcome is announced.
+  after a confirm that settles the send that button is unavailable, so focus
+  moves to the outcome line, which takes the preview's place, and reading it
+  is the only announcement (restore-review-outcome.html, #3117). A refused
+  confirm returns focus to that button while it is available.
   The table scrolls horizontally inside its own focusable region on a phone
   (ui-conventions "Table fit and row height"), since a send's due time
   never wraps (#2179), nor does a count (#2342). It is a whole-words table,
@@ -39,7 +41,7 @@
 {% else %}{% if group.reachable %}<h3 data-in-place-focus>{% blocktranslate count n=group.reachable with number=group.reachable|number trimmed %}Send {{ number }} email again{% plural %}Send {{ number }} emails again{% endblocktranslate %}</h3>{% endif %}
 <p><strong>{% translate "A Family that already got this email will get a second copy." %}</strong> {% if after_release %}{% translate "They go out with the ordinary Family mail, with each Family's same code and link." %}{% else %}{% translate "They are sent once the site is released, with each Family's same code and link." %}{% endif %}</p>{% endif %}
 {% if group.inert and group.reachable %}<p class="help">{% blocktranslate count n=group.inert trimmed %}This also settles {{ n }} held email that would not be sent now (the Family cannot be emailed, is waiting for its invitation, or has an invitation only a deliverability change would retry).{% plural %}This also settles {{ n }} held emails that would not be sent now (the Family cannot be emailed, is waiting for its invitation, or has an invitation only a deliverability change would retry).{% endblocktranslate %}</p>{% endif %}
-<form method="post" action="{{ page_url }}#{{ region_id|default:'restore-review' }}" data-in-place="restore-group-confirm" data-in-place-fallback="{% if after_release %}restore-group-{{ step.group_action }}-{{ group.definition_id }}{% else %}restore-list{% endif %}" data-in-place-message="{% translate 'Held emails settled.' %}" data-require-complete>{% csrf_token %}<input type="hidden" name="action" value="group-confirm"><input type="hidden" name="definition" value="{{ group.definition_id }}"><input type="hidden" name="group_action" value="{{ step.group_action }}"><input type="hidden" name="count" value="{{ group.settles }}">{% if after_release %}<input type="hidden" name="restore" value="{{ restore_id|default_if_none:'' }}">{% endif %}
+<form method="post" action="{{ page_url }}#{{ region_id|default:'restore-review' }}" data-in-place="restore-group-confirm" data-in-place-fallback="{% if after_release %}restore-group-{{ step.group_action }}-{{ group.definition_id }}{% else %}restore-list{% endif %}" {% if after_release %}data-in-place-spoken{% else %}data-in-place-message="{% translate 'Held emails settled.' %}"{% endif %} data-require-complete>{% csrf_token %}<input type="hidden" name="action" value="group-confirm"><input type="hidden" name="definition" value="{{ group.definition_id }}"><input type="hidden" name="group_action" value="{{ step.group_action }}"><input type="hidden" name="count" value="{{ group.settles }}">{% if after_release %}<input type="hidden" name="restore" value="{{ restore_id|default_if_none:'' }}">{% endif %}
 <div data-missing-hint="{% translate 'Enter a short note to confirm.' %}"><label for="restore-evidence">{% translate "Why (kept in the System logs)" %}</label>
 <textarea id="restore-evidence" name="evidence" required maxlength="1024" rows="2" aria-describedby="restore-evidence-help"></textarea></div>
 <p class="help" id="restore-evidence-help">{% translate "For example: the provider's sent log shows these went out at 9:05 AM. Do not include Family links or codes." %}</p>

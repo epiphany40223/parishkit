@@ -7449,9 +7449,13 @@ ordinary planner with the restored link, coalesced with any reminder then due;
 the page itself sends nothing. It says how many emailable Families an undecided
 invitation keeps from getting reminders, keeps a send listed once it is
 decided, and draws every outcome and refusal after the table, so nothing moves under the pointer. Cancel returns focus to the send's
-button that opened the preview; after a confirm that button is unavailable
-(the send is decided), so focus moves to the list's heading and the outcome is
-announced. With no hold for the current
+button that opened the preview; after a confirm that settles the send that
+button is unavailable, so focus moves to the outcome, which takes the
+preview's place below the table, and a screen reader says it once
+([UX conventions](../ui-conventions/spec.md#in-place-controls)). A refused
+confirm returns focus to that button while it is available. Closing a
+preview moves the table only as far as focus needs to show its target.
+With no hold for the current
 campaign it says so. During a review it redirects to the Restore review page,
 and a decision whose preview came from before a review began settles nothing.
 Holds of another campaign are not shown: they cannot be decided. The command
