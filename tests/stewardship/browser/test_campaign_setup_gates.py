@@ -24,9 +24,7 @@ pytestmark = pytest.mark.parametrize(
 )
 
 RESTORE = "window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true}))"
-MODULE_HINT = (
-    "Choose at least one: Census, Ministry stewardship or Financial stewardship."
-)
+MODULE_HINT = "Choose Census, Ministry or Financial stewardship."
 FINANCIAL_HINT = "Fill in the commitment and comparison periods and their funds."
 COMMITMENT_HINT = "Choose a commitment period start after the campaign end date."
 SLACK_HINT = "Enter the Slack channel ID, or untick Enable Slack notifications."

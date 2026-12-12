@@ -1,0 +1,41 @@
+{% comment %}
+A Django field of checkboxes that needs one ticked (CheckboxSelectMultiple:
+Create the campaign's and Campaign settings' Ministry leader roles, Create
+the campaign's Family groups and Member statuses), drawn here rather than by
+as_field_group (#3066). Django puts a refused group's error list between its
+legend and its boxes, and only while refused, so the first tick that
+cleared it moved the boxes under the pointer (UX conventions, "Field errors
+and live checks").
+
+The fieldset has the field's id and is its data-require-one group, with
+``missing`` (the server's own words) as its data-missing-hint: ui-v1.js
+holds the form's button by it (requireOne) and says it live in the line
+below (sayRequireOne). It is described as Django describes its own
+fieldset (the field's help line, its refusal, and its tip,
+TipBoundField), then by ``help``, an optional line under the boxes
+("<field id>_help", #3066 review), and Django marks each box while the
+field is refused, so the first tick clears every mark and the line
+together (clearFieldError) and a refused Review answered in place fills the
+same line (showFieldErrors). The refusal stands after the boxes and
+``help`` in a reserved line, "<field id>_error"
+(components/repeat-rule-error.html), that keeps the height of ``size``, the
+field's longest refusal (``missing`` when not given), so a refusal coming
+or going moves nothing. A refusal longer than that (a leader role that a
+ParishSoft refresh removed between drawing the page and posting it, which
+Django refuses as not one of the choices) keeps its own room too: the line
+holds an invisible copy of it (refusal_size), which showFieldErrors takes
+from a refusal answered in place, so the line grows when the refusal comes
+and keeps that room when the first tick clears it.
+
+Like Django's own field template, the legend is drawn only for a field with
+a label. The boxes are drawn as one flat list from the field's subwidgets
+(each box.tag keeps the widget's attrs): option groups would lose their
+names here, and a widget class Django also puts on its options' container
+is left off it, so no field drawn by this template has either
+(test_choice_group_refusals.py checks each).
+{% endcomment %}<fieldset class="choice-group" id="{{ field.auto_id }}" data-require-one data-missing-hint="{{ missing }}"{% if field.aria_describedby or help %} aria-describedby="{{ field.aria_describedby|default:'' }}{% if field.aria_describedby and help %} {% endif %}{% if help %}{{ field.auto_id }}_help{% endif %}"{% endif %}>
+{% if field.label %}{% if field.tip_id %}{{ field.tip_label }}{% include "stewardship/components/toggletip.html" with tip_id=field.tip_id tip_label_id=field.tip_label_id tip_text=field.field.tip %}{% else %}{{ field.legend_tag }}{% endif %}{% endif %}
+{% if field.help_text %}<div class="helptext" id="{{ field.auto_id }}_helptext">{{ field.help_text|safe }}</div>{% endif %}
+<div class="choice-group-options">{% for box in field %}<div><label for="{{ box.id_for_label }}">{{ box.tag }} {{ box.choice_label }}</label></div>{% endfor %}</div>
+{% if help %}<p class="help" id="{{ field.auto_id }}_help">{{ help }}</p>{% endif %}
+{% include "stewardship/components/repeat-rule-error.html" with line_id=field.auto_id errors=field.errors size=size|default:missing refusal_size=field.errors|join:" " %}</fieldset>

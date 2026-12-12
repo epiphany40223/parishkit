@@ -18,18 +18,27 @@ While a live campaign's Ministries can change (live_ministries, #342), a
 line under the list says what adding and removing one does. While Ministry
 stewardship is on, the leader roles wait for one ticked (data-require-one,
 #1330); greyed or hidden roles ask for nothing.
+The modules and the leader roles say a refusal after their boxes, in a
+reserved line that keeps the room of their longest refusal, so the first
+tick that clears it moves nothing (#3066). The modules are a fieldset
+("campaign-modules"), whose "at least one" refusal is the form's own error
+(module_errors), drawn there in the group's own words rather than at the
+top of the form, with every module box marked (#3065); the roles are drawn
+by components/choice-group.html.
 {% endcomment %}
-{{ form.non_field_errors }}{{ form.base_digest }}{{ form.base_digest.errors }}
+{{ form.top_errors }}{{ form.base_digest }}{{ form.base_digest.errors }}
 {% for field in form.general_fields %}{% if field.name == "start_date" %}<div class="field-pair">{% endif %}{% if end_saved and field.name == "end_date" %}<div class="field-live" data-missing-hint="{% translate 'Choose the new end date first.' %}">{% if field.field.tip %}<div class="label-row">{{ field.tip_label }}{% include "stewardship/components/toggletip.html" with tip_id=field.tip_id tip_label_id=field.tip_label_id tip_text=field.field.tip %}</div>{% else %}{{ field.label_tag }}{% endif %}
 {% if field.help_text %}<div class="helptext" id="{{ field.auto_id }}_helptext">{{ field.help_text }}</div>{% endif %}
 {{ field }}<div class="field-error-line" role="status"><span class="field-error-size" aria-hidden="true">{{ end_check.size }}</span><ul class="errorlist" id="{{ field.auto_id }}_error" data-live-check-error{% if not field.errors %} hidden{% endif %}>{% for error in field.errors %}<li>{{ error }}</li>{% empty %}<li></li>{% endfor %}</ul></div></div>
 {% else %}<div>{{ field.as_field_group }}</div>{% endif %}{% if field.name == "end_date" %}</div>{% endif %}{% endfor %}
-<div data-require-one data-missing-hint="{% translate 'Choose at least one: Census, Ministry stewardship or Financial stewardship.' %}">{% for field in form.module_fields %}<div>{{ field.as_field_group }}</div>{% endfor %}</div>
+<fieldset class="choice-group" id="campaign-modules" data-require-one data-missing-hint="{{ form.MODULES_MISSING }}"{% if form.module_errors %} aria-describedby="campaign-modules_error"{% endif %}><legend class="visually-hidden">{% translate "Campaign modules" %}</legend>
+{% for field in form.module_fields %}<div>{{ field.as_field_group }}</div>{% endfor %}
+{% include "stewardship/components/repeat-rule-error.html" with line_id="campaign-modules" errors=form.module_errors size=form.MODULES_MISSING %}</fieldset>
 <div>{{ form.additional_information.as_field_group }}</div>
 {% if families %}{% include "stewardship/campaign-families-section.html" %}{% elif families_rule %}{% include "stewardship/campaign-families-locked.html" %}{% endif %}
 <fieldset id="ministry-selections" data-campaign-module="id_ministry"{% if live_ministries %} aria-describedby="ministry-selections-tip"{% endif %}><legend id="ministry-selections-legend">{% translate "Ministry selections" %}</legend>{% if live_ministries %}{% translate "This campaign is live: Families see an added Ministry at their next visit; those who already submitted are not asked again and get no email. Removing a Ministry deletes none of their answers." as live_tip %}{% include "stewardship/components/toggletip.html" with tip_id="ministry-selections-tip" tip_label_id="ministry-selections-legend" tip_text=live_tip %}{% endif %}
 {{ form.ministry_duids.as_field_group }}
-{% if form.ministry_leader_roles %}<div data-require-one data-missing-hint="{% translate 'Choose at least one role.' %}">{{ form.ministry_leader_roles.as_field_group }}</div>{% endif %}</fieldset>
+{% if form.ministry_leader_roles %}{% include "stewardship/components/choice-group.html" with field=form.ministry_leader_roles missing=form.ROLES_MISSING only %}{% endif %}</fieldset>
 <fieldset data-campaign-module="id_financial_enabled" data-missing-hint="{% translate 'Fill in the commitment and comparison periods and their funds.' %}"><legend>{% translate "Commitment and comparison periods" %}</legend>
 <p>{% translate "The commitment period is the year Families pledge for and join or leave Ministries for; it starts after the campaign ends. Choose it, the comparison period and their funds. Each period must be exactly one year long." %}</p>
 {% for field in form.financial_fields %}<div>{{ field.as_field_group }}</div>{% endfor %}</fieldset>

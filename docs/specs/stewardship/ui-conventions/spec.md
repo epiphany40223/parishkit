@@ -1664,17 +1664,50 @@ scheduled email's Apply this edit to) takes a
 [binary choice's](#binary-choices) doubled edge and forced-colours
 outline, and a group with none (a repeat rule's days and every
 `data-require-one` group of checkboxes, such as the report email editor's
-Charts) is outlined, 1 px outside a box's focus ring, which forced colours
-keep (a require-one group holding the days is left to their outline).
-Neither mark moves anything, and Apply this edit to keeps the room its
-refusal took once the first choice clears it
+Charts, and Create the campaign's Basic Families choice) is outlined, 1 px
+outside a box's focus ring, which forced colours keep (a require-one group
+holding the days is left to their outline). Neither mark moves anything,
+and Apply this edit to keeps the room its refusal took once the first
+choice clears it
 ([UI-A-006](../../ui-conventions/spec.md#accessibility),
 [UI-R-011](../../ui-conventions/spec.md#controls-and-saving),
-[#3048](https://github.com/epiphany40223/parishkit/issues/3048)). Two
-refusals mark no group yet: Create the campaign's Basic Families choice,
-whose radios no message describes, and the campaign modules' "at least
-one", said only as the form's error
-([#3065](https://github.com/epiphany40223/parishkit/issues/3065)). An error
+[#3048](https://github.com/epiphany40223/parishkit/issues/3048)).
+
+A refused group of boxes or radios says its refusal after its choices, in
+a reserved error line (`<group id>_error`) that keeps the height of the
+group's longest refusal (an invisible copy, `.field-error-size`), never
+between its legend and its choices: the first choice that clears the
+refusal then moves nothing under the pointer, and nothing after the group
+moves either ([#3066](https://github.com/epiphany40223/parishkit/issues/3066)).
+A refusal that can be longer than that (a leader role a ParishSoft refresh
+removed between drawing the page and posting it, which Django refuses as
+not one of the choices) brings its own invisible copy (`data-refusal-size`),
+also with a refused Review answered in place, so the line grows when it
+comes and keeps its room when it clears.
+The group is a fieldset with that id, described by the line (and by a tip
+line under its choices, if it has one), and each of
+its boxes or radios is marked, so the first choice clears every mark and
+the line together (`clearFieldError`), a refused Review answered in place
+fills the same line (`showFieldErrors`), and the error summary links to
+its first box or radio, as it does for any group of choices. On Create the
+campaign and Campaign settings these are the campaign modules (their
+"at least one" stays the form's own error, drawn at the group, never at
+the top of the form, in the group's `data-missing-hint` words) and the
+Ministry leader roles; on Create the campaign also its Families in this
+campaign: its Basic choice and its Family groups and Member statuses
+([#3065](https://github.com/epiphany40223/parishkit/issues/3065)). Each
+group's words are the server's own, one string for the refusal, the
+`data-missing-hint` and the line's size. The line's room is reserved on
+every page, refused or not, as the report email editor's Charts reserves
+its line: a page that never shows a refusal still keeps an empty line
+under each group (one line, two at 320 px under the modules and the
+Families choices), because the live check below writes its words there and
+a line that came and went would move what follows
+([UI-R-011](../../ui-conventions/spec.md#controls-and-saving); decision of
+[#3066](https://github.com/epiphany40223/parishkit/issues/3066), rather
+than holding a refusal's room only after it clears). Such a group has room
+above it for its outline, so the outline never runs through the line
+drawn above it. An error
 that concerns two fields (a date and a time) marks both and shows its
 message once, after them. Where a page also shows the error
 summary, the summary links to the first marked field and takes focus, as
@@ -1724,12 +1757,18 @@ rule to match (no "@" in the Family portal maintenance message).
 A group of checkboxes that needs one ticked (`data-require-one`, held by
 the complete-before-submit gate above) says so at the group, live, when it
 has a reserved error line (`<group id>_error`): once the reader has changed
-or left one of its boxes, no box ticked shows the group's
+one of its boxes or left the group, no box ticked shows the group's
 `data-missing-hint` (the server's words) in that line at once, marks its boxes `aria-invalid="true"` and has the group
 described by the line, and ticking a box clears it; the mark goes too when
-the group is hidden. The page's error summary lists only the server's
+the group is hidden. Moving from one of its boxes to another (tabbing
+through a group that starts with none ticked) says nothing yet. The page's
+error summary lists only the server's
 refusals (the report email editor's On these days and Charts groups,
-[#2009](https://github.com/epiphany40223/parishkit/issues/2009)).
+[#2009](https://github.com/epiphany40223/parishkit/issues/2009); the
+campaign modules and Ministry leader roles of Create the campaign and
+Campaign settings, and Create the campaign's Family groups and Member
+statuses, since they took their reserved lines,
+[#3066](https://github.com/epiphany40223/parishkit/issues/3066)).
 The server stays the authority: it checks every save, and its refusal is
 shown at the field as above, even when the browser would have allowed the
 value (a wrong computer clock, for example).

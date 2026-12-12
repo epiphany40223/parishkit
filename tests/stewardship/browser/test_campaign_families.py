@@ -149,19 +149,19 @@ def test_advanced_without_a_basic_equivalent_asks_first(page, component_origin):
 
 
 def test_an_incomplete_choice_holds_create_with_what_it_lacks(page, component_origin):
-    """With no Family group ticked, the hint says what the status line says
-    (a group is missing), never that no Families match (#2135 review)."""
+    """With no Family group ticked, the hint says what the group's own line
+    says (a group is missing), never that no Families match (#2135
+    review); the status line shows no count and never says it a second
+    time (#3066 review)."""
     opened(page, component_origin)
     fill(page)
     create = page.get_by_role("button", name="Create the campaign")
     available(create)
     page.locator("#families-mode-advanced").check()
     page.get_by_label("Active (3 Families)").uncheck()
-    eventually(
-        page,
-        "document.querySelector('[data-families-count]').textContent",
-        "Choose at least one Family group.",
-    )
+    visible(page.locator("#id_families_groups_error"))
+    eventually(page, "document.querySelector('[data-families-count]').textContent", "")
+    assert line_text(page) == ""
     greyed(create)
     hint = page.locator("#settings-complete-hint")
     visible(hint.get_by_text("Choose at least one Family group."))

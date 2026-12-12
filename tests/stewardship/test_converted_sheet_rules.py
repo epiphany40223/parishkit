@@ -85,6 +85,11 @@ KNOWN_OVERRIDES = {
 # here too, and the wrapper check below then passes it. Kept apart per group
 # as above; the lists only shrink.
 NARROWER_OVERRIDES = {
+    # A group of boxes on the campaign form takes room above it for its
+    # refused outline (#3066 review).
+    "stewardship-campaign.css": {
+        ".campaign-form fieldset.choice-group": ".page .choice-group",
+    },
     # A5: the Reports pages (#2759, #2760).
     "stewardship-reports.css": {
         ".export-pane > form > .export-status": ".export-pane > form > p",
@@ -884,7 +889,8 @@ def test_the_tightened_checks_catch_each_kind_of_copy(monkeypatch):
 # a binary choice's options and the refused groups of boxes (#3048): the
 # schedule entry's series scope, which has its own edge, and the outlined
 # groups with none (the repeat rule's days and the require-one groups, the
-# latter only where they do not hold the days, so they are marked once).
+# latter only where they do not hold the days, so they are marked once, and
+# Create the campaign's Basic Families choice, #3065).
 BARE = (
     ".page :where(input:not([type=checkbox], [type=radio]), select, textarea)"
     '[aria-invalid="true"]'
@@ -896,7 +902,9 @@ SERIES = 'fieldset.schedule-series:has(input[type=radio][aria-invalid="true"])'
 OUTLINED = (
     ':is(.repeat-days:has(> label > input[aria-invalid="true"]),'
     " [data-require-one]:not(:has(.repeat-days))"
-    ':has(input[type=checkbox][aria-invalid="true"]))'
+    ':has(input[type=checkbox][aria-invalid="true"]),'
+    " fieldset.editor-mode-panel:has(> .choice-with-help"
+    ' > input[type=radio][aria-invalid="true"]))'
 )
 FORCED = "@media (forced-colors: active)"
 DOUBLED = "inset 0 0 0 1px var(--danger)"
@@ -1035,6 +1043,12 @@ def test_the_shared_sheet_marks_a_refused_field_without_colour_alone():
             "outline-offset: calc(var(--s1) + 1px); border-radius: var(--radius-sm); }",
             "outline-offset: var(--s1); border-radius: var(--radius-sm); }",
             f"{OUTLINED}: outline-offset is 'var(--s1)'",
+        ),
+        (
+            ", fieldset.editor-mode-panel:has(> .choice-with-help > input[type=radio]"
+            '[aria-invalid="true"]))',
+            ")",
+            f"{OUTLINED}: outline is None",
         ),
     ],
 )

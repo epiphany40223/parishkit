@@ -26,7 +26,13 @@ from ..source_samples import source
 from .auth_builders import signed_in, unguarded
 from .campaign_builders import add_draft, change
 from .test_admin_navigation_postgresql import STEPS, flow_steps
-from .test_campaign_views_postgresql import apply, fields, post, requested
+from .test_campaign_views_postgresql import (
+    apply,
+    assert_refused_group,
+    fields,
+    post,
+    requested,
+)
 from .test_parish_views_postgresql import token
 from .test_source_families_postgresql import (  # noqa: F401
     publish,
@@ -809,6 +815,57 @@ def test_an_incomplete_or_empty_choice_is_refused(auth_service, google, change):
     assert not ConfigurationChangeRequest.objects.exists()
 
 
+@pytest.mark.parametrize(
+    ("change", "group_id", "words", "first"),
+    [
+        (
+            {"census": None},
+            "campaign-modules",
+            "Choose Census, Ministry or Financial stewardship.",
+            "id_census",
+        ),
+        (
+            {"ministry": "on", "ministry_leader_roles": []},
+            "id_ministry_leader_roles",
+            "Choose at least one role.",
+            "id_ministry_leader_roles_0",
+        ),
+        (
+            {"families_preset": ""},
+            "id_families_preset",
+            "Choose which Families this campaign is sent to.",
+            "id_families_preset_0",
+        ),
+        (
+            {"families_mode": "advanced", "families_groups": ["7"]},
+            "id_families_statuses",
+            "Choose at least one Member status.",
+            "id_families_statuses_0",
+        ),
+    ],
+    ids=["modules", "leader-roles", "basic-families", "member-statuses"],
+)
+def test_a_refused_group_is_said_at_the_group(
+    auth_service, google, change, group_id, words, first
+):
+    """Review refused for a group of choices (#3065, #3066) says it at the
+    group, after its choices, every choice marked and the summary linking
+    to the first; nothing is recorded."""
+    publish(source())
+    browser, _ = signed_in()
+    posted = new_fields(auth_service.store) | change
+    if change.get("families_mode") == "advanced":
+        posted.pop("families_statuses")
+    response = post(
+        browser,
+        CREATE,
+        {name: value for name, value in posted.items() if value is not None},
+    )
+    assert response.status_code == 400
+    assert_refused_group(response.content.decode(), group_id, words, first)
+    assert not ConfigurationChangeRequest.objects.exists()
+
+
 def test_the_count_preview_answers_two_numbers(auth_service, google):
     """The passive preview counts the posted choice and returns no names."""
     publish(source())
@@ -834,7 +891,14 @@ def test_the_count_preview_answers_two_numbers(auth_service, google):
     incomplete = post(
         browser, url, {"families_mode": "advanced", "families_statuses": ["Active"]}
     )
-    assert incomplete.json()["count"] == "Choose at least one Family group."
+    # An incomplete choice has no count: its group says what is missing
+    # (#3066 review); the reason holds Create the campaign.
+    assert incomplete.json() == {
+        "count": "",
+        "emailable": "",
+        "matches": 0,
+        "reason": "Choose at least one Family group.",
+    }
     assert post(browser, url, {"unexpected": "1"}).status_code == 400
     assert not ConfigurationChangeRequest.objects.exists()
 

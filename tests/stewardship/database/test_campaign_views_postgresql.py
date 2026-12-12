@@ -607,6 +607,50 @@ def test_a_refused_review_shows_its_errors_on_the_form(auth_service, google):
     assert 'id="id_name_error"' in body
 
 
+def assert_refused_group(body, group_id, words, first):
+    """A refused page's group of choices (#3065, #3066): the fieldset with
+    ``group_id`` is described by its reserved line, which says ``words``
+    after its last choice; every choice in it is marked; the error summary
+    links to ``first``, its first choice; and the form's top shows no
+    error of its own."""
+    start = body.rindex("<fieldset", 0, body.index(f'id="{group_id}"'))
+    group = body[start : body.index("</fieldset>", start)]
+    opening = group[: group.index(">")]
+    (described,) = re.findall(r'aria-describedby="([^"]*)"', opening)
+    assert f"{group_id}_error" in described.split()
+    choices = re.findall(r"<input[^>]*>", group)
+    assert len(choices) >= 2 and all('aria-invalid="true"' in c for c in choices)
+    line = group.index(f'<ul class="errorlist" id="{group_id}_error">')
+    assert line > group.rindex("<input")
+    assert group[line:].split("</ul>", 1)[0].endswith(f"<li>{words}</li>")
+    summary = body[body.index("data-error-summary") :]
+    assert f'<a href="#{first}">' in summary[: summary.index("</section>")]
+    assert "errorlist nonfield" not in body
+
+
+def test_no_module_is_refused_at_the_module_group(auth_service, google):
+    """A draft's Review with no module ticked is refused at the module
+    group, in its own words, never at the top of the form (#3065)."""
+    store = auth_service.store
+    add_draft(store, store.active(), uuid4())
+    row = Campaign.objects.get()
+    requests = ConfigurationChangeRequest.objects.count()
+    browser, _ = signed_in()
+    refused = post(
+        browser,
+        url(row),
+        fields(store, row, census=False, ministry=False, financial_enabled=False),
+    )
+    assert refused.status_code == 400
+    assert_refused_group(
+        refused.content.decode(),
+        "campaign-modules",
+        "Choose Census, Ministry or Financial stewardship.",
+        "id_census",
+    )
+    assert ConfigurationChangeRequest.objects.count() == requests
+
+
 def test_a_refused_apply_keeps_the_reviewed_version(auth_service, google):
     """A confirmation refused because the settings changed elsewhere is shown
     in the dialog and leaves the form at the reviewed version: the next

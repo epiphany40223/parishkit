@@ -264,8 +264,8 @@
   const clearFieldError = (field) => {
     // A choice group Django renders as a fieldset (use_fieldset widgets)
     // marks each input but describes the fieldset, so its message is found
-    // there, and every input in it clears together. No Admin form uses one
-    // yet; this keeps the rule true when one does.
+    // there, and every input in it clears together (Create the campaign's
+    // and Campaign settings' groups of boxes and radios, #3065, #3066).
     const group = errorMessages(field).length ? null : field.closest("fieldset");
     const messages = errorMessages(group || field);
     const fields = new Set([field]);
@@ -358,6 +358,14 @@
       field.addEventListener("change", edited);
       field.addEventListener("blur", () => {
         if (!field.willValidate) return;
+        // A box only waiting for its group's first tick, in a require-one
+        // group with a reserved line, is marked by that group's live check
+        // (sayRequireOne): every box at once, with its words, once focus
+        // leaves the group, never one box by itself as the reader tabs
+        // through it (#3066 review).
+        const group = field.closest("[data-require-one][id]");
+        if (field.hasAttribute("data-require-one-missing") && group
+          && document.getElementById(`${group.id}_error`)?.matches(".errorlist")) return;
         const invalid = field.hasAttribute("data-field-error") || !field.validity.valid;
         field.setAttribute("aria-invalid", String(invalid));
         if (invalid && !field.hasAttribute("data-field-error")) {
@@ -4735,16 +4743,20 @@
     }
   };
   // Every such group is checked again after any change (a box, or a
-  // control that hides the group) and on pageshow. Changing or leaving
-  // one of its boxes reaches the group, as leaving a field lets the
-  // browser's own check mark it (wireValidity).
+  // control that hides the group) and on pageshow. Changing one of its
+  // boxes, or leaving the group, reaches it, as leaving a field lets the
+  // browser's own check mark it (wireValidity). Moving from one of its
+  // boxes to another (tabbing through a group that starts with none
+  // ticked) is still choosing, so it says nothing yet (#3066 review).
   const sayRequireOnes = () => document.querySelectorAll("[data-require-one][id]")
     .forEach(sayRequireOne);
   const reachRequireOne = (event) => {
     const box = event.target;
     const group = box instanceof HTMLInputElement && box.type === "checkbox"
       && box.closest("[data-require-one][id]");
-    if (group) requireOneReached.add(group);
+    const within = event.type === "focusout" && group
+      && event.relatedTarget instanceof Node && group.contains(event.relatedTarget);
+    if (group && !within) requireOneReached.add(group);
     sayRequireOnes();
   };
   document.addEventListener("change", reachRequireOne);
@@ -6827,6 +6839,9 @@
   };
   // Forms whose edits clear their pane's refusal: one listener each.
   const paneWatched = new WeakSet();
+  // The data-refusal-size copies beside a reserved error line's list.
+  const refusalSizes = (list) => [...(list.parentElement?.children || [])]
+    .filter((node) => node.matches("[data-refusal-size]"));
   // ``focus: false`` leaves focus to the caller when the answer has no
   // summary of its own (a refused in-place filter Apply, whose summary is
   // already in the swapped region).
@@ -6864,6 +6879,16 @@
       }
       live.replaceChildren(...[...list.childNodes].map((node) => document.importNode(node, true)));
       live.hidden = list.hidden;
+      // A reserved line's invisible copy of a refusal longer than the line's
+      // usual size (data-refusal-size, components/repeat-rule-error.html: a
+      // leader role a refresh removed) comes with the answer, so the line
+      // keeps that refusal's room once the first choice clears it. A copy
+      // is only ever added, so the line never shrinks (#3066 review).
+      if (live.parentElement?.matches(".field-error-line")) {
+        const kept = new Set(refusalSizes(live).map((node) => node.textContent));
+        refusalSizes(list).filter((node) => !kept.has(node.textContent))
+          .forEach((node) => live.before(document.importNode(node, true)));
+      }
     });
     // Each control (and a choice group's fieldset) the answer marks is
     // marked and described the same way; the mark clears on the next edit

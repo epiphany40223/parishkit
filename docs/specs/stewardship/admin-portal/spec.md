@@ -6547,12 +6547,17 @@ unaudited count read that takes the posted choice and the page's snapshot and
 returns the two numbers (no names, no Family data). It shows only those two
 counts (Administrator decision, 2026-10-24), not a comparison with another
 choice. The time is browser-local.
-While the choice is incomplete the line says what is missing ("Choose at
-least one Family group."). When no Family matches, the line says so ("No
-Families in the latest ParishSoft data match this choice."). In both cases
-**Create the campaign and continue** is unavailable, its reason the line's
-own words, so the gate never says no Family matches while the choice is
-only incomplete
+While the choice is incomplete the line shows no count: the group that
+lacks a choice says what is missing ("Choose at least one Family group.")
+in its own reserved line, live as a box is unticked or as the server's
+refusal ([field errors and live
+checks](../ui-conventions/spec.md#field-errors-and-live-checks)), so the
+words are said once
+([#3066](https://github.com/epiphany40223/parishkit/issues/3066)). When no
+Family matches, the line says so ("No Families in the latest ParishSoft data
+match this choice."). In both cases **Create the campaign and continue** is
+unavailable, its reason those words, so the gate never says no Family
+matches while the choice is only incomplete
 ([prerequisite gates](../ui-conventions/spec.md#prerequisite-gates)). This
 hold is not an error in the Advanced fields: a complete choice that matches
 nothing but equals a preset still switches back to Basic without the "no
