@@ -104,9 +104,10 @@ def keepalive(page, reply):
     return requests
 
 
-def with_limit(page, origin, minutes):
+def with_limit(page, origin, minutes, *, assisted=False):
     """Serve the form page with its four-hour limit ``minutes`` after NOW,
-    so that limit, not the idle deadline, is the nearer one."""
+    so that limit, not the idle deadline, is the nearer one. ``assisted``
+    serves the page of a session Open form started (#3096)."""
     limit = (NOW + timedelta(minutes=minutes)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     def serve(route):
@@ -119,7 +120,7 @@ def with_limit(page, origin, minutes):
         )
         route.fulfill(response=response, body=body)
 
-    page.route(origin + "/family", serve)
+    page.route(origin + "/family" + ("-assisted" if assisted else ""), serve)
 
 
 @pytest.mark.parametrize("width", [320, 390, 1366])
@@ -539,6 +540,38 @@ def test_the_ended_screen_gives_the_reason_and_a_way_back(
     assert box(link)["y"] > box(notice)["y"] + box(notice)["height"]
     expect(page.get_by_label("First name (required)")).to_have_count(0)
     expect(page.get_by_role("button", name="Cancel and sign out")).to_have_count(0)
+
+
+@pytest.mark.parametrize("assisted", [False, True])
+@pytest.mark.parametrize("cause", ["idle", "limit", "other"])
+def test_the_ended_notice_starts_level_with_its_icon(
+    page, component_origin, cause, assisted
+):
+    """Whichever reason shows, it is the notice's first line, level with the
+    icon, and the line after it is spaced from it. The reasons that do not
+    show come first in the markup and must add no space of their own."""
+    page.set_viewport_size({"width": 390, "height": 844})
+    if cause == "limit":
+        with_limit(page, component_origin, 57, assisted=assisted)
+    prepare(page, component_origin, assisted=assisted)
+    expect(page.locator("[data-step-link]").first).to_be_attached()
+    if cause == "other":
+        page.route(
+            "**/family/presence", lambda route: route.fulfill(status=403, body="No")
+        )
+    page.clock.fast_forward(31_000 if cause == "other" else 3_700_000)
+    screen = page.locator("#session-expired")
+    reason = screen.locator(f'[data-session-ended="{cause}"]')
+    expect(reason).to_be_visible()
+    unsent = screen.get_by_text(UNSENT)
+    icon, body = screen.locator(".notice > .icon"), screen.locator(".notice-body")
+    first, following = box(reason), box(unsent)
+    assert first["y"] == box(body)["y"]
+    # The icon stands beside the reason's first line, not above it.
+    line = reason.evaluate("e => parseFloat(getComputedStyle(e).lineHeight)")
+    middle = box(icon)["y"] + box(icon)["height"] / 2
+    assert abs(middle - (first["y"] + line / 2)) <= 3
+    assert 7 <= following["y"] - (first["y"] + first["height"]) <= 9
 
 
 @pytest.mark.parametrize("kind", ["failed", "maintenance"])
