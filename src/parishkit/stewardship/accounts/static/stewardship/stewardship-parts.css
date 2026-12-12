@@ -878,7 +878,7 @@ details[data-html-source][open] > summary { margin: 0 0 var(--s2); }
 /* ---- More shared partials, first drawn by Go live (#2775) ---------------- */
 
 /* Stage boxes (components/stage-boxes.html; UX conventions, "Stage
-   boxes"), which classic pages draw too (setup, Load ParishSoft data, a
+   boxes"), which classic pages draw too (the setup wizard's steps, a
    refresh's Background task): one box per stage, left to right, wrapping
    on a phone with no sideways scroll. The words carry each state; the mark
    and the family's status colours only reinforce it (Not started the
