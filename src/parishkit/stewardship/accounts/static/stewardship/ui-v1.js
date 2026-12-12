@@ -2747,6 +2747,19 @@
       || tabs.find((each) => each.dataset.tab === row.dataset.tabsDefault) || tabs[0];
     if (tab) chooseTab(tab, true);
   });
+  // A load draws each tab row scrolled to its start, so on a phone a chosen
+  // tab past the row's edge (Leaders by Ministry, #3072) would show cut
+  // short. Only the row's own box scrolls, as for the arrows above, to
+  // bring the tab whole into view, or its start when it is wider than the
+  // row. scrollIntoView is not used: it would also scroll the page to a row
+  // below the window's foot.
+  document.querySelectorAll(TAB_ROW).forEach((row) => {
+    const tab = row.querySelector(":scope > [role=tab][aria-selected=true]");
+    if (!tab) return;
+    const box = tab.getBoundingClientRect();
+    const edge = row.getBoundingClientRect();
+    row.scrollLeft += Math.min(box.left - edge.left, Math.max(0, box.right - edge.right));
+  });
   // Clear filters (#1651, UX conventions "Clear filters"): the button
   // beside a filter form's apply button (components/filter-actions.html)
   // puts every filter back to the page's default in place. The server owns

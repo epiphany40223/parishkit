@@ -294,6 +294,27 @@ def test_the_row_scrolls_in_its_own_box_on_a_narrow_screen(page, component_origi
     assert page.evaluate("window.scrollX") == 0
 
 
+def test_a_load_shows_the_chosen_tab_in_a_narrow_row(page, component_origin):
+    """At phone width a load with the last tab chosen scrolls only the
+    row's own box, so the chosen tab's start (its label is wider than the
+    row) shows at the row's start; the page itself stays at its top left."""
+    open_page(page, component_origin, f"{PAGE}?family=1234&tab=other", width=320)
+    chosen(page, "other")
+    where = page.evaluate(
+        """() => {
+            const row = document.querySelector('[role=tablist]');
+            const edge = row.getBoundingClientRect();
+            const box = document.querySelector('[role=tab][aria-selected=true]')
+                .getBoundingClientRect();
+            return {scrolled: row.scrollLeft, start: box.left - edge.left,
+                    page: [window.scrollX, window.scrollY]};
+        }"""
+    )
+    assert where["scrolled"] > 0
+    assert abs(where["start"]) <= 1
+    assert where["page"] == [0, 0]
+
+
 # A tab's text colour and underline colour, each named by the family token
 # whose computed colour it is (read from a probe, so the comparison is in
 # the browser's own colour syntax), or the colour itself.
