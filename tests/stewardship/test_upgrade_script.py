@@ -64,6 +64,19 @@ LOCAL_CURRENT = "parishkit-stewardship-local:" + "c" * 40 + "-1700000000"
 LOCAL_TARGET = "parishkit-stewardship-local:" + "d" * 40 + "-dirty-1700000600"
 DERIVED_PREFIX = "parishkit-stewardship-local-faketime-stewardship:"
 DERIVED_TARGET = DERIVED_PREFIX + "d" * 40 + "-dirty-1700000600"
+# The images the target release pins for the data services (#3126), which the
+# stand-in's containers run too unless a test says otherwise.
+PINS = {
+    "postgres": "postgres:18.7-trixie@sha256:" + "1" * 64,
+    "valkey": "valkey/valkey:9.2.2@sha256:" + "2" * 64,
+    "caddy": "caddy:2.11.9-alpine@sha256:" + "3" * 64,
+}
+# The images a host still runs when a release moves one: the same PostgreSQL
+# major version and the same Valkey line, then those that may not move.
+OLD_POSTGRES = "postgres:18.6-trixie@sha256:" + "4" * 64
+OLD_VALKEY = "valkey/valkey:9.2.1@sha256:" + "5" * 64
+OLD_CADDY = "caddy:2.11.4-alpine@sha256:" + "6" * 64
+OLD_IMAGES = {"postgres": OLD_POSTGRES, "valkey": OLD_VALKEY, "caddy": OLD_CADDY}
 
 
 def host_script():
@@ -490,6 +503,24 @@ def test_without_a_timeout_command_nothing_reaches_the_host(tmp_path):
 # upgrade check's SQL is never executed (the stand-in answers FAKE_NOOP),
 # `install -o` ownership is not exercised, and no container runs, so the
 # images' own refusals are out of scope.
+# The data services' images (#3126): PIN_<SERVICE> (PINS) is what the target
+# release pins and the retarget renders, and what each container runs, unless
+# FAKE_PIN_<SERVICE> or FAKE_RUN_<SERVICE> says otherwise (an empty one is an
+# unreadable reference); an `up` that names a service moves its container to
+# the rendered image, unless FAKE_IMAGE_STUCK names it. `image inspect` finds
+# an image a container runs or a pull fetched; FAKE_PULL_FAIL fails the pull
+# of a reference containing it, and FAKE_IMAGES_FAIL the release's own answer.
+# FAKE_NO_VERSION (container or image) leaves that side's version variable
+# out; FAKE_DOWN names a service that has a container but does not run until
+# an `up`, FAKE_GONE one that has no container until then, and FAKE_TWICE one
+# that has two. FAKE_UP_FAIL fails an `up` whose arguments end with it: as
+# with real Docker and `restart: unless-stopped`, its first service is then
+# left on its new image, running AND restarting, until it is recreated.
+# FAKE_STATE_OF ("SERVICE STATE") gives a service that state from the start
+# (restarting, starting, unhealthy, or none for no health check), and a
+# restarting postgres answers no `exec`. FAKE_DEBIAN is the Debian release
+# the containers' PostgreSQL is built on (the images' is 13; an empty one
+# names none).
 FAKE_DOCKER = r"""
 echo "$*" >>"$FAKE_LOG"
 # PS-R-012: a call the stand-in `timeout` did not start has no time limit.
@@ -502,6 +533,8 @@ if [ -n "$FAKE_HANG" ] && [[ "$*" == *"$FAKE_HANG"* ]]; then
 fi
 stopped="$FAKE_STATE/stopped"
 touch "$stopped"
+# FAKE_WEB_DOWN: web is down when the run begins, as after one that failed.
+[ -z "${FAKE_WEB_DOWN-}" ] || grep -qxF web "$stopped" || echo web >>"$stopped"
 all=(postgres valkey web worker scheduler mail-dispatch caddy)
 if [ -e "$FAKE_STATE/retargeted" ] && [ -n "$FAKE_SERVICES_AFTER" ]; then
     read -r -a all <<<"$FAKE_SERVICES_AFTER"
@@ -525,7 +558,101 @@ layout=$(cat "$FAKE_STATE/layout" 2>/dev/null || echo "${FAKE_LAYOUT_RUNNING-}")
 upper=$(tr '[:lower:]' '[:upper:]' <<<"$layout")
 networks_var=FAKE_NETWORKS_$upper
 postgres_var=FAKE_POSTGRES_$upper
+pinned() {
+    local fake=FAKE_PIN_${1^^} pin=PIN_${1^^}
+    echo "${!fake-${!pin}}"
+}
+derived() {
+    # The reference a container of SERVICE is created from: in fake-clock
+    # mode the stores run the derived image, tagged with the base's digest.
+    if [ -n "$FAKE_OVERRIDE" ] && [ "$1" != caddy ]; then
+        echo "parishkit-stewardship-local-faketime-$1:${2##*:}"
+    else echo "$2"; fi
+}
+runs() {
+    local fake=FAKE_RUN_${1^^} pin=PIN_${1^^}
+    cat "$FAKE_STATE/image-$1" 2>/dev/null ||
+        echo "${!fake-$(derived "$1" "${!pin}")}"
+}
+moved() {
+    # An `up` recreated SERVICE from the Compose file's image.
+    local image
+    image=$(jq -r --arg s "$1" '.services[$s].image' "$FAKE_COMPOSE")
+    [ "${FAKE_IMAGE_STUCK-}" = "$1" ] || derived "$1" "$image" >"$FAKE_STATE/image-$1"
+    touch "$FAKE_STATE/up-$1"
+    rm -f "$FAKE_STATE/crashing-$1"
+}
+declares() {
+    # declares SIDE REFERENCE: the version the official image's environment
+    # names, as a JSON list; a derived image has its base's (the pins').
+    local version=${2%%@*} debian=13
+    version=${version#*:}
+    [ "$1" = image ] || debian=${FAKE_DEBIAN-13}
+    [ -z "$debian" ] || debian=', "PG_VERSION=18.7-1.pgdg'$debian'+5"'
+    [ "${FAKE_NO_VERSION-}" != "$1" ] || { echo '["PATH=/bin"]'; return; }
+    case "$2" in
+        *faketime-postgres:*) echo '["PATH=/bin", "PG_MAJOR=18"'"$debian"']' ;;
+        *faketime-valkey:*) echo '["PATH=/bin", "VALKEY_VERSION=9.2.2"]' ;;
+        postgres:*) echo '["PATH=/bin", "PG_MAJOR='"${version%%.*}"'"'"$debian"']' ;;
+        valkey/*) echo '["PATH=/bin", "VALKEY_VERSION='"$version"'"]' ;;
+        *) echo '["PATH=/bin"]' ;;
+    esac
+}
+running() { [ "${FAKE_DOWN-}" != "$1" ] || [ -e "$FAKE_STATE/up-$1" ]; }
+state_of() {
+    # What Docker says of SERVICE's container beyond running or not.
+    if [ -e "$FAKE_STATE/crashing-$1" ]; then echo restarting
+    elif [ "${FAKE_STATE_OF% *}" != "$1" ] || [ -e "$FAKE_STATE/up-$1" ]; then
+        echo healthy
+    else echo "${FAKE_STATE_OF#* }"; fi
+}
+container() {
+    # container SERVICE [MEMBERS]: its `docker inspect` object.
+    local up=true restarting=false health
+    running "$1" || up=false
+    health=$(state_of "$1")
+    [ "$health" != restarting ] || { restarting=true; health=unhealthy; }
+    health=', "Health": {"Status": "'$health'"}'
+    [[ $health != *none* ]] || health=""
+    echo '{"State": {"Running": '"$up"', "Restarting": '"$restarting$health"'},' \
+        '"Config": {"Image": "'"$(runs "$1")"'",' \
+        '"Env": '"$(declares container "$(runs "$1")")${2-}"'}'"${3-}"'}'
+}
+if [[ "$*" == *" exec -T "*" postgres psql "* ]] &&
+    [ "$(state_of postgres)" = restarting ]; then
+    echo "Error response from daemon: Container id-postgres is restarting," \
+        "wait until the container is running" >&2
+    exit 1
+fi
 case "$*" in
+    *" --entrypoint python "*" import runtime_topology "*)
+        [ -z "${FAKE_IMAGES_FAIL-}" ] || exit 1
+        jq -nc --arg p "$(pinned postgres)" --arg v "$(pinned valkey)" \
+            --arg c "$(pinned caddy)" '{postgres: $p, valkey: $v, caddy: $c}' ;;
+    "pull --quiet "*)
+        [ -z "${FAKE_PULL_FAIL-}" ] || [[ "$last" != *"$FAKE_PULL_FAIL"* ]] || {
+            echo "registry unreachable" >&2
+            exit 1
+        }
+        echo "$last" >>"$FAKE_STATE/pulled" ;;
+    "image inspect "*"@sha256:"*)
+        for s in postgres valkey caddy; do runs "$s"; done |
+            cat - "$FAKE_STATE/pulled" 2>/dev/null | grep -qxF "$last" ||
+            { echo "Error: No such image: $last" >&2; exit 1; }
+        echo '[{"Config": {"Env": '"$(declares image "$last")"'}}]' ;;
+    "ps --all --quiet --filter "*"service=valkey"* | \
+        "ps --all --quiet --filter "*"service=caddy"*)
+        s=valkey
+        [[ "$*" != *"service=caddy"* ]] || s=caddy
+        [ "${FAKE_GONE-}" != "$s" ] || [ -e "$FAKE_STATE/up-$s" ] || exit 0
+        [ "$s" = caddy ] || [ ! -e "$FAKE_STATE/postgres_removed" ] || exit 0
+        echo "id-$s"
+        [ "${FAKE_TWICE-}" != "$s" ] || [ -e "$FAKE_STATE/up-$s" ] ||
+            echo "id-$s-old" ;;
+    "inspect id-valkey") echo "[$(container valkey)]" ;;
+    "inspect id-valkey id-valkey-old")
+        echo "[$(container valkey),$(container valkey)]" ;;
+    "inspect id-caddy") echo "[$(container caddy)]" ;;
     # The command-list probe (#235): FAKE_HELP is every image's list, and
     # FAKE_HELP_RUNNING the running image's (CURRENT) when set;
     # FAKE_HELP_FAIL names an image that does not answer.
@@ -603,8 +730,8 @@ case "$*" in
         cmd=$(jq -c '.services.postgres.command // null' "$FAKE_COMPOSE")
         [ -z "${FAKE_POSTGRES_CMD:-}" ] || [ -e "$FAKE_STATE/postgres_recreated" ] ||
             cmd=$FAKE_POSTGRES_CMD
-        echo '[{"State": {"Running": true}, "Config": {"Cmd": '"$cmd"'},' \
-            '"NetworkSettings": {"Networks": '"$on"'}}]' ;;
+        echo "[$(container postgres ', "Cmd": '"$cmd" \
+            ', "NetworkSettings": {"Networks": '"$on"'}')]" ;;
     "ps --all --filter "*" --format "*)
         printf '%s\n' "id-postgres running postgres False" \
             "id-valkey running valkey False" "id-caddy running caddy False" \
@@ -613,8 +740,14 @@ case "$*" in
     "rm id-"*) touch "$FAKE_STATE/postgres_removed" ;;
     *" up --detach --wait postgres valkey")
         rm -f "$FAKE_STATE/postgres_removed"
+        moved postgres
+        moved valkey
         touch "$FAKE_STATE/postgres_recreated"
-        [ -n "$FAKE_LAYOUT_STUCK" ] || cp "$FAKE_STATE/rendered" "$FAKE_STATE/layout" ;;
+        [ -n "$FAKE_LAYOUT_STUCK" ] || cp "$FAKE_STATE/rendered" "$FAKE_STATE/layout"
+        [ "${FAKE_UP_FAIL-}" != "postgres valkey" ] || {
+            touch "$FAKE_STATE/crashing-postgres"
+            exit 1
+        } ;;
     *" --entrypoint test "*0171_retire_digests.sql) exit "${FAKE_RETIREMENT:-0}" ;;
     *"0041_report_conversion"*) echo "${FAKE_CONVERTED:-t}" ;;
     *" --entrypoint test "*0212_draft_links.sql) exit "${FAKE_DRAFT_LINKS:-0}" ;;
@@ -655,6 +788,12 @@ case "$*" in
             exit 1
         fi
         if [ -n "$FAKE_WEB_FAIL" ] && [[ " $* " == *" web "* ]]; then exit 1; fi
+        if [ -n "${FAKE_UP_FAIL-}" ] && [ "$last" = "$FAKE_UP_FAIL" ]; then
+            moved "$last"
+            touch "$FAKE_STATE/crashing-$last"
+            exit 1
+        fi
+        case "$last" in valkey | caddy) moved "$last" ;; esac
         for s in "$@"; do
             grep -vxF -e "$s" "$stopped" >"$stopped.new" || true
             mv "$stopped.new" "$stopped"
@@ -826,6 +965,12 @@ case "$*" in
                 <<<"${!rendered_var}" >"$FAKE_COMPOSE"
             echo "$FAKE_RENDER_LAYOUT" >"$FAKE_STATE/rendered"
         fi
+        # Every rendering names the images the release pins (#3126).
+        jq --arg p "$(pinned postgres)" --arg v "$(pinned valkey)" \
+            --arg c "$(pinned caddy)" '.services.postgres.image = $p
+            | .services.valkey.image = $v | .services.caddy.image = $c' \
+            "$FAKE_COMPOSE" >"$FAKE_COMPOSE.new"
+        mv "$FAKE_COMPOSE.new" "$FAKE_COMPOSE"
         touch "$FAKE_STATE/retargeted" ;;
     *" --rm -T migration migrate --config "*" --users-upgrade-base")
         if [ -n "$FAKE_BASE_FAIL" ]; then
@@ -947,7 +1092,14 @@ def lay_out(tmp_path, local, current, target, clock, bulk, batch, kept, prepare)
     services.mkdir(parents=True)
     (services / "Caddyfile").write_text("caddy\n")
     (services / "compose.json").write_text(
-        json.dumps({"services": {"web": {"image": current}}})
+        json.dumps(
+            {
+                "services": {
+                    "web": {"image": current},
+                    **{service: {"image": pin} for service, pin in PINS.items()},
+                }
+            }
+        )
     )
     origin = "https://localhost:8443" if local else "https://stewardship.example.test"
     web = {
@@ -1204,6 +1356,7 @@ def run_host(
             "SS_DEFAULT": SS_LISTENERS,
             "INPUT_DEFAULT": INPUT_CHAIN,
             "UNIT_DEFAULT": runbook_unit(),
+            **{"PIN_" + name.upper(): pin for name, pin in PINS.items()},
             **{"FAKE_" + name.upper(): str(value) for name, value in fake.items()},
             **(env or {}),
         },
@@ -3731,7 +3884,7 @@ def test_caddy_keeps_its_networks_in_the_full_stop(tmp_path):
     calls, _, _ = run_host(
         tmp_path, "upgrade", layout_running="old", render_layout="new", **LAYOUT
     )
-    assert "inspect --format" in next(c for c in calls if c.endswith(" id-caddy"))
+    assert any("NetworkSettings" in c and c.endswith(" id-caddy") for c in calls)
     removed = [c for c in calls if c.startswith("network rm ")]
     assert removed == ["network rm net-backend"]
 
@@ -4862,6 +5015,12 @@ LIMITED_RUNS = {
         path, "upgrade", status=1, stop_fail=True
     ),
     "web unhealthy": lambda path: run_host(path, "upgrade", status=1, web_fail=True),
+    "valkey's image moves": lambda path: run_host(
+        path, "upgrade", run_valkey=OLD_VALKEY
+    ),
+    "postgres's image moves": lambda path: run_host(
+        path, "upgrade", run_postgres=OLD_POSTGRES
+    ),
 }
 
 
@@ -4894,6 +5053,7 @@ def test_every_up_wait_has_a_wait_timeout(tmp_path):
         ("restart", dict(status=1, backup_fail=True)),
         ("again", dict(status=1, stop_fail=True)),
         ("layout", dict(layout_running="old", render_layout="new", **LAYOUT)),
+        ("valkey", dict(run_valkey=OLD_VALKEY)),
     ):
         run_host(tmp_path / name, "upgrade", **fake)
         raw = (tmp_path / name / "docker.log").read_text().splitlines()
@@ -5175,3 +5335,540 @@ def test_a_signal_during_a_limited_call_acts_at_once(tmp_path, case):
     if "--name " in hung:
         name = hung.split("--name ", 1)[1].split()[0]
         assert f"one-off container {name} killed and removed (SIGTERM)" in log
+
+
+# ---------------------------------------------------------------------------
+# The images of postgres, valkey and caddy (#3126): a release that only moves
+# a pinned image reaches a running install.
+
+FULL_STOP = " stop postgres valkey"
+START_STORES = " up --detach --wait postgres valkey"
+RECREATE_VALKEY = " up --detach --wait --force-recreate --no-deps valkey"
+LIMITER_NOTE = (
+    'expect one "Login rate limiter state was lost" alert (limiter_state_lost), '
+    "which clears by itself"
+)
+NO_RESTORE = "that alone is no reason to restore the\ndatabase: "
+FINISHING = "Finishing the full stop an earlier run began (postgres does not run)"
+SAME_IMAGES = (
+    "    service images: postgres postgres:18.7-trixie (111111111111), "
+    "valkey valkey/valkey:9.2.2 (222222222222), "
+    "caddy caddy:2.11.9-alpine (333333333333)\n"
+)
+
+
+def has_call(calls, fragment):
+    """Whether any recorded call contains the fragment."""
+    return any(fragment in call for call in calls)
+
+
+def assert_untouched(calls, output):
+    """The run refused before anything stopped and started nothing."""
+    assert not has_call(calls, " stop ") and not has_call(calls, " up --detach ")
+    assert not has_call(calls, " retarget-image ")
+    assert not any(call.startswith(("rm ", "network rm ")) for call in calls)
+    assert "Failed before anything stopped; nothing changed." in output
+
+
+def both_modes(function):
+    """Run the test for an upgrade and for a rollback."""
+    return pytest.mark.parametrize("mode", ["upgrade", "rollback"])(function)
+
+
+@both_modes
+def test_the_same_images_change_nothing_but_the_final_line(tmp_path, mode):
+    """With nothing to move, nothing more is pulled, said or recreated."""
+    calls, output, _ = run_host(tmp_path, mode)
+    assert [call for call in calls if call.startswith("pull ")] == [
+        f"pull --quiet {TARGET}"
+    ]
+    assert not has_call(calls, FULL_STOP) and not has_call(calls, RECREATE_VALKEY)
+    assert not any(call.startswith(("rm ", "network rm ")) for call in calls)
+    said = [line for line in output.splitlines() if "image" in line]
+    assert [line for line in said if "service images: " in line] == [
+        SAME_IMAGES.rstrip("\n")
+    ]
+    for text in ("Fetching the image", "Full stop", "limiter_state_lost", "not the"):
+        assert text not in output
+
+
+@both_modes
+def test_a_moved_valkey_is_recreated_alone(tmp_path, mode):
+    """Only valkey's image differs: fetched first, recreated once web is down.
+
+    The running Compose file already names the image the release pins (the
+    earlier upgrade rendered it), and only the container shows that nothing
+    runs it. postgres is never stopped.
+    """
+    calls, output, _ = run_host(tmp_path, mode, run_valkey=OLD_VALKEY)
+    pin = PINS["valkey"]
+    fetch = first(calls, f"pull --quiet {pin}")
+    recreate = first(calls, RECREATE_VALKEY)
+    assert fetch < first(calls, " stop worker scheduler mail-dispatch")
+    assert first(calls, " retarget-image ") < recreate
+    assert recreate < first(calls, " up --detach --wait web")
+    if mode == "upgrade":
+        assert recreate < upgrade_checks(calls)[1]
+    assert not has_call(calls, FULL_STOP)
+    assert not any(call.startswith(("rm ", "network rm ")) for call in calls)
+    differs = f"    valkey runs {OLD_VALKEY}, not the release's {pin}\n"
+    assert output.count(differs) == 2
+    assert "1. Fetching the image valkey moves to" in output
+    assert "3. Recreating valkey on its new image (postgres keeps running)" in output
+    assert LIMITER_NOTE in output
+    assert SAME_IMAGES in output
+
+
+@both_modes
+def test_a_moved_postgres_takes_the_full_stop_once(tmp_path, mode):
+    """Only PostgreSQL's image differs: one full stop, after the fetch and backup."""
+    calls, output, _ = run_host(tmp_path, mode, run_postgres=OLD_POSTGRES)
+    fetch = first(calls, f"pull --quiet {PINS['postgres']}")
+    stops = [i for i, call in enumerate(calls) if FULL_STOP in call]
+    assert len(stops) == 1
+    assert fetch < first(calls, " stop worker scheduler mail-dispatch")
+    assert first(calls, "backup-worker") < first(calls, " retarget-image ") < stops[0]
+    assert stops[0] < first(calls, START_STORES) < first(calls, "--wait web")
+    assert not has_call(calls, RECREATE_VALKEY)
+    assert "3. Full stop: PostgreSQL's image changes" in output
+    assert f"    postgres runs {OLD_POSTGRES}, not the release's" in output
+    assert LIMITER_NOTE in output
+    assert SAME_IMAGES in output
+
+
+def test_both_stores_and_a_layout_change_share_one_full_stop(tmp_path):
+    """valkey is not recreated a second time after a full stop that moved it."""
+    calls, output, _ = run_host(
+        tmp_path,
+        "upgrade",
+        run_postgres=OLD_POSTGRES,
+        run_valkey=OLD_VALKEY,
+        layout_running="old",
+        render_layout="new",
+        **LAYOUT,
+    )
+    assert len([call for call in calls if FULL_STOP in call]) == 1
+    assert not has_call(calls, RECREATE_VALKEY)
+    stop = output[output.index("3. Full stop: the database layout changes") :]
+    assert "network backend differs" in stop
+    assert f"postgres runs {OLD_POSTGRES}" in stop
+    assert f"valkey runs {OLD_VALKEY}" in stop
+    assert SAME_IMAGES in output
+
+
+def test_a_moved_caddy_is_fetched_first_and_recreated_by_step_6(tmp_path):
+    """caddy's own `up` already recreates it; only its download moves earlier."""
+    calls, output, _ = run_host(tmp_path, "upgrade", run_caddy=OLD_CADDY)
+    assert first(calls, f"pull --quiet {PINS['caddy']}") < first(calls, " stop worker")
+    assert not has_call(calls, FULL_STOP) and not has_call(calls, RECREATE_VALKEY)
+    assert "limiter_state_lost" not in output
+    assert SAME_IMAGES in output
+
+
+@pytest.mark.parametrize(
+    ("service", "failure"), [("valkey", "fails"), ("postgres", "hangs")]
+)
+def test_a_failed_fetch_leaves_the_site_untouched(tmp_path, service, failure):
+    """A registry that refuses or hangs ends the run before anything stops."""
+    name = PINS[service].split("@")[0]
+    fake = {"run_" + service: OLD_IMAGES[service]}
+    if failure == "fails":
+        fake["pull_fail"] = name
+    else:
+        fake["timeout"] = f"pull --quiet {name}"
+    calls, output, _ = run_host(tmp_path, "upgrade", status=1, **fake)
+    assert_untouched(calls, output)
+    assert f"Could not fetch {PINS[service]}; refusing." in output
+    if failure == "hangs":
+        assert re.search(
+            rf"TIMEOUT: pulling {re.escape(PINS[service])} killed after \d+s "
+            r"\(limit 3600s\)",
+            output,
+        )
+
+
+def test_an_image_already_here_needs_no_registry(tmp_path):
+    """A rollback finds the image it moves back to on the host.
+
+    The stand-in has every image a container runs: caddy "runs" the pinned
+    Valkey image here, so valkey's is present and its pull would fail.
+    """
+    calls, output, _ = run_host(
+        tmp_path,
+        "rollback",
+        run_valkey=OLD_VALKEY,
+        run_caddy=PINS["valkey"],
+        pull_fail="valkey/",
+    )
+    assert not has_call(calls, f"pull --quiet {PINS['valkey']}")
+    assert has_call(calls, RECREATE_VALKEY)
+    assert SAME_IMAGES in output
+
+
+@INTERRUPTS
+def test_a_signal_during_a_fetch_stops_it_at_once(tmp_path, signum, name):
+    """The fetch is waited for in the background, like the release's own pull."""
+    calls, log = interrupted_run(
+        tmp_path,
+        signum,
+        name,
+        "pull --quiet valkey/",
+        "prepare",
+        run_valkey=OLD_VALKEY,
+    )
+    assert_untouched(calls, log)
+
+
+@both_modes
+def test_a_valkey_that_does_not_start_is_finished_by_a_repeat(tmp_path, mode):
+    """The page stays up, the refusal names the runbook, and a repeat finishes."""
+    fake = {"run_valkey": OLD_VALKEY}
+    calls, output, _ = run_host(tmp_path, mode, status=1, up_fail="valkey", **fake)
+    assert "valkey did not start on its new image" in output
+    assert "do not run the rendered images" not in output  # it stopped there
+    assert "#service-images-3126" in output
+    assert "Failed with web stopped: caddy serves the maintenance page." in output
+    assert not has_call(calls, " up --detach --wait web")
+    calls, output, _ = run_host(tmp_path, mode, again=True, **fake)
+    # The image was fetched by the first run.
+    assert not has_call(calls, f"pull --quiet {PINS['valkey']}")
+    assert has_call(calls, RECREATE_VALKEY) and not has_call(calls, FULL_STOP)
+    assert SAME_IMAGES in output
+
+
+@both_modes
+def test_a_postgres_that_does_not_start_is_finished_by_a_repeat(tmp_path, mode):
+    """The repeat finishes the full stop before its step 1 needs PostgreSQL."""
+    fake = {"run_postgres": OLD_POSTGRES, "run_valkey": OLD_VALKEY}
+    _, output, _ = run_host(tmp_path, mode, status=1, up_fail="postgres valkey", **fake)
+    assert "The full stop did not finish" in output
+    assert NO_RESTORE in output
+    calls, output, _ = run_host(tmp_path, mode, again=True, **fake)
+    assert first(calls, FULL_STOP) < first(calls, START_STORES)
+    assert first(calls, START_STORES) < first(calls, "PGOPTIONS")
+    assert len([call for call in calls if FULL_STOP in call]) == 1
+    assert FINISHING in output and "    postgres is restarting\n" in output
+    assert LIMITER_NOTE in output
+    assert SAME_IMAGES in output
+
+
+@both_modes
+def test_a_postgres_that_still_does_not_start_is_not_a_restore(tmp_path, mode):
+    """After a failed upgrade, neither a repeat nor a rollback blames the data.
+
+    A postgres that keeps crashing answers no upgrade check, which used to
+    read as a schema that differs: a database restore for an image that only
+    did not start, or STEWARDSHIP_SCHEMA_CHANGE=1 for an upgrade.
+    """
+    fake = {"run_postgres": OLD_POSTGRES, "up_fail": "postgres valkey", "status": 1}
+    _, output, _ = run_host(tmp_path, "upgrade", **fake)
+    assert "or roll back (runbook, Service images, first)" in output
+    calls, output, _ = run_host(
+        tmp_path, mode, again=True, **fake, **(old_pins() if mode == "rollback" else {})
+    )
+    assert FINISHING in output and "    postgres is restarting\n" in output
+    assert NO_RESTORE in output and "#service-images-3126" in output
+    assert "or roll back (runbook, Service images, first)" in output
+    assert not has_call(calls, "PGOPTIONS") and not has_call(calls, " retarget-image ")
+    assert "restore rollback" not in output and "SCHEMA_CHANGE" not in output
+
+
+def test_a_rollback_never_blames_the_schema_for_a_postgres_that_is_down(tmp_path):
+    """The same with web up, where no full stop is finished first."""
+    calls, output, _ = run_host(
+        tmp_path, "rollback", status=1, state_of="postgres restarting"
+    )
+    assert_untouched(calls, output)
+    assert "postgres is restarting, so it could not answer" in output
+    assert NO_RESTORE in output and "restore rollback" not in output
+
+
+def old_pins():
+    """What the previous release pins: the images the host ran before."""
+    return {"pin_postgres": OLD_POSTGRES, "pin_valkey": OLD_VALKEY}
+
+
+def test_a_rollback_after_a_valkey_that_does_not_start(tmp_path):
+    """The scripted rollback alone puts the older patch version back."""
+    _, output, _ = run_host(
+        tmp_path, "upgrade", run_valkey=OLD_VALKEY, status=1, up_fail="valkey"
+    )
+    assert "valkey did not start on its new image" in output
+    calls, output, _ = run_host(tmp_path, "rollback", again=True, pin_valkey=OLD_VALKEY)
+    assert "    valkey is restarting\n" in output
+    assert has_call(calls, RECREATE_VALKEY) and not has_call(calls, FULL_STOP)
+    assert "valkey valkey/valkey:9.2.1 (555555555555)" in output
+
+
+def test_a_rollback_after_a_postgres_that_does_not_start(tmp_path):
+    """The runbook's way back: retarget and recreate by hand, then roll back."""
+    _, _, root = run_host(
+        tmp_path,
+        "upgrade",
+        status=1,
+        up_fail="postgres valkey",
+        run_postgres=OLD_POSTGRES,
+    )
+    compose = root / "config" / "services" / "compose.json"
+    document = json.loads(compose.read_text())
+    document["services"]["web"]["image"] = CURRENT
+    document["services"]["postgres"]["image"] = OLD_POSTGRES
+    document["services"]["valkey"]["image"] = OLD_VALKEY
+    compose.write_text(json.dumps(document))
+    # `docker compose rm` and `up postgres valkey` with the previous file.
+    state = tmp_path / "state"
+    (state / "crashing-postgres").unlink()
+    (state / "image-postgres").write_text(OLD_POSTGRES + "\n")
+    (state / "image-valkey").write_text(OLD_VALKEY + "\n")
+    calls, output, _ = run_host(
+        tmp_path, "rollback", again=True, image=CURRENT, **old_pins()
+    )
+    assert not has_call(calls, FULL_STOP) and not has_call(calls, RECREATE_VALKEY)
+    assert "postgres postgres:18.6-trixie (444444444444)" in output
+    assert f"Rolled back to {CURRENT} in" in output
+
+
+def test_a_run_stopped_before_the_recreate_is_finished_by_a_repeat(tmp_path):
+    """The file names the new images and nothing runs them: a repeat sees it."""
+    fake = {"run_postgres": OLD_POSTGRES, "run_valkey": OLD_VALKEY}
+    _, output, _ = run_host(tmp_path, "upgrade", status=1, oneoff="1", **fake)
+    assert "One-off containers of stewardship are still running" in output
+    # web is down, so "nothing was stopped" would be untrue.
+    assert "(backup-worker); postgres and valkey were not stopped." in output
+    assert "a one-off container that still ran: wait a minute" in output
+    calls, output, _ = run_host(tmp_path, "upgrade", again=True, **fake)
+    # postgres still runs its old image, which step 1's check and backup
+    # use, so the full stop waits for its place after the retarget.
+    assert "Finishing the full stop" not in output
+    assert first(calls, " retarget-image ") < first(calls, FULL_STOP)
+    assert SAME_IMAGES in output
+
+
+@pytest.mark.parametrize(
+    ("mode", "runs", "pins", "words"),
+    [
+        ("upgrade", PINS["postgres"], "postgres:19.1-trixie", "version 18 to 19"),
+        ("rollback", "postgres:19.1-trixie", PINS["postgres"], "version 19 to 18"),
+    ],
+)
+def test_another_postgresql_major_version_is_refused_first(
+    tmp_path, mode, runs, pins, words
+):
+    """Either way, before anything stops, with what to do."""
+    runs, pins = (
+        image if "@" in image else image + "@sha256:" + "7" * 64
+        for image in (runs, pins)
+    )
+    calls, output, _ = run_host(
+        tmp_path, mode, status=1, run_postgres=runs, pin_postgres=pins
+    )
+    assert_untouched(calls, output)
+    assert f"This {mode} would move PostgreSQL from major {words}." in output
+    assert "#service-images-3126" in output
+
+
+@pytest.mark.parametrize("side", ["container", "image"])
+@pytest.mark.parametrize("service", ["postgres", "valkey"])
+def test_a_version_that_cannot_be_told_is_refused(tmp_path, service, side):
+    """No version on either side is not taken for the same one."""
+    fake = {"run_" + service: OLD_IMAGES[service], "no_version": side}
+    calls, output, _ = run_host(tmp_path, "upgrade", status=1, **fake)
+    assert_untouched(calls, output)
+    assert f"Could not tell which {service} version the move is from or to" in output
+
+
+@pytest.mark.parametrize(
+    ("debian", "words"),
+    [
+        ("12", "another Debian release\n(pgdg12 to pgdg13)"),
+        ("", "Could not tell which postgres version the move is from or to"),
+    ],
+)
+def test_another_debian_release_is_refused_first(tmp_path, debian, words):
+    """Same major version, another C library: text indexes could break silently."""
+    calls, output, _ = run_host(
+        tmp_path, "upgrade", status=1, run_postgres=OLD_POSTGRES, debian=debian
+    )
+    assert_untouched(calls, output)
+    assert words in output
+
+
+@pytest.mark.parametrize(
+    ("version", "moves"),
+    [("9.1.4", False), ("8.10.0", False), ("9.2.0", True), ("9.10.0", True)],
+)
+def test_an_older_valkey_line_is_refused_first(tmp_path, version, moves):
+    """A rollback to Valkey 9.1 might not start on 9.2's data; 9.2.x does."""
+    pin = f"valkey/valkey:{version}@sha256:" + "8" * 64
+    calls, output, _ = run_host(
+        tmp_path, "rollback", status=0 if moves else 1, pin_valkey=pin
+    )
+    if moves:
+        assert has_call(calls, RECREATE_VALKEY)
+    else:
+        assert_untouched(calls, output)
+        assert f"would move Valkey back from 9.2.2 to {version}" in output
+
+
+def test_an_emptied_valkey_may_move_to_an_older_line(tmp_path):
+    """The runbook's way past that refusal: no container left, data emptied."""
+    pin = "valkey/valkey:9.1.4@sha256:" + "8" * 64
+    calls, output, _ = run_host(tmp_path, "rollback", pin_valkey=pin, gone="valkey")
+    assert has_call(calls, RECREATE_VALKEY)
+    assert "    valkey has no container\n" in output
+    assert "valkey valkey/valkey:9.1.4 (888888888888)" in output
+
+
+@pytest.mark.parametrize(
+    ("service", "value"),
+    [
+        ("postgres", "postgres:18.7-trixie"),
+        ("valkey", "sha256:" + "1" * 64),
+        ("caddy", ""),
+    ],
+)
+def test_an_unreadable_image_is_refused_not_taken_for_the_same(
+    tmp_path, service, value
+):
+    """A running container whose reference names no digest stops the run first."""
+    calls, output, _ = run_host(
+        tmp_path, "upgrade", status=1, **{"run_" + service: value}
+    )
+    assert_untouched(calls, output)
+    assert (
+        f"Docker names no image digest for the running {service} container ('{value}')."
+        in output
+    )
+
+
+@pytest.mark.parametrize("service", sorted(PINS))
+def test_a_release_that_names_no_digest_is_refused(tmp_path, service):
+    """The release's own side is read as strictly."""
+    calls, output, _ = run_host(tmp_path, "upgrade", status=1, **{"pin_" + service: ""})
+    assert_untouched(calls, output)
+    assert f"The release names no image digest for {service} ('')." in output
+
+
+def test_a_release_that_does_not_answer_is_refused(tmp_path):
+    """So is a release that cannot be asked which images it pins."""
+    calls, output, _ = run_host(tmp_path, "upgrade", status=1, images_fail=1)
+    assert_untouched(calls, output)
+    assert f"Could not ask {TARGET} which service images it pins; refusing." in output
+
+
+@pytest.mark.parametrize(
+    ("fake", "words"),
+    [
+        ({"down": "valkey"}, "is not running"),
+        ({"gone": "valkey"}, "has no container"),
+        ({"twice": "valkey"}, "has several containers"),
+        ({"state_of": "valkey restarting"}, "is restarting"),
+        ({"state_of": "valkey starting"}, "is starting"),
+        ({"state_of": "valkey unhealthy"}, "is unhealthy"),
+    ],
+    ids=["down", "gone", "twice", "restarting", "starting", "unhealthy"],
+)
+def test_a_valkey_that_does_not_run_once_is_recreated(tmp_path, fake, words):
+    """Anything but one healthy container, as a run that failed may leave it."""
+    calls, output, _ = run_host(tmp_path, "upgrade", **fake)
+    assert has_call(calls, RECREATE_VALKEY)
+    assert f"    valkey {words}\n" in output
+    assert "1. Checking the release's image for valkey" in output
+    assert "1. Fetching the image" not in output
+    assert SAME_IMAGES in output
+
+
+def test_a_container_without_a_health_check_is_not_a_difference(tmp_path):
+    """Docker then names no health at all."""
+    calls, output, _ = run_host(tmp_path, "upgrade", state_of="valkey none")
+    assert not has_call(calls, RECREATE_VALKEY)
+    assert SAME_IMAGES in output
+
+
+@pytest.mark.parametrize("service", ["postgres", "valkey"])
+def test_a_store_still_on_its_old_image_stops_the_run(tmp_path, service):
+    """What runs is read again after the recreate; web never starts on a guess."""
+    calls, output, _ = run_host(
+        tmp_path,
+        "upgrade",
+        status=1,
+        image_stuck=service,
+        **{"run_" + service: OLD_IMAGES[service]},
+    )
+    assert "were recreated but do not run the rendered images" in output
+    assert not has_call(calls, " up --detach --wait web")
+
+
+def test_the_final_check_fails_on_an_image_that_does_not_run(tmp_path):
+    """The last line names what runs, and a difference fails the run."""
+    _, output, _ = run_host(
+        tmp_path, "upgrade", status=1, run_caddy=OLD_CADDY, image_stuck="caddy"
+    )
+    assert "caddy caddy:2.11.4-alpine (666666666666)\n" in output
+    assert f"but NOT healthy:\n    caddy runs {OLD_CADDY}, not the release's" in output
+
+
+def test_a_resumed_full_stop_refuses_another_major_version(tmp_path):
+    """A file retargeted by hand is checked before its postgres image starts."""
+    other = "postgres:19.1-trixie@sha256:" + "7" * 64
+
+    def by_hand(root):
+        """postgres stopped, and a Compose file naming another major version."""
+        compose = root / "config" / "services" / "compose.json"
+        document = json.loads(compose.read_text())
+        document["services"]["postgres"]["image"] = other
+        compose.write_text(json.dumps(document))
+
+    calls, output, _ = run_host(
+        tmp_path, "upgrade", status=1, prepare=by_hand, down="postgres", web_down=1
+    )
+    assert "Finishing the full stop an earlier run began" in output
+    assert "would move PostgreSQL from major version 18 to 19" in output
+    assert "refusing the full stop" in output
+    assert not has_call(calls, FULL_STOP)
+    assert not any(call.startswith(("rm ", "network rm ")) for call in calls)
+
+
+@pytest.mark.parametrize("moves", [False, True])
+def test_fake_clock_mode_compares_the_derived_images(tmp_path, moves):
+    """A derived image's tag is its base's digest, so the same rule applies."""
+    derived = "parishkit-stewardship-local-faketime-valkey:"
+    fake = {"run_valkey": derived + "5" * 64} if moves else {}
+    calls, output, _ = run_host(
+        tmp_path, "upgrade", profile="local", clock="fake", **fake
+    )
+    assert has_call(calls, RECREATE_VALKEY) is moves
+    if moves:
+        assert "compose.faketime.json" in calls[first(calls, RECREATE_VALKEY)]
+    assert f"valkey {derived[:-1]} (222222222222)" in output
+    assert "caddy caddy:2.11.9-alpine (333333333333)" in output
+
+
+def test_the_release_is_asked_for_the_images_it_renders():
+    """The one-line program the host half runs in the image, run here.
+
+    It must answer with the images this release's Compose file renders, each
+    pinned by digest, or the check before web stops would compare others.
+    """
+    from parishkit.stewardship.runtime_topology import render_runtime
+
+    from .test_runtime_topology import IMAGE, configuration_at
+
+    program = re.search(r"python \"\$image\" -c '([^']+)'", host_script()).group(1)
+    answer = json.loads(
+        subprocess.run(
+            [sys.executable, "-c", program],
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=60,
+        ).stdout
+    )
+    compose, _ = render_runtime(
+        configuration_at(Path("/srv/parishkit"), production=True), image=IMAGE
+    )
+    assert answer == {
+        service: compose["services"][service]["image"] for service in PINS
+    }
+    for reference in answer.values():
+        assert re.search(r":[^@]+@sha256:[0-9a-f]{64}$", reference)
