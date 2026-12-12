@@ -37,7 +37,7 @@ html { background: var(--surface-subtle); }
 /* No paragraph ends on one lonely word where the browser can help. */
 .fam-main :is(p, li) { text-wrap: pretty; }
 
-/* The laptop environment's banner (local runs only): one full-width line. */
+/* The laptop environment's banner. */
 .fam-local { justify-content: center; border-width: 0 0 1px; border-radius: 0; text-align: center; }
 .fam-local strong { margin-inline-end: var(--s2); letter-spacing: .08em; }
 
@@ -80,8 +80,7 @@ html { background: var(--surface-subtle); }
 .fam-card .fam-main p { margin-bottom: 0; }
 .fam-card .content-block > * + * { margin-top: var(--s3); }
 
-/* A page's one action: the full width of the card, an easy target. */
-.fam-block { width: 100%; min-height: 3rem; }
+.fam-block { width: 100%; min-height: 3rem; padding: var(--s1); white-space: normal; text-align: center; }
 .fam-card .fam-main .field { max-width: none; }
 
 /* The Family code: large, spaced letters, as the invitation prints it. */

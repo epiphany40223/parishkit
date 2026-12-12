@@ -28,8 +28,9 @@ When a Family phones, choose **Open form** beside its code. The form opens in
 a new tab, signed in as that Family, in place of any other Family's form open
 in this browser. Your own sign-in is unaffected.
 
-What you submit is marked as entered by Staff. After the campaign closes it
-still works, and the answer is marked Late.
+What you submit is marked as entered by Staff, and a notice at the top of the
+form says so. After the campaign closes it still works, and the answer is
+marked Late.
 
 In [Testing mode](help:glossary#testing-mode), codes and **Open form** already
 work and keep working after go-live, but going live deletes the answers given

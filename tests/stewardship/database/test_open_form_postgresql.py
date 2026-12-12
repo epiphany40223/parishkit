@@ -41,6 +41,9 @@ pytestmark = pytest.mark.django_db(transaction=True)
 ORIGIN = {"HTTP_ORIGIN": "http://testserver"}
 HANDOFF = re.compile(rb'name="handoff" value="([A-Za-z0-9_-]{43})"')
 RETURN = re.compile(rb'data-return="([^"]*)"')
+# Open form's notice on the form, and the way back for Staff (#3096).
+MARK = b"Opened by parish staff with Open form."
+BACK = b'href="/admin/">Return to the Admin portal</a>'
 
 
 def respond(harness):
@@ -115,7 +118,8 @@ def test_open_form_marks_the_response_as_entered_by_staff(
 
     # Another browser cannot redeem it (no binding cookie), and that spends it.
     stranger = Client()
-    assert redeem(stranger, secret).status_code == 403
+    refused = redeem(stranger, secret)
+    assert refused.status_code == 403 and refused.content.count(BACK) == 1
     assert redeem(admin, secret).status_code == 403
     # Another site's page cannot post one; that refusal reads nothing, so the
     # Admin's own tab can still use it.
@@ -143,6 +147,14 @@ def test_open_form_marks_the_response_as_entered_by_staff(
     assisted = AuditEvent.objects.get(event_type="family_assisted_login")
     assert assisted.subject_id == session.pk and assisted.actor_id == admin_id
     assert list(FamilyEngagement.objects.filter(family=family).values()) == engagement
+    # The form says who opened it (#3096); the Family's own page does not,
+    # whatever its browser asks for, and names no way to the Admin portal.
+    page = as_web(admin.get, "/family/")
+    assert page.status_code == 200 and MARK in page.content
+    assert page.content.count(BACK) == 1 and b"Sign in again" not in page.content
+    own = as_web(harness.client.get, "/family/?assisted=true")
+    assert own.status_code == 200 and b"Sign in again" in own.content
+    assert MARK not in own.content and b"/admin" not in own.content
     # Replaying the same hand-off starts nothing.
     sessions = FamilySession.objects.count()
     assert redeem(admin, secret).status_code == 403
@@ -258,7 +270,9 @@ def test_open_form_opens_a_testing_session_before_go_live(response_service, goog
     assert session.rehearsal_epoch_id == epoch is not None
     assert session.assisted_by_id is not None
     form = as_web(admin.get, "/family/")
-    assert form.status_code == 200 and b"Testing mode" in form.content
+    assert form.status_code == 200
+    # The Testing banner first, then Open form's notice (#3096).
+    assert 0 < form.content.index(b"Testing mode") < form.content.index(MARK)
 
 
 def test_open_form_in_testing_needs_the_portal_to_admit_testing_sign_ins(
