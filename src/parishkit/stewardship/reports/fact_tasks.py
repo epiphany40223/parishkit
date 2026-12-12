@@ -57,9 +57,9 @@ CLAIM_LOCK_SECONDS = 5
 # generation, which clears when it finishes. Before #3061 each such attempt
 # also sat out its lease, so this keeps the attempts as far apart as they
 # were and the competing build as much time to finish. A stopped lock wait
-# is a short contention and keeps the plain backoff. An owner that is not
-# terminal but holds no live lease still blocks the window; #3064 tracks
-# letting claim_rebuild take its generation over.
+# is a short contention and keeps the plain backoff. An exact owner that
+# holds no live lease does not block the window: claim_rebuild takes its
+# generation over (#3064).
 CONTENTION_SECONDS = LEASE_SECONDS
 # SQLSTATE of a statement stopped by lock_timeout.
 _LOCK_TIMEOUT = "55P03"

@@ -597,8 +597,10 @@ waits behind it
 ([#3061](https://github.com/epiphany40223/parishkit/issues/3061)). When the
 step cannot proceed (a lock wait reached that limit, or the window cannot be
 claimed now, such as while another live builder holds the exact
-generation), the attempt rolls back and gives its claim back at once with a
-retry, instead of waiting out its lease. A stopped lock wait retries after
+generation; a generation whose exact owner holds no live lease is taken
+over instead, as described below for exact requests), the attempt rolls
+back and gives its claim back at once with a retry, instead of waiting out
+its lease. A stopped lock wait retries after
 30 seconds, then 1, 2 and 4 minutes. A window that cannot be claimed
 retries a lease (60 seconds) later than that, so its attempts stay as far
 apart as when each sat out its lease, and a competing build has as long to
@@ -632,6 +634,32 @@ an existing ready/building generation with the same key and never chase later
 submissions, including on retry. Pinning protects the required input records
 before the build starts. Priority affects claim order, not preemption of a
 running build, and an exact request never consumes newer interactive demand.
+
+An exact request (an export, or a report email's preparation) keeps a
+generation it is building only while a run of its task holds a live lease,
+measured by the database's clock. When an ordinary build's claim step finds
+the generation it needs building under such a request that holds no live
+lease (it is waiting out a retry, is queued again, or stopped without
+finishing), the ordinary build takes the generation over and finishes it,
+instead of giving its claim back until the request returns
+([#3064](https://github.com/epiphany40223/parishkit/issues/3064)). It never
+takes a generation from a request with a live lease, nor from any other
+kind of owner. A request that returns while the ordinary build owns its
+generation waits while that build's task is unfinished, whether or not it
+holds a live lease, and then reuses the ready generation, so the two never
+pass it back and forth. A report email's wait uses its retry attempts. A
+former owner's process that outlived its lease can write no more rows:
+every chunk rechecks the live lease. The database's fact guards refuse a
+takeover outside this rule; if they ever refuse one the claim step decided
+on, the attempt gives its claim back as for a window that cannot be
+claimed, and its log entry names the refusal.
+
+This ties the request to the ordinary build. If that build fails for good
+after taking the generation over (it raises its own Background task failed
+incident), the generation stays unfinished under it: a waiting export then
+fails too, and a report email uses up its attempts and that send fails.
+Retrying the ordinary build does not retry them; each needs its own retry
+once the build is retried.
 
 If the exact current input generation is not ready, the interactive report shows
 the last complete generation only together with a conspicuous, non-blocking

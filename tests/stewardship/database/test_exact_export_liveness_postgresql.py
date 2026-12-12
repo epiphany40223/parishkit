@@ -1,5 +1,6 @@
 """Revoked/cancelled exact owners must not strand shared report calculations."""
 
+from contextlib import nullcontext
 from uuid import uuid4
 
 import pytest
@@ -34,7 +35,7 @@ from .taskrun_builders import act
 from .test_exact_export_recovery_postgresql import interrupt_build, terminal
 from .test_exact_exports_postgresql import request_exact, run_exact
 from .test_export_authorization_postgresql import add_policy
-from .test_fact_tasks_postgresql import execute, produce
+from .test_fact_tasks_postgresql import execute, pause_past_retry, produce
 from .test_policy_postgresql import user
 from .test_taskrun_postgresql import expire
 
@@ -176,11 +177,19 @@ def test_cancellation_during_calculation_finishes_without_waiting_for_lease(
     assert CampaignDailyFactSet.objects.get().state == "building"
 
 
-@pytest.mark.parametrize("state", ["queued", "running", "abandoned", "retry_wait"])
-def test_ordinary_sql_cannot_take_a_nonterminal_exact_checkpoint(
+@pytest.mark.parametrize(
+    "state", ["queued", "running", "expired", "abandoned", "retry_wait"]
+)
+def test_ordinary_sql_takes_an_exact_checkpoint_only_without_a_live_lease(
     response_service, monkeypatch, state
 ):
-    """Even a bypassed Python callback cannot steal a recoverable exact root."""
+    """The SQL binding itself decides, past any Python check (#3064).
+
+    An exact root none of whose runs holds a live lease (queued again,
+    still running with an expired lease, abandoned or waiting out a retry)
+    loses its building generation to a direct ordinary write; a running
+    one with a live lease keeps it.
+    """
     from django.db import IntegrityError
 
     from parishkit.stewardship.jobs.dispatch import claim_hint
@@ -202,13 +211,23 @@ def test_ordinary_sql_cannot_take_a_nonterminal_exact_checkpoint(
     elif state == "retry_wait":
         with work_transaction():
             act(_status(TaskRun.objects.get(pk=request.task_id)), "retryable_failure")
+    elif state == "expired":
+        # Still running, not yet fenced: only the database clock says the
+        # lease is over.
+        with work_transaction():
+            act(
+                _status(TaskRun.objects.get(pk=request.task_id)),
+                "heartbeat",
+                lease_seconds=1,
+            )
+        pause_past_retry(1)
     assert list(
         TaskRun.objects.filter(
             root_id=request.task_id, state__in=NONTERMINAL_STATES
         ).values_list("state", flat=True)
-    ) == [state]
-    # Revocation removes priority, but does not authorize stealing an unfenced
-    # checkpoint. Recovery must first close the former task under its root lock.
+    ) == ["running" if state == "expired" else state]
+    # Revocation removes the export's claim priority, so report_facts can
+    # claim at all; the live lease alone decides the takeover below.
     principal.disabled = True
     principal.version += 1
     principal.save()
@@ -221,7 +240,9 @@ def test_ordinary_sql_cannot_take_a_nonterminal_exact_checkpoint(
             handlers={"report_facts": fact_handler()},
         )
         with (
-            pytest.raises(IntegrityError, match="frozen root"),
+            pytest.raises(IntegrityError, match="frozen root")
+            if state == "running"
+            else nullcontext(),
             work_transaction(),
         ):
             # Write directly so every parameter reaches the SQL ownership guard,
@@ -232,7 +253,10 @@ def test_ordinary_sql_cannot_take_a_nonterminal_exact_checkpoint(
             facts.version += 1
             facts.save()
     facts.refresh_from_db()
-    assert facts.task_id == request.task_id
+    if state == "running":
+        assert facts.task_id == request.task_id
+    else:
+        assert facts.task_id == execution.claim.run_id
 
 
 def test_cancellation_after_staging_keeps_reusable_checkpoint(
