@@ -2160,6 +2160,14 @@ CLOSURE_REPLACED_ONLY = {
         ("stewardship_reports", "0058_drop_packet_capture"),
         "(#2399)",
     ),
+    # 0230 (#3064) replaces 0196's runtime binding last, letting report_facts
+    # adopt an exact owner's generation once none of its runs holds a live
+    # lease: this key's value replaces 0196's entry above (in its place), so
+    # the restore installs 0230's body, which keeps 0185's and 0196's rules.
+    "stewardship_fact_runtime_binding_v1": (
+        ("stewardship_reports", "0062_report_facts_takeover"),
+        "active.lease_expires_at>clock_timestamp()",
+    ),
 }
 
 

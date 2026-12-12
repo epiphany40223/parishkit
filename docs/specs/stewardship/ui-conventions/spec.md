@@ -771,7 +771,15 @@ never scrolls to show it (Administrator, pk-local review of
   clicked button's text is announced. A form whose region reads out its own
   new state through a live-status announcer (`data-live-announcer`) is marked
   `data-in-place-spoken` instead and announces nothing on success, so two
-  live regions never speak at once (Load ParishSoft data, #1404 PR 5).
+  live regions never speak at once (Load ParishSoft data, #1404 PR 5). So is
+  a form whose answer's outcome line takes focus (`data-in-place-focus`):
+  focus reads the line, which is then no live region, so the outcome is said
+  once (Held emails' Confirm,
+  [#3117](https://github.com/epiphany40223/parishkit/issues/3117)). That
+  departs from
+  [UI-R-010](../../ui-conventions/spec.md#controls-and-saving), which keeps
+  focus on the control and announces the result, because the control is
+  unavailable by then.
 - **Views the page script draws.** A view drawn by the page script from data
   the page already holds (from #1656, the
   [Campaign calendar](../admin-portal/spec.md#campaign-calendar)'s month
@@ -995,6 +1003,14 @@ never scrolls to show it (Administrator, pk-local review of
   shorter status for a reader at the foot, which stays until the next change
   to the region (or a reload); a reader higher up the page needs little or
   no hold, so a long review followed by a short status leaves no large gap.
+  A reader a little above the foot then sees the region shrink by that
+  distance, and the browser's scroll anchoring follows what comes after the
+  region and moves everything above it by as much. Held emails therefore
+  leaves what comes after its region out of the anchoring
+  (`overflow-anchor: none`,
+  [#3117](https://github.com/epiphany40223/parishkit/issues/3117)). It keeps
+  the anchoring itself, since a notice that appears above the reader, such
+  as the delivery warning, would otherwise push the page down.
   Share options' form, a region of its own, is redrawn after Apply with the
   applied list and a fresh blank row, which is then the saved list its Save
   compares with ("Change an option to save it.").

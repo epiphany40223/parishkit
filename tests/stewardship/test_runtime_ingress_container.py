@@ -1,5 +1,6 @@
 """Explicit opt-in stock-image validation; never contact ACME or real providers."""
 
+import gzip
 import http.client
 import json
 import os
@@ -22,6 +23,7 @@ from parishkit.stewardship.runtime_ingress import (
     render_local_caddy,
 )
 from parishkit.stewardship.runtime_topology import CADDY_IMAGE
+from parishkit.stewardship.static_assets import write_gzip_sidecars
 
 from .test_local_profile import configuration_for
 from .test_runtime_topology import caddy_bytes, configuration_at
@@ -135,11 +137,12 @@ def docker(*arguments, check=True):
     )
 
 
-def run_local_caddy(root, name, network=None):
+def run_local_caddy(root, name, network=None, static=None):
     """Start the pinned Caddy image on the rendered LOCAL Caddyfile.
 
     LOCAL serves ``localhost`` under Caddy's internal CA, so nothing contacts
-    ACME; its route block is Production's unchanged. Returns the published
+    ACME; its route block is Production's unchanged. ``static``, if given, is
+    mounted read-only where Caddy serves ``/static/``. Returns the published
     loopback port once Caddy listens. The caller removes ``name`` by name.
     """
     caddyfile = root / "Caddyfile"
@@ -154,6 +157,11 @@ def run_local_caddy(root, name, network=None):
         "--read-only",
         "--mount",
         f"type=bind,source={caddyfile},target=/etc/caddy/Caddyfile,readonly",
+        *(
+            ("--mount", f"type=bind,source={static},target=/srv/static,readonly")
+            if static
+            else ()
+        ),
         "--tmpfs",
         "/data:uid=10001,gid=10001",
         "--tmpfs",
@@ -356,3 +364,111 @@ def test_stock_caddy_refuses_a_chunked_body_over_its_limit(local_caddy_with_upst
     under = (caddy_bytes(ORDINARY_BODY_LIMIT) >> 20) - 1
     status, _, _ = post_chunked(port, "/admin/parish/logos/", under << 20)
     assert status == 200
+
+
+def get_static(port, path, accept_encoding=None, headers=None, method="GET"):
+    """Request ``path`` from Caddy; return the status, lower-cased headers, body.
+
+    ``accept_encoding`` adds that request header, and ``headers`` maps any
+    other request header to its value (``If-None-Match``, ``Range``).
+    ``method`` is GET or HEAD; a HEAD answer's body is empty. Headers
+    repeated in the answer (``Vary``) are joined with commas. The body is
+    returned as sent, still compressed if Caddy sent the gzip copy.
+    """
+    request = dict(headers or {})
+    if accept_encoding:
+        request["Accept-Encoding"] = accept_encoding
+    extra = "".join(f"{name}: {value}\r\n" for name, value in request.items())
+    context = ssl._create_unverified_context()
+    raw = socket.create_connection(("127.0.0.1", port), timeout=20)
+    with raw, context.wrap_socket(raw, server_hostname="localhost") as connection:
+        connection.sendall(
+            (
+                f"{method} {path} HTTP/1.1\r\nHost: localhost\r\n{extra}"
+                "Connection: close\r\n\r\n"
+            ).encode()
+        )
+        # HTTPResponse must know a HEAD answer has no body to read.
+        response = http.client.HTTPResponse(connection, method=method)
+        response.begin()
+        headers = {}
+        for header, value in response.getheaders():
+            key = header.lower()
+            headers[key] = f"{headers[key]}, {value}" if key in headers else value
+        return response.status, headers, response.read()
+
+
+def test_stock_caddy_sends_the_gzip_copy_only_to_browsers_that_accept_it(
+    tmp_path,
+):
+    """#3095: the stored .gz bytes for gzip, the file itself otherwise.
+
+    collect-static's sidecar rule writes the copy. Caddy must send it
+    unchanged with ``Content-Encoding: gzip`` when the request admits gzip,
+    and the original to a request that does not (none, only ``br``, or
+    ``gzip;q=0``). Both answers say ``Vary: Accept-Encoding``, keep
+    ``Cache-Control: no-cache``, give their own body's ``Content-Length``
+    and carry different ETags, and a conditional request with each form's
+    ETag gets 304. HEAD answers like the gzip GET with no body, and a Range
+    request counts over the gzip bytes (RFC 9110). A file too small for a
+    copy is sent as is. Caddy has broken Content-Length and Range on this
+    path before (caddy#7040, caddy#7250), so a pin bump must keep them.
+    """
+    static = tmp_path / "static"
+    static.mkdir(mode=0o755)
+    script = b"window.parishkitExample = function () { return 1; };\n" * 200
+    (static / "big.js").write_bytes(script)
+    (static / "small.css").write_bytes(b"body{color:black}\n")
+    write_gzip_sidecars(static)
+    assert sorted(p.name for p in static.iterdir()) == [
+        "big.js",
+        "big.js.gz",
+        "small.css",
+    ]
+    for path in static.iterdir():
+        path.chmod(0o644)
+    name = f"pk-3095-caddy-{uuid.uuid4().hex[:12]}"
+    try:
+        port = run_local_caddy(tmp_path, name, static=static)
+        sidecar = (static / "big.js.gz").read_bytes()
+        status, packed, body = get_static(port, "/static/big.js", "gzip, deflate")
+        assert status == 200
+        assert packed["content-encoding"] == "gzip"
+        assert packed["content-length"] == str(len(sidecar))
+        assert body == sidecar
+        assert gzip.decompress(body) == script
+        for accept in (None, "br", "identity", "gzip;q=0"):
+            status, plain, body = get_static(port, "/static/big.js", accept)
+            assert status == 200
+            assert "content-encoding" not in plain, accept
+            assert plain["content-length"] == str(len(script))
+            assert body == script
+        status, head, body = get_static(port, "/static/big.js", "gzip", method="HEAD")
+        assert (status, body) == (200, b"")
+        assert head["content-encoding"] == "gzip"
+        assert head["content-length"] == str(len(sidecar))
+        assert head["etag"] == packed["etag"]
+        status, part, body = get_static(
+            port, "/static/big.js", "gzip", {"Range": "bytes=0-9"}
+        )
+        assert status == 206
+        assert part["content-encoding"] == "gzip"
+        assert part["content-range"] == f"bytes 0-9/{len(sidecar)}"
+        assert body == sidecar[:10]
+        for headers in (packed, plain):
+            assert headers["vary"] == "Accept-Encoding"
+            assert headers["cache-control"] == "no-cache"
+            assert headers["content-type"].startswith("text/javascript")
+        assert packed["etag"] != plain["etag"]
+        # A browser revalidating its copy gets 304 for the form it holds.
+        for accept, etag in (("gzip", packed["etag"]), (None, plain["etag"])):
+            status, _, body = get_static(
+                port, "/static/big.js", accept, {"If-None-Match": etag}
+            )
+            assert (status, body) == (304, b"")
+        status, small, body = get_static(port, "/static/small.css", "gzip")
+        assert status == 200
+        assert "content-encoding" not in small
+        assert body == b"body{color:black}\n"
+    finally:
+        docker("rm", "-fv", name, check=False)

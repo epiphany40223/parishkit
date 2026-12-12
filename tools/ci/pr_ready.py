@@ -37,8 +37,14 @@ for the pull request's own diff alone, ``CI_DATABASE_SHADOW_TEMPLATE``
 and ``CI_DATABASE_SHADOW_OWN_TEMPLATE`` lines with both again under the
 template rule, and a ``CI_DATABASE_SHADOW_OWN_MODULE`` line with the own
 diff under the module rule too; the tool reports them without judging them,
-since every database test still runs. The help-check job (#3017) prints a
-``CI_HELP_CHECK`` line naming the help topics the change covers, which the
+since every database test still runs. The exception is its
+``CI_DATABASE_APPLY`` line (``quality_select.carriers_only``): ``carriers
+only`` means the own-diff selection was empty and applied, so only the
+carrier shard jobs ran and the others never started. That run is complete
+pull-request evidence, judged like any other (the ``stewardship-postgresql``
+aggregate accepts the missing jobs only for that decision), and the report
+says so; ``whole group`` means every shard job ran. The help-check job (#3017)
+prints a ``CI_HELP_CHECK`` line naming the help topics the change covers, which the
 tool reports for the reviewer from that job's log; a failed check is already
 a reason, as that job's failure.
 """
@@ -104,6 +110,12 @@ SHADOW_OWN_TEMPLATE_LINE = re.compile(
 SHADOW_OWN_MODULE_LINE = re.compile(
     r"^\S+ CI_DATABASE_SHADOW_OWN_MODULE ((?:subset|all): .*?)\s*$"
 )
+# Whether the empty own-diff selection applied (#2844): "carriers only"
+# when only the carrier shard jobs ran, or "whole group" and why not.
+APPLY_LINE = re.compile(
+    r"^\S+ CI_DATABASE_APPLY ((?:carriers only|whole group): .*?)\s*$"
+)
+APPLIED = "carriers only"
 # The shadow decisions' lines and how the report names each (#2844).
 SHADOW_LINES = (
     (SHADOW_LINE, "database selection (shadow, not applied)"),
@@ -215,6 +227,33 @@ def report_line(log, pattern=SHADOW_LINE):
         if match := pattern.match(line):
             return match[1]
     return None
+
+
+def database_lines(shadows, applied):
+    """Report the shadow decisions and whether the empty selection applied.
+
+    ``shadows`` holds each ``SHADOW_LINES`` decision (or None) and
+    ``applied`` the ``CI_DATABASE_APPLY`` decision (or None, as in a run
+    from before it or one whose database group did not run). When it
+    applied, the own-diff decision is named as applied, not shadow, and a
+    note says the missing shard jobs are by design: the run is complete
+    pull-request evidence, as the ``stewardship-postgresql`` aggregate
+    judges.
+    """
+    carriers = applied is not None and applied.startswith(f"{APPLIED}:")
+    lines = []
+    for (pattern, label), shadow in zip(SHADOW_LINES, shadows, strict=True):
+        if carriers and pattern is SHADOW_OWN_LINE:
+            label = "database selection, own diff (APPLIED: carrier shard jobs only)"
+        lines.append(f"{label}: {shadow or 'none'}")
+    lines.append(f"database shard jobs: {applied or 'none'}")
+    if carriers:
+        lines.append(
+            "  only the carrier shard jobs ran, by design (#2844): with "
+            "stewardship-postgresql passed, this run is complete pull-request "
+            "evidence (never release evidence)"
+        )
+    return lines
 
 
 def natural(name):
@@ -368,11 +407,13 @@ def judge_run(chosen, runs, fetch, repo, labels, reasons, pending):
     jobs = fetch_jobs(fetch, repo, chosen["id"])
     validate = next((j for j in jobs if j["name"] == "validate"), None)
     outputs, plan, shadows = {}, None, [None] * len(SHADOW_LINES)
+    applied = None
     if validate and validate["status"] == "completed":
         try:
             log = fetch(f"repos/{repo}/actions/jobs/{validate['id']}/logs")
             outputs, plan = validate_outputs(log)
             shadows = [report_line(log, pattern) for pattern, _ in SHADOW_LINES]
+            applied = report_line(log, APPLY_LINE)
         except RuntimeError as error:
             lines.append(f"  validate log unavailable: {error}")
     # The help-check job's line (#3017), once that job has run.
@@ -387,8 +428,7 @@ def judge_run(chosen, runs, fetch, repo, labels, reasons, pending):
     shown = " ".join(f"{name}={outputs.get(name, '?')}" for name in OUTPUTS)
     lines.append(f"validate outputs: {shown}")
     lines.append(engines_line(jobs, outputs, plan, labels))
-    for (_, label), shadow in zip(SHADOW_LINES, shadows, strict=True):
-        lines.append(f"{label}: {shadow or 'none'}")
+    lines += database_lines(shadows, applied)
     lines.append(f"help check: {help_check or 'none'}")
     lines.append("jobs:")
     before = len(reasons)

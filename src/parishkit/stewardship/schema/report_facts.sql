@@ -159,10 +159,13 @@ BEGIN
         AND EXISTS(SELECT 1 FROM stewardship_task_run prior
             WHERE prior.id=OLD.task_id AND prior.task_type IN ('report_exact_export','daily_digest_prepare','report_email_prepare')
               AND NOT EXISTS(SELECT 1 FROM stewardship_task_run active
-                WHERE active.root_id=prior.root_id AND active.state IN ('queued','running','retry_wait','abandoned'))
+                WHERE active.root_id=prior.root_id AND active.state='running'
+                  AND active.lease_expires_at>clock_timestamp())
               AND NOT EXISTS(SELECT 1 FROM stewardship_fact_demand WHERE claimed_generation_id=OLD.id)) THEN
-        -- Only terminal exact work may be adopted into a new ordinary window.
-        -- The normal demand guard then freezes this exact key and live fence.
+        -- Exact work none of whose runs holds a live lease (ended, waiting
+        -- out a retry, queued again, or crashed; 0230, #3064) may be adopted
+        -- into a new ordinary window. The normal demand guard then freezes
+        -- this exact key and live fence.
         RETURN NEW;
     ELSIF demand.claimed_generation_id IS DISTINCT FROM NEW.id
         OR NOT EXISTS(SELECT 1 FROM stewardship_task_run WHERE id=OLD.task_id AND root_id=owned_task.root_id) THEN

@@ -82,6 +82,7 @@ from parishkit.stewardship.jobs.views import EVENT_SORTING, TASK_SORTING
 from parishkit.stewardship.reports.chart_assets import VENDORED
 from parishkit.stewardship.source.data_age import Connection
 from parishkit.stewardship.source.refresh_status import FullRefreshStatus
+from parishkit.stewardship.static_assets import shipped_bytes
 from parishkit.stewardship.web.contracts import PageWindow
 from parishkit.stewardship.web.security import CSP, CSP_BLOB_IMAGES
 from parishkit.stewardship.web.tables import paginate, window_table
@@ -274,6 +275,18 @@ HISTORY_EVENT = {
 # The one lookup every organization lookup page answers (#1554), so a
 # test can check the form's posted lookup.
 LOOKUP_ID = UUID("00000000-0000-4000-8000-000000001554")
+
+
+def shipped(asset, path=None):
+    """Static file ``asset`` as collect-static ships it, as text (#3109).
+
+    Read from ``path``, or found as collectstatic would, then passed through
+    ``shipped_bytes`` (whole-line comments blanked), so every browser test
+    runs the bytes a phone gets, not the commented source.
+    """
+    path = path or finders.find(asset)
+    assert path is not None, f"Required component asset is missing: {asset}"
+    return shipped_bytes(asset, Path(path).read_bytes()).decode()
 
 
 def lookup_page(organizations, *, state="ready", error=None):
@@ -2408,15 +2421,14 @@ def component_responses():
         ("chart-v1.css", "text/css"),
     ):
         asset = f"stewardship/{filename}"
-        located = finders.find(asset)
-        assert located is not None, f"Required component asset is missing: {asset}"
-        responses[f"/static/{asset}"] = (kind, Path(located).read_text())
+        responses[f"/static/{asset}"] = (kind, shipped(asset))
     # Every revamp sheet (stewardship-*.css: the Admin bases' own, the shared
     # partials' and each converted group's page sheet, #2420), by name, so a
     # group that converts adds no line here.
     sheets = Path(finders.find("stewardship/stewardship-admin.css")).parent
     for path in sorted(sheets.glob("stewardship-*.css")):
-        responses[f"/static/stewardship/{path.name}"] = ("text/css", path.read_text())
+        asset = f"stewardship/{path.name}"
+        responses[f"/static/{asset}"] = ("text/css", shipped(asset, path))
     # The shared family layer (#2615), its shell (#2627) and its toggletip,
     # which every page with a tip runs (#2728).
     for filename, kind in (
@@ -2432,14 +2444,18 @@ def component_responses():
         ("icons.svg", "image/svg+xml"),
         ("toggletip.css", "text/css"),
         ("toggletip.js", "application/javascript"),
+        # The shared help layer: no Stewardship page links it yet, but it
+        # is collected and stripped too, so it is served as it ships.
+        ("help.css", "text/css"),
+        ("help.js", "application/javascript"),
     ):
         asset = f"parishkit/{filename}"
-        responses[f"/static/{asset}"] = (kind, Path(finders.find(asset)).read_text())
+        responses[f"/static/{asset}"] = (kind, shipped(asset))
     # The chart engine's vendored bundles (#477), served as the page loads them.
     for asset in VENDORED:
         responses[f"/static/{asset.static_name}"] = (
             "application/javascript",
-            asset.path.read_text(),
+            shipped(asset.static_name, asset.path),
         )
 
     logo = BytesIO()

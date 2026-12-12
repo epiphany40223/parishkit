@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "parishkit"
-version = "1.44.0"
+version = "1.45.0"
 description = "Parish-neutral operations automation tools."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -29,7 +29,7 @@ parishkit-sync = "parishkit.sync.cli:main"
 
 [project.optional-dependencies]
 stewardship = [
-  "Django>=5.2.17,<5.3",
+  "Django>=5.2.20,<5.3",
   "celery[redis]>=5.6.3,<5.7",
   "psycopg[binary,pool]>=3.3.5,<3.4",
   "gunicorn>=26.1.0,<27; sys_platform != 'win32'",
@@ -54,7 +54,7 @@ stewardship = [
   "google-auth>=2.33.0",
 ]
 sync = [
-  "Django>=5.2.17,<5.3",
+  "Django>=5.2.20,<5.3",
   "django-allauth[socialaccount]==65.22.1",
   "gunicorn>=26.1.0,<27; sys_platform != 'win32'",
   "cryptography>=50.0.1,<51",

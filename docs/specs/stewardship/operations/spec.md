@@ -199,6 +199,62 @@ with `Cache-Control: no-cache`: browsers may keep a copy but revalidate it
 against the file server's `ETag` on every use, and a mid-campaign fix to a
 script or stylesheet reaches returning Families on their next page load.
 
+Static text files (CSS, JavaScript, SVG, JSON, plain text and HTML) are
+sent gzip-compressed to every browser that accepts gzip
+([#3095](https://github.com/epiphany40223/parishkit/issues/3095)), without
+Caddy compressing anything itself. `collect-static` writes a `.gz` copy
+beside each such file of at least 1 KB that compression shrinks by at least
+a tenth. It does so in the same run and the same empty directory as the
+originals, so a copy can never be older than its file. The copies are
+deterministic (gzip level 9, no file name or time in the header), so the
+same release always collects the same bytes. Caddy's `file_server` serves
+them through its `precompressed gzip` option: it sends a copy's stored
+bytes with `Content-Encoding: gzip` when the request's `Accept-Encoding`
+admits gzip, and the original otherwise. Every static response carries
+`Vary: Accept-Encoding`, the two forms have different `ETag`s, and both keep
+the `Cache-Control: no-cache` above. The Caddyfile still has no `encode`
+directive, which would compress at runtime with the compression library
+whose findings the Security scan ignores as unreachable
+([#2450](https://github.com/epiphany40223/parishkit/issues/2450)); the
+`precompressed` option only picks a file and reaches none of that code.
+
+Before writing those copies, `collect-static` empties every whole-line
+comment in the first-party scripts and stylesheets it collects
+([#3109](https://github.com/epiphany40223/parishkit/issues/3109)):
+Stewardship's own and the shared family layer's, never a third-party file
+(a `vendor/` folder, a `.min` bundle, or another package's static files),
+whose licence comments must stay. A line whose first non-blank characters
+are `//` (scripts only), or a `/* … */` comment that starts a line and whose
+`*/` ends one, becomes an empty line: its line ending stays, so every line
+keeps its number and every code line its columns, and a line number from
+production points at the same line of the source at the release tag, with
+no source map. Comments that share a line with code, licence comments
+(`/*!`, `@license`, `@preserve`) and tool directives (`//#`, `//@`, `/*#`)
+stay. Each kept line is read for strings, template literals, regular
+expressions and comments, because inside a template literal a line that
+starts with `//` is text. Where a `/` may divide or start a regular
+expression and the token before it does not settle which, the line is read
+both ways; the readings that are valid code must end it alike. A file ships
+unchanged when its reading is ambiguous to this reader: the readings
+disagree, or a line holds a form it does not follow (a string continued with
+a backslash, a comment opened after code that the line does not close, an
+HTML-like comment, an unclosed `url(` in a sheet, a line ending other than
+LF or CRLF). It also ships unchanged when reading it would take more than a
+fixed multiple of its size, when it is not UTF-8, or when the reader fails
+in any way, so a fault here never stops `collect-static`. The result
+depends only on the file's name and bytes, so collections stay
+byte-identical, and the gzip copies are made from the emptied files.
+Nothing else changes: the Content Security Policy uses no hashes, nonces or
+Subresource Integrity, and file names have no content hash. The Django
+development server still serves the source through the static finders;
+pk-local and the development deploy run `collect-static`, so they serve
+what production serves. The browser tests' static server passes every
+script and sheet it serves through the same function, so they run the
+shipped bytes. A browser test parses every first-party script and sheet
+before and after, scripts with acorn and sheets with the browser's own CSS
+parser, and requires the same tokens at the same lines and columns and the
+same rules.
+
 Caddy has explicit highest-priority matchers that return the ordinary public
 not-found response for `/health/live`, `/health/ready`, and `/metrics` before
 the catch-all application reverse proxy. Container health checks and authorized
@@ -576,9 +632,11 @@ services and runs the source check. Caddy stays up throughout: it is only
 on `ingress` and `proxy`, which do not change, and it keeps serving the
 maintenance page. The stop adds a minute or two inside the maintenance
 window (PostgreSQL's shutdown and start). Later upgrades find nothing to
-change and skip it. The off-site copy and cron backups need no change; a
-cron backup that starts during the stop fails as it would in any upgrade's
-offline phase. The runbook's
+change and skip it, unless PostgreSQL's image moves
+([Production upgrades](#production-upgrades), *Service images*). The
+off-site copy and cron backups need no change; a cron backup that starts
+during the stop fails as it would in any upgrade's offline phase. The
+runbook's
 [database connection sources](../../../guides/stewardship-deployment-runbook.md#database-connection-sources-2111)
 section says how to tell success from failure.
 
@@ -1269,6 +1327,71 @@ across releases.
 
 Rollback instructions distinguish application rollback (only when schema is
 compatible) from database restore.
+
+**Service images** (#3126). A release pins the images of PostgreSQL, Valkey
+and Caddy by digest, and a scripted upgrade or rollback ends with each of
+them running the pinned one. The rendered Compose file alone proves nothing:
+it names the new image whether or not a container runs it, and the online
+services' start recreates only Caddy. So the host half compares, for each of
+the three, the digest in the image reference Docker says the running
+container was created from with the target release's. A digest that cannot be
+read, on either side, is a refusal and never "no difference"; a container
+that is missing, stopped, restarting, doubled or not healthy counts as a
+difference. (Docker calls a container that keeps crashing running.)
+
+- *Before anything stops* it asks the target image which three images it
+  pins (a rollback asks the previous release), compares them with what runs,
+  and fetches each image that moves and is not on the host yet, under the
+  release pull's time limit. A failed or expired fetch leaves the site
+  running untouched.
+- *Refused, also before anything stops:* another PostgreSQL major version,
+  in either direction. The major version is the `PG_MAJOR` the official image
+  sets, read from the running container and from the new image. Each version's
+  image keeps its data in a directory named after it, so the wrong one would
+  not fail but start on another, usually empty, database; a major version
+  needs a data upgrade of its own. An image of the same major version built on
+  another Debian release (the `pgdgNN` in `PG_VERSION`) is refused too: its C
+  library may sort text differently, and text indexes would then give wrong
+  answers without an error until they are rebuilt. So is a Valkey older than
+  the running one's line (`VALKEY_VERSION`, 9.2 to 9.1), because it may not
+  read the newer line's data files. A version that cannot be told on either
+  side is refused too. Only a service with no container left is not compared:
+  for PostgreSQL that is a full stop that stopped partway, whose run had
+  passed this check.
+- *After the retarget*, with every online service stopped and the pre-upgrade
+  backup taken, a moved PostgreSQL takes the
+  [full stop](#checks-rollout-and-rollback) a layout change takes (once, when
+  both apply), which recreates Valkey with it. A moved Valkey alone is
+  recreated alone while PostgreSQL keeps running, which takes about ten
+  seconds: nothing that signs in to it runs, no one-off has a route to it,
+  and its data is a bind mount. What runs is then compared again, and a
+  difference stops the run with the maintenance page up. Caddy is recreated
+  when the online services start, as before.
+- *The final check* prints one line naming the version and digest each of the
+  three really runs, and a difference from the rendered file fails the run.
+
+When nothing moves, nothing more is pulled, stopped or printed than that line.
+A run that stops partway is safe to repeat: the repeat compares what runs, not
+what the file says, and the images are already on the host. When it finds web
+down and PostgreSQL not running healthy, it finishes the full stop before
+anything needs the database.
+
+A rollback moves each service to the image the previous release pins, by the
+same steps and with the same refusals. When a new PostgreSQL image does not
+start, the scripted rollback cannot begin, since its check and its backup need
+the database. It then says so and never points to a database restore; the
+runbook's
+[service images](../../../guides/stewardship-deployment-runbook.md#service-images-3126)
+section gives the commands that put the previous images back first.
+Recreating Valkey opens the `limiter_state_lost` alert ("Login rate limiter
+state was lost"), which clears by itself after five healthy minutes; the run
+says so.
+
+`pk-restore` does not compare images. Its step 8 always recreates Valkey on
+the rendered image, and it leaves PostgreSQL on the image it runs, which the
+next scripted upgrade moves. Only when the database layout changes does its
+full stop start both on the rendered images, without these version checks. The
+local environment's `deploy` runs this host half, so it has all of the above.
 
 Every upgrade pulls a new release image and none is ever removed by Docker
 itself, so after a successful scripted upgrade or rollback the host prunes

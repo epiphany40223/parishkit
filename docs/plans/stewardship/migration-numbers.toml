@@ -104,3 +104,9 @@ number = 229
 issue = 3061
 branch = "pr/report-facts-stall"
 status = "reserved"
+
+[[reservation]]
+number = 230
+issue = 3064
+branch = "pr/report-facts-takeover"
+status = "reserved"

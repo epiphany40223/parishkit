@@ -14,6 +14,9 @@ from parishkit.stewardship.campaigns.restore_review import HeldEmails, HeldGroup
 
 PAGE = "/admin/mail/held-emails/"
 PREVIEW = "/held-emails-preview"
+# The other send's preview: its button is low enough on the page that focus
+# returning to it scrolls nothing (#3117).
+PREVIEW_SECOND = "/held-emails-preview-second"
 SETTLED = "/held-emails-settled"
 # A step refused because the session ended meanwhile (#1547).
 SIGNED_OUT = "/held-emails-signed-out"
@@ -76,6 +79,7 @@ def components(context, admin):
     return {
         PAGE: page(held, 10),
         PREVIEW: page(held, 10, group=held[0], group_action="assume"),
+        PREVIEW_SECOND: page(held, 10, group=held[1], group_action="assume"),
         SETTLED: page(settled, settled=12),
         SIGNED_OUT: page(held, 10, refused="signed_out"),
         CHANGED: page(held, 10, refused="changed"),
