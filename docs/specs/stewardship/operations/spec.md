@@ -632,9 +632,11 @@ services and runs the source check. Caddy stays up throughout: it is only
 on `ingress` and `proxy`, which do not change, and it keeps serving the
 maintenance page. The stop adds a minute or two inside the maintenance
 window (PostgreSQL's shutdown and start). Later upgrades find nothing to
-change and skip it. The off-site copy and cron backups need no change; a
-cron backup that starts during the stop fails as it would in any upgrade's
-offline phase. The runbook's
+change and skip it, unless PostgreSQL's image moves
+([Production upgrades](#production-upgrades), *Service images*). The
+off-site copy and cron backups need no change; a cron backup that starts
+during the stop fails as it would in any upgrade's offline phase. The
+runbook's
 [database connection sources](../../../guides/stewardship-deployment-runbook.md#database-connection-sources-2111)
 section says how to tell success from failure.
 
@@ -1325,6 +1327,71 @@ across releases.
 
 Rollback instructions distinguish application rollback (only when schema is
 compatible) from database restore.
+
+**Service images** (#3126). A release pins the images of PostgreSQL, Valkey
+and Caddy by digest, and a scripted upgrade or rollback ends with each of
+them running the pinned one. The rendered Compose file alone proves nothing:
+it names the new image whether or not a container runs it, and the online
+services' start recreates only Caddy. So the host half compares, for each of
+the three, the digest in the image reference Docker says the running
+container was created from with the target release's. A digest that cannot be
+read, on either side, is a refusal and never "no difference"; a container
+that is missing, stopped, restarting, doubled or not healthy counts as a
+difference. (Docker calls a container that keeps crashing running.)
+
+- *Before anything stops* it asks the target image which three images it
+  pins (a rollback asks the previous release), compares them with what runs,
+  and fetches each image that moves and is not on the host yet, under the
+  release pull's time limit. A failed or expired fetch leaves the site
+  running untouched.
+- *Refused, also before anything stops:* another PostgreSQL major version,
+  in either direction. The major version is the `PG_MAJOR` the official image
+  sets, read from the running container and from the new image. Each version's
+  image keeps its data in a directory named after it, so the wrong one would
+  not fail but start on another, usually empty, database; a major version
+  needs a data upgrade of its own. An image of the same major version built on
+  another Debian release (the `pgdgNN` in `PG_VERSION`) is refused too: its C
+  library may sort text differently, and text indexes would then give wrong
+  answers without an error until they are rebuilt. So is a Valkey older than
+  the running one's line (`VALKEY_VERSION`, 9.2 to 9.1), because it may not
+  read the newer line's data files. A version that cannot be told on either
+  side is refused too. Only a service with no container left is not compared:
+  for PostgreSQL that is a full stop that stopped partway, whose run had
+  passed this check.
+- *After the retarget*, with every online service stopped and the pre-upgrade
+  backup taken, a moved PostgreSQL takes the
+  [full stop](#checks-rollout-and-rollback) a layout change takes (once, when
+  both apply), which recreates Valkey with it. A moved Valkey alone is
+  recreated alone while PostgreSQL keeps running, which takes about ten
+  seconds: nothing that signs in to it runs, no one-off has a route to it,
+  and its data is a bind mount. What runs is then compared again, and a
+  difference stops the run with the maintenance page up. Caddy is recreated
+  when the online services start, as before.
+- *The final check* prints one line naming the version and digest each of the
+  three really runs, and a difference from the rendered file fails the run.
+
+When nothing moves, nothing more is pulled, stopped or printed than that line.
+A run that stops partway is safe to repeat: the repeat compares what runs, not
+what the file says, and the images are already on the host. When it finds web
+down and PostgreSQL not running healthy, it finishes the full stop before
+anything needs the database.
+
+A rollback moves each service to the image the previous release pins, by the
+same steps and with the same refusals. When a new PostgreSQL image does not
+start, the scripted rollback cannot begin, since its check and its backup need
+the database. It then says so and never points to a database restore; the
+runbook's
+[service images](../../../guides/stewardship-deployment-runbook.md#service-images-3126)
+section gives the commands that put the previous images back first.
+Recreating Valkey opens the `limiter_state_lost` alert ("Login rate limiter
+state was lost"), which clears by itself after five healthy minutes; the run
+says so.
+
+`pk-restore` does not compare images. Its step 8 always recreates Valkey on
+the rendered image, and it leaves PostgreSQL on the image it runs, which the
+next scripted upgrade moves. Only when the database layout changes does its
+full stop start both on the rendered images, without these version checks. The
+local environment's `deploy` runs this host half, so it has all of the above.
 
 Every upgrade pulls a new release image and none is ever removed by Docker
 itself, so after a successful scripted upgrade or rollback the host prunes
