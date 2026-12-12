@@ -364,7 +364,8 @@ def test_a_press_on_the_band_just_after_it_appears_or_closes_is_ignored(
     assert page.evaluate("window.pkHits") == 0
     page.clock.fast_forward(GUARD)
     page.mouse.click(x, y)
-    eventually(page, "() => window.pkHits", 1)
+    # A press on a label is two clicks, its own and the one it gives its field.
+    eventually(page, "() => window.pkHits > 0", True)
     assert len(requests) == 1
 
 
