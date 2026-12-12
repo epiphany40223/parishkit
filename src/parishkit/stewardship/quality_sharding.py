@@ -624,11 +624,13 @@ BASELINE_CASE_SECONDS = {
 # as those that run a real script (#3133): what the file's cases without a
 # hint above took on average. At the former 1/16 s each,
 # test_upgrade_script.py weighed 26 s and took 600, and its part took 84% of
-# its deadline. A rate, not a total, so a file's weight follows its size.
-# Fitted to 26 runs of 2026-12-08 to 2026-12-12 (full dispatches and pull
-# requests), each runner's speed divided out, for the files of 30 s or more
-# at twice the default or more; docs/guides/stewardship-test-efficiency.md
-# says how to measure again.
+# its deadline (1,518 of 1,800 s in #3130's run). A rate, not a total, so a
+# file's weight follows its size. Fitted to 26 runs of 2026-12-08 to
+# 2026-12-12 (full dispatches and pull requests), each runner's speed divided
+# out, for the files of 30 s or more at twice the default or more; the
+# upgrade script's was raised for #3129. A new file of slow cases, or one
+# split off a file here, needs its own entry.
+# docs/guides/stewardship-test-efficiency.md says how to measure again.
 BASELINE_FILE_CASE_SECONDS = {
     f"tests/{name}.py": Fraction(seconds)
     for name, seconds in {
@@ -646,7 +648,7 @@ BASELINE_FILE_CASE_SECONDS = {
         "stewardship/test_runtime_provisioning": "4.5",
         "stewardship/test_runtime_retarget": "5",
         "stewardship/test_source_cadence": "0.5",
-        "stewardship/test_upgrade_script": "1.5",
+        "stewardship/test_upgrade_script": "2.1",
         "test_ci_affected": "0.8",
     }.items()
 }
@@ -729,9 +731,8 @@ def baseline_partition(nodeids: list[str], index: int, count: int) -> list[str]:
     baseline collects and only skips. Heaviest file first, each goes to the
     least-loaded part, ties dealt by the stable file-name digest, whatever
     order pytest collected them in. On 2026-12-12 the heaviest file,
-    test_upgrade_script.py, was about four fifths of a part, and the parts'
-    estimates ended equal to the second; a file heavier than a part's share
-    would have to be split.
+    test_upgrade_script.py, outgrew an even share, so its part holds nothing
+    else of weight; only splitting the file makes that part shorter.
 
     Each BASELINE_AFFINITY group's files travel as one unit (#2801), named
     by its first file and weighed as the shared setup once plus its files'

@@ -1867,30 +1867,38 @@ still wins, and holds the few slow cases of `test_quality_select.py`, whose
 other cases are quick. Every other case weighs 1/32 s.
 
 In those runs the same files took 0.65 to 1.45 times their median, depending
-on the runner. The real split of that day's suite projects to these slowest
-parts, collection included:
+on the runner; on 2026-12-05 one runner took about twice as long.
+[#3129](https://github.com/epiphany40223/parishkit/issues/3129) then added 39
+upgrade cases and made the others dearer: about 2.1 s a case over all 452, by
+the 319 cases a stopped run finished and by timing both versions side by side.
+Check it against green runs. The real split projects to these slowest parts,
+collection included:
 
-| Suite | Weights | Ordinary runner | Slowest runner seen |
-| --- | --- | --- | --- |
-| 55,700 tests | before | 1,581 s (88%) | 2,293 s (over) |
-| 55,700 tests | after | 786 s (44%) | 1,139 s (63%) |
-| 39 more upgrade cases | before | 1,457 s (81%) | 2,112 s (over) |
-| 39 more upgrade cases | after | 840 s (47%) | 1,218 s (68%) |
+| Suite | Weights | Ordinary runner | 1.45 times slower | Twice as slow |
+| --- | --- | --- | --- | --- |
+| before #3129 | before | 1,581 s (88%) | 2,293 s (over) | 3,162 s (over) |
+| before #3129 | after | 786 s (44%) | 1,139 s (63%) | 1,572 s (87%) |
+| with #3129 | before | 1,723 s (96%) | 2,498 s (over) | 3,446 s (over) |
+| with #3129 | after | 1,009 s (56%) | 1,462 s (81%) | 2,017 s (over) |
 
 Add up to a fifth for parts that used to finish alone on their runner: equal
 parts now share it to the end.
 
 To measure again, take both carrier jobs' logs (`gh api
 --allow-escape-sequences repos/OWNER/REPO/actions/jobs/ID/logs`) from ten or
-more runs. A part logs a line of dots as each file ends, or each time the line
-fills, so a file took the time from the line before its first to its last.
+more runs, and for each file use only those that have its present cases. A part
+logs a line of dots as each file ends, or each time the line fills, so a file
+took the time from the line before its first to its last.
 Divide by the runner's factor, the median over all files of their time there
-against their median time, then by the file's cases. Correct a rate that is
-off by about 30% or 15 s in all.
+against their median time. Take off the file's hinted cases and its
+`BASELINE_AFFINITY` setup, then divide by its other cases. Correct a rate that
+is off by about 30% or 15 s in all. A file earns a rate when it takes 30 s or
+more and its cases at least twice the default. A new file, or one split off a
+listed file, needs its own entry: without one it weighs next to nothing.
 
-A file stays whole, so weights cannot help once one outgrows a part.
-`test_upgrade_script.py` is nearly there; at about 800 cases its part would
-reach 70% of the deadline on an ordinary runner, so split the file before then.
+A file stays whole, so weights cannot help once one outgrows a part, as
+`test_upgrade_script.py` has. At about 570 cases its part would reach 70% of
+the deadline on an ordinary runner, so split the file before then.
 
 ### Deadline margin warnings
 
