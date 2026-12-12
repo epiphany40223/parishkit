@@ -1,11 +1,13 @@
 {% extends 'stewardship/admin-base.html' %}{% load i18n %}
 {% comment %}
-  Open form refused (#529): one page for every reason, so it reveals none.
-  It opens only in Production, for a Family of the current campaign that has
-  a Family code, for roles that may see Family codes.
+  Open form refused (#529). ``refusal`` is why (assisted_entry.Refusal, in the
+  Timeline's own words, #3142), given only to a user who may open forms. The
+  general words reveal nothing. The advice holds for every refusal: a reloaded
+  page offers Open form only if the campaign's dates and state allow it, or
+  asks for sign-in.
 {% endcomment %}
 {% block title %}{% translate "Open form not available" %}{% endblock %}
 {% block content %}
 <h1>{% translate "Open form not available" %}</h1>
-<p>{% translate "This Family's form cannot be opened now. Close this tab and try again." %}</p>
+<p>{% if refusal %}{{ refusal.sentence }}{% else %}{% translate "This Family's form cannot be opened now." %}{% endif %} {% translate "Close this tab and reload the Admin portal." %}</p>
 {% endblock %}

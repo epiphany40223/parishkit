@@ -5,6 +5,7 @@ from uuid import UUID
 import pytest
 from django.urls import reverse
 
+from .directory_components import NOT_STARTED
 from .waits import focused, has_attribute, has_text, same_place, visible
 
 pytestmark = pytest.mark.parametrize(
@@ -242,6 +243,74 @@ def test_open_form_posts_a_hand_off(page, component_origin):
     expect(page.get_by_label("Family code")).to_have_value("ABCDEFGH")
     assert page.url == component_origin + "/family-login"
     assert posts == []
+
+
+@pytest.mark.parametrize("width", [320, 1280])
+def test_open_form_waits_for_the_start_and_says_so(
+    page, component_origin, axe_source, width
+):
+    """Before the campaign starts (#3142) each row's Open form is in its usual
+    place, focusable, described by the one sentence above the table and
+    showing it as its tip, and choosing it does nothing. An in-place Apply
+    after the start offers it again."""
+    reason = "Not available until the campaign starts on January 5, 2027."
+    page.emulate_media(reduced_motion="reduce")
+    page.set_viewport_size({"width": width, "height": 900})
+    # Beside the code, the button is the available one's own size.
+    page.goto(component_origin + "/family-directory")
+    offered = page.locator("form[data-open-form] button")
+    there = offered.evaluate(
+        "n => [n.offsetWidth, n.offsetHeight, n.getBoundingClientRect().left"
+        " - n.closest('td').getBoundingClientRect().left]"
+    )
+    page.goto(component_origin + NOT_STARTED)
+    sentence = page.locator("#directory-open-form-reason")
+    visible(sentence)
+    assert sentence.inner_text() == reason
+    assert page.get_by_text(reason, exact=True).count() == 1
+    warning = page.locator("[data-testing-codes]").inner_text()
+    assert "before go-live" in warning and "work now" not in warning
+    button = page.locator(".family-code button")
+    assert button.count() == 1
+    assert button.get_attribute("aria-describedby") == "directory-open-form-reason"
+    here = button.evaluate(
+        "n => [n.offsetWidth, n.offsetHeight, n.getBoundingClientRect().left"
+        " - n.closest('td').getBoundingClientRect().left]"
+    )
+    assert all(abs(a - b) <= 1 for a, b in zip(here, there, strict=True))
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.evaluate(axe_source)
+    assert (
+        page.evaluate("""async () => (await axe.run(document, {
+            runOnly: {type:'tag', values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}
+        })).violations""")
+        == []
+    )
+    # Keyboard: it takes focus and shows its reason; Enter sends nothing.
+    posts = []
+    page.on("request", lambda sent: sent.method == "POST" and posts.append(sent.url))
+    button.focus()
+    tip = page.locator(".admin-tip.is-shown")
+    visible(tip)
+    assert tip.inner_text() == reason
+    page.keyboard.press("Enter")
+    button.click(force=True)
+    assert posts == [] and len(page.context.pages) == 1
+    page.keyboard.press("Escape")
+    # The campaign has started by the next Apply: the line and every button
+    # follow the answer.
+    page.route(
+        "**" + reverse("admin:family_directory"),
+        lambda route: route.fulfill(
+            response=route.fetch(
+                url=component_origin + "/family-directory", method="GET"
+            )
+        ),
+    )
+    page.get_by_role("button", name="Apply filters").click()
+    visible(page.locator("form[data-open-form] button"))
+    assert page.locator("#directory-open-form-reason").count() == 0
+    assert page.locator(".family-code button[aria-disabled]").count() == 0
 
 
 def test_open_form_lands_on_the_family_form_in_a_new_tab(page, component_origin):

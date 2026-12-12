@@ -15,6 +15,7 @@ import pytest
 from django.http import QueryDict
 from django.template.loader import render_to_string
 
+from parishkit.stewardship.accounts.assisted_entry import Refusal
 from parishkit.stewardship.accounts.policy import Principal
 from parishkit.stewardship.accounts.user_timeline_views import (
     PAGE_SIZE,
@@ -394,7 +395,7 @@ SHOWN = FamilyPart(
     "shown",
     Identity(1234, "Adams, Ann and Bob", 101, "ABCD-EFGH", True, "deliverable"),
     RECORDS,
-    (True, ""),
+    (True, None),
 )
 
 
@@ -446,6 +447,13 @@ def test_a_family_member_sees_the_familys_summary_and_lines():
     assert '<option value="form">Family form activity</option>' in page
     # The Family email links its Mail message page.
     assert f'href="/admin/mail/sent/{INVITATION.id}/"' in page
+    # Why Open form is unavailable, as on the Family's Timeline (#3142).
+    ended = render(
+        with_families(replace(SHOWN, open_form=(False, Refusal("dates_passed"))))
+    )
+    assert "this Testing campaign&#x27;s dates have passed." in ended
+    assert f'aria-describedby="{SHOWN.reason_id}"' in ended
+    assert "/open-form/" not in ended
     # Without the right to see codes: no code, no Open form.
     hidden = render(with_families(SHOWN), show_codes=False)
     assert "ABCD-EFGH" not in hidden and "Open form" not in hidden
