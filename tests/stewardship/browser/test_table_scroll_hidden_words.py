@@ -52,6 +52,9 @@ PAGES = {
     "/system-health-accept-preview": "System health",
     # System logs: the Level column's words (#3074).
     "/logs": "System logs",
+    # Background work and a task's history: the State column's badges (#3074).
+    "/background-states": "Background work",
+    "/background-task-failed": "Background task",
     # The worklists.
     "/review-worklist": "Review worklist",
     "/census-changes": "Census changes",

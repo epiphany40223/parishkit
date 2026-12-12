@@ -104,6 +104,12 @@ CONVERTED_GROUPS = {
         # Slice 3, System logs and its error page (#3074).
         "logs.html",
         "logs-error.html",
+        # Slice 4, Background work, a task, and the export cleanup's and
+        # the delivery commands' error pages (#3074).
+        "background.html",
+        "background-task.html",
+        "export-cleanup-error.html",
+        "delivery-error.html",
     ),
     # A5: the Reports pages (#2759, #2760, #2761).
     "reports": (
@@ -202,6 +208,8 @@ CONVERTED_PARTS_GROUPS = {
         "system-health-panel-source.html",
         "system-health-panel-source-form.html",
         "parishsoft-unlisted-giving.html",
+        # Slice 4: a Background task's state as a badge (#3074).
+        "components/task-state-badge.html",
     },
     # A5.
     "reports": {

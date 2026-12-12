@@ -280,7 +280,7 @@ def test_background_pagination_preserves_filtered_scope(auth_service, google):
     assert b'value="succeeded" selected' in response.content
     # Shared navigator and table styling; a windowed page shows a bounded total.
     assert b'class="table-nav"' in response.content
-    assert b'class="data-table"' in response.content
+    assert b'class="data-table whole-words background-table"' in response.content
     assert b"Showing 1\xe2\x80\x931 of 2" in response.content
     assert b"Page 1 of 2" in response.content
 

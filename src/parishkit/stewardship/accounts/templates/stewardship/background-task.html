@@ -1,10 +1,11 @@
-{% extends 'stewardship/admin-base.html' %}{% load i18n static stewardship %}
+{% extends 'stewardship/admin-page.html' %}{% load i18n static stewardship %}{# A converted page (#3074): its layout is stewardship-background.css's; the status region, its stage boxes and its progress bar, which other pages draw too, are stewardship-parts.css's. #}
 {% block title %}{% translate "Background task" %}{% endblock %}
-{% block head %}<script src="{% static 'stewardship/live-status-v1.js' %}" defer></script>{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-background.css' %}"><script src="{% static 'stewardship/live-status-v1.js' %}" defer></script>{% endblock %}
+{% block heading %}{% translate "Background task" %}{% endblock %}
 {% block content %}
-<h1>{% translate "Background task" %}</h1>
 {% if is_refresh %}{% aboutpage "refresh-task" %}<p>{% translate "Every refresh places every ParishSoft record into a complete new copy, so the progress counts records checked, not records changed. Unchanged records are reused, not stored again. When the refresh finishes, this page also says how many records changed." %}</p>
 <p>{% translate "Refreshing changes nothing in ParishSoft and sends no mail." %}</p>{% endaboutpage %}{% endif %}
+<div class="background-page">
 <p>{{ task.name }}{% if refresh_label %}: <strong>{{ refresh_label }}</strong>{% endif %}</p>
 {# live-status-v1.js updates the status by itself while the task runs and, when it ends, re-reads the status, Retry panels, history and latest retry quietly in place (#869); the page has no Refresh link (#1586). #}
 {# A refresh's status region is not aria-live (#1579): this announcer, outside the in-place region so a re-read never replaces it, reads out its state sentence when it changes. #}<p class="visually-hidden" role="status" data-live-announcer="task"></p>
@@ -36,11 +37,11 @@
 </form></section>
 {% endif %}</div>
 {% if history %}{% translate "Task history pages" as history_label %}<div id="{{ history.anchor }}" data-table-region>{% include "stewardship/table-navigator.html" with table=history label=history_label %}
-<div class="table-scroll" tabindex="0" role="region" aria-labelledby="task-history-caption"><table class="data-table"><caption id="task-history-caption">{% translate "Task history" %}</caption>
+<div class="table-scroll background-scroll" tabindex="0" role="region" aria-labelledby="task-history-caption"><table class="data-table whole-words background-table"><caption id="task-history-caption">{% translate "Task history" %}</caption>
 <thead><tr>{% translate "Version" as heading %}{% sort_heading history "version" heading "numeric" %}{% translate "Time" as heading %}{% sort_heading history "time" heading %}{% translate "Action" as heading %}{% sort_heading history "action" heading %}{% translate "State" as heading %}{% sort_heading history "state" heading %}{% translate "Phase and progress" as heading %}{% sort_heading history "progress" heading %}</tr></thead>
-<tbody>{% for event in history.rows %}<tr><td class="numeric">{{ event.version|number }}</td><td class="nowrap"><time datetime="{{ event.at }}" data-local-instant data-compact>{{ event.at }}</time></td><td>{% include "stewardship/task-action.html" with action=event.action %}</td><td>{% include "stewardship/task-state.html" with state=event.state %}</td><td>{{ event.phase_text }}{% if event.progress.total %} — {{ event.progress.display|out_of|keep_numbers }}{% endif %}</td></tr>{% empty %}<tr><td colspan="5">{% translate "No history on this page. Use the page controls to see other pages of history." %}</td></tr>{% endfor %}</tbody></table></div>
+<tbody>{% for event in history.rows %}<tr><td class="numeric">{{ event.version|number }}</td><td class="nowrap"><time datetime="{{ event.at }}" data-local-instant data-compact>{{ event.at }}</time></td><td>{% include "stewardship/task-action.html" with action=event.action %}</td><td class="background-state-cell">{% include "stewardship/components/task-state-badge.html" with state=event.state past=True %}</td><td class="background-phase">{{ event.phase_text }}{% if event.progress.total %} — {{ event.progress.display|out_of|keep_numbers }}{% endif %}</td></tr>{% empty %}<tr><td colspan="5"><span class="background-empty">{% translate "No history on this page. Use the page controls to see other pages of history." %}</span></td></tr>{% endfor %}</tbody></table></div>
 {% include "stewardship/table-navigator.html" with table=history label=history_label %}</div>{% endif %}
 <div id="task-latest" data-in-place-region>{% if work.latest_run_id and work.latest_run_id != task.id %}<p><a href="{% url 'admin:background_task_page' work.latest_run_id %}">{% translate "View the latest retry" %}</a></p>{% endif %}</div>
 <p><a href="{% url 'admin:background' %}">{% translate "All background work" %}</a></p>
 <p class="help">{% translate "The status updates by itself while the task runs. Watching it does not extend your sign-in." %}</p>
-{% endblock %}
+</div>{% endblock %}
