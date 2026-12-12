@@ -133,6 +133,18 @@ decides by a page's base template:
     The UX conventions keep the body's layout and components.
     (Administrator, 2026-12-03,
     [#2599](https://github.com/epiphany40223/parishkit/issues/2599).)
+- **The System pages keep their steps, reviews and reserved lines.** On the
+  converted base, Backup encryption key and Restore review
+  ([#3074](https://github.com/epiphany40223/parishkit/issues/3074), the
+  first of the group) are family panels, and each step still acts in
+  place. Backup encryption key keeps its standing caution as a family
+  warning notice, its steps in closed disclosures, and the reserved lines
+  its refusals and Clear the field show in
+  ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)). A
+  command is a plain code box; the challenge, copied but never pasted as
+  a command, is a dashed, tinted box with its own caption. Restore review
+  draws the held-email table and each step's outcome with the partials
+  Held emails draws.
 - **Help moves page by page**, apart from the base template; see
   [help](#help).
 - A page converts whole, in one pull request. A test lists the converted
