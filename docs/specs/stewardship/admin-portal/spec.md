@@ -4182,7 +4182,10 @@ Its notice is a status region that reads the passive status
 `/admin/parish/ministries/leaders/status/` (`ministry_leaders_status`)
 every 60 seconds, with the same `shown` and `retry` rules as
 `user_leaders_status`; it admits Administrators only, never extends the
-sign-in, records no audit event and never reads a leader.
+sign-in, records no audit event and never reads a leader. Each tab has its
+own notice and status. The table takes the notice's place below the tab row,
+which does not move, and the chosen tab, sort and focus stay; a tab that is
+not shown then brings its table in when it is chosen again.
 
 The Administrator's open choices on #2418 were settled this way: the tabs
 sit on Ministries rather than on Users, because the subject is the
