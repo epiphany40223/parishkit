@@ -70,6 +70,10 @@ PAGES = {
     "/hub-pledge-wide": "Adams, Ann",
     # Go live's Testing responses list (#2775 part 5 converted it).
     GO_LIVE_FAMILIES: "Testing responses",
+    # The Parish data group's ParishSoft pages (#3072): the newest check's
+    # table and the Families the form cannot open, sorted by heading.
+    "/publication-checked": "Update ParishSoft",
+    "/admin/system/source-form/": "Families the form cannot open",
 }
 # The pages whose grids the page script draws after load.
 DRAWN = {

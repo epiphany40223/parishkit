@@ -1,0 +1,27 @@
+/*
+ * The Parish data group's ParishSoft pages on the converted Admin base, in
+ * the family look (#3072, A6 of #2420; slice 1): Update ParishSoft, and
+ * Families the form cannot open with its refusal page. Refresh from
+ * ParishSoft, the other ParishSoft page, has its own sheet
+ * (stewardship-refresh.css, #3071).
+ *
+ * Each page wraps its content after the About panel in .parishsoft-page,
+ * and every rule here is held to it, so nothing reaches another converted
+ * page. What waits on Update ParishSoft is a panel; Check ParishSoft and
+ * its reserved reason line follow, then the check's status panel and the
+ * newest check with its table. The shared partials (the Background task's
+ * status, the table navigator, sort headings, tables, the review dialog
+ * and its outcome line, the family notices) are stewardship-parts.css's.
+ * Behaviour stays in ui-v1.js and live-status-v1.js, through data
+ * attributes. Linked from these pages' head blocks only; tokens only
+ * (test_converted_pages.py). Specification: docs/specs/stewardship/ui/spec.md,
+ * "Which pages this governs".
+ */
+
+/* ---- The page ------------------------------------------------------------ */
+
+/* The page's parts, and those of its in-place regions, a step apart, as
+   one column: a gap, so a part that is not drawn (a hidden link, a closed
+   dialog) leaves no space, and a paragraph's own bottom margin adds none. */
+.parishsoft-page, .parishsoft-page > [data-in-place-region] { display: flex; flex-direction: column; gap: var(--s4); }
+.parishsoft-page > p, .parishsoft-page > [data-in-place-region] > p { margin: 0; }
