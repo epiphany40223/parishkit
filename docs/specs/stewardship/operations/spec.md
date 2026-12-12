@@ -613,9 +613,9 @@ running, triggers the full stop. It refuses, stopping nothing and naming
 them, while a one-off container of the project is unfinished (running,
 paused or restarting: a cron backup), so a backup is never killed
 mid-copy, and checks again before it removes any network. Otherwise it stops PostgreSQL and
-Valkey through Compose (for their stop grace periods), stops and removes
-every other container of the project except Caddy, never removing a volume
-(every data path is a bind mount), removes every network of the project
+Valkey through Compose (for their stop grace periods), stops every other
+service's container except Caddy's, removes all of these and every finished
+one-off container, never a volume (every data path is a bind mount), removes every network of the project
 Caddy is not on (read from Caddy's own container, so a stopped Caddy keeps
 its networks too), starts PostgreSQL and Valkey on the rendered networks,
 and compares again, which must find no difference. The inspections it
@@ -655,8 +655,9 @@ earlier run's:
   stop is tried even then, since it looks for itself.
 - A full stop that fails because a one-off container ran, started or ended
   meanwhile is tried again after another wait, three times in all: one ran at
-  either look, one removed itself before the script stopped or removed the
-  containers, or one had joined a network the script removes. A container that
+  either look, one removed itself before the script removed the containers,
+  or one had joined a network the script removes. (A failed stop of the other
+  containers is tried again as well.) A container that
   outlived the wait and still runs ends the run at once. No other failure
   is tried again (a PostgreSQL that does not start, a layout that still
   differs, any expired limit), because it would fail again with web down.
@@ -664,11 +665,14 @@ earlier run's:
   waits count toward. So web is down at most five minutes longer than one full
   stop takes, plus one unanswered question to Docker if Docker itself hangs.
 - A one-off container that runs is never stopped, killed or removed to make
-  way: it may be a backup or an upload. One narrow case is left
-  ([#3132](https://github.com/epiphany40223/parishkit/issues/3132)): the full
-  stop takes one that is only created for finished, so one that cron creates
-  in the instant before the full stop's own look can still be stopped, with 60
-  seconds of grace.
+  way: it may be a backup or an upload. The full stop's first look takes one
+  that is only created for finished, and it may start right after
+  ([#3132](https://github.com/epiphany40223/parishkit/issues/3132)). So the
+  full stop, `pk-restore`'s included, names one-off containers only when it
+  removes the containers, never when it stops them. Docker refuses to remove
+  one that runs, and the second look then finds it and refuses. One that has
+  not started by then is removed before its job began; cron's next run does
+  that job.
 - When a container does not end, the refusal says that the site is down, how
   long a backup or an upload may take, how to see whether it still works, and
   to repeat the run with the same digest once it has ended. The runbook's
