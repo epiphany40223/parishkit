@@ -21,7 +21,7 @@ from parishkit.stewardship.web.refusals import (
     with_default_code,
 )
 
-from . import admin_navigation
+from . import admin_navigation, assisted_entry
 from .admin_editing import form_action, summary_errors
 from .authentication import runtime
 from .campaign_family_test import (
@@ -211,6 +211,11 @@ def _page(request, service, campaign_id, revision_id, *, duids=(), form=None):
             "subject": preview.template.subject,
             "testing_recipient": preview.testing_recipient,
             "epoch_ready": preview.epoch_id is not None,
+            # While go-live runs the scheduler makes no rehearsal, so the
+            # page says so instead of promising one (#3170).
+            "go_live_running": preview.epoch_id is None
+            and assisted_entry.rehearsal_refusal(preview.campaign.pk)
+            == assisted_entry.Refusal(assisted_entry.StaffEntryRefusal.OTHER),
             "links_ready": preview.links_ready,
             "held": preview.held,
             "available": preview.available,

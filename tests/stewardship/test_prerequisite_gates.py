@@ -261,6 +261,10 @@ def test_family_tests_without_links_say_to_refresh_and_link_it():
     # Without the rehearsal only its own notice shows.
     html = family_page(epoch_ready=False, links_ready=False)
     assert "rehearsal has not started yet" in html and words not in html
+    # While go-live runs, no rehearsal is promised (#3170).
+    html = family_page(epoch_ready=False, go_live_running=True)
+    assert "Go-live is in progress, so no Family test can be sent." in html
+    assert "within a few minutes" not in html
 
 
 class Records(list):
