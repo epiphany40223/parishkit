@@ -378,11 +378,14 @@ def observe(principal, store, *, page=False):
     under review. ``review`` holds the current campaign (or None) and its
     counts (``read_counts``); there is nothing to count without a campaign.
     ``page`` is the page's own load (not a live read of its counts), which
-    also reads ``pdf_limit``: whether a Ministry leader's Step 1 file is
-    too large for a PDF (``leader_pdf_limit``).
+    also reads, for a Ministry leader's Step 1 download, ``testing``:
+    whether the answers that count now are a Testing rehearsal's, which the
+    export refuses (#3151); and else ``pdf_limit``: whether its file is too
+    large for a PDF (``leader_pdf_limit``).
     """
     from parishkit.stewardship.campaigns.models import Campaign
     from parishkit.stewardship.campaigns.work_locks import read_transaction
+    from parishkit.stewardship.reports.response_dashboard import counted_now
 
     from .configuration_installation import coherent_configuration
     from .sessions import database_now
@@ -404,9 +407,12 @@ def observe(principal, store, *, page=False):
             "counts": counts,
             # None: no limit to show (the PDF is offered).
             "pdf_limit": None,
+            "testing": False,
         }
         if page and campaign and is_leader_page(principal):
-            review["pdf_limit"] = leader_pdf_limit(campaign.pk, principal)
+            review["testing"] = counted_now(campaign.pk, config.mode).mode == "testing"
+            if not review["testing"]:
+                review["pdf_limit"] = leader_pdf_limit(campaign.pk, principal)
         return config, review, database_now()
 
 

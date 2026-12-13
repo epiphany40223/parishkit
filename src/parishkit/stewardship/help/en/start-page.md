@@ -24,6 +24,9 @@ If you see two steps:
    [Review in bulk](page:ministry_report). Both show the same requests, so
    either one is enough.
 
+In [Testing mode](help:glossary#testing-mode), with a Testing rehearsal, you
+can't download the requests yet.
+
 The number under each choice counts the requests nobody has decided. When it
 is 0, both still show the requests already decided. The steps to decide are in
 [Ministry requests](help:ministry-requests#decide).
