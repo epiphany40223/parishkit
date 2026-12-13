@@ -92,8 +92,8 @@ PROBLEMS = {
     "testing_delivery_unresolved": _(
         "Wait for or resolve all unfinished and uncertain Testing deliveries."
     ),
-    "testing_export_unfinished": _(
-        "Wait until the files being made from Testing answers are finished."
+    "testing_export_removal": _(
+        "Wait a few minutes: the file of an ended Testing export is being deleted."
     ),
     "production_delivery_unresolved": _(
         "Resolve uncertain or already allocated live mail before continuing."
@@ -155,6 +155,7 @@ FIXES = {
     "source_scope_changed": "source_refresh",
     "full_refresh_stale": "source_refresh",
     "testing_delivery_unresolved": "deliveries",
+    "testing_export_removal": "background",
     "production_delivery_unresolved": "deliveries",
     "campaign_work_held": "background",
     "testing_mail_paused": "delivery_control",

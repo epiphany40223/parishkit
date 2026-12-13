@@ -32,7 +32,7 @@ from parishkit.stewardship.campaigns.withdrawal_models import ProductionWithdraw
 from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.jobs.admission import _scope
 from parishkit.stewardship.reports.report_email_models import ReportEmailTest
-from parishkit.stewardship.reports.testing_files import unfinished_exports
+from parishkit.stewardship.reports.testing_files import removing_files
 from parishkit.stewardship.source.models import SourceCurrent
 from parishkit.stewardship.source.readiness import SourceReadiness, source_readiness
 from parishkit.stewardship.source.version_models import SnapshotFund, SnapshotMinistry
@@ -128,9 +128,10 @@ def collect_inputs(caller, service, campaign_id):
             ).exists()
         ):
             problems.append("testing_delivery_unresolved")
-        # A file still being made from Testing answers, likewise (#3151).
-        if unfinished_exports(campaign_id):
-            problems.append("testing_export_unfinished")
+        # An ended Testing export's file still being removed, likewise
+        # (#3151). One still being made holds nothing: Start cancels it.
+        if removing_files(campaign_id):
+            problems.append("testing_export_removal")
         if impact.counts.blocked_families or digests.blocked_groups:
             problems.append("production_delivery_unresolved")
         credentials = CampaignCredentialState.objects.filter(campaign=campaign).first()

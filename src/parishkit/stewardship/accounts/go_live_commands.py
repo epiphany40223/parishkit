@@ -26,6 +26,7 @@ from parishkit.stewardship.campaigns.work_locks import (
 from parishkit.stewardship.deployment import DeploymentProfile, _origin
 from parishkit.stewardship.observability import current_correlation
 from parishkit.stewardship.origin_check import check_public_origin
+from parishkit.stewardship.reports.export_services import cancel_testing_exports
 from parishkit.stewardship.storage import StaleRecordError, StorageInvariantError
 from parishkit.stewardship.web.refusals import load_preview, return_link
 
@@ -119,6 +120,9 @@ def start_cleanup(
     has none yet (background-processing spec, "Go-live sequencing"). A
     replay begins nothing more. The local seeding tool starts cleanup
     without one: its draft already has its links, and it confirms at once.
+
+    Exports still being made from Testing answers are cancelled in the same
+    transaction (``cancel_testing_exports``), so none holds go-live up.
 
     The preview's five-minute lifetime (``_load``) bounds how old its DNS
     and origin proof may be when the preview comes straight from
@@ -216,6 +220,9 @@ def start_cleanup(
                 and live.mode == "testing"
             )
 
+        # Before the gate closes, which refuses a cancellation: the exports
+        # still being made from Testing answers, which cleanup deletes (#3151).
+        cancel_testing_exports(campaign_id, actor.identity)
         status = begin_cleanup(
             campaign_id=campaign_id,
             request_key=UUID(binding["key"]),

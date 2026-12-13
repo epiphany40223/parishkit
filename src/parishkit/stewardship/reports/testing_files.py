@@ -118,31 +118,44 @@ def admit(request):
 
 
 def unfinished_exports(campaign_id):
-    """Whether a Testing export's file, or its removal, is still in progress.
+    """The task runs still making a file of Testing answers (a queryset).
 
-    Start go-live waits for them: the task needs the request that cleanup
-    would delete. A failed or finished one never runs again by itself, and
-    Retry is refused once go-live begins.
+    Start go-live cancels their exports (``export_services.
+    cancel_testing_exports``) and the cleanup ends the runs before it deletes
+    the requests they need. A failed or finished run never runs again by
+    itself, and Retry is refused once go-live begins.
     """
-    from django.db.models import Q
+    from .export_models import ExportRequest
 
+    return _unfinished(
+        "report_export",
+        ExportRequest.objects.filter(
+            campaign_id=campaign_id, parameters__mode="testing"
+        ),
+    )
+
+
+def removing_files(campaign_id):
+    """Whether an ended Testing export's file is being removed right now.
+
+    Start go-live waits for that: the task needs the attempt that cleanup
+    would delete, and can't end once the go-live gate is closed. It always
+    ends by itself, after five tries a minute apart at most.
+    """
+    from .export_models import ExportAttempt
+
+    return _unfinished(
+        "report_export_cleanup",
+        ExportAttempt.objects.filter(
+            request__campaign_id=campaign_id, request__parameters__mode="testing"
+        ),
+    ).exists()
+
+
+def _unfinished(task_type, records):
+    """The runs of ``task_type`` that work on ``records`` and have not ended."""
     from parishkit.stewardship.jobs.models import TaskRun
 
-    from .export_models import ExportAttempt, ExportRequest
-
-    requests = ExportRequest.objects.filter(
-        campaign_id=campaign_id, parameters__mode="testing"
-    )
-    return (
-        TaskRun.objects.exclude(state__in=("succeeded", "failed", "cancelled"))
-        .filter(
-            Q(task_type="report_export", domain_request_id__in=requests.values("pk"))
-            | Q(
-                task_type="report_export_cleanup",
-                domain_request_id__in=ExportAttempt.objects.filter(
-                    request__in=requests
-                ).values("pk"),
-            )
-        )
-        .exists()
-    )
+    return TaskRun.objects.filter(
+        task_type=task_type, domain_request_id__in=records.values("pk")
+    ).exclude(state__in=("succeeded", "failed", "cancelled"))

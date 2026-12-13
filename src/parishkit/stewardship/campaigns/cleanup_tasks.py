@@ -176,15 +176,40 @@ def _change(execution, request, action, *, reason=""):
     )
 
 
+class ExportsRunning(Exception):
+    """A worker is still rendering an export that Start go-live cancelled."""
+
+
+def _end_exports(execution):
+    """End the Testing exports Start go-live cancelled, before their records go.
+
+    An export's task needs its request, and its worker may still be writing
+    the file, so nothing is deleted until none is left. One being rendered
+    raises ``ExportsRunning`` and the cleanup is tried again later, like a
+    failed batch: rendering is limited to five minutes
+    (``read_guards.BACKGROUND_LIMITS``) and a dead worker's lease to one, so
+    the retries outlast it.
+    """
+    from parishkit.stewardship.reports.export_tasks import end_cancelled_exports
+
+    with execution.effect():
+        request = owned_request(task_status(lock_task_claim(execution.claim)))
+        if request.state == "cleanup_complete" or cancellation_requested(request):
+            return
+        ended = end_cancelled_exports(request.campaign_id, execution)
+    # After the commit, so the ones that were only waiting stay ended.
+    if not ended:
+        raise ExportsRunning("A cancelled Testing export is still being rendered.")
+
+
 def _remove_export_files(execution, root):
     """Remove the files of exports made from Testing answers (#3151).
 
     Before the first record is deleted, since a record names its file: an
     interrupted cleanup does this again, and a file already gone is no
     failure. The readers are drained first, as for an expired file
-    (``reports/export_cleanup.py``). Start go-live waited for every Testing
-    export in progress, and the closed gate admits no other, so no file
-    comes back.
+    (``reports/export_cleanup.py``). ``_end_exports`` left no Testing export
+    in progress, and the closed gate admits no other, so no file comes back.
     """
     from parishkit.stewardship.reports.artifacts import remove_attempt_artifacts
     from parishkit.stewardship.reports.export_models import ExportAttempt
@@ -229,6 +254,7 @@ def _execute(execution, *, root=None):
                     else Action.START
                 )
                 _change(execution, request, action)
+        _end_exports(execution)
         _remove_export_files(execution, root)
         while True:
             with execution.effect():
@@ -251,16 +277,17 @@ def _execute(execution, *, root=None):
         # Constraint denials are not transient database failures. Preserve their
         # original fencing failure; abandoned claims use ordinary recovery.
         raise
-    except (DatabaseError, ConfigError) as error:
-        # A failed batch rolled back, or an export's file could not be removed
-        # (a ConfigError; nothing is deleted before its file). Only a
-        # still-current claim can journal a sanitized retry/failure;
-        # permission and lost-ownership errors propagate.
-        failure = (
-            "cleanup_file_failure"
-            if isinstance(error, ConfigError)
-            else "cleanup_database_failure"
-        )
+    except (DatabaseError, ConfigError, ExportsRunning) as error:
+        # A failed batch rolled back, an export's file could not be removed (a
+        # ConfigError) or a cancelled export is still being rendered; nothing
+        # is deleted before either is settled. Only a still-current claim can
+        # journal a sanitized retry/failure; permission and lost-ownership
+        # errors propagate.
+        failure = "cleanup_database_failure"
+        if isinstance(error, ConfigError):
+            failure = "cleanup_file_failure"
+        elif isinstance(error, ExportsRunning):
+            failure = "cleanup_export_running"
         with execution.effect():
             task = lock_task_claim(execution.claim)
             request = owned_request(task_status(task))

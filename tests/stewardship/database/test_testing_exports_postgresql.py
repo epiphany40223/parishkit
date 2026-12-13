@@ -7,14 +7,18 @@ Additional information, the Timeline and the Response dashboard queued and
 rendered by the real worker. An ended rehearsal's answers and (forged) live
 ones are there too and reach no file. A stored one names its rehearsal, is
 refused once that rehearsal no longer counts, and go-live deletes its
-request, its capture, every record hanging off it and its file. Pages are
+request, its capture, every record hanging off it and its file. Start go-live
+cancels the ones still being made, whatever state they are in. Pages are
 posted over HTTP as the restricted web login and files served through the
 restricted download login. Production exports' own tests pass unedited.
 """
 
+# ruff: noqa: F811 -- imported fixtures are injected by pytest name.
+
 import io
 import json
 import re
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
 from uuid import uuid4
@@ -22,8 +26,11 @@ from uuid import uuid4
 import pytest
 from django.db import DatabaseError, IntegrityError, connection, transaction
 from django.urls import reverse
+from django.utils import timezone
 from openpyxl import load_workbook
 
+from parishkit.stewardship.accounts import go_live_commands, go_live_views
+from parishkit.stewardship.accounts.models import PortalUser
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 from parishkit.stewardship.audit.models import AuditContext
 from parishkit.stewardship.campaigns.cleanup_catalog import (
@@ -43,8 +50,11 @@ from parishkit.stewardship.campaigns.rehearsals import (
 )
 from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.deployment import ServiceRole
-from parishkit.stewardship.jobs.dispatch import execute_hint
+from parishkit.stewardship.jobs.dispatch import claim_hint, execute_hint
+from parishkit.stewardship.jobs.models import TaskRun
 from parishkit.stewardship.jobs.queues import WorkQueue
+from parishkit.stewardship.jobs.storage import change_run, enqueue
+from parishkit.stewardship.reports import export_tasks
 from parishkit.stewardship.reports.export_models import (
     ExportAttempt,
     ExportCancellation,
@@ -56,6 +66,7 @@ from parishkit.stewardship.reports.export_models import (
     InformationExportSnapshot,
     ParticipationExportSnapshot,
 )
+from parishkit.stewardship.reports.export_services import cancel_export
 from parishkit.stewardship.reports.export_tasks import export_handler
 from parishkit.stewardship.reports.financial import FinancialQuery
 from parishkit.stewardship.reports.financial_exports import create_financial_export
@@ -68,6 +79,7 @@ from parishkit.stewardship.reports.response_metrics import ResponseScope
 from parishkit.stewardship.reports.testing_files import (
     DETAIL,
     NOTE,
+    RehearsalEnded,
     unfinished_exports,
 )
 from parishkit.stewardship.responses.models import AdditionalInformationItem
@@ -79,11 +91,16 @@ from .cleanup_builders import queued, run
 from .credential_builders import rehearse
 from .response_builders import answers_for, load_form, login, respond
 from .role_grants import web_login
+from .snapshots import db_snapshots  # noqa: F401
 from .task_logins import task_login
+from .test_bootstrap_postgresql import bootstrapped  # noqa: F401
+from .test_configuration_service_postgresql import config_role  # noqa: F401
 from .test_export_views_postgresql import post, restricted_download_pool
+from .test_go_live_cleanup_postgresql import ready_cleanup  # noqa: F401
 from .test_information_followup_postgresql import search
 from .test_policy_postgresql import user
 from .test_report_workspace_postgresql import read as get
+from .test_setup_staging_postgresql import setup_service  # noqa: F401
 from .test_testing_census_postgresql import DRAWN, in_place
 from .test_testing_pledges_postgresql import (
     browser_for,
@@ -192,18 +209,19 @@ def queue(browser, route, form, fmt="csv"):
 
 def render(found, root, request):
     """The real worker's render of one queued export."""
+    harness = found.harness
+    work(harness.service.store, root, request, general=harness.rings.general)
+
+
+def work(store, root, request, general=None):
+    """Run one export's task as the real worker, with these owners."""
+    handler = export_handler(store=store, root=root, general=general)
     with task_login(ServiceRole.WORKER, exact=True, reconnect=True):
         assert execute_hint(
             request.task_id,
             queue=WorkQueue.GENERAL,
             worker_id=uuid4(),
-            handlers={
-                "report_export": export_handler(
-                    store=found.harness.service.store,
-                    root=root,
-                    general=found.harness.rings.general,
-                )
-            },
+            handlers={"report_export": handler},
         )
 
 
@@ -568,6 +586,8 @@ def test_go_live_deletes_testing_exports_and_keeps_production_ones(
         )
 
     assert go_live(found, root).state == "cleanup_complete"
+    # The cancelled one's waiting task ended with it, not left behind.
+    assert TaskRun.objects.get(pk=stopped.task_id).state == "cancelled"
     left = records()
     assert (left["ExportRequest"], left["FinancialExportSnapshot"]) == (1, 1)
     assert (left["ExportAttempt"], left["ExportPublication"]) == (1, 1)
@@ -641,16 +661,208 @@ def test_an_ended_rehearsals_export_is_refused(found, google, root, settings):
     assert ExportRequest.objects.count() == before
 
 
-def test_start_go_live_waits_for_an_unfinished_export(found, google, root):
-    """A file still being made holds Start go-live; a finished, cancelled or
-    failed one does not."""
-    admin, _signed = signed_in()
-    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
-        request = queue(admin, *stored_posts(found)[0][1:])
-        assert unfinished_exports(found.campaign_id)
-    render(found, root, request)
-    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
-        assert not unfinished_exports(found.campaign_id)
+def ready_export(request, service, campaign):
+    """An Additional information export of a ready campaign's rehearsal,
+    queued by its signed-in Administrator."""
+    return create_information_export(
+        service.store,
+        request.portal_session.principal_id,
+        campaign_id=campaign.pk,
+        query=InformationQuery(disposition="all"),
+        history=False,
+        format="csv",
+        browser_timezone="UTC",
+        request_key=uuid4(),
+        scope=counted_now(campaign.pk),
+    )
+
+
+def checked(ready):
+    """Start go-live's preview, which Check gives with nothing left to fix."""
+    request, service, campaign = ready
+    inputs, _, token = go_live_commands.verify_preview(request, service, campaign.pk)
+    assert not inputs.problems
+    return token
+
+
+def start(ready, token=None):
+    """Start go-live from that preview."""
+    token = token or checked(ready)
+    request, service, campaign = ready
+    return go_live_commands.start_cleanup(
+        request, service, campaign.pk, preview_token=token, acknowledge=True
+    )
+
+
+def clean(status, root):
+    """Run the cleanup's worker now, whatever its retry's wait; its state."""
+    with unguarded(), connection.cursor() as cursor:
+        cursor.execute(
+            "UPDATE stewardship_task_run SET not_before=now() WHERE id=%s",
+            [status.task_id],
+        )
+    with task_login(ServiceRole.WORKER, exact=True, reconnect=True):
+        assert run(status, handlers={CLEANUP: cleanup_handler(root)})
+    return ProductionTransitionRequest.objects.get(pk=status.request_id)
+
+
+def test_start_go_live_cancels_exports_that_could_never_finish(ready_cleanup, root):
+    """One whose requester lost access is refused at every claim, and one of
+    an ended rehearsal can't be cancelled on its own page: neither holds
+    Start go-live, which cancels both, and the cleanup deletes them."""
+    request, service, campaign = ready_cleanup
+    actor = request.portal_session.principal_id
+    lost, ended = (ready_export(*ready_cleanup) for _ in range(2))
+    outsider = PortalUser.objects.create(
+        email="outsider@example.org", verified_at=timezone.now()
+    )
+    with unguarded(), connection.cursor() as cursor:
+        cursor.execute(
+            "UPDATE stewardship_export_request SET requester_id=%s WHERE id=%s",
+            [outsider.pk, lost.pk],
+        )
+    with pytest.raises(PermissionError):
+        work(service.store, root, lost)
+    invalidate_rehearsal(campaign_id=campaign.pk, admit=lambda *args: True)
+    release_rehearsal_gate(campaign_id=campaign.pk, admit=lambda *args: True)
+    rehearse(campaign)
+    with pytest.raises(RehearsalEnded):
+        cancel_export(service.store, actor, ended.pk)
+    assert unfinished_exports(campaign.pk).count() == 2
+    with web_login():
+        status = start(ready_cleanup)
+    assert {row.request_id for row in ExportCancellation.objects.all()} == {
+        lost.pk,
+        ended.pk,
+    }
+    assert [row["report_mode"] for row in contexts("export_cancelled")] == [
+        "testing"
+    ] * 2
+    assert clean(status, root).state == "cleanup_complete"
+    assert not any(records().values())
+    assert not files(root)
+    assert set(
+        TaskRun.objects.filter(task_type="report_export").values_list(
+            "state", flat=True
+        )
+    ) == {"cancelled"}
+
+
+def test_an_export_being_rendered_notices_start_go_live(
+    ready_cleanup, root, monkeypatch
+):
+    """Start go-live during a render waits for nothing: the cleanup deletes
+    nothing until the worker has noticed the cancellation and published no
+    file, then deletes its record and the file it had written."""
+    _request, service, _campaign = ready_cleanup
+    export = ready_export(*ready_cleanup)
+    with web_login():
+        token = checked(ready_cleanup)
+    write, made = export_tasks.write_artifact, []
+
+    def meanwhile():
+        """Start go-live and its cleanup's first try, on their own connection."""
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute("RESET SESSION AUTHORIZATION")
+            status = start(ready_cleanup, token)
+            assert run(status, handlers={CLEANUP: cleanup_handler(root)})
+            return status
+        finally:
+            connection.close()
+
+    def rendering(*args):
+        """The file's write, with go-live started while its worker is in it."""
+        with ThreadPoolExecutor(1) as pool:
+            made.append(pool.submit(meanwhile).result(timeout=60))
+        return write(*args)
+
+    monkeypatch.setattr(export_tasks, "write_artifact", rendering)
+    work(service.store, root, export)
+    (status,) = made
+    waiting = ProductionTransitionRequest.objects.get(pk=status.request_id)
+    assert (waiting.state, waiting.failure_reason, waiting.processed_count) == (
+        "cleanup_retry_wait",
+        "cleanup_export_running",
+        0,
+    )
+    assert TaskRun.objects.get(pk=export.task_id).state == "cancelled"
+    assert not ExportPublication.objects.exists() and len(files(root)) == 1
+    assert clean(status, root).state == "cleanup_complete"
+    assert not any(records().values()) and not files(root)
+
+
+def test_a_dead_workers_export_ends_with_its_lease(ready_cleanup, root):
+    """A worker that died while rendering holds the cleanup only until its
+    lease is over, and no other worker renders the cancelled export again."""
+    _request, service, _campaign = ready_cleanup
+    export = ready_export(*ready_cleanup)
+    handler = export_handler(store=service.store, root=root)
+    with task_login(ServiceRole.WORKER, exact=True):
+        assert claim_hint(
+            export.task_id,
+            queue=WorkQueue.GENERAL,
+            worker_id=uuid4(),
+            handlers={"report_export": handler},
+        )
+    with web_login():
+        status = start(ready_cleanup)
+    assert clean(status, root).failure_reason == "cleanup_export_running"
+    assert ExportRequest.objects.filter(pk=export.pk).exists()
+    with unguarded(), connection.cursor() as cursor:
+        cursor.execute(
+            "UPDATE stewardship_task_run SET lease_expires_at=now() WHERE id=%s",
+            [export.task_id],
+        )
+    with work_transaction():
+        row = TaskRun.objects.get(pk=export.task_id)
+        change_run(
+            run_id=row.pk,
+            action="lease_expired",
+            expected_version=row.version,
+            actor_id=None,
+            correlation_id=uuid4(),
+            admit=export_tasks.admit_export,
+        )
+    assert clean(status, root).state == "cleanup_complete"
+    assert TaskRun.objects.get(pk=export.task_id).state == "cancelled"
+    assert not any(records().values())
+
+
+def test_start_waits_only_for_a_file_being_removed(ready_cleanup, root):
+    """Check names an ended export's removal under way, with a link to
+    Background work, and nothing about the export once it ends."""
+    request, service, campaign = ready_cleanup
+    export = ready_export(*ready_cleanup)
+    work(service.store, root, export)
+    attempt = ExportAttempt.objects.get()
+    task = enqueue(
+        task_type="report_export_cleanup",
+        domain_request_id=attempt.pk,
+        actor_id=None,
+        correlation_id=attempt.pk,
+        idempotency_key=attempt.pk,
+        admit=lambda *args: True,
+    )
+    with web_login():
+        inputs, _, token = go_live_commands.verify_preview(
+            request, service, campaign.pk
+        )
+        assert inputs.problems == ("testing_export_removal",) and token is None
+        (line,) = go_live_views._problems(inputs)
+    assert "is being deleted" in line["text"]
+    assert [url for url, _label in line["links"]] == [reverse("admin:background")]
+    with work_transaction():
+        change_run(
+            run_id=task.run_id,
+            action="safe_cancel",
+            expected_version=task.version,
+            actor_id=uuid4(),
+            correlation_id=uuid4(),
+            admit=lambda *args: True,
+        )
+    with web_login():
+        assert start(ready_cleanup).state == "cleanup_queued"
 
 
 def test_no_record_goes_before_its_file(found, google, root, tmp_path):
@@ -695,9 +907,6 @@ def test_the_final_check_finds_an_export_or_a_capture_left(found, google, root):
     )
     for table, row in rows:
         erase(table, "id", row.pk)
-    # Its task too, or Start would wait for it.
-    erase("stewardship_task_event", "run_id", request.task_id)
-    erase("stewardship_task_run", "id", request.task_id)
     assert go_live(found, root).state == "cleanup_complete"
     with work_transaction():
         assert not any_testing_record_left(found.campaign_id)

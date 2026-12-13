@@ -3028,10 +3028,23 @@ because a download can still add a grant, and the discard of an ended export
 its record, after the inventory is sealed. The worker removes the files
 first (`campaigns/cleanup_tasks.py`), so no file outlives its record; a file
 it cannot remove stops the cleanup, which is tried again like a failed
-batch. Start go-live waits for a file still being made or removed ("Wait
-until the files being made from Testing answers are finished."), and
-exports are held from then on. The final check asks for the requests, and
-for a capture left without one. The export's task runs stay, as every task's
-do: they name no Family and no answer. This replaced letting such a file
-end with its download window. An export of live answers made while the site
-was in Testing is not selected.
+batch.
+
+Start go-live never waits for an export still being made, since one might
+never finish: a requester who lost access is refused at every try, and an
+ended rehearsal's export can't be cancelled on its own page. It cancels
+each in its own transaction, as the export's Cancel does and with the same
+audit entry, and exports are held from then on. The cleanup ends the
+waiting ones' tasks before it removes a file or deletes a record. One being
+rendered at that moment finds the cancellation at its next step and
+publishes nothing; the cleanup is tried again until it has, which its
+five-minute [read guard](#campaign-read-guards) (or its
+lease, if its worker died) bounds. Start waits only for an ended export's
+file being removed ("Wait a few minutes: the file of an ended Testing export
+is being deleted.", with a link to Background work), which always ends by
+itself.
+
+The final check asks for the requests, and for a capture left without one.
+The export's task runs stay, as every task's do: they name no Family and no
+answer. This replaced letting such a file end with its download window. An
+export of live answers made while the site was in Testing is not selected.
