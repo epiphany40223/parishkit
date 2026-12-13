@@ -22,7 +22,10 @@ from django.urls import reverse
 from django.views.decorators.http import require_http_methods
 
 from parishkit.stewardship.accounts import role_refusal
-from parishkit.stewardship.accounts.assisted_entry import campaign_refusal
+from parishkit.stewardship.accounts.assisted_entry import (
+    campaign_refusal,
+    rehearsal_ready,
+)
 from parishkit.stewardship.accounts.authentication import denial, runtime
 from parishkit.stewardship.accounts.cryptography import CryptographicError
 from parishkit.stewardship.accounts.family_authentication import (
@@ -353,19 +356,27 @@ def directory(request, campaign_id):
                 admit_campaign(campaign_id, mutating=True)
             except PermissionError:
                 mutable = False
-            testing = (
-                testing_codes_context(campaign_id, principal)
-                if shows_codes
-                else {"testing_codes": False, "family_test_url": None}
-            )
             # Why the campaign refuses Open form now, said once above the table
-            # (#3142); never read or said for a reader without codes.
+            # (#3142), and the Testing note about codes; neither is read or
+            # said for a reader without codes.
+            testing = {"testing_codes": False, "family_test_url": None}
             refused = None
             if shows_codes:
                 system = SystemConfiguration.objects.select_related(
                     "current_campaign__active_configuration"
                 ).get()
-                refused = campaign_refusal(system.current_campaign, system)
+                # In Testing, the rehearsal codes and Open form need, read
+                # once for both so the note and Open form agree (#3154). The
+                # page is the current campaign's (``current_campaign``).
+                rehearsal = (
+                    rehearsal_ready(campaign_id) if system.mode == "testing" else None
+                )
+                refused = campaign_refusal(
+                    system.current_campaign, system, rehearsal=rehearsal
+                )
+                testing = testing_codes_context(
+                    campaign_id, principal, rehearsal=rehearsal
+                )
             report_url = reverse("admin:family_directory")
             # The response columns the Response choice shows (#933):
             # Submissions follows the envelope number and the dates follow

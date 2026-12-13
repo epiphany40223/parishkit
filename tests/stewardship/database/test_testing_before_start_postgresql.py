@@ -309,11 +309,13 @@ def test_an_upgraded_site_opens_the_form_after_one_scheduler_pass(
     harness, browser, path, _ = early_test
     upgrade()
     assert not RehearsalEpoch.objects.exists()
-    _, secret = open_form(
+    # Open form refuses before it stores a hand-off, and says why (#3154).
+    refused, secret = open_form(
         browser,
         FamilyCampaign.objects.get(campaign=harness.campaign, family_duid=1).pk,
     )
-    assert secret and redeem(browser, secret).status_code == 403
+    assert refused.status_code == 403 and secret is None
+    assert b"Testing rehearsal has not started yet" in refused.content
     page = as_web(Client().get, "/")
     assert b"The Testing campaign is being prepared" in page.content
     page = review(browser, path, [1])
@@ -472,6 +474,48 @@ def test_a_draft_past_its_end_is_still_refused(early, monkeypatch):
     assert FamilySession.objects.count() == sessions
 
 
+def directory_text(browser):
+    """The Campaign Family directory as the web login serves it, as text."""
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        page, body = read_page(browser, reverse("admin:family_directory"))
+    assert page.status_code == 200
+    return html.unescape(body.decode())
+
+
+def test_the_directory_and_open_form_wait_for_the_rehearsal(early, monkeypatch):
+    """#3154: until the scheduler makes the rehearsal, the directory says the
+    codes don't work yet, in the chosen-Family test page's words, and Open
+    form is refused before any hand-off with the same reason the page gives.
+    Once it exists, the directory says the codes work now and Open form
+    opens the form."""
+    harness, (admin, _) = early, signed_in()
+    family = FamilyCampaign.objects.get(campaign=harness.campaign, family_duid=1)
+    waiting_words = (
+        "This campaign's Testing rehearsal has not started yet, so these codes "
+        "don't work yet."
+    )
+    reason = (
+        "Not available: this campaign's Testing rehearsal has not started yet. "
+        "The scheduler makes it within a few minutes"
+    )
+
+    text = directory_text(admin)
+    assert waiting_words in text and reason in text
+    assert "These codes work now" not in text
+    refused, secret = open_form(admin, family.pk)
+    assert refused.status_code == 403 and secret is None
+    assert reason in html.unescape(refused.content.decode())
+
+    scheduler_passes(harness, monkeypatch, passes=1)
+    assert rehearsal(harness.campaign) is not None
+    text = directory_text(admin)
+    assert "These codes work now, in Testing" in text
+    assert "has not started yet" not in text
+    response, secret = open_form(admin, family.pk)
+    assert response.status_code == 200 and secret
+    assert redeem(admin, secret).status_code == 302
+
+
 def sql_login(harness, family, *, token=None):
     """Call the Family's own SQL sign-in directly, past Python's admission."""
     from parishkit.stewardship.accounts.family_authentication import _mint_session
@@ -521,8 +565,14 @@ def test_production_before_its_start_still_refuses_everyone(
         link = family_link(harness.rings, family)
         assert as_web(Client().get, "/access/" + link).status_code == 403
         admin, _ = signed_in()
-        _, secret = open_form(admin, family.pk)
+        refused, secret = open_form(admin, family.pk)
         assert secret is None or redeem(admin, secret).status_code == 403
+        # Production's reason is its start, never the Testing rehearsal (#3154).
+        assert b"Not available until the campaign starts on" in refused.content
+        assert b"Testing rehearsal" not in refused.content
+        text = directory_text(admin)
+        assert "Not available until the campaign starts on" in text
+        assert "data-testing-codes" not in text and "has not started yet" not in text
         assert_sql_refuses(harness, family)
         assert not FamilySession.objects.exists()
         scheduler_passes(harness, monkeypatch)

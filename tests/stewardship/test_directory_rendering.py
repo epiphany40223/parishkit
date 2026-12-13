@@ -420,7 +420,11 @@ def test_testing_codes_context_follows_the_mode_and_role(
     from types import SimpleNamespace
     from uuid import uuid4
 
-    from parishkit.stewardship.accounts import campaign_family_test, runtime_models
+    from parishkit.stewardship.accounts import (
+        assisted_entry,
+        campaign_family_test,
+        runtime_models,
+    )
     from parishkit.stewardship.accounts.policy import Principal
     from parishkit.stewardship.campaigns import models
     from parishkit.stewardship.reports.directories import testing_codes_context
@@ -439,6 +443,7 @@ def test_testing_codes_context_follows_the_mode_and_role(
     monkeypatch.setattr(
         campaign_family_test, "chosen_family_test_url", lambda *_: "/test-send"
     )
+    monkeypatch.setattr(assisted_entry, "rehearsal_ready", lambda _: True)
     principal = Principal(uuid4(), frozenset({role}), frozenset())
     context = testing_codes_context("campaign", principal)
     administrator = role == "administrator"
@@ -448,6 +453,37 @@ def test_testing_codes_context_follows_the_mode_and_role(
     )
     if shown:
         assert context["testing_codes_administrator"] is administrator
+        assert context["testing_codes_waiting"] is False
+
+
+@pytest.mark.parametrize("given", [None, True, False])
+def test_testing_codes_wait_for_the_rehearsal(monkeypatch, given):
+    """Codes work in Testing only once the campaign has its rehearsal (#3154).
+
+    The note reads the rehearsal itself unless the page already has, so a
+    page that also says why Open form is refused reads it once.
+    """
+    from types import SimpleNamespace
+    from uuid import uuid4
+
+    from parishkit.stewardship.accounts import assisted_entry, runtime_models
+    from parishkit.stewardship.accounts.policy import Principal
+    from parishkit.stewardship.reports.directories import testing_codes_context
+
+    monkeypatch.setattr(
+        runtime_models.SystemConfiguration,
+        "objects",
+        SimpleNamespace(first=lambda: SimpleNamespace(mode="testing")),
+    )
+    reads = []
+    monkeypatch.setattr(
+        assisted_entry, "rehearsal_ready", lambda campaign: reads.append(campaign)
+    )
+    principal = Principal(uuid4(), frozenset({"staff"}), frozenset())
+    context = testing_codes_context("campaign", principal, rehearsal=given)
+    assert reads == (["campaign"] if given is None else [])
+    # A read that found none (None from the stub) waits too.
+    assert context["testing_codes_waiting"] is (given is not True)
 
 
 def test_pdf_table_rows_fit_the_page_with_phones_and_emails():

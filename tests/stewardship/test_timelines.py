@@ -319,7 +319,13 @@ def test_every_open_form_reason_has_words():
     """Each campaign reason has its sentence, and only the start names a date."""
     from parishkit.stewardship.campaigns.lifecycle import StaffEntryRefusal
 
-    assert set(REASONS) == {"no_code", "not_eligible", *StaffEntryRefusal}
+    # The Testing rehearsal's wait is the campaign's too (#3154).
+    assert set(REASONS) == {
+        "no_code",
+        "not_eligible",
+        "no_rehearsal",
+        *StaffEntryRefusal,
+    }
     for reason, words in REASONS.items():
         assert str(words).startswith("Not available") and str(words).endswith(".")
         assert ("%(" in str(words)) == (reason == "not_started")
