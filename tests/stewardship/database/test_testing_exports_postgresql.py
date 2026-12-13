@@ -1181,6 +1181,55 @@ def test_a_response_between_the_reads_is_never_left_out(found, monkeypatch):
         )
 
 
+def test_a_family_gone_from_the_data_sorts_as_sql_sorts_it(found):
+    """A stored request whose Family the ParishSoft data no longer has comes
+    last by name and first by name descending, as PostgreSQL puts NULLs; a
+    text sent before 0238 is placed among the stored ones by that order."""
+    from parishkit.stewardship.reports.information_testing import testing_document
+
+    other = (
+        FamilyCampaign.objects.filter(campaign=found.harness.campaign)
+        .exclude(pk=found.sent.family_id)
+        .order_by("family_duid")
+        .first()
+    )
+    with unguarded(), connection.cursor() as cursor:
+        # Another Family's response in the rehearsal, from before 0238: it
+        # made no stored request.
+        baseline = clone(
+            "stewardship_family_form_baseline",
+            found.sent.baseline_id,
+            family_id=other.pk,
+        )
+        before = clone(
+            "stewardship_submission",
+            found.sent.pk,
+            family_id=other.pk,
+            baseline_id=baseline,
+            prior_submission_id=None,
+            family_version=1,
+            campaign_sequence=1000 + found.sent.campaign_sequence,
+        )
+        cursor.execute(
+            "UPDATE stewardship_submission SET answers=answers||%s::jsonb WHERE id=%s",
+            [json.dumps({"additional_information": EARLIER}), before],
+        )
+        cursor.execute(
+            "DELETE FROM stewardship_snapshot_family WHERE source_key=%s AND "
+            "snapshot_id=(SELECT snapshot_id FROM stewardship_source_current)",
+            [str(found.sent.family.family_duid)],
+        )
+    for sort, texts in (
+        ("name", [EARLIER, WRITTEN]),
+        ("name_desc", [WRITTEN, EARLIER]),
+    ):
+        query = InformationQuery(disposition="all", sort=sort)
+        rows = testing_document(found.scope, query, history=False)["rows"]
+        assert [(row["text"], row["family_name"] is None) for row in rows] == [
+            (text, text == WRITTEN) for text in texts
+        ], sort
+
+
 def test_a_production_capture_is_what_it_was(found):
     """Beside the rehearsal, an export of live answers reads the live ones,
     with parameters and a document of the shape it always had."""

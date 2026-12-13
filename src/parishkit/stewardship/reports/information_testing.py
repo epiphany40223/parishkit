@@ -271,15 +271,16 @@ def testing_document(scope, query, *, history):
     }[query.sort]
 
     def order(row):
-        """A row's sort value; a Family with no name sorts after the names."""
+        """A row's sort value, as SQL orders the stored rows.
+
+        A Family with no name sorts after the names, and before them in a
+        descending sort, where PostgreSQL puts NULLs first.
+        """
         if field == "submitted_at":
             return datetime.fromisoformat(row[field])
         if field == "family_duid":
             return row[field]
-        return (
-            (row[field] is None) != down,
-            (row[field] or "").lower(),
-        )
+        return (row[field] is None, (row[field] or "").lower())
 
     earlier.sort(key=lambda row: row["id"])
     earlier.sort(key=order, reverse=down)
