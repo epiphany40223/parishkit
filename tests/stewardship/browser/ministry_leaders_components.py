@@ -186,6 +186,14 @@ def components(context, admin):
         }
 
     catalog = catalog_of([{"duid": 1, "name": "Choir", "included": True}])
+    # Too long for one page, so its page-number box is drawn (#3147): the
+    # re-read tests type in it and focus it.
+    long_catalog = catalog_of(
+        [
+            {"duid": number, "name": f"Ministry {number:02}", "included": True}
+            for number in range(1, 31)
+        ]
+    )
     selections = {
         "url": "/campaign-settings#ministry-selections",
         "label": "Campaign settings → Ministry selections",
@@ -238,8 +246,10 @@ def components(context, admin):
         f"{NONE}?tab=by-ministry": render(
             {"tab": "by-ministry"}, {"no_campaign": True}, NONE
         ),
-        UNREADABLE: render({}, catalog, UNREADABLE),
-        f"{UNREADABLE}?tab=catalog": render({"tab": "catalog"}, catalog, UNREADABLE),
+        UNREADABLE: render({}, long_catalog, UNREADABLE),
+        f"{UNREADABLE}?tab=catalog": render(
+            {"tab": "catalog"}, long_catalog, UNREADABLE
+        ),
         UNREADABLE_SORTED: unreadable("leaders", {"leaders_sort": "-name"}),
         **{f"{UNREADABLE}?tab={tab}": unreadable(tab) for tab in PARTS},
         **{AGAIN[tab]: unreadable(tab, retry=False) for tab in PARTS},
