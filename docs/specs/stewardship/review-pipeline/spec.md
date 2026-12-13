@@ -123,7 +123,7 @@ An item is **Submitted** when a Family's live response differs from what the
 Family form showed it: one item per atomic change (one census field, one
 Ministry join or leave, one Family's pledge answer, one Member's
 cannot-participate answer, one Additional information text). Testing
-responses are not reviewed yet: while they count, some worklists list
+responses are not reviewed yet: while they count, the worklists list
 them read-only ([Testing answers on a worklist](#testing-answers-on-a-worklist),
 [#3151](https://github.com/epiphany40223/parishkit/issues/3151)), and no
 decision can be recorded on one. A later response from the same Family
@@ -2113,10 +2113,29 @@ A worklist lists the [answers that count now](../reports/spec.md#answers-that-co
 the site is in Testing mode with an active rehearsal, that rehearsal's
 items, to everyone who may open the page (a Ministry leader, their own
 Ministries' requests, as with live ones); otherwise the live ones, as
-before. Census changes and Ministry requests, with each request's
-follow-up page, do so today; Pledges, Limitations, Additional information,
-Review one at a time and Financial stewardship still list live answers
-only, until the next piece of #3151.
+before. All five worklists do, with each Ministry request's follow-up page
+and each Information request's page. Beside the live rules:
+
+- **Pledges** lists each Family's latest Testing pledge, to the same
+  readers (Administrators, and Staff with the [Family pledges
+  designation](../spec.md#family-pledges-designation)), and
+  **Limitations** each Family's latest Testing answers, its Cannot
+  contribute rows included. No Testing answer has a decision, so each is
+  To review.
+- **Additional information.** A Testing response makes no stored item
+  (`responses/followup.py`), so the list and the request's page read the
+  answers themselves (`reports/information_testing.py`), by the rule that
+  makes a live item: each response that changed the Family's text to
+  something else is a request, named by that response. The Family's newest
+  is To review; one it later replaced or cleared is History. The request's
+  page shows the Family's contact details as for a live request (Staff and
+  Administrators only, whom the publish flags do not limit).
+- **Review one at a time** starts no run: its start page says "Testing
+  answers can't be reviewed yet, so there is nothing to review one at a
+  time. The Review work lists show them." (a Ministry leader's, "Review in
+  bulk shows them.") in place of the form, and a start posted anyway is
+  refused (409) and stores no run. A run's pages read live items only, so
+  they never show a Testing answer or an action on one.
 
 Testing items are listed read-only until Testing answers can be reviewed
 (#3151's third slice, after go-live's cleanup covers every record a review
@@ -2129,7 +2148,8 @@ makes):
 - No action is drawn: no row icon, selection, bulk bar or Add, as while
   other campaign work holds the campaign ([conditional
   fields](../ui-conventions/spec.md#conditional-fields)); a follow-up page's
-  form is drawn unavailable, described by the notice.
+  form is drawn unavailable, described by the notice. A Cannot contribute
+  row on Limitations keeps its Open in Pledges link, which decides nothing.
 - The export is unavailable, its buttons described by the line "Testing
   answers can't be exported yet." under them: a file of Testing answers
   would not say so yet. A Ministry leader's
@@ -2144,8 +2164,11 @@ makes):
   Testing request is no one's consent
   ([the rule](../reports/spec.md#ministry-change-summary)).
 - Every endpoint refuses a Testing item sent anyway: each stream's
-  decision service and the follow-up save read live items only, and a
-  download is refused (409) while the page lists Testing answers.
+  decision service and the follow-up save read live items only, a decision
+  posted to Limitations (whose items are named by DUIDs) or Additional
+  information (whose Testing requests are no stored items) is refused
+  before anything is read, and a download is refused (409) while the page
+  lists Testing answers.
 - The menu's badges and My review work still count live items: they count
   work a person can do, and Testing items offer none yet.
 
@@ -2374,6 +2397,9 @@ A Ministry leader's help is shorter and names only their work (#2397):
 "Review the join and leave requests for the Ministries you lead, one
 Member at a time, with Previous and Next. Acting on a request is
 optional, and you can finish at any time."
+
+While the site is in Testing mode with an active rehearsal, no review can
+be started ([Testing answers on a worklist](#testing-answers-on-a-worklist)).
 
 A started run is one stream, its filters and sort, the fixed sequence of
 subjects and the reader's position in it

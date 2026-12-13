@@ -453,19 +453,24 @@ These follow the rule today: the [response dashboard](#response-dashboard),
 the [Campaign Family directory](#response-filters), the Family hub
 ([Timeline](#timeline)), Home's Responses tiles
 ([Home page](../admin-portal/spec.md#home-page)), and the
-[Census changes](#pending-census-changes) and Ministry requests worklists
-with each request's follow-up page, which list Testing items read-only
-([Testing answers on a worklist](../review-pipeline/spec.md#testing-answers-on-a-worklist)).
-The other review worklists (Pledges, Limitations, Additional information,
-Review one at a time), Financial stewardship, report and Ministry leader
-emails and the campaign comparison still read live answers only, as their
-own sections say, until the later slices of #3151 bring them in.
+review worklists ([Census changes](#pending-census-changes), Ministry
+requests with each request's follow-up page, [Pledges](#pledges),
+[Limitations](#limitations) and [Additional
+information](#additional-information) with each request's page), which list
+Testing items read-only
+([Testing answers on a worklist](../review-pipeline/spec.md#testing-answers-on-a-worklist)),
+and [Financial stewardship](#financial-stewardship-detail). Review one at
+a time starts no review of Testing answers yet. Report and Ministry leader
+emails still read live answers only, as their own sections say, until the
+later slices of #3151 bring them in. The campaign comparison always reads
+live answers only: it compares this campaign with finished ones.
 
 The shared **Testing answers notice** (`components/testing-answers.html`)
 is one warning notice: "Testing answers: everything on this page comes
 from the campaign's current Testing rehearsal, and going live deletes it.
-Testing answers can't be reviewed yet." It sits above the hub's tabs and
-at the top of a worklist's table region, as page-load state. A request's
+Testing answers can't be reviewed yet." It sits above the hub's tabs, at
+the top of a worklist's table region, above an Information request and at
+the top of Financial stewardship, as page-load state. A Ministry request's
 follow-up page draws the same words in its own notice, the one its
 unavailable form's controls name.
 
@@ -2058,8 +2063,11 @@ The page is the Additional information stream's
 ([#1685](https://github.com/epiphany40223/parishkit/issues/1685)), at the
 same address. Its stages, words and per-role actions are the
 [review pipeline](../review-pipeline/spec.md#additional-information-stream)'s;
-this section adds only what is particular to the stream. One row per
-`AdditionalInformationItem` shows, in the Admin table
+this section adds only what is particular to the stream. While the site is
+in Testing mode, the rows are the current rehearsal's requests, read from
+the Families' Testing answers, read-only
+([Testing answers on a worklist](../review-pipeline/spec.md#testing-answers-on-a-worklist)).
+One row per `AdditionalInformationItem` shows, in the Admin table
 [column order](../admin-portal/spec.md#table-column-order): Family (surname,
 then heads, as on the
 [Campaign Family directory](#campaign-family-directory);
@@ -4182,7 +4190,18 @@ summary of a narrowed set (one Family's name, say) would be that Family's
 pledge.
 
 This required report closes the operational path for report/export-only
-pledges. One row per currently effective live Family response. Every export
+pledges. One row per currently effective Family response among the
+[answers that count now](#answers-that-count-now): the live ones, or, while
+the site is in Testing mode, each Family's latest answer in the current
+rehearsal, the summary, charts, filters and table alike, under the shared
+Testing answers notice, with the export unavailable ("Testing answers can't
+be exported yet.") and refused on the server (409)
+([#3151](https://github.com/epiphany40223/parishkit/issues/3151)). A
+Testing pledge has no review, so none shows an Edit. The ParishSoft
+comparison is the same ParishSoft data in both. The selection's
+answers-scoped twin, `stewardship_financial_report_v2` (frozen migration
+0234), reads the Testing rows for this page, [Pledges](#pledges) and the
+Family hub's Financial tab; a Production read calls the original. Every export
 format (CSV, XLSX, PDF) has, in the Admin table
 [column order](../admin-portal/spec.md#table-column-order), the
 Family name first (surname, then heads, as on the
@@ -4460,6 +4479,9 @@ section is the page.
   after an in-place Stage change draws the Stage on screen. The search stays
   private POST state.
 
+- **Testing.** While the site is in Testing mode, the rows are the current
+  rehearsal's pledges, read-only
+  ([Testing answers on a worklist](../review-pipeline/spec.md#testing-answers-on-a-worklist)).
 - **Rows.** One row per Family whose current live response answers the
   financial questions: the rows of
   [Financial stewardship detail](#financial-stewardship-detail) with no
@@ -4606,7 +4628,13 @@ proposed Member, who has no DUID yet), the Family's answer ("Cannot
 participate in any Ministries" or "Cannot attend Mass or prayer
 services"), Stage, Submitted (the response's time), Last decision and the
 row's actions. There is no Baseline (ParishSoft holds none of these
-answers) and no Reviewer's value (no Edit). Testing responses are excluded.
+answers) and no Reviewer's value (no Edit). While the site is in Testing
+mode the table lists the current rehearsal's answers instead, read-only
+([Testing answers on a worklist](../review-pipeline/spec.md#testing-answers-on-a-worklist),
+[#3151](https://github.com/epiphany40223/parishkit/issues/3151)), through
+the selection's answers-scoped twin `stewardship_limitations_report_v3`
+(frozen migration 0234), with its Cannot contribute rows from Pledges'
+Testing rows.
 
 A Family's **Cannot contribute financially** answer (the `cannot_give` flag
 on its $0 pledge) is listed here too, as a Family row whose answer reads
