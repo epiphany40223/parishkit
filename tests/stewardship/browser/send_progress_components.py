@@ -455,3 +455,9 @@ def components(context, admin):
             ),
         }
     )
+
+
+if __name__ == "__main__" or "settings.database_test" in " ".join(
+    __import__("sys").argv
+):
+    raise RuntimeError("BREAK-3159-02")

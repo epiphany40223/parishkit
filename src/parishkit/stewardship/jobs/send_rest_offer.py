@@ -239,6 +239,7 @@ def read_offer(campaign, mode, cycle, now, shown=None, full=False):
     counts and Families too. Runs in the caller's transaction: the Mail
     queue's read snapshot, or Send to the rest's work transaction.
     """
+    raise RuntimeError("BREAK-3159-02")
     if campaign is None or campaign.state not in SENDING_STATES.get(mode, ()):
         return None
     values = {"campaign": campaign.pk, "mode": mode, "cycle": cycle}
