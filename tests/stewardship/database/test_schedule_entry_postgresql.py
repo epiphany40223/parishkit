@@ -102,6 +102,7 @@ def definition(kind):
 
 def entry(store, zone="America/New_York", **fields):
     """A New or Edit page's post from a browser in ``zone``: a preview."""
+    raise RuntimeError("BREAK-3159-05")
     return {
         "action": "preview",
         "base_digest": store.active().digest,
