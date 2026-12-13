@@ -459,10 +459,13 @@ requests with each request's follow-up page, [Pledges](#pledges),
 information](#additional-information) with each request's page), which list
 Testing items read-only
 ([Testing answers on a worklist](../review-pipeline/spec.md#testing-answers-on-a-worklist)),
-and [Financial stewardship](#financial-stewardship-detail). Review one at
-a time starts no review of Testing answers yet. Report and Ministry leader
-emails still read live answers only, as their own sections say, until the
-later slices of #3151 bring them in. The campaign comparison always reads
+and [Financial stewardship](#financial-stewardship-detail). Report emails
+follow it too, with their Preview, tests and saved copies
+([Testing figures](../report-emails/spec.md#testing-figures)), as do the
+counts in [Ministry leader
+emails](../admin-portal/spec.md#email-ministry-leaders) and their review.
+Review one at a time starts no review of Testing answers yet.
+The campaign comparison always reads
 live answers only: it compares this campaign with finished ones.
 
 The shared **Testing answers notice** (`components/testing-answers.html`)
@@ -1029,7 +1032,7 @@ and the
 directory's [Response filters](#response-filters) list the Families behind
 the counts; the
 [Timeline](#timeline) shows what happened with one Family; and
-a Production report email's
+a report email's
 [response funnel block](../report-emails/spec.md#response-funnel-block)
 states the funnel at the report's as-of moment (the end of its report day,
 or its capture instant).
@@ -4777,5 +4780,7 @@ The linked report opens in an authorized pinned-snapshot mode using exactly
 those inputs and fact generation even when current eligibility later changes.
 Separate implementations that can drift are prohibited. The email simplifies
 interaction into an image/text table but its values must be reproducible from
-those recorded inputs. Its [response funnel](#response-funnel) is reproduced
+those recorded inputs. A Testing send has no fact set: it counts its
+rehearsal's answers by the same calculation and keeps its figures in its
+snapshot ([Testing figures](../report-emails/spec.md#testing-figures)). Its [response funnel](#response-funnel) is reproduced
 from durable timestamps instead, at the report's as-of moment.

@@ -866,7 +866,11 @@ task ended.
 Those messages have routing class `testing_override`; the envelope has only the
 single configured Testing recipient, and the subject and both body alternatives
 prominently identify Testing and safely name the intended recipients. Production
-applies none of these overrides. Testing
+applies none of these overrides. A Testing report email's figures count the
+rehearsal's answers
+([Testing figures](../report-emails/spec.md#testing-figures)), as a Testing
+Ministry leader email's counts do; both still go only to the Testing
+recipient. Testing
 Family mail carries each Family's real code and link
 ([Testing use of real credentials](../architecture/spec.md#testing-use-of-real-credentials)),
 so this routing is what keeps them from reaching a Family before go-live.
@@ -3293,7 +3297,9 @@ request is the only source of these emails
 ([#1592](https://github.com/epiphany40223/parishkit/issues/1592)): nothing
 schedules one. The request records, at Apply, the mode, the Testing
 recipient in Testing, and each leader's address with their Ministries and
-open request counts, worked out by the database. It is delivered by the
+open request counts, worked out by the database: in Testing, the current
+rehearsal's requests
+([answers that count now](../reports/spec.md#answers-that-count-now)). It is delivered by the
 same engine as the Administrator notices of
 [critical errors](#critical-errors-and-notification) and security alerts,
 under its own compiled owner:

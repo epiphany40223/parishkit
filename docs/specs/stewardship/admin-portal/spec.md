@@ -10221,7 +10221,9 @@ signs in with, the one the email was sent to, followed by the shared
 [Google Account guidance](#login-and-denial-behavior)'s which-address line
 ([#1593](https://github.com/epiphany40223/parishkit/issues/1593)). It lists each of the leader's Ministries with its
 requests to join and to leave still To review, or "None to review", counted
-as the follow-up queue's To review counts them in the leader's scope, and
+as the follow-up queue's To review counts them in the leader's scope (in
+Testing, the current rehearsal's requests, as Ministry requests lists them
+then, [#3151](https://github.com/epiphany40223/parishkit/issues/3151)), and
 names that stage rather than calling them open
 ([#2331](https://github.com/epiphany40223/parishkit/issues/2331)), then links
 [Ministry requests](../reports/spec.md#ministry-change-summary), and it

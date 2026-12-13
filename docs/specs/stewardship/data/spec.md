@@ -2994,8 +2994,15 @@ again whether a Testing answer or any record made from one is left
 ([Go live page](../admin-portal/spec.md#go-live-page)), so one made after
 cleanup refuses Production until a new go-live deletes it.
 
-Report figures and report and Ministry leader emails count live answers only
-until #3151's reporting slice, which gives Testing figures a mode of their
-own and adds them here. An export made in Testing is not in the inventory:
+A report email counts its rehearsal's answers in Testing
+([Testing figures](../report-emails/spec.md#testing-figures)). Its figures
+are stored nowhere but in the send's snapshot, which the cleanup has always
+deleted with its recipients, and in the email a Send a test to me kept
+(`ReportEmailTest`, whose `mode` says it was made in Testing), which it
+deletes too (frozen migration 0236). The final check asks for both. Start
+go-live waits for a test still being made, as for any unfinished Testing
+mail. A Ministry leader email belongs to no campaign and is not selected, as
+before: its record holds only how many requests each Ministry had, never who
+made them. An export made in Testing is not in the inventory:
 its file and saved capture end with its download window
 ([point-in-time exports](../operations/spec.md#point-in-time-exports)).
