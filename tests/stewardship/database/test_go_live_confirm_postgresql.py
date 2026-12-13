@@ -20,6 +20,7 @@ from dataclasses import replace
 from datetime import timedelta
 from time import time
 from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
 from django.core import signing
@@ -455,6 +456,42 @@ def test_a_stop_after_the_review_refuses_apply(confirmable):
     refused = apply(browser, token)
     assert refused.status_code == 409
     assert b'data-go-live-confirm-refused="stopped"' in refused.content
+    assert not ProductionConfirmation.objects.exists()
+    assert SystemConfiguration.objects.get().mode == "testing"
+
+
+def test_a_testing_record_made_after_cleanup_refuses_production(confirmable):
+    """The final Testing check (#3151): a Testing record made after cleanup
+    finished (here a ParishSoft update plan made in Testing mode, as only the
+    schema owner could) is a readiness problem with no link. A Review made
+    before it is refused at Apply, and so is a new Review; nothing is
+    confirmed and the site stays in Testing."""
+    from parishkit.stewardship.responses.publication_models import PublicationPlan
+
+    browser, _, _, row = confirmable
+    token = binding(review(browser))
+    with unguarded():
+        PublicationPlan.objects.create(
+            campaign_id=row.campaign_id,
+            source_snapshot=SourceSnapshot.objects.filter(promoted_at__isnull=False)
+            .order_by("-started_at")
+            .first(),
+            organization_id=1,
+            testing=True,
+            request_key=uuid4(),
+            actor_id=uuid4(),
+        )
+    page, confirm = shown(browser)
+    assert confirm.state == "problems"
+    assert b"Testing records were made after the Testing data was deleted." in (
+        page.content
+    )
+    assert b"data-go-live-primary" not in page.content
+    refused = apply(browser, token)
+    assert refused.status_code == 409
+    answer = review(browser)
+    assert answer.status_code == 409
+    assert b'data-go-live-confirm-refused="problems"' in answer.content
     assert not ProductionConfirmation.objects.exists()
     assert SystemConfiguration.objects.get().mode == "testing"
 
