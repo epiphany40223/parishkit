@@ -2137,9 +2137,13 @@ and each Information request's page. Beside the live rules:
   outside the Family's shortened text: "This can't be decided: it was sent
   before Testing requests could be. The Family's next Testing response
   makes one that can." The Family hub's Additional tab says the same after
-  that row's stage. A request's page shows the Family's
-  contact details as for a live request (Staff and Administrators only, whom
-  the publish flags do not limit).
+  that row's stage. The export and report emails read a rehearsal's
+  requests the same way, so a decision on a stored one shows there as a
+  live one's does
+  ([Testing answers in an export](../reports/spec.md#testing-answers-in-an-export),
+  [Testing figures](../report-emails/spec.md#testing-figures)). A
+  request's page shows the Family's contact details as for a live request
+  (Staff and Administrators only, whom the publish flags do not limit).
 - **Review one at a time** starts a run of the answers that count now, and
   its start page and each run page have the notice. A run's pages read its
   items among the answers that count when the page is drawn, so a run left

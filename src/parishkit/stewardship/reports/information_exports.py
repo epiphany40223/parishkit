@@ -43,9 +43,10 @@ def create_information_export(
     series which could mix concurrent edits. File rendering stays asynchronous.
     ``scope`` is the answers captured: live ones when None, or the Testing
     rehearsal the page showed (#3151), refused once it no longer counts. A
-    rehearsal's requests are derived from its answers here
-    (``information_testing``), so the web supplies that document and SQL
-    checks that every row is the rehearsal's.
+    rehearsal's stored requests are read as a live export's are, and the
+    texts sent before migration 0238 beside them, in Python
+    (``information_testing.testing_document``), so the web supplies that
+    document and SQL checks that every row is the rehearsal's.
     """
     if any(
         not isinstance(value, UUID) for value in (user_id, campaign_id, request_key)
@@ -97,7 +98,11 @@ def create_information_export(
             actor_id=user_id,
             correlation_id=correlation_id,
             parameters=parameters,
-            document=testing_document(scope, query) if is_testing(scope) else {},
+            document=(
+                testing_document(scope, query, history=history)
+                if is_testing(scope)
+                else {}
+            ),
         )
         # The insert trigger, never client-supplied values, owns captured data.
         snapshot.refresh_from_db()

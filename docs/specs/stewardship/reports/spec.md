@@ -527,8 +527,12 @@ parameters: `mode` `testing` and the rehearsal `epoch` (the Timeline's
 `rehearsal_epoch_id`). A Production request has no such keys. SQL reads the
 rehearsal's answers into the capture, or checks what the web supplies, and
 admits only the campaign's active rehearsal (frozen migration 0237).
-Additional information's Testing requests are read in Python, so the web
-supplies them and SQL checks that each is that rehearsal's. The status page
+Additional information's Testing requests are read in Python as the list
+reads them: the rehearsal's stored requests, with their decisions and
+history, as a live export's capture reads the live ones, and the texts sent
+before frozen migration 0238, which made no stored request. So the web
+supplies them, and SQL checks that each is a stored request of that
+rehearsal, or such a text of a Family with no stored request in it. The status page
 shows **Mode: Testing rehearsal**. Once the rehearsal no longer counts, the
 status page, Download and Retry are refused (409): "The Testing rehearsal
 this export was made from has ended, so it can no longer be downloaded. Open

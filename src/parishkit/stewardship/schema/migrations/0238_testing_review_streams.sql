@@ -28,14 +28,21 @@
 --     one does, and replaces or withdraws its rehearsal's own. One submitted
 --     before this file made none; the Family's next response then makes it.
 --     stewardship_information_report_v3 is the list's scoped selection.
+--     What lists a rehearsal's requests elsewhere reads them as Production
+--     does, from the stored requests, with the earlier text beside them:
+--     the report emails' stewardship_report_email_requests_v3 (0236) and
+--     the information export's capture (0237, which checks the rows the web
+--     supplies). So a decision on a Testing request shows in a report email
+--     and an export as a live one's does.
 --
 -- A Family's pledge decisions, and an answer's limitation decisions, keep
 -- one row of numbers whatever answers they were made on, as their unique
 -- keys require. For a live answer every check reads what it read before.
 --
 -- The new functions run with their caller's rights. Of the replaced ones,
--- two are SECURITY DEFINER (stewardship_pledge_refresh_items_v2 and
--- stewardship_pledge_review_watermark_v1): each is followed by its ALTER,
+-- three are SECURITY DEFINER (stewardship_pledge_refresh_items_v2,
+-- stewardship_pledge_review_watermark_v1 and
+-- stewardship_report_email_requests_v3): each is followed by its ALTER,
 -- since CREATE OR REPLACE drops it, and owners, grants and settings are
 -- compared below. No lock is added or moved. No table, row, trigger, grant
 -- or credential changes, and no temporary objects. The file ends with a DO
@@ -69,7 +76,9 @@ SELECT set_config('stewardship.migration_0238_acl', (
         'stewardship_response_successor_v1',
         'stewardship_submission_effects_v1',
         'stewardship_information_revision_guard_v1',
-        'stewardship_information_report_v2')), true);
+        'stewardship_information_report_v2',
+        'stewardship_report_email_requests_v3',
+        'stewardship_information_export_capture_v2')), true);
 
 -- stewardship_pledge_review_states_v2: stewardship_pledge_review_states_v1
 -- (0181) with the answers scope.
@@ -2610,6 +2619,157 @@ BEGIN
         campaign,parameters,'live',NULL,page_number,item_uuid,page_size);
 END $$;
 
+-- stewardship_report_email_requests_v3 (0236): a rehearsal's open requests,
+-- read as v2 reads the live ones, from the stored requests its responses
+-- make since this file. A text sent before it made none, so for a Family
+-- with no stored request in the rehearsal that text is still read from the
+-- answers, as the Additional information page reads it
+-- (reports/information_testing.py): the Family's latest change of the text,
+-- unless it cleared it, To review. A decision on a stored request counts as
+-- it does on a live one: Ignored and Handled ones are left out, and an
+-- accepted one is To handle.
+CREATE OR REPLACE FUNCTION public.stewardship_report_email_requests_v3(campaign uuid, source uuid,
+    as_of timestamptz, epoch uuid)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER
+SET search_path TO pg_catalog, public, pg_temp AS $$
+BEGIN
+    IF session_user NOT IN ('pk_stewardship_web','pk_stewardship_worker')
+       AND NOT pg_has_role(session_user,
+        (SELECT nspowner FROM pg_namespace WHERE nspname='public'),'USAGE') THEN
+        RAISE EXCEPTION 'Only the web and worker logins read a Testing report''s requests'
+            USING ERRCODE='42501';
+    END IF;
+    RETURN (WITH stored AS (
+        -- The rehearsal's stored requests that are open, as v2's live ones.
+        SELECT i.id,s.family_id,s.submitted_at,i.text,
+            CASE WHEN i.follow_up_needed THEN 'to_handle' ELSE 'to_review' END AS stage
+        FROM public.stewardship_submission s
+        JOIN public.stewardship_additional_information i ON i.submission_id=s.id
+        WHERE s.campaign_id=$1 AND s.mode='test' AND s.rehearsal_epoch_id=$4
+          AND s.submitted_at<=$3
+          AND i.disposition='current_actionable' AND i.followed_up_at IS NULL
+          AND (i.follow_up_needed OR NOT coalesce((
+              SELECT coalesce(r.review_decision,'ignored')='ignored'
+              FROM public.stewardship_information_revision r WHERE r.item_id=i.id
+              ORDER BY r.expected_version DESC LIMIT 1),false))
+    ), answers AS (
+        -- The responses of each Family with no stored request in the
+        -- rehearsal, each text beside the one before it.
+        SELECT s.id,s.family_id,s.family_version,s.submitted_at,
+            coalesce(s.answers->>'additional_information','') AS text,
+            lag(coalesce(s.answers->>'additional_information',''),1,'') OVER (
+                PARTITION BY s.family_id ORDER BY s.family_version) AS previous
+        FROM public.stewardship_submission s
+        WHERE s.campaign_id=$1 AND s.mode='test' AND s.rehearsal_epoch_id=$4
+          AND NOT EXISTS(SELECT 1 FROM public.stewardship_additional_information i
+              JOIN public.stewardship_submission o ON o.id=i.submission_id
+              WHERE o.family_id=s.family_id AND o.mode='test' AND o.rehearsal_epoch_id=$4)
+    ), latest AS (
+        -- Each such Family's last change of the text; a blank one withdrew it.
+        SELECT DISTINCT ON (a.family_id) a.* FROM answers a WHERE a.text<>a.previous
+        ORDER BY a.family_id,a.family_version DESC
+    ), listed AS (
+        SELECT id,family_id,submitted_at,text,stage FROM stored
+        UNION ALL
+        SELECT id,family_id,submitted_at,text,'to_review' FROM latest
+        WHERE text<>'' AND submitted_at<=$3
+    ), items AS (
+        SELECT o.id,f.family_duid,o.submitted_at,o.text,o.stage,
+            coalesce(nullif(btrim(p.canonical::jsonb->>'lastName'),''),
+                nullif(btrim(p.canonical::jsonb->>'mailingName'),''),
+                nullif(btrim(concat_ws(' ',
+                    nullif(btrim(p.canonical::jsonb->>'firstName'),''),
+                    nullif(btrim(p.canonical::jsonb->>'lastName'),''))),''),
+                CASE WHEN p.id IS NULL THEN 'Not in ParishSoft'
+                    ELSE 'Name not recorded in ParishSoft' END) AS family_name
+        FROM listed o
+        JOIN public.stewardship_family_campaign f ON f.id=o.family_id
+        LEFT JOIN public.stewardship_snapshot_family m ON m.snapshot_id=$2
+            AND m.source_key=f.family_duid::text
+        LEFT JOIN public.stewardship_source_family p ON p.id=m.payload_id
+    ) SELECT coalesce(jsonb_agg(jsonb_build_array(items.id,items.family_duid,items.family_name,
+        items.submitted_at,items.text,items.stage) ORDER BY items.submitted_at,items.id),'[]'::jsonb)
+        FROM items);
+END $$;
+-- CREATE OR REPLACE keeps the owner and grants; the definer is declared above
+-- and repeated here, as for every replaced definer function.
+ALTER FUNCTION public.stewardship_report_email_requests_v3(uuid, uuid, timestamptz, uuid) SECURITY DEFINER;
+
+-- stewardship_information_export_capture_v2 (0237): a Testing export's rows
+-- are the rehearsal's stored requests, and a text sent before this file only
+-- for a Family with no stored request in the rehearsal. The rest is 0237's.
+CREATE OR REPLACE FUNCTION public.stewardship_information_export_capture_v2() RETURNS trigger
+LANGUAGE plpgsql SET search_path TO pg_catalog,public,pg_temp AS $$
+BEGIN
+    -- An ended export's discard (#1398, migration 0109), run as the schema
+    -- owner, may clear the document; nothing else is ever changed.
+    IF TG_OP='UPDATE' AND stewardship_export_capture_cleared_v1(
+           TG_RELID,to_jsonb(OLD),to_jsonb(NEW)) THEN
+        RETURN NEW;
+    END IF;
+    -- A Testing export's capture goes with its request at go-live
+    -- (stewardship_testing_export_purge_v1, 0237); nothing else deletes one.
+    IF TG_OP='DELETE' AND stewardship_export_record_purged_v1(TG_TABLE_NAME,to_jsonb(OLD)) THEN
+        RETURN OLD;
+    END IF;
+    IF TG_OP<>'INSERT' THEN
+        RAISE EXCEPTION 'Information export snapshots are immutable' USING ERRCODE='23514';
+    END IF;
+    PERFORM stewardship_export_campaign_lock_v1(NEW.campaign_id,false);
+    IF NOT stewardship_export_authorized_v1(NEW.actor_id)
+       OR NOT stewardship_export_admitted_v1(NEW.campaign_id,true)
+       OR current_user='pk_stewardship_worker'
+       OR NOT EXISTS(SELECT 1 FROM stewardship_system_configuration
+           WHERE active_configuration_id=NEW.configuration_id)
+    THEN RAISE EXCEPTION 'Information export capture is unavailable' USING ERRCODE='23514'; END IF;
+    NEW.created_at:=statement_timestamp();
+    -- A Testing rehearsal's requests (0237, #3151) are read in Python
+    -- (reports/information_testing.py), so the web supplies that document;
+    -- every row must be one of that rehearsal's. Since 0238 a row is a
+    -- stored request of the rehearsal, or a text sent before 0238 (named
+    -- by its response) of a Family with no stored request in it.
+    IF NEW.parameters OPERATOR(pg_catalog.?) 'mode' THEN
+        IF NOT stewardship_export_rehearsal_open_v1(NEW.campaign_id,NEW.parameters)
+           OR NOT NEW.parameters OPERATOR(pg_catalog.?&) ARRAY['filters','history']
+           OR NEW.parameters-ARRAY['filters','history','mode','epoch']<>'{}'::jsonb
+           OR jsonb_typeof(NEW.document) IS DISTINCT FROM 'object'
+           OR (SELECT array_agg(k ORDER BY k) FROM jsonb_object_keys(NEW.document) k)
+               IS DISTINCT FROM ARRAY['metadata','rows','total']
+           OR jsonb_typeof(NEW.document->'rows') IS DISTINCT FROM 'array'
+           OR jsonb_typeof(NEW.document->'total') IS DISTINCT FROM 'number'
+           OR NOT EXISTS(SELECT 1 FROM stewardship_source_current sc
+               WHERE sc.singleton AND sc.snapshot_id::text=NEW.document->'metadata'->>'source_id')
+        THEN RAISE EXCEPTION 'Invalid Testing information export' USING ERRCODE='23514'; END IF;
+        IF jsonb_array_length(NEW.document->'rows')<>(NEW.document->>'total')::integer
+           OR EXISTS(SELECT 1 FROM jsonb_array_elements(NEW.document->'rows') r
+               WHERE NOT EXISTS(SELECT 1 FROM stewardship_submission s
+                   WHERE s.campaign_id=NEW.campaign_id AND s.mode='test'
+                     AND s.rehearsal_epoch_id=stewardship_export_rehearsal_v1(NEW.parameters)
+                     AND (EXISTS(SELECT 1 FROM stewardship_additional_information i
+                         WHERE i.submission_id=s.id AND i.id::text=r->>'id')
+                       OR (s.id::text=r->>'id' AND NOT EXISTS(SELECT 1
+                         FROM stewardship_additional_information i
+                         JOIN stewardship_submission o ON o.id=i.submission_id
+                         WHERE o.family_id=s.family_id AND o.mode='test'
+                           AND o.rehearsal_epoch_id=s.rehearsal_epoch_id)))))
+        THEN RAISE EXCEPTION 'Invalid Testing information export' USING ERRCODE='23514'; END IF;
+        NEW.source_id:=(NEW.document->'metadata'->>'source_id')::uuid;
+        NEW.row_count:=(NEW.document->>'total')::integer;
+        RETURN NEW;
+    END IF;
+    -- Filters with a zone are browser-local days (#558); without one they are
+    -- the campaign-zone days of a release from before 0064 (a rollback).
+    NEW.document:=CASE WHEN NEW.parameters->'filters' OPERATOR(pg_catalog.?) 'zone'
+        THEN stewardship_information_report_v2(NEW.campaign_id,NEW.parameters)
+        ELSE stewardship_information_report_v1(NEW.campaign_id,NEW.parameters) END;
+    IF NEW.document IS NULL THEN
+        RAISE EXCEPTION 'Information export inputs are unavailable' USING ERRCODE='23514';
+    END IF;
+    NEW.source_id:=(NEW.document->'metadata'->>'source_id')::uuid;
+    NEW.row_count:=(NEW.document->>'total')::integer;
+    RETURN NEW;
+END $$;
+
 DO $check$
 BEGIN
     -- The three scoped selections, once each, with their originals' owner,
@@ -2725,6 +2885,25 @@ BEGIN
     THEN
         RAISE EXCEPTION 'Migration 0238: a selection does not read as declared';
     END IF;
+    -- A Testing report's requests and a Testing information export's rows
+    -- are the rehearsal's stored requests, with a text sent before 0238
+    -- only for a Family that has none; the requests read keeps its rights.
+    IF NOT EXISTS (SELECT 1 FROM pg_proc p
+        WHERE p.oid=to_regprocedure('public.stewardship_report_email_requests_v3(uuid,uuid,timestamptz,uuid)')
+          AND p.prosecdef AND p.proacl IS NOT NULL
+          AND p.proconfig=ARRAY['search_path=pg_catalog, public, pg_temp']
+          AND strpos(p.prosrc,'JOIN public.stewardship_additional_information i ON i.submission_id=s.id')>0
+          AND strpos(p.prosrc,'WHERE o.family_id=s.family_id AND o.mode=''test'' AND o.rehearsal_epoch_id=$4')>0
+          AND strpos(p.prosrc,'ON i.submission_id=l.id')=0)
+       OR NOT EXISTS (SELECT 1 FROM pg_proc p
+        WHERE p.oid=to_regprocedure('public.stewardship_information_export_capture_v2()')
+          AND NOT p.prosecdef
+          AND strpos(p.prosrc,'s.rehearsal_epoch_id=stewardship_export_rehearsal_v1(NEW.parameters)')>0
+          AND strpos(p.prosrc,'AND o.rehearsal_epoch_id=s.rehearsal_epoch_id)))))')>0
+          AND strpos(p.prosrc,'stewardship_information_report_v2(NEW.campaign_id,NEW.parameters)')>0)
+    THEN
+        RAISE EXCEPTION 'Migration 0238: a reader of Testing requests is not installed as declared';
+    END IF;
     IF current_setting('stewardship.migration_0238_acl') IS DISTINCT FROM (
     SELECT count(*)||':'||coalesce(string_agg(p.proname||'='||coalesce(p.proacl::text,'default')
             ||'/'||coalesce((SELECT array_agg(c ORDER BY c) FROM unnest(p.proconfig) c)::text,'')
@@ -2747,7 +2926,9 @@ BEGIN
         'stewardship_response_successor_v1',
         'stewardship_submission_effects_v1',
         'stewardship_information_revision_guard_v1',
-        'stewardship_information_report_v2')) THEN
+        'stewardship_information_report_v2',
+        'stewardship_report_email_requests_v3',
+        'stewardship_information_export_capture_v2')) THEN
         RAISE EXCEPTION 'Migration 0238: a replaced function''s owner, grants, settings or rights changed';
     END IF;
 END

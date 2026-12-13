@@ -112,6 +112,7 @@ from .test_setup_staging_postgresql import setup_service  # noqa: F401
 from .test_testing_census_postgresql import DRAWN, in_place
 from .test_testing_pledges_postgresql import (
     browser_for,
+    decide,
     rehearsals,  # noqa: F401 (the fixture)
 )
 from .test_testing_review_cleanup_postgresql import clone, live_submission
@@ -997,16 +998,21 @@ def erase(table, column, value):
 
 def test_sql_admits_only_the_open_rehearsals_rows(found):
     """The web supplies a rehearsal's requests, so SQL checks each is the
-    open rehearsal's: another answer's row, an ended rehearsal and a
-    document that does not add up are refused, as the web login."""
+    open rehearsal's: another answer's row, an ended rehearsal, a document
+    that does not add up, and a request named by its response when its
+    Family has a stored request in the rehearsal (only a text sent before
+    0238 is named so), are refused, as the web login."""
     from parishkit.stewardship.reports.information_testing import testing_document
 
     actor = user("admin@example.org").pk
     configuration = SystemConfiguration.objects.get().active_configuration_id
     query = InformationQuery(disposition="all")
-    good = testing_document(found.scope, query)
-    assert [row["text"] for row in good["rows"]] == [WRITTEN]
-    ended = testing_document(found.earlier, query)
+    good = testing_document(found.scope, query, history=False)
+    stored = AdditionalInformationItem.objects.get(submission=found.sent)
+    assert [(row["id"], row["text"]) for row in good["rows"]] == [
+        (str(stored.pk), WRITTEN)
+    ]
+    ended = testing_document(found.earlier, query, history=False)
     assert [row["text"] for row in ended["rows"]] == [EARLIER]
 
     def capture(document, scope=found.scope):
@@ -1028,18 +1034,85 @@ def test_sql_admits_only_the_open_rehearsals_rows(found):
             transaction.set_rollback(True)
 
     live = good | {"rows": [good["rows"][0] | {"id": str(found.live.pk)}]}
+    derived = good | {"rows": [good["rows"][0] | {"id": str(found.sent.pk)}]}
     with web_login():
         capture(good)
         for document, scope in (
             (ended, found.scope),
             (ended, found.earlier),
             (live, found.scope),
+            (derived, found.scope),
             (good | {"total": 2}, found.scope),
             (good | {"extra": 1}, found.scope),
             ({}, found.scope),
         ):
             with pytest.raises(DatabaseError):
                 capture(document, scope)
+
+
+def test_a_decision_on_a_testing_request_is_exported_as_a_live_ones_is(
+    found, google, root, settings
+):
+    """Since 0238 a Testing response makes a stored request, and the export
+    reads the rehearsal's as a live export reads the live ones (#3151): with
+    the decision Staff made on it, its notes and its history. A text sent
+    before 0238, which made no stored request, is exported as before: named
+    by its response, To review, with no decision."""
+    admin, _signed = signed_in()
+    with unguarded():
+        AdditionalInformationItem.objects.filter(submission=found.sent).delete()
+    with web_login():
+        create_information_export(
+            found.harness.service.store,
+            user("admin@example.org").pk,
+            campaign_id=found.campaign_id,
+            query=InformationQuery(disposition="all"),
+            history=True,
+            format="csv",
+            browser_timezone="UTC",
+            request_key=uuid4(),
+            scope=found.scope,
+        )
+    (row,) = InformationExportSnapshot.objects.get().document["rows"]
+    assert (row["id"], row["text"], row["disposition"]) == (
+        str(found.sent.pk),
+        WRITTEN,
+        "current_actionable",
+    )
+    assert (row["follow_up_needed"], row["notes"], row["history"]) == (False, "", [])
+
+    # The Family's next response makes the request, which Staff accept.
+    again = whole_answer(found.harness)
+    item = AdditionalInformationItem.objects.get(submission=again)
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        response, _body = search(
+            admin,
+            reverse("admin:information_queue"),
+            decide(item.pk, str(item.version), note="We will call"),
+        )
+    assert response.status_code == 200
+    (form,) = [
+        values
+        for kind, _route, values in stored_posts(found)
+        if kind == "additional_information"
+    ]
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        route = reverse("admin:information_export")
+        request = queue(admin, route, form | {"history": "yes"})
+    capture = InformationExportSnapshot.objects.get(pk=request.information_snapshot_id)
+    (row,) = capture.document["rows"]
+    assert (row["id"], row["text"], row["follow_up_needed"]) == (
+        str(item.pk),
+        WRITTEN,
+        True,
+    )
+    assert row["notes"] == "We will call" and len(row["history"]) == 1
+    render(found, root, request)
+    response, body = download(admin, settings, request)
+    assert response.status_code == 200
+    text = body.decode()
+    assert NOTE in text and WRITTEN in text and "We will call" in text
+    assert LIVE not in text and EARLIER not in text
 
 
 def test_a_production_capture_is_what_it_was(found):

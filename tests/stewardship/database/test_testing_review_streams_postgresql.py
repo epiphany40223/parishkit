@@ -1008,11 +1008,15 @@ ADDED = {
     "stewardship_pledge_stages_v2": "uuid,text,uuid,uuid",
     "stewardship_information_report_v3": "uuid,jsonb,text,uuid,integer,uuid,integer",
 }
-# The live selections, which 0238 makes read through its scoped ones.
+# The live selections, which 0238 makes read through its scoped ones (not
+# its two readers of Testing requests, which read no live answers).
 SELECTIONS = [
-    name for name in REPLACED if not re.search("_guard_|_successor_|_effects_", name)
+    name
+    for name in REPLACED
+    if not re.search("_guard_|_successor_|_effects_|_capture_|_requests_", name)
 ]
 REFRESH_ITEMS = "public.stewardship_pledge_refresh_items_v2(uuid,uuid,uuid)"
+REQUESTS = "public.stewardship_report_email_requests_v3(uuid,uuid,timestamptz,uuid)"
 
 
 def earlier_successor():
@@ -1031,12 +1035,15 @@ def earlier_successor():
     return body[: found.start()] + live + body[found.end() :]
 
 
-@pytest.mark.parametrize("stale", [*REPLACED, *ADDED, "rights", "grants", "jit"])
+@pytest.mark.parametrize(
+    "stale", [*REPLACED, *ADDED, "rights", "requests rights", "grants", "jit"]
+)
 def test_migration_0238_self_check_refuses_the_old_definitions(db, stale):
     """0238's DO block passes on the installed schema, and refuses each
-    function as it was before, a missing new one, a definer selection that
-    lost its rights, one whose grants changed and a pledge selection that
-    runs with JIT."""
+    function as it was before (the report emails' and the export's readers
+    of Testing requests included), a missing new one, a definer function
+    that lost its rights, one whose grants changed and a pledge selection
+    that runs with JIT."""
     acl = re.search(r"^SELECT set_config\(.*?, true\);", TEXT, re.M | re.S)[0]
     check = re.search(r"^DO \$check\$.*?\$check\$;", TEXT, re.M | re.S)[0]
     if stale in ADDED:
@@ -1048,6 +1055,7 @@ def test_migration_0238_self_check_refuses_the_old_definitions(db, stale):
     else:
         statement = {
             "rights": f"ALTER FUNCTION {REFRESH_ITEMS} SECURITY INVOKER",
+            "requests rights": f"ALTER FUNCTION {REQUESTS} SECURITY INVOKER",
             "grants": f"GRANT EXECUTE ON FUNCTION {REFRESH_ITEMS} TO PUBLIC",
             "jit": "ALTER FUNCTION public.stewardship_pledge_stages_v2"
             "(uuid,text,uuid,uuid) RESET jit",

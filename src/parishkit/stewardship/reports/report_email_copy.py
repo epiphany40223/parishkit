@@ -28,6 +28,7 @@ from .report_document import PREVIOUS_DAY_END, ReportDocument, send_path
 from .report_email_capture import answers_scope
 from .report_email_inputs import report_days, report_start, send_inputs
 from .report_email_list import GROUP_LABELS, _how, version_user_names
+from .response_metrics import ResponseScope
 
 HOW_LABELS = {
     "scheduled": "Scheduled",
@@ -182,10 +183,17 @@ def copy_facts(snapshot, preparation, *, administrator):
             version_user_names(snapshot.configuration),
             administrator=administrator,
         ),
-        counts_testing=any(
-            entry.get("answers") == "testing" for entry in snapshot.blocks
-        ),
+        counts_testing=counted_testing(snapshot),
     )
+
+
+def counted_testing(snapshot):
+    """Whether the send recorded that it counted Testing answers (#3151).
+
+    Its listed requests are then its rehearsal's; a send made before #3151,
+    in either mode, listed live ones.
+    """
+    return any(entry.get("answers") == "testing" for entry in snapshot.blocks)
 
 
 def copy_blocks(snapshot, frame):
@@ -237,8 +245,8 @@ def copy_blocks(snapshot, frame):
 def request_families(scope, listed):
     """The Family record of each ``listed`` request still kept, by its id.
 
-    A live request is a stored one. A Testing request is named by the
-    response that made it, unless it was stored (#3151).
+    A request is a stored one of ``scope``'s answers. A Testing text sent
+    before migration 0238 made none, so it is named by its response (#3151).
     """
     from parishkit.stewardship.responses.models import (
         AdditionalInformationItem,
@@ -256,7 +264,9 @@ def request_families(scope, listed):
     return found | {
         str(pk): family_id
         for pk, family_id in AdditionalInformationItem.objects.filter(
-            pk__in=listed, submission__campaign_id=scope.campaign_id
+            pk__in=listed,
+            submission__campaign_id=scope.campaign_id,
+            **{f"submission__{key}": value for key, value in scope.answers.items()},
         ).values_list("pk", "submission__family_id")
     }
 
@@ -281,7 +291,13 @@ def copy_frame(snapshot, preparation, *, participation, linkable):
     listed = listed_requests(snapshot)
     requests = {}
     if listed and linkable:
-        requests = request_families(answers_scope(preparation), listed)
+        # A send that did not count Testing answers listed live requests.
+        scope = (
+            answers_scope(preparation)
+            if counted_testing(snapshot)
+            else ResponseScope(snapshot.campaign_id)
+        )
+        requests = request_families(scope, listed)
     return CopyFrame(
         send_path=send_path(preparation.pk),
         participation=participation,

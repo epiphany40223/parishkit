@@ -761,10 +761,14 @@ A Production send reads exactly what it read before.
   the send's snapshot pins no fact generation, and keeps the charted days
   itself for its saved copy. A pledge counts as the Family answered it.
 - **Response funnel.** The rehearsal's, at the same as-of moment.
-- **Open additional information requests.** The rehearsal's, read from the
-  Families' Testing answers as the
+- **Open additional information requests.** The rehearsal's, read as the
   [Additional information](../reports/spec.md#additional-information) page
-  reads them (`stewardship_report_email_requests_v3`), each To review.
+  reads them (`stewardship_report_email_requests_v3`): its stored requests,
+  as live ones are, so a request Staff accepted is To handle and one they
+  ignored or handled is left out; and a text sent before frozen migration
+  0238, which made no stored request, To review
+  ([Testing answers on a worklist](../review-pipeline/spec.md#testing-answers-on-a-worklist)).
+  A saved copy's request page reads the request the same way.
 - **Compared with past campaigns** is left out, as the Campaign comparison
   always counts live answers only.
 

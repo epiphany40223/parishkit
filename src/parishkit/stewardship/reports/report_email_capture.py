@@ -258,8 +258,9 @@ def open_requests(scope, source_id, as_of):
 
     Ignored requests are left out and each carries its stage (frozen
     function v2, #2331), as the Additional information page places it. In
-    Testing, the rehearsal's requests (v3, #3151), which are read from its
-    answers as that page reads them.
+    Testing, the rehearsal's requests (v3, #3151), read as that page reads
+    them: its stored requests, as v2 reads the live ones, and the texts
+    sent before migration 0238, which made none.
     """
     testing = scope.mode == "testing"
     with connection.cursor() as cursor:

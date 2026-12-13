@@ -62,7 +62,10 @@ from parishkit.stewardship.reports.report_email_models import (
 )
 from parishkit.stewardship.reports.response_dashboard import counted_now
 from parishkit.stewardship.reports.response_metrics import ResponseScope
-from parishkit.stewardship.responses.models import Submission
+from parishkit.stewardship.responses.models import (
+    AdditionalInformationItem,
+    Submission,
+)
 from parishkit.stewardship.source.models import SourceCurrent
 
 from ..test_financial_answers import OPTIONS
@@ -83,6 +86,7 @@ from .role_grants import web_login
 from .task_logins import task_login
 from .test_financial_report_postgresql import pledge
 from .test_financial_source_postgresql import financial_source
+from .test_information_followup_postgresql import search
 from .test_leader_emails_postgresql import (
     LEADER_USERS,
     add_users,
@@ -98,6 +102,7 @@ from .test_response_metrics_postgresql import funnel  # noqa: F401 (the fixture)
 from .test_response_submission_postgresql import form_and_answers, submit
 from .test_testing_before_start_postgresql import early, no_rehearsal  # noqa: F401
 from .test_testing_ministry_postgresql import rehearsed_requests
+from .test_testing_pledges_postgresql import decide
 from .test_testing_review_cleanup_postgresql import clone, live_submission
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -156,6 +161,11 @@ def answered(funnel, google):
     return harness, current, datetime.combine(tomorrow, time(10), zone)
 
 
+def request_of(response):
+    """The stored request a Testing response made (#3151, since 0238)."""
+    return AdditionalInformationItem.objects.get(submission=response).pk
+
+
 def full_report(harness, **values):
     """A daily report with every block, sent at 7:00 AM: its id."""
     return add_report(
@@ -179,7 +189,7 @@ def assert_counts_the_rehearsal(blocks, current):
     stages = {row[0]: row[1] for row in blocks["response_funnel"]["stages"]}
     assert stages["Submitted"] == 1 and blocks["response_funnel"]["testing"] is False
     (item,) = blocks["additional_information"]["items"]
-    assert (item[0], item[1]) == (str(current.pk), 1)
+    assert (item[0], item[1]) == (str(request_of(current)), 1)
     assert (item[4], item[5]) == (WRITTEN, "to_review")
     days = blocks["participation_charts"]["days"]
     assert days[-1]["cumulative_responses"] == 1
@@ -240,7 +250,7 @@ def test_a_testing_report_counts_the_current_rehearsal_and_go_live_deletes_it(
     path = reverse("admin:report_email_send", args=[preparation.pk])
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
         page = browser.get(path)
-        listed = browser.get(f"{path}items/{current.pk}/")
+        listed = browser.get(f"{path}items/{request_of(current)}/")
         unlisted = browser.get(f"{path}items/{uuid4()}/")
     assert page.status_code == 200 and listed.status_code == 200
     assert unlisted.status_code == 403
@@ -256,7 +266,7 @@ def test_a_testing_report_counts_the_current_rehearsal_and_go_live_deletes_it(
     body = unescape(listed.content.decode())
     assert WRITTEN in body and "Current actionable request" in body
     assert f"/{current.family_id}/" in body
-    assert reverse("admin:information_item", args=[current.pk]) in body
+    assert reverse("admin:information_item", args=[request_of(current)]) in body
 
     # A copy made before its entries said whose answers they counted does not
     # claim to count the rehearsal's.
@@ -320,6 +330,76 @@ def test_a_testing_report_counts_the_current_rehearsal_and_go_live_deletes_it(
         ReportEmailTest.objects.bulk_create([row])
     with work_transaction():
         assert any_testing_record_left(campaign_id)
+
+
+def test_a_decision_on_a_testing_request_counts_as_a_live_ones_does(answered, google):
+    """Since 0238 a Testing response makes a stored request, and a report
+    reads the rehearsal's as it reads live ones (#3151): accepted by Staff,
+    the request is listed To handle, in the send and its saved copy, whose
+    request page says what became of it; once Ignored it is no longer open.
+    A text sent before 0238, which made no stored request, is still listed
+    To review under its response."""
+    harness, current, morning = answered
+    item = AdditionalInformationItem.objects.get(submission=current)
+    browser, _ = signed_in()
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        response, _body = search(
+            browser,
+            reverse("admin:information_queue"),
+            decide(item.pk, str(item.version), note="We will call"),
+        )
+    assert response.status_code == 200
+    item.refresh_from_db()
+    assert item.follow_up_needed
+    # Another Family's text from before 0238: its response alone names it.
+    before = answer(harness, 14, EARLIER)
+    with unguarded():
+        AdditionalInformationItem.objects.filter(submission=before).delete()
+    with campaign_clock(morning):
+        report = full_report(harness)
+        preparation = allocated(harness, identifier=report)
+    assert (preparation.mode, preparation.phase) == ("testing", "complete")
+    snapshot = ReportEmailSnapshot.objects.get(preparation=preparation)
+    listed = [
+        (entry[0], entry[4], entry[5])
+        for entry in kept(snapshot)["additional_information"]["items"]
+    ]
+    assert listed == [
+        (str(item.pk), WRITTEN, "to_handle"),
+        (str(before.pk), EARLIER, "to_review"),
+    ]
+    path = reverse("admin:report_email_send", args=[preparation.pk])
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        page = unescape(browser.get(path).content.decode())
+        pages = {
+            key: unescape(browser.get(f"{path}items/{key}/").content.decode())
+            for key in (item.pk, before.pk)
+        }
+    assert "To review 1 · To handle 1" in page
+    for key, family in ((item.pk, current.family_id), (before.pk, before.family_id)):
+        assert "Current actionable request" in pages[key]
+        assert f"/{family}/" in pages[key]
+        assert reverse("admin:information_item", args=[key]) in pages[key]
+    # Ignored, it is no longer open; the earlier text still is.
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        response, _body = search(
+            browser,
+            reverse("admin:information_queue"),
+            decide(item.pk, str(item.version), "back_to_review", note="Again"),
+        )
+        assert response.status_code == 200
+        item.refresh_from_db()
+        response, _body = search(
+            browser,
+            reverse("admin:information_queue"),
+            decide(item.pk, str(item.version), "ignore"),
+        )
+        assert response.status_code == 200
+    source = SourceCurrent.objects.get(singleton=True).snapshot_id
+    later = database_now() + timedelta(hours=1)
+    with task_login(ServiceRole.WORKER, exact=True, reconnect=True):
+        rows = open_requests(counted_now(harness.campaign.pk), source, later)
+    assert [(row.item_id, row.stage) for row in rows] == [(before.pk, "to_review")]
 
 
 def post_send_now(browser, harness, report, **headers):
@@ -460,10 +540,12 @@ def test_each_login_reads_only_the_scope_it_names(answered, google):
     testing = counted_now(campaign_id)
     source = SourceCurrent.objects.get(singleton=True).snapshot_id
     later = database_now() + timedelta(hours=1)
+    # Its stored request (0238), read before the worker, which may not.
+    asked = request_of(current)
     for role in (ServiceRole.WEB, ServiceRole.WORKER):
         with task_login(role, exact=True, reconnect=True), transaction.atomic():
             rows = open_requests(testing, source, later)
-            assert [(row.item_id, row.text) for row in rows] == [(current.pk, WRITTEN)]
+            assert [(row.item_id, row.text) for row in rows] == [(asked, WRITTEN)]
             assert open_requests(testing, source, current.submitted_at) == rows
             before = current.submitted_at - timedelta(seconds=1)
             assert open_requests(testing, source, before) == ()

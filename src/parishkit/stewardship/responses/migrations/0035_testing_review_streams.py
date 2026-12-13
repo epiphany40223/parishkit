@@ -8,7 +8,10 @@ selection scoped twins, which the live ones read through, and replaces the
 three streams' guards, the refresh's pledge selection and the submission
 guards so a Testing answer is reviewed, checked and replaced among its own
 rehearsal's answers only, under the rule 0235 installed
-(``stewardship_answers_open_v1``). It ends with a DO block that refuses to
+(``stewardship_answers_open_v1``). The report emails' and the export's
+readers of a rehearsal's Additional information requests (0236's and
+0237's) read its stored requests as the live ones are read, with the text
+sent before 0238 beside them. It ends with a DO block that refuses to
 commit unless all of it is installed as declared. No model changes, so there
 is no state operation. Reversing needs its own forward migration, so, like
 the baseline, it has no reverse operation.

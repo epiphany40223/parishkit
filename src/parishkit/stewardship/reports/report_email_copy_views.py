@@ -302,7 +302,7 @@ def item_context(snapshot, preparation, item_id):
 
     from .information_testing import testing_request
     from .report_email_capture import answers_scope
-    from .report_email_copy import copy_facts, listed_requests
+    from .report_email_copy import copy_facts, counted_testing, listed_requests
 
     key = str(item_id)
     if key not in listed_requests(snapshot):
@@ -316,16 +316,22 @@ def item_context(snapshot, preparation, item_id):
         if item[0] == key
     ]
     linkable = _linkable(snapshot, preparation)
-    found = (
-        AdditionalInformationItem.objects.filter(
-            pk=item_id, submission__campaign_id=snapshot.campaign_id
+    if counted_testing(snapshot):
+        # A Testing request is its rehearsal's stored request, or a text
+        # sent before migration 0238 (#3151), and only while that rehearsal
+        # counts: an ended one's requests have no page to open.
+        found = (
+            testing_request(answers_scope(preparation), item_id) if linkable else None
         )
-        .values_list("disposition", "submission__family_id")
-        .first()
-    )
-    if found is None and linkable and preparation.mode == "testing":
-        # A Testing request is read from the answers, not stored (#3151).
-        found = testing_request(answers_scope(preparation), item_id)
+    else:
+        # A live request; so is one a Testing send listed before #3151.
+        found = (
+            AdditionalInformationItem.objects.filter(
+                pk=item_id, submission__campaign_id=snapshot.campaign_id
+            )
+            .values_list("disposition", "submission__family_id")
+            .first()
+        )
     disposition, family_id = found if found else (None, None)
     facts = copy_facts(snapshot, preparation, administrator=False)
     return {

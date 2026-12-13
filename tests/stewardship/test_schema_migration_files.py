@@ -747,7 +747,7 @@ FROZEN = {
         "f9a850aeb5123955fafb018ba4ae399713bc1375a0c5fd287eefd65fd1bafeed"
     ),
     "0238_testing_review_streams.sql": (
-        "800610d830aa9e9c2b58cf8a3d0a9b1f89147ae9db58b11ed782ba7975628605"
+        "b0c3fa852d3573a143ae63d8f30defb44ae81439f7b211d549757a238788b1a3"
     ),
 }
 
