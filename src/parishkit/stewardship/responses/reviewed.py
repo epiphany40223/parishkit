@@ -20,8 +20,8 @@ a form is issued and ``carry_over`` keeps an untouched item's earlier entry
 when a refresh replaces an open form; the ``*_draw`` functions draw the
 form from the entries, and the ``*_shown`` functions read a shown value
 back for the submit's comparison, so the form and the submit read the same
-value. A Testing form is never drawn this way: Testing responses never
-enter the pipeline (decision 3).
+value. A Testing form is drawn this way from its own rehearsal's items
+(#3151), except its pledge, which can't be reviewed yet.
 """
 
 from parishkit.stewardship.pipeline import (
@@ -687,6 +687,7 @@ def financial_entries(family, prior):
     reviewer's amount, frequency and share methods (#2177) from the
     decision in force.
     """
+    # A Testing pledge can't be reviewed yet (#3151): it shows as answered.
     if prior is None or prior.mode != "live" or "financial" not in prior.answers:
         return []
     from parishkit.stewardship.reports.pledge_review import (

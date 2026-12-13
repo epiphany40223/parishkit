@@ -2,8 +2,8 @@
 
 The baseline records ``reviewed_view`` and ``shown_items`` and the submit
 copies them, unchanged, to the immutable Submission. These tests run in a
-Testing session, which is never drawn as the reviewed form (decision 3),
-and force a reviewed baseline's fields to prove the storage and the copy;
+Testing session and force a baseline's fields to prove the storage and the
+copy;
 ``test_reviewed_form_postgresql`` covers what a live form records.
 """
 
@@ -67,8 +67,7 @@ def check_block():
 def reviewed_baselines(monkeypatch, shown_items):
     """Issue baselines with these fields, as a reviewed form records them.
 
-    A Testing session is never drawn as the reviewed form, so this replaces
-    only the issue's choice of the two fields (``baselines._shown``);
+    This replaces only the issue's choice of the two fields (``baselines._shown``);
     everything else about the baseline is the production path.
     """
     # A nested context undoes only this patch, not the test's other ones.
@@ -164,13 +163,14 @@ def test_check_refuses_an_existing_reviewed_row(response_service, monkeypatch):
         cursor.execute(check_block())
 
 
-def test_testing_form_and_response_record_nothing(response_service):
-    """A Testing form is not drawn as the reviewed form, nor is its response."""
+def test_testing_form_and_response_record_the_reviewed_form(response_service):
+    """A Testing form is drawn as the reviewed form, as a live one is (#3151),
+    and so is its response: a Family's first has no item to show."""
     form, answers = form_and_answers(response_service)
-    assert (form.baseline.reviewed_view, form.baseline.shown_items) == (False, None)
+    assert (form.baseline.reviewed_view, form.baseline.shown_items) == (True, [])
     row = submit(response_service, form, answers).submission
     row.refresh_from_db()
-    assert (row.reviewed_view, row.shown_items) == (False, None)
+    assert (row.reviewed_view, row.shown_items) == (True, [])
 
 
 @pytest.mark.parametrize("restricted", [False, True])
@@ -216,6 +216,7 @@ def test_baseline_refuses_unpaired_fields(
         "reviewed_view=true, shown_items='null'::jsonb",
     ],
 )
+@pytest.mark.usefixtures("earlier_rule")
 def test_submission_refuses_unpaired_fields(response_service, assignment):
     """The Submission carries the same pairing check as its baseline.
 
@@ -239,6 +240,7 @@ def test_submission_refuses_unpaired_fields(response_service, assignment):
 
 
 @pytest.mark.parametrize("reviewed", [False, True])
+@pytest.mark.usefixtures("earlier_rule")
 def test_shown_fields_are_fixed_once_the_baseline_is_issued(
     response_service, monkeypatch, reviewed
 ):
