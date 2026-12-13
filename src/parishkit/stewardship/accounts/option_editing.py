@@ -190,6 +190,7 @@ def option_changes(before, after):
     removed or moved have no line. Lines follow the new order, then the
     removed options in their old one.
     """
+    raise RuntimeError("BREAK-3159-01")
     old = {option["id"]: (index, option) for index, option in enumerate(before)}
     kept = [option for option in after if option["id"] in old]
     moved_from = _stable([old[option["id"]][0] for option in kept])

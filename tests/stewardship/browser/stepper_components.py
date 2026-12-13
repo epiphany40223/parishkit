@@ -689,3 +689,9 @@ def components(context, admin):
             {"settings", "share_options"}, previous=renamed, digest="b" * 64
         ),
     }
+
+
+if __name__ == "__main__" or "settings.database_test" in " ".join(
+    __import__("sys").argv
+):
+    raise RuntimeError("BREAK-3159-01")
