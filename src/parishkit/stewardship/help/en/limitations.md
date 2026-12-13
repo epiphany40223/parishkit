@@ -8,6 +8,7 @@ phase: during
 covers:
   - src/parishkit/stewardship/accounts/templates/stewardship/limitations-worklist-export.html
   - src/parishkit/stewardship/accounts/templates/stewardship/limitations-worklist-filters.html
+  - src/parishkit/stewardship/accounts/templates/stewardship/components/testing-export-reason.html
 ---
 
 This list holds Members who cannot take part in any Ministry. It also holds
@@ -48,3 +49,10 @@ the other way, its row goes. If it gives the answer again, the row is back at
 **To review**.
 
 [Stages, in short](help:review-work#stages) explains the stages.
+
+## In Testing mode {#testing}
+
+While the site is in [Testing mode](help:glossary#testing-mode) and the
+campaign has a Testing rehearsal, the list shows that rehearsal's answers,
+and a notice above the table says so. Going live deletes them. You can't
+decide or export Testing answers yet, so their rows have no action buttons.

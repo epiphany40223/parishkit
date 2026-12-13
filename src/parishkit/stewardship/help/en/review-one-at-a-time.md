@@ -39,6 +39,10 @@ the order of the pages.
 If it says “Nothing matches these filters.”, or that there are more than 5,000
 pages, change the filters. Then choose **Start** again.
 
+In [Testing mode](help:glossary#testing-mode), with a Testing rehearsal, you
+can't start a review yet, and the page says so. The review lists still show
+the Testing answers.
+
 ## Go through the pages {#pages}
 
 1. Read what the Family sent. The heading names whom the page is about.

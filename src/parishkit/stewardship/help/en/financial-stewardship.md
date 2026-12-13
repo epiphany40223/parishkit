@@ -5,11 +5,13 @@ summary: See each Family's current pledge, beside its pledges and gifts in Paris
 pages: [financial_report]
 roles: [administrator, staff]
 phase: during
+covers:
+  - src/parishkit/stewardship/accounts/templates/stewardship/components/testing-export-reason.html
 ---
 
 Each row is one Family's current pledge. A later answer replaces an earlier
-one, and Testing answers are left out. This page never changes ParishSoft. To
-decide pledges, use [Pledges](page:pledges_to_enter).
+one. This page never changes ParishSoft. To decide pledges, use
+[Pledges](page:pledges_to_enter).
 
 Staff see the table and its downloads only when an Administrator has
 designated them to see individual Family pledges; otherwise the page shows the
@@ -46,3 +48,11 @@ fill them in.
 Choose an export button below the table. The file holds every matching Family,
 with its first response and whether Staff entered it. The file downloads on
 this page, and a line under the buttons explains a delay or a refusal.
+
+## In Testing mode {#testing}
+
+While the site is in [Testing mode](help:glossary#testing-mode) and the
+campaign has a Testing rehearsal, the totals, charts and table show that
+rehearsal's pledges, and a notice at the top says so. Going live deletes
+them. You can't export Testing pledges yet. The ParishSoft figures are the
+real ones.

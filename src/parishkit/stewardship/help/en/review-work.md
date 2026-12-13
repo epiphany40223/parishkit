@@ -9,10 +9,8 @@ phase: during
 
 Families' answers wait in five lists until someone decides them. Deciding
 does not change ParishSoft. While the site is in
-[Testing mode](help:glossary#testing-mode),
-[Census changes](help:census-changes#testing) and
-[Ministry requests](help:ministry-requests#testing) list Testing answers, to
-read but not decide. The other three lists leave Testing answers out.
+[Testing mode](help:glossary#testing-mode), the lists show Testing answers, to
+read but not decide.
 
 ## The five lists {#lists}
 

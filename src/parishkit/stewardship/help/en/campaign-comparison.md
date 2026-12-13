@@ -13,6 +13,9 @@ This page compares this campaign with the past campaigns an Administrator
 imported on [Past campaigns](page:past_campaigns). With none imported, it
 shows this campaign alone.
 
+Testing answers are never counted here, even in
+[Testing mode](help:glossary#testing-mode).
+
 ## How campaigns line up {#days}
 
 Campaigns line up by campaign day, not by date. Day 1 is each campaign's first
