@@ -54,5 +54,6 @@ the other way, its row goes. If it gives the answer again, the row is back at
 
 While the site is in [Testing mode](help:glossary#testing-mode) and the
 campaign has a Testing rehearsal, the list shows that rehearsal's answers,
-and a notice above the table says so. Going live deletes them. You can't
-decide or export Testing answers yet, so their rows have no action buttons.
+and a notice above the table says so. Decide them as you would live ones, to
+practise. Going live deletes the Testing answers and every decision made on
+them. You can't export them yet.

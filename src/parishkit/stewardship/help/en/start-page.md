@@ -25,13 +25,11 @@ If you see two steps:
    either one is enough.
 
 In [Testing mode](help:glossary#testing-mode), with a Testing rehearsal, you
-can't download the requests or review one at a time yet. Choose
-[Review in bulk](page:ministry_report) to practise.
+can't download the requests yet. Review them either way, to practise.
 
-The number under each choice you can use counts the requests nobody has
-decided. When it is 0, you can still see the requests already decided. The
-steps to decide are in
-[Ministry requests](help:ministry-requests#decide).
+The number under each choice counts the requests nobody has decided. When it
+is 0, you can still see the requests already decided. The steps to decide are
+in [Ministry requests](help:ministry-requests#decide).
 
 ## Start on My review work {#staff roles=staff}
 
@@ -80,9 +78,6 @@ ParishSoft data is loaded.
    [stage](help:glossary#stage).
 2. Or choose [Review one at a time](page:review_wizard) to see one Family or
    Member per page.
-
-In [Testing mode](help:glossary#testing-mode), with a Testing rehearsal,
-you can't review one at a time yet, so use the cards.
 
 The counts update by themselves. A greyed card says why it can't be opened
 now. [Review work overview](help:review-work) explains the lists.

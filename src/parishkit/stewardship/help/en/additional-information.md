@@ -46,6 +46,9 @@ together. To add every Staff decision, tick
 
 While the site is in [Testing mode](help:glossary#testing-mode) and the
 campaign has a Testing rehearsal, the list shows that rehearsal's requests,
-and a notice above the table says so. Going live deletes them. You can't
-decide or export Testing requests yet, so their rows have no action buttons.
-You can still open a request's own page.
+and a notice above the table says so. Decide them as you would live ones, to
+practise. Going live deletes the Testing requests and every decision made on
+them. You can't export them yet.
+
+If a row says it can't be decided, send that Family's form again in Testing
+mode. The new request can be decided.

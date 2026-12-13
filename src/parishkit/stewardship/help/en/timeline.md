@@ -40,9 +40,8 @@ list's page.
 
 While the site is in [Testing mode](help:glossary#testing-mode) and the
 campaign has a Testing rehearsal, every tab shows the rehearsal's records,
-and a notice above the tabs says so. You can decide the census changes and
-Ministry requests on the Family and Member tabs, to practise, but not the
-answers on the other tabs yet.
+and a notice above the tabs says so. Decide the answers on each tab as you
+would live ones, to practise.
 
 Going live deletes the records and every decision made on them. The export
 still holds the Production timeline only.

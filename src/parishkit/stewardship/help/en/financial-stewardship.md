@@ -53,6 +53,6 @@ this page, and a line under the buttons explains a delay or a refusal.
 
 While the site is in [Testing mode](help:glossary#testing-mode) and the
 campaign has a Testing rehearsal, the totals, charts and table show that
-rehearsal's pledges, and a notice at the top says so. Going live deletes
-them. You can't export Testing pledges yet. The ParishSoft figures are the
-real ones.
+rehearsal's pledges, edited ones at the reviewer's value, and a notice at
+the top says so. Going live deletes them. You can't export Testing pledges
+yet. The ParishSoft figures are the real ones.
