@@ -354,7 +354,7 @@ def test_family_test_pages_show_their_email_trail_and_steps(family_test):
         assert current(browser.get(path)) == ["Send and follow"]
 
 
-def test_the_worker_sends_the_code_that_signs_in_only_within_dates(
+def test_the_worker_sends_the_code_that_signs_in_until_the_campaigns_end(
     family_test,
 ):
     """Without an epoch the form refuses; with one the worker sends the real code."""
@@ -394,8 +394,9 @@ def test_the_worker_sends_the_code_that_signs_in_only_within_dates(
     # The Family's one code: the same in every rehearsal.
     code = code_of(harness, message)
     assert code == harness.code
-    # Before the start date the portal offers no sign-in at all; the code is
-    # not a bypass. Within the dates the same code opens a Testing session.
+    # From the end the portal offers no sign-in at all; the code is not a
+    # bypass. Before it the same code opens a Testing session, before the
+    # start too (#3143, test_testing_before_start_postgresql.py).
     from django.test import Client
 
     from parishkit.stewardship.campaigns.credential_models import FamilySession
@@ -404,7 +405,7 @@ def test_the_worker_sends_the_code_that_signs_in_only_within_dates(
     with campaign_clock(starts_at):
         assert client.get("/").status_code == 200
     csrf = client.cookies["pk_family_csrf"].value
-    with campaign_clock(starts_at - timedelta(days=1)):
+    with campaign_clock(campaign.active_configuration.ends_at):
         # The portal itself is closed, and a code posted anyway is refused.
         client.get("/")
         assert (

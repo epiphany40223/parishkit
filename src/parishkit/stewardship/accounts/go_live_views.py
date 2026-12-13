@@ -106,6 +106,11 @@ PROBLEMS = {
         "Resume Testing email on Pause and resume mail before going live."
     ),
     "other_campaign_live": _("Another campaign is scheduled or active."),
+    # Confirm Production's final check (#3151): no Testing record may go live.
+    "testing_records_left": _(
+        "Testing records were made after the Testing data was deleted. Stop "
+        "go-live, then start it again, so they are deleted too."
+    ),
     "configuration_pending": _("Wait for the pending configuration change to finish."),
     "parishsoft_check_required": _(
         "Verify the current ParishSoft credential and organization."

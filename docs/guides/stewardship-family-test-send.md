@@ -57,8 +57,9 @@ how staff use it.
   "Not sure it arrived" says so on the page; it counts toward the ten and
   waits for Testing cleanup until that email is resolved on Sent mail.
 
-It does not open the portal outside the campaign dates, does not satisfy the
-readiness check (the fictional sample still does), and is deleted by Testing
+Its code and link open the Family form, in Testing, until the campaign's end,
+before its start too. It does not satisfy the readiness check (the fictional
+sample still does) and is deleted by Testing
 cleanup. It adds a table, a purpose and guards to the fresh-install schema;
 the baseline is regenerated.
 

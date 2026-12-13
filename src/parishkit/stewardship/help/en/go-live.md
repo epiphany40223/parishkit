@@ -53,7 +53,9 @@ This step shows what confirming would do now: whether the campaign starts at
 once or is scheduled, and the emails due at once.
 
 Choose **Confirm Production** and type Production. It checks everything again
-and refuses if anything shown changed. From the campaign's start, Families can
+and refuses if anything shown changed. It also refuses if any Testing data was
+made after the deletion: stop go-live and start it again, which deletes that
+too. From the campaign's start, Families can
 open the form and emails go out. This can't be undone once the campaign
 starts.
 

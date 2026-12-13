@@ -26,6 +26,7 @@ from parishkit.stewardship.reports.pledge_models import (
     PledgeReview,
 )
 
+from .earlier_guards import put_back_delete_guards
 from .source_builders import promote
 from .task_logins import task_login
 from .test_pledge_refresh_postgresql import (
@@ -441,7 +442,8 @@ def test_open_checks_are_immutable(response_service):
 
 def test_the_migration_check_refuses_the_earlier_guards(response_service):
     """0135's DO block refuses to commit while 0134's review guard (which
-    reads no check) or check guard (which knows no Conflict) is installed."""
+    reads no check) or check guard (which knows no Conflict) is installed.
+    It runs with the guards' DELETE put back (0232, #3151, moved it)."""
     earlier = (SCHEMA / "migrations/0134_pledge_refresh_checks.sql").read_text(
         encoding="utf-8"
     )
@@ -467,12 +469,15 @@ def test_the_migration_check_refuses_the_earlier_guards(response_service):
         ),
     ):
         with transaction.atomic(), connection.cursor() as cursor:
+            put_back_delete_guards(cursor)
             cursor.execute(guard(name, created))
             with pytest.raises(DatabaseError, match=words), transaction.atomic():
                 cursor.execute(block)
             transaction.set_rollback(True)
-    with connection.cursor() as cursor:
+    with transaction.atomic(), connection.cursor() as cursor:
+        put_back_delete_guards(cursor)
         cursor.execute(block)
+        transaction.set_rollback(True)
 
 
 def test_the_migration_revokes_the_earlier_selection_from_the_worker(
@@ -486,6 +491,7 @@ def test_the_migration_revokes_the_earlier_selection_from_the_worker(
     block = new[new.index("DO $check$") :]
     v1 = "public.stewardship_pledge_refresh_items_v1(uuid, uuid)"
     with transaction.atomic(), connection.cursor() as cursor:
+        put_back_delete_guards(cursor)
         cursor.execute(
             "DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE "
             "rolname='pk_stewardship_worker') THEN CREATE ROLE pk_stewardship_worker; "

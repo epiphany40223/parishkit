@@ -24,6 +24,7 @@ from parishkit.stewardship.source.leases import release_source
 from parishkit.stewardship.workflows.models import MinistryRequest
 
 from ..census_factory import member
+from .earlier_guards import put_back_delete_guards
 from .packet_projection import packet, sections
 from .response_builders import answers_for, ministry_source, respond
 from .source_builders import promote
@@ -377,25 +378,31 @@ CANDIDATES = "public.stewardship_added_member_candidates_v1(uuid, uuid)"
 
 
 def check_refuses(statement, message):
-    """Run ``statement`` and then 0141's closing check, which must refuse it."""
+    """Run ``statement`` and then 0141's closing check, which must refuse it.
+
+    The guard's DELETE is put back first (0232, #3151, moved it).
+    """
     with (
         pytest.raises(DatabaseError, match=message),
         transaction.atomic(),
         connection.cursor() as cursor,
     ):
         cursor.execute("SET LOCAL check_function_bodies = false")
+        put_back_delete_guards(cursor)
         cursor.execute(ACL)
         cursor.execute(statement)
         cursor.execute(CHECK)
 
 
 def test_the_closing_check_passes_on_the_installed_schema():
-    """The check is the one the migration ran; it still holds afterwards."""
+    """The check is the one the migration ran; it still holds afterwards,
+    but for the guard's DELETE, which 0232 (#3151) moved."""
     assert sorted(REPLACED) == [
         "stewardship_ministry_packet_v1",
         "stewardship_ministry_report_v3",
     ]
     with transaction.atomic(), connection.cursor() as cursor:
+        put_back_delete_guards(cursor)
         cursor.execute(ACL)
         cursor.execute(CHECK)
         transaction.set_rollback(True)

@@ -409,15 +409,41 @@ LANGUAGE sql STABLE AS $$
     ), report_snapshots AS NOT MATERIALIZED (
         SELECT id FROM public.stewardship_report_email_snapshot
         WHERE preparation_id IN (SELECT id FROM report_preparations)
+    ), proposals AS NOT MATERIALIZED (
+        SELECT id FROM public.stewardship_proposed_change
+        WHERE submission_id IN (SELECT id FROM responses)
+    ), ministry AS NOT MATERIALIZED (
+        SELECT id FROM public.stewardship_ministry_request
+        WHERE submission_id IN (SELECT id FROM responses)
+    ), pledges AS NOT MATERIALIZED (
+        SELECT id FROM public.stewardship_pledge_review
+        WHERE submission_id IN (SELECT id FROM responses)
+    ), items AS NOT MATERIALIZED (
+        SELECT id FROM public.stewardship_additional_information
+        WHERE submission_id IN (SELECT id FROM responses)
+    ), additions AS NOT MATERIALIZED (
+        -- A parish-added census change (#3151) names its Family, not an
+        -- answer: a Testing one while the Family has no live submission,
+        -- since its guard admits a live one only beside a live submission.
+        SELECT a.id FROM public.stewardship_census_addition a
+        JOIN public.stewardship_family_campaign f ON f.id=a.family_id
+        WHERE f.campaign_id=campaign_uuid AND NOT EXISTS (
+            SELECT 1 FROM public.stewardship_submission s
+            WHERE s.family_id=a.family_id AND s.mode='live')
+    ), plans AS NOT MATERIALIZED (
+        -- A ParishSoft update plan made in Testing mode, never confirmed.
+        SELECT id FROM public.stewardship_publication_plan
+        WHERE campaign_id=campaign_uuid AND testing
+    ), entities AS NOT MATERIALIZED (
+        SELECT id FROM public.stewardship_publication_entity
+        WHERE plan_id IN (SELECT id FROM plans)
     )
     SELECT 'baselines',id FROM baselines
     UNION ALL SELECT 'family_sessions',id FROM sessions
     UNION ALL SELECT 'session_data',id FROM sessions WHERE session_id IS NOT NULL
     UNION ALL SELECT 'submissions',id FROM responses
-    UNION ALL SELECT 'proposals',id FROM public.stewardship_proposed_change
-        WHERE submission_id IN (SELECT id FROM responses)
-    UNION ALL SELECT 'ministry_requests',id FROM public.stewardship_ministry_request
-        WHERE submission_id IN (SELECT id FROM responses)
+    UNION ALL SELECT 'proposals',id FROM proposals
+    UNION ALL SELECT 'ministry_requests',id FROM ministry
     UNION ALL SELECT 'submission_receipts',id FROM public.stewardship_submission_receipt
         WHERE submission_id IN (SELECT id FROM responses)
     UNION ALL SELECT 'source_pins',id FROM public.stewardship_source_pin
@@ -463,6 +489,42 @@ LANGUAGE sql STABLE AS $$
         JOIN public.stewardship_family_campaign f ON f.id=e.family_id
         WHERE f.campaign_id=campaign_uuid AND e.mode='test'
           AND e.rehearsal_epoch_id IN (SELECT id FROM epochs)
+    -- What a review, follow-up or ParishSoft update could make from a
+    -- Testing answer (#3151; these tables arrive after this file too).
+    UNION ALL SELECT 'proposal_reviews',id FROM public.stewardship_proposal_review
+        WHERE proposal_id IN (SELECT id FROM proposals)
+    UNION ALL SELECT 'proposal_resolutions',id FROM public.stewardship_proposal_resolution
+        WHERE proposal_id IN (SELECT id FROM proposals)
+    UNION ALL SELECT 'added_member_links',id FROM public.stewardship_added_member_link
+        WHERE proposal_id IN (SELECT id FROM proposals)
+    UNION ALL SELECT 'refresh_checks',id FROM public.stewardship_refresh_check
+        WHERE proposal_id IN (SELECT id FROM proposals)
+           OR request_id IN (SELECT id FROM ministry)
+    UNION ALL SELECT 'census_additions',id FROM additions
+    UNION ALL SELECT 'census_addition_resolutions',id FROM public.stewardship_census_addition_resolution
+        WHERE addition_id IN (SELECT id FROM additions)
+    UNION ALL SELECT 'ministry_revisions',id FROM public.stewardship_ministry_revision
+        WHERE request_id IN (SELECT id FROM ministry)
+    UNION ALL SELECT 'ministry_roster_entries',id FROM public.stewardship_ministry_roster_entry
+        WHERE request_id IN (SELECT id FROM ministry)
+    UNION ALL SELECT 'pledge_reviews',id FROM pledges
+    UNION ALL SELECT 'pledge_refresh_checks',id FROM public.stewardship_pledge_refresh_check
+        WHERE review_id IN (SELECT id FROM pledges)
+    UNION ALL SELECT 'pledge_open_checks',id FROM public.stewardship_pledge_open_check
+        WHERE submission_id IN (SELECT id FROM responses)
+    UNION ALL SELECT 'limitation_reviews',id FROM public.stewardship_limitation_review
+        WHERE submission_id IN (SELECT id FROM responses)
+    UNION ALL SELECT 'information_items',id FROM items
+    UNION ALL SELECT 'information_revisions',id FROM public.stewardship_information_revision
+        WHERE item_id IN (SELECT id FROM items)
+    UNION ALL SELECT 'publication_plans',id FROM plans
+    UNION ALL SELECT 'publication_entities',id FROM entities
+    UNION ALL SELECT 'publication_fields',id FROM public.stewardship_publication_field
+        WHERE entity_id IN (SELECT id FROM entities)
+    -- A review wizard run: only a Testing draft is cleaned up, and a draft
+    -- has no live answer to start one on.
+    UNION ALL SELECT 'review_runs',id FROM public.stewardship_review_run
+        WHERE campaign_id=campaign_uuid
 $$;
 REVOKE ALL ON FUNCTION public.stewardship_cleanup_inventory_v1(uuid) FROM PUBLIC;
 

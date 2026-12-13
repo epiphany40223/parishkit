@@ -17,7 +17,15 @@ from parishkit.stewardship.web.presentation import parish_instant
 
 from .campaign_builders import campaign_clock
 from .campaign_builders import change as change_configuration
-from .response_builders import answers_for, load_form, login, post, response_source
+from .response_builders import (
+    activate_response_service,
+    answers_for,
+    load_form,
+    login,
+    post,
+    response_source,
+    schedule_production,
+)
 from .role_grants import web_login
 from .source_builders import prepare, promote
 
@@ -193,10 +201,16 @@ def test_testing_shell_reveals_no_household_data(response_service):
 def test_each_private_form_boundary_rechecks_current_admission(
     response_service, settings, path, loss
 ):
-    """A previously issued baseline cannot authorize data after current access loss."""
+    """A previously issued baseline cannot authorize data after current access loss.
+
+    ``before`` is a Production campaign's: a Testing draft's form is open
+    before its start (#3143).
+    """
     from parishkit.stewardship.campaigns.rehearsals import invalidate_rehearsal
 
     harness = response_service
+    if loss == "before":
+        harness = activate_response_service(harness)
     form = load_form(harness)
     instant = harness.campaign.active_configuration.starts_at
     if loss == "before":
@@ -232,7 +246,11 @@ def test_each_private_form_boundary_rechecks_current_admission(
 def test_public_dates_explain_availability_without_showing_login_or_household(
     response_service, boundary
 ):
-    """Civil parish dates do not become the previous day in a western browser zone."""
+    """Civil parish dates do not become the previous day in a western browser zone.
+
+    The before-start page is Production's (a Testing draft opens before its
+    start, #3143); the ended page is the same in both modes.
+    """
     campaign = response_service.campaign.active_configuration
     instant = (
         campaign.starts_at - timedelta(seconds=1)
@@ -240,6 +258,8 @@ def test_public_dates_explain_availability_without_showing_login_or_household(
         else campaign.ends_at
     )
     with campaign_clock(instant):
+        if boundary == "before":
+            schedule_production(response_service.campaign)
         response = response_service.client.get("/")
     assert response.status_code == 200
     assert b"family-code" not in response.content

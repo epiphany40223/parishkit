@@ -2823,6 +2823,10 @@ def swap_pending():
         # 0228's function (#3018), which a full migration in the test creates
         # again; ``finally`` reinstalls the file last.
         cursor.execute("DROP FUNCTION public.stewardship_pledges_authorized_v1(uuid)")
+        # 0232's (#3151) too, with the retention triggers that call it.
+        cursor.execute(
+            "DROP FUNCTION public.stewardship_review_record_retention_v1() CASCADE"
+        )
         # 0233's (#3151), which a full migration in the test creates again
         # too; ``finally`` runs its file again last.
         for function in SCOPED_MINISTRY_READS:
@@ -2950,7 +2954,7 @@ def swap_pending():
             restore_testing_credentials(
                 cursor, Path(module.FROZEN_SQL).read_text(encoding="utf-8")
             )
-            # Last: the reruns above (the swap's projection, 0109's captures,
+            # Near last: the reruns above (the swap's projection, 0109's captures,
             # 0144's request check, 0181's pledge guard and 0215's assisted
             # sign-in) put back bodies without the Family pledges designation
             # (#3018). 0228 runs again whole; its one created function is
@@ -2961,6 +2965,31 @@ def swap_pending():
             module = sys.modules[
                 loader.disk_migrations[
                     ("stewardship_accounts", "0047_family_pledges")
+                ].__module__
+            ]
+            cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
+            # 0231 (#3143) replaces both Family sign-ins after those: the
+            # credentials restore and 0228 put back bodies that refuse a
+            # Testing draft before its start. It only replaces functions, so
+            # it runs again whole.
+            module = sys.modules[
+                loader.disk_migrations[
+                    ("stewardship_campaigns", "0026_testing_before_start")
+                ].__module__
+            ]
+            cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
+            # 0232 (#3151) after everything: the reruns above put back the
+            # review tables' guards with their DELETE and 0215's cleanup
+            # functions without the review categories. Its one created
+            # function is dropped first, with its triggers; each other
+            # statement can run again.
+            cursor.execute(
+                "DROP FUNCTION IF EXISTS "
+                "public.stewardship_review_record_retention_v1() CASCADE"
+            )
+            module = sys.modules[
+                loader.disk_migrations[
+                    ("stewardship_campaigns", "0027_testing_review_cleanup")
                 ].__module__
             ]
             cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))

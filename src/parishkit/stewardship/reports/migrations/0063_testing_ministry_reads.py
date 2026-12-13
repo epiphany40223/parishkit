@@ -19,8 +19,8 @@ so, like the baseline, it has no reverse operation.
 
 It lives in the reports app, which owns both selections' last replacement
 (0198, this app's 0054), and depends on the migration that installs the
-previous frozen file this branch knows (0230, this app's 0062), so the
-files apply in prefix order.
+previous frozen file (0232, #3151, the campaigns app's 0027), so the files
+apply in prefix order.
 """
 
 from pathlib import Path
@@ -38,6 +38,8 @@ FROZEN_SQL = (
 class Migration(migrations.Migration):
     dependencies = [
         ("stewardship_reports", "0062_report_facts_takeover"),
+        # The migration that installs the previous frozen file (0232, #3151).
+        ("stewardship_campaigns", "0027_testing_review_cleanup"),
     ]
 
     operations = [migrations.RunSQL(FROZEN_SQL.read_text(encoding="utf-8"))]

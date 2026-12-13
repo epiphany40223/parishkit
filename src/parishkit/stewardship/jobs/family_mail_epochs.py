@@ -13,7 +13,12 @@ from .scheduler import SchedulerGuard
 
 
 def ensure_preparation_epoch(guard, campaign_id, worker_id):
-    """Create only missing Testing metadata under actual scheduler/work ownership."""
+    """Create only missing Testing metadata under actual scheduler/work ownership.
+
+    The current draft gets its rehearsal at any time before its end, before
+    its start too, so that the Family portal can open Testing sessions then
+    (#3143). It starts no mail: planning still waits for the campaign's start.
+    """
     if not isinstance(guard, SchedulerGuard):
         raise TypeError("Rehearsal initialization requires scheduler ownership.")
     guard.check()
