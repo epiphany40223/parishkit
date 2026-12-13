@@ -1912,8 +1912,11 @@ or silently discard the other.
 
 ### Follow-up records
 
-An `AdditionalInformationItem` is created only when a live submission's
-nonblank text differs from the Family's prior effective text. It retains the
+An `AdditionalInformationItem` is created only when a submission's
+nonblank text differs from the Family's prior effective text: a live
+submission's, or a Testing one's among its own rehearsal's
+([Testing answers on a worklist](../review-pipeline/spec.md#testing-answers-on-a-worklist)).
+It retains the
 submitted text, submission reference, disposition (`current_actionable`,
 `superseded`, or `withdrawn`), `follow_up_needed`, `followed_up_at`, and
 versioned Staff notes. In the submission transaction, replacement text marks
@@ -1930,11 +1933,12 @@ or `none`; empty on revisions saved before schema migration 0126), from which
 the [review pipeline](../review-pipeline/spec.md#additional-information-stream)
 derives the item's stage.
 
-A cannot-participate or cannot-attend answer stores nothing beyond the live
+A cannot-participate or cannot-attend answer stores nothing beyond the
 response. Each review decision on one is an immutable
 `stewardship_limitation_review` row naming the Family campaign record, the
-answer (a Member's key, or the Family itself), the effective live response
-it was decided on, a per-answer sequence, the decision, the note, the actor
+answer (a Member's key, or the Family itself), the Family's effective live
+response (or its latest in the current Testing rehearsal) it was decided on,
+a per-answer sequence, the decision, the note, the actor
 and the time ([Limitations](../reports/spec.md#limitations)).
 
 A `MinistryRequest` represents one Member/Ministry requested action (`join` or

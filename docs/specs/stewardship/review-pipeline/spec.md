@@ -124,10 +124,9 @@ Family form showed it: one item per atomic change (one census field, one
 Ministry join or leave, one Family's pledge answer, one Member's
 cannot-participate answer, one Additional information text). In Testing
 mode the current rehearsal's responses make items the same way, which
-staff review to rehearse their work: census changes and Ministry requests
-so far, the other streams' read-only until the next piece of
-[#3151](https://github.com/epiphany40223/parishkit/issues/3151)
-([Testing answers on a worklist](#testing-answers-on-a-worklist)). A later
+staff review to rehearse their work
+([#3151](https://github.com/epiphany40223/parishkit/issues/3151),
+[Testing answers on a worklist](#testing-answers-on-a-worklist)). A later
 response from the same Family
 follows the resubmission rule: [the rule before the reviewed
 form](#resubmission-before-the-reviewed-form) until #1705's last slice
@@ -636,10 +635,8 @@ errors or to make updates the Family asked for, so a changed value will not
 confuse a Family. A Testing form shows the reviewed result of its own
 rehearsal's answers the same way
 ([#3151](https://github.com/epiphany40223/parishkit/issues/3151)), so staff
-can rehearse what a Family sees after a review; a Testing pledge,
-limitation or Additional information, which can't be reviewed yet, shows as
-the Family answered it. Before #3151 a Testing form always showed the
-Family its own Testing answers.
+can rehearse what a Family sees after a review. Before #3151 a Testing form
+always showed the Family its own Testing answers.
 
 No Family-facing explanation of reviewed values is needed, because the
 Administrator's stated intent (2026-10-18) limits what Staff change in a
@@ -2128,34 +2125,36 @@ and each Information request's page. Beside the live rules:
   readers (Administrators, and Staff with the [Family pledges
   designation](../spec.md#family-pledges-designation)), and
   **Limitations** each Family's latest Testing answers, its Cannot
-  contribute rows included. No Testing answer has a decision, so each is
-  To review.
-- **Additional information.** A Testing response makes no stored item
-  (`responses/followup.py`), so the list and the request's page read the
-  answers themselves (`reports/information_testing.py`), by the rule that
-  makes a live item: each response that changed the Family's text to
-  something else is a request, named by that response. The Family's newest
-  is To review; one it later replaced or cleared is History. The request's
-  page shows the Family's contact details as for a live request (Staff and
-  Administrators only, whom the publish flags do not limit).
-- **Review one at a time** starts no run: its start page says "Testing
-  answers can't be reviewed one at a time yet. The Review work lists show
-  them." (a Ministry leader's, "Review them in bulk.") in place of the
-  form, and a start posted anyway is refused (409) and stores no run. My
-  review work and Home don't offer it: its button is unavailable there,
-  with that reason and no count. A run's pages read live items only, so they never show a Testing answer or
-  an action on one.
+  contribute rows included.
+- **Additional information.** A Testing response makes, replaces and
+  withdraws a stored request as a live one does (`responses/followup.py`),
+  among its own rehearsal's. One submitted before frozen migration 0238
+  made none: until the Family's next Testing response makes its request,
+  the list and the request's page read that text from the answers
+  themselves (`reports/information_testing.py`), at To review, or History
+  once replaced or cleared. Such a row offers no decision, because there is
+  no stored request to decide, and says so under its text: "This can't be
+  decided: it was sent before Testing requests could be. The Family's next
+  Testing response makes one that can." A request's page shows the Family's
+  contact details as for a live request (Staff and Administrators only, whom
+  the publish flags do not limit).
+- **Review one at a time** starts a run of the answers that count now, and
+  its start page and each run page have the notice. A run's pages read its
+  items among the answers that count when the page is drawn, so a run left
+  open when those change (a new rehearsal, go-live) lists nothing and offers
+  no action. An Additional information text with no stored request is no
+  page of a run.
 
 **Reviewing them.** Staff rehearse their whole job on Testing answers, up
 to the write to ParishSoft (the Administrator's decision, 2026-12-12):
 
-- **Census changes and Ministry requests** take every decision a live item
-  takes: each [individual action](#individual-actions), the bulk decisions,
-  Add with its later steps, and a request page's follow-up and Entered in
-  ParishSoft tick, on the pages and in the Family hub, by the same roles,
-  with the same versions, notes, refusals and audit events. A decision is
-  saved as a live one's is, on the Testing item, and go-live deletes it
-  with the item
+- **Every stream's Testing items** take every decision a live item takes:
+  each [individual action](#individual-actions), the bulk decisions, Add
+  with its later steps, and a Ministry request page's follow-up and Entered
+  in ParishSoft tick, on the pages, in the Family hub and on Review one at a
+  time, by the same roles, with the same versions, notes, refusals and audit
+  events. A decision is saved as a live one's is, on the Testing item, and
+  go-live deletes it with the item
   ([Production-transition cleanup](../background-processing/spec.md#production-transition-cleanup)).
 - **Which items.** A decision is admitted only when its item is live, or
   belongs to the current active rehearsal of a draft campaign in Testing
@@ -2164,14 +2163,27 @@ to the write to ParishSoft (the Administrator's decision, 2026-12-12):
   item takes one while go-live deletes them: a record made then would be
   missing from the cleanup's sealed inventory, and go-live could not
   finish. One SQL function holds the rule (`stewardship_answers_open_v1`,
-  frozen migration 0235); every census, Ministry, plan and refresh check
-  guard asks it, and the services ask the same function
+  frozen migration 0235); every stream's review guard (the pledge,
+  limitation and Additional information ones since 0238), the plan guard
+  and the refresh check guards ask it, and the services ask the same function
   (`responses/open_answers.py`). What a decision compares its item with (a
   later response, another request of the Member, another open change of the
-  field) is of the item's own mode and rehearsal, so a Testing decision
-  never touches a live record, nor a live one a Testing record. A Family's
+  field, the item's other decisions) is of the item's own mode and
+  rehearsal, so a Testing decision never touches a live record, nor a live
+  one a Testing record. A Family's
   `effective_submission_id` and `first_live_submission_id` name live
   responses only, as before.
+- **A Limitations answer** is named on the page by its Family's and
+  Member's DUIDs, which a live answer and a Testing one share. A Testing
+  answer's name therefore also says its rehearsal (`answer_id`), and its
+  decision is refused unless that rehearsal's answers may be reviewed, so it
+  never lands on a live answer, nor a live one's on it.
+- **Versions.** A Family's pledge decisions, and one limitation answer's,
+  are numbered in one sequence whatever answers they were made on, as their
+  unique keys require; only the decisions on the item's own answers place it.
+- **Financial stewardship** counts an edited Testing pledge at the
+  Reviewer's value, as it does a live one
+  ([values in force](../reports/spec.md#values-in-force-on-financial-stewardship)).
 - **Add** needs a Family that responded in the same answers: in Testing, in
   the current rehearsal. A parish-added census change names no response, so
   it belongs to the rehearsal under way when it was added
@@ -2181,24 +2193,18 @@ to the write to ParishSoft (the Administrator's decision, 2026-12-12):
   is marked Testing, its page says that nothing is written or marked, and
   nothing is.
 - **A ParishSoft refresh** stores ParishSoft's new value on an open Testing
-  change, and records [refresh checks](#refresh-checks) for decided ones, as
-  for live items (both only read ParishSoft), while the rehearsal is open.
-  Start go-live begins a refresh beside its cleanup: that one skips every
-  Testing item. A Member the Family added is not linked to a ParishSoft
+  change, and records [refresh checks](#refresh-checks) for decided ones and
+  for the rehearsal's pledges, as for live items (both only read
+  ParishSoft), while the rehearsal is open. Start go-live begins a refresh
+  beside its cleanup: that one skips every Testing item. A Member the Family added is not linked to a ParishSoft
   Member in Testing (`AddedMemberLink` is live only).
 - **Counts.** The menu's badges, Home's Review work, My review work and
-  Data to fix in ParishSoft count the census changes and Ministry requests
-  their pages list: the rehearsal's in Testing mode. The other streams' Testing items offer no
-  work yet, so they are not counted.
-- **Pledges, Limitations, Additional information** and **Review one at a
-  time** can't be reviewed in Testing yet (the next piece of #3151): no row
-  icon, selection, bulk bar or Add is drawn, as while other campaign work
-  holds the campaign ([conditional
-  fields](../ui-conventions/spec.md#conditional-fields)). A Cannot
-  contribute row on Limitations keeps its Open in Pledges link, which
-  decides nothing. Starting a review one at a time is also refused (409,
-  "Going live is under way, so a review can't be started until it finishes
-  or is stopped.") while the go-live gate is closed, and the run's SQL guard
+  Data to fix in ParishSoft count every stream's items as its page lists
+  them: the rehearsal's in Testing mode. (An Additional information text
+  with no stored request offers no work, so it is not counted.)
+- **Starting a review one at a time** is refused (409, "Going live is under
+  way, so a review can't be started until it finishes or is stopped.")
+  while the go-live gate is closed, and the run's SQL guard
   refuses it, so no run is stored after the cleanup listed them. The guard
   locks the campaign's row and then its credentials row, the order a
   ParishSoft refresh, campaign mail and Start go-live take them in, so a
@@ -2208,9 +2214,8 @@ On every list:
 
 - The shared [Testing answers notice](../reports/spec.md#answers-that-count-now)
   opens the table region (on a follow-up page, it sits above the request),
-  saying the items are Testing answers that going live deletes, and that
-  nothing is written to ParishSoft or, on a list that can't be reviewed,
-  that they can't be reviewed yet.
+  saying the items are Testing answers that going live deletes, with every
+  decision made on them, and that nothing is written to ParishSoft.
 - The export is unavailable, its buttons described by the line "Testing
   answers can't be exported yet." under them: a file of Testing answers
   would not say so yet. A Ministry leader's
@@ -2219,12 +2224,8 @@ On every list:
 - A Ministry leader sees only the contact details the Member publishes: a
   Testing request is no one's consent
   ([the rule](../reports/spec.md#ministry-change-summary)).
-- Where Testing items can't be reviewed, every endpoint refuses one sent
-  anyway: Pledges' decision service reads live items only, and a decision
-  posted to Limitations (whose items are named by DUIDs) or Additional
-  information (whose Testing requests are no stored items) is refused
-  before anything is read. A download is refused (409) on every list while
-  it lists Testing answers.
+- A download sent anyway is refused (409) while the list shows Testing
+  answers.
 
 ### Individual actions
 
@@ -2895,10 +2896,7 @@ earlier unfinished runs in the campaign, and finished ones stay:
     portal's primary button **Review one at a time**, a link to the
     wizard's start page, whatever runs the reader has (R52 Part W: no
     Continue label). While the menu greys the wizard out, the pane shows
-    the menu's reason as muted text in the button's place, never a link;
-    so it does, with "Testing answers can't be reviewed one at a time
-    yet.", while Testing answers count
-    ([Testing answers on a worklist](#testing-answers-on-a-worklist)).
+    the menu's reason as muted text in the button's place, never a link.
   - In the middle, a thin vertical rule with a small muted "or" at its
     centre. It is decoration, hidden from screen readers, which read the
     pane and then the tables.

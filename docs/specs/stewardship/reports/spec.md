@@ -456,27 +456,22 @@ the [Campaign Family directory](#response-filters), the Family hub
 review worklists ([Census changes](#pending-census-changes), Ministry
 requests with each request's follow-up page, [Pledges](#pledges),
 [Limitations](#limitations) and [Additional
-information](#additional-information) with each request's page), where
-census changes and Ministry requests are reviewed as live ones are and the
-others are listed read-only for now
+information](#additional-information) with each request's page), whose
+items are reviewed as live ones are
 ([Testing answers on a worklist](../review-pipeline/spec.md#testing-answers-on-a-worklist)),
-their menu badges and My review work, and [Financial
-stewardship](#financial-stewardship-detail). Review one at
-a time starts no review of Testing answers yet. Report and Ministry leader
+Review one at a time, the lists' menu badges and My review work, and
+[Financial stewardship](#financial-stewardship-detail). Report and Ministry leader
 emails still read live answers only, as their own sections say, until the
 later slices of #3151 bring them in. The campaign comparison always reads
 live answers only: it compares this campaign with finished ones.
 
 The shared **Testing answers notice** (`components/testing-answers.html`)
 is one warning notice: "Testing answers: everything on this page comes
-from the campaign's current Testing rehearsal, and going live deletes it.
-Testing answers can't be reviewed yet." On Census changes and Ministry
-requests, whose Testing answers can be reviewed, it ends instead "and going
-live deletes it, with every decision made on it. Nothing is written to
-ParishSoft.", and on the hub, which shows both kinds, "Only the Family and
-Member tabs' answers can be reviewed yet." follows that. It sits above the
-hub's tabs, at the top of a worklist's table region, above an Information
-request and at the top of Financial stewardship, as page-load state. A
+from the campaign's current Testing rehearsal, and going live deletes it,
+with every decision made on it. Nothing is written to ParishSoft." It sits
+above the hub's tabs, at the top of a worklist's table region, above an
+Information request, above Review one at a time's start panel and each of
+its pages, and at the top of Financial stewardship, as page-load state. A
 Ministry request's follow-up page, a classic page, draws the same words in
 its own notice.
 
@@ -1453,11 +1448,10 @@ refused as an invalid filter (400). While it shows Testing records, a
 warning notice above the tabs says "Testing answers: everything on this
 page comes from the campaign's current Testing rehearsal, and going live
 deletes it, with every decision made on it. Nothing is written to
-ParishSoft. Only the Family and Member tabs' answers can be reviewed yet."
-Those tabs' rows offer their [row
-actions](../admin-portal/spec.md#testing-answers-in-the-hub), the other
-tabs' none until #3151's next piece. Go-live deletes the rehearsal's
-records, after which the page shows nothing of them. The
+ParishSoft." The tabs' rows offer their
+[row actions](../admin-portal/spec.md#testing-answers-in-the-hub). Go-live
+deletes the rehearsal's records, after which the page shows nothing of
+them. The
 [export](#timeline-export) stays Production records in either mode, and in
 Testing its tip says so. Emails,
 submissions, form opens and the engagement record carry their mode (and a
@@ -2074,9 +2068,11 @@ The page is the Additional information stream's
 same address. Its stages, words and per-role actions are the
 [review pipeline](../review-pipeline/spec.md#additional-information-stream)'s;
 this section adds only what is particular to the stream. While the site is
-in Testing mode, the rows are the current rehearsal's requests, read from
-the Families' Testing answers, read-only
-([Testing answers on a worklist](../review-pipeline/spec.md#testing-answers-on-a-worklist)).
+in Testing mode, the rows are the current rehearsal's requests, reviewed
+as live ones are
+([Testing answers on a worklist](../review-pipeline/spec.md#testing-answers-on-a-worklist)),
+through the selection's answers-scoped form
+`stewardship_information_report_v3` (frozen migration 0238).
 One row per `AdditionalInformationItem` shows, in the Admin table
 [column order](../admin-portal/spec.md#table-column-order): Family (surname,
 then heads, as on the
@@ -4207,8 +4203,8 @@ rehearsal, the summary, charts, filters and table alike, under the shared
 Testing answers notice, with the export unavailable ("Testing answers can't
 be exported yet.") and refused on the server (409)
 ([#3151](https://github.com/epiphany40223/parishkit/issues/3151)). A
-Testing pledge has no review, so none shows an Edit. The ParishSoft
-comparison is the same ParishSoft data in both. The selection's
+Testing pledge's Edit in force counts at the Reviewer's value, as a live
+one's does. The ParishSoft comparison is the same ParishSoft data in both. The selection's
 answers-scoped twin, `stewardship_financial_report_v2` (frozen migration
 0234), reads the Testing rows for this page, [Pledges](#pledges) and the
 Family hub's Financial tab; a Production read calls the original. Every export
@@ -4490,7 +4486,7 @@ section is the page.
   private POST state.
 
 - **Testing.** While the site is in Testing mode, the rows are the current
-  rehearsal's pledges, read-only
+  rehearsal's pledges, reviewed as live ones are
   ([Testing answers on a worklist](../review-pipeline/spec.md#testing-answers-on-a-worklist)).
 - **Rows.** One row per Family whose current live response answers the
   financial questions: the rows of
@@ -4639,7 +4635,8 @@ participate in any Ministries" or "Cannot attend Mass or prayer
 services"), Stage, Submitted (the response's time), Last decision and the
 row's actions. There is no Baseline (ParishSoft holds none of these
 answers) and no Reviewer's value (no Edit). While the site is in Testing
-mode the table lists the current rehearsal's answers instead, read-only
+mode the table lists the current rehearsal's answers instead, reviewed as
+live ones are
 ([Testing answers on a worklist](../review-pipeline/spec.md#testing-answers-on-a-worklist),
 [#3151](https://github.com/epiphany40223/parishkit/issues/3151)), through
 the selection's answers-scoped twin `stewardship_limitations_report_v3`

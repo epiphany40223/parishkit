@@ -1893,8 +1893,8 @@ menu has Ministries, Additional information or the directory. The other
 exception is the open counts on Census changes, Additional information,
 Ministry requests, Limitations and Pledges ([Menu groups](#menu-groups)): one query reads them all, only when the
 viewer's menu offers one of those entries as a link, once per request. In
-Testing mode, with a rehearsal, Census changes and Ministry requests count
-the rehearsal's items, as their pages list them
+Testing mode, with a rehearsal, they count the rehearsal's items, as their
+pages list them
 ([Testing answers on a worklist](../review-pipeline/spec.md#testing-answers-on-a-worklist)),
 which takes one more small query, for its epoch.
 
@@ -2197,13 +2197,6 @@ shows once and the heading reads "Step 1: Download the requests":
    buttons stay usable. A choice the menu greys out keeps its place, with its
    button unavailable and the menu's reason under it
    ([prerequisite gates](../ui-conventions/spec.md#prerequisite-gates)).
-   While the site is in Testing mode with a Testing rehearsal, Review one
-   at a time is unavailable in the same way and shows no count: "Testing
-   answers can't be reviewed one at a time yet." The step's line then
-   speaks of Review in bulk alone ("Review in bulk is enough for the whole
-   review: it shows every request and its details."), as About this page
-   does
-   ([#3151](https://github.com/epiphany40223/parishkit/issues/3151)).
    The step is a review region's item, so its counts update themselves
    while the page is open
    ([concurrency](../review-pipeline/spec.md#concurrency)).
@@ -11541,21 +11534,16 @@ it never mixes the two, and it has no mode control.
   warning notice (the shared notice) says: "Testing answers: everything on
   this page comes from the campaign's current Testing rehearsal, and going
   live deletes it, with every decision made on it. Nothing is written to
-  ParishSoft. Only the Family and Member tabs' answers can be reviewed
-  yet." It is page-load state, so it reserves no space and moves nothing.
-- **Row actions.** The Family and Member tabs' census changes and Ministry
-  requests offer the [row actions](#hub-row-actions) live ones do
+  ParishSoft." It is page-load state, so it reserves no space and moves nothing.
+- **Row actions.** Every tab's Testing rows offer the [row
+  actions](#hub-row-actions) live ones do
   ([Testing answers on a worklist](../review-pipeline/spec.md#testing-answers-on-a-worklist)).
-  The Financial stewardship and Additional tabs' Testing rows show their
-  values and stages but offer none yet, and no stream worklist is read for
-  them, until the next piece of #3151.
 - **Financial stewardship tab.** A Testing pledge is read through
   [Financial stewardship](../reports/spec.md#financial-stewardship-detail)'s
-  own answers-scoped selection, so the tab reads as in Production, at To
-  review.
-- **Additional tab.** A Testing response makes no Additional information
-  item, so the response's own Additional information answer shows in the
-  item's place, at To review.
+  own answers-scoped selection, so the tab reads as in Production.
+- **Additional tab.** A Testing response from before frozen migration 0238
+  made no Additional information item, so its own answer shows in the item's
+  place, at To review, with no row action.
 - **Empty states** are true in both modes: a Family with no response in the
   mode shown has not submitted its answers yet.
 - **After go-live** the rehearsal's records are deleted, and the hub shows
