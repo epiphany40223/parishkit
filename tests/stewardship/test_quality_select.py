@@ -903,9 +903,9 @@ def workflow():
 
 
 def test_workflow_selects_only_on_affected_dispatches():
-    """Only an "affected" dispatch applies a selection or skips coverage; a
-    ready pull request only reports one (#2844), but for its empty own-diff
-    selection (--apply-empty, carriers_only); full runs map."""
+    """Only an "affected" dispatch or a ready pull request (its own diff's
+    template-aware selection, --apply, #2844) applies a selection or skips
+    coverage; full runs map."""
     jobs = workflow()
     validate = {step.get("name"): step for step in jobs["validate"]["steps"]}
     step = validate["Select database tests"]
@@ -916,14 +916,20 @@ def test_workflow_selects_only_on_affected_dispatches():
         "github.event.pull_request.draft == false)) }}"
     )
     assert step["continue-on-error"] is True
-    # Shadow mode is one switch: a pull request reports, and applies only
-    # an empty own-diff selection; nothing else ever passes --apply-empty.
+    # A pull request reports every rule and applies its own diff's
+    # template-aware selection (quality_select.apply_decision, #2844),
+    # unless the "ci: all-database" label asks for the whole group; nothing
+    # else ever passes --apply.
     assert step["env"]["SHADOW"] == "${{ github.event_name == 'pull_request' }}"
-    assert (
-        'if test "$SHADOW" = true; then set -- --shadow --apply-empty; fi'
-        in step["run"]
+    assert step["env"]["ALL_DATABASE"] == (
+        f"${{{{ contains(github.event.pull_request.labels.*.name, "
+        f"'{qs.ALL_DATABASE_LABEL}') }}}}"
     )
-    assert step["run"].count("--apply-empty") == 1
+    assert (
+        'if test "$SHADOW" = true; then\n'
+        '  set -- --shadow --apply --all-database "$ALL_DATABASE"\nfi'
+    ) in step["run"]
+    assert step["run"].count("--apply") == 1
     assert '--selection "$RUNNER_TEMP/database-selection.json"' in step["run"]
     assert '--report "$RUNNER_TEMP/database-shadow"' in step["run"]
     assert step["run"].rstrip().endswith('"$@"')
@@ -2793,7 +2799,8 @@ def test_main_applies_the_empty_own_selection_on_a_pull_request(
         "database_shadow=all\ndatabase_shadow_own=subset\n"
         "database_shadow_template=all\ndatabase_shadow_own_template=all\n"
         "database_shadow_own_module=all\n"
-        f"database_selection=subset\ndatabase_skip_jobs=[{skip}]\n"
+        "database_selection=subset\ndatabase_count=29\n"
+        f"database_skip_jobs=[{skip}]\n"
     )
     assert json.loads((tmp_path / "selection.json").read_text()) == EMPTY
     shadow = tmp_path / "shadow"
@@ -2882,7 +2889,7 @@ def test_apply_empty_needs_shadow_and_a_selection_file(tmp_path, capsys):
     and needs somewhere to write the selection."""
     with pytest.raises(SystemExit):
         qs.main(shadow_arguments(tmp_path, "--apply-empty"))
-    assert "--apply-empty needs --shadow" in capsys.readouterr().err
+    assert "--apply and --apply-empty need --shadow" in capsys.readouterr().err
     arguments = apply_arguments(tmp_path)
     at = arguments.index("--selection")
     del arguments[at : at + 2]
@@ -2902,6 +2909,449 @@ def test_a_selection_that_cannot_be_written_names_no_skipped_job(tmp_path, monke
     with pytest.raises(OSError):
         qs.main(arguments)
     assert not (tmp_path / "output").exists()
+
+
+def own_templated(selection, paths=NO_SOURCE, reason="own template why", refused=()):
+    """An own-diff decision whose template-aware decision is ``selection``,
+    its refined one the same less any template rule's tests, and whose
+    ``path_refusals`` are ``refused``."""
+    own = own_with(selection, paths, refused=refused)
+    own["template"] = (selection, reason)
+    return own
+
+
+HELPER = "tests/stewardship/fake_gmail_helper.py"
+GRANTS = "src/parishkit/stewardship/runtime_grants.py"
+
+
+@pytest.mark.parametrize("selection", [EMPTY, SELECTION])
+@pytest.mark.parametrize(
+    ("paths", "refused", "why"),
+    [
+        # A test-tree helper tests run by path, beside a src change or not.
+        (
+            [*NO_SOURCE, HELPER],
+            [f"{HELPER}, a test-tree helper (tests may run it by path)"],
+            f"the own diff changes {HELPER}, a test-tree helper",
+        ),
+        (
+            [GRANTS, HELPER],
+            [
+                f"{GRANTS}, which tests/stewardship/database/x.py names",
+                f"{HELPER}, a test-tree helper (tests may run it by path)",
+            ],
+            f"the own diff changes {HELPER}, a test-tree helper",
+        ),
+        # Other refusals outside src/: a deleted test-tree file, a symlink.
+        (
+            ["tests/stewardship/gone.py"],
+            ["tests/stewardship/gone.py, a deleted test-tree file"],
+            "a deleted test-tree file",
+        ),
+        (["data/link"], ["data/link, a symlink or a symlink's target"], "symlink"),
+        # Unknown refusals.
+        (NO_SOURCE, None, "cannot tell which changed files"),
+        # A quoted or unprintable path.
+        (['"src/caf\\303\\251.css"'], [], "a quoted or unprintable path"),
+        (["docs/a\x1b.md"], [], "a quoted or unprintable path"),
+    ],
+)
+def test_paths_no_selection_can_speak_for_run_the_whole_group(
+    selection, paths, refused, why
+):
+    """A path the refined rules cannot follow (path_refusals) outside src/,
+    unknown refusals, or a quoted or unprintable path runs the whole group,
+    whether the selection is empty or not (#2844 reviews, H1)."""
+    own = own_templated(selection, paths, refused=refused)
+    decision = qs.apply_decision(own, "pull_request", 29, "pr/topic")
+    assert decision["selection"] is None and decision["skipped"] == []
+    assert why in decision["reason"]
+
+
+@pytest.mark.parametrize(("selection", "jobs"), [(EMPTY, 3), (SELECTION, 3)])
+def test_refused_src_paths_still_narrow(selection, jobs):
+    """A refused path under src/ does not run the whole group: path_refusals
+    refuses most src files only because a test source names their stem,
+    and coverage and the template map judge them (#2844 review A)."""
+    own = own_templated(
+        selection,
+        [GRANTS, *NO_SOURCE],
+        refused=[f"{GRANTS}, which tests/stewardship/database/x.py names"],
+    )
+    decision = qs.apply_decision(own, "pull_request", 29, "pr/topic")
+    assert decision["selection"] is not None
+    assert decision["jobs"] == jobs
+
+
+@pytest.mark.parametrize(
+    ("seconds", "count", "jobs"),
+    [
+        # A small selection: the carriers and one job of three partitions.
+        (3, 5, 3),
+        (3600, 5, 3),
+        # Each further 2,700 estimated seconds (three partitions of 900 s)
+        # needs one more job ...
+        (3601, 8, 4),
+        (6300, 8, 4),
+        (6301, 11, 5),
+        (12000, 17, 7),
+        # ... up to the full run's 29 partitions in 11 jobs, which leaves
+        # out none.
+        (27000, 29, 11),
+        (10**6, 29, 11),
+    ],
+)
+def test_an_applied_selection_runs_in_the_jobs_it_needs(
+    monkeypatch, seconds, count, jobs
+):
+    """A ready pull request's own-diff template-aware selection runs in as
+    few shard jobs as its known tests' estimated seconds need, never
+    leaving out the carriers (#2844)."""
+    monkeypatch.setattr(qs, "estimated_seconds", lambda node: seconds)
+    decision = qs.apply_decision(own_templated(SELECTION), "pull_request", 29)
+    assert decision["selection"] == {**SELECTION, "count": count}
+    assert decision["count"] == count and decision["jobs"] == jobs
+    assert decision["jobs"] == qs.job_count(count) >= qs.carriers(29)
+    assert decision["skipped"] == list(range(jobs + 1, 12))
+    assert decision["reason"] == "own template why"
+
+
+def test_test_files_the_map_does_not_know_count_toward_the_jobs(tmp_path, monkeypatch):
+    """A new (or renamed) database test file's tests are not in the map, so
+    each of its test functions counts once at its estimate when the jobs
+    are sized; a file the map knows, or one that cannot be read or parsed,
+    adds nothing (#2844 reviews, L2)."""
+    monkeypatch.setattr(qs, "estimated_seconds", lambda node: 100)
+    new = f"{DB}/test_new_postgresql.py"
+    body = "".join(f"def test_{n}():\n    pass\n\n\n" for n in range(60))
+    body += "class TestMore:\n    async def test_a(self):\n        pass\n\n"
+    body += "    def helper(self):\n        pass\n"
+    (tmp_path / DB).mkdir(parents=True)
+    (tmp_path / new).write_text(body)
+    (tmp_path / f"{DB}/test_broken_postgresql.py").write_text("def (\n")
+    files = [new, f"{DB}/test_a.py", f"{DB}/test_broken_postgresql.py", f"{DB}/x.py"]
+    selection = {**SELECTION, "files": files}
+    assert qs.unknown_seconds(tmp_path, selection) == 61 * 100
+    own = own_templated(selection)
+    # Known tests alone: test_a.py's two at 100 s, the carriers and one job.
+    assert qs.apply_decision(own, "pull_request", 29)["jobs"] == 3
+    # With the new file's 61 tests (6,300 s in all): two jobs of three.
+    decision = qs.apply_decision(own, "pull_request", 29, root=tmp_path)
+    assert (decision["count"], decision["jobs"]) == (8, 4)
+
+
+def test_every_planned_count_runs_each_partition_and_baseline_part_once():
+    """For every count selected_count can plan, its jobs run each partition
+    exactly once, the carriers alone hold every baseline part, and the
+    jobs never exceed the workflow's matrix (#2844)."""
+    from parishkit.stewardship import quality_ci, quality_sharding
+
+    counts = {
+        quality_sharding.selected_count(seconds, 29)
+        for seconds in range(0, 40_000, 250)
+    }
+    assert counts == {5, 8, 11, 14, 17, 20, 23, 26, 29}
+    for count in counts:
+        jobs = qs.job_count(count)
+        assert jobs <= qs.job_count(29)
+        indexes = [
+            index
+            for job in range(1, jobs + 1)
+            for index in quality_ci.job_partitions(job, count)
+        ]
+        assert indexes == list(range(1, count + 1))
+        assert qs.carriers(count) == qs.carriers(29)
+        assert sorted(
+            part
+            for index in range(1, count + 1)
+            for part in quality_ci.baseline_parts(index, count)
+        ) == list(range(1, quality_ci.BASELINE_PARTS + 1))
+
+
+def test_an_empty_applied_selection_runs_in_the_carriers_alone():
+    """An empty selection carriers_only accepts runs only the carrier jobs
+    at the full run's partition count, as before; one it refuses (Python
+    under src/ changed) gets an ordinary job too, so tests the map does
+    not know still run."""
+    decision = qs.apply_decision(own_templated(EMPTY), "pull_request", 29)
+    assert decision["selection"] == {**EMPTY, "count": 29}
+    assert (decision["count"], decision["jobs"]) == (29, 2)
+    assert decision["skipped"] == list(range(3, 12))
+    python = own_templated(EMPTY, [*NO_SOURCE, "src/parishkit/stewardship/forms.py"])
+    decision = qs.apply_decision(python, "pull_request", 29)
+    assert (decision["count"], decision["jobs"]) == (5, 3)
+    assert decision["skipped"] == list(range(4, 12))
+
+
+@pytest.mark.parametrize(
+    ("event", "own", "head", "label", "why"),
+    [
+        # Only a ready pull request applies it: never a push or a dispatch,
+        # so main, the nightly run and release evidence stay whole.
+        ("push", own_templated(SELECTION), None, False, "not a pull_request run"),
+        ("workflow_dispatch", own_templated(SELECTION), None, False, "dispatch"),
+        (None, own_templated(SELECTION), None, False, "(no event)"),
+        # Release-train and landing branches, and the label.
+        (
+            "pull_request",
+            own_templated(SELECTION),
+            "train/2026-12-12",
+            False,
+            "train/2026-12-12 is a release-train or landing branch",
+        ),
+        (
+            "pull_request",
+            own_templated(SELECTION),
+            "pr/land-ui-batch7",
+            False,
+            "landing branch",
+        ),
+        (
+            "pull_request",
+            own_templated(SELECTION),
+            "pr/topic",
+            True,
+            "carries the 'ci: all-database' label",
+        ),
+        # Wherever the rule itself runs the whole group, with its reason.
+        ("pull_request", None, None, False, "no own-diff template-aware decision"),
+        (
+            "pull_request",
+            own_with(SELECTION) | {"template": None},
+            None,
+            False,
+            "no own-diff template-aware decision",
+        ),
+        (
+            "pull_request",
+            own_templated(None, reason="x.py changes a cached function"),
+            None,
+            False,
+            "x.py changes a cached function",
+        ),
+    ],
+)
+def test_every_doubt_runs_the_whole_group(event, own, head, label, why):
+    """Each refusal runs every shard job and says why (#2844)."""
+    decision = qs.apply_decision(own, event, 29, head, label)
+    assert decision["selection"] is None
+    assert (decision["count"], decision["jobs"], decision["skipped"]) == (29, 11, [])
+    assert why in decision["reason"]
+    assert qs.applied_message(decision) == (
+        f"CI_DATABASE_APPLY all: {decision['reason']}; every shard job runs"
+    )
+
+
+@pytest.mark.parametrize(
+    "head",
+    [
+        "train/t49",
+        "pr/train-t167",
+        "pr/land-ui-batch7",
+        "pr/ui-b3-land",
+        "pr/ui-af-land",
+        "pr/stewardship-integration-2026-12-12",
+    ],
+)
+def test_train_landing_and_integration_branches_run_the_whole_group(head):
+    """The release-train, landing and integration branch names in use run
+    the whole group: their runs are merge evidence for several changes
+    (#2844 review A, L2)."""
+    decision = qs.apply_decision(own_templated(SELECTION), "pull_request", 29, head)
+    assert decision["selection"] is None
+    assert decision["reason"] == f"{head} is a release-train or landing branch"
+
+
+@pytest.mark.parametrize(
+    "head",
+    [
+        "pr/topic",
+        "pr/landing",
+        "pr/train/x",
+        "pr/landed-fix",
+        "pr/stewardship-1690-review-landing",
+        None,
+        "",
+    ],
+)
+def test_other_branches_apply_the_selection(head):
+    """Only WHOLE_GROUP_BRANCHES heads run the whole group."""
+    decision = qs.apply_decision(own_templated(SELECTION), "pull_request", 29, head)
+    assert decision["selection"] is not None
+
+
+def test_the_apply_line_names_tests_and_jobs(monkeypatch):
+    """The CI_DATABASE_APPLY line says how many known tests and jobs run,
+    which tools/ci/pr_ready.py reads (#2844)."""
+    decision = qs.apply_decision(own_templated(SELECTION), "pull_request", 29)
+    assert qs.applied_message(decision) == (
+        "CI_DATABASE_APPLY subset: 1 of 3 tests, 3 jobs (jobs 4-11 never start); "
+        "own template why; complete pull-request evidence, never release evidence"
+    )
+    decision["skipped"] = [11]
+    assert "(job 11 never starts)" in qs.applied_message(decision)
+    decision["skipped"] = []
+    assert "(no job is left out)" in qs.applied_message(decision)
+
+
+def applying(tmp_path, *extra):
+    """The workflow's pull-request selector arguments (--apply)."""
+    return shadow_arguments(
+        tmp_path, "--shadow", "--apply", "--all-database", "false", *extra
+    )
+
+
+def test_main_applies_the_own_template_selection(tmp_path, monkeypatch, capsys):
+    """--apply on a pull request writes the template-aware selection with
+    its partition count, the outputs the shards and the gate read, and the
+    CI_DATABASE_APPLY line; the applied rule's shadow output and line are
+    left out, every other shadow kept (#2844)."""
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "pull_request")
+    monkeypatch.setenv("GITHUB_HEAD_REF", "pr/topic")
+    fake_decisions(
+        monkeypatch, (None, "strict"), (None, "drift"), own_templated(SELECTION)
+    )
+    assert qs.main(applying(tmp_path)) == 0
+    skip = ",".join(f'{{"job":{job}}}' for job in range(4, 12))
+    assert (tmp_path / "output").read_text() == (
+        "database_shadow=all\ndatabase_shadow_own=subset\n"
+        "database_shadow_template=all\ndatabase_shadow_own_module=all\n"
+        "database_selection=subset\ndatabase_count=5\n"
+        f"database_skip_jobs=[{skip}]\n"
+    )
+    assert json.loads((tmp_path / "selection.json").read_text()) == {
+        **SELECTION,
+        "count": 5,
+    }
+    summary = (tmp_path / "summary").read_text()
+    assert "CI_DATABASE_APPLY subset: 1 of 3 tests, 3 jobs (jobs 4-11" in summary
+    assert "CI_DATABASE_SHADOW_OWN_TEMPLATE" not in summary
+    assert "CI_DATABASE_SHADOW_OWN_MODULE" in summary
+    assert "template-aware selection applies" in summary
+    assert "CI_DATABASE_APPLY subset: " in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("event", "head", "label", "own", "why"),
+    [
+        ("pull_request", "pr/topic", "true", own_templated(SELECTION), "label"),
+        ("pull_request", "train/x", "false", own_templated(SELECTION), "train/x"),
+        ("workflow_dispatch", "", "false", own_templated(SELECTION), "dispatch"),
+        ("pull_request", "pr/topic", "false", own_templated(None, reason="r"), "r"),
+    ],
+)
+def test_main_applies_the_whole_group(
+    tmp_path, monkeypatch, event, head, label, own, why
+):
+    """The whole group writes no selection, database_selection,
+    database_count or database_skip_jobs, and says why."""
+    monkeypatch.setenv("GITHUB_EVENT_NAME", event)
+    monkeypatch.setenv("GITHUB_HEAD_REF", head)
+    fake_decisions(monkeypatch, (None, "strict"), (None, "drift"), own)
+    arguments = applying(tmp_path)
+    arguments[arguments.index("--all-database") + 1] = label
+    assert qs.main(arguments) == 0
+    output = (tmp_path / "output").read_text()
+    for name in ("database_selection", "database_count", "database_skip_jobs"):
+        assert name not in output
+    assert not (tmp_path / "selection.json").exists()
+    summary = (tmp_path / "summary").read_text()
+    assert "CI_DATABASE_APPLY all: " in summary and why in summary
+    assert "every database test runs" in summary
+
+
+def test_the_switch_turns_the_applied_selection_off(tmp_path, monkeypatch):
+    """With APPLY_PULL_REQUESTS off, --apply is --apply-empty: a selection
+    that runs tests is only reported, and an empty one still runs only the
+    carriers (#2844)."""
+    monkeypatch.setattr(qs, "APPLY_PULL_REQUESTS", False)
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "pull_request")
+    fake_decisions(
+        monkeypatch, (None, "strict"), (None, "drift"), own_templated(SELECTION)
+    )
+    assert qs.main(applying(tmp_path)) == 0
+    output = (tmp_path / "output").read_text()
+    assert "database_shadow_own_template=subset" in output
+    assert "database_selection" not in output
+    summary = (tmp_path / "summary").read_text()
+    assert "CI_DATABASE_APPLY whole group: " in summary
+    assert "CI_DATABASE_SHADOW_OWN_TEMPLATE subset" in summary
+    fake_decisions(monkeypatch, (None, "strict"), (None, "drift"), own_templated(EMPTY))
+    assert qs.main(applying(tmp_path / "empty")) == 0
+    output = (tmp_path / "empty" / "output").read_text()
+    assert "database_skip_jobs=" in output
+    # The count too, which the gate needs (#2844 reviews, M1).
+    assert "database_count=29\n" in output
+
+
+def outputs_of(path):
+    """The step outputs main appended to ``path``, as a dict."""
+    return dict(line.split("=", 1) for line in path.read_text().splitlines())
+
+
+def database_gate(outputs):
+    """Run the workflow's stewardship-postgresql gate step for a ready pull
+    request whose shard jobs passed, with validate's ``outputs``."""
+    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+    step = workflow["jobs"]["stewardship-postgresql"]["steps"][0]
+    env = {
+        "PATH": os.environ["PATH"],
+        "SHARD_RESULT": "success",
+        "VALIDATE_RESULT": "success",
+        "PATH_RUN": "true",
+        "EVENT": "pull_request",
+        "DRAFT": "false",
+        "JOBS": "",
+        "PRODUCT": "",
+        "REF": "refs/pull/1/merge",
+        "SKIP_JOBS": outputs.get("database_skip_jobs", ""),
+        "SELECTION": outputs.get("database_selection", ""),
+        "COUNT": outputs.get("database_count", ""),
+    }
+    return subprocess.run(
+        ["bash", "-e", "-c", step["run"]],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+
+
+@pytest.mark.parametrize(
+    ("switch", "own", "running"),
+    [
+        (False, own_templated(EMPTY), 2),
+        (True, own_templated(EMPTY), 2),
+        (True, own_templated(SELECTION), 3),
+    ],
+)
+def test_the_gate_passes_what_main_writes_either_way(
+    tmp_path, monkeypatch, switch, own, running
+):
+    """End to end from main's outputs to the stewardship-postgresql gate:
+    with APPLY_PULL_REQUESTS on or off, the jobs main leaves out pass the
+    gate (switched off, an empty selection once failed it for want of a
+    count, #2844 reviews M1)."""
+    monkeypatch.setattr(qs, "APPLY_PULL_REQUESTS", switch)
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "pull_request")
+    monkeypatch.setenv("GITHUB_HEAD_REF", "pr/topic")
+    fake_decisions(monkeypatch, (None, "strict"), (None, "drift"), own)
+    assert qs.main(applying(tmp_path)) == 0
+    outputs = outputs_of(tmp_path / "output")
+    assert outputs["database_selection"] == "subset"
+    completed = database_gate(outputs)
+    assert completed.returncode == 0, completed.stdout
+    assert f"Only shard jobs 1 to {running} ran" in completed.stdout
+    # The gate still refuses the same jobs without their count.
+    completed = database_gate({**outputs, "database_count": ""})
+    assert completed.returncode == 1 and "a selector fault" in completed.stdout
+
+
+def test_apply_needs_shadow(tmp_path, capsys):
+    """--apply applies the own-diff decision only a shadow run makes."""
+    with pytest.raises(SystemExit):
+        qs.main(shadow_arguments(tmp_path, "--apply"))
+    assert "--apply and --apply-empty need --shadow" in capsys.readouterr().err
 
 
 def test_the_own_decision_carries_its_diffs_paths(tmp_path):
@@ -3333,6 +3783,38 @@ def test_real_tree_fake_gmail_helper_keeps_every_shard_job(tmp_path):
     ]
     skipped, reason = qs.carriers_only(own, "pull_request", 29)
     assert skipped == [] and helper in reason
+    # The applied selection runs the whole group too (#2844 reviews, H1).
+    decision = qs.apply_decision(own, "pull_request", 29, "pr/topic", root=ROOT)
+    assert decision["selection"] is None and decision["jobs"] == 11
+    assert f"the own diff changes {helper}" in decision["reason"]
+
+
+def test_real_tree_src_change_narrows_unless_beside_the_helper(tmp_path):
+    """On the real tree, a body change to a mapped src file still narrows,
+    though path_refusals refuses the file (a test-tree helper names its
+    stem); beside fake_gmail_helper.py the same change runs the whole
+    group, empty selection or not (#2844 reviews, H1)."""
+    text = (ROOT / GRANTS).read_text()
+    line = "table for table, migration in CLOSURE_TABLES.items() if migration"
+    assert text.count(f"{line} not in applied") == 1
+    old = {GRANTS: text.replace(f"{line} not in applied", f"{line} in applied")}
+
+    def own_for(diff, where):
+        """decide_shadow's own decision for ``diff`` with ``old`` as base."""
+        tools = RealTreeTools([run(7)], maps={"7": MAP}, diff=diff, old=old)
+        return qs.decide_shadow(ROOT, where, 14, tools, own=True)[3]
+
+    own = own_for([GRANTS], tmp_path / "src")
+    selection, why = own["template"]
+    assert selection is not None and selection["tests"] == [TESTS[2]], why
+    assert [item.partition(",")[0] for item in own["refused_paths"]] == [GRANTS]
+    decision = qs.apply_decision(own, "pull_request", 29, "pr/topic", root=ROOT)
+    assert decision["selection"] is not None and decision["jobs"] == 3
+    own = own_for([GRANTS, HELPER], tmp_path / "both")
+    assert own["template"][0] is not None
+    decision = qs.apply_decision(own, "pull_request", 29, "pr/topic", root=ROOT)
+    assert decision["selection"] is None
+    assert f"the own diff changes {HELPER}" in decision["reason"]
 
 
 def test_real_tree_measured_qualifying_diff_runs_only_the_carriers(tmp_path):
@@ -5835,7 +6317,12 @@ def cross_module(root, path, old, new, clock=None):
         scan.deadline = deadline
         return scan.run_at_import(path, names)
 
-    return qs.global_change(old, new, clock=clock, elsewhere=elsewhere)
+    def once(names, deadline):
+        """The once-per-process scan of ``path``'s changed functions."""
+        scan.deadline = deadline
+        return scan.run_once(path, names)
+
+    return qs.global_change(old, new, clock=clock, elsewhere=elsewhere, once=once)
 
 
 def used_at_import(user, name):
@@ -6072,9 +6559,9 @@ def used_at_import(user, name):
                 "def f(a: list[Rule]):\n    return a\n",
             )
         ),
-        # A function a class built elsewhere calls runs the whole group; a
-        # top-level function another module calls at import, which no class
-        # reads, is left out by design (see _used_elsewhere).
+        # A function a class built elsewhere calls runs the whole group; so
+        # does a top-level function another module calls at import, which
+        # no class reads (once_change, #2844's break 07).
         (
             {RULE_USER: IMPORT_RULE + "\nDEFAULT = Rule()\n"},
             RULES_TEXT.replace("return 1", "return 2"),
@@ -6083,7 +6570,8 @@ def used_at_import(user, name):
         (
             {RULE_USER: f"from {RULES_MODULE} import compute\n\nLIMIT = compute()\n"},
             RULES_TEXT.replace("return 1", "return 2"),
-            None,
+            f"changes compute, which import-time code in {RULE_USER} reaches "
+            "once per process",
         ),
         # Nothing runs it at import: a function body, a table storing it, a
         # URL pattern's view, or no other file at all.
@@ -6225,6 +6713,239 @@ def test_cross_module_check_runs_only_for_changed_functions(tmp_path):
     assert calls == [["Rule", "make_rule"]] * 2
 
 
+# Code run once per process (#2844's deliberate breaks, break 07): coverage
+# credits what a cached function, AppConfig.ready() or import-time code runs
+# to the first test that ran it, so a changed function it reaches, in its
+# own file or another, runs the whole group.
+CACHED = "from functools import cache\n\n\n"
+HELPERS = "def a():\n    return 1\n\n\ndef b():\n    return a()\n\n\n"
+ONCE_PER_PROCESS = "once per process"
+
+
+@pytest.mark.parametrize(
+    "tail,reason",
+    [
+        # A cached function calls the changed function, directly ...
+        (
+            "@cache\ndef c():\n    return a()\n",
+            f"changes a, which cached c calls {ONCE_PER_PROCESS}",
+        ),
+        # ... or through the file's other functions; lru_cache and
+        # cached_property count as well.
+        (
+            "@cache\ndef c():\n    return b()\n",
+            f"changes a, which cached c calls {ONCE_PER_PROCESS}",
+        ),
+        (
+            "class K:\n    @cached_property\n    def p(self):\n        return b()\n",
+            f"changes a, which cached p calls {ONCE_PER_PROCESS}",
+        ),
+        # An AppConfig's ready() calling it ...
+        (
+            "class C(AppConfig):\n    def ready(self):\n        b()\n",
+            f"changes a, which ready() calls {ONCE_PER_PROCESS}",
+        ),
+        # ... but not another function named ready, nor a function no
+        # cached code reaches.
+        ("def ready():\n    return b()\n", None),
+        ("def c():\n    return b()\n", None),
+    ],
+)
+def test_global_change_runs_what_cached_code_reaches_in_its_file(tail, reason):
+    """A changed function its own file's cached function or ready() calls,
+    directly or through other functions, is a global change (#2844)."""
+    old = CACHED + HELPERS + tail
+    assert qs.global_change(old, old.replace("return 1", "return 2")) == reason
+
+
+ONCE_TEXT = HELPERS + "class Rule:\n    def check(self):\n        return 1\n"
+ONCE_OTHER = "src/parishkit/stewardship/web/rule_cache.py"
+ONCE_CHANGES = {
+    "a": ONCE_TEXT.replace("return 1\n\n\ndef b", "return 2\n\n\ndef b"),
+    "check": ONCE_TEXT.replace("        return 1", "        return 2"),
+}
+
+
+def reached_once(user, name="a"):
+    """The reason ``cross_module`` gives for a change to ``name`` with
+    ``user`` as the other file's text."""
+    return (
+        f"changes {name if name == 'a' else 'Rule.check'}, which {user} "
+        f"{ONCE_PER_PROCESS}"
+    )
+
+
+@pytest.mark.parametrize(
+    "user,changed,reason",
+    [
+        # Another file's cached function calls it, by any import ...
+        *(
+            (
+                CACHED + head + f"\n\n@cache\ndef c():\n    return {call}\n",
+                "a",
+                f"cached c in {ONCE_OTHER} reaches",
+            )
+            for head, call in (
+                (f"from {RULES_MODULE} import a", "a()"),
+                (f"from {RULES_MODULE} import a as helper", "helper()"),
+                ("from . import rules", "rules.a()"),
+                (f"import {RULES_MODULE} as r", "r.a()"),
+                (f"import {RULES_MODULE}", f"{RULES_MODULE}.a()"),
+                # ... through the changed file's own functions ...
+                (f"from {RULES_MODULE} import b", "b()"),
+                # ... or the other file's own.
+                (
+                    f"from {RULES_MODULE} import b\n\n\ndef mine():\n    return b()\n",
+                    "mine()",
+                ),
+            )
+        ),
+        # A class built there reaches its methods.
+        (
+            CACHED + f"from {RULES_MODULE} import Rule\n\n\n"
+            "@cache\ndef c():\n    return Rule()\n",
+            "check",
+            f"cached c in {ONCE_OTHER} reaches",
+        ),
+        # An AppConfig's ready() and import-time code count too.
+        (
+            f"from django.apps import AppConfig\n\nfrom {RULES_MODULE} import a\n\n\n"
+            "class C(AppConfig):\n    def ready(self):\n        a()\n",
+            "a",
+            f"ready() in {ONCE_OTHER} reaches",
+        ),
+        (
+            f"from {RULES_MODULE} import a\n\nLIMIT = a()\n",
+            "a",
+            f"import-time code in {ONCE_OTHER} reaches",
+        ),
+        (
+            f"from {RULES_MODULE} import a\n\n\n@a\ndef f():\n    return 1\n",
+            "a",
+            f"import-time code in {ONCE_OTHER} reaches",
+        ),
+        # A default value runs where its function is defined (#2844 review
+        # A, mutant MC) ...
+        (
+            f"from {RULES_MODULE} import a\n\n\ndef f(x=a()):\n    return x\n",
+            "a",
+            f"import-time code in {ONCE_OTHER} reaches",
+        ),
+        # ... a class built there reaches its bases' methods (mutant MB;
+        # defined inside the cached function, so no import-time code uses
+        # Rule) ...
+        (
+            CACHED + f"from {RULES_MODULE} import Rule\n\n\n"
+            "@cache\ndef c():\n    class Sub(Rule):\n        pass\n\n"
+            "    return Sub()\n",
+            "check",
+            f"cached c in {ONCE_OTHER} reaches",
+        ),
+        # ... and an attribute call on an object the scan cannot type
+        # (self.helper()) reaches the file's own function of that name
+        # (mutant MA).
+        (
+            "from functools import cached_property\n\n"
+            f"from {RULES_MODULE} import a\n\n\n"
+            "class Holder:\n    @cached_property\n    def value(self):\n"
+            "        return self.helper()\n\n    def helper(self):\n"
+            "        return a()\n",
+            "a",
+            f"cached value in {ONCE_OTHER} reaches",
+        ),
+        # Code that only stores, passes or defers it, or an uncached
+        # function calling it, does not.
+        *(
+            (f"from {RULES_MODULE} import a, b\n\n{form}", "a", None)
+            for form in (
+                "TABLE = {'a': a}\n",
+                "KEY = sorted([1], key=b)\n",
+                "ACTIONS = [lambda: b()]\n",
+                "def f():\n    return b()\n",
+                "def f():\n    def g():\n        return b()\n\n    return g\n",
+                "if __name__ == '__main__':\n    b()\n",
+            )
+        ),
+    ],
+)
+def test_global_change_runs_what_other_files_run_once(tmp_path, user, changed, reason):
+    """A changed function another file's cached function, ready() or
+    import-time code reaches by calls through any import is a global
+    change; one only stored, passed or called from ordinary function bodies
+    is not (#2844, break 07)."""
+    new = ONCE_CHANGES[changed]
+    root = checkout(tmp_path, {RULES: new, ONCE_OTHER: user})
+    assert qs.global_change(ONCE_TEXT, new) is None
+    expected = None if reason is None else reached_once(reason, changed)
+    assert cross_module(root, RULES, ONCE_TEXT, new) == expected
+
+
+def test_once_check_doubts_and_budget_run_the_whole_group(tmp_path, monkeypatch):
+    """An unparsable or unreadable checkout, a spent cap and an unexpected
+    error each run the whole group with a reason; no changed function means
+    no scan (#2844)."""
+    new = ONCE_CHANGES["a"]
+    root = checkout(tmp_path, {RULES: new, ONCE_OTHER: "X = (\n"})
+    assert cross_module(root, RULES, ONCE_TEXT, new) == (
+        "cannot be checked for code run once per process: "
+        f"{ONCE_OTHER} cannot be parsed"
+    )
+    before, after = ast.parse(ONCE_TEXT), ast.parse(new)
+    unreadable = qs.CheckoutScan(root, lambda: None)
+    assert qs.once_change(
+        before, after, None, lambda names, deadline: unreadable.run_once(RULES, names)
+    ) == (
+        "cannot be checked for code run once per process: cannot read the "
+        "checkout's Python files"
+    )
+
+    def spent(names, deadline):
+        """Find the deadline passed."""
+        raise qs.ModuleBudget
+
+    assert qs.once_change(before, after, {"seconds": 0.0}, spent).startswith(
+        "was not checked for code run once per process: its "
+        f"{qs.IMPORT_BUDGET_SECONDS} s cap was spent after "
+    )
+    clock = {"seconds": qs.IMPORT_BUDGET_SECONDS + 1.0}
+    assert qs.once_change(before, after, clock, spent).startswith(
+        "was not checked for code run once per process"
+    )
+
+    def broken(names, deadline):
+        """An unexpected error."""
+        raise RuntimeError("source text")
+
+    assert qs.once_change(before, after, None, broken) == (
+        "cannot be checked for code run once per process (RuntimeError)"
+    )
+    calls = []
+    assert qs.once_change(before, before, None, calls.append) is None
+    assert calls == []
+    # The scan itself stops at its deadline.
+    scan = qs.CheckoutScan(root, lambda: {}, deadline=time.monotonic() - 1)
+    with pytest.raises(qs.ModuleBudget):
+        scan.once_map()
+
+
+def test_once_map_finds_the_real_break_07_and_help_topics():
+    """The checkout's own cases: system_health's cached _image_migrations
+    runs upgrade_check.disk_migrations, and help/centre's cached _centre
+    reaches topics.read_topics (#2844's break 07 and its same-file twin)."""
+    scan = qs.CheckoutScan(ROOT, lambda: {})
+    reached = scan.once_map()
+    assert reached[("src/parishkit/stewardship/upgrade_check.py", "disk_migrations")]
+    assert reached[("src/parishkit/stewardship/help/topics.py", "read_topics")]
+    # The same-file case needs no scan: load_topics is cached.
+    topics = (ROOT / "src/parishkit/stewardship/help/topics.py").read_text()
+    marker = "    topics, problems = {}, []\n"
+    assert topics.count(marker) == 1
+    changed = topics.replace(marker, marker + "    raise RuntimeError\n")
+    assert qs.global_change(topics, changed) == (
+        f"changes read_topics, which cached load_topics calls {ONCE_PER_PROCESS}"
+    )
+
+
 def test_module_rule_runs_what_other_files_run_at_import(tmp_path):
     """The module rule shares the cross-module check: a changed constant
     beside a body change to a class another file builds at import runs the
@@ -6285,6 +7006,44 @@ def test_decisions_run_the_whole_group_for_a_class_another_file_builds(tmp_path)
         root, tmp_path / "maps-idle", 14, RepoTools([row], maps={"7": MAP})
     )
     assert strict[0] is not None and strict[0]["tests"] == [TESTS[0]]
+
+
+def test_decisions_run_the_whole_group_for_code_another_file_runs_once(tmp_path):
+    """decide_shadow wires the once-per-process check into every decision,
+    the applied own-diff template-aware one included: a changed function
+    another file's cached function calls runs the whole group (#2844 break
+    07; review A, mutant MH). Called from an ordinary function, the
+    change stays narrow."""
+    user = "src/parishkit/stewardship/accounts/form_cache.py"
+    cached = (
+        "from functools import cache\n\n"
+        "from parishkit.stewardship.forms import f\n\n\n"
+        "@cache\ndef c():\n    return f()\n"
+    )
+    changed = FORMS_TEXT.replace("return 1", "return 2")
+
+    def decisions(where, text):
+        """Every decision for a pull request changing f's body."""
+        root, mapped, _ = pull_request(
+            where, {}, {FORMS: changed}, {FORMS: FORMS_TEXT, user: text}
+        )
+        row = {**run(7), "headSha": mapped}
+        tools = RepoTools([row], maps={"7": MAP})
+        strict, refined, _, own, _ = qs.decide_shadow(
+            root, where / "maps", 14, tools, own=True
+        )
+        return strict, refined, own
+
+    strict, refined, own = decisions(tmp_path / "cached", cached)
+    reason = f"{FORMS} changes f, which cached c in {user} reaches {ONCE_PER_PROCESS}"
+    mine = (own[key] for key in ("strict", "refined", "template", "module"))
+    for decision in (strict, refined, *mine):
+        assert decision[0] is None
+        assert decision[1].endswith(reason), decision[1]
+    idle = cached.replace("@cache\n", "")
+    _, _, own = decisions(tmp_path / "idle", idle)
+    assert own["template"][0] is not None
+    assert own["template"][0]["tests"] == [TESTS[0]]
 
 
 def test_real_classes_other_files_build_at_import():

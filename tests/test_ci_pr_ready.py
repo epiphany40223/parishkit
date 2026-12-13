@@ -619,6 +619,127 @@ def test_a_whole_group_decision_is_reported_without_the_note():
     assert "database shard jobs: none" in lines
 
 
+APPLIED_SUBSET = (
+    "CI_DATABASE_APPLY subset: 41 of 8,967 tests, 3 jobs (jobs 4-11 never "
+    "start); 41 mapped tests; complete pull-request evidence, never release "
+    "evidence"
+)
+OWN_TEMPLATE = "CI_DATABASE_SHADOW_OWN_TEMPLATE subset: 41 of 8,967 known tests; x"
+
+
+def applied_run(apply_line=APPLIED_SUBSET, jobs=3):
+    """The green fixture as a run that applied its own diff's
+    template-aware selection (#2844): shard jobs 1 to ``jobs`` ran."""
+    number, responses = load("green")
+    log = next(path for path in responses if path.endswith("/logs"))
+    responses[log] = [
+        *responses[log],
+        *(f"2026-12-12T10:00:00Z {line}" for line in (OWN_TEMPLATE, apply_line)),
+    ]
+    body = next(body for path, body in responses.items() if "/jobs?" in path)
+    body["jobs"] = [
+        job
+        for job in body["jobs"]
+        if not job["name"].startswith("stewardship-postgresql-shard (")
+        or int(job["name"].split("(")[1].rstrip(")")) <= jobs
+    ]
+    body["total_count"] = len(body["jobs"])
+    return number, responses
+
+
+def test_an_applied_selection_is_complete_pull_request_evidence():
+    """A run whose own-diff template-aware selection applied ran only the
+    shard jobs it planned; with its aggregate passed it is READY, the
+    report prints "N of M tests, J jobs" and no shadow line for the
+    applied rule (#2844)."""
+    number, responses = applied_run()
+    lines, verdict = judge(responses=responses, number=number)
+    assert verdict == "READY"
+    assert f"database shard jobs: {APPLIED_SUBSET.split(' ', 1)[1]}" in lines
+    assert not [line for line in lines if "own diff, template rule" in line]
+    assert [line for line in lines if "only its database tests ran" in line]
+    shards = [line for line in lines if "stewardship-postgresql-shard (" in line]
+    assert len(shards) == 3
+
+
+@pytest.mark.parametrize("jobs", [2, 4, 10])
+def test_shard_jobs_other_than_the_planned_ones_are_not_ready(jobs):
+    """The shard jobs that ran must be exactly jobs 1 to J of the applied
+    line, never a job skipped or added for any other reason (#2844)."""
+    number, responses = applied_run(jobs=jobs)
+    _, verdict = judge(responses=responses, number=number)
+    assert verdict.startswith("NOT READY: ")
+    assert (
+        f"stewardship-postgresql-shard: {jobs} jobs ran, but the applied "
+        "selection planned jobs 1 to 3"
+    ) in verdict
+
+
+def test_a_running_applied_selection_waits_for_its_shard_jobs():
+    """While the run is in progress, shard jobs not created yet are
+    pending, never a mismatch with the applied plan (#2844 reviews)."""
+    number, responses = applied_run(jobs=2)
+    run = next(body for path, body in responses.items() if "head_sha=" in path)
+    run["workflow_runs"][0].update(status="in_progress", conclusion=None)
+    _, verdict = judge(responses=responses, number=number)
+    assert verdict.startswith("WAIT: ")
+    assert "planned jobs" not in verdict
+
+
+def labelled(responses, number):
+    """Add the ``ci: all-database`` label to a fixture's PR."""
+    pull = responses[f"{REPO}/pulls/{number}"]
+    pull["labels"] = [*pull["labels"], {"name": "ci: all-database"}]
+
+
+def test_a_narrowed_run_under_the_all_database_label_is_not_ready():
+    """The label is read when a run starts, and adding it starts none: a
+    pull request that now carries it but whose run applied a subset has
+    not run every database test (#2844 reviews, L1)."""
+    number, responses = applied_run()
+    lines, verdict = judge(responses=responses, number=number)
+    assert verdict == "READY"
+    assert "label 'ci: all-database': not set" in lines
+    labelled(responses, number)
+    lines, verdict = judge(responses=responses, number=number)
+    assert "label 'ci: all-database': set" in lines
+    assert verdict == (
+        "NOT READY: the PR carries 'ci: all-database', but this run ran only "
+        "a selection of the database tests (push or close and reopen to run "
+        "them all)"
+    )
+    # A run that ran every database test under the label is ready.
+    whole = (
+        "CI_DATABASE_APPLY all: the pull request carries the 'ci: all-database' "
+        "label; every shard job runs"
+    )
+    number, responses = applied_run(whole, jobs=99)
+    labelled(responses, number)
+    assert judge(responses=responses, number=number)[1] == "READY"
+
+
+def test_the_all_database_label_matches_the_selectors():
+    """pr_ready's label is the one quality_select applies."""
+    from parishkit.stewardship import quality_select
+
+    assert pr_ready.ALL_DATABASE_LABEL == quality_select.ALL_DATABASE_LABEL
+
+
+def test_an_applied_whole_group_is_reported_as_it_is():
+    """An "all: reason" line is printed as it is, and every shard job ran."""
+    whole = (
+        "CI_DATABASE_APPLY all: the pull request carries the label; every "
+        "shard job runs"
+    )
+    # Every shard job the fixture holds.
+    number, responses = applied_run(whole, jobs=99)
+    lines, verdict = judge(responses=responses, number=number)
+    assert verdict == "READY"
+    assert f"database shard jobs: {whole.split(' ', 1)[1]}" in lines
+    assert not [line for line in lines if "by design" in line]
+    assert not [line for line in lines if "only its database tests ran" in line]
+
+
 def test_the_apply_line_is_told_apart_from_the_shadow_lines():
     """Only the selector's own CI_DATABASE_APPLY line counts, and no shadow
     pattern matches it nor it a shadow line."""

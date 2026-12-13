@@ -646,24 +646,38 @@ def test_only_the_cleanup_worker_deletes_a_review_record(both):
         ReviewRun.objects.filter(pk=identifier).delete()
 
 
+@pytest.mark.parametrize("kind", ["plan", "addition"])
 def test_a_testing_record_made_after_cleanup_is_left_for_the_final_check(
-    response_service,
+    response_service, kind
 ):
-    """The final check sees a Testing record the completed cleanup could not."""
+    """The final check sees a Testing record the completed cleanup could not:
+    an update plan, or a change the parish added, which names only its
+    Family and is looked up without reading the other Families."""
     harness = response_service
     status = queued(harness)
     assert run(status)
     with work_transaction():
         assert not any_testing_record_left(harness.campaign.pk)
     with unguarded():
-        PublicationPlan.objects.create(
-            campaign=harness.campaign,
-            source_snapshot=harness.snapshot,
-            organization_id=1,
-            testing=True,
-            request_key=uuid4(),
-            actor_id=uuid4(),
-        )
+        if kind == "plan":
+            PublicationPlan.objects.create(
+                campaign=harness.campaign,
+                source_snapshot=harness.snapshot,
+                organization_id=1,
+                testing=True,
+                request_key=uuid4(),
+                actor_id=uuid4(),
+            )
+        else:
+            CensusAddition.objects.create(
+                family=FamilyCampaign.objects.filter(campaign=harness.campaign)[0],
+                entity_kind="member",
+                entity_key="1",
+                field="nickname",
+                value="Pat",
+                request_key=uuid4(),
+                actor_id=uuid4(),
+            )
     with work_transaction():
         assert any_testing_record_left(harness.campaign.pk)
 
