@@ -68,7 +68,7 @@ from parishkit.stewardship.workflows.models import (
 
 from .cleanup_types import CleanupCategory as CleanupCategory
 from .cleanup_types import CleanupTarget as CleanupTarget
-from .credential_models import FamilySession, RehearsalEpoch
+from .credential_models import FamilyCampaign, FamilySession, RehearsalEpoch
 from .engagement_models import FamilyEngagement
 from .production_models import ProductionCleanupTarget
 from .production_storage import CleanupInventory
@@ -339,7 +339,36 @@ def any_testing_record_left(campaign_id):
     category, over ``ANSWER_CATEGORIES``.
     """
     queries = inventory_queries(campaign_id)
-    return any(queries[category].exists() for category in sorted(ANSWER_CATEGORIES))
+    # A parish-added change names only its Family, and its selection joins
+    # every Family; final readiness must read none (the load test), so this
+    # reads a Family only for an addition that exists. Its resolutions cannot
+    # outlive it.
+    additions = {
+        CleanupCategory.CENSUS_ADDITION,
+        CleanupCategory.CENSUS_ADDITION_RESOLUTION,
+    }
+    return _addition_left(campaign_id) or any(
+        queries[category].exists() for category in sorted(ANSWER_CATEGORIES - additions)
+    )
+
+
+def _addition_left(campaign_id):
+    """Whether a parish-added change of a Family with no live response is left."""
+    families = (
+        CensusAddition.objects.exclude(
+            family_id__in=Submission.objects.filter(mode="live").values("family_id")
+        )
+        .order_by()
+        .values_list("family_id", flat=True)
+        .distinct()
+    )
+    found = list(families)
+    return (
+        bool(found)
+        and FamilyCampaign.objects.filter(
+            pk__in=found, campaign_id=campaign_id
+        ).exists()
+    )
 
 
 def iter_inventory(campaign_id):
