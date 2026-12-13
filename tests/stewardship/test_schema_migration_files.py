@@ -725,6 +725,9 @@ FROZEN = {
     "0230_report_facts_takeover.sql": (
         "72bc81d6f25e2222007e8fa554cf2333e9fdc54835c98802d8e38dbd44343bfb"
     ),
+    "0233_testing_ministry_reads.sql": (
+        "735ddd192ba37085279e67f78a6409f15c222d16da298c006a0e84360302a054"
+    ),
 }
 
 

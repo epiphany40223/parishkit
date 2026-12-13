@@ -693,6 +693,12 @@ def test_the_swap_check_refuses_each_old_definition(tmp_path, name):
 # the safe context in place, which earlier files' reruns bring back older,
 # so its ``CLOSURE_REPLACED_ONLY`` entries take the place of 0194's and
 # 0225's and restore 0227's bodies.
+# 0233 (#3151) creates five plain reads, the answers-scoped twins of the
+# follow-up, Ministry report and packet selections (``SCOPED_MINISTRY_READS``),
+# and replaces nothing. Its closing check runs them, so they need 0131's
+# request columns, which ``CLOSURE_ALTERED`` puts back after the created
+# objects: like 0228, ``swap_pending`` drops them itself and runs its file
+# again whole last.
 # The columns 0185 (#2202) adds, by table.
 SERIES_IN_FORCE_COLUMNS = (
     ("stewardship_daily_fact_set", "pledge_edits"),
@@ -1316,6 +1322,19 @@ CLOSURE_CREATED = {
         "0025_carry_send_stop",
     ),
 }
+# 0233's five functions (#3151); see the note above CLOSURE_CREATED.
+SCOPED_MINISTRY_READS = (
+    "public.stewardship_ministry_followup_v3("
+    "uuid,jsonb,boolean,bigint[],uuid,text,uuid,uuid,integer,integer)",
+    "public.stewardship_ministry_followup_v4("
+    "uuid,jsonb,uuid,text,uuid,uuid,integer,integer)",
+    "public.stewardship_ministry_report_v5("
+    "uuid,jsonb,boolean,bigint[],text,uuid,integer,text,integer,integer)",
+    "public.stewardship_ministry_report_v6("
+    "uuid,jsonb,uuid,text,uuid,integer,text,integer,integer)",
+    "public.stewardship_ministry_packet_v2("
+    "uuid,bigint[],boolean,boolean,bigint[],text,uuid)",
+)
 
 
 # The CLOSURE_TABLES entries that are views: the report email completion
@@ -2804,6 +2823,10 @@ def swap_pending():
         # 0228's function (#3018), which a full migration in the test creates
         # again; ``finally`` reinstalls the file last.
         cursor.execute("DROP FUNCTION public.stewardship_pledges_authorized_v1(uuid)")
+        # 0233's (#3151), which a full migration in the test creates again
+        # too; ``finally`` runs its file again last.
+        for function in SCOPED_MINISTRY_READS:
+            cursor.execute(f"DROP FUNCTION {function}")
         for statement in (
             *before_bounce_report(),
             *before_digest_funnel_charts(),
@@ -2938,6 +2961,15 @@ def swap_pending():
             module = sys.modules[
                 loader.disk_migrations[
                     ("stewardship_accounts", "0047_family_pledges")
+                ].__module__
+            ]
+            cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
+            # 0233 (#3151), after everything its closing check reads is back.
+            for function in SCOPED_MINISTRY_READS:
+                cursor.execute(f"DROP FUNCTION IF EXISTS {function}")
+            module = sys.modules[
+                loader.disk_migrations[
+                    ("stewardship_reports", "0063_testing_ministry_reads")
                 ].__module__
             ]
             cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
