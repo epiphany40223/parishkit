@@ -544,7 +544,7 @@ builds, an `Enum`'s `__init__`, `__new__` and `_generate_next_value_`
 (run as the class is created, with the functions they call), a function
 decorated with the file's own code (`@run_now` may call it), and every
 def sharing a qualified name (a property's getter beside its setter,
-`if`/`else` defs, a redefinition). Its work is capped at 30 seconds over
+`if`/`else` defs, a redefinition). Its work is capped at 120 seconds over
 one diff's files (`IMPORT_BUDGET_SECONDS`), the cross-module scan
 included; a spent cap, a file the scan cannot parse, or an error in it
 runs the whole group, and the logged reason names the cap and the time
@@ -571,7 +571,7 @@ stored (a URL pattern's view, a table of handlers, a `sorted` key, a
 lambda's body), or called from a nested function's body, is not followed,
 nor is a call on another module's object (`service.run()`) or on a call's
 result. The scan costs about 10 seconds once per run and counts against
-the same 30-second cap.
+the same 120-second cap.
 Every git and gh call has a one-minute limit and the whole selection a
 six-minute budget, inside the step's ten minutes; a kill or a spent budget
 is logged with its limit and elapsed time and runs the whole group, as does

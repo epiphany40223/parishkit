@@ -225,7 +225,9 @@ MODULE_BUDGET_SECONDS = 60
 # global_change's import-time class check (#3023) caps its pure-Python work
 # at this, totalled over every file one diff judges. Past it, each further
 # file runs the whole group with a reason naming the cap and the time spent.
-IMPORT_BUDGET_SECONDS = 30
+# One scan of the tree for code run once per process takes about 21 s in the
+# Linux image on a fast Mac, and more on a busy CI runner (#2844).
+IMPORT_BUDGET_SECONDS = 120
 # Each database run's record of prepared-snapshot use (#2742), beside its
 # tests.json: one JSON object per line with the snapshot's ``key``, the
 # coverage ``context`` (``<nodeid>|<phase>``) of the test phase that built or
