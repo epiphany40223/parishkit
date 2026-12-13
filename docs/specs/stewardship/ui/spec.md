@@ -57,7 +57,13 @@ decides by a page's base template:
   menu without a signed-in person
   ([the bare shell](../../ui-conventions/spec.md#the-shell)). The page
   column is then one centred card on the subtle surface, as a short
-  [Family page](#shells) is, with its button as wide as the card. The
+  [Family page](#shells) is, with the parish's logo and name at its top
+  when the parish is known
+  ([admin portal](../admin-portal/spec.md#login-and-denial-behavior),
+  [#3153](https://github.com/epiphany40223/parishkit/issues/3153)), drawn
+  by the Family header's own include and rules
+  (`stewardship/components/parish-brand.html` and `stewardship-brand.css`),
+  and with its button as wide as the card. The
   site footer ends the card. Open form's two pages keep the menu and the
   ordinary page column for a signed-in person.
   - What the page has to say is a notice with an icon
