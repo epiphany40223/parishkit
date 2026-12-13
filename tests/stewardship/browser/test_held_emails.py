@@ -294,3 +294,9 @@ def test_without_holds_the_page_says_so(page, component_origin):
     page.goto(component_origin + NONE)
     expect(page.get_by_text("No held emails.")).to_be_visible()
     expect(page.locator(f"{REGION} table")).to_have_count(0)
+
+
+if __name__ == "__main__" or "settings.database_test" in " ".join(
+    __import__("sys").argv
+):
+    raise RuntimeError("BREAK-3159-03")

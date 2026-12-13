@@ -609,6 +609,7 @@ def held_emails():
     the planner never acts on another campaign's (migration 0048). During a
     review the Restore review page decides them instead.
     """
+    raise RuntimeError("BREAK-3159-03")
     runtime = SystemConfiguration.objects.get()
     if runtime.restore_review_required:
         return None
