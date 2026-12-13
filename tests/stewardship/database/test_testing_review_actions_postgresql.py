@@ -14,6 +14,7 @@ or Start go-live waits for it, and neither is lost to a deadlock. Frozen
 migration 0235's closing check refuses each guard it replaced.
 """
 
+import contextlib
 import re
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
@@ -77,6 +78,7 @@ from parishkit.stewardship.workflows.models import (
 )
 
 from ..census_factory import address
+from ..census_factory import member as new_member
 from . import source_builders
 from .auth_builders import signed_in, unguarded
 from .cleanup_builders import queued, run
@@ -151,16 +153,23 @@ def all_ids(table):
         return {row[0] for row in cursor.fetchall()}
 
 
-def answer(harness, *, name="Requested", leave=(4,)):
+def answer(harness, *, name="Requested", leave=(4,), added=False):
     """The Family's Testing response: Member 3's first name (Automatic) and
     prefix, a new home address (both By hand), and Member 3 asking to join
-    Food pantry (9) and, with ``leave``, leave Ministry 4."""
+    Food pantry (9) and, with ``leave``, leave Ministry 4; with ``added``, a
+    New Member too."""
     with web_login():
         form = load_form(harness)
         answers = answers_for(form)
         answers["members"]["3"] |= {"first_name": name, "prefix": "Dr."}
         answers["family"]["home_address"] = address(line1="9 Census Way")
         answers["ministries"]["members"]["3"] = {"join": [9], "leave": list(leave)}
+        if added:
+            key = str(uuid4())
+            answers["proposed_members"][key] = new_member(
+                first_name="New", last_name="Person", birth_date="2010-01-01"
+            )
+            answers["ministries"]["proposed_members"][key] = {"join": []}
         return respond(harness, form, answers)
 
 
@@ -622,6 +631,88 @@ def test_an_ended_rehearsals_items_take_no_decision(response_service, google, ag
     status, body = decide(browser, CENSUS, add_form())
     assert status == 200, body[:400]
     assert CensusAddition.objects.count() == 2
+
+
+def test_rehearsals_never_share_their_items(response_service, google):
+    """What a decision compares its item with, or is made in place of, is of
+    its own rehearsal. An ended rehearsal's ignored items are never replaced
+    by the current one's Add, and its request for a Ministry and its New
+    Member's Member ID never block the current one's: each of the four SQL
+    guards that compares them says so."""
+    harness, before, join_before, _leave = rehearsed(response_service, added=True)
+    browser, _ = signed_in()
+    route = reverse("admin:ministry_report")
+
+    def decided(page, item, *steps):
+        """Take ``steps`` (an action, its fields) on ``item`` over HTTP."""
+        for action, fields in steps:
+            status, body = decide(browser, page, decide_form(item, action, **fields))
+            assert status == 200, (action, body[:400])
+            item.refresh_from_db()
+
+    entered = (("accept", {}), ("entered_by_hand", {"value_member": "8"}))
+    decided(CENSUS, before["home_address"], ("ignore", {}))
+    decided(CENSUS, before["new_member"], *entered)
+    decided(route, join_before, ("ignore", {}))
+    end_rehearsal(harness, again=True)
+    client, response = login(harness.code)
+    harness = replace(harness, client=client, request=response.wsgi_request)
+    second = answer(harness, name="Second", leave=(), added=True)
+    now = {row.field: row for row in second.proposedchange_set.all()}
+    join = MinistryRequest.objects.get(submission=second)
+    assert now["new_member"].entity_key != before["new_member"].entity_key
+
+    # The ended rehearsal's New Member keeps Member ID 8, and its open leave
+    # of Ministry 4 stays: neither stands in the way.
+    decided(CENSUS, now["new_member"], *entered)
+    assert now["new_member"].execution == "resolved_external"
+    decided(route, join, ("edit", {"value": "4"}))
+    assert join.reviewed_ministry_duid == 4
+    decided(route, join, ("back_to_review", {}), ("ignore", {}))
+    decided(CENSUS, now["home_address"], ("ignore", {}))
+
+    staff = actor(harness, ("staff",), ()).identity
+    for replaced, message in (
+        ((now["home_address"], join), None),
+        (
+            (before["home_address"], join),
+            "Census addition replaces no ignored change",
+        ),
+        (
+            (now["home_address"], join_before),
+            "replaces only the same Member's ignored request",
+        ),
+    ):
+        change, request = replaced
+        with (
+            task_login(ServiceRole.WEB, exact=True, reconnect=True),
+            pytest.raises(DatabaseError, match=message)
+            if message
+            else contextlib.nullcontext(),
+            work_transaction(),
+        ):
+            CensusAddition.objects.create(
+                family=second.family,
+                entity_kind="member",
+                entity_key="3",
+                field="nickname",
+                value="Bo",
+                in_place_of=change,
+                request_key=uuid4(),
+                actor_id=staff,
+            )
+            MinistryRequest.objects.create(
+                submission=second,
+                entity_kind="member",
+                entity_key="3",
+                ministry_duid=4,
+                action="leave",
+                state="new",
+                parish_added=True,
+                added_in_place_of=request,
+                actor_id=staff,
+            )
+            transaction.set_rollback(True)
 
 
 def refresh(harness, *, joined=False, **member):
