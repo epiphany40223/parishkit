@@ -261,6 +261,7 @@
 !src/parishkit/stewardship/schema/migrations/0232_testing_review_cleanup.sql
 !src/parishkit/stewardship/schema/migrations/0233_testing_ministry_reads.sql
 !src/parishkit/stewardship/schema/migrations/0234_testing_pledge_reads.sql
+!src/parishkit/stewardship/schema/migrations/0235_testing_review_actions.sql
 !src/parishkit/stewardship/schema/due_work_health.sql
 !src/parishkit/stewardship/schema/family_dispatch.sql
 !src/parishkit/stewardship/schema/production.sql

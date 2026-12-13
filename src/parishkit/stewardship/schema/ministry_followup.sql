@@ -42,7 +42,8 @@ BEGIN
     PERFORM pg_advisory_xact_lock(736220,1);
     SELECT * INTO target FROM stewardship_ministry_request WHERE id=NEW.request_id FOR UPDATE;
     SELECT campaign_id INTO campaign FROM stewardship_submission
-        WHERE id=target.submission_id AND mode='live';
+        WHERE id=target.submission_id
+          AND public.stewardship_answers_open_v1(rehearsal_epoch_id,campaign_id);
     -- Cancelled and superseded requests are immutable, and a successor
     -- created by the Family invalidates every form bound to this request. A
     -- resolved or closed request changes only by going back to review,
@@ -125,7 +126,8 @@ BEGIN
                JOIN stewardship_submission history ON history.id=other.submission_id
                JOIN stewardship_submission own ON own.id=target.submission_id
                WHERE other.id<>target.id AND history.family_id=own.family_id
-                 AND history.campaign_id=own.campaign_id AND history.mode='live'
+                 AND history.campaign_id=own.campaign_id AND history.mode=own.mode
+                 AND history.rehearsal_epoch_id IS NOT DISTINCT FROM own.rehearsal_epoch_id
                  AND other.entity_kind=target.entity_kind
                  AND other.entity_key=target.entity_key
                  AND NEW.reviewed_ministry_duid IN (other.ministry_duid,

@@ -737,6 +737,9 @@ FROZEN = {
     "0234_testing_pledge_reads.sql": (
         "ba3811ce9df5d35c9914205f0a6bb74a0154bd39becf149abe2ab16af69743c9"
     ),
+    "0235_testing_review_actions.sql": (
+        "df84e51b88daf4a4e190b44c6eed0ee58d7cb9f39701850339ac170f7d4b7450"
+    ),
 }
 
 
