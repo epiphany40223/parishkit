@@ -17,21 +17,25 @@ from parishkit.stewardship.reports.models import CampaignDailyFactSet
 from parishkit.stewardship.reports.report_email_models import ReportEmailSnapshot
 
 from ..export_urls import export_action
-from .auth_builders import signed_in, unguarded
+from .auth_builders import signed_in
 from .campaign_builders import campaign_clock
 from .report_builders import DAILY_INSTANT as INSTANT
 from .report_builders import add_digest, allocated
 from .task_logins import task_login
 from .test_export_views_postgresql import post, restricted_download_pool
-from .test_family_mail_preparation_postgresql import family_mail  # noqa: F401
 from .test_report_selection_postgresql import pointer
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
 
 @pytest.fixture
-def http_scenario(family_mail, google):  # noqa: F811
-    """Use a complete census capture, not the storage-only fact fixture."""
+def http_scenario(live_response_service, google):
+    """Use a complete census capture, not the storage-only fact fixture.
+
+    The site is in Production: a Testing report email stores no calculation
+    (#3151), and the dashboard shows what the site's mode says (#2324).
+    """
+    harness = live_response_service
     with campaign_clock(INSTANT):
         # A Daily report's send pins a complete fact set (#1786): today's
         # campaign Families (#2331), beside the historical one its Compared
@@ -39,9 +43,9 @@ def http_scenario(family_mail, google):  # noqa: F811
         # historical one, which these tests read with scope=historical (the
         # dashboard's default is today's campaign Families since #2324).
         identifier = add_digest(
-            family_mail.service.store, family_mail.campaign, comparison=True
+            harness.service.store, harness.campaign, comparison=True
         )
-        preparation = allocated(family_mail, identifier=identifier)
+        preparation = allocated(harness, identifier=identifier)
         pinned = ReportEmailSnapshot.objects.get(preparation=preparation).fact_set
         facts = CampaignDailyFactSet.objects.get(
             campaign_id=pinned.campaign_id,
@@ -53,13 +57,8 @@ def http_scenario(family_mail, google):  # noqa: F811
             through_date=pinned.through_date,
             state="ready",
         )
-        # The dashboard shows what the site's mode says (#2324): in
-        # Production mode its statistics, chart and export, rather than the
-        # fixture's rehearsal.
-        with unguarded():
-            SystemConfiguration.objects.update(mode="production")
         browser, _ = signed_in()
-        yield (family_mail.service.store, None, facts, None), browser
+        yield (harness.service.store, None, facts, None), browser
 
 
 def read(browser, path, **headers):
