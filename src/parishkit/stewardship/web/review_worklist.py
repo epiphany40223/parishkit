@@ -970,6 +970,10 @@ class Worklist:
     # its table's cells even when the reader may no longer decide in bulk
     # (a held campaign); None is the table's own choice (``selectable``).
     select_column: bool | None = None
+    # The rows are the current Testing rehearsal's answers (#3151): the
+    # table region opens with the shared Testing answers notice, and no row
+    # offers an action (``build``) until Testing answers can be reviewed.
+    testing: bool = False
 
     max_bulk = MAX_BULK
 
@@ -1083,6 +1087,7 @@ def build(
     address="",
     silent=frozenset(),
     add_body=ADD_BODY,
+    testing=False,
     **templates,
 ):
     """The ``worklist`` for one reader of one page of ``stream``'s rows.
@@ -1110,11 +1115,19 @@ def build(
     no note (a Ministry roster tick, R39 finding 2): their dialogs show no
     note, and the stream's service refuses one. ``templates`` takes the
     stream's ``filters_template``, ``editor_template``, ``add_template`` and
-    ``export_template``.
+    ``export_template``. ``testing`` says the rows are the current Testing
+    rehearsal's answers (#3151): they are listed read-only, so the reader is
+    offered no row icon, selection, bulk action or Add, whatever their roles
+    (the services refuse a Testing item too), and the table says why.
     """
     stream = Stream(stream)
     columns = tuple(columns)
     silent = frozenset(silent)
+    if testing:
+        # Testing answers can't be reviewed yet: no action is drawn at all,
+        # as for a held campaign (conditional fields), and the shared notice
+        # above the table gives the reason.
+        roles = frozenset()
     decorated = [_decorate(stream, row, roles, prefix, columns, silent) for row in rows]
     add = may_add(stream, roles) and templates.get("add_template") is not None
     return Worklist(
@@ -1136,6 +1149,7 @@ def build(
         bulk_too_many=len(decorated) > MAX_BULK,
         address=address,
         add_body=add_body,
+        testing=testing,
         **templates,
     )
 

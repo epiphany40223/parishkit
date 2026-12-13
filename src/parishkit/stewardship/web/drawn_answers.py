@@ -42,6 +42,16 @@ class AnswersChanged(Exception):
     """An in-place read's page was drawn with other answers than count now."""
 
 
+class TestingExport(Exception):
+    """A download of Testing answers, which a review page does not offer.
+
+    While the site is in Testing mode a review worklist lists the current
+    rehearsal's answers read-only, with its export unavailable (a file of
+    Testing answers would not say so yet, #3151); its download view refuses
+    one sent anyway with this, answered as the page's own refusal.
+    """
+
+
 def check(request, scope):
     """Raise ``AnswersChanged`` if an in-place read names another scope.
 

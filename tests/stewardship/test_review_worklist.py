@@ -368,6 +368,35 @@ def test_too_many_rows_turn_the_bulk_bar_off():
     assert [kind for kind, _, _ in built.dialogs] == ["decide"]
 
 
+def test_testing_answers_are_listed_with_no_action_under_the_notice():
+    """A worklist of the current Testing rehearsal's answers (#3151): every
+    row is listed with no icon, box, bulk button or Add, whatever the
+    reader's roles, and the table region opens with the shared notice."""
+    from django.template.loader import render_to_string
+
+    table = paginate(rows(), {"size": "25"}, carry=[("stage", "all")])
+    built = made(shown=table.rows, testing=True, add_template="stewardship/x.html")
+    assert built.testing and len(built.rows) == 3
+    assert all(row["icons"] == [] and row["kinds"] == "" for row in built.rows)
+    assert built.bulk == [] and not built.add and not built.selectable
+    assert [kind for kind, _, _ in built.dialogs] == ["decide"]
+    html = render_to_string(
+        "stewardship/components/review-worklist.html",
+        {"worklist": built, "table": table, "csrf_token": "x"},
+    )
+    region = html.split(f'id="{table.anchor}"')[1]
+    assert region.index("data-testing-answers") < region.index("<table")
+    assert "can't be reviewed yet" in region or "can&#x27;t be reviewed yet" in region
+    for absent in ("data-row-action", "data-select-row", "data-bulk-action"):
+        assert absent not in html, absent
+    # The same rows drawn for live answers carry no notice.
+    live = render_to_string(
+        "stewardship/components/review-worklist.html",
+        {"worklist": made(shown=table.rows), "table": table, "csrf_token": "x"},
+    )
+    assert "data-testing-answers" not in live and "data-row-action" in live
+
+
 def test_the_template_draws_selected_icons_and_the_filters_open():
     """The rendered worklist: Stage filter outside any disclosure, a box
     only on rows with a bulk action; the latest selected icon pressed and
