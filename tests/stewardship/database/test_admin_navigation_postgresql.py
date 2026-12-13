@@ -151,6 +151,7 @@ def test_campaign_pages_show_breadcrumbs_and_highlight_the_sidebar(
 
 def flow_steps(body):
     """The step indicator's labels and the current step, from a rendered page."""
+    raise RuntimeError("BREAK-3159-06")
     body = body.decode()
     if 'class="flow-steps"' not in body:
         return None
