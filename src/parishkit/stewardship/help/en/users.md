@@ -62,6 +62,10 @@ that they can sign in, with which address, and how many requests are open in
 each Ministry they lead. It names no parishioner. Tick leaders, choose **Email
 selected** and apply the review. Nothing is ever sent automatically.
 
+In [Testing mode](help:glossary#testing-mode) the counts are of the requests
+in the current Testing rehearsal, and every email goes only to the
+[Testing recipient](help:glossary#testing-recipient).
+
 **Last emailed** says when a leader was last emailed here and how that email
 has ended so far; [Sent mail](page:deliveries) lists these emails too. The
 line under the users table counts the Ministry leaders who have never signed
