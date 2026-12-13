@@ -91,7 +91,7 @@ def test_kept_days_give_the_saved_copy_the_same_figures():
 
 def test_a_testing_email_draws_its_funnel():
     """A Testing report's funnel is drawn and kept as a Production one's is,
-    with no note in its place."""
+    with no note in its place; its entry also says whose answers it counted."""
     blocks = [{"block": "response_funnel", "version": 1, "options": {}}]
     document = ReportDocument(
         send_id=uuid4(),
@@ -103,7 +103,8 @@ def test_a_testing_email_draws_its_funnel():
         funnel=metrics(),
     )
     production = replace(document, mode="production")
-    assert capture_report(document, blocks) == capture_report(production, blocks)
+    (kept,), (live,) = (capture_report(item, blocks) for item in (document, production))
+    assert "answers" not in live and kept == live | {"answers": "testing"}
     drawn, live = (
         compile_report(
             item,

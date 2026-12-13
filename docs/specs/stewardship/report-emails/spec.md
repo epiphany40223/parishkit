@@ -862,7 +862,9 @@ case after the dash, for example "Annual campaign — daily report, October 6,
 Right after a send records its inputs (its as-of moment and its source,
 held on its preparation), the compiler captures a report snapshot: the
 report's values as of that revision, the fact-generation pin, the frozen
-recipient cohort, and, per block, `{block, version, data}`, the block's captured data as versioned JSON.
+recipient cohort, and, per block, `{block, version, data}`, the block's captured data as versioned JSON
+(in a Testing send also `answers: testing`, which says that it counted the
+rehearsal's answers, [Testing figures](#testing-figures)).
 Every email, retry and saved copy of the send is drawn from that snapshot,
 so a later change to a block's code, a report's configuration or the
 campaign's data never changes what a send said, and an old saved copy keeps
@@ -1770,7 +1772,9 @@ says what the email said however much later it is opened. In order:
   daily report page shows it; how it was sent (Scheduled, Send now, or
   Recovery, with the days a recovery send covers). A Testing send says in a
   notice that it was sent in Testing mode, that it counts the rehearsal's
-  Testing answers and that going live deletes the copy.
+  Testing answers (only when the snapshot recorded that it did: a send made
+  before [#3151](https://github.com/epiphany40223/parishkit/issues/3151)
+  counted live answers) and that going live deletes the copy.
 - **Recipients:** by kind. Users by name; groups by name with how many
   people they reached; outside addresses listed for Administrators, while
   Staff see only how many there were.

@@ -45,6 +45,8 @@ class CopyFacts:
     ``as_of`` (the capture moment) is shown in the browser's zone.
     ``covers`` names a recovery send's days ("October 4 through October 6,
     2026"), else "". ``recipients`` is ``recipients_by_kind``'s mapping.
+    ``counts_testing`` is whether the send recorded that it counted Testing
+    answers (``capture_report``); a Testing send made before #3151 did not.
     """
 
     title: str
@@ -55,6 +57,7 @@ class CopyFacts:
     covers: str
     mode: str
     recipients: dict
+    counts_testing: bool = False
 
     @property
     def as_of_line(self):
@@ -178,6 +181,9 @@ def copy_facts(snapshot, preparation, *, administrator):
             snapshot.recipients,
             version_user_names(snapshot.configuration),
             administrator=administrator,
+        ),
+        counts_testing=any(
+            entry.get("answers") == "testing" for entry in snapshot.blocks
         ),
     )
 

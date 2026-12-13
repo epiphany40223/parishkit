@@ -52,6 +52,7 @@ from parishkit.stewardship.reports import report_email_test, testing_figures
 from parishkit.stewardship.reports.models import CampaignDailyFactSet
 from parishkit.stewardship.reports.report_email_capture import observe, open_requests
 from parishkit.stewardship.reports.report_email_copy import copy_document
+from parishkit.stewardship.reports.report_email_copy_views import _linkable
 from parishkit.stewardship.reports.report_email_list import report_records
 from parishkit.stewardship.reports.report_email_models import (
     ReportEmailPreparation,
@@ -128,8 +129,9 @@ def answer(harness, duid, text):
 @pytest.fixture
 def answered(funnel, google):
     """Five campaign Families: DUID 11 answered in an earlier rehearsal whose
-    records wait for cleanup, DUID 1 in the current one, and DUID 12 has a
-    (forged) live answer. Returns (harness, the current rehearsal's answer,
+    records wait for cleanup, DUID 1 in the current one, and DUIDs 12 and 13
+    have a (forged) live answer each, so that no scope counts the same number
+    as another. Returns (harness, the current rehearsal's answer,
     tomorrow morning's clock)."""
     harness, _first = funnel
     answer(harness, 11, EARLIER)
@@ -137,16 +139,17 @@ def answered(funnel, google):
     release_rehearsal_gate(campaign_id=harness.campaign.pk, admit=lambda *args: True)
     rehearse(harness.campaign)
     current = answer(harness, 1, WRITTEN)
-    other = FamilyCampaign.objects.get(campaign=harness.campaign, family_duid=12)
-    with unguarded():
-        live = live_submission(current, other)
-        with connection.cursor() as cursor:
-            cursor.execute(
-                "UPDATE stewardship_submission SET answers=answers||%s::jsonb "
-                "WHERE id=%s",
-                [json.dumps({"additional_information": LIVE}), live.pk],
-            )
-    assert Submission.objects.filter(campaign=harness.campaign).count() == 3
+    for later, duid in enumerate((12, 13), start=1):
+        other = FamilyCampaign.objects.get(campaign=harness.campaign, family_duid=duid)
+        with unguarded():
+            live = live_submission(current, other)
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "UPDATE stewardship_submission SET answers=answers||%s::jsonb, "
+                    "campaign_sequence=campaign_sequence+%s WHERE id=%s",
+                    [json.dumps({"additional_information": LIVE}), later, live.pk],
+                )
+    assert Submission.objects.filter(campaign=harness.campaign).count() == 4
     harness.campaign.refresh_from_db()
     zone = ZoneInfo(harness.campaign.active_configuration.timezone)
     tomorrow = database_now().astimezone(zone).date() + timedelta(days=1)
@@ -254,6 +257,20 @@ def test_a_testing_report_counts_the_current_rehearsal_and_go_live_deletes_it(
     assert WRITTEN in body and "Current actionable request" in body
     assert f"/{current.family_id}/" in body
     assert reverse("admin:information_item", args=[current.pk]) in body
+
+    # A copy made before its entries said whose answers they counted does not
+    # claim to count the rehearsal's.
+    with unguarded(), connection.cursor() as cursor:
+        cursor.execute(
+            "UPDATE stewardship_report_email_snapshot SET blocks=(SELECT "
+            "jsonb_agg(entry-'answers' ORDER BY position) FROM jsonb_array_elements"
+            "(blocks) WITH ORDINALITY x(entry,position)) WHERE id=%s",
+            [snapshot.pk],
+        )
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        body = unescape(browser.get(path).content.decode())
+    assert "It counts the rehearsal" not in body
+    assert "to the Testing recipient. Going live deletes this copy." in body
 
     # Send a test to me draws the same, and goes to the Testing recipient.
     with campaign_clock(morning):
@@ -534,8 +551,15 @@ def test_send_now_before_the_start_counts_the_draft_answers(early, as_of):
         (first + timedelta(days=index)).isoformat() for index in range(len(days))
     ]
     assert (days[0]["first_responses"], days[-1]["cumulative_responses"]) == (1, 1)
-    # Its saved copy derives the same report day.
+    # Its saved copy derives the same report day, and links its Families only
+    # while the rehearsal it counted is the one that counts.
     assert reported_day(preparation) == last
+    snapshot = ReportEmailSnapshot.objects.get(preparation=preparation)
+    assert _linkable(snapshot, preparation)
+    invalidate_rehearsal(campaign_id=harness.campaign.pk, admit=lambda *args: True)
+    release_rehearsal_gate(campaign_id=harness.campaign.pk, admit=lambda *args: True)
+    rehearse(harness.campaign)
+    assert not _linkable(snapshot, preparation)
 
 
 def with_answers(form):
