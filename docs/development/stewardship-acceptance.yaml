@@ -71,6 +71,7 @@ sections:
     "ParishSoft refresh reconciliation": [DAT-03, DAT-08]
     "Review and publication": [DAT-09]
     "Retention and deletion": [DAT-09, OPS-07]
+    "Testing records deleted at go-live": [DAT-09, OPS-07]
   admin-portal/spec.md:
     "Login and denial behavior": [ADM-01]
     "Bootstrap and first-Admin wizard": [ADM-02]
