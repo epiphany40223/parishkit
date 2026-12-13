@@ -420,6 +420,27 @@ def test_the_dashboard_counts_the_rehearsal(found, google):
     rehearsal, for both populations; nothing is stored as a calculation."""
     from parishkit.stewardship.reports.models import CampaignDailyFactSet
 
+    # An ended rehearsal's answer of the Family with the live one, which no
+    # answer of the current rehearsal hides.
+    other = found.live.family_id
+    epoch = found.earlier.rehearsal_epoch_id
+    with unguarded():
+        clone(
+            "stewardship_submission",
+            found.sent.pk,
+            family_id=other,
+            baseline_id=clone(
+                "stewardship_family_form_baseline",
+                found.sent.baseline_id,
+                family_id=other,
+                rehearsal_epoch_id=epoch,
+                prior_submission_id=None,
+            ),
+            rehearsal_epoch_id=epoch,
+            prior_submission_id=None,
+            annual_pledge=4444,
+            campaign_sequence=2000,
+        )
     admin, _signed = signed_in()
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
         for population in ("historical", "current"):
@@ -429,6 +450,7 @@ def test_the_dashboard_counts_the_rehearsal(found, google):
             assert b'aria-label="Population"' in body
             assert b'id="participation-chart"' in body
             assert b"2,222" in body and b"1,111" not in body and b"3,333" not in body
+            assert b"4,444" not in body and b"6,666" not in body
             assert b'name="rehearsal"' in body and b"fact_set_id" not in body
             assert b"data-live-url" not in body
     # The page reads the statistics and the chart, so it records that too.
@@ -527,7 +549,15 @@ def test_go_live_deletes_testing_exports_and_keeps_production_ones(
             )
             assert python == {row[0] for row in cursor.fetchall()}
     assert python == {row.pk for row in made.values()} | {stopped.pk, twin}
-    # Only the cleanup worker deletes one.
+    # Only the cleanup worker deletes one: the rule itself says no outside its
+    # checkpoint, whatever the records made from the request answer.
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT bool_or(stewardship_export_record_purged_v1("
+            "'stewardship_export_request',to_jsonb(r))) "
+            "FROM stewardship_export_request r"
+        )
+        assert cursor.fetchone() == (False,)
     with (
         pytest.raises(IntegrityError, match="Export history is immutable"),
         work_transaction(),
