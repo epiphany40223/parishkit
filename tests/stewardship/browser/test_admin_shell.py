@@ -234,10 +234,10 @@ def test_the_js_panel_shows_without_javascript(browser_engine, component_origin)
 
 
 # Classic pages of different kinds, each now in the shell (#2662): a list
-# with its state choice, a form, a dense table, a setup step, and a
-# confirmation dialog's worth of buttons. Each is swapped for a page still
-# classic when the revamp's group that holds it converts (#2420); each line
-# names its group.
+# with its state choice, a form, a setup step, and a confirmation dialog's
+# worth of buttons. Each is swapped for a page still classic when the
+# revamp's group that holds it converts (#2420); each line names its group.
+# System logs, the dense table, converted (#3074).
 CLASSIC = (
     # Background work, a list with its state choice: System (A8, #3074). It
     # took Ministries' place once Ministries, the last classic page of tabs,
@@ -246,8 +246,6 @@ CLASSIC = (
     # Parish settings, the form: Parish data (A6, #3072). It took Share
     # options' place once Share options converted (#2774).
     "/parish-dialog",
-    # System logs, the dense table: System (A8, #3074).
-    "/logs",
     # A setup step, the setup wizard (A9, #3075).
     "/setup-check-failed",
     # Slack's Integration settings, the review dialog with its form's Save
@@ -443,7 +441,7 @@ def test_a_target_brought_into_view_clears_the_top_bar(page, component_origin, w
     scrollIntoView (or focus, or a fragment) brings into view stops below
     it, never under it (scroll-padding-top); wider, with no bar, it reaches
     the window's top."""
-    open_classic(page, component_origin, "/logs", width)
+    open_classic(page, component_origin, "/setup-check-failed", width)
     page.evaluate("document.querySelector('main').style.minHeight = '4000px'")
     page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
     heading = page.locator("main h1")

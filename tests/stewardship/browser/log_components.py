@@ -159,6 +159,7 @@ def components(context, admin):
         action="/logs",
         linked=False,
         refusal=None,
+        depth_limited=False,
     ):
         """Render the production context builder's output, as the view does.
 
@@ -167,6 +168,7 @@ def components(context, admin):
         ``linked`` draws the page as a followed link's answer (#536).
         ``refusal`` draws it refused at a field (a ``FilterError``, #1332):
         the form shows what was sent, the rest ``query``, the unfiltered one.
+        ``depth_limited`` draws the last page paging reaches.
         """
         table = log_table(
             query, rows, through=moment, action=action, number=number, total=total
@@ -185,6 +187,7 @@ def components(context, admin):
                 query,
                 table,
                 linked=linked,
+                depth_limited=depth_limited,
                 ministries=MINISTRIES,
                 sent=refusal and refusal.query,
             )
@@ -272,6 +275,19 @@ def components(context, admin):
     # rather than setting Type's minimum width.
     named[2] = named[2] | {"event": "credential_cipher_batch_migrated"}
     result["/logs-names"] = ("text/html", page(everything, named, total=30))
+
+    # The last page paging reaches, its Critical entry made by a user: the
+    # depth notice, and a linked Name on the highlighted row.
+    result["/logs-depth"] = (
+        "text/html",
+        page(
+            older,
+            [row | {"actor": NAMED_ACTORS[0]} for row in [*operational[4:], audit[1]]],
+            number=2,
+            total=27,
+            depth_limited=True,
+        ),
+    )
 
     # The page as the in-place cross-links (#519 PR 3) need it: each answer
     # must be this same page, so it is served at the address its forms post
@@ -410,6 +426,15 @@ def components(context, admin):
                 },
             ),
         )
+    # The error page as the view answers it: no Admin chrome, since an
+    # unavailable database must not be read again to draw it.
+    result["/logs-error-bare"] = (
+        "text/html",
+        render_to_string(
+            "stewardship/logs-error.html",
+            {"message": MESSAGES[ErrorCode.UNAVAILABLE]},
+        ),
+    )
     # Any Admin page with the critical-events banner, whose System logs form
     # sends a From day with the browser's zone (#558).
     banner = admin | {
