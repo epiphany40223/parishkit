@@ -45,11 +45,10 @@
 # with Go 1.27.4 or newer ships (#2497).
 #
 # Analysis: https://github.com/epiphany40223/parishkit/issues/2450
-# Owner of these entries and their review date:
-# https://github.com/epiphany40223/parishkit/issues/2497
-# Owner of the 2026-12-02 Alpine OpenSSL and busybox group (temporary, until
+# Owner of every entry here and its review date, including the 2026-12-02
+# Alpine OpenSSL and busybox group that #2535 added (temporary, until
 # upstream rebuilds the image):
-# https://github.com/epiphany40223/parishkit/issues/2535
+# https://github.com/epiphany40223/parishkit/issues/2497
 
 ignore:
   # --- Caddy image (caddy:2.11.9-alpine): Alpine base packages ----------
@@ -170,78 +169,82 @@ ignore:
   # Go's crypto; only apk, curl/libcurl and busybox's ssl_client link
   # OpenSSL, and the container runs only `caddy run` and a busybox `nc -z`
   # healthcheck.
-  # Added 2026-12-02; review by 2026-12-16;
-  # https://github.com/epiphany40223/parishkit/issues/2535
+  # Re-checked 2026-12-13: the pinned index is still the newest
+  # caddy:2.11.9-alpine (and alpine:3.24 is still its 2026-11-05 build), the
+  # findings are unchanged, and the container still runs only `caddy run`
+  # and `nc -z`; busybox has no httpd applet and the image no /etc/init.d.
+  # Added 2026-12-02 (#2535); review by 2027-01-31;
+  # https://github.com/epiphany40223/parishkit/issues/2497
 
   # OpenSSL fixes in 3.5.9-r2 (CVE-2026-107493, CVE-2026-124709) and
   # 3.5.10-r0 (CVE-2026-84786, CVE-2026-107494, CVE-2026-121482), all High.
   - vulnerability: CVE-2026-107493
-    reason: &openssl-unloaded-1216 >-
+    reason: &openssl-unloaded-unbuilt >-
       Unreachable: no process in the Caddy container loads OpenSSL (Go TLS;
-      nc healthcheck). #2535, review by 2026-12-16.
+      nc healthcheck). #2535, review by 2027-01-31 (#2497).
     include-aliases: true
     package:
       name: libcrypto3
       version: 3.5.9-r0
       type: apk
   - vulnerability: CVE-2026-107493
-    reason: *openssl-unloaded-1216
+    reason: *openssl-unloaded-unbuilt
     include-aliases: true
     package:
       name: libssl3
       version: 3.5.9-r0
       type: apk
   - vulnerability: CVE-2026-124709
-    reason: *openssl-unloaded-1216
+    reason: *openssl-unloaded-unbuilt
     include-aliases: true
     package:
       name: libcrypto3
       version: 3.5.9-r0
       type: apk
   - vulnerability: CVE-2026-124709
-    reason: *openssl-unloaded-1216
+    reason: *openssl-unloaded-unbuilt
     include-aliases: true
     package:
       name: libssl3
       version: 3.5.9-r0
       type: apk
   - vulnerability: CVE-2026-84786
-    reason: *openssl-unloaded-1216
+    reason: *openssl-unloaded-unbuilt
     include-aliases: true
     package:
       name: libcrypto3
       version: 3.5.9-r0
       type: apk
   - vulnerability: CVE-2026-84786
-    reason: *openssl-unloaded-1216
+    reason: *openssl-unloaded-unbuilt
     include-aliases: true
     package:
       name: libssl3
       version: 3.5.9-r0
       type: apk
   - vulnerability: CVE-2026-107494
-    reason: *openssl-unloaded-1216
+    reason: *openssl-unloaded-unbuilt
     include-aliases: true
     package:
       name: libcrypto3
       version: 3.5.9-r0
       type: apk
   - vulnerability: CVE-2026-107494
-    reason: *openssl-unloaded-1216
+    reason: *openssl-unloaded-unbuilt
     include-aliases: true
     package:
       name: libssl3
       version: 3.5.9-r0
       type: apk
   - vulnerability: CVE-2026-121482
-    reason: *openssl-unloaded-1216
+    reason: *openssl-unloaded-unbuilt
     include-aliases: true
     package:
       name: libcrypto3
       version: 3.5.9-r0
       type: apk
   - vulnerability: CVE-2026-121482
-    reason: *openssl-unloaded-1216
+    reason: *openssl-unloaded-unbuilt
     include-aliases: true
     package:
       name: libssl3
@@ -255,7 +258,8 @@ ignore:
   - vulnerability: CVE-2026-140044
     reason: &busybox-httpd-initd >-
       Unreachable: the fix is to the OpenRC httpd init script; no OpenRC
-      or httpd runs in the Caddy container. #2535, review by 2026-12-16.
+      or httpd runs in the Caddy container. #2535, review by 2027-01-31
+      (#2497).
     include-aliases: true
     package:
       name: busybox
