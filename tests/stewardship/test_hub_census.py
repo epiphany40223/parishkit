@@ -180,13 +180,15 @@ def render(tab, census, **options):
 def test_testing_records_carry_a_notice_above_the_tabs(testing):
     """While the page shows Testing records (#3151), one shared warning
     notice above the tabs says they are Testing answers that going live
-    deletes; Production pages draw none. Its rows offer no action."""
+    deletes; Production pages draw none. (These rows have no worklist, so
+    they offer no action.)"""
     page = render("family", shape(ANSWERS, NAMES, ROWS), testing=testing)
     assert ("data-testing-answers" in page) is testing
     if testing:
         notice = page.split("data-testing-answers")[1].split("</p>")[0]
         assert "Testing answers" in notice and "going live deletes" in notice
-        assert "Only the Family and Member tabs" in notice
+        assert "with every decision made on it" in notice
+        assert "reviewed yet" not in page
         assert 'class="notice notice-warning"' in page.split("data-testing-answers")[0]
         assert page.index("data-testing-answers") < page.index('role="tablist"')
     panel = page.split('id="family-tabs-panel-family"')[1]

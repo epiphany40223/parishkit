@@ -13,13 +13,12 @@ Admission, the campaign read guard, the role recheck inside it and the audit
 follow the other campaign report pages (the response dashboard's
 ``response_dashboard``, say). The page shows the answers that count now
 (``counted_now``, #3151): while the site is in Testing mode with an active
-rehearsal, that rehearsal's Testing records, with a notice above the tabs
-(row actions on the Family and Member tabs only, so far); otherwise
-Production records. That
-replaced #1570's Production records only (the Administrator's rule of
-2026-12-12). The page has no mode choice, so a ``mode`` in the address is
-refused like any unknown filter. Its in-place reads send the answers the
-page was drawn with, and one drawn with others than count now is refused
+rehearsal, that rehearsal's Testing records, with a notice above the tabs;
+otherwise Production records. That replaced #1570's Production records only
+(the Administrator's rule of 2026-12-12). The page has no mode choice, so a
+``mode`` in the address is refused like any unknown filter. Its in-place
+reads send the answers the page was drawn with, and one drawn with others
+than count now is refused
 (``web/drawn_answers.py``), so an open page never mixes the two. The
 export stays Production records (its SQL admits a Testing capture for
 Administrators only, migration 0144). The Family code is decrypted under
@@ -384,12 +383,9 @@ def hub_reads(campaign, family, census, chosen, *, principal, parish_name, scope
     each None when its tab is not the chosen one. A tab whose stream the
     reader's role may not see reads nothing (both hub roles may, today).
     ``scope`` is the answers that count now (``counted_now``; live ones when
-    None). A Testing request offers the actions a live one does (#3151); a
-    Testing pledge, limitation or Additional information answer none yet, so
-    none is read or offered.
+    None): a Testing answer offers the actions a live one does (#3151).
     """
     scope = scope or ResponseScope(campaign.pk)
-    testing = scope.mode == "testing"
     values = campaign.active_configuration.values
     sections = hub_sections(
         values, pledges=allows(principal, Capability.FINANCIAL_DETAIL)
@@ -419,10 +415,8 @@ def hub_reads(campaign, family, census, chosen, *, principal, parish_name, scope
         financial = read_hub_financial(
             campaign, family.family_duid, parish_name=parish_name, scope=scope
         )
-        reads["hub_financial"] = (
-            financial
-            if testing
-            else financial_tab(campaign.pk, family.family_duid, financial, principal)
+        reads["hub_financial"] = financial_tab(
+            campaign.pk, family.family_duid, financial, principal, scope
         )
     if chosen == "other" and "other" in sections:
         other = read_hub_other(
@@ -435,10 +429,8 @@ def hub_reads(campaign, family, census, chosen, *, principal, parish_name, scope
             family_duid=family.family_duid,
             scope=scope,
         )
-        reads["hub_other"] = (
-            other
-            if testing
-            else other_tab(campaign.pk, family.family_duid, other, principal)
+        reads["hub_other"] = other_tab(
+            campaign.pk, family.family_duid, other, principal, scope
         )
     return reads
 

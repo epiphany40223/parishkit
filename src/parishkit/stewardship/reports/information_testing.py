@@ -1,42 +1,32 @@
-"""Additional information's Testing requests, read from the answers (#3151).
+"""Additional information written on a Testing form before migration 0238.
 
-A live response that changes a Family's Additional information text makes a
-stored request (``responses.followup.derive_additional_information``); a
-Testing response makes none. While the site is in Testing mode, the
-Additional information list and a request's page show the current rehearsal's
-requests all the same, read-only, so this module derives them from the
-rehearsal's responses by the same rule: each response whose text differs from
-the Family's response before it, and is not blank, is a request, named by
-that response's id. The Family's last such change is current; one a later
-response replaced is superseded, and one it cleared is withdrawn.
+A response that changes a Family's Additional information text makes a stored
+request (``responses.followup.derive_additional_information``), a Testing one
+too since frozen migration 0238 (#3151). A Testing response from before it
+made none. Until the Family's next Testing response makes its request, the
+Additional information list and a request's page still show such a text, read
+from the rehearsal's responses by the same rule and read-only, since there is
+no stored request to decide: each response whose text differs from the
+Family's response before it, and is not blank, is a request, named by that
+response's id. The Family's last such change is current; one a later response
+replaced is superseded, and one it cleared is withdrawn.
 
-``testing_page`` returns what ``information.information_page`` returns, so
-the list, its stages and the request page draw the rows as they draw stored
-ones. No Testing request has a decision yet, so each is at version 0.
+``unstored`` returns rows shaped as ``information.information_page``'s stored
+ones are, each at version 0 and marked ``unstored``, which offers no decision
+(``information_worklist.worklist_rows``).
 """
 
-from django.core.exceptions import ObjectDoesNotExist
 from django.db import connection
 
-from parishkit.stewardship.campaigns.read_guards import ReadUnavailable
 from parishkit.stewardship.source.source_status import NAME_NOT_RECORDED
 
 from .information import name_families
 from .weekly_presentation import DISPOSITIONS
 
-# The current ParishSoft data the names come from, as the stored requests'
-# selection (stewardship_information_report_v2) names it.
-SOURCE = """
-SELECT sc.snapshot_id::text, ss.generation, ss.promoted_at
-FROM stewardship_campaign c
-JOIN stewardship_source_current sc ON sc.singleton
-JOIN stewardship_source_snapshot ss ON ss.id=sc.snapshot_id
-    AND ss.state='promoted' AND ss.compacted_at IS NULL
-WHERE c.id=%(campaign)s
-"""
-# Each change of a Family's text among its responses in one answers scope,
-# with the change after it, and the Family's surname and whether it is still
-# in the campaign as the stored requests' selection reads them. Takes
+# Each change of a Family's text among its responses in one answers scope, for
+# the Families with no stored request in it, with the change after it, and
+# the Family's surname and whether it is still in the campaign as the stored
+# requests' selection (stewardship_information_report_v3) reads them. Takes
 # %(campaign)s, %(mode)s, %(epoch)s, %(source)s and %(unnamed)s.
 CHANGES = """
 WITH answers AS (
@@ -47,6 +37,11 @@ WITH answers AS (
     FROM stewardship_submission s
     WHERE s.campaign_id=%(campaign)s AND s.mode=%(mode)s
         AND s.rehearsal_epoch_id IS NOT DISTINCT FROM %(epoch)s::uuid
+        AND NOT EXISTS (
+            SELECT 1 FROM stewardship_additional_information i
+            JOIN stewardship_submission o ON o.id=i.submission_id
+            WHERE o.family_id=s.family_id AND o.mode=s.mode
+                AND o.rehearsal_epoch_id IS NOT DISTINCT FROM s.rehearsal_epoch_id)
 ), changes AS (
     SELECT a.*, lead(a.id) OVER w AS next_id, lead(a.text) OVER w AS next_text
     FROM answers a WHERE a.text<>a.previous
@@ -89,51 +84,41 @@ UNDECIDED = {
     "notes": "",
     "previously_reported": False,
     "history": [],
+    "unstored": True,
 }
 
 
-def testing_page(scope, query, *, item_id=None):
-    """The rehearsal's requests ``query``'s search matches, newest first.
+def unstored(scope, query, source_id, *, item_id=None):
+    """The rehearsal's unstored requests ``query``'s search matches, newest first.
 
-    ``scope`` is a Testing ``ResponseScope``. With ``item_id`` only that
-    request, or ``ObjectDoesNotExist``. The search matches the shown Family
-    name, its surname, its DUID and the text, as the stored requests' does.
-    The caller has checked who may read them and holds the read guard.
+    ``scope`` is a Testing ``ResponseScope`` and ``source_id`` the ParishSoft
+    data the stored requests were named from. With ``item_id`` only that
+    request, if it is one. The search matches the shown Family name, its
+    surname, its DUID and the text, as the stored requests' does. The caller
+    has checked who may read them and holds the read guard.
     """
-    values = {
-        "campaign": scope.campaign_id,
-        "mode": scope.response_mode,
-        "epoch": scope.rehearsal_epoch_id,
-        "unnamed": NAME_NOT_RECORDED,
-    }
     with connection.cursor() as cursor:
-        cursor.execute(SOURCE, values)
-        found = cursor.fetchone()
-        if found is None:
-            raise ReadUnavailable("Information report inputs are unavailable.")
-        source, generation, promoted = found
-        cursor.execute(CHANGES, values | {"source": source})
+        cursor.execute(
+            CHANGES,
+            {
+                "campaign": scope.campaign_id,
+                "mode": scope.response_mode,
+                "epoch": scope.rehearsal_epoch_id,
+                "source": source_id,
+                "unnamed": NAME_NOT_RECORDED,
+            },
+        )
         rows = [
             dict(zip(COLUMNS, row, strict=True)) | UNDECIDED
             for row in cursor.fetchall()
         ]
     if item_id is not None:
         rows = [row for row in rows if row["id"] == str(item_id)]
-        if not rows:
-            raise ObjectDoesNotExist("Information item is unavailable.")
     surnames = {row["id"]: row["family_name"] for row in rows}
-    result = {
-        "metadata": {
-            "source_id": source,
-            "source_generation": generation,
-            "source_as_of": promoted,
-        },
-        "rows": rows,
-    }
-    name_families(result)
+    name_families({"metadata": {"source_id": source_id}, "rows": rows})
     search = query.search.lower()
     if search:
-        result["rows"] = [
+        rows = [
             row
             for row in rows
             if any(
@@ -146,7 +131,6 @@ def testing_page(scope, query, *, item_id=None):
                 )
             )
         ]
-    for row in result["rows"]:
+    for row in rows:
         row["disposition_label"] = DISPOSITIONS[row["disposition"]]
-    result["total"] = len(result["rows"])
-    return result
+    return rows

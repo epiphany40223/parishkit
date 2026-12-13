@@ -80,7 +80,7 @@ STAGE_LINKED = frozenset(
 # Census: the parish's additions by their latest step
 # (census_changes.ADDITION_STEPS) and the entered changes no later
 # response replaced (census_changes.ENTERED). Financial: Pledges' own stage
-# selection (stewardship_pledge_stages_v1, which places each pledge from
+# selection (stewardship_pledge_stages_v2, which places each pledge from
 # its decision in force and latest counting refresh check, #1686, #1747),
 # by stage, with the decision rows of those Entered by hand. Roster: the
 # Ministry requests a person resolved as a roster change (the follow-up
@@ -98,7 +98,8 @@ SELECT
             SELECT stage, count(*) AS n,
                 coalesce(jsonb_agg(review_id::text)
                     FILTER (WHERE stage='entered_by_hand'), '[]'::jsonb) AS entered
-            FROM stewardship_pledge_stages_v1(%(campaign)s, NULL::uuid)
+            FROM stewardship_pledge_stages_v2(
+                %(campaign)s, %(answers_mode)s, %(answers_epoch)s::uuid, NULL::uuid)
             GROUP BY 1) g)
     END,
     CASE WHEN %(review_roster)s THEN (
@@ -166,9 +167,7 @@ def read_counts(principal, campaign_id, scope=None):
     adds the menu's (see the module docstring). A stream whose count could
     not be read maps to None, and its cards show no number for it.
     ``scope`` is the answers that count now (live ones when None, #3151): in
-    Testing mode Census changes and Ministry requests count the current
-    rehearsal's; the other streams' Testing answers can't be reviewed yet,
-    so they count none.
+    Testing mode the current rehearsal's.
 
     The counts only decorate the landing, so a failure must never take the
     page (or Admin Home) down, as the menu's own counts never do: a database
@@ -387,12 +386,10 @@ def observe(principal, store, *, page=False):
     under review. ``review`` holds the current campaign (or None) and its
     counts (``read_counts``); there is nothing to count without a campaign.
     ``testing`` says whether the answers that count now are a Testing
-    rehearsal's (#3151), which Review one at a time can't review and a
-    leader's Step 1 download refuses; a live read of the counts has it too,
-    so it redraws a leader's choices as the page drew them. ``page`` is the
-    page's own load (not a live read), which also reads, for a Ministry
-    leader's download of live answers, ``pdf_limit``: whether its file is
-    too large for a PDF (``leader_pdf_limit``).
+    rehearsal's (#3151), which a leader's Step 1 download refuses. ``page``
+    is the page's own load (not a live read), which also reads, for a
+    Ministry leader's download of live answers, ``pdf_limit``: whether its
+    file is too large for a PDF (``leader_pdf_limit``).
     """
     from parishkit.stewardship.campaigns.models import Campaign
     from parishkit.stewardship.campaigns.work_locks import read_transaction
@@ -480,20 +477,12 @@ def wizard_cards(chrome, review):
     menu's reason instead while the menu greys it out. It always opens the
     start page: unfinished runs are never offered (R52 Part W). It has no
     count: the waiting set differs per stream, so a total would add unlike
-    things. While Testing answers count (``review["testing"]``, #3151) it
-    can't be used, so the pane says why and has no link.
+    things.
     """
     item = (chrome.get("entries") or {}).get("review_wizard")
     if item is None or not (review or {}).get("campaign"):
         return []
-    if item.url and review.get("testing"):
-        return [Card(item.label, None, NOT_ONE_AT_A_TIME)]
     return [Card(item.label, item.url, item.reason)]
-
-
-# Review one at a time's reason while Testing answers count (#3151): its
-# start page says the same and starts no run.
-NOT_ONE_AT_A_TIME = _("Testing answers can't be reviewed one at a time yet.")
 
 
 @dataclass(frozen=True, slots=True)
@@ -561,9 +550,7 @@ def leader_steps(chrome, review, principal):
     outside the campaign, whom ``my_ministries`` reads as no Ministries
     (#922). The count is the sum of ``my_ministries``' To review counts
     (``read_counts``' ``leader``), zero for a leader who leads no Ministry
-    here. While Testing answers count (``review["testing"]``, #3151) Review
-    one at a time can't be used, so it is drawn as a greyed choice is, with
-    that reason and no number; Review in bulk then does the whole review.
+    here.
     """
     from parishkit.stewardship.reports.ministry_worklist import EVERY
 
@@ -586,13 +573,10 @@ def leader_steps(chrome, review, principal):
             # Not in this leader's menu: named for the help, never drawn.
             cards.append(Card(page_label(name, principal), None))
             continue
-        url, reason = item.url, item.reason
-        if name == "review_wizard" and url and (review or {}).get("testing"):
-            url, reason = None, NOT_ONE_AT_A_TIME
-        # A greyed choice shows its reason and no number, as a greyed link
-        # card does.
-        number = count if url else None
-        cards.append(Card(item.label, url, reason, number, _("to review")))
+        # A greyed choice shows the menu's reason and no number, as a
+        # greyed link card does.
+        number = count if item.url else None
+        cards.append(Card(item.label, item.url, item.reason, number, _("to review")))
     # Both pages in the menu, and the leader leads some Ministry here (an
     # unread count, None, keeps the steps, which still open both pages).
     listed = all(name in entries for name in ("review_wizard", "ministry_report"))

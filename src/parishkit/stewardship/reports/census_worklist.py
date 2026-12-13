@@ -457,7 +457,6 @@ def worklist_page(
         export_template="stewardship/census-worklist-export.html",
         address=page_address(action, link_pairs(query, paging)),
         testing=testing,
-        testing_reviewed=True,
     )
     worklist.stage_choices.insert(-1, history_choice(counts))
     # The page opens on To review and Conflict together (#2331), first, so

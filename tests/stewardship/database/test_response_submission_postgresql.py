@@ -104,9 +104,7 @@ def test_no_change_test_submission_is_complete_and_isolated(response_service):
     assert event.actor_id is None and event.subject_id is None
 
 
-def test_changed_response_derives_atomic_field_proposal_not_staff_work_in_test(
-    response_service,
-):
+def test_changed_response_derives_its_proposal_and_request_in_test(response_service):
     form, answers = form_and_answers(response_service)
     answers["members"]["3"]["first_name"] = "Changed"
     answers["additional_information"] = "Disposable test text"
@@ -117,7 +115,10 @@ def test_changed_response_derives_atomic_field_proposal_not_staff_work_in_test(
     assert proposal.baseline_value == "Member" and proposal.submitted_value == "Changed"
     assert proposal.current_value == "Member" and proposal.handling == "api"
     assert proposal.decision == "unreviewed" and proposal.execution == "pending"
-    assert not AdditionalInformationItem.objects.exists()
+    # A Testing response makes its request too, since staff review both (#3151).
+    item = AdditionalInformationItem.objects.get()
+    assert (item.submission_id, item.text) == (row.pk, "Disposable test text")
+    assert item.disposition == "current_actionable" and not item.follow_up_needed
 
 
 def test_stale_tab_sending_retired_testing_ack_must_reload(response_service):

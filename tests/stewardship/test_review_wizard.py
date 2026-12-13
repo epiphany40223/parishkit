@@ -161,9 +161,7 @@ def test_waiting_is_every_stage_a_person_still_acts_on():
 
 
 def test_the_card_follows_the_menu_entry():
-    """No entry, no card; greyed with the menu's reason; never a Continue.
-    While Testing answers count, which can't be reviewed one at a time yet
-    (#3151), it has that reason and no link."""
+    """No entry, no card; greyed with the menu's reason; never a Continue."""
     from types import SimpleNamespace
 
     from parishkit.stewardship.accounts.review_work import wizard_cards
@@ -178,13 +176,6 @@ def test_the_card_follows_the_menu_entry():
     [card] = wizard_cards({"entries": {"review_wizard": greyed}}, review)
     assert (card.url, card.reason) == (None, "No")
     assert wizard_cards(chrome, {"campaign": None}) == []
-    [card] = wizard_cards(chrome, review | {"testing": True})
-    assert card.url is None
-    assert card.reason == "Testing answers can't be reviewed one at a time yet."
-    [card] = wizard_cards(
-        {"entries": {"review_wizard": greyed}}, review | {"testing": True}
-    )
-    assert card.reason == "No"
 
 
 @pytest.mark.parametrize(
@@ -287,7 +278,9 @@ def test_a_pledges_run_leaves_out_cannot_contribute(monkeypatch):
         }
 
     rows = [row(1, False), row(2, True), row(3, False)]
-    monkeypatch.setattr(pledge_review_views, "pledge_rows", lambda *args: (rows, None))
+    monkeypatch.setattr(
+        pledge_review_views, "pledge_rows", lambda *args, **kwargs: (rows, None)
+    )
     for stage in ("waiting", "all"):
         items = review_streams._pledges("c", {"stage": stage}, None)
         assert [item.id for item in items] == ["pledge-1", "pledge-3"], stage

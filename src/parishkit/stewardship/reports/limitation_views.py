@@ -225,8 +225,7 @@ def _respond(request, campaign_id, *, export, render):
         # An in-place read of a page drawn with answers that no longer count
         # (#3151) is refused before a decision is recorded or anything is
         # read or audited; ``content`` checks again inside the guard.
-        counted = counted_now(campaign_id)
-        drawn_answers.check(request, counted)
+        drawn_answers.check(request, counted_now(campaign_id))
         try:
             # A review region's check (#2174) carries its drawn items alone:
             # every answer at every stage, unpaged, kept to those items.
@@ -281,9 +280,6 @@ def _respond(request, campaign_id, *, export, render):
                 extra["worklist"] = WorklistQuery.parse(parameters)
                 query = extra["worklist"].limitations
                 if decision is not None:
-                    # An answer is named by its DUIDs, so a Testing one can't
-                    # be told from a live one (#3151).
-                    drawn_answers.refuse_decision(counted)
                     extra["notice"] = record(
                         LimitationDecisions(service.store, campaign_id),
                         principal,
@@ -456,7 +452,8 @@ def report(request, campaign_id):
         worklist_query = extra["worklist"]
         live = extra["live"]
         shown, counts = at_stage(
-            review_live.pick(answer_rows(result), live), worklist_query.stage
+            review_live.pick(answer_rows(result, scope=extra["scope"]), live),
+            worklist_query.stage,
         )
         table = paginate(
             shown,

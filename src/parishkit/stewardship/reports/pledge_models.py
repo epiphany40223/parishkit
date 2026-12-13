@@ -254,7 +254,7 @@ class PledgeOpenCheck(ImmutableRecord):
     row's sequence, 0 with none) instead. It counts while the item is still
     at that version and no later live response changes the pledge answer
     (an unchanged resubmission keeps it, as it keeps a decision), which the
-    shared stage selection (``stewardship_pledge_stages_v1``) reads. Only
+    shared stage selection (``stewardship_pledge_stages_v2``) reads. Only
     the source worker writes one, inside the promotion of ``snapshot_id``;
     SQL checks the item, the amount and the outcome and keeps the rows
     immutable (schema/migrations/0135_pledge_conflicts.sql, provisional).

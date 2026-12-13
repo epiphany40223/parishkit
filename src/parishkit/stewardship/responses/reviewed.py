@@ -21,7 +21,7 @@ when a refresh replaces an open form; the ``*_draw`` functions draw the
 form from the entries, and the ``*_shown`` functions read a shown value
 back for the submit's comparison, so the form and the submit read the same
 value. A Testing form is drawn this way from its own rehearsal's items
-(#3151), except its pledge, which can't be reviewed yet.
+(#3151).
 """
 
 from parishkit.stewardship.pipeline import (
@@ -678,25 +678,30 @@ def ministry_draw(entries, rows, revisions):
 
 
 def financial_entries(family, prior):
-    """The pledge's one shown item: the Family's current live pledge answer.
+    """The pledge's one shown item: the Family's current pledge answer, live
+    or in its Testing rehearsal (#3151).
 
     The pledge is one item per Family that stays the Family's answer after
-    Confirmed, so it always has an entry while the Family's latest live
+    Confirmed, so it always has an entry while the Family's latest such
     response answers the financial questions. Its stage is the pledge
     selection's (``reports.pledge_review``); an edited pledge shows the
     reviewer's amount, frequency and share methods (#2177) from the
     decision in force.
     """
-    # A Testing pledge can't be reviewed yet (#3151): it shows as answered.
-    if prior is None or prior.mode != "live" or "financial" not in prior.answers:
+    if prior is None or "financial" not in prior.answers:
         return []
     from parishkit.stewardship.reports.pledge_review import (
         placement,
         read_items,
         version_of,
     )
+    from parishkit.stewardship.reports.response_metrics import ResponseScope
 
-    item = read_items(prior.campaign_id, family.pk).get(prior.pk)
+    epoch = prior.rehearsal_epoch_id
+    scope = ResponseScope(
+        prior.campaign_id, "testing" if epoch else "production", epoch
+    )
+    item = read_items(prior.campaign_id, family.pk, scope=scope).get(prior.pk)
     if item is None:
         return []
     found = shown_value(Stream.FINANCIAL, placement(item))
@@ -728,7 +733,7 @@ def pledge_shown(entry, answer, review):
     clears the frequency and share methods as the Family form does for a
     zero pledge, and an edited pledge above zero is not Cannot contribute.
     The pledge stage selection compares a later response with the same
-    value in SQL (0155's ``stewardship_pledge_review_states_v1``).
+    value in SQL (0238's ``stewardship_pledge_review_states_v2``).
     """
     if entry["shown"] != Shown.REVIEWER:
         return dict(answer)
@@ -766,7 +771,7 @@ def financial_draw(entries, prior):
 
 
 def shown_items(inputs, prior, family):
-    """Every shown item a live reviewed form records, in a stable order."""
+    """Every shown item a reviewed form records, in a stable order."""
     entries = [
         *census_entries(inputs, prior, family),
         *ministry_entries(inputs, prior),

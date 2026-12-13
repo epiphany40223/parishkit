@@ -26,11 +26,13 @@ Every request re-checks the stream page's own access (its ``_principal``),
 so a role change mid-run takes effect on the next page; a run's start and
 each page are audited as that stream page's view, with the count read.
 
-While the site is in Testing mode with an active rehearsal, no run starts
-(#3151): Testing answers can't be reviewed yet, so the start page says so in
-place of its form, and a start posted anyway is refused (409) and stores
-nothing. A run's pages read live items only, so one left open lists nothing
-and offers no action.
+A run is of the answers that count now (``counted_now``, #3151): live ones,
+or, while the site is in Testing mode, the current rehearsal's, when both
+pages say so in the shared Testing answers notice. A page reads its items
+among the answers that count when it is drawn, so a run left open when those
+change (a new rehearsal, go-live) lists nothing and offers no action, and the
+page's in-place redraw is refused (``drawn_answers``). No run starts while
+going live deletes the Testing answers.
 
 A page's section is the Family hub's section for its stream, read live
 through the stream's own scoped read (``review_sections``): only the run's
@@ -63,6 +65,7 @@ from parishkit.stewardship.campaigns.models import Campaign
 from parishkit.stewardship.observability import Event, emit_failure
 from parishkit.stewardship.pipeline import Stage
 from parishkit.stewardship.storage import StorageInvariantError
+from parishkit.stewardship.web import drawn_answers
 from parishkit.stewardship.web.contracts import (
     ErrorCode,
     FieldError,
@@ -245,6 +248,8 @@ def _start_context(principal, campaign_id, offered, *, chosen=None, mode="basic"
         "sorts": SORTS,
         "sort": sort,
         "start_url": start_url(),
+        # Whether a run started now reviews Testing answers (#3151).
+        "testing": counted_now(campaign_id).mode == "testing",
     }
 
 
@@ -294,28 +299,6 @@ def _render(
     return response
 
 
-def _testing(campaign_id):
-    """Whether Testing answers count now (#3151), so no run may start."""
-    return counted_now(campaign_id).mode == "testing"
-
-
-def _testing_start(request, campaign_id, principal, store, *, status=200):
-    """The start page while Testing answers count: why none can be started.
-
-    ``status`` is 409 for a start posted anyway, which stores nothing.
-    """
-    from .ministry_worklist import is_leader
-
-    return _render(
-        request,
-        campaign_id,
-        lambda: _reader(request, store, read_only=True),
-        lambda: {"testing": True, "leader": is_leader(principal)},
-        template=START_TEMPLATE,
-        status=status,
-    )
-
-
 def _start_run(request, campaign_id, store, offered):
     """Start a run from the posted choices; see the module docstring.
 
@@ -342,7 +325,9 @@ def _start_run(request, campaign_id, store, offered):
         linked = {offer.key for offer, item in offered if item.url}
         options["defer"] = stream.defers_to in linked
     with transaction.atomic():
-        items = stream.read(campaign_id, values, principal, **options)
+        # The answers that count now (#3151), which the run's items are of.
+        scope = counted_now(campaign_id)
+        items = stream.read(campaign_id, values, principal, scope=scope, **options)
         count = len(items)
         try:
             subjects = sequence(items, grouped=stream.grouped, sort=sort)
@@ -415,15 +400,6 @@ def start(request, campaign_id):
             # sentence as the Ministry reports (#939, #2165), not the
             # generic sign-in denial.
             raise unscoped(principal, "Review one at a time is unavailable.")
-        if _testing(campaign_id):
-            refused = request.method == "POST"
-            return _testing_start(
-                request,
-                campaign_id,
-                principal,
-                service.store,
-                status=409 if refused else 200,
-            )
         if request.method == "POST":
             return _start_run(request, campaign_id, service.store, offered)
         if request.GET:
@@ -473,7 +449,7 @@ def envelope_shown(facts):
     return (facts.envelope or None) if facts else None
 
 
-def heading(family, subject, census, *, census_on):
+def heading(family, subject, census, *, census_on, scope=None):
     """The page's header: the Family's line and, on a Member page, the Member's.
 
     "Family: *name* (DUID *n*, envelope *e*)", the envelope only when the
@@ -481,7 +457,7 @@ def heading(family, subject, census, *, census_on):
     "Member: *name* (DUID *n*)" (R52 Part W). ``family`` is the subject's
     ``FamilyCampaign`` and ``census`` the hub's census read
     (``hub_census.read_hub_census``) the section made, or None (then it is
-    read here, with census answers when ``census_on``). A Member is named
+    read here, with census answers when ``census_on``, in ``scope``). A Member is named
     as the Family hub's tab names them, a New Member with the hub's badge
     and no DUID; ``tab`` is that Member's hub tab key, for the Member's
     link, or None when the hub has no tab for them. Drawn only while the
@@ -506,7 +482,9 @@ def heading(family, subject, census, *, census_on):
     if subject["kind"] == FAMILY:
         return words
     entity = (subject["kind"], str(subject["key"]))
-    hub = census or read_hub_census(family.campaign_id, family.pk, census=census_on)
+    hub = census or read_hub_census(
+        family.campaign_id, family.pk, census=census_on, scope=scope
+    )
     member = next((m for m in hub.members if tuple(m.entity) == entity), None)
     words["member"] = {
         "name": member.label if member else _("This Member"),
@@ -521,7 +499,9 @@ def _page_context(request, run, position, came_from, principal, campaign_id):
     """A run page's context: the heading, the progress, the rows and the section.
 
     The section is read live through the stream's scoped read
-    (``review_sections.read_section``); the subject's header (names, DUIDs
+    (``review_sections.read_section``) among the answers that count now; an
+    in-place redraw of a page drawn with other answers is refused
+    (``drawn_answers``, #3151). The subject's header (names, DUIDs
     and hub links) is drawn only while it lists one of the subject's items.
     The page has no footer links (R52 Part W).
     """
@@ -530,8 +510,15 @@ def _page_context(request, run, position, came_from, principal, campaign_id):
     from parishkit.stewardship.responses.financial import FREQUENCIES
 
     from .financial import FREQUENCY_LABELS
+    from .ministry_worklist import is_leader
     from .review_sections import read_section
 
+    # One read gives the site's mode and the parish's name.
+    configuration = SystemConfiguration.objects.select_related(
+        "active_configuration__parish"
+    ).get()
+    scope = counted_now(campaign_id, configuration.mode)
+    drawn_answers.check(request, scope)
     stream = BY_KEY[run.stream]
     campaign = Campaign.objects.select_related("active_configuration").get(
         pk=campaign_id
@@ -547,9 +534,6 @@ def _page_context(request, run, position, came_from, principal, campaign_id):
     ).first()
     section = None
     if family is not None:
-        configuration = SystemConfiguration.objects.select_related(
-            "active_configuration__parish"
-        ).get()
         section = read_section(
             stream.key,
             campaign,
@@ -558,6 +542,7 @@ def _page_context(request, run, position, came_from, principal, campaign_id):
             principal,
             parish_name=configuration.active_configuration.parish.name,
             filters=run.filters,
+            scope=scope,
         )
     listed = bool(section and section.listed)
     timeline = None
@@ -567,7 +552,9 @@ def _page_context(request, run, position, came_from, principal, campaign_id):
         timeline = timeline_url(subject["family"])
     here = page_url(run.pk, position)
     header = (
-        heading(family, subject, section.census, census_on="census" in modules)
+        heading(
+            family, subject, section.census, census_on="census" in modules, scope=scope
+        )
         if listed
         else None
     )
@@ -584,6 +571,11 @@ def _page_context(request, run, position, came_from, principal, campaign_id):
         "heading": header,
         "member_url": member_url,
         "section": section,
+        # A Testing rehearsal's answers (#3151), and the name of the answers
+        # the page is drawn with, which its in-place reads send back.
+        "testing": scope.mode == "testing",
+        "answers_scope": drawn_answers.token(scope),
+        "leader": is_leader(principal),
         "progress": words,
         # The last crumb names the stream and progress, as the browser title
         # does; its parent crumb already says Review one at a time.
@@ -713,6 +705,8 @@ def page(request, campaign_id, position):
             template=PAGE_TEMPLATE,
             on_close=finish,
         )
+    except drawn_answers.AnswersChanged:
+        return drawn_answers.refusal()
     except IntegrityError:
         # The run's guard refused the change (a position outside the run).
         return _invalid()

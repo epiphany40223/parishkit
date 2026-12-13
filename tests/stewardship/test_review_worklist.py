@@ -368,37 +368,24 @@ def test_too_many_rows_turn_the_bulk_bar_off():
     assert [kind for kind, _, _ in built.dialogs] == ["decide"]
 
 
-def test_testing_answers_are_listed_with_no_action_under_the_notice():
-    """A worklist of the current Testing rehearsal's answers (#3151): every
-    row is listed with no icon, box, bulk button or Add, whatever the
-    reader's roles, and the table region opens with the shared notice."""
+def test_testing_answers_offer_every_action_under_the_notice():
+    """A worklist of the current Testing rehearsal's answers (#3151) offers
+    the actions live ones have, and its table region opens with the shared
+    notice, which says what is held back."""
     from django.template.loader import render_to_string
 
     table = paginate(rows(), {"size": "25"}, carry=[("stage", "all")])
-    built = made(shown=table.rows, testing=True, add_template="stewardship/x.html")
-    assert built.testing and len(built.rows) == 3
-    assert all(row["icons"] == [] and row["kinds"] == "" for row in built.rows)
-    assert built.bulk == [] and not built.add and not built.selectable
-    assert [kind for kind, _, _ in built.dialogs] == ["decide"]
-    html = render_to_string(
-        "stewardship/components/review-worklist.html",
-        {"worklist": built, "table": table, "csrf_token": "x"},
-    )
-    region = html.split(f'id="{table.anchor}"')[1]
-    assert region.index("data-testing-answers") < region.index("<table")
-    assert "can't be reviewed yet" in region or "can&#x27;t be reviewed yet" in region
-    for absent in ("data-row-action", "data-select-row", "data-bulk-action"):
-        assert absent not in html, absent
-    # A stream whose Testing answers can be reviewed (Census changes) offers
-    # the actions live ones have, and its notice says what is held back.
     live = made(shown=table.rows)
-    built = made(shown=table.rows, testing=True, testing_reviewed=True)
+    built = made(shown=table.rows, testing=True)
+    assert built.testing and len(built.rows) == 3
     assert [row["icons"] for row in built.rows] == [row["icons"] for row in live.rows]
     assert built.selectable and len(built.bulk) == len(live.bulk)
     html = render_to_string(
         "stewardship/components/review-worklist.html",
         {"worklist": built, "table": table, "csrf_token": "x"},
     )
+    region = html.split(f'id="{table.anchor}"')[1]
+    assert region.index("data-testing-answers") < region.index("<table")
     notice = html.split("data-testing-answers")[1].split("</p>")[0]
     assert "Nothing is written to ParishSoft." in notice
     assert "be reviewed yet" not in notice

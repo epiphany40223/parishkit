@@ -27,7 +27,7 @@ SORTS = {"newest", "oldest", "name", "name_desc", "duid", "duid_desc"}
 PAGE_SIZE = 50
 # Rows per page the queue offers; the selection accepts 1-100.
 PAGE_SIZES = (25, 50, 100)
-# The installed selection (stewardship_information_report_v2) orders and
+# The installed selection (stewardship_information_report_v3) orders and
 # pages the queue itself, so its closed ``sort`` vocabulary (SORTS) is the
 # whole list of column sorts: Family by name (the shown surname-and-heads
 # name), Family DUID (#960) and Submitted by time, each either way, newest
@@ -175,20 +175,21 @@ def information_page(
     every matching request by follow-up state, beside ``total`` (#720).
     ``whole`` reads every matching request in one statement instead of one
     page, as the review worklist does (#1685), which places, filters and
-    pages them itself. ``scope`` is the answers read: the stored live
-    requests when None, or a Testing rehearsal's (#3151), derived from its
-    responses and always read whole (``information_testing``).
+    pages them itself. ``scope`` is the answers read: live ones when None, or
+    a Testing rehearsal's (#3151), always read whole. A Testing response
+    from before migration 0238 stored no request, so its text is added from
+    the response itself, marked ``unstored`` (``information_testing``).
     """
-    if scope is not None and scope.mode == "testing":
-        from .information_testing import testing_page
-
-        return testing_page(scope, query, item_id=item_id)
+    testing = scope is not None and scope.mode == "testing"
     with connection.cursor() as cursor:
         cursor.execute(
-            "SELECT stewardship_information_report_v2(%s,%s::jsonb,%s,%s,%s)::text",
+            "SELECT stewardship_information_report_v3"
+            "(%s,%s::jsonb,%s,%s::uuid,%s,%s,%s)::text",
             (
                 campaign_id,
                 json.dumps({"filters": query.form_values(), "history": False}),
+                "live" if scope is None else scope.response_mode,
+                None if scope is None else scope.rehearsal_epoch_id,
                 None if whole else query.page,
                 item_id,
                 page_size,
@@ -198,8 +199,6 @@ def information_page(
     if value is None or value[0] is None:
         raise ReadUnavailable("Information report inputs are unavailable.")
     result = json.loads(value[0])
-    if item_id is not None and not result["rows"]:
-        raise ObjectDoesNotExist("Information item is unavailable.")
     name_families(result)
     for row in result["rows"]:
         row["disposition_label"] = DISPOSITIONS[row["disposition"]]
@@ -208,6 +207,16 @@ def information_page(
     result["metadata"]["source_as_of"] = datetime.fromisoformat(
         result["metadata"]["source_as_of"]
     )
+    if testing:
+        from .information_testing import unstored
+
+        earlier = unstored(
+            scope, query, result["metadata"]["source_id"], item_id=item_id
+        )
+        result["rows"] += earlier
+        result["total"] += len(earlier)
+    if item_id is not None and not result["rows"]:
+        raise ObjectDoesNotExist("Information item is unavailable.")
     return result
 
 

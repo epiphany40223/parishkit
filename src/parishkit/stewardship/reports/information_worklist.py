@@ -19,11 +19,18 @@ from django.db import IntegrityError
 from django.urls import reverse
 from django.utils.datastructures import MultiValueDict
 from django.utils.html import format_html
+from django.utils.safestring import mark_safe
 from django.utils.text import Truncator
+from django.utils.translation import gettext_lazy as _
 
 from parishkit.stewardship.accounts.actor_names import actor_names, actor_of
 from parishkit.stewardship.observability import Event, emit_failure
-from parishkit.stewardship.pipeline import Stage, Stream, information_placement
+from parishkit.stewardship.pipeline import (
+    Action,
+    Stage,
+    Stream,
+    information_placement,
+)
 from parishkit.stewardship.responses.information import (
     StaleItem,
     decide_information,
@@ -57,13 +64,13 @@ STAGE_CHOICES = frozenset(
     {*(stage.value for stage in STAGES), Stage.HISTORY.value, EVERY_STAGE}
 )
 # The menu's and My review work's read of the stream (#2101;
-# ``admin_context.OPEN_COUNTS`` embeds it): the campaign's current live
+# ``admin_context.OPEN_COUNTS`` embeds it): the campaign's current
 # requests grouped by the state ``information_placement`` reads, as JSON
 # text. ``staff_ignored`` is ``responses.information.staff_ignored`` in SQL:
 # the latest Staff revision's review decision is Ignored, or (saved before
 # migration 0126) it has none. Superseded and withdrawn requests are
 # History, which no card or menu entry counts. ``group_stages`` places it.
-# Takes ``%(campaign)s``.
+# Takes ``%(campaign)s`` and ``census_changes.answers_parameters``' scope.
 OPEN_GROUPS = """
 SELECT coalesce(jsonb_agg(jsonb_build_array(
         g.follow_up_needed, g.followed_up, g.staff_ignored, g.n)), '[]')::text
@@ -75,7 +82,8 @@ FROM (
         count(*) AS n
     FROM stewardship_additional_information i
     JOIN stewardship_submission s ON s.id=i.submission_id
-    WHERE s.campaign_id=%(campaign)s AND s.mode='live'
+    WHERE s.campaign_id=%(campaign)s AND s.mode=%(answers_mode)s
+        AND s.rehearsal_epoch_id IS NOT DISTINCT FROM %(answers_epoch)s::uuid
         AND i.disposition='current_actionable'
     GROUP BY 1, 2, 3
 ) g
@@ -113,6 +121,12 @@ COLUMNS = (
         detail_heading="Family DUID",
         detail_sort="duid",
     ),
+)
+# Why a Testing text from before migration 0238 offers no decision (#3151);
+# its request page says the same.
+UNSTORED = _(
+    "This can't be decided: it was sent before Testing requests could be. "
+    "The Family's next Testing response makes one that can."
 )
 # How much of the Family's text the row shows; its request page shows all.
 EXCERPT = 240
@@ -302,11 +316,14 @@ def worklist_rows(rows):
 
     Each keeps the selection's keys and gains what ``review_worklist.build``
     reads: the id, version and name, its identity cells, and the Family's
-    answer, shortened, as the link to the request's own page.
+    answer, shortened, as the link to the request's own page. A Testing
+    text with no stored request (``information_testing``) offers no action,
+    and its answer says why.
     """
     found = []
     for row in rows:
         link = reverse("admin:information_item", args=[row["id"]])
+        unstored = row.get("unstored", False)
         found.append(
             row
             | {
@@ -315,10 +332,13 @@ def worklist_rows(rows):
                 "family": _family(row),
                 "family_duid": duid(row["family_duid"]),
                 "family_answer": format_html(
-                    '<a href="{}">{}</a>',
+                    '<a href="{}">{}</a>{}{}',
                     link,
                     Truncator(row["text"]).chars(EXCERPT),
+                    mark_safe("<br>") if unstored else "",
+                    UNSTORED if unstored else "",
                 ),
+                "withheld": tuple(Action) if unstored else (),
             }
         )
     return found
@@ -347,8 +367,8 @@ def worklist_page(
     (#1818), so a reload after an in-place answer draws the same Stage.
     ``prefix`` keeps the element ids apart where another page draws these
     rows (the Family hub's Additional tab, #2064). ``testing`` says the
-    rows are the current Testing rehearsal's (#3151): listed read-only, under
-    the shared notice.
+    rows are the current Testing rehearsal's (#3151): reviewed as live ones
+    are, under the shared notice.
     """
     rows = worklist_rows(table.rows)
     table = replace(table, rows=rows, method="post", action=action)

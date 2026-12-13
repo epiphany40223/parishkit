@@ -301,7 +301,7 @@ def test_the_hub_tabs_list_their_rows_in_the_default_order(monkeypatch):
     monkeypatch.setattr(hub_actions, "worklist_page", page)
     hub_actions.census_worklist(1, 1, None, prefix="p", writable=False)
     monkeypatch.setattr(
-        hub_actions, "information_requests", lambda *a: (None, rows, None)
+        hub_actions, "information_requests", lambda *a, **k: (None, rows, None)
     )
     monkeypatch.setattr(hub_actions, "information_page", page)
     for item in ("10", "9", "2", "1"):

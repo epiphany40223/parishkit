@@ -132,7 +132,6 @@ from .pledge_review import (
     read_items,
     reader_roles,
     share_options,
-    testing_items,
     version_of,
 )
 from .read_admission import admit_report_read
@@ -310,9 +309,8 @@ def pledge_rows(campaign_id, principal, search="", *, scope=None):
     an Edit's share methods are worded and offered from (#2177): the
     Family's own share methods as stored (``family_shares``), the
     campaign's current wording (``wording``) and its offered methods
-    (``options``). ``scope`` is the answers read (live ones when None); a
-    Testing rehearsal's pledges (#3151) have no decision, so each is To
-    review (``pledge_review.testing_items``).
+    (``options``). ``scope`` is the answers read: live ones when None, or a
+    Testing rehearsal's (#3151).
     """
     # Every pledge, whatever its Family's status today (historical, #2324):
     # Pledges is a worklist, not a population report.
@@ -348,11 +346,7 @@ def pledge_rows(campaign_id, principal, search="", *, scope=None):
     )
     options = share_options(configuration, campaign_id)
     name_families(result)
-    items = (
-        testing_items(result["rows"])
-        if scope is not None and scope.mode == "testing"
-        else read_items(campaign_id)
-    )
+    items = read_items(campaign_id, scope=scope)
     checks = pledge_check_states(items.values())
     names = actor_names(item.review.actor_id for item in items.values() if item.review)
     rows = []
@@ -1116,7 +1110,7 @@ def page_context(
     rows (the Family hub's Financial tab, #2064). ``principal`` is the
     reader, whose role decides whether an Entered by name links (#2259).
     ``testing`` says the rows are the current Testing rehearsal's (#3151):
-    listed read-only, under the shared notice.
+    reviewed as live ones are, under the shared notice.
     """
     action = reverse("admin:pledges_to_enter")
     table, counts = stage_table(rows, stage, extra, action=action)

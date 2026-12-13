@@ -236,19 +236,22 @@ def ministry_tab(campaign_id, rows, key, principal, scope=None):
     return tuple(attach(row, items) for row in rows), worklist
 
 
-def financial_tab(campaign_id, family_duid, financial, principal):
+def financial_tab(campaign_id, family_duid, financial, principal, scope=None):
     """The Financial tab (``HubFinancial``) with its pledge's row actions.
 
     The pledge is read and decorated as Pledges reads and decorates it
     (``pledge_rows`` narrowed by the Family's DUID, then ``page_context``,
     every stage), and the tab's pledge is given that row and its fields an
     Edit's Reviewer's value (``reviewed_rows``). Nothing more is read when
-    the Family has no pledge.
+    the Family has no pledge. ``scope`` is the answers the tab shows (live
+    ones when None, #3151).
     """
     pledge = financial.pledge if financial else None
     if pledge is None or pledge.addition is None or not pledge.addition.item_id:
         return financial
-    rows, _metadata = pledge_rows(campaign_id, principal, search=str(family_duid))
+    rows, _metadata = pledge_rows(
+        campaign_id, principal, search=str(family_duid), scope=scope
+    )
     # The search also matches longer DUIDs and names: keep the Family's own.
     rows = [row for row in rows if row["family_duid"] == family_duid]
     writable = mutable(campaign_id)
@@ -298,21 +301,26 @@ def reviewed_rows(rows, item):
     )
 
 
-def limitations_worklist(campaign_id, family_duid, principal, *, writable):
+def limitations_worklist(campaign_id, family_duid, principal, *, writable, scope=None):
     """The cannot participate stream's worklist of one Family's answers.
 
     Read and decorated as Limitations reads and decorates them
     (``limitations_report`` narrowed by the Family's DUID, without the
     Cannot contribute financially rows, which are decided on Pledges, then
-    ``limitation_worklist.worklist_page``), every stage, unpaged.
+    ``limitation_worklist.worklist_page``), every stage, unpaged. ``scope``
+    is the answers the tab shows (live ones when None, #3151).
     """
     query = LimitationWorklist(
         stage=LIMITATIONS_EVERY, limitations=LimitationsQuery(search=str(family_duid))
     )
     result = limitations_report(
-        campaign_id, query.limitations, principal, contributions=False
+        campaign_id, query.limitations, principal, contributions=False, scope=scope
     )
-    rows = [row for row in answer_rows(result) if row["family_duid"] == family_duid]
+    rows = [
+        row
+        for row in answer_rows(result, scope=scope)
+        if row["family_duid"] == family_duid
+    ]
     rows, counts = limitations_at_stage(rows, LIMITATIONS_EVERY)
     worklist, _table = limitations_page(
         counts,
@@ -327,19 +335,20 @@ def limitations_worklist(campaign_id, family_duid, principal, *, writable):
     return worklist
 
 
-def information_worklist(campaign_id, family_duid, item, *, writable):
+def information_worklist(campaign_id, family_duid, item, *, writable, scope=None):
     """The Additional information stream's worklist of the Family's item.
 
     Read and decorated as Additional information reads and decorates its
     requests (``information_worklist.requests``, narrowed by the Family's
     DUID, then ``worklist_page``), every stage but History; only the
-    current item the tab shows is kept.
+    current item the tab shows is kept. ``scope`` is the answers the tab
+    shows (live ones when None, #3151).
     """
     query = InformationWorklist(stage=INFORMATION_EVERY)
     query = replace(
         query, information=replace(query.information, search=str(family_duid))
     )
-    _metadata, rows, counts = information_requests(campaign_id, query)
+    _metadata, rows, counts = information_requests(campaign_id, query, scope=scope)
     rows = [row for row in rows if str(row["id"]) == str(item)]
     worklist, _table = information_page(
         counts,
@@ -354,14 +363,14 @@ def information_worklist(campaign_id, family_duid, item, *, writable):
     return worklist
 
 
-def other_tab(campaign_id, family_duid, other, principal):
+def other_tab(campaign_id, family_duid, other, principal, scope=None):
     """The Additional tab (``HubOther``) with its answers' row actions.
 
     Each Yes to a cannot answer takes its Limitations row's actions, and the
     current Additional information item its own; each stream is read only
     when the tab shows one of its items and the reader may open that
     stream's page. ``HubOther.actions`` holds the worklists whose dialogs
-    the tab draws.
+    the tab draws. ``scope`` is the answers ``other`` read.
     """
     subject = other.subject if other else None
     if subject is None:
@@ -378,11 +387,13 @@ def other_tab(campaign_id, family_duid, other, principal):
     worklists = []
     if limitations:
         worklists.append(
-            limitations_worklist(campaign_id, family_duid, principal, writable=writable)
+            limitations_worklist(
+                campaign_id, family_duid, principal, writable=writable, scope=scope
+            )
         )
     if followed:
         found = information_worklist(
-            campaign_id, family_duid, information, writable=writable
+            campaign_id, family_duid, information, writable=writable, scope=scope
         )
         worklists.append(found)
     items = items_of(*worklists)

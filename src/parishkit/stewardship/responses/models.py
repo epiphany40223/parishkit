@@ -326,7 +326,11 @@ class ProposedChange(MutableRecord):
 
 
 class AdditionalInformationItem(MutableRecord):
-    """Live follow-up text with explicit correction/withdrawal rather than deletion."""
+    """Follow-up text with explicit correction/withdrawal rather than deletion.
+
+    A live response's, or a Testing one's among its own rehearsal's, which
+    go-live deletes (#3151).
+    """
 
     submission = models.OneToOneField(Submission, on_delete=models.PROTECT)
     text = models.TextField()
@@ -444,14 +448,15 @@ class LimitationReview(ImmutableRecord):
     """One review decision on a cannot-participate or cannot-attend answer (#1685).
 
     Nothing is stored when a Family submits: the answer is the Family's live
-    response, as the Limitations report reads it. Each Accept, Ignore,
+    response, as the Limitations report reads it (or, in Testing, its latest
+    in the current rehearsal, #3151). Each Accept, Ignore,
     Handled or Back to review (``none``) is one immutable row naming the
     answer (``kind`` and, for a Member, ``member_key``: the key the
     response's service answers use), the effective live response it was
     decided on, and ``expected_version``, the number of decisions recorded
     for the answer before it. A decision stays in force while every later
-    live response gives the same answer
-    (schema/migrations/0126_information_limitation_review.sql).
+    response of the same mode and rehearsal gives the same answer
+    (schema/migrations/0238_testing_review_streams.sql).
     """
 
     family = models.ForeignKey(

@@ -126,8 +126,8 @@ SHARE_SHORTS = "share_shorts"
 # A Limitations ``accepted`` row is either an Accept at To review or the
 # undo of a Handled answer (#1840), which records Accepted again; ``d``
 # says it is the undo: the answer's previous row is a Handled still in
-# force when this row was written, that is, no live response from the one
-# it was decided on up to this row's own answered the other way, the
+# force when this row was written, that is, no response in the scope from
+# the one it was decided on up to this row's own answered the other way, the
 # rule of ``stewardship_limitation_in_force_v1`` bounded at this row.
 # Takes %(family)s, %(campaign)s, %(response_mode)s and %(epoch)s
 # (``timelines.scope_values``).
@@ -223,7 +223,9 @@ WITH subs AS (
               AND NOT EXISTS(SELECT 1 FROM stewardship_submission later
                   WHERE later.family_id=decided.family_id
                     AND later.campaign_id=decided.campaign_id
-                    AND later.mode='live'
+                    AND later.mode=decided.mode
+                    AND later.rehearsal_epoch_id
+                        IS NOT DISTINCT FROM decided.rehearsal_epoch_id
                     AND later.family_version>decided.family_version
                     AND later.family_version<=subs.family_version
                     AND stewardship_limitation_stated_v1(

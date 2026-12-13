@@ -346,8 +346,8 @@ def test_testing_answers_make_the_download_unavailable_with_the_shared_line():
     after = body[body.index(form) + len(form) :].lstrip()
     assert after.startswith('<p class="help" id="leader-export-testing">')
     assert "Testing answers can't be exported yet." in text(body)
-    # The two downloads and Review one at a time, never Review in bulk.
-    assert body.count(" disabled") == 3
+    # The two downloads, never either choice.
+    assert body.count(" disabled") == 2
     assert "leader-export-testing" not in page()
     greyed = page(counts={"leader": None}, campaign=NO_MINISTRIES, testing=True)
     assert "leader-export-testing" not in greyed
@@ -355,40 +355,17 @@ def test_testing_answers_make_the_download_unavailable_with_the_shared_line():
 
 
 @pytest.mark.parametrize("counts", [{"leader": LEADER}, {"leader": LEADER_EMPTY}])
-def test_testing_answers_leave_only_review_in_bulk(counts):
-    """Testing answers can't be reviewed one at a time yet (#3151), so that
-    choice is unavailable with that reason and no number, as a choice the
-    menu greys is, while Review in bulk keeps its link and count; the page's
-    words no longer say either one will do."""
-    found = steps(counts=counts, testing=True)
-    count = 3 if counts["leader"] is LEADER else 0
-    assert (found.one.url, found.one.count) == (None, None)
-    assert found.one.reason == "Testing answers can't be reviewed one at a time yet."
-    assert (found.bulk.url, found.bulk.count) == (
-        reverse("admin:ministry_report"),
-        count,
-    )
-    body = page(counts=counts, testing=True)
-    choices = re.findall(r'<section class="leader-choice".*?</section>', body, re.S)
-    assert [text(choice) for choice in choices] == [
-        "Review one at a time One Member per page, with Previous and Next. "
-        "Testing answers can't be reviewed one at a time yet.",
-        f"Review in bulk Every request in one table. {count} to review",
-    ]
-    assert 'disabled aria-describedby="leader-choice-one-reason"' in choices[0]
-    words = text(body)
-    assert "either one" not in words.lower()
-    assert (
-        "Review in bulk is enough for the whole review: it shows every request "
-        "and its details."
-        if count
-        else "Nothing is waiting for you to review right now. Review in bulk still "
-        "shows the requests already decided."
-    ) in words
-    assert "Review one at a time can't be used for Testing answers yet." in words
-    # A menu that greys both pages keeps its own reason on both.
-    greyed = steps(counts={"leader": None}, campaign=NO_MINISTRIES, testing=True)
-    assert greyed.one.reason == greyed.bulk.reason
+def test_testing_answers_offer_both_choices_as_live_ones_do(counts):
+    """Testing answers are reviewed one at a time or in bulk (#3151), so both
+    choices and their count are those of live answers."""
+    assert steps(counts=counts, testing=True) == steps(counts=counts)
+
+    def choices(testing):
+        """The two choices as the page draws them."""
+        body = page(counts=counts, testing=testing)
+        return re.findall(r'<section class="leader-choice".*?</section>', body, re.S)
+
+    assert choices(True) == choices(False) and len(choices(True)) == 2
 
 
 def test_a_file_too_large_for_a_pdf_leaves_only_xlsx():

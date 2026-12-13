@@ -593,14 +593,14 @@ UNREAD = object()
 # page also lists each Family's Cannot contribute financially answer at its
 # Pledges stage (R39 finding 11), for a viewer Pledges admits, so To review
 # adds those at To review (``contributions``), read through Pledges' own
-# stage selection (stewardship_pledge_stages_v1, which places a pledge from
+# stage selection (stewardship_pledge_stages_v2, which places a pledge from
 # its latest refresh check, so a Conflict or Confirmed one is not To
 # review) and the response's cannot_give flag.
 # Each stream's placed stages are kept beside the menu's counts (each
 # entry's ``stages``), and My review work's cards show them, so a card and
 # its menu entry are one read (#2101).
 # Pledges (#2125) counts the pledges its default To review stage lists,
-# through the same stage selection (stewardship_pledge_stages_v1). The page
+# through the same stage selection (stewardship_pledge_stages_v2). The page
 # lists the Financial stewardship selection's rows (every Family whose
 # current live response answers the financial section: the selection's
 # own set), so the count is that selection's To review total. When the
@@ -617,7 +617,7 @@ UNREAD = object()
 # read of stewardship_source_current here. My review work's Pledges To
 # review card shows this same count (#2101).
 # Both Pledges' count and Limitations' Cannot contribute part come from
-# one read of stewardship_pledge_stages_v1 (the pl LATERAL), since the
+# one read of stewardship_pledge_stages_v2 (the pl LATERAL), since the
 # stage selection is the costliest part of the statement and runs on
 # every Admin page.
 # The statement's columns, by name and in order (each aliased in the SQL).
@@ -662,7 +662,8 @@ LEFT JOIN LATERAL (
         count(*) FILTER (WHERE coalesce(
             ps.answers->'financial'->'cannot_give'='true'::jsonb, false))
             AS cannot_give
-    FROM stewardship_pledge_stages_v1(%(campaign)s, NULL::uuid) p
+    FROM stewardship_pledge_stages_v2(
+        %(campaign)s, %(answers_mode)s, %(answers_epoch)s::uuid, NULL::uuid) p
     LEFT JOIN stewardship_submission ps ON ps.id=p.submission_id
     WHERE %(pledges)s AND p.stage='to_review'
 ) pl ON true
@@ -734,11 +735,10 @@ def _open_counts(request, actor, items, campaign, mode="production"):
     request reuses it.
     A count is never cached longer: a stale number misleads in a work queue.
 
-    ``mode`` is the site's. In Testing mode Census changes and Ministry
-    requests count the current rehearsal's answers, the ones their pages
-    list (``response_dashboard.counted_now``, #3151; one small epoch read,
-    then only). The other queues' Testing answers can't be reviewed yet, so
-    those count live answers, of which a draft has none.
+    ``mode`` is the site's. In Testing mode every count is of the current
+    rehearsal's answers, the ones the pages list
+    (``response_dashboard.counted_now``, #3151; one small epoch read, then
+    only).
 
     A view that already read the To enter by hand count for this request
     (Data to fix in ParishSoft, #2113) leaves it on

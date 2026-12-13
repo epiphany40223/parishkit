@@ -305,8 +305,8 @@ def financial_tab(row, metadata):
 # current, actionable one of its responses in the scope). The live
 # response is the Family's effective one (the one the Limitations and
 # Additional information pages read); a Testing one is the Family's latest
-# in the rehearsal (#3151), which has no item, since a Testing response
-# makes none (``responses.followup``). Takes %(family)s, %(campaign)s,
+# in the rehearsal (#3151), which has no item when it came before migration
+# 0238 (``information_testing``). Takes %(family)s, %(campaign)s,
 # %(response_mode)s and %(epoch)s (``scope_values``).
 OTHER = """
 SELECT s.answers->'cannot_attend' = 'true'::jsonb,
@@ -403,11 +403,11 @@ def read_hub_other(
         ministry=ministry,
         information=information,
         family_duid=family_duid,
-        testing=scope.mode == "testing",
+        epoch=scope.rehearsal_epoch_id,
     )
 
 
-def other_tab(row, members, *, ministry, information, family_duid=None, testing=False):
+def other_tab(row, members, *, ministry, information, family_duid=None, epoch=None):
     """The last tab's rows from one ``OTHER`` row, in form order.
 
     A Yes to a cannot answer is an item (``cannot_participate_placement``);
@@ -415,17 +415,18 @@ def other_tab(row, members, *, ministry, information, family_duid=None, testing=
     tab order; a Member the response answered for without a tab is named
     as an unnamed Member is. The current Additional information item is
     staged by ``information_placement``; without one, Additional
-    information is unchanged ("None given"). With ``testing`` (a Testing
-    response, which makes no item, #3151) the response's own Additional
-    information answer, if any, is shown in the item's place, at the stage
-    an item nobody has saved yet is at, To review. With ``family_duid``
-    each Yes carries its Limitations item id and the current item its own,
-    for their row actions (#2064).
+    information is unchanged ("None given"). ``epoch`` is the Testing
+    rehearsal the response is of (None for a live one, #3151): one from
+    before migration 0238 made no item, so its own Additional information
+    answer is shown in the item's place, at the stage an item nobody has
+    decided yet is at, To review, with no action. With ``family_duid``
+    each Yes carries its Limitations item id, which names the rehearsal, and
+    the current item its own, for their row actions (#2064).
     """
 
     def item(kind, key=""):
         """The Limitations item id of one answer, or "" without the DUID."""
-        return answer_id(family_duid, kind, key) if family_duid else ""
+        return answer_id(family_duid, kind, key, epoch=epoch) if family_duid else ""
 
     rows = [
         cannot_row(
@@ -456,7 +457,7 @@ def other_tab(row, members, *, ministry, information, family_duid=None, testing=
             )
     if information:
         label = str(_("Additional information"))
-        if row["item"] is None and testing and row.get("answer"):
+        if row["item"] is None and epoch is not None and row.get("answer"):
             placement = _placed(
                 information_placement,
                 "hub_information_stage",

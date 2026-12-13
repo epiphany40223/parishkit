@@ -971,11 +971,9 @@ class Worklist:
     # (a held campaign); None is the table's own choice (``selectable``).
     select_column: bool | None = None
     # The rows are the current Testing rehearsal's answers (#3151): the
-    # table region opens with the shared Testing answers notice.
+    # table region opens with the shared Testing answers notice. They are
+    # reviewed as live ones are.
     testing: bool = False
-    # Those answers can be reviewed as live ones are (Census changes,
-    # Ministry requests); otherwise no row offers an action (``build``).
-    testing_reviewed: bool = False
     # The stream's own line about Testing answers, under that notice.
     testing_template: str | None = None
 
@@ -1092,7 +1090,6 @@ def build(
     silent=frozenset(),
     add_body=ADD_BODY,
     testing=False,
-    testing_reviewed=False,
     **templates,
 ):
     """The ``worklist`` for one reader of one page of ``stream``'s rows.
@@ -1122,19 +1119,11 @@ def build(
     stream's ``filters_template``, ``editor_template``, ``add_template``,
     ``export_template`` and ``testing_template``. ``testing`` says the rows
     are the current Testing rehearsal's answers (#3151), which the table
-    says. With ``testing_reviewed`` the stream's decisions work on them as on
-    live ones; without it they are listed read-only, so the reader is offered
-    no row icon, selection, bulk action or Add, whatever their roles (the
-    services refuse a Testing item too), and the notice says why.
+    says; the stream's decisions work on them as on live ones.
     """
     stream = Stream(stream)
     columns = tuple(columns)
     silent = frozenset(silent)
-    if testing and not testing_reviewed:
-        # This stream's Testing answers can't be reviewed yet: no action is
-        # drawn at all, as for a held campaign (conditional fields), and the
-        # shared notice above the table gives the reason.
-        roles = frozenset()
     decorated = [_decorate(stream, row, roles, prefix, columns, silent) for row in rows]
     add = may_add(stream, roles) and templates.get("add_template") is not None
     return Worklist(
@@ -1157,7 +1146,6 @@ def build(
         address=address,
         add_body=add_body,
         testing=testing,
-        testing_reviewed=testing_reviewed,
         **templates,
     )
 

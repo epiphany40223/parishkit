@@ -20,9 +20,10 @@ the page re-reads its own address once, passively, and that view is audited
 marked automatic, as a report's re-read for newer figures is (#1620).
 
 While the site is in Testing mode, both pages show the current rehearsal's
-requests (the answers that count now, #3151), read from the Families' Testing
-answers (``information_testing``), read-only under the shared Testing answers
-notice; a decision or an export sent anyway is refused.
+requests (the answers that count now, #3151), decided as live ones are,
+under the shared Testing answers notice. A Testing answer from before
+migration 0238 has no stored request, so it is read-only
+(``information_testing``). An export is refused.
 """
 
 from uuid import uuid4
@@ -90,6 +91,7 @@ from .information import (
 from .information_contacts import family_contacts
 from .information_worklist import (
     SORTING,
+    UNSTORED,
     InformationDecisions,
     RowItem,
     WorklistQuery,
@@ -314,6 +316,7 @@ def _item_context(campaign_id, item_id, history_page, principal, history_only, s
     return {
         "metadata": result["metadata"],
         "item": item,
+        "unstored": UNSTORED if item.get("unstored") else "",
         "contacts": contacts,
         "history": history,
         "history_page": history_page,
@@ -380,12 +383,8 @@ def _respond(request, campaign_id, *, item_id=None):
         # An in-place read of a page drawn with answers that no longer count
         # (#3151) is refused before a decision is recorded or anything is
         # read or audited; ``content`` checks again inside the guard.
-        counted = counted_now(campaign_id)
-        drawn_answers.check(request, counted)
+        drawn_answers.check(request, counted_now(campaign_id))
         if decision is not None:
-            # A Testing request is no stored item, so it takes no decision
-            # (#3151).
-            drawn_answers.refuse_decision(counted)
             notice = record(
                 InformationDecisions(service.store, campaign_id), principal, decision
             )

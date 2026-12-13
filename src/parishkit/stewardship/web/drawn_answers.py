@@ -48,23 +48,10 @@ class TestingExport(Exception):
     """A download of Testing answers, which a review page does not offer.
 
     While the site is in Testing mode a review worklist lists the current
-    rehearsal's answers read-only, with its export unavailable (a file of
+    rehearsal's answers with its export unavailable (a file of
     Testing answers would not say so yet, #3151); its download view refuses
     one sent anyway with this, answered as the page's own refusal.
     """
-
-
-def refuse_decision(scope):
-    """Refuse a decision posted while Testing answers count (a 403, #3151).
-
-    For a worklist whose items are not records of their own answers
-    (Limitations names them by DUIDs, and a Testing Additional information
-    request is no stored item), so its service can't tell a Testing item
-    from a live one. The page offers no decision then, so only a forged or
-    stale post meets this, and nothing is read or recorded.
-    """
-    if scope.mode == "testing":
-        raise PermissionError("Testing answers can't be reviewed yet.")
 
 
 def check(request, scope):

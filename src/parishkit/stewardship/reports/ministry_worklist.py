@@ -1153,7 +1153,6 @@ def worklist_context(
         silent=SILENT,
         add_body=ADD_BODY,
         testing=testing,
-        testing_reviewed=True,
         # A leader sees only published contact details in Testing.
         testing_template="stewardship/components/testing-contacts.html"
         if leader
