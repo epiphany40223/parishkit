@@ -28,6 +28,8 @@ def create(request, campaign_id):
     try:
         service = runtime()
         principal = _principal(request, service.store)
+        if campaign_id is None:
+            raise ValueError("There is no current campaign to export.")
         # The export's capture reads stored live requests, so none is made
         # while Testing answers count (#3151); the page's buttons are
         # unavailable then.

@@ -178,9 +178,11 @@ def test_reference_family_population_does_not_expand_interactive_queries(
         # did not before. One fixed statement whatever the population: 56.
         # In Testing mode Home reads the active rehearsal, whose answers its
         # response tiles count (#3151): one row by its index: 57.
+        # The menu's open counts read it once more, for Census changes and
+        # Ministry requests, which count the rehearsal's work too (#3151): 58.
         # Home's Review work counts (#1690) ride on that same statement
         # (review_work.with_counts) and add none.
-        "admin_shell": _measure(admin_page, query_limit=57),
+        "admin_shell": _measure(admin_page, query_limit=58),
     }
     print("Identity baseline: " + json.dumps(result, sort_keys=True))
     # A Family page reads its own session and Family, never the population.
