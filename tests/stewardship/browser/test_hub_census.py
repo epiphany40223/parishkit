@@ -14,7 +14,7 @@ phone. The tab component's own behaviour is tested in test_tabs.py.
 import pytest
 
 from .test_charts import assert_clean, watch
-from .timeline_components import ADMIN, HUB_JOINED, TAB
+from .timeline_components import ADMIN, HUB_JOINED, HUB_TESTING, TAB
 from .waits import focused, has_attribute, visible
 
 pytestmark = pytest.mark.parametrize(
@@ -159,4 +159,34 @@ def test_a_member_parishsoft_added_later_shows_a_joined_tab(
     assert page.evaluate(AXE) == []
     page.set_viewport_size({"width": 390, "height": 844})
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    assert_clean(page, errors)
+
+
+def test_testing_records_carry_the_notice_above_the_tabs(
+    page, component_origin, axe_source
+):
+    """#3151: while the hub shows a Testing rehearsal's records, the shared
+    warning notice sits above the tabs; the page is accessible and fits a
+    320 px phone, the notice wrapping inside it. (This page's rows are drawn
+    without their worklist, so without actions; the real page's actions on
+    Testing rows are
+    ``test_testing_review_actions_postgresql.py``'s
+    ``test_the_hub_decides_testing_items``.)"""
+    errors = watch(page)
+    page.goto(component_origin + HUB_TESTING)
+    notice = page.locator("p.notice.notice-warning[data-testing-answers]")
+    visible(notice)
+    assert "going live deletes it" in notice.inner_text()
+    assert "Nothing is written to ParishSoft." in notice.inner_text()
+    tablist = page.get_by_role("tablist", name="Family information")
+    assert notice.bounding_box()["y"] < tablist.bounding_box()["y"]
+    panel = page.get_by_role("tabpanel", name="Family")
+    visible(panel.get_by_role("table", name="Changed fields", exact=True))
+    assert panel.locator(".table-actions").count() == 0
+    page.evaluate(axe_source)
+    assert page.evaluate(AXE) == []
+    page.set_viewport_size({"width": 320, "height": 640})
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    box = notice.bounding_box()
+    assert box["x"] >= 0 and box["x"] + box["width"] <= 320
     assert_clean(page, errors)

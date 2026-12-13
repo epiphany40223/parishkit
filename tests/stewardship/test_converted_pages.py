@@ -232,8 +232,12 @@ CONVERTED_PARTS_GROUPS = {
     "sign-in": set(),
     # A2a.
     "leader": set(),
-    # A3.
-    "worklists": set(),
+    # A3: the shared Testing answers notice and the review worklist whose
+    # table region opens with it (#3151).
+    "worklists": {
+        "components/testing-answers.html",
+        "components/review-worklist.html",
+    },
     # A4.
     "home": set(),
     # A8. Slice 1: Backup encryption key's computer choice and code boxes,

@@ -34,6 +34,48 @@ def analyzed_plan(statement, params=None):
         return cursor.fetchone()[0][0]["Plan"]
 
 
+def nested_plans(statement, params=None):
+    """Run ``statement`` and return the executed plan of every statement it
+    ran, its own and those inside the functions it calls, as auto_explain's
+    JSON root nodes.
+
+    A SQL function with a SET clause is not inlined, so the caller's EXPLAIN
+    shows only a Function Scan; auto_explain sees the body's own plan. It
+    runs as the owner (LOAD needs a superuser) on a new backend, with JIT
+    off as in ``analyzed_plan``; auto_explain's LOG lines reach the client
+    as notices. The backend is closed after, so nothing loaded or set
+    follows into the next statement. Callers pass read-only statements.
+    """
+    settings = {
+        "auto_explain.log_min_duration": "0",
+        "auto_explain.log_analyze": "on",
+        "auto_explain.log_timing": "off",
+        "auto_explain.log_nested_statements": "on",
+        "auto_explain.log_format": "json",
+        "client_min_messages": "log",
+        "jit": "off",
+    }
+    connection.close()
+    notices = []
+    try:
+        with connection.cursor() as cursor:
+            connection.connection.add_notice_handler(
+                lambda notice: notices.append(notice.message_primary)
+            )
+            cursor.execute("LOAD 'auto_explain'")
+            for name, value in settings.items():
+                cursor.execute(f"SET {name}={value}")
+            cursor.execute(statement, params)
+            cursor.fetchall()
+    finally:
+        connection.close()
+    return [
+        json.loads(text.split("plan:", 1)[1])["Plan"]
+        for text in notices
+        if "plan:" in text
+    ]
+
+
 def rows_visited(node):
     """Rows every node of an executed plan produced or discarded, all loops.
 

@@ -1477,7 +1477,7 @@ def test_open_counts_read_pledge_stages_once():
     """Pledges and Limitations share one costly pledge stage read (#2125)."""
     from parishkit.stewardship.accounts import admin_context
 
-    assert admin_context.OPEN_COUNTS.count("stewardship_pledge_stages_v1(") == 1
+    assert admin_context.OPEN_COUNTS.count("stewardship_pledge_stages_v2(") == 1
 
 
 def test_open_counts_are_plain_numbers_with_screen_reader_words():

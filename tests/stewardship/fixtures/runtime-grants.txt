@@ -841,6 +841,9 @@ pk_stewardship_download column stewardship_ministry_export_snapshot.actor_id SEL
 pk_stewardship_download column stewardship_ministry_export_snapshot.campaign_id SELECT
 pk_stewardship_download column stewardship_ministry_export_snapshot.id SELECT
 pk_stewardship_download column stewardship_ministry_export_snapshot.row_count SELECT
+pk_stewardship_download column stewardship_rehearsal_epoch.campaign_id SELECT
+pk_stewardship_download column stewardship_rehearsal_epoch.id SELECT
+pk_stewardship_download column stewardship_rehearsal_epoch.state SELECT
 pk_stewardship_download column stewardship_timeline_export_snapshot.actor_id SELECT
 pk_stewardship_download column stewardship_timeline_export_snapshot.campaign_id SELECT
 pk_stewardship_download column stewardship_timeline_export_snapshot.id SELECT
@@ -1855,6 +1858,7 @@ pk_stewardship_web function stewardship_delivery_page_member_names_v1(uuid[], uu
 pk_stewardship_web function stewardship_delivery_page_recipients_v1(uuid[], uuid) EXECUTE
 pk_stewardship_web function stewardship_delivery_recipient_outcomes_v1(uuid, uuid) EXECUTE
 pk_stewardship_web function stewardship_delivery_recipients_v1(uuid, uuid) EXECUTE
+pk_stewardship_web function stewardship_fact_pledge_edits_v2(uuid, text, uuid) EXECUTE
 pk_stewardship_web function stewardship_family_assisted_login_v1(character varying, uuid, uuid, jsonb, uuid) EXECUTE
 pk_stewardship_web function stewardship_family_daily_resume_v1() EXECUTE
 pk_stewardship_web function stewardship_family_daily_sends_v1() EXECUTE
@@ -1869,8 +1873,10 @@ pk_stewardship_web function stewardship_ministry_leader_coverage_v1(text, uuid) 
 pk_stewardship_web function stewardship_ministry_leader_list_v1(text, uuid) EXECUTE
 pk_stewardship_web function stewardship_ministry_leader_scope_v1(uuid) EXECUTE
 pk_stewardship_web function stewardship_pledge_edits_in_force_v1(uuid) EXECUTE
+pk_stewardship_web function stewardship_pledge_edits_in_force_v2(uuid, text, uuid) EXECUTE
 pk_stewardship_web function stewardship_pledge_review_watermark_v1(uuid) EXECUTE
 pk_stewardship_web function stewardship_portal_identities_v1() EXECUTE
+pk_stewardship_web function stewardship_report_email_requests_v3(uuid, uuid, timestamp with time zone, uuid) EXECUTE
 pk_stewardship_web function stewardship_report_email_waiting_v1(uuid) EXECUTE
 pk_stewardship_web function stewardship_report_recipient_bounce_v1(uuid, uuid, text, uuid, text) EXECUTE
 pk_stewardship_web table django_migrations SELECT
@@ -2525,15 +2531,18 @@ pk_stewardship_worker function stewardship_campaign_comparison_v1(uuid, date, nu
 pk_stewardship_worker function stewardship_debug_logging_off_v1() EXECUTE
 pk_stewardship_worker function stewardship_draft_links_v1(uuid, text, text, uuid[], uuid[], text[], text[], uuid) EXECUTE
 pk_stewardship_worker function stewardship_fact_pledge_edits_v1(uuid) EXECUTE
+pk_stewardship_worker function stewardship_fact_pledge_edits_v2(uuid, text, uuid) EXECUTE
 pk_stewardship_worker function stewardship_family_campaign_analyze_v1(uuid) EXECUTE
 pk_stewardship_worker function stewardship_family_session_purge_v1(uuid[]) EXECUTE
 pk_stewardship_worker function stewardship_ministry_leader_changes_v1(uuid, uuid, uuid, uuid, uuid, uuid, uuid) EXECUTE
 pk_stewardship_worker function stewardship_ministry_leader_scope_v1(uuid) EXECUTE
 pk_stewardship_worker function stewardship_pledge_edits_in_force_v1(uuid) EXECUTE
+pk_stewardship_worker function stewardship_pledge_edits_in_force_v2(uuid, text, uuid) EXECUTE
 pk_stewardship_worker function stewardship_pledge_refresh_items_v2(uuid, uuid, uuid) EXECUTE
 pk_stewardship_worker function stewardship_pledge_review_watermark_v1(uuid) EXECUTE
 pk_stewardship_worker function stewardship_publication_audited_v1(text, uuid, uuid, jsonb) EXECUTE
 pk_stewardship_worker function stewardship_read_guard_kills_v1(uuid) EXECUTE
+pk_stewardship_worker function stewardship_report_email_requests_v3(uuid, uuid, timestamp with time zone, uuid) EXECUTE
 pk_stewardship_worker function stewardship_setup_backup_check_v1() EXECUTE
 pk_stewardship_worker function stewardship_source_snapshot_analyze_v1(uuid) EXECUTE
 pk_stewardship_worker function stewardship_task_event_prune_v1(integer, integer, integer) EXECUTE

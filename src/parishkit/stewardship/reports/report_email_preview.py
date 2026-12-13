@@ -17,6 +17,11 @@ read now:
   with past campaigns block reads a historical generation chosen the same
   way.
 
+In Testing the preview counts the answers that count now, the current
+rehearsal's (``counted_now``, #3151), as a Testing send does: its figures
+are calculated from them as it is drawn (``testing_figures``), so it names
+no generation and is never Updating, and the comparison block is left out.
+
 Nothing is written but the caller's audit event: no occurrence, outbox
 row, snapshot or fact pin. The page's content policy admits no inline
 image data, so the dialog's chart images are drawn again by
@@ -34,7 +39,6 @@ from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 from django.core import signing
-from django.db import connection
 from django.urls import reverse
 
 from parishkit.stewardship.campaigns.models import CampaignConfiguration
@@ -44,7 +48,6 @@ from parishkit.stewardship.jobs.campaign_mail_values import (
 )
 from parishkit.stewardship.web.digest_content import CHART_ID, COMPARISON_CHART_IDS
 
-from .digest_funnel import digest_funnel
 from .documents import participation_document
 from .facts import FactBusy, FactUnavailable, read_fact_set
 from .inputs import FactInputs
@@ -54,13 +57,16 @@ from .report_document import ReportDocument
 from .report_email_capture import (
     COMPARISON_BLOCK,
     COMPARISON_SCOPE,
-    OBSERVE,
     comparison_for,
     compile_report_email,
+    observe,
     open_requests,
 )
 from .report_email_cohort import frozen_cohort
-from .report_email_inputs import report_days, send_inputs
+from .report_email_inputs import report_days, report_start, send_inputs
+from .response_dashboard import counted_now
+from .response_metrics import ResponseScope, response_metrics
+from .testing_figures import testing_participation
 
 # The population a report's fact blocks count (the preparations' scope,
 # today's campaign Families since #2331).
@@ -110,13 +116,16 @@ class Preview:
     mode: str
     watermark: int | None = None
     comparison_fact_set_id: UUID | None = None
+    # Whose answers were counted and the ParishSoft data read: a Testing
+    # preview's figures are calculated from them again for its images.
+    answers: ResponseScope | None = None
+    source_id: UUID | None = None
 
 
-def _observe(campaign_id):
-    """The database clock, the promoted source, and the live and review watermarks."""
-    with connection.cursor() as cursor:
-        cursor.execute(OBSERVE, {"campaign": campaign_id})
-        observed = cursor.fetchone()
+def _observe(scope):
+    """The database clock, the promoted source, and the answers' and review
+    watermarks."""
+    observed = observe(scope)
     if observed is None:
         raise NoSource("A preview needs a promoted ParishSoft source.")
     instant, source_id, watermark, reviews = observed
@@ -221,6 +230,7 @@ def build_document(
     lists=True,
     watermark=None,
     comparison_fact_set_id=None,
+    answers=None,
 ):
     """The report's source as a send now would draw it (``ReportDocument``).
 
@@ -233,9 +243,13 @@ def build_document(
     counted under (#2298), the Preview's own for its redrawn images; None
     counts every live response. ``comparison_fact_set_id`` is the
     historical generation the Compared with past campaigns block reads
-    (None: the block is left out).
+    (None: the block is left out). ``answers`` is whose answers are counted
+    (None: the live ones); a rehearsal's are calculated here, from
+    ``source_id``, and read no generation (#3151).
     """
     projection = campaign.active_configuration
+    answers = answers or ResponseScope(campaign.pk)
+    start = report_start(projection, answers, watermark)
     inputs = send_inputs(
         values,
         (),
@@ -243,10 +257,22 @@ def build_document(
         projection,
         campaign_id=campaign.pk,
         watermark=watermark,
+        scope=answers,
     )
-    covered = report_days(values, (), inputs, projection.start_date)
+    covered = report_days(values, (), inputs, start)
     participation = None
-    if inputs.through_date is not None and fact_set_id is not None:
+    if inputs.through_date is not None and answers.mode == "testing":
+        participation = testing_participation(
+            answers,
+            projection,
+            source_id=source_id,
+            watermark=watermark,
+            start=start,
+            through=inputs.through_date,
+            parish_name=version.parish.name,
+            at=observed_at,
+        )
+    elif inputs.through_date is not None and fact_set_id is not None:
         participation = _participation(
             fact_set_id,
             inputs.through_date,
@@ -269,10 +295,10 @@ def build_document(
         mode=mode,
         covered_dates=covered,
         participation=participation,
-        funnel=digest_funnel(campaign.pk, mode, inputs.as_of)
+        funnel=response_metrics(answers, inputs.as_of)
         if lists and "response_funnel" in keys
         else None,
-        information=open_requests(campaign.pk, source_id, inputs.as_of)
+        information=open_requests(answers, source_id, inputs.as_of)
         if lists and "additional_information" in keys
         else (),
         held=inputs.held,
@@ -318,7 +344,8 @@ def preview_report(values, system, campaign, *, public_origin):
     they are read, and the chart renderer's error when a chart cannot be
     drawn.
     """
-    observed_at, source_id, watermark, reviews = _observe(campaign.pk)
+    answers = counted_now(campaign.pk, system.mode)
+    observed_at, source_id, watermark, reviews = _observe(answers)
     projection = campaign.active_configuration
     inputs = send_inputs(
         values,
@@ -327,9 +354,10 @@ def preview_report(values, system, campaign, *, public_origin):
         projection,
         campaign_id=campaign.pk,
         watermark=watermark,
+        scope=answers,
     )
     fact_set_id, updating, comparison_id = None, False, None
-    if inputs.through_date is not None:
+    if inputs.through_date is not None and answers.mode == "production":
         expected = FactInputs(
             campaign.pk,
             SCOPE,
@@ -358,6 +386,7 @@ def preview_report(values, system, campaign, *, public_origin):
         fact_set_id=fact_set_id,
         watermark=watermark,
         comparison_fact_set_id=comparison_id,
+        answers=answers,
     )
     if document.participation is None and fact_set_id is not None:
         # The generation vanished or ends before the campaign's first day.
@@ -387,6 +416,8 @@ def preview_report(values, system, campaign, *, public_origin):
         mode=system.mode,
         watermark=watermark,
         comparison_fact_set_id=comparison_id,
+        answers=answers,
+        source_id=source_id,
     )
 
 
@@ -405,19 +436,32 @@ def image_token(preview, values, campaign_id, actor_id):
     blocks with their options, so ``preview_image`` draws the same images
     again; they hold only aggregate figures. The token is signed, not
     encrypted, and travels in the image's path, so it holds no free text
-    (not even the report's name). None for a preview with no generation or
+    (not even the report's name). A Testing preview has no generation, so
+    its recipe names the rehearsal and the ParishSoft data its figures are
+    calculated from (#3151). None for a preview that drew no figures or has
     no such block.
     """
     entries = [item for item in values["blocks"] if item["block"] in IMAGE_BLOCKS]
-    if preview.fact_set_id is None or not entries:
+    answers = preview.answers
+    testing = answers is not None and answers.mode == "testing"
+    if not entries or (preview.fact_set_id is None and not testing):
         return None
-    return signing.dumps(
-        {
-            "c": str(campaign_id),
+    if testing:
+        figures = {
+            "e": str(answers.rehearsal_epoch_id),
+            "s": str(preview.source_id),
+        }
+    else:
+        figures = {
             "f": str(preview.fact_set_id),
             "h": None
             if preview.comparison_fact_set_id is None
             else str(preview.comparison_fact_set_id),
+        }
+    return signing.dumps(
+        {
+            "c": str(campaign_id),
+            **figures,
             "t": preview.observed_at.isoformat(),
             "w": preview.watermark,
             "a": values["as_of"],
@@ -460,16 +504,31 @@ def preview_image(token, actor_id, system, campaign, name):
     if entry is None:
         raise LookupError("The preview draws no such image.")
     values = {"name": IMAGE_NAME, "as_of": recipe["a"], "blocks": [entry]}
+    # Whose answers the preview counted must still count: go-live ends the
+    # rehearsal and deletes them (#3151).
+    answers = counted_now(campaign.pk, system.mode)
+    if recipe.get("e") != (
+        str(answers.rehearsal_epoch_id) if answers.mode == "testing" else None
+    ):
+        raise LookupError("The preview counted other answers than count now.")
+    figures = (
+        {"source_id": UUID(recipe["s"])}
+        if "e" in recipe
+        else {
+            "fact_set_id": UUID(recipe["f"]),
+            "comparison_fact_set_id": _comparison_generation(recipe),
+        }
+    )
     document = build_document(
         values,
         campaign,
         system.active_configuration,
         mode=system.mode,
         observed_at=datetime.fromisoformat(recipe["t"]),
-        fact_set_id=UUID(recipe["f"]),
         lists=False,
         watermark=recipe.get("w"),
-        comparison_fact_set_id=_comparison_generation(recipe),
+        answers=answers,
+        **figures,
     )
     if document.participation is None:
         raise LookupError("The preview's facts are no longer kept.")

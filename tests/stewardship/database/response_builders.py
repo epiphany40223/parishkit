@@ -190,11 +190,11 @@ def response_service(auth_service, settings, request):
 def earlier_rule(monkeypatch):
     """Issue every form as one drawn before the reviewed Family form (#1705).
 
-    A form open across the deploy of #1705's last slice, and every Testing
-    form, records ``reviewed_view`` false and is judged by the rule before
-    the reviewed form (review pipeline spec, "Resubmission before the
-    reviewed form"). Tests of that rule use this so their live forms are
-    drawn that way too; everything else about issue and submit is the
+    A form open across the deploy of #1705's last slice, and a Testing form
+    drawn before #3151's, records ``reviewed_view`` false and is judged by
+    the rule before the reviewed form (review pipeline spec, "Resubmission
+    before the reviewed form"). Tests of that rule use this so their forms
+    are drawn that way; everything else about issue and submit is the
     production path.
     """
     from parishkit.stewardship.responses import baselines

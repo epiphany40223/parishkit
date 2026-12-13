@@ -6,10 +6,10 @@ bottom, its Families counted choice (#2324), one Summary panel of stat tiles
 ``response_dashboard``), and the daily participation chart and table with
 their export, each read under the page's one campaign read guard. The
 choice's population (``scope``) sets every one of those figures. Whose
-responses are shown follows the site's mode (``shown_mode``): in Testing
-mode, with an active rehearsal, an Administrator sees the rehearsal's
-Families by stage only, since the statistics, the daily chart and the export
-count Production responses; every other reader sees Production (#477).
+responses are shown are the answers that count now (``counted_now``,
+#3151): in Testing mode, with an active rehearsal, every reader sees the
+rehearsal's, in every figure, with its daily chart calculated for the page
+(``testing_dashboard``); otherwise Production's.
 """
 
 from contextlib import ExitStack
@@ -33,6 +33,7 @@ from parishkit.stewardship.campaigns.domain import Money
 from parishkit.stewardship.campaigns.models import Campaign
 from parishkit.stewardship.observability import Event, debug_swallowed, emit_failure
 from parishkit.stewardship.storage import StorageInvariantError
+from parishkit.stewardship.web import drawn_answers
 from parishkit.stewardship.web.report_errors import report_unavailable
 from parishkit.stewardship.web.responses import campaign_response
 from parishkit.stewardship.web.security import private_response
@@ -41,11 +42,12 @@ from parishkit.stewardship.web.tables import paginate
 
 from .chart_specs import participation_chart
 from .digest_presentation import participation_table_context
-from .directories import admit_mode
+from .directories import NoRehearsal, admit_mode
 from .export_services import admit_campaign
 from .export_views import SAFE_FAILURES, _principal
 from .facts import FactUnavailable
 from .ministries import can_report, unscoped
+from .ministry_contacts import scoped
 from .models import POPULATION_SCOPES
 from .money import MoneyAmount
 from .participation import SCOPE_CHOICE_LABEL
@@ -53,14 +55,16 @@ from .participation_summary import population_figures
 from .read_admission import admit_report_read
 from .response_dashboard import _audit as _audit_funnel
 from .response_dashboard import (
+    counted_now,
     funnel_panels,
     read_metrics,
     scoped_metrics,
-    shown_mode,
 )
 from .selection import guarded_participation, newest_figures
 from .statistics import StatisticsUnavailable, calculate_statistics
 from .statistics_selection import capture_statistics
+from .testing_dashboard import testing_selection
+from .testing_files import is_testing
 from .workspace import (
     DAILY_SIZE,
     DAILY_SIZES,
@@ -158,14 +162,12 @@ def dashboard(request, campaign_id):
 
     The query is parsed first, so only a malformed address is a 400 (an
     old link's ``mode`` included, #2324); a fault while shaping the page is
-    the report's 503. Whose responses are shown is the site's mode
-    (``shown_mode``), read once before the guard; a Testing view is for
-    Administrators only, checked before anything is read and again inside
-    the guard (#477). Every view records
-    ``response_dashboard_viewed`` (the funnel read) when it ends; a
-    Production view also records
-    ``participation_viewed``, started and then succeeded or failed, since
-    only it reads the statistics and the daily chart. When those cannot be
+    the report's 503. Whose responses are shown is the answers that count
+    now (``counted_now``), read once before the guard and admitted again
+    inside it (``admit_mode``), for every reader (#3151). Every view records
+    ``response_dashboard_viewed`` (the funnel read) when it ends, and
+    ``participation_viewed``, started and then succeeded or failed, for the
+    statistics and the daily chart. When those cannot be
     read from their inputs, the page still shows the funnel, says the
     other panels are unavailable, and records that read as failed.
     """
@@ -182,15 +184,11 @@ def dashboard(request, campaign_id):
             query = ReportQuery.parse(request.GET)
         except ValueError:
             return private_response("Invalid report filters.\n", status=400)
-        mode = shown_mode(campaign_id, principal)
-        production = mode == "production"
-        # Testing responses are shown to Administrators only (#477): checked
-        # before anything is read and again inside the guard.
-        admit_mode(principal, mode)
+        scope = counted_now(campaign_id)
+        mode = scope.mode
         identities = (campaign_id,)
         admit_report_read(campaign_id)
-        if production:
-            _audit(principal, campaign_id, Outcome.STARTED, automatic=automatic)
+        _audit(principal, campaign_id, Outcome.STARTED, automatic=automatic)
         finalized = False
         response_guard = None
         # False once the statistics or daily facts could not be read.
@@ -202,10 +200,10 @@ def dashboard(request, campaign_id):
             if finalized:
                 return
             finalized = True
-            audits = [(_audit_funnel, completed)]
-            if production:
-                audits.append((_audit, completed and participation_read))
-            for audit, succeeded in audits:
+            for audit, succeeded in (
+                (_audit_funnel, completed),
+                (_audit, completed and participation_read),
+            ):
                 try:
                     audit(
                         principal,
@@ -222,7 +220,8 @@ def dashboard(request, campaign_id):
             fresh = _principal(request, service.store, read_only=True)
             if fresh.identity != principal.identity:
                 raise PermissionError("Report access changed.")
-            admit_mode(fresh, mode)
+            # The mode read before the guard still holds (#3151).
+            admit_mode(campaign_id, mode)
             principal = fresh
             for identifier in identities:
                 admit_report_read(identifier)
@@ -233,12 +232,10 @@ def dashboard(request, campaign_id):
             nonlocal participation_read
             with ExitStack() as stack:
                 metrics = read_metrics(campaign_id, mode)
-                participation, cause, shown = None, None, None
-                if production:
-                    participation, cause, shown = _participation(
-                        stack, response_guard, campaign_id, query
-                    )
-                    participation_read = participation is not None
+                participation, cause, shown = _participation(
+                    stack, response_guard, campaign_id, query, scope
+                )
+                participation_read = participation is not None
                 # The stage tiles count the Families counted population, as
                 # every other figure does (#2324). When only the daily facts
                 # could not be read, the statistics still name it, so a
@@ -249,13 +246,13 @@ def dashboard(request, campaign_id):
                 if participation is not None:
                     duids = participation[1].duids.get(query.scope)
                 elif cause == "facts":
-                    duids = _population(campaign_id, query.scope)
+                    duids = _population(campaign_id, query.scope, scope)
                 if duids is not None:
                     metrics = scoped_metrics(metrics, duids)
                 context = _page_context(
-                    campaign_id, query, mode, participation, metrics, cause, shown
+                    scope, query, participation, metrics, cause, shown
                 )
-                if participation is None and production:
+                if participation is None:
                     context["counted"] = duids is not None
                 payload = render_to_string(
                     "stewardship/response-dashboard.html", context, request=request
@@ -283,6 +280,11 @@ def dashboard(request, campaign_id):
         return report_unavailable()
     except SAFE_FAILURES:
         return report_unavailable()
+    except NoRehearsal:
+        # The Testing answers read before the guard no longer count inside
+        # it (go-live, #3151): the page is unavailable for now, never an
+        # access refusal, and a load once go-live finishes draws Production.
+        return report_unavailable()
     except ValueError as error:
         # The page is built before the response starts, so a shaping fault
         # lands here; the reader's options were already validated above.
@@ -293,7 +295,7 @@ def dashboard(request, campaign_id):
             finish(False)
 
 
-def _participation(stack, guard, campaign_id, query):
+def _participation(stack, guard, campaign_id, query, scope=None):
     """The daily chart's selection and statistics, as ``(result, cause, shown)``.
 
     The selection's generation protection joins ``stack``. Inputs that
@@ -307,22 +309,34 @@ def _participation(stack, guard, campaign_id, query):
     unavailable page's figures status re-reads the page once another
     generation is ready (#1586). The
     swallowed error is debug-logged, as ``report_unavailable`` does, so a
-    real code fault stays visible to a maintainer.
+    real code fault stays visible to a maintainer. ``scope`` is the answers
+    counted (live ones when None): a Testing rehearsal's chart is
+    calculated here, so no generation is chosen or followed
+    (``testing_dashboard``).
     """
+    testing = is_testing(scope)
     shown = None
     try:
-        selected = stack.enter_context(
-            guarded_participation(
-                guard,
-                campaign_id=campaign_id,
-                population_scope=query.scope,
-                browser_timezone=query.timezone,
+        if testing:
+            selected = testing_selection(
+                scope, population=query.scope, browser_timezone=query.timezone
             )
-        )
-        if selected.document is not None:
+        else:
+            selected = stack.enter_context(
+                guarded_participation(
+                    guard,
+                    campaign_id=campaign_id,
+                    population_scope=query.scope,
+                    browser_timezone=query.timezone,
+                )
+            )
+        if selected.document is not None and not testing:
             shown = selected.document.fact_set_id
         return (
-            (selected, calculate_statistics(capture_statistics(campaign_id))),
+            (
+                selected,
+                calculate_statistics(capture_statistics(campaign_id, **scoped(scope))),
+            ),
             None,
             shown,
         )
@@ -332,25 +346,28 @@ def _participation(stack, guard, campaign_id, query):
         # that fail here seldom clear by themselves: compare with the
         # newest generation now, so the page re-reads only once another is
         # ready, never once a minute while nothing changed (#1586).
-        return None, "facts", _newest(campaign_id, query.scope)
+        return None, "facts", None if testing else _newest(campaign_id, query.scope)
     except StatisticsUnavailable:
         debug_swallowed("participation statistics unavailable")
-        if shown is None:
+        if shown is None and not testing:
             # No generation could be read: compare with the newest, for
             # the same reason.
             shown = _newest(campaign_id, query.scope)
         return None, "statistics", shown
 
 
-def _population(campaign_id, scope):
-    """The DUIDs of ``scope``'s Families from the live statistics, or None.
+def _population(campaign_id, scope, answers=None):
+    """The DUIDs of ``scope``'s Families from the statistics, or None.
 
     Read when the daily facts could not be (#2324): the statistics need no
     facts, so the Families by stage tiles can still count the population
-    the address names. None when the statistics cannot be read either.
+    the address names. ``answers`` are the responses that count
+    (live ones when None). None when
+    the statistics cannot be read either.
     """
     try:
-        return calculate_statistics(capture_statistics(campaign_id)).duids.get(scope)
+        inputs = capture_statistics(campaign_id, **scoped(answers))
+        return calculate_statistics(inputs).duids.get(scope)
     except StatisticsUnavailable:
         debug_swallowed("population statistics unavailable")
         return None
@@ -517,32 +534,33 @@ def scope_links(query):
     return {scope: query.url(page=1, scope=scope) for scope in SCOPE_LABELS}
 
 
-def _page_context(
-    campaign_id, query, mode, participation, metrics, cause=None, shown=None
-):
+def _page_context(scope, query, participation, metrics, cause=None, shown=None):
     """Format detached shared observations; never recompute money in templates.
 
-    ``mode`` is the responses shown (``shown_mode``). ``metrics`` is that
-    mode's funnel, already counted over the page's population when the
+    ``scope`` is the answers shown (``counted_now``). ``metrics`` is their
+    funnel, already counted over the page's population when the
     statistics were read (None: the rehearsal ended while the page was
     read). ``participation`` is the daily chart's selection and the
-    statistics, read in Production only: None in Testing, which shows no
-    statistics, daily chart, export or Families counted choice, or when
-    they could not be read, which the page says; ``cause`` ("facts" or
+    statistics, or None when they could not be read, which the page says;
+    ``cause`` ("facts" or
     "statistics") picks its wording, and ``shown`` (the generation that
     read chose, if any) is what the unavailable line's figures status
     compares newer figures with, so the page brings them in by itself once
-    they can be read (#1586).
+    they can be read (#1586). In Testing there is no stored generation to follow,
+    so the page has no figures status: each load counts again.
     """
+    campaign_id, testing = scope.campaign_id, scope.mode == "testing"
     campaign = Campaign.objects.select_related("active_configuration").get(
         pk=campaign_id
     )
     context = {
         "campaign": campaign,
         "query": query,
-        "testing": mode == "testing",
+        "testing": testing,
+        "rehearsal": scope.rehearsal_epoch_id,
+        "answers_scope": drawn_answers.token(scope),
         "metrics": None,
-        "participation_unavailable": mode == "production" and participation is None,
+        "participation_unavailable": participation is None,
         "participation_cause": cause,
         # The Families counted choice's words, kept in one place (#2324).
         "scope_choice_label": SCOPE_CHOICE_LABEL,
@@ -552,7 +570,7 @@ def _page_context(
     if metrics is not None:
         context.update(funnel_panels(metrics))
     if participation is None:
-        if context["participation_unavailable"]:
+        if not testing:
             # The figures status stays beside the unavailable line, at its
             # slow retry pace, so the page never asks for a reload (#1586).
             context |= figures_status(
@@ -573,15 +591,16 @@ def _page_context(
         "export_key": uuid4(),
         # No list of earlier exports: exports are point-in-time (#1398).
         "export_allowed": mutable,
+    }
+    if not testing:
         # The chart's Updating status, which follows the newest figures
         # (#1586).
-        **figures_status(
+        context |= figures_status(
             "dashboard",
             query.scope,
             selected.document.fact_set_id if selected.document is not None else None,
             selected.updating,
-        ),
-    }
+        )
     if selected.document is not None:
         context.update(participation_table_context(selected.document))
         context.update(daily_table(selected.document, context, query))

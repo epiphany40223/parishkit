@@ -14,3 +14,7 @@ next ParishSoft refresh.
 An Administrator can also clear a refused email address once someone has
 checked that the mailbox works again. The counts update about once a minute.
 You see only the kinds whose list you can open.
+
+In [Testing mode](help:glossary#testing-mode), with a Testing rehearsal, the
+census changes and roster changes counted are the rehearsal's. Decide them in
+their lists to practise, but don't enter them in ParishSoft.

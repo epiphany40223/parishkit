@@ -1912,8 +1912,11 @@ or silently discard the other.
 
 ### Follow-up records
 
-An `AdditionalInformationItem` is created only when a live submission's
-nonblank text differs from the Family's prior effective text. It retains the
+An `AdditionalInformationItem` is created only when a submission's
+nonblank text differs from the Family's prior effective text: a live
+submission's, or a Testing one's among its own rehearsal's
+([Testing answers on a worklist](../review-pipeline/spec.md#testing-answers-on-a-worklist)).
+It retains the
 submitted text, submission reference, disposition (`current_actionable`,
 `superseded`, or `withdrawn`), `follow_up_needed`, `followed_up_at`, and
 versioned Staff notes. In the submission transaction, replacement text marks
@@ -1930,11 +1933,12 @@ or `none`; empty on revisions saved before schema migration 0126), from which
 the [review pipeline](../review-pipeline/spec.md#additional-information-stream)
 derives the item's stage.
 
-A cannot-participate or cannot-attend answer stores nothing beyond the live
+A cannot-participate or cannot-attend answer stores nothing beyond the
 response. Each review decision on one is an immutable
 `stewardship_limitation_review` row naming the Family campaign record, the
-answer (a Member's key, or the Family itself), the effective live response
-it was decided on, a per-answer sequence, the decision, the note, the actor
+answer (a Member's key, or the Family itself), the Family's effective live
+response (or its latest in the current Testing rehearsal) it was decided on,
+a per-answer sequence, the decision, the note, the actor
 and the time ([Limitations](../reports/spec.md#limitations)).
 
 A `MinistryRequest` represents one Member/Ministry requested action (`join` or
@@ -2524,11 +2528,13 @@ each check that the other has not happened.
 The value displayed on a repeat Family visit is computed from the immutable
 Family-submitted value, never an Admin review edit, until the release
 with [#1705](https://github.com/epiphany40223/parishkit/issues/1705)'s last
-slice deploys. From then on a live form shows the
+slice deploys. From then on a live form (and, since
+[#3151](https://github.com/epiphany40223/parishkit/issues/3151), a Testing
+form, from its own rehearsal's items) shows the
 [reviewed Family form](../review-pipeline/spec.md#reviewed-family-form)
 instead ([Families see reviewed changes](../review-pipeline/spec.md#families-see-reviewed-changes)),
-drawn by the rules after this list; a Testing form, and a form drawn
-before that release, keep these rules:
+drawn by the rules after this list; a form drawn before that keeps these
+rules:
 
 1. Start with the current ParishSoft value.
 2. If there is no prior effective response change, use current.
@@ -2930,7 +2936,9 @@ policies defined by operations (for exports,
 
 The two exceptions are:
 
-- test responses, Testing [Family engagement](#family-engagement) rows and
+- test responses, every record made from one
+  ([Testing records deleted at go-live](#testing-records-deleted-at-go-live)),
+  Testing [Family engagement](#family-engagement) rows and
   their sensitive audit payloads are deleted in bounded batches during the
   gated Production-transition cleanup phase; and
 - `testing_override` outbox rows and sensitive delivery audit payloads are
@@ -2953,3 +2961,101 @@ year; removal keeps a non-sensitive tombstone (see
 
 No foreign-key cascade may accidentally remove shared parish/integration
 configuration, another campaign, current Portal users, or backup metadata.
+
+### Testing records deleted at go-live
+
+In Testing, staff review Testing answers as they would live ones
+([which, and when](../review-pipeline/spec.md#testing-answers-on-a-worklist),
+[#3151](https://github.com/epiphany40223/parishkit/issues/3151)). Every
+record a review, follow-up or ParishSoft update could make from a Testing
+answer is therefore Testing detail, and the go-live cleanup inventories and
+deletes it with the answer it came from, so nothing made in Testing
+reaches Production. It is selected through what it was made from:
+
+- **From a Testing submission:** its census changes and Ministry requests
+  (as before), its pledge reviews and their refresh checks, its pledge
+  open checks, its Limitations reviews, and its Additional information item
+  with that item's follow-up history.
+- **From a Testing census change:** its reviews and resolutions, an added
+  Member's ParishSoft link, a refresh's checks, the fields of a ParishSoft
+  update plan that name it, and a parish-added change made in its place.
+- **From a Testing Ministry request:** its follow-up history, roster entries
+  and a refresh's checks, and a Ministry request added in its place.
+- **Records with no answer of their own:** a parish-added census change
+  (and its later steps) is Testing while its Family has no live submission,
+  because SQL admits a live one only beside a live submission; a ParishSoft
+  update plan made in Testing mode (it records the mode and is never
+  confirmed) goes with its entities and fields; and a review wizard run of
+  the campaign goes too, since only a Testing draft is ever cleaned up and a
+  draft has no live answer to start one on.
+
+A live record never hangs off a Testing one, so the selection never reaches
+a live, operational or other-campaign row. The cleanup deletes each record
+before what it was made from. These records are append-only: only the
+cleanup worker's checkpoint may delete one, and only a record its batch
+planned from this inventory; every other delete is refused as before.
+Python's inventory and SQL's (`stewardship_cleanup_inventory_v1`) are the
+same selection, compared exactly when the manifest is sealed. Cleanup
+completes only when SQL's selection is empty, and Confirm Production asks
+again whether a Testing answer or any record made from one is left
+([Go live page](../admin-portal/spec.md#go-live-page)), so one made after
+cleanup refuses Production until a new go-live deletes it. None should be:
+every review guard, the refresh checks' guard and the review run's refuse a
+Testing record while the go-live gate is closed, under the work order Start
+go-live takes, and a ParishSoft refresh promoted beside the cleanup skips
+the Testing answers.
+
+A report email counts its rehearsal's answers in Testing
+([Testing figures](../report-emails/spec.md#testing-figures)). Its figures
+are stored nowhere but in the send's snapshot, which the cleanup has always
+deleted with its recipients, and in the email a Send a test to me kept
+(`ReportEmailTest`, whose `mode` says it was made in Testing), which it
+deletes too (frozen migration 0236). The final check asks for both. Start
+go-live waits for a test still being made, as for any unfinished Testing
+mail, and a new test or Send now is refused from then until go-live finishes
+or is stopped ([Send a test to me](../report-emails/spec.md#send-a-test-to-me)),
+so none is made after the inventory is sealed.
+
+A Ministry leader email made in Testing is kept, as before. Its
+`LeaderEmailRequest` records its campaign and its mode, though its message
+names no campaign, so it could be told apart; it is kept because it holds
+only how many requests each Ministry had, never who made them, and because
+Sent mail and the user's timeline are the record of what was sent, where it
+is marked Testing. In Production the Users page's
+[Last emailed](../admin-portal/spec.md#email-ministry-leaders) does not count
+it.
+
+An export made from Testing answers is found by the rehearsal its
+parameters name
+([Testing answers in an export](../reports/spec.md#testing-answers-in-an-export)),
+whatever its download window
+([point-in-time exports](../operations/spec.md#point-in-time-exports)), and
+is one cleanup category, its request
+(frozen migration 0237). Deleting the request deletes in the same step its
+attempts, its file's receipt, its download grants and their uses, its
+cancellation, its discard record and its capture (a capture two requests
+share goes with the last). They are one unit rather than a category each
+because a download can still add a grant, and the discard of an ended export
+its record, after the inventory is sealed. The worker removes the files
+first (`campaigns/cleanup_tasks.py`), so no file outlives its record; a file
+it cannot remove stops the cleanup, which is tried again like a failed
+batch.
+
+Start go-live never waits for an export still being made, since one might
+never finish: a requester who lost access is refused at every try, and an
+ended rehearsal's export can't be cancelled on its own page. It cancels
+each in its own transaction, as the export's Cancel does and with the same
+audit entry, and exports are held from then on. The cleanup ends the
+waiting ones' tasks before it removes a file or deletes a record. One being
+rendered at that moment finds the cancellation at its next step and
+publishes nothing; the cleanup is tried again until it has, which its
+five-minute [read guard](#campaign-read-guards) (or its
+lease, if its worker died) bounds. Start waits only for an ended export's
+file being removed ("Wait a few minutes: the file of an ended Testing export
+is being deleted.", with a link to Background work), which always ends by
+itself.
+
+The final check asks for the requests, and for a capture left without one.
+The export's task runs stay, as every task's do: they name no Family and no
+answer. This replaced letting such a file end with its download window. An
+export of live answers made while the site was in Testing is not selected.

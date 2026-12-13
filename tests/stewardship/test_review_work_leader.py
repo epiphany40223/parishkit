@@ -40,18 +40,26 @@ LEADER_HELP = (
 )
 
 
-def steps(actor=LEADER_ACTOR, counts=None, campaign=CAMPAIGN):
-    """``leader_steps`` for ``actor`` with its menu on ``campaign``."""
+def steps(actor=LEADER_ACTOR, counts=None, campaign=CAMPAIGN, testing=False):
+    """``leader_steps`` for ``actor`` with its menu on ``campaign``; with
+    ``testing``, the answers that count now are a Testing rehearsal's."""
     _configuration, admin_chrome = chrome(ADMIN, actor, {}, None, campaign)
-    review = {"campaign": campaign, "counts": {"leader": LEADER} | (counts or {})}
+    review = {
+        "campaign": campaign,
+        "counts": {"leader": LEADER} | (counts or {}),
+        "testing": testing,
+    }
     return review_work.leader_steps(admin_chrome, review, actor)
 
 
-def page(actor=LEADER_ACTOR, counts=None, campaign=CAMPAIGN, pdf_limit=None):
+def page(
+    actor=LEADER_ACTOR, counts=None, campaign=CAMPAIGN, pdf_limit=None, testing=False
+):
     """My review work as ``actor`` sees it, from its heading on.
 
     ``pdf_limit`` is the page load's ``review_work.leader_pdf_limit``: the
-    export's limit when Step 1's file would exceed it.
+    export's limit when Step 1's file would exceed it. ``testing``: the
+    answers that count now are a Testing rehearsal's.
     """
     configuration, admin_chrome = chrome(ADMIN, actor, {}, None, campaign)
     if counts is None:
@@ -63,7 +71,12 @@ def page(actor=LEADER_ACTOR, counts=None, campaign=CAMPAIGN, pdf_limit=None):
             "admin_chrome": admin_chrome,
             "principal": actor,
             "configuration": configuration,
-            "review": {"campaign": campaign, "counts": counts, "pdf_limit": pdf_limit},
+            "review": {
+                "campaign": campaign,
+                "counts": counts,
+                "pdf_limit": pdf_limit,
+                "testing": testing,
+            },
         },
     )
     return body[body.index("<h1") :]
@@ -321,6 +334,20 @@ def test_greyed_pages_make_the_buttons_unavailable_with_the_reason():
     assert "to review" not in text(body)
 
 
+@pytest.mark.parametrize("counts", [{"leader": LEADER}, {"leader": LEADER_EMPTY}])
+def test_testing_answers_offer_both_choices_as_live_ones_do(counts):
+    """Testing answers are reviewed one at a time or in bulk (#3151), so both
+    choices and their count are those of live answers."""
+    assert steps(counts=counts, testing=True) == steps(counts=counts)
+
+    def choices(testing):
+        """The two choices as the page draws them."""
+        body = page(counts=counts, testing=testing)
+        return re.findall(r'<section class="leader-choice".*?</section>', body, re.S)
+
+    assert choices(True) == choices(False) and len(choices(True)) == 2
+
+
 def test_a_file_too_large_for_a_pdf_leaves_only_xlsx():
     """While Step 1's file would hold more requests than one PDF may, Export
     PDF is unavailable and the line below the row says why in this page's
@@ -427,6 +454,7 @@ def test_a_pdf_too_large_from_step_one_is_refused_in_its_own_words(monkeypatch):
 
     from parishkit.stewardship.reports import ministry_followup_exports as exports
     from parishkit.stewardship.reports.ministry_worklist import WorklistQuery
+    from parishkit.stewardship.reports.response_metrics import ResponseScope
 
     patch = monkeypatch.setattr
     patch(exports, "EXPORT_PDF_LIMIT", 1)
@@ -435,6 +463,7 @@ def test_a_pdf_too_large_from_step_one_is_refused_in_its_own_words(monkeypatch):
     patch(exports, "_principal", lambda request, store, **options: LEADER_ACTOR)
     rows = [{"stage": "to_review", "ministry_duid": 9}] * 2
     patch(exports, "read_rows", lambda *args: {"rows": list(rows)})
+    patch(exports, "counted_now", ResponseScope)
     patch(exports, "current_ministry", lambda row: row["ministry_duid"])
     patch(
         exports,

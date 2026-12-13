@@ -401,8 +401,9 @@ def _with_timelines(rows):
     A Production Family email gets its Family's record in the current
     campaign, the one the Timeline address serves (#1570), or None when
     that campaign has no record of the Family; every other email gets None
-    and keeps the in-place recipient filter (#1562): a Testing email, since
-    the Timeline shows only Production records, and an email to a person
+    and keeps the in-place recipient filter (#1562): a Testing email (not
+    linked yet, though the Timeline shows the current rehearsal's records in
+    Testing mode since #3151), and an email to a person
     (who may have a user's Timeline instead, ``recipient_user_id``). One
     read of the page's record ids, none when the page lists no Production
     Family email. The email's own

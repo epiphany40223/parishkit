@@ -125,10 +125,14 @@ SHARE_SHORTS = "share_shorts"
 #
 # A Limitations ``accepted`` row is either an Accept at To review or the
 # undo of a Handled answer (#1840), which records Accepted again; ``d``
-# says it is the undo: the answer's previous row is a Handled still in
-# force when this row was written, that is, no live response from the one
-# it was decided on up to this row's own answered the other way, the
-# rule of ``stewardship_limitation_in_force_v1`` bounded at this row.
+# says it is the undo: the answer's previous row in the scope is a Handled
+# still in force when this row was written, that is, no response in the
+# scope from the one it was decided on up to this row's own answered the
+# other way, the rule of ``stewardship_limitation_in_force_v1`` bounded at
+# this row. An answer's rows are numbered across scopes (#3151), so the
+# previous one in the scope is the newest earlier row on a response of
+# ``subs``, not the row numbered one before: that can be an earlier
+# rehearsal's.
 # Takes %(family)s, %(campaign)s, %(response_mode)s and %(epoch)s
 # (``timelines.scope_values``).
 _HISTORY = (
@@ -214,17 +218,17 @@ WITH subs AS (
         l.created_at, l.actor_id, l.submission_id, l.kind,
         nullif(l.member_key, ''), l.kind, l.decision, NULL, NULL,
         (l.decision='accepted' AND EXISTS(
-            SELECT 1 FROM stewardship_limitation_review p
-            JOIN stewardship_submission decided ON decided.id=p.submission_id
-            WHERE p.family_id=l.family_id AND p.kind=l.kind
-              AND p.member_key=l.member_key
-              AND p.expected_version=l.expected_version-1
-              AND p.decision='handled'
-              AND NOT EXISTS(SELECT 1 FROM stewardship_submission later
-                  WHERE later.family_id=decided.family_id
-                    AND later.campaign_id=decided.campaign_id
-                    AND later.mode='live'
-                    AND later.family_version>decided.family_version
+            SELECT 1 FROM (
+                SELECT p.kind, p.member_key, p.decision, decided.family_version
+                FROM stewardship_limitation_review p
+                JOIN subs decided ON decided.id=p.submission_id
+                WHERE p.family_id=l.family_id AND p.kind=l.kind
+                  AND p.member_key=l.member_key
+                  AND p.expected_version<l.expected_version
+                ORDER BY p.expected_version DESC LIMIT 1) p
+            WHERE p.decision='handled'
+              AND NOT EXISTS(SELECT 1 FROM subs later
+                  WHERE later.family_version>p.family_version
                     AND later.family_version<=subs.family_version
                     AND stewardship_limitation_stated_v1(
                         later.answers, p.kind, p.member_key)
@@ -259,15 +263,18 @@ WITH subs AS (
               ORDER BY v.expected_version DESC LIMIT 1), 'new')
               NOT IN ('resolved', 'closed_no_response'))
     -- A census change the parish added (#1710) belongs to the Family, not
-    -- to a response: it is named through the Family's latest live response
-    -- (none in a Testing scope, whose responses never enter the pipeline).
+    -- to a response: it is named through the Family's latest response in
+    -- the scope, which holds the live additions, or those added in its
+    -- Testing rehearsal (#3151).
     UNION ALL
     SELECT 'census_addition', 'add:' || a.id, 0, a.created_at, a.actor_id,
         (SELECT id FROM subs ORDER BY family_version DESC LIMIT 1),
         a.entity_kind, a.entity_key, a.field, NULL, NULL, NULL, NULL,
         NULL, NULL, NULL, a.note, NULL
     FROM stewardship_census_addition a
-    WHERE a.family_id=%(family)s AND %(response_mode)s='live'
+    WHERE a.family_id=%(family)s
+      AND stewardship_addition_rehearsal_v1(a.family_id, a.created_at)
+          IS NOT DISTINCT FROM %(epoch)s
     UNION ALL
     SELECT 'census_addition_resolution', 'add:' || a.id, r.sequence,
         r.created_at, r.actor_id,
@@ -276,7 +283,9 @@ WITH subs AS (
         NULL, NULL, NULL, r.note, NULL
     FROM stewardship_census_addition a
     JOIN stewardship_census_addition_resolution r ON r.addition_id=a.id
-    WHERE a.family_id=%(family)s AND %(response_mode)s='live'
+    WHERE a.family_id=%(family)s
+      AND stewardship_addition_rehearsal_v1(a.family_id, a.created_at)
+          IS NOT DISTINCT FROM %(epoch)s
     -- Withdraw of an entered addition stores a reopening and then the
     -- withdrawal in one request (#2041): one Withdrawn line. Each row's
     -- time is its own statement's, so the pair is matched by its order

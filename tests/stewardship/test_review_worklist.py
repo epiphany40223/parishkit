@@ -368,6 +368,46 @@ def test_too_many_rows_turn_the_bulk_bar_off():
     assert [kind for kind, _, _ in built.dialogs] == ["decide"]
 
 
+def test_testing_answers_offer_every_action_under_the_notice():
+    """A worklist of the current Testing rehearsal's answers (#3151) offers
+    the actions live ones have, and its table region opens with the shared
+    notice, which says what is held back."""
+    from django.template.loader import render_to_string
+
+    table = paginate(rows(), {"size": "25"}, carry=[("stage", "all")])
+    live = made(shown=table.rows)
+    built = made(shown=table.rows, testing=True)
+    assert built.testing and len(built.rows) == 3
+    assert [row["icons"] for row in built.rows] == [row["icons"] for row in live.rows]
+    assert built.selectable and len(built.bulk) == len(live.bulk)
+    html = render_to_string(
+        "stewardship/components/review-worklist.html",
+        {"worklist": built, "table": table, "csrf_token": "x"},
+    )
+    region = html.split(f'id="{table.anchor}"')[1]
+    assert region.index("data-testing-answers") < region.index("<table")
+    notice = html.split("data-testing-answers")[1].split("</p>")[0]
+    assert "Nothing is written to ParishSoft." in notice
+    assert "be reviewed yet" not in notice
+    # A stream's own line about them (Ministry requests' for a leader)
+    # follows the notice, and only while the rows are Testing answers.
+    line = {"testing_template": "stewardship/components/testing-contacts.html"}
+    for testing in (True, False):
+        built = made(shown=table.rows, testing=testing, **line)
+        noted = render_to_string(
+            "stewardship/components/review-worklist.html",
+            {"worklist": built, "table": table, "csrf_token": "x"},
+        )
+        assert noted.count("data-testing-contacts") == testing
+    assert "data-testing-contacts" not in html
+    # The same rows drawn for live answers carry no notice.
+    live = render_to_string(
+        "stewardship/components/review-worklist.html",
+        {"worklist": made(shown=table.rows), "table": table, "csrf_token": "x"},
+    )
+    assert "data-testing-answers" not in live and "data-row-action" in live
+
+
 def test_the_template_draws_selected_icons_and_the_filters_open():
     """The rendered worklist: Stage filter outside any disclosure, a box
     only on rows with a bulk action; the latest selected icon pressed and

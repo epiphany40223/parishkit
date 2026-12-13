@@ -76,6 +76,7 @@ from .leader_emails import (
     EMAIL_SORTING,
     SKIP_REASONS,
     LeaderEmailsChanged,
+    counted_requests,
     leader_rows,
     plan_emails,
     read_facts,
@@ -356,14 +357,15 @@ def emailed_since(addresses, since):
     while none of its leaders has been emailed since the import (#2419): a
     Send from another tab, or one whose answer was lost and may have been
     recorded, keeps "Each one sends again, so check Last emailed first."
+    As Last emailed, it counts only the current mode's requests.
     Requests are few, so their address lists are compared here.
     """
     wanted = {address.lower() for address in addresses}
     return any(
         wanted.intersection(address.lower() for address in recorded)
-        for recorded in LeaderEmailRequest.objects.filter(
-            created_at__gte=since
-        ).values_list("addresses", flat=True)
+        for recorded in counted_requests()
+        .filter(created_at__gte=since)
+        .values_list("addresses", flat=True)
     )
 
 

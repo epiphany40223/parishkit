@@ -39,6 +39,12 @@ the order of the pages.
 If it says “Nothing matches these filters.”, or that there are more than 5,000
 pages, change the filters. Then choose **Start** again.
 
+You can't start a review while going live is under way.
+
+In [Testing mode](help:glossary#testing-mode), with a Testing rehearsal, a
+review goes through the rehearsal's answers, and a notice on each page says
+so. Going live deletes them and every decision made on them.
+
 ## Go through the pages {#pages}
 
 1. Read what the Family sent. The heading names whom the page is about.

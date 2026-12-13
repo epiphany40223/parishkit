@@ -39,6 +39,7 @@ from parishkit.stewardship.reports.ministry_followup_exports import (
 )
 from parishkit.stewardship.reports.ministry_worklist import WorklistQuery
 from parishkit.stewardship.reports.pdf_design import PdfFrame
+from parishkit.stewardship.reports.response_metrics import ResponseScope
 from parishkit.stewardship.web.tables import report_table
 
 from .test_ministry_table_columns import ministry_page
@@ -794,6 +795,19 @@ def test_the_queue_offers_export_these_requests():
     assert "Export XLSX" in section and "Export CSV" in section
 
 
+@pytest.mark.parametrize("testing", [False, True])
+def test_the_export_tip_says_what_a_file_gives_ministry_leaders(testing):
+    """A leader's Testing file keeps published contacts only (#3151), and
+    the tip beside the buttons says so, as the file's Contacts line does."""
+    section = render_to_string(
+        "stewardship/ministry-worklist-export.html",
+        {"w": {"testing": testing}, "total": 1, "export_pdf_limit": 1000},
+    )
+    words = "These are Testing answers, so Ministry leaders receive only published"
+    assert (words in section) is testing
+    assert ("who asked to join or leave their Ministry" in section) is not testing
+
+
 def test_a_join_request_page_shows_its_members_contact_details():
     """Email, phones, address, gender and age, with Not published kept; the
     email a mail link, through the shared contact component (#2398)."""
@@ -912,6 +926,7 @@ def test_a_pdf_above_the_limit_is_refused_before_contacts_are_read(monkeypatch):
     patch(ministry_followup_exports, "_principal", Mock())
     patch(ministry_followup_exports, "admit_report_read", Mock())
     patch(ministry_followup_exports, "_audit", Mock())
+    patch(ministry_followup_exports, "counted_now", ResponseScope)
     patch(ministry_followup_exports, "followup_page", lambda *a, **k: result(rows))
     patch(ministry_followup_exports, "place", lambda found, principal: found)
     patch(
@@ -955,6 +970,7 @@ def test_the_file_reads_the_queues_own_selection(monkeypatch):
     patch(ministry_followup_exports, "_principal", Mock())
     patch(ministry_followup_exports, "admit_report_read", Mock())
     patch(ministry_followup_exports, "_audit", Mock())
+    patch(ministry_followup_exports, "counted_now", ResponseScope)
     patch(ministry_followup_exports, "followup_page", selection)
     patch(
         ministry_followup_exports,

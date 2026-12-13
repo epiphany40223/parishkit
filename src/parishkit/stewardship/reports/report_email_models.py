@@ -145,7 +145,8 @@ class ReportEmailSnapshot(ImmutableRecord):
     """One send's frozen report: values, block data, cohort and compiled email.
 
     ``values`` are the report's values as of its revision; ``blocks`` each
-    block's ``{block, version, data}``; ``recipients`` the frozen cohort
+    block's ``{block, version, data}`` (a Testing one's also say
+    ``answers: testing``, #3151); ``recipients`` the frozen cohort
     (``{address, kind, ref}``, by address); ``images`` the inline charts as
     ``[content id, base64 PNG]`` pairs, kept so a retry sends the same
     bytes. ``html`` and ``text`` are the email as every recipient gets it,

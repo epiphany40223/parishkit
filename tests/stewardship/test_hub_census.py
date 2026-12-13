@@ -8,7 +8,9 @@ chosen one with ``hub-census-panel.html``. The database read is covered by
 
 import json
 from datetime import timedelta
+from uuid import UUID
 
+import pytest
 from django.template.loader import render_to_string
 
 from parishkit.stewardship.pipeline import Placement, Stage
@@ -155,7 +157,7 @@ def test_entered_incorrectly_takes_the_error_look():
     assert 'class="stage-chip"' in chip and "Last update failed" in chip
 
 
-def render(tab, census):
+def render(tab, census, **options):
     """The hub page with ``tab`` chosen, as the view renders it."""
     with using("us_long"):
         context = page_context(
@@ -169,8 +171,28 @@ def render(tab, census):
             parameters={"tab": tab},
             sections=("family", "members"),
             census=census,
+            **options,
         )
         return render_to_string("stewardship/timeline.html", context)
+
+
+@pytest.mark.parametrize("testing", [False, True])
+def test_testing_records_carry_a_notice_above_the_tabs(testing):
+    """While the page shows Testing records (#3151), one shared warning
+    notice above the tabs says they are Testing answers that going live
+    deletes; Production pages draw none. (These rows have no worklist, so
+    they offer no action.)"""
+    page = render("family", shape(ANSWERS, NAMES, ROWS), testing=testing)
+    assert ("data-testing-answers" in page) is testing
+    if testing:
+        notice = page.split("data-testing-answers")[1].split("</p>")[0]
+        assert "Testing answers" in notice and "going live deletes" in notice
+        assert "with every decision made on it" in notice
+        assert "reviewed yet" not in page
+        assert 'class="notice notice-warning"' in page.split("data-testing-answers")[0]
+        assert page.index("data-testing-answers") < page.index('role="tablist"')
+    panel = page.split('id="family-tabs-panel-family"')[1]
+    assert "table-actions" not in panel
 
 
 def test_the_family_panel_is_the_only_one_drawn():
@@ -405,7 +427,8 @@ def test_with_no_response_the_roster_tabs_are_unchanged(monkeypatch):
             return iter([("3", "Anne", "Adams"), ("5", "Bo", "Adams")])
 
     monkeypatch.setattr(hub_census.connection, "cursor", lambda: Cursor(None))
-    census = hub_census.read_hub_census("c", "f", census=True)
+    campaign = UUID(int=3)
+    census = hub_census.read_hub_census(campaign, "f", census=True)
     assert statements == [hub_census.SUBMISSION, hub_census.ROSTER]
     assert [(item.key, item.mark) for item in census.members] == [
         ("member-1", "unsubmitted"),
@@ -417,7 +440,7 @@ def test_with_no_response_the_roster_tabs_are_unchanged(monkeypatch):
     found = ("s", json.dumps(early), "{}", json.dumps([["3", "Anne", "Adams"]]), "{}")
     statements.clear()
     monkeypatch.setattr(hub_census.connection, "cursor", lambda: Cursor(found))
-    census = hub_census.read_hub_census("c", "f", census=True)
+    census = hub_census.read_hub_census(campaign, "f", census=True)
     assert len(statements) == 2
     assert [(item.key, item.mark) for item in census.members] == [
         ("member-1", "unanswered")

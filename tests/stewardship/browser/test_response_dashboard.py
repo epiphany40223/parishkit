@@ -292,7 +292,7 @@ def test_testing_view_without_a_rehearsal_is_accessible(
     page.goto(component_origin + "/response-dashboard-testing")
     main = page.locator("main").inner_text()
     assert "no Testing responses to show" in main
-    assert "count Production responses only" in main
+    assert "Reload the page to try again." in main
     assert page.locator(".segmented-choice").count() == 0
     assert page.locator("[data-chart]").count() == 0
     assert_clean(page, errors)
@@ -300,23 +300,27 @@ def test_testing_view_without_a_rehearsal_is_accessible(
     assert page.evaluate(AXE) == []
 
 
-def test_testing_view_shows_the_rehearsal_stages_only(
+def test_testing_view_shows_the_rehearsal_in_every_figure(
     page, component_origin, axe_source
 ):
-    """During a rehearsal the Summary's Families by stage row shows it; the
-    Population row and the Production-only panels are left out, with
-    one line saying why (#1537)."""
+    """During a rehearsal the page is the Production one under its notice:
+    both tile rows, the Families counted choice, the daily chart and table,
+    and the export, with no Updating notice (#3151); it fits 320 px."""
+    from playwright.sync_api import expect
+
     errors = watch(page)
     page.goto(component_origin + "/response-dashboard-rehearsal")
-    assert page.locator("[data-chart]").count() == 0
+    expect(page.locator("[data-chart][data-chart-state=rendered]")).to_have_count(1)
     assert page.locator(STAGES + " .stat-tile").count() == 5
-    assert page.locator(POPULATION).count() == 0
+    assert page.locator(POPULATION + " .stat-tile").count() == 5
     visible(page.get_by_text("never counted in Production"))
-    visible(page.locator("#production-only"))
-    for gone in ("#participation-chart", "#participation-export form"):
-        assert page.locator(gone).count() == 0
-    assert page.get_by_role("group", name="Families counted").count() == 0
+    visible(page.get_by_role("group", name="Families counted"))
+    buttons = page.locator("#participation-download button[name=format]")
+    assert buttons.count() == 3 and all(b.is_enabled() for b in buttons.all())
+    assert page.locator("[data-live-status]").count() == 0
     assert_clean(page, errors)
+    page.set_viewport_size({"width": 320, "height": 640})
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.evaluate(axe_source)
     assert page.evaluate(AXE) == []
 

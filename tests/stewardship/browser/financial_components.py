@@ -38,6 +38,7 @@ from parishkit.stewardship.web.tables import report_table
 DATED_ZONE = "America/Havana"
 # The report for Staff without the Family pledges designation (#3018).
 PLAIN = "/financial-plain"
+TESTING = "/financial-testing"
 
 
 def refused_values(name="pledge_max", pair="pledge_min", **sent_fields):
@@ -337,6 +338,8 @@ def components(context, admin):
     # Staff without the Family pledges designation (#3018): the totals and
     # charts, and one notice in place of the filters, table and export.
     pages[PLAIN] = pages["/financial-report"] | {"pledges": False}
+    # The current Testing rehearsal's pledges (#3151).
+    pages[TESTING] = pages["/financial-report"] | {"testing": True}
     result = {
         path: (
             "text/html",

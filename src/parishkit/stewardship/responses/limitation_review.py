@@ -1,19 +1,24 @@
 """Staff review decisions on cannot-participate and cannot-attend answers (#1685).
 
 Nothing is stored when a Family submits: an answer is the Family's effective
-live response, as the Limitations report reads it. Each worklist decision
+live response, as the Limitations report reads it, or its latest response in
+the current Testing rehearsal (#3151). Each worklist decision
 (Accept, Ignore, Back to review, Handled) is one immutable
 ``LimitationReview`` row naming the answer and the response it was decided
-on, and stays in force while every later live response gives the same
-answer (``stewardship_limitation_in_force_v1``,
-schema/migrations/0126_information_limitation_review.sql). An answer's
-version is the number of decisions recorded for it.
+on, and stays in force while every later response among the same answers
+(live ones, or that rehearsal's) gives the same answer
+(``stewardship_limitation_in_force_v1``,
+schema/migrations/0238_testing_review_streams.sql). An answer's
+version is the number of decisions recorded for it, whatever answers they
+were made on.
 
 An answer is named on the page by ``answer_id``: its kind's letter, the
 Family DUID and, for a Member, the answer's key (a Member DUID, or a
-proposed Member's local id), short enough for the worklist's item ids. The
-database's guard checks the same authority, response, version and step
-again.
+proposed Member's local id), short enough for the worklist's item ids. A
+Testing answer's id also begins with its rehearsal (``rehearsal_mark``): DUIDs
+alone would name a live answer and a Testing one alike, and a decision must
+land on the one its page showed. The database's guard checks the same
+authority, response, version and step again.
 """
 
 import re
@@ -42,6 +47,7 @@ from parishkit.stewardship.web.content import bounded_text
 from .census_review import KeyRebound, bulk_key_for
 from .information import MAX_BULK, MAX_NOTE, StaleItem, UndoNeedsNote
 from .models import LimitationReview, Submission
+from .open_answers import answers_open, same_answers
 
 # What each worklist decision records and the stages it is offered at
 # (review pipeline spec, "Role-specific actions"). Back to review's record
@@ -59,8 +65,10 @@ DECISIONS = {
 UNDO_DECISIONS = {Stage.TO_REVIEW: "none", Stage.TO_HANDLE: "accepted"}
 KIND_LETTERS = {"member": "m", "proposed_member": "p", "family": "f"}
 LETTER_KINDS = {letter: kind for kind, letter in KIND_LETTERS.items()}
-# A Member DUID, or a proposed Member's local id (canonical UUID text).
+# A Member DUID, or a proposed Member's local id (canonical UUID text), after
+# a Testing answer's rehearsal.
 ANSWER_ID = re.compile(
+    r"(?:t(?P<rehearsal>[0-9a-f]{6})-)?"
     r"(?:(?P<member>m)(?P<duid>[1-9][0-9]{0,17})-(?P<mkey>[1-9][0-9]{0,17})"
     r"|(?P<proposed>p)(?P<pduid>[1-9][0-9]{0,17})-"
     r"(?P<pkey>[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"
@@ -70,22 +78,38 @@ ANSWER_ID = re.compile(
 
 @dataclass(frozen=True, slots=True)
 class Answer:
-    """One answer the worklist names: its Family DUID, kind and Member key."""
+    """One answer the worklist names: its Family DUID, kind and Member key.
+
+    ``rehearsal`` is a Testing answer's ``rehearsal_mark``, "" for a live one.
+    """
 
     family_duid: int
     kind: str
     member_key: str = ""
+    rehearsal: str = ""
 
     @property
     def id(self):
         """The answer's worklist item id (``answer_id``'s inverse)."""
+        prefix = f"t{self.rehearsal}-" if self.rehearsal else ""
         suffix = f"-{self.member_key}" if self.member_key else ""
-        return f"{KIND_LETTERS[self.kind]}{self.family_duid}{suffix}"
+        return f"{prefix}{KIND_LETTERS[self.kind]}{self.family_duid}{suffix}"
 
 
-def answer_id(family_duid, kind, member_key=""):
-    """The worklist item id of one answer."""
-    return Answer(int(family_duid), kind, member_key).id
+def rehearsal_mark(epoch):
+    """How an answer's id names its Testing rehearsal: "" for a live answer.
+
+    The last six hex digits of the rehearsal epoch's id, its random part
+    under every UUID version, so the longest id still fits the worklist's 64
+    characters.
+    """
+    return UUID(str(epoch)).hex[-6:] if epoch else ""
+
+
+def answer_id(family_duid, kind, member_key="", *, epoch=None):
+    """The worklist item id of one answer: of the Testing rehearsal ``epoch``,
+    or a live one (None)."""
+    return Answer(int(family_duid), kind, member_key, rehearsal_mark(epoch)).id
 
 
 def parse_answer(text):
@@ -93,11 +117,12 @@ def parse_answer(text):
     found = ANSWER_ID.fullmatch(text) if isinstance(text, str) else None
     if found is None:
         raise ValueError("Invalid limitation item.")
+    mark = found["rehearsal"] or ""
     if found["member"]:
-        return Answer(int(found["duid"]), "member", found["mkey"])
+        return Answer(int(found["duid"]), "member", found["mkey"], mark)
     if found["proposed"]:
-        return Answer(int(found["pduid"]), "proposed_member", found["pkey"])
-    return Answer(int(found["fduid"]), "family")
+        return Answer(int(found["pduid"]), "proposed_member", found["pkey"], mark)
+    return Answer(int(found["fduid"]), "family", rehearsal=mark)
 
 
 def answer_given(answers, kind, member_key):
@@ -156,6 +181,7 @@ def stored_by(row):
     if row.decision != "accepted":
         return STORED_BY[row.decision]
     before = LimitationReview.objects.filter(
+        same_answers(row.submission, "submission__"),
         family_id=row.family_id,
         kind=row.kind,
         member_key=row.member_key,
@@ -174,15 +200,40 @@ def authorize_limitations(store, actor_id):
     return principal
 
 
-def _latest(family, answer):
-    """The answer's newest review row, or None."""
-    return (
-        LimitationReview.objects.filter(
-            family_id=family.pk, kind=answer.kind, member_key=answer.member_key
+def _response(family, answer):
+    """The Family's current response among the answers ``answer`` is of, or None.
+
+    A live answer's is the Family's effective live response. A Testing one's
+    is the Family's latest in the rehearsal its id names, and only while that
+    rehearsal's answers may be reviewed (``open_answers``): an ended
+    rehearsal, a closed go-live gate or Production is a PermissionError, as
+    an unknown answer is.
+    """
+    if not answer.rehearsal:
+        return Submission.objects.filter(
+            pk=family.effective_submission_id, mode="live"
+        ).first()
+    found = (
+        Submission.objects.filter(
+            answers_open(),
+            mode="test",
+            family_id=family.pk,
+            campaign_id=family.campaign_id,
         )
-        .order_by("-expected_version")
+        .order_by("-family_version")
         .first()
     )
+    if found is None or rehearsal_mark(found.rehearsal_epoch_id) != answer.rehearsal:
+        raise PermissionError("A chosen answer is unavailable.")
+    return found
+
+
+def _decisions(family, answer):
+    """Every decision recorded for the answer, newest first, whatever answers
+    they were made on: their number is its version."""
+    return LimitationReview.objects.filter(
+        family_id=family.pk, kind=answer.kind, member_key=answer.member_key
+    ).order_by("-expected_version")
 
 
 def _decide_one(family, answer, actor_id, action, version, key, note, parish):
@@ -191,29 +242,35 @@ def _decide_one(family, answer, actor_id, action, version, key, note, parish):
     A repeated post returns its first row when it recorded this same
     decision, and is ``KeyRebound`` otherwise. An answer the Family's
     current response no longer gives, or whose version or stage moved since
-    the page was drawn, is ``StaleItem``.
+    the page was drawn, is ``StaleItem``; a Testing answer that may no longer
+    be reviewed a PermissionError (``_response``).
     """
-    previous = LimitationReview.objects.filter(
-        actor_id=actor_id, request_key=key
-    ).first()
+    response = _response(family, answer)
+    previous = (
+        LimitationReview.objects.select_related("submission")
+        .filter(actor_id=actor_id, request_key=key)
+        .first()
+    )
     if previous is not None:
         if (
             (previous.family_id, previous.kind, previous.member_key)
             != (family.pk, answer.kind, answer.member_key)
+            or rehearsal_mark(previous.submission.rehearsal_epoch_id)
+            != answer.rehearsal
             or previous.expected_version != version
             or stored_by(previous) is not action
         ):
             raise KeyRebound("This request key is already bound.")
         return previous
-    response = Submission.objects.filter(
-        pk=family.effective_submission_id, mode="live"
-    ).first()
     if response is None or not answer_given(
         response.answers, answer.kind, answer.member_key
     ):
         raise StaleItem(answer.id)
-    latest = _latest(family, answer)
-    current = 0 if latest is None else latest.expected_version + 1
+    decisions = _decisions(family, answer)
+    newest = decisions.first()
+    current = 0 if newest is None else newest.expected_version + 1
+    # Only a decision on one of these same answers places this one.
+    latest = decisions.filter(same_answers(response, "submission__")).first()
     placement = limitation_stage(latest)
     stage = placement.stage
     if current != version or stage not in DECISIONS[action][1]:

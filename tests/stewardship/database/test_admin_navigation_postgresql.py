@@ -550,6 +550,9 @@ ROLE_WORDS = {
     "staff": "Staff",
     "ministry_leader": "Ministry leader",
 }
+# In Testing mode the menu's counts are of the current rehearsal's answers
+# (#3151), whose epoch is one small read.
+REHEARSAL_QUERIES = 1
 OPEN_COUNTS = {("administrator", True), ("staff", True)}
 DOWNLOADED = {("administrator", False), ("administrator", True), ("staff", True)}
 
@@ -647,6 +650,9 @@ def test_building_the_menu_adds_only_the_open_counts_query(
         # Home hands the chrome the instant it read in its own snapshot
         # (``_stewardship_display_now``), so its chrome reads no clock.
         before, now = before - 1, now - 1
-    assert counts == [now + BANNER_QUERIES.get(role, 0) + ACCOUNT_QUERIES], counts
+    rehearsal = REHEARSAL_QUERIES if draft else 0
+    assert counts == [
+        now + BANNER_QUERIES.get(role, 0) + ACCOUNT_QUERIES + rehearsal
+    ], counts
     allowed = ((role, draft) in OPEN_COUNTS) + ((role, draft) in DOWNLOADED)
     assert now <= before + allowed, counts

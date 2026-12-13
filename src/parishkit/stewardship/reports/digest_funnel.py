@@ -28,6 +28,8 @@ saved list pages; the same agreement caveats apply.
 Only a Production digest shows the funnel. Testing data is per rehearsal
 epoch and is cleaned up at go-live, so a Testing funnel could not be counted
 again later; a Testing digest says where the Testing funnel is instead.
+Report emails, which replaced the digests, count and keep a rehearsal's
+funnel in Testing (``report_email_capture``, #3151).
 
 Neither report draws the funnel as charts. The daily digest had its
 funnel and response activity charts (slice 2) until the Administrator

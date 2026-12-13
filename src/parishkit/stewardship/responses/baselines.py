@@ -138,8 +138,9 @@ def cancel_session_baselines(session_ids):
 def _shown(mode, family, prior, inputs, replacing):
     """``(reviewed_view, shown_items)`` for a baseline about to be issued.
 
-    A live form is drawn as the reviewed form (#1705), and records the
-    shown items it draws; a Testing form never is (decision 3). A form
+    A form is drawn as the reviewed form (#1705), and records the shown
+    items it draws: a live one from its live items, a Testing one from its
+    rehearsal's (#3151), so staff rehearse what a Family sees. A form
     that replaces an open one after a refresh (``replacing``, the open
     form's ``BaselineValidation``) keeps that form's rule, so a form drawn
     before the reviewed form shipped stays on the earlier rule and draws the
@@ -153,7 +154,7 @@ def _shown(mode, family, prior, inputs, replacing):
     # A form drawn before the reviewed form shipped keeps the earlier rule
     # only while it answers the same response; once another session's
     # response came in, that one's kept changes need the reviewed rule.
-    if mode != "live" or (same_prior and not replacing.baseline.reviewed_view):
+    if same_prior and not replacing.baseline.reviewed_view:
         return False, None
     entries = shown_items(inputs, prior, family)
     if same_prior:
@@ -169,7 +170,7 @@ def issue_baseline(request, service, *, replacing=None):
     The baseline's mode and rehearsal epoch come from the admitted session, so a
     Testing baseline can never back a live submission; no separate Testing
     acknowledgment is collected (#243). The baseline contains no answers; a
-    live one records what its reviewed form shows (``_shown``, #1705).
+    baseline records what its reviewed form shows (``_shown``, #1705).
     """
     with work_transaction():
         configuration, campaign, family, session = admitted_family(request, service)

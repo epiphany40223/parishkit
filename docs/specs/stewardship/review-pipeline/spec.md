@@ -122,8 +122,12 @@ and review never edits the baseline.
 An item is **Submitted** when a Family's live response differs from what the
 Family form showed it: one item per atomic change (one census field, one
 Ministry join or leave, one Family's pledge answer, one Member's
-cannot-participate answer, one Additional information text). Testing
-responses never enter the pipeline. A later response from the same Family
+cannot-participate answer, one Additional information text). In Testing
+mode the current rehearsal's responses make items the same way, which
+staff review to rehearse their work
+([#3151](https://github.com/epiphany40223/parishkit/issues/3151),
+[Testing answers on a worklist](#testing-answers-on-a-worklist)). A later
+response from the same Family
 follows the resubmission rule: [the rule before the reviewed
 form](#resubmission-before-the-reviewed-form) until #1705's last slice
 deploys, and [the reviewed rule](#family-resubmission) after it. Staff entering a
@@ -628,9 +632,11 @@ slice deploys, mid-campaign or not ([decision 9](#decisions)). There is no
 setting, switch or `pk-admin` command for it: the Administrator dropped
 the planned on/off setting on 2026-10-19, because Staff edit only to fix
 errors or to make updates the Family asked for, so a changed value will not
-confuse a Family. Only live forms show the reviewed result: a Testing form
-always shows the Family its own Testing answers, since Testing responses
-never enter the pipeline.
+confuse a Family. A Testing form shows the reviewed result of its own
+rehearsal's answers the same way
+([#3151](https://github.com/epiphany40223/parishkit/issues/3151)), so staff
+can rehearse what a Family sees after a review. Before #3151 a Testing form
+always showed the Family its own Testing answers.
 
 No Family-facing explanation of reviewed values is needed, because the
 Administrator's stated intent (2026-10-18) limits what Staff change in a
@@ -815,17 +821,18 @@ stream, as the table above says. Notes on the table:
     drawn makes the submit a stale-form review
     ([Reviewed form concurrency](#reviewed-form-concurrency)); one Entered
     by hand meanwhile is still left as shown.
-  - A Testing form never shows an addition.
+  - A Testing form shows the additions made in its own rehearsal.
 
 #### Shown items
 
-When a live form is drawn as the reviewed form, the form's
+When a form is drawn as the reviewed form, the form's
 [baseline reference](../data/spec.md#submission-concurrency)
 (`FamilyFormBaseline`) records, beside today's version references:
 
-- `reviewed_view`: true, drawn as the reviewed form (false for a Testing
-  form, for every form drawn before the release with #1705's last slice,
-  and for every baseline made before the column), so the submit knows which
+- `reviewed_view`: true, drawn as the reviewed form (false for every form
+  drawn before the release with #1705's last slice, for every Testing form
+  drawn before #3151's third slice, and for every baseline made before the
+  column), so the submit knows which
   rule judges the form; and
 - `shown_items`: one entry per census, Ministry or pledge item in force for
   the Family, the pledge always included, Confirmed or not; a census or
@@ -908,7 +915,7 @@ each item under the reviewed rule:
   after the deploy fetches a fresh baseline that keeps the old one's
   `reviewed_view`, as above, and the fresh form is drawn by the same rule:
   with `reviewed_view` false, today's merge (the Family's own answers) and
-  no shown items, as a Testing form is drawn. Otherwise the tab would show
+  no shown items. Otherwise the tab would show
   reviewed values that the earlier rule compares with the Family's previous
   answer, and an edited value sent back as shown would reopen. The deploy
   changes no stored answer or decision.
@@ -1168,10 +1175,11 @@ The Administrator settled these on
    required pledge and would read a cleared answer as a withdrawal.
 2. *Removed:* where an on/off switch would live. The Administrator dropped
    the switch ([Families see reviewed changes](#families-see-reviewed-changes)).
-3. **Testing mode:** **confirmed:** only live forms show the reviewed
-   result; a Testing form shows its own Testing answers, since Testing
-   responses never enter the pipeline. The reviewed form is rehearsed in
-   pk-local with fixture data instead.
+3. **Testing mode:** a Testing form shows the reviewed result of its own
+   rehearsal's answers, as a live form does (the Administrator, 2026-12-12,
+   [#3151](https://github.com/epiphany40223/parishkit/issues/3151)). This
+   replaced "only live forms show the reviewed result", confirmed while
+   Testing responses never entered the pipeline.
 4. **The change marker's label for a reviewer's value:** **confirmed:** keep
    "Your updated value". *Rejected:* a neutral "Updated value" on every
    marker, which changes the form for every Family.
@@ -2103,6 +2111,128 @@ never names, so only its About says so (to a Ministry leader, without
 the comparison with the report pages, which a leader cannot open)
 ([#2331](https://github.com/epiphany40223/parishkit/issues/2331)).
 
+### Testing answers on a worklist
+
+A worklist lists the [answers that count now](../reports/spec.md#answers-that-count-now)
+([#3151](https://github.com/epiphany40223/parishkit/issues/3151)): while
+the site is in Testing mode with an active rehearsal, that rehearsal's
+items, to everyone who may open the page (a Ministry leader, their own
+Ministries' requests, as with live ones); otherwise the live ones, as
+before. All five worklists do, with each Ministry request's follow-up page
+and each Information request's page. Beside the live rules:
+
+- **Pledges** lists each Family's latest Testing pledge, to the same
+  readers (Administrators, and Staff with the [Family pledges
+  designation](../spec.md#family-pledges-designation)), and
+  **Limitations** each Family's latest Testing answers, its Cannot
+  contribute rows included.
+- **Additional information.** A Testing response makes, replaces and
+  withdraws a stored request as a live one does (`responses/followup.py`),
+  among its own rehearsal's. One submitted before frozen migration 0238
+  made none: until the Family's next Testing response makes its request,
+  the list and the request's page read that text from the answers
+  themselves (`reports/information_testing.py`), at To review, or History
+  once replaced or cleared. Such a row offers no decision, because there is
+  no stored request to decide, and says so on the line under its stage,
+  outside the Family's shortened text: "This can't be decided: it was sent
+  before Testing requests could be. The Family's next Testing response
+  makes one that can." The Family hub's Additional tab says the same after
+  that row's stage. The export and report emails read a rehearsal's
+  requests the same way, so a decision on a stored one shows there as a
+  live one's does
+  ([Testing answers in an export](../reports/spec.md#testing-answers-in-an-export),
+  [Testing figures](../report-emails/spec.md#testing-figures)). A
+  request's page shows the Family's contact details as for a live request
+  (Staff and Administrators only, whom the publish flags do not limit).
+- **Review one at a time** starts a run of the answers that count now, and
+  its start page and each run page have the notice. A run's pages read its
+  items among the answers that count when the page is drawn, so a run left
+  open when those change (a new rehearsal, go-live) lists nothing and offers
+  no action. An Additional information text with no stored request is no
+  page of a run.
+
+**Reviewing them.** Staff rehearse their whole job on Testing answers, up
+to the write to ParishSoft (the Administrator's decision, 2026-12-12):
+
+- **Every stream's Testing items** take every decision a live item takes:
+  each [individual action](#individual-actions), the bulk decisions, Add
+  with its later steps, and a Ministry request page's follow-up and Entered
+  in ParishSoft tick, on the pages, in the Family hub and on Review one at a
+  time, by the same roles, with the same versions, notes, refusals and audit
+  events. A decision is saved as a live one's is, on the Testing item, and
+  go-live deletes it with the item
+  ([Production-transition cleanup](../background-processing/spec.md#production-transition-cleanup)).
+- **Which items.** A decision is admitted only when its item is live, or
+  belongs to the current active rehearsal of a draft campaign in Testing
+  mode with the go-live gate open. So an earlier rehearsal's item (a
+  stopped go-live whose cleanup did not finish) takes none, and no Testing
+  item takes one while go-live deletes them: a record made then would be
+  missing from the cleanup's sealed inventory, and go-live could not
+  finish. One SQL function holds the rule (`stewardship_answers_open_v1`,
+  frozen migration 0235); every stream's review guard (the pledge,
+  limitation and Additional information ones since 0238), the plan guard
+  and the refresh check guards ask it, and the services ask the same function
+  (`responses/open_answers.py`). What a decision compares its item with (a
+  later response, another request of the Member, another open change of the
+  field, the item's other decisions) is of the item's own mode and
+  rehearsal, so a Testing decision never touches a live record, nor a live
+  one a Testing record. A Family's
+  `effective_submission_id` and `first_live_submission_id` name live
+  responses only, as before.
+- **A Limitations answer** is named on the page by its Family's and
+  Member's DUIDs, which a live answer and a Testing one share. A Testing
+  answer's name therefore also says its rehearsal (`answer_id`), and its
+  decision is refused unless that rehearsal's answers may be reviewed, so it
+  never lands on a live answer, nor a live one's on it.
+- **Versions.** A Family's pledge decisions, and one limitation answer's,
+  are numbered in one sequence whatever answers they were made on, as their
+  unique keys require; only the decisions on the item's own answers place it.
+- **Financial stewardship** counts an edited Testing pledge at the
+  Reviewer's value, as it does a live one, and so do the Response
+  dashboard and a Testing report email's figures
+  ([values in force](../reports/spec.md#values-in-force-on-financial-stewardship),
+  [#3173](https://github.com/epiphany40223/parishkit/issues/3173)).
+- **Add** needs a Family that responded in the same answers: in Testing, in
+  the current rehearsal. A parish-added census change names no response, so
+  it belongs to the rehearsal under way when it was added
+  (`stewardship_addition_rehearsal_v1`).
+- **Update ParishSoft** opens from Census changes as in Production. Its
+  check reads ParishSoft and plans the accepted Testing changes; the plan
+  is marked Testing, its page says that nothing is written or marked, and
+  nothing is.
+- **A ParishSoft refresh** stores ParishSoft's new value on an open Testing
+  change, and records [refresh checks](#refresh-checks) for decided ones and
+  for the rehearsal's pledges, as for live items (both only read
+  ParishSoft), while the rehearsal is open. Start go-live begins a refresh
+  beside its cleanup: that one skips every Testing item. A Member the Family added is not linked to a ParishSoft
+  Member in Testing (`AddedMemberLink` is live only).
+- **Counts.** The menu's badges, Home's Review work, My review work and
+  Data to fix in ParishSoft count every stream's items as its page lists
+  them: the rehearsal's in Testing mode. (An Additional information text
+  with no stored request offers no work, so it is not counted.)
+- **Starting a review one at a time** is refused (409, "Going live is under
+  way, so a review can't be started until it finishes or is stopped.")
+  while the go-live gate is closed, and the run's SQL guard
+  refuses it, so no run is stored after the cleanup listed them. The guard
+  locks the campaign's row and then its credentials row, the order a
+  ParishSoft refresh, campaign mail and Start go-live take them in, so a
+  review started in Production never deadlocks with one of those.
+
+On every list:
+
+- The shared [Testing answers notice](../reports/spec.md#answers-that-count-now)
+  opens the table region (on a follow-up page, it sits above the request),
+  saying the items are Testing answers that going live deletes, with every
+  decision made on them, and that nothing is written to ParishSoft.
+- The export holds the Testing answers the list shows, and its file says so
+  ([Testing answers in an export](../reports/spec.md#testing-answers-in-an-export)),
+  a Ministry leader's Step 1 on
+  [My review work](../admin-portal/spec.md#a-ministry-leaders-my-review-work)
+  included.
+- A Ministry leader sees only the contact details the Member publishes: a
+  Testing request is no one's consent
+  ([the rule](../reports/spec.md#ministry-change-summary)).
+
 ### Individual actions
 
 Each row draws its actions as
@@ -2328,6 +2458,9 @@ A Ministry leader's help is shorter and names only their work (#2397):
 "Review the join and leave requests for the Ministries you lead, one
 Member at a time, with Previous and Next. Acting on a request is
 optional, and you can finish at any time."
+
+While the site is in Testing mode with an active rehearsal, no review can
+be started ([Testing answers on a worklist](#testing-answers-on-a-worklist)).
 
 A started run is one stream, its filters and sort, the fixed sequence of
 subjects and the reader's position in it

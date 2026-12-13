@@ -1908,6 +1908,21 @@
     refusalNotes.set(key, note);
     markRefused(key, note, text);
   };
+  // The headers every in-place read sends: X-Requested-With, and on a page
+  // that shows Family answers the answers it was drawn with (its head's
+  // meta parishkit-answers; stewardship/web/drawn_answers.py, #3151). The head
+  // is never swapped, so this stays the page load's: once the answers that
+  // count change (go-live ends a Testing rehearsal), the server refuses
+  // the read (410) rather than mix the two on one page, and its answer
+  // carries the same header. A fetched tab panel or a redraw (a filter, sort
+  // or page choice included) then loads the page again; a periodic read or a
+  // review check stops and asks for a reload. An export sends it too, so a
+  // page never downloads a file of other answers than it shows (409).
+  const ANSWERS_HEADER = "X-ParishKit-Answers";
+  const inPlaceHeaders = (headers) => {
+    const drawn = document.querySelector("meta[name=parishkit-answers]")?.content;
+    return {...headers, "X-Requested-With": "fetch", ...(drawn ? {[ANSWERS_HEADER]: drawn} : {})};
+  };
   // Load the page a control leads to and bring this page up to date from it.
   // Success: every region present in both pages is swapped (the one the
   // control changes and any other on the page, so they never disagree), the
@@ -2182,7 +2197,7 @@
         ...init,
         signal: controller.signal,
         credentials: "same-origin",
-        headers: {...init.headers, "X-Requested-With": "fetch"},
+        headers: inPlaceHeaders(init.headers),
       });
       text = await response.text();
     } catch (error) {
@@ -2215,6 +2230,16 @@
         && !response.redirected && !text.trim()) {
       region.removeAttribute("aria-busy");
       background.ok();
+      return;
+    }
+    // The answers this page was drawn with no longer count (inPlaceHeaders):
+    // the read was refused before anything was read, with a line of text, so
+    // the page loads again in the current answers. A reader's filter, sort
+    // or page choice loads it by the control's ordinary submission, so the
+    // choice is kept; a saving POST is never sent again.
+    if (response.headers.has(ANSWERS_HEADER)) {
+      region.removeAttribute("aria-busy");
+      leave(form ? () => window.location.reload() : fallback);
       return;
     }
     const parsed = new DOMParser().parseFromString(text, "text/html");
@@ -3921,7 +3946,7 @@
     let refusal = "";
     try {
       const response = await fetchWithin(form.getAttribute("action") || "", {method: "POST",
-        body: new URLSearchParams(fields), headers: {"X-Requested-With": "fetch"}},
+        body: new URLSearchParams(fields), headers: inPlaceHeaders({})},
       EXPORT_START_MS);
       if (isDownload(response)) {
         await saveDownload(response);
@@ -4633,7 +4658,7 @@
     let response, text;
     try {
       response = await fetch(url, {credentials: "same-origin", cache: "no-store",
-        signal: controller.signal, headers: {...PASSIVE_READ, "X-Requested-With": "fetch"}});
+        signal: controller.signal, headers: inPlaceHeaders(PASSIVE_READ)});
       text = await response.text();
     } catch (error) {
       liveFailed(region, state);
@@ -6573,7 +6598,7 @@
   };
   const readPage = async (url, init) => {
     const response = await fetch(url, {...init, credentials: "same-origin",
-      headers: {...init?.headers, "X-Requested-With": "fetch"}});
+      headers: inPlaceHeaders(init?.headers)});
     return {response, text: await response.text()};
   };
   // Post one confirmed change (url, body) from the open dialog and follow its

@@ -46,7 +46,6 @@
 .home-facts { display: flex; flex-wrap: wrap; gap: var(--s3) var(--s8); }
 .home-facts dd { font-variant-numeric: tabular-nums; }
 .home-participation { margin-top: var(--s4); }
-.home-participation-foot { margin: var(--s2) 0 0; font-size: var(--text-sm); color: var(--text-muted); }
 .home-campaign .panel-body > * + :is(p, dl) { margin-top: var(--s3); }
 
 .home-events { margin: var(--s3) 0 0; padding-inline-start: var(--s5); }

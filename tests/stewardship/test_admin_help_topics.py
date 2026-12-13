@@ -423,7 +423,11 @@ def test_a_leader_of_no_ministry_is_drawn_no_link_they_may_not_open(every):
     none = rendering.topic_html("for-ministry-leaders", LEADS_NOTHING)
     assert 'href="/admin/help/ministry-requests/#' in leads
     assert "Review in bulk</a>" in leads and "Review one at a time</a>" in leads
-    assert re.findall(r'href="([^"]*)"', none) == ["/admin/"]
+    # Their start page and a glossary term, which everyone may open.
+    assert re.findall(r'href="([^"]*)"', none) == [
+        "/admin/",
+        "/admin/help/glossary/#help-glossary-testing-mode",
+    ]
     assert re.sub(r"<[^>]*>", "", none) == re.sub(r"<[^>]*>", "", leads)
 
 

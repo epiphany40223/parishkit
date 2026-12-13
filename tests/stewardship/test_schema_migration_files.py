@@ -728,6 +728,30 @@ FROZEN = {
     "0231_testing_before_start.sql": (
         "ad76e7a11863fba5dc8606d3e1e62c5066f84fc54d376cb66575b4f882a1a791"
     ),
+    "0232_testing_review_cleanup.sql": (
+        "b1ec4f421fcc7e99a10c1c12d7ebf07c09fe31b87ca1b51ebe0a024c96ee57d2"
+    ),
+    "0233_testing_ministry_reads.sql": (
+        "3fd7e8ebe07da097431f9049bfc14b309d6d441f5dd499bb859cec8915aeb47a"
+    ),
+    "0234_testing_pledge_reads.sql": (
+        "ba3811ce9df5d35c9914205f0a6bb74a0154bd39becf149abe2ab16af69743c9"
+    ),
+    "0235_testing_review_actions.sql": (
+        "0632b7afee561c60601b91825b9284bffe7837a8402202a64c8a465bf8653e45"
+    ),
+    "0236_testing_report_emails.sql": (
+        "965586eea9d94bd3a8e262de8ce9df9d1c0f7040db51251c31b1c28583444dd3"
+    ),
+    "0237_testing_exports.sql": (
+        "f9a850aeb5123955fafb018ba4ae399713bc1375a0c5fd287eefd65fd1bafeed"
+    ),
+    "0238_testing_review_streams.sql": (
+        "b0c3fa852d3573a143ae63d8f30defb44ae81439f7b211d549757a238788b1a3"
+    ),
+    "0239_testing_pledge_edits.sql": (
+        "0525bfaf35d34218d9d31b17b74a0810cdf20924fb6290b6c3f2a5077424dcb5"
+    ),
 }
 
 

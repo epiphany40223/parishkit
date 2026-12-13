@@ -735,6 +735,54 @@ instead of outside address {address}.". A Testing send's saved copy and
 Sent mail row name the intended recipients as today. Production applies no
 override.
 
+### Testing figures
+
+A Testing send, a Preview and a Send a test to me in Testing count the
+**answers that count now**: the current rehearsal's Testing answers
+([#3151](https://github.com/epiphany40223/parishkit/issues/3151),
+[reports](../reports/spec.md#answers-that-count-now)). Every block counts the
+same ones, so a report never mixes Testing and live answers, and a Testing
+send counts its own preparation's rehearsal however late it is drawn. They
+change whose answers are counted, never who gets the email: the
+[Testing redirect](#testing-redirect) and the TEST marking stay as they are.
+A Production send reads exactly what it read before.
+
+- **Inputs.** The submission watermark is the last of the rehearsal's
+  answers. The days a report covers begin on the campaign's first day or,
+  when that is earlier, on the day of the rehearsal's first answer, because
+  a Testing draft takes answers before its start
+  ([#3143](https://github.com/epiphany40223/parishkit/issues/3143)) and that
+  is when staff try the reports. The database's preparation guard computes
+  both the same way (frozen migration 0236).
+- **Figures.** Campaign totals, Participation charts and Day by day table are
+  calculated from the rehearsal's answers when the email is drawn, by the
+  calculation Production's facts use, for today's campaign Families. They are
+  never stored as a `CampaignDailyFactSet`, which counts live answers only:
+  the send's snapshot pins no fact generation, and keeps the charted days
+  itself for its saved copy. A pledge counts at its value in force: a
+  reviewer's Edit of a Testing pledge counts at the Reviewer's value, as on
+  Financial stewardship
+  ([values in force](../reports/spec.md#values-in-force-on-financial-stewardship),
+  [#3173](https://github.com/epiphany40223/parishkit/issues/3173)).
+- **Response funnel.** The rehearsal's, at the same as-of moment.
+- **Open additional information requests.** The rehearsal's, read as the
+  [Additional information](../reports/spec.md#additional-information) page
+  reads them (`stewardship_report_email_requests_v3`): its stored requests,
+  as live ones are, so a request Staff accepted is To handle and one they
+  ignored or handled is left out; and a text sent before frozen migration
+  0238, which made no stored request, To review
+  ([Testing answers on a worklist](../review-pipeline/spec.md#testing-answers-on-a-worklist)).
+  A saved copy's request page reads the request the same way.
+- **Compared with past campaigns** is left out, as the Campaign comparison
+  always counts live answers only.
+
+A Testing send's snapshot and recipients, and a test made in Testing, are
+the only records of these figures, and go-live deletes them
+([Testing records deleted at go-live](../data/spec.md#testing-records-deleted-at-go-live)).
+**Rejected:** storing Testing figures as fact generations with a rehearsal of
+their own. Every reader, queue, guard and cleanup of the live ones would have
+to tell the two apart, for figures that one email reads once.
+
 ## Compiling a report
 
 One compiler builds every report from its blocks. The output of the two
@@ -822,7 +870,9 @@ case after the dash, for example "Annual campaign — daily report, October 6,
 Right after a send records its inputs (its as-of moment and its source,
 held on its preparation), the compiler captures a report snapshot: the
 report's values as of that revision, the fact-generation pin, the frozen
-recipient cohort, and, per block, `{block, version, data}`, the block's captured data as versioned JSON.
+recipient cohort, and, per block, `{block, version, data}`, the block's captured data as versioned JSON
+(in a Testing send also `answers: testing`, which says that it counted the
+rehearsal's answers, [Testing figures](#testing-figures)).
 Every email, retry and saved copy of the send is drawn from that snapshot,
 so a later change to a block's code, a report's configuration or the
 campaign's data never changes what a send said, and an old saved copy keeps
@@ -839,8 +889,8 @@ succeeds with an `empty` outcome and an `empty` fulfillment, so the slot is
 not reconsidered, as an empty weekly interval is today. Every block counts.
 A list block has content when it lists at least one item. A [status
 block](#block-contract) (decision 16's progress blocks) always has content,
-even when it draws its empty statement ("No campaign day has ended yet.")
-or, in Testing, the Response funnel's Testing note, so a report with one is
+even when it draws its empty statement ("No campaign day has ended yet."),
+so a report with one is
 never skipped. The one exception is Compared with past campaigns, which has
 content only when it is drawn (it is left out with no imported years). A
 report with the additional information block and the Response funnel, as the
@@ -938,10 +988,12 @@ longer than 240 characters is shortened at a word boundary and ends with "…"
 and a "Read the full request" link; complete text has neither. Each link
 goes to the request in the send's saved copy (in a test send or Preview, to
 the live request). Empty statement: "No open
-requests." Testing: the same, from the rehearsal's items.
+requests." Testing: the same, from the rehearsal's answers
+([Testing figures](#testing-figures)).
 
 Each listed request's stage comes from
-`stewardship_report_email_requests_v2` (frozen migration 0196, #2331), which
+`stewardship_report_email_requests_v2` (frozen migration 0196, #2331; in
+Testing, `v3`), which
 reads the request's latest Staff revision as the page does and leaves out an
 Ignored one; the snapshot keeps each request's stage after its text. A send
 captured before 0196 kept no stage: its saved copy and Past sends still say
@@ -1011,10 +1063,11 @@ three figures beside the funnel
 ([#1532](https://github.com/epiphany40223/parishkit/issues/1532)). It is counted
 at the report's as-of moment: the end of the report day, or the capture
 instant. The [saved copy](#saved-copies) shows the stages the snapshot
-kept as a table, so the two always agree. A Testing send omits the funnel,
-because a rehearsal's records are cleaned up and could not be counted again,
-and says instead that the Response dashboard has it while the site is in
-Testing mode (today's Testing note); its dashboard link carries no `mode`,
+kept as a table, so the two always agree. A Testing send counts its
+rehearsal's funnel ([Testing figures](#testing-figures)); until
+[#3151](https://github.com/epiphany40223/parishkit/issues/3151) it left the
+funnel out and drew a note in its place, which the saved copy of such a send
+still shows. The email's dashboard link carries no `mode`,
 since the site's mode decides
 ([#2324](https://github.com/epiphany40223/parishkit/issues/2324)).
 
@@ -1094,7 +1147,7 @@ campaigns' archives count them". The snapshot keeps the line with the
 section, and the saved copy shows it only for a send that kept it: a send
 captured before frozen migration 0196 drew no line, so its copy has none.
 With no
-imported years it is left out
+imported years, and in Testing ([Testing figures](#testing-figures)), it is left out
 entirely, as today, rather than drawing an empty statement, since the
 Administrator chose it knowing it compares with imports. Left out, it has no
 content for [Send only when there is something to
@@ -1543,7 +1596,12 @@ Its details ([#2036](https://github.com/epiphany40223/parishkit/issues/2036)):
   that is not sending report emails in this mode ("This campaign is not
   sending report emails now, so no test was sent."): in Production one that
   is not scheduled, active or closed, in Testing one that has left draft,
-  as for the report's own sends; and an archived campaign, which offers no
+  as for the report's own sends; go-live in progress, from Start go-live
+  until Confirm Production or Stop ("Go-live is in progress, so no test was
+  sent. Try again once go-live has finished or been stopped."), because the
+  list of Testing records it deletes is already fixed
+  ([#3151](https://github.com/epiphany40223/parishkit/issues/3151)), which
+  the database refuses too; and an archived campaign, which offers no
   Send a test to me. Each is said in
   plain words with its error code; nothing is recorded but the refusal.
 - **Delivery.** The worker makes the message from the request's kept
@@ -1590,7 +1648,9 @@ never creates or satisfies a scheduled slot's fulfillment. Replaying the
 same request returns its original send, not a second one. The confirmation
 is bound to the report's current revision; a changed report refuses it as
 stale. Send now is unavailable while another send of the report is being
-prepared or delivered. The row's last send then shows the manual send, and
+prepared or delivered, and refused while go-live is in progress ("Go-live is
+in progress, so this report email was not sent. Try again once go-live has
+finished or been stopped."), as a [test](#send-a-test-to-me) is. The row's last send then shows the manual send, and
 the status line links its saved copy once it is made.
 
 ### Skip and unskip sends
@@ -1718,8 +1778,11 @@ says what the email said however much later it is opened. In order:
   report as of when it is made. When it was made (browser-local); the
   ParishSoft data age and connection line at that moment, as the saved
   daily report page shows it; how it was sent (Scheduled, Send now, or
-  Recovery, with the days a recovery send covers). A Testing send says so
-  in a notice.
+  Recovery, with the days a recovery send covers). A Testing send says in a
+  notice that it was sent in Testing mode, that it counts the rehearsal's
+  Testing answers (only when the snapshot recorded that it did: a send made
+  before [#3151](https://github.com/epiphany40223/parishkit/issues/3151)
+  counted live answers) and that going live deletes the copy.
 - **Recipients:** by kind. Users by name; groups by name with how many
   people they reached; outside addresses listed for Administrators, while
   Staff see only how many there were.
@@ -1728,12 +1791,13 @@ says what the email said however much later it is opened. In order:
   - Campaign totals: stat tiles, as described below.
   - Response funnel: a table of the stages, their Families and their
     share of the email invites sent, from the stages the snapshot kept
-    (so the copy and the email always agree); a Testing send shows the
-    email's Testing note instead.
+    (so the copy and the email always agree); a Testing send made before
+    its funnel was counted (#3151) shows its email's Testing note instead.
   - Participation charts: the
     [participation graph](../reports/spec.md#participation-graph) drawn
     by the [chart engine](../reports/spec.md#chart-engine) from the pinned
-    fact generation, with its Exact values table: only the panels (and
+    fact generation (a Testing send's from the days its snapshot kept),
+    with its Exact values table: only the panels (and
     table columns) the email drew, which the snapshot records with the
     block's [which charts](#participation-charts-block), and a sentence
     under it that names only those panels' last-date figures; a snapshot

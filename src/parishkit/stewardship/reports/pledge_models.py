@@ -254,7 +254,7 @@ class PledgeOpenCheck(ImmutableRecord):
     row's sequence, 0 with none) instead. It counts while the item is still
     at that version and no later live response changes the pledge answer
     (an unchanged resubmission keeps it, as it keeps a decision), which the
-    shared stage selection (``stewardship_pledge_stages_v1``) reads. Only
+    shared stage selection (``stewardship_pledge_stages_v2``) reads. Only
     the source worker writes one, inside the promotion of ``snapshot_id``;
     SQL checks the item, the amount and the outcome and keeps the rows
     immutable (schema/migrations/0135_pledge_conflicts.sql, provisional).
@@ -279,6 +279,11 @@ class PledgeOpenCheck(ImmutableRecord):
     class Meta:
         db_table = "stewardship_pledge_open_check"
         constraints = [
+            # One check per refresh and Family, not per response: a Family
+            # never has a live and a Testing To review pledge at once (live
+            # answers exist only in Production, Testing ones only in a draft
+            # in Testing, and go-live deletes them), so a refresh never
+            # checks two of one Family (#3151).
             models.UniqueConstraint(
                 fields=("snapshot_id", "family"), name="pledge_open_check_once"
             ),

@@ -24,9 +24,13 @@ If you see two steps:
    [Review in bulk](page:ministry_report). Both show the same requests, so
    either one is enough.
 
+In [Testing mode](help:glossary#testing-mode), with a Testing rehearsal, the
+download holds that rehearsal's requests, and its name and the file say
+Testing. Review them either way, to practise.
+
 The number under each choice counts the requests nobody has decided. When it
-is 0, both still show the requests already decided. The steps to decide are in
-[Ministry requests](help:ministry-requests#decide).
+is 0, you can still see the requests already decided. The steps to decide are
+in [Ministry requests](help:ministry-requests#decide).
 
 ## Start on My review work {#staff roles=staff}
 
@@ -61,8 +65,9 @@ campaign. **Open the getting-started guide** opens the help centre.
 ## Check the campaign {#campaign roles=administrator}
 
 The campaign's panel shows its dates, the next Family mailing and how many
-Families responded. The responded count leaves out answers given in
-[Testing mode](help:glossary#testing-mode).
+Families responded. In [Testing mode](help:glossary#testing-mode), with a
+Testing rehearsal, the response counts are the rehearsal's, as each count
+says.
 
 **ParishSoft data as of** says when the newest data was read. With no
 campaign yet, [create the campaign](help:before-the-campaign#create) here, once

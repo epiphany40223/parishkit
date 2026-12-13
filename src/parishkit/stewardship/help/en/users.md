@@ -64,10 +64,18 @@ The Email leaders tab sends each chosen Ministry leader user one email: that the
 each Ministry they lead. It names no parishioner. Tick leaders, choose **Email
 selected** and apply the review. Nothing is ever sent automatically.
 
+In [Testing mode](help:glossary#testing-mode) the counts are of the requests
+in the current Testing rehearsal, and every email goes only to the
+[Testing recipient](help:glossary#testing-recipient).
+
 **Last emailed** says when a leader was last emailed here and how that email
-has ended so far; [Sent mail](page:deliveries) lists these emails too. The
-line under the table on the Users tab counts the Ministry leaders who have never signed
-in; their **Last successful sign-in** reads Never.
+has ended so far; [Sent mail](page:deliveries) lists these emails too. It
+counts only emails sent in the site's current mode: after you go live, a
+leader emailed only in Testing reads Never, because that email went to the
+Testing recipient.
+
+The line under the table on the Users tab counts the Ministry leaders who
+have never signed in; their **Last successful sign-in** reads Never.
 
 ## A user's timeline {#timeline}
 

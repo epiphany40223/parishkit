@@ -423,6 +423,11 @@ BEGIN
            TG_RELID,to_jsonb(OLD),to_jsonb(NEW)) THEN
         RETURN NEW;
     END IF;
+    -- A Testing export's capture goes with its request at go-live
+    -- (stewardship_testing_export_purge_v1, 0237); nothing else deletes one.
+    IF TG_OP='DELETE' AND stewardship_export_record_purged_v1(TG_TABLE_NAME,to_jsonb(OLD)) THEN
+        RETURN OLD;
+    END IF;
     IF TG_OP<>'INSERT' THEN
         RAISE EXCEPTION 'Financial export snapshots are immutable' USING ERRCODE='23514';
     END IF;
@@ -440,7 +445,18 @@ BEGIN
            WHERE active_configuration_id=NEW.configuration_id)
     THEN RAISE EXCEPTION 'Financial export capture is unavailable' USING ERRCODE='23514'; END IF;
     NEW.created_at:=statement_timestamp();
-    NEW.document:=stewardship_financial_report_v1(NEW.campaign_id,NEW.parameters,NULL,NULL);
+    IF NEW.parameters OPERATOR(pg_catalog.?) 'mode' THEN
+        -- One open Testing rehearsal's pledges (0237, #3151), through 0234's
+        -- answers-scoped selection.
+        IF NOT stewardship_export_rehearsal_open_v1(NEW.campaign_id,NEW.parameters) THEN
+            RAISE EXCEPTION 'Invalid Testing financial export' USING ERRCODE='23514';
+        END IF;
+        NEW.document:=stewardship_financial_report_v2(NEW.campaign_id,
+            NEW.parameters-ARRAY['mode','epoch'],'test',
+            stewardship_export_rehearsal_v1(NEW.parameters),NULL,NULL);
+    ELSE
+        NEW.document:=stewardship_financial_report_v1(NEW.campaign_id,NEW.parameters,NULL,NULL);
+    END IF;
     IF NEW.document IS NULL OR NEW.document OPERATOR(pg_catalog.?|) ARRAY['disabled','unavailable'] THEN
         RAISE EXCEPTION 'Financial export inputs are unavailable' USING ERRCODE='23514';
     END IF;

@@ -10,7 +10,10 @@ decided pledge's in a ``PledgeRefreshCheck`` naming its decision row (frozen
 migration 0134, provisional number), a To review pledge's in a
 ``PledgeOpenCheck`` naming the Family's current response and the item's
 version (0135, provisional). The shared selection
-``stewardship_pledge_stages_v1`` places the pledge from its latest check.
+``stewardship_pledge_stages_v2`` places the pledge from its latest check.
+Live pledges are checked, and the current Testing rehearsal's while they may
+be reviewed (``stewardship_answers_open_v1``, #3151): none while go-live
+deletes them.
 
 - ``pledge_checks`` yields the checks one promotion owes, which
   ``refresh_checks.record_refresh_checks`` writes with the others;
@@ -66,7 +69,7 @@ OPEN = "to_review"
 # ParishSoft holding C before the mark (``ALREADY_HELD``, #1890) is stored
 # as ``confirmed`` too: the check ends a Conflict and the page says
 # ParishSoft already holds the pledge, but the stage selection
-# (``stewardship_pledge_stages_v1``, migration 0159) places only a marked
+# (``stewardship_pledge_stages_v2``, migration 0238) places only a marked
 # pledge's confirmed check as Confirmed.
 PLEDGE_STORED = {
     **STORED,
@@ -85,7 +88,7 @@ UPCOMING = (
     "FROM unnest(%s::bigint[]) AS duid"
 )
 # The pledges a refresh re-evaluates, read through the source worker's
-# definer selection (0135), which the guards read too: the worker reads no
+# definer selection (0238), which the guards read too: the worker reads no
 # response answers or decision rows itself.
 ITEMS = (
     "SELECT family_id, family_duid, submission_id, review_id, sequence, "

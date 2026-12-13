@@ -47,7 +47,7 @@ from parishkit.stewardship.responses.census_review import (
 )
 from parishkit.stewardship.schema_primitives import timezone_names
 from parishkit.stewardship.storage import StorageInvariantError
-from parishkit.stewardship.web import dates, review_live
+from parishkit.stewardship.web import dates, drawn_answers, review_live
 from parishkit.stewardship.web.contracts import (
     ErrorCode,
     FieldError,
@@ -75,7 +75,7 @@ from parishkit.stewardship.web.tables import (
     table_parameters,
 )
 
-from . import census_publication
+from . import census_publication, testing_files
 from .census_changes import (
     KINDS,
     OPEN_CHOICE,
@@ -92,6 +92,7 @@ from .export_services import admit_campaign
 from .export_views import SAFE_FAILURES
 from .family_links import link_families
 from .read_admission import admit_report_read
+from .response_dashboard import counted_now
 
 FORMATS = {
     "csv": "text/csv",
@@ -209,13 +210,16 @@ def _error(campaign_id, *, status):
     return with_status_code(response)
 
 
-def _audit(action, principal, campaign_id, outcome, count=0, *, automatic=False):
+def _audit(
+    action, principal, campaign_id, outcome, count=0, *, automatic=False, **extra
+):
     """Retain access evidence as a count only, never a name or filter.
 
     ``automatic`` marks a review region's check that brought changed rows in
-    (#2174), as a report's automatic view is marked (#1620).
+    (#2174), as a report's automatic view is marked (#1620). ``extra`` is a
+    Testing file's ``report_mode`` (``testing_files.audit_mode``).
     """
-    context = {"outcome": outcome, "count": count}
+    context = {"outcome": outcome, "count": count} | extra
     if automatic:
         context["automatic"] = True
     with transaction.atomic():
@@ -310,6 +314,10 @@ def _respond(request, campaign_id, *, export, render):
         service = runtime()
         principal = _principal(request, service.store, export=export)
         admit_report_read(campaign_id)
+        # An in-place read of a page drawn with answers that no longer count
+        # (#3151) is refused before a decision is recorded or anything is
+        # read or audited; ``content`` checks again inside the guard.
+        drawn_answers.check(request, counted_now(campaign_id))
         try:
             if request.GET and (export or request.method != "GET"):
                 raise ValueError("Census change filters require private POST state.")
@@ -405,6 +413,7 @@ def _respond(request, campaign_id, *, export, render):
                     Outcome.SUCCEEDED if completed else Outcome.FAILED,
                     count,
                     automatic=live is not None,
+                    **testing_files.audit_mode(extra.get("scope") if export else None),
                 )
             except (DatabaseError, StorageInvariantError) as error:
                 emit_failure(error, event=Event.REPORT_AUDIT_FAILED)
@@ -419,9 +428,21 @@ def _respond(request, campaign_id, *, export, render):
             admit_report_read(campaign_id)
 
         def content():
-            """Only detached authorized data reaches the template or file writer."""
+            """Only detached authorized data reaches the template or file writer.
+
+            The answers that count now (#3151) are chosen here, inside the
+            read guard (which waits for go-live), once for the whole page:
+            a Testing rehearsal's changes while the site is in Testing mode,
+            the live ones otherwise. An in-place read of a page drawn with
+            other answers is refused before anything is read
+            (``drawn_answers``), and so is a download from one; a Testing
+            rehearsal's file says it is one (``testing_files``).
+            """
             nonlocal count
-            result = census_changes(campaign_id, query, principal)
+            scope = counted_now(campaign_id)
+            drawn_answers.check(request, scope)
+            extra["scope"] = scope
+            result = census_changes(campaign_id, query, principal, scope=scope)
             count = len(result["rows"])
             page = render(result, query, extra)
             # A check counts only the changed rows it brought in.
@@ -442,11 +463,17 @@ def _respond(request, campaign_id, *, export, render):
         handed_off = response.status_code == 200 and response.streaming
         if export and handed_off:
             for name, value in download_headers(
-                export_file_name(extra["format"], datetime.now(UTC)),
+                export_file_name(
+                    extra["format"],
+                    datetime.now(UTC),
+                    testing=testing_files.is_testing(extra["scope"]),
+                ),
                 content_type=FORMATS[extra["format"]],
             ).items():
                 response[name] = value
         return response
+    except drawn_answers.AnswersChanged:
+        return drawn_answers.refusal(export=export)
     except (PermissionError, ObjectDoesNotExist):
         return denial()
     except (*SAFE_FAILURES, StorageInvariantError):
@@ -486,8 +513,17 @@ def report(request, campaign_id):
             admit_campaign(campaign_id, mutating=True)
         except PermissionError:
             mutable = False
+        # The current Testing rehearsal's changes (#3151) are reviewed as
+        # live ones are, under the shared notice.
+        testing = extra["scope"].mode == "testing"
         worklist, table = worklist_page(
-            result, query, table, action, mutable=mutable, paging=extra["paging"]
+            result,
+            query,
+            table,
+            action,
+            mutable=mutable,
+            paging=extra["paging"],
+            testing=testing,
         )
         if live is not None:
             # A review region's check: only the rows that changed, or
@@ -525,6 +561,9 @@ def report(request, campaign_id):
                 # Administrator's: unavailable, with its reason, while the
                 # deployment's parishsoft_publication setting is off.
                 "publication_on": census_publication.enabled(),
+                # The answers the page is drawn with, which its in-place
+                # reads send back (``drawn_answers``, #3151).
+                "answers_scope": drawn_answers.token(extra["scope"]),
             },
             request=request,
         ).encode()
@@ -532,12 +571,14 @@ def report(request, campaign_id):
     return _respond(request, campaign_id, export=False, render=render)
 
 
-def export_file_name(fmt, now):
+def export_file_name(fmt, now, *, testing=False):
     """The download's file name, stamped with the UTC instant ``now``."""
-    return f"stewardship-census-changes-{now.strftime('%Y%m%d-%H%M%SZ')}.{fmt}"
+    return testing_files.download_name(
+        "stewardship-census-changes", now.strftime("%Y%m%d-%H%M%SZ"), fmt, testing
+    )
 
 
-def export_body(campaign_id, result, fmt, zone):
+def export_body(campaign_id, result, fmt, zone, *, testing=False):
     """The filtered list as the chosen file's bytes, times in ``zone``.
 
     The page's download renders its CSV, XLSX and PDF here alone, so the
@@ -548,11 +589,12 @@ def export_body(campaign_id, result, fmt, zone):
     request's date middleware (as the response lists' downloads do). The
     CSV is only the table, so it reads none of them. Every format marks
     the Families no longer in this campaign, as the page does (#2331): one
-    read for all the rows.
+    read for all the rows. ``testing`` says the changes are a Testing
+    rehearsal's, which the file then says (``testing_files``, #3151).
     """
     link_families(campaign_id, result["rows"])
     if fmt == "csv":
-        return census_csv(result, zone)
+        return testing_files.marked_csv(census_csv(result, zone), testing)
     parish = (
         SystemConfiguration.objects.select_related("active_configuration__parish")
         .get()
@@ -566,6 +608,7 @@ def export_body(campaign_id, result, fmt, zone):
         "campaign": campaign.active_configuration.name,
         # Truncated so Downloaded at keeps Created's second (#2453).
         "as_of": dates.download_instant(database_now()),
+        "testing": testing,
     }
     if fmt == "xlsx":
         return census_xlsx(result, zone, **context)
@@ -580,6 +623,12 @@ def export(request, campaign_id):
 
     def render(result, query, extra):
         """The chosen file format, with times in the chosen timezone."""
-        return export_body(campaign_id, result, extra["format"], extra["zone"])
+        return export_body(
+            campaign_id,
+            result,
+            extra["format"],
+            extra["zone"],
+            testing=testing_files.is_testing(extra["scope"]),
+        )
 
     return _respond(request, campaign_id, export=True, render=render)

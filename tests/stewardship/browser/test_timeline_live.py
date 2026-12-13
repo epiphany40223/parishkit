@@ -19,7 +19,7 @@ import pytest
 
 from .automation_components import canonical
 from .conftest import NOW
-from .timeline_components import ADMIN, EMAILS, LIVE, TAB
+from .timeline_components import ADMIN, DRAWN, EMAILS, LIVE, TAB
 from .user_timeline_components import PAGE as USER_PAGE
 from .waits import eventually, has_count, has_text, hidden, recorded
 
@@ -238,6 +238,50 @@ def test_choosing_another_tab_drops_the_read_on_its_way(page, component_origin):
     assert len(served) == 1
     assert page.evaluate(SHOWN) == "timeline"
     assert page.evaluate(MARKED) == "kept"
+
+
+def test_in_place_reads_name_the_answers_the_page_was_drawn_with(
+    page, component_origin
+):
+    """#3151: the table's re-read and a tab panel fetched when first chosen
+    send the answers the page was drawn with (its head's meta), so the
+    server can refuse a read once those no longer count. Refused (410), the
+    re-read stops and asks for a reload, leaving the table as drawn; the tab
+    panel loads the page again, whose own load sends no name."""
+    opened(page, component_origin)
+    path = urlsplit(component_origin + ADMIN).path
+    sent, loads = [], []
+
+    def handle(route):
+        """Refuse every in-place read; let page loads through."""
+        headers = route.request.headers
+        if headers.get("x-requested-with") != "fetch":
+            loads.append(headers.get("x-parishkit-answers"))
+            route.continue_()
+            return
+        sent.append(headers.get("x-parishkit-answers"))
+        route.fulfill(status=410, content_type="text/plain", body="Reload the page.\n")
+
+    page.route(lambda url: urlsplit(url).path == path, handle)
+    rows = page.locator("#table tbody tr").count()
+    page.clock.fast_forward(TICK)
+    recorded(page, sent, 1)
+    has_text(
+        page.locator(PROBLEM),
+        "Couldn't check for updates. Reload the page or sign in again.",
+    )
+    assert sent == [DRAWN]
+    assert page.locator("#table tbody tr").count() == rows
+    assert page.evaluate(MARKED) == "kept"
+    # Loaded again (a new document's load, not the tab's history entry):
+    # the load itself named no answers, the mark is gone and the address
+    # names the tab.
+    with page.expect_event("load"):
+        page.get_by_role("tab", name="Family", exact=True).click()
+    assert sent == [DRAWN, DRAWN]
+    assert loads == [None]
+    assert page.evaluate(MARKED) is None
+    assert page.url.removeprefix(component_origin).split("#")[0] == TAB["family"]
 
 
 # Put a page number box, changed but not applied, in a region of the page:

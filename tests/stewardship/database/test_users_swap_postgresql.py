@@ -38,6 +38,7 @@ from parishkit.stewardship.runtime_grants import (
 from parishkit.stewardship.source.source_status import NAME_NOT_RECORDED
 
 from .campaign_builders import initialized
+from .earlier_guards import definition_before
 from .task_logins import task_login
 from .test_portal_identity_guards_postgresql import forge, refused
 from .test_users_upgrade_postgresql import active_users, identity, rules
@@ -693,6 +694,24 @@ def test_the_swap_check_refuses_each_old_definition(tmp_path, name):
 # the safe context in place, which earlier files' reruns bring back older,
 # so its ``CLOSURE_REPLACED_ONLY`` entries take the place of 0194's and
 # 0225's and restore 0227's bodies.
+# 0233 (#3151) creates five plain reads, the answers-scoped twins of the
+# follow-up, Ministry report and packet selections (``SCOPED_MINISTRY_READS``),
+# and replaces nothing. Its closing check runs them, so they need 0131's
+# request columns, which ``CLOSURE_ALTERED`` puts back after the created
+# objects: like 0228, ``swap_pending`` drops them itself and runs its file
+# again whole last.
+# 0234 (#3151) creates two more, the twins of the Financial stewardship and
+# Limitations selections (``SCOPED_PLEDGE_READS``), and is handled the same
+# way, after 0233.
+# 0235 (#3151) creates the two functions that say which answers may be
+# reviewed now (``OPEN_ANSWERS``) and replaces ten review guards, which
+# earlier files' reruns bring back older: handled the same way, after 0234.
+# 0238 (#3151) creates the scoped pledge and Additional information
+# selections (``SCOPED_STREAM_READS``) and replaces the live ones and the
+# guards of those streams: handled the same way, after 0237.
+# 0239 (#3173) creates the scoped twins of the pledge Edits' two definers
+# (``SCOPED_PLEDGE_EDITS``), which read 0238's selection: handled the same
+# way, last of all.
 # The columns 0185 (#2202) adds, by table.
 SERIES_IN_FORCE_COLUMNS = (
     ("stewardship_daily_fact_set", "pledge_edits"),
@@ -1316,6 +1335,73 @@ CLOSURE_CREATED = {
         "0025_carry_send_stop",
     ),
 }
+# 0233's five functions (#3151); see the note above CLOSURE_CREATED.
+SCOPED_MINISTRY_READS = (
+    "public.stewardship_ministry_followup_v3("
+    "uuid,jsonb,boolean,bigint[],uuid,text,uuid,uuid,integer,integer)",
+    "public.stewardship_ministry_followup_v4("
+    "uuid,jsonb,uuid,text,uuid,uuid,integer,integer)",
+    "public.stewardship_ministry_report_v5("
+    "uuid,jsonb,boolean,bigint[],text,uuid,integer,text,integer,integer)",
+    "public.stewardship_ministry_report_v6("
+    "uuid,jsonb,uuid,text,uuid,integer,text,integer,integer)",
+    "public.stewardship_ministry_packet_v2("
+    "uuid,bigint[],boolean,boolean,bigint[],text,uuid)",
+)
+
+
+# 0234's two functions (#3151); see the note above CLOSURE_CREATED.
+SCOPED_PLEDGE_READS = (
+    "public.stewardship_financial_report_v2(uuid,jsonb,text,uuid,integer,integer)",
+    "public.stewardship_limitations_report_v3(uuid,jsonb,text,uuid)",
+)
+
+
+# 0235's two functions (#3151); see the note above CLOSURE_CREATED.
+OPEN_ANSWERS = (
+    "public.stewardship_answers_open_v1(uuid,uuid)",
+    "public.stewardship_addition_rehearsal_v1(uuid,timestamptz)",
+)
+
+
+# 0236's functions (#3151), handled as 0234's are, after them: the Testing
+# requests read, and the go-live refusal of a report email test, which is
+# dropped with its trigger.
+TESTING_REPORT_EMAILS = (
+    "public.stewardship_report_email_requests_v3(uuid,uuid,timestamptz,uuid)",
+    "public.stewardship_report_email_test_open_v1()",
+)
+
+
+# 0237's functions (#3151), handled the same way, after them: the Testing
+# export marker's and the purge, which is dropped with its trigger.
+TESTING_EXPORTS = (
+    "public.stewardship_export_rehearsal_v1(jsonb)",
+    "public.stewardship_export_rehearsal_open_v1(uuid,jsonb)",
+    "public.stewardship_export_record_purged_v1(text,jsonb)",
+    "public.stewardship_testing_export_purge_v1()",
+)
+
+
+# 0238's three functions (#3151); see the note above CLOSURE_CREATED.
+SCOPED_STREAM_READS = (
+    "public.stewardship_pledge_review_states_v2(uuid,text,uuid,uuid)",
+    "public.stewardship_pledge_stages_v2(uuid,text,uuid,uuid)",
+    "public.stewardship_information_report_v3("
+    "uuid,jsonb,text,uuid,integer,uuid,integer)",
+)
+# 0239's two functions (#3173); see the note above CLOSURE_CREATED.
+SCOPED_PLEDGE_EDITS = (
+    "public.stewardship_pledge_edits_in_force_v2(uuid,text,uuid)",
+    "public.stewardship_fact_pledge_edits_v2(uuid,text,uuid)",
+)
+# The live selections 0238 made read through those and 0234's.
+WRAPPED_SELECTIONS = (
+    "stewardship_pledge_review_states_v1",
+    "stewardship_pledge_stages_v1",
+    "stewardship_limitations_report_v2",
+    "stewardship_information_report_v2",
+)
 
 
 # The CLOSURE_TABLES entries that are views: the report email completion
@@ -2804,6 +2890,24 @@ def swap_pending():
         # 0228's function (#3018), which a full migration in the test creates
         # again; ``finally`` reinstalls the file last.
         cursor.execute("DROP FUNCTION public.stewardship_pledges_authorized_v1(uuid)")
+        # 0232's (#3151) too, with the retention triggers that call it.
+        cursor.execute(
+            "DROP FUNCTION public.stewardship_review_record_retention_v1() CASCADE"
+        )
+        # 0233's, 0234's, 0235's, 0238's (#3151) and 0239's (#3173), which a
+        # full migration in the test creates again too; ``finally`` runs their
+        # files again last.
+        for function in (
+            *SCOPED_MINISTRY_READS,
+            *SCOPED_PLEDGE_READS,
+            *OPEN_ANSWERS,
+            *SCOPED_STREAM_READS,
+            *SCOPED_PLEDGE_EDITS,
+        ):
+            cursor.execute(f"DROP FUNCTION {function}")
+        # 0236's and 0237's (#3151), for the same reason.
+        for function in (*TESTING_REPORT_EMAILS, *TESTING_EXPORTS):
+            cursor.execute(f"DROP FUNCTION {function} CASCADE")
         for statement in (
             *before_bounce_report(),
             *before_digest_funnel_charts(),
@@ -2830,6 +2934,19 @@ def swap_pending():
         with transaction.atomic(), connection.cursor() as cursor:
             cursor.execute("RESET SESSION AUTHORIZATION")
             cursor.execute(SWAP[: SWAP.index("DO $check$")])
+            # A test that ran the full migration has 0238's live selections,
+            # which hold none of the phrases looked for below: their earlier
+            # bodies stand in until 0238 runs again last.
+            cursor.execute("SET LOCAL check_function_bodies = false")
+            for name in WRAPPED_SELECTIONS:
+                cursor.execute(
+                    "SELECT count(*) FROM pg_proc WHERE proname=%s "
+                    "AND pronamespace='public'::regnamespace",
+                    [name],
+                )
+                if cursor.fetchone()[0]:
+                    cursor.execute(definition_before("0238", name))
+            cursor.execute("SET LOCAL check_function_bodies = true")
             # A frozen file makes all its objects again, the tables with
             # their guard functions, so each runs at most once.
             installed = set()
@@ -2951,6 +3068,67 @@ def swap_pending():
                 ].__module__
             ]
             cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
+            # 0232 (#3151) after everything: the reruns above put back the
+            # review tables' guards with their DELETE and 0215's cleanup
+            # functions without the review categories. Its one created
+            # function is dropped first, with its triggers; each other
+            # statement can run again.
+            cursor.execute(
+                "DROP FUNCTION IF EXISTS "
+                "public.stewardship_review_record_retention_v1() CASCADE"
+            )
+            module = sys.modules[
+                loader.disk_migrations[
+                    ("stewardship_campaigns", "0027_testing_review_cleanup")
+                ].__module__
+            ]
+            cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
+            # 0233, 0234 and 0235 (#3151), after everything their closing
+            # checks read is back, and the guards 0235 replaces.
+            for function in (
+                *SCOPED_MINISTRY_READS,
+                *SCOPED_PLEDGE_READS,
+                *OPEN_ANSWERS,
+            ):
+                cursor.execute(f"DROP FUNCTION IF EXISTS {function}")
+            for key in (
+                ("stewardship_reports", "0063_testing_ministry_reads"),
+                ("stewardship_reports", "0064_testing_pledge_reads"),
+                ("stewardship_responses", "0034_testing_review_actions"),
+            ):
+                module = sys.modules[loader.disk_migrations[key].__module__]
+                cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
+            # 0236 (#3151) after them: it calls 0233's selection, and 0232's
+            # rerun put back the cleanup functions without its category.
+            for function in TESTING_REPORT_EMAILS:
+                cursor.execute(f"DROP FUNCTION IF EXISTS {function} CASCADE")
+            module = sys.modules[
+                loader.disk_migrations[
+                    ("stewardship_campaigns", "0028_testing_report_emails")
+                ].__module__
+            ]
+            cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
+            # 0237 (#3151) after it: the reruns above put back the export
+            # guards and the cleanup functions without their Testing branches.
+            for function in TESTING_EXPORTS:
+                cursor.execute(f"DROP FUNCTION IF EXISTS {function} CASCADE")
+            module = sys.modules[
+                loader.disk_migrations[
+                    ("stewardship_campaigns", "0029_testing_exports")
+                ].__module__
+            ]
+            cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
+            # 0238 (#3151), after everything its closing check reads is
+            # back, with the functions it replaces, and 0239 (#3173) last,
+            # whose twins read 0238's selection.
+            for function in (*SCOPED_STREAM_READS, *SCOPED_PLEDGE_EDITS):
+                cursor.execute(f"DROP FUNCTION IF EXISTS {function}")
+            for key in (
+                ("stewardship_responses", "0035_testing_review_streams"),
+                ("stewardship_reports", "0065_testing_pledge_edits"),
+            ):
+                module = sys.modules[loader.disk_migrations[key].__module__]
+                cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
             restore_views(cursor, views_before, sources=schema_sources())
             for app, name, applied in removed:
                 # A test that ran the full migration recorded the row again.

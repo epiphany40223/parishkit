@@ -21,7 +21,9 @@
   (``listed`` false: none of its items is in the stream's scoped read any
   more) is not named at all: the heading and the section say only that.
   A run that is finished, or replaced by a newer start (``closed``), says
-  so, with a link to the start page.
+  so, with a link to the start page. A run of Testing answers (``testing``,
+  #3151) has the shared Testing answers notice above everything, and for a
+  Ministry leader the line about unpublished contact details.
 
   A converted page (#2756): the base's page header draws the heading and
   the second line (heading_attrs and data_line_attrs give them their hooks
@@ -38,7 +40,7 @@
 {% block data_line %}{% if not closed and listed and heading.member %}{% with h=heading %}{% include "stewardship/components/review-wizard-family.html" %}{% endwith %}{% endif %}{% endblock %}
 {% block content %}{% if closed %}
 <p data-review-closed>{% translate "This review is no longer open." %} <a href="{{ start_url }}">{% translate "Start a review" %}</a></p>
-{% else %}<div class="review-wizard-page" data-review-page data-review-stream="{{ stream.key }}" data-help-topic="review-one-at-a-time" data-help-section="pages">
+{% else %}{% if testing %}{% include "stewardship/components/testing-answers.html" %}{% if leader %}{% include "stewardship/components/testing-contacts.html" %}{% endif %}{% endif %}<div class="review-wizard-page" data-review-page data-review-stream="{{ stream.key }}" data-help-topic="review-one-at-a-time" data-help-section="pages">
 <div class="review-wizard-body">
 {% include "stewardship/components/review-wizard-nav.html" with where="top" focus_previous=focus.previous_top focus_next=focus.next_top %}
 <div id="review-section" class="review-wizard-section" data-in-place-region data-refresh-url="{{ here_url }}" data-review-section>{% include "stewardship/components/review-wizard-section.html" with labelled=True %}</div>

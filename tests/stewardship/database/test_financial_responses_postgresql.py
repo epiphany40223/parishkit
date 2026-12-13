@@ -501,6 +501,7 @@ def test_disabled_census_preserves_terminal_ministry_eligibility(
         "resolved_external",
     ],
 )
+@pytest.mark.usefixtures("earlier_rule")
 def test_closed_terminal_history_and_mixed_household_ministry_agree(
     response_service, monkeypatch, execution
 ):
@@ -542,10 +543,18 @@ def test_closed_terminal_history_and_mixed_household_ministry_agree(
             version=F("version") + 1,
         )
     financial_source(harness, modules=["ministry", "financial"], selected=(4,))
+    # That refresh finds ParishSoft doesn't hold an Updated in ParishSoft
+    # change, so it is a Conflict, open again (#1749), as a live one is; a
+    # refresh checks the rehearsal's changes too (#3151).
+    successor.refresh_from_db()
+    assert successor.execution == (
+        "conflict" if execution == "published" else execution
+    )
     with web_login():
         for _ in range(2):
             form = revisit(harness)
-            expected = {"8"} if execution == "pending" else {"3", "8"}
+            still_open = execution in ("pending", "published")
+            expected = {"8"} if still_open else {"3", "8"}
             assert set(form["ministries"]["members"]) == expected
             assert form["effective_member_count"] == len(expected)
             answers = answers_for(form)
