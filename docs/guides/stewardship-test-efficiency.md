@@ -716,6 +716,29 @@ requests (see [Applied own-diff selection](#applied-own-diff-selection)),
 and the nightly full run catches such a miss before any release ships it.
 A failing shard still checks every shadow decision for would-be misses.
 
+A second gap is test state one file leaves behind for another. Since
+[#3159](https://github.com/epiphany40223/parishkit/issues/3159) narrowed the
+path check (`path_refusals`, see
+[Applied empty own-diff selection](#applied-empty-own-diff-selection)), a
+changed database test module runs only itself and the database test files
+that import it. A change to it that leaves process or database state
+behind can break tests in other files: a fake a module captures when a
+test first imports it
+([#3166](https://github.com/epiphany40223/parishkit/issues/3166)), a
+catalog grant ([#2831](https://github.com/epiphany40223/parishkit/issues/2831)),
+a log handler or a thread. Those files are not selected, so the pull
+request merges green and only the next full run shows the failure. The
+Administrator accepted this gap on 2026-12-13, on these mitigations: every
+transactional test's data is flushed after it; `_schema_leak_guard`
+(`tests/stewardship/database/conftest.py`) fails the test that commits a
+schema or grant change, and that test is the changed one, which runs; and
+a pull request that changes shared patching, fixtures or grants in test
+code is labelled `ci: all-database`, which runs the whole group (see
+[Applied own-diff selection](#applied-own-diff-selection)). The second
+review of #3159 found that none of the four cross-file leaks of the ten
+weeks before it (#549, #2246, #2831 and #3166) came from a module this rule
+narrows.
+
 When the nightly full run (or any full run of `main`) fails a database
 test that the pull requests merged since the last green full run did not
 fail:
@@ -888,7 +911,7 @@ as before:
   - a test module (`test_*.py`) the database tests load, only when the
     import graph cannot tell the whole story (see below).
 
-The last condition is there because the refined rules judge test-tree
+These refusals are there because the refined rules judge test-tree
 Python by import edges alone, and their named-file scan reads only paths
 the group rules send to the PostgreSQL group, and no test-tree Python. A
 file that a database test runs, loads or reads by path, or by a name the
@@ -938,6 +961,9 @@ it in three ways:
   through another; and when it is a browser test, which the selection
   skips. The selection runs the whole group for shared test code importing
   it too. A helper the database tests load still runs the whole group.
+  State a changed database test module leaves behind for other database
+  test files is not covered: see the
+  [second gap](#shadow-selection-on-pull-requests) of the own-diff decision.
 
 `tests/conftest.py` lists some test modules by path to steer collection, for
 example the container-only ones. A change to one of those still runs the
