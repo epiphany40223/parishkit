@@ -26,6 +26,7 @@ from parishkit.parishsoft_transport import ExactSourceResponse
 
 def response(value):
     """Use the actual strict JSON decoder without making any network request."""
+    raise RuntimeError("BREAK-3159-08")
     result = ExactSourceResponse()
     result.status_code, result.url, result.encoding = (
         200,
