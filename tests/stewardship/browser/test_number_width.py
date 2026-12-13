@@ -16,7 +16,7 @@ wrapping only between names (#2342).
 import pytest
 
 from .test_charts import assert_clean, watch
-from .user_components import LEADERS_WIDE, MANY_MINISTRIES
+from .user_components import LEADERS_TAB, LEADERS_WIDE, MANY_MINISTRIES
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -25,7 +25,7 @@ pytestmark = pytest.mark.parametrize(
 # Each page and numbers its tables must show: the leaders' Member DUIDs and
 # Pause delivery's "1,234" queued and held counts.
 PAGES = [
-    (LEADERS_WIDE, ["1234567", "7654321"]),
+    (LEADERS_WIDE + LEADERS_TAB, ["1234567", "7654321"]),
     ("/delivery-pause", ["1,234"]),
 ]
 
@@ -110,7 +110,7 @@ def test_ministries_led_shows_every_name_whole(page, component_origin, width):
     laptop width the table fits its box, and the page never scrolls."""
     errors = watch(page)
     page.set_viewport_size({"width": width, "height": 900})
-    page.goto(component_origin + LEADERS_WIDE)
+    page.goto(component_origin + LEADERS_WIDE + LEADERS_TAB)
     shown = page.evaluate(MINISTRIES)
     assert shown["text"] == ", ".join(MANY_MINISTRIES)
     assert shown["nameLines"] == [1] * len(MANY_MINISTRIES)

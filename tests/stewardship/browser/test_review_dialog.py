@@ -19,10 +19,12 @@ from urllib.parse import parse_qs
 import pytest
 
 from .test_components import axe_violations
+from .test_live_status_in_place import answer_reads
 from .user_components import (
     APPLY,
     APPLY_REFUSAL,
     APPLY_REFUSED,
+    DELETED,
     EDIT,
     LIST,
     NEW,
@@ -278,9 +280,12 @@ def test_edit_review_waits_for_a_change_and_greys_again_on_revert(
 
 
 def test_the_import_applies_and_redraws_users_in_place(page, component_origin):
-    """Applied: the dialog closes, the tables are redrawn, the line says so."""
+    """Applied: the dialog closes, the leaders tab is redrawn, its line says
+    so; the Users tab, drawn before, is read again when chosen (#3146)."""
     page.set_viewport_size({"width": 1280, "height": 900})
     page.goto(component_origin + LIST)
+    page.get_by_role("tab", name="Leaders to add").click()
+    visible(page.get_by_role("button", name="Import all"))
     failures = watch(page)
     page.get_by_role("button", name="Import all").click()
     dialog = page.get_by_role("dialog", name="Import 2 Ministry leaders?")
@@ -302,7 +307,10 @@ def test_the_import_applies_and_redraws_users_in_place(page, component_origin):
     )
     assert page.evaluate(FOCUSED) == "leaders-outcome"
     assert page.locator("#users-outcome").inner_text() == ""
-    # Redrawn in place from the refresh address (the Ministry leader gone).
+    # The other tab lists the applied change once it is chosen (here, the
+    # Ministry leader gone, as the refresh address has it).
+    answer_reads(page, component_origin, LIST, DELETED)
+    page.get_by_role("tab", name="Users").click()
     eventually(
         page, "document.querySelectorAll('table.users-table tbody tr').length === 3"
     )

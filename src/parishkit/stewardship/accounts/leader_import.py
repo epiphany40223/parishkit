@@ -1,7 +1,7 @@
 """ParishSoft Ministry leaders without a user, and their import (#952 slice 6).
 
-Below its users table, the Users page lists the people ParishSoft counts as
-Ministry leaders who have no user yet (admin-portal specification,
+The Users page's Leaders to add tab (#3146) lists the people ParishSoft
+counts as Ministry leaders who have no user yet (admin-portal specification,
 "ParishSoft Ministry leaders without a user"), and imports the ones the
 Administrator chooses as Ministry leader users:
 

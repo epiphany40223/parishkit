@@ -283,17 +283,22 @@ CONVERTED_PARTS_GROUPS = {
         "production-cancel-review.html",
     },
     # A7: Automation access's notices region (part 2); the leader reviews
-    # are answers the dialog draws, not includes (#3073).
-    "users": {"automation-notices.html"},
+    # are answers the dialog draws, not includes (#3073). The Users page's
+    # three tab panels, which only it draws (#3146).
+    "users": {
+        "automation-notices.html",
+        "users-users.html",
+        "users-leaders.html",
+        "users-emails.html",
+    },
     # H2.
     "help": {"help-leaders.html"},
     # Parish data: the Load step's status region, drawn only by Refresh
     # from ParishSoft and the polled fragments that redraw it (#3071).
     "parish": {
         "campaign-load-status.html",
-        # A6 slice 2: the shared tabs, drawn by the Timeline and Ministries
-        # alone once Ministries converted, so ui-v1.css no longer draws
-        # them (#3072).
+        # A6 slice 2: the shared tabs, drawn by converted pages alone once
+        # Ministries converted, so ui-v1.css no longer draws them (#3072).
         "components/tabs.html",
     },
 }
@@ -324,6 +329,11 @@ BASE_SHEETS = {"stewardship-accent.css", "stewardship-admin.css"}
 CONVERTED_SHEETS = {
     path.name for path in STATIC.glob("stewardship-*.css")
 } - BASE_SHEETS
+# Converted parts that are a page's tab panels, which its view names for
+# components/tabs.html to draw, each with that page (#3146).
+TAB_PANELS = {
+    f"users-{key}.html": "users.html" for key in ("users", "leaders", "emails")
+}
 # The one colour construct such a sheet may hold: the dark scheme's plate
 # behind an uploaded image, light-dark() with a transparent light half, and
 # the @supports test whose block gives its light value (#2754, UI-B-001;
@@ -447,12 +457,17 @@ def test_only_converted_pages_draw_the_converted_parts():
     converted pages and such partials alone, so no classic page draws it
     without the family's sheets. The shell's parts are not among them: every
     classic page draws those too. A review answer a view renders
-    (VIEW_DRAWN_PARTS) is drawn by the converted page whose dialog it fills."""
-    assert set(VIEW_DRAWN_PARTS) <= CONVERTED_PARTS
+    (VIEW_DRAWN_PARTS) is drawn by the converted page whose dialog it fills,
+    and a tab's panel (TAB_PANELS) by the page that draws the tabs."""
+    assert VIEW_DRAWN_PARTS.keys() | TAB_PANELS.keys() <= CONVERTED_PARTS
     for part in sorted(CONVERTED_PARTS):
         users = {
             name for name in ALL_TEMPLATES if f"stewardship/{part}" in source(name)
         }
+        if part in TAB_PANELS:
+            page = TAB_PANELS[part]
+            assert "stewardship/components/tabs.html" in source(page), (part, page)
+            users.add(page)
         if part in VIEW_DRAWN_PARTS:
             page = VIEW_DRAWN_PARTS[part]
             dialog = part.removesuffix(".html")

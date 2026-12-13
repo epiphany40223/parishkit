@@ -5,221 +5,36 @@
 {% block heading %}{% translate "Users" %}{% endblock %}
 {% block content %}{% comment %}
 The Users page (#952; user_views.users, admin-portal spec "Portal user
-management"). New user above one table of users; each row is one line, a long
-email or Name cut short with an ellipsis and shown whole in its title (the
-#952 exception to "Table fit and row height"). The table is an action table
-(#879): its region (id table.anchor) holds the navigators, the delete form,
-the table and the confirmation dialog, and is what ui-v1.js redraws from
-data-refresh-url (this page's address, sort and page included) once a
-deletion is applied. The delete form holds only its CSRF token and the
-applied version: users are deleted one at a time, so there is no selection
-column. Each deletable row's Delete also sits in a form of its own
-(table_actions' post, #2779) holding the same fields and that user, which
-only pk-admin post submits. The reader's own row has no Delete (an Administrator never deletes
-themselves, Administrator decision 2026-10-11), and neither has the only
-Administrator's, who is always the reader; the line under the table says
-why, and the server refuses it anyway.
-Each row's Email links that user's Timeline (#1866), where the user's
-sign-ins, actions, role changes and emails are listed.
-The rows have no Sign-in activity control (Administrator, 2026-10-11): the
-link above the table opens all sign-in activity in System logs, and Edit user
-lists one button per recorded Google identity (#953).
-A change reviewed in the shared review dialog (#750) ends here: New and
-Edit user return to this page, whose reserved status line above the users
-table says what was applied and when, and takes focus; Import Ministry
-leaders redraws both tables in place, and its own line, just above the
-leaders table where the reader acted, says so instead. The import is Step 1
-of 2 in its dialog (#2419, a two-step review): once applied, the same
-dialog goes on to emailing the leaders it added, and that step ends on the
-same line ("3 leaders imported at 3:42 PM and emailed at 3:43 PM."), never
-the email table's own. Not now leaves "…, not emailed yet." there with an
-Email them now button in the line's reserved action slot (action=True). The
-import's dialog sits outside the leaders region, so redrawing the tables
-behind it between the steps keeps it open. Both lines
-(components/review-outcome.html) sit outside the table regions, so a
-redraw keeps them.
-The line under the table counts Ministry leader users who never signed in,
-across every page (#1593), and is always shown so a redraw moves nothing;
-the About panel repeats the shared Google Account guidance
+management"), as three tabs (#3146; components/tabs.html, ui-conventions
+"Tabs"), each with its table's row count: Users (users-users.html), Leaders
+to add (users-leaders.html) and Email leaders (users-emails.html), which are
+drawn only here. Only the chosen tab's panel is drawn; ui-v1.js fetches
+another the first time it is chosen, and again after a change applied on this
+page, since an import, a deletion or an email sent can change what each of
+them lists. Each tab's own dialog, forms and status line are in its panel,
+outside its table's region where a redraw must keep them, so an import and
+the email that follows it never need another tab. live-status-v1.js watches
+the leaders' notice while they cannot be read.
+The About panel repeats the shared Google Account guidance
 (google_account_help tag) for the Administrator to pass on (the sign-in
 refusal page has its own wording since #2116); the local
 laptop environment shows it only when it offers Google sign-in.
-Last successful sign-in uses the compact parish date format in the browser's
-time zone (data-compact, date-format-v1.js), as other dense tables do
-(Administrator, 2026-10-11); the server sorts by the timestamp itself.
 A converted page (#3073, A7 of #2420): the family look on admin-page.html,
-which draws the heading. The About panel comes first; the rest is wrapped in
-.users-page, laid out by the page sheet stewardship-users.css, linked from
-the Users pages only. Each table region is a family panel (its heading in
-the panel's header, the rest in its body); the region's id, its redraw and
-every reserved line are as on the classic base. The shared partials drawn
-here (the table navigator, sort headings, row actions, the selection bar,
-the confirmation and review dialogs and their outcome lines, the part
-status notice) keep their markup, drawn by stewardship-parts.css.
+which draws the heading. The About panel comes first; each tab's content is
+wrapped in .users-page, laid out by the page sheet stewardship-users.css,
+linked from the Users pages only. The three tables are the shared table
+parts whole (the navigator, sort headings, row actions, the selection bar,
+.data-table and its cells), drawn by stewardship-parts.css with no rule of
+this page's own.
 {% endcomment %}
 {% aboutpage "users" %}<p>{% if local_environment %}{% translate "Everyone who may sign in to the Admin portal. Each user is one email address with a Name and one role; an address that is not a user can't sign in." %}{% else %}{% translate "Everyone who may sign in to the Admin portal with Google. Each user is one email address with a Name and one role; an address that is not a user can't sign in." %}{% endif %}</p>
 <p>{% translate "Roles are levels, and each includes everything below it. A Ministry leader sees only the Ministries they lead in ParishSoft. Staff also see every Ministry. An Administrator can see and change everything, including this page." %}</p>
 <p>{% translate "New user adds someone; Edit changes a user's Name or role. Either shows what would change before you apply it, and nothing takes effect until the status says Applied. Delete asks first; the person can no longer sign in, and their open sessions end on their next request. To change an address, delete the user and add the new address." %}</p>
 <p>{% translate "A successful sign-in is one that was allowed and opened a session; a refused attempt is not counted. Times are shown in your computer's time zone." %}</p>
-<p>{% translate "Below the users, ParishSoft Ministry leaders without a user lists the people who lead one of this campaign's Ministries in ParishSoft but can't sign in yet. Import selected or Import all shows them as new Ministry leader users before anything is saved; anyone who became a user meanwhile is skipped. Import never changes an existing user." %}</p>
+<p>{% translate "Leaders to add lists the people who lead one of this campaign's Ministries in ParishSoft but can't sign in yet. Import selected or Import all shows them as new Ministry leader users before anything is saved; anyone who became a user meanwhile is skipped. Import never changes an existing user." %}</p>
 <p>{% translate "Once an import is applied, the same dialog offers to email exactly those leaders how to sign in. Not now skips that, and Email them now, beside the import's status line, offers it again." %}</p>
-<p>{% translate "Email Ministry leaders, at the foot of the page, sends each chosen Ministry leader user one email saying they can sign in, which address to sign in with, and how many requests are open in each Ministry they lead. It names no parishioner. Nothing is sent until you apply its review, and nothing is ever sent automatically, on import or on a schedule. Last emailed says when a leader was last emailed here and how that email has ended so far; Sent mail lists these emails too." %}</p>
+<p>{% translate "Email leaders sends each chosen Ministry leader user one email saying they can sign in, which address to sign in with, and how many requests are open in each Ministry they lead. It names no parishioner. Nothing is sent until you apply its review, and nothing is ever sent automatically, on import or on a schedule. Last emailed says when a leader was last emailed here and how that email has ended so far; Sent mail lists these emails too." %}</p>
 {% if google_sign_in or not local_environment %}<p>{% translate "Users sign in with a Google Account for their own address. It need not be a Gmail address, but many Ministry leaders' addresses have no Google Account yet, and Import alone doesn't tell them anything, so let them know:" %}</p>
 {% google_account_help %}{% endif %}
 <p>{% translate "The line under the users table counts the Ministry leaders who have never signed in; their Last successful sign-in reads Never." %}</p>{% endaboutpage %}
-<div class="users-page">
-<p id="users-sign-in-activity"><a href="{% url 'admin:logs' %}?applied=yes&amp;audit=yes&amp;activity=sign_in">{% translate "See sign-in activity in System logs" %}</a></p>
-<p>{% button href=new_url %}{% translate "New user" %}{% endbutton %}</p>
-{% include "stewardship/components/review-outcome.html" with outcome_id="users-outcome" %}
-{% translate "User pages" as navigator_label %}{% translate "Users" as caption %}
-<section id="{{ table.anchor }}" class="panel" data-table-region data-refresh-url="{{ refresh_url }}" aria-labelledby="users-table-title">
-<div class="panel-header"><h2 id="users-table-title" tabindex="-1">{% translate "Users" %}</h2></div><div class="panel-body">
-{% include "stewardship/table-navigator.html" with table=table label=navigator_label %}
-<form method="post" action="{{ delete_url }}" id="user-actions" data-row-actions>{% csrf_token %}<input type="hidden" name="base_digest" value="{{ base_digest }}"></form>
-<div class="table-scroll" tabindex="0" role="region" aria-labelledby="users-table-caption">
-<table class="data-table users-table">
-  <caption id="users-table-caption" class="visually-hidden">{{ caption }}</caption>
-  <thead><tr>
-    {% translate "Email" as heading %}{% sort_heading table "email" heading %}
-    {% translate "Name" as heading %}{% sort_heading table "name" heading %}
-    {% translate "Role" as heading %}{% sort_heading table "role" heading %}
-    {% translate "Last successful sign-in" as heading %}{% sort_heading table "last_login" heading %}
-    <th scope="col">{% translate "Actions" %}</th>
-  </tr></thead>
-  <tbody>
-  {% for row in table.rows %}<tr>
-    <th scope="row"><a href="{{ row.timeline_url }}" class="cell-ellipsis" title="{{ row.email }}">{{ row.email }}</a></th>
-    <td><span class="cell-ellipsis" title="{{ row.name }}">{{ row.name }}</span></td>
-    <td class="nowrap">{{ row.role_label }}{% if row.pledges %} {# The Family pledges designation (#3018): a designated Staff user's chip; an Administrator holds it by role, so has none. #}<span class="status-badge">{% translate "Family pledges" %}</span>{% endif %}</td>
-    <td class="nowrap">{% if row.last_login %}<time datetime="{{ row.last_login|instant }}" data-local-instant data-compact>{{ row.last_login|instant }}</time>{% else %}{% translate "Never" %}{% endif %}</td>
-    {% if row.deletable %}{% table_actions name=row.email edit=row.edit_url delete=row.id confirm="user-delete" field="user_id" confirm_name=row.confirm_name post=delete_url version=base_digest %}{% else %}{% table_actions name=row.email edit=row.edit_url %}{% endif %}
-  </tr>{% empty %}<tr><td colspan="5">{% translate "No users yet. Select New user to add one." %}</td></tr>{% endfor %}
-  </tbody>
-</table>
-</div>
-{% include "stewardship/table-navigator.html" with table=table label=navigator_label below=True %}
-<p class="help" id="users-delete-reason">{{ delete_reason }}</p>
-<p class="help" id="users-never-signed-in">{% if never_signed_in %}{% blocktranslate count count=never_signed_in %}{{ count }} Ministry leader has never signed in.{% plural %}{{ count }} Ministry leaders have never signed in.{% endblocktranslate %}{% else %}{% translate "Every Ministry leader has signed in." %}{% endif %}</p>
-{% translate "Delete {name}?" as title_one %}{% translate "Delete {count} users?" as title_many %}{% translate "This person can no longer sign in to the Admin portal, and their open sessions end on their next request. The address can be added again later as a new user." as body %}{% translate "Delete" as accept %}
-{% include "stewardship/components/confirm-dialog.html" with dialog_id="user-delete" form_id="user-actions" fallback="users-table-title" title_one=title_one title_many=title_many body=body accept=accept done_one=_("Deleted {name}.") done_many=_("Deleted {count} users.") %}
-</div></section>
-{% comment %}
-ParishSoft Ministry leaders without a user (#952 slice 6;
-leader_import_views.leaders_context, admin-portal spec "ParishSoft Ministry
-leaders without a user"). A second table region, which ui-v1.js redraws with
-the users table. Its form posts the ticked addresses (or all of them) for the
-Import Ministry leaders review; the names, Member DUIDs and roles are never
-taken from it. Its review opens in the shared review dialog (#750,
-data-review-open): the form posts without a page load, and the dialog's
-Apply posts the signed review to Users, then both tables are redrawn in
-place. The bulk bar is the shared one (table-selection.html, #879):
-Import selected is a data-bulk-action, and while nothing is ticked the shared
-reason line under the buttons says why as visible text, so ticking a row
-moves nothing. With no rows at all, both buttons are unavailable and the same
-line gives the empty-table reason (empty_hint), which Import all names
-(hint_id). If the leaders cannot be read, the section says so instead and the
-users table above stays usable, and the notice brings the leaders in by
-itself (#1863, components/part-status.html). Leaders with no usable email
-are only counted, in a muted line. Ministries led lists every Ministry
-whole (#2342), each name one nowrap unit in the shared name-list, so the
-list wraps only between names; the numeric Member DUID never wraps.
-{% endcomment %}
-{% translate "Leader pages" as leader_navigator_label %}
-{% include "stewardship/components/review-outcome.html" with outcome_id="leaders-outcome" action=True %}
-<section id="{{ leaders.anchor|default:'leaders-table' }}" class="panel" data-table-region data-refresh-url="{{ refresh_url }}" aria-labelledby="leaders-table-title">
-<div class="panel-header"><h2 id="leaders-table-title" tabindex="-1">{% translate "ParishSoft Ministry leaders without a user" %}</h2></div><div class="panel-body">
-<p class="help">{% translate "People ParishSoft lists as leaders of this campaign's Ministries who can't sign in yet. Importing makes each one a user with the role Ministry leader named as the Member column shows; you can change the Name later with Edit." %}</p>
-<p id="leaders-all-link">{# Greyed out, with the menu's reason, while the menu greys Ministries (navigation rule 6). #}{% menu_link "ministries" _("See every leader, users included, with the Ministries they lead") "?tab=leaders" control_id="leaders-all-ministries-link" %}</p>
-{% if leaders_unavailable %}{% include "stewardship/components/part-status.html" with part_status=leaders_status %}{% else %}
-{% include "stewardship/table-navigator.html" with table=leaders label=leader_navigator_label %}
-<form method="post" action="{{ import_url }}" id="leader-import" data-review-open="leader-review" data-select-table data-missing-hint="{% translate 'Select at least one leader to use Import selected.' %}">{% csrf_token %}
-  <div class="bulk-bar">
-    {% button type="submit" variant="secondary" name="scope" value="selected" data-bulk-action %}{% translate "Import selected" %}{% endbutton %}
-    {% if leaders.count %}{% button type="submit" variant="secondary" name="scope" value="all" %}{% translate "Import all" %}{% endbutton %}{% else %}{% button type="submit" variant="secondary" name="scope" value="all" disabled=True aria-describedby="leaders-import-reason" %}{% translate "Import all" %}{% endbutton %}{% endif %}
-    {% translate "Nothing to import: every ParishSoft Ministry leader with an email address is already a user." as leaders_empty_hint %}{% include "stewardship/table-selection.html" with hint_id="leaders-import-reason" empty_hint=leaders_empty_hint %}
-  </div>
-  <div class="table-scroll" tabindex="0" role="region" aria-labelledby="leaders-table-caption">
-  <table class="data-table leaders-table">
-    <caption id="leaders-table-caption" class="visually-hidden">{% translate "ParishSoft Ministry leaders without a user" %}</caption>
-    <thead><tr>
-      <th scope="col" class="select-col"><input type="checkbox" data-select-all aria-label="{% translate 'Select every leader on this page' %}"></th>
-      {% translate "Member" as heading %}{% sort_heading leaders "name" heading %}
-      {% translate "Member DUID" as heading %}{% sort_heading leaders "member_duid" heading "numeric" %}
-      {% translate "Email" as heading %}{% sort_heading leaders "email" heading %}
-      <th scope="col">{% translate "Ministries led" %}</th>
-      <th scope="col">{% translate "Role" %}</th>
-    </tr></thead>
-    <tbody>
-    {% for row in leaders.rows %}<tr>
-      <td class="select-col"><input type="checkbox" name="email" value="{{ row.email }}" data-select-row aria-label="{% blocktranslate with name=row.name email=row.email %}Select {{ name }} ({{ email }}){% endblocktranslate %}"></td>
-      <th scope="row"><span class="cell-ellipsis" title="{{ row.name }}">{{ row.name }}</span></th>
-      <td class="numeric">{{ row.member_duid|default_if_none:"" }}</td>
-      <td><span class="cell-ellipsis" title="{{ row.email }}">{{ row.email }}</span></td>
-      <td><span class="name-list">{% for name in row.ministry_names %}<span class="nowrap">{{ name }}{% if not forloop.last %},{% endif %}</span>{% if not forloop.last %} {% endif %}{% endfor %}</span></td>
-      <td class="nowrap">{% translate "Ministry leader" %}</td>
-    </tr>{% empty %}<tr><td colspan="6">{% translate "No ParishSoft Ministry leader is waiting for a user, so there is nothing to import. Every leader of this campaign's Ministries already has one, or has no usable email." %}</td></tr>{% endfor %}
-    </tbody>
-  </table>
-  </div>
-</form>
-{% include "stewardship/table-navigator.html" with table=leaders label=leader_navigator_label below=True %}
-{% if leaders_unreachable %}<p class="help" id="leaders-unreachable">{% blocktranslate count count=leaders_unreachable %}{{ count }} ParishSoft Ministry leader has no email address in ParishSoft, so can't sign in and isn't listed here. The Ministries page's Leaders tab names them.{% plural %}{{ count }} ParishSoft Ministry leaders have no email address in ParishSoft, so can't sign in and aren't listed here. The Ministries page's Leaders tab names them.{% endblocktranslate %}</p>{% endif %}{% endif %}
-</div></section>
-{# Outside the leaders region, so the tables redrawn behind it between its two steps keep it open (#2419). #}
-{% translate "Import Ministry leaders" as review_title %}{% include "stewardship/components/confirm-dialog.html" with review=True dialog_id="leader-review" steps=True title=review_title apply_url=apply_url outcome_id="leaders-outcome" fallback="leaders-table-title" %}
-{% comment %}
-Email Ministry leaders (#1592; leader_email_views.emails_context,
-admin-portal spec "Email Ministry leaders"). A third table region, which
-ui-v1.js redraws with the others, listing every Ministry leader user with
-their Last emailed outcome. Its form posts the ticked addresses (or all of
-them) for the Email Ministry leaders review, which opens in the shared
-review dialog (#750, data-review-open): the review lists each leader with
-their Ministries and open requests, read now, and anyone skipped. The
-dialog's Apply posts the signed review back to the same address, which
-records one request; then the page's regions are redrawn in place and the
-section's status line says the emails were queued. The bulk bar is the
-shared one (table-selection.html): Email selected is a data-bulk-action,
-and the reserved reason line says why while nothing is ticked or there is
-nobody to email. With no current campaign with Ministries, or an archived
-one, the section says so in place of the table. Nothing here is ever sent
-automatically.
-{% endcomment %}
-{% translate "Ministry leader email pages" as emails_navigator_label %}
-{% include "stewardship/components/review-outcome.html" with outcome_id="emails-outcome" %}
-<section id="{{ emails.anchor|default:'emails-table' }}" class="panel" data-table-region data-refresh-url="{{ refresh_url }}" aria-labelledby="emails-table-title">
-<div class="panel-header"><h2 id="emails-table-title" tabindex="-1">{% translate "Email Ministry leaders" %}</h2></div><div class="panel-body">
-<p class="help">{% translate "Send each chosen Ministry leader user one email saying they can sign in, which address to sign in with, and how many requests are open in the Ministries they lead. You review it first; nothing is sent automatically." %}</p>
-{% if emails_unavailable %}<div class="notice notice-info" id="emails-unavailable"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-info"/></svg><p class="notice-body">{{ emails_unavailable }}</p></div>{% else %}
-{% include "stewardship/table-navigator.html" with table=emails label=emails_navigator_label %}
-<form method="post" action="{{ emails_url }}" id="leader-emails" data-review-open="emails-review" data-select-table data-missing-hint="{% translate 'Select at least one leader to use Email selected.' %}">{% csrf_token %}
-  <div class="bulk-bar">
-    {% button type="submit" variant="secondary" data-bulk-action %}{% translate "Email selected" %}{% endbutton %}
-    {% translate "Nobody to email: no user has the role Ministry leader." as emails_empty_hint %}{% include "stewardship/table-selection.html" with hint_id="emails-reason" empty_hint=emails_empty_hint %}
-  </div>
-  <div class="table-scroll" tabindex="0" role="region" aria-labelledby="emails-table-caption">
-  <table class="data-table leader-emails-table">
-    <caption id="emails-table-caption" class="visually-hidden">{% translate "Ministry leader users" %}</caption>
-    <thead><tr>
-      <th scope="col" class="select-col"><input type="checkbox" data-select-all aria-label="{% translate 'Select every Ministry leader on this page' %}"></th>
-      {% translate "Name" as heading %}{% sort_heading emails "name" heading %}
-      {% translate "Email" as heading %}{% sort_heading emails "email" heading %}
-      {% translate "Last successful sign-in" as heading %}{% sort_heading emails "last_login" heading %}
-      {% translate "Last emailed" as heading %}{% sort_heading emails "last_emailed" heading %}
-    </tr></thead>
-    <tbody>
-    {% for row in emails.rows %}<tr>
-      <td class="select-col"><input type="checkbox" name="email" value="{{ row.email }}" data-select-row aria-label="{% blocktranslate with name=row.name email=row.email %}Select {{ name }} ({{ email }}){% endblocktranslate %}"></td>
-      <th scope="row"><span class="cell-ellipsis" title="{{ row.name }}">{{ row.name }}</span></th>
-      <td><span class="cell-ellipsis" title="{{ row.email }}">{{ row.email }}</span></td>
-      <td class="nowrap">{% if row.last_login %}<time datetime="{{ row.last_login|instant }}" data-local-instant data-compact>{{ row.last_login|instant }}</time>{% else %}{% translate "Never" %}{% endif %}</td>
-      <td>{% if row.last_emailed %}<time class="nowrap" datetime="{{ row.last_emailed|instant }}" data-local-instant data-compact>{{ row.last_emailed|instant }}</time> · {% endif %}{{ row.emailed_label }}</td>
-    </tr>{% empty %}<tr><td colspan="5">{% translate "No user has the role Ministry leader, so there is nobody to email. Import ParishSoft Ministry leaders above, or give a user that role." %}</td></tr>{% endfor %}
-    </tbody>
-  </table>
-  </div>
-</form>
-{% include "stewardship/table-navigator.html" with table=emails label=emails_navigator_label below=True %}
-{% translate "Email Ministry leaders" as emails_title %}{% include "stewardship/components/confirm-dialog.html" with review=True dialog_id="emails-review" title=emails_title apply_url=emails_url outcome_id="emails-outcome" fallback="emails-table-title" %}
-{% endif %}
-</div></section>
-</div>{% endblock %}
+{% translate "Users views" as tabs_label %}{% include "stewardship/components/tabs.html" with tabs_id=tabs_id label=tabs_label tabs=tabs %}{% endblock %}

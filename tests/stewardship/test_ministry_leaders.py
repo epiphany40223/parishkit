@@ -115,7 +115,7 @@ def test_each_leader_is_matched_to_their_user():
         None,
         "Not a user",
     )
-    assert ann["url"] == "/admin/users/#leaders-table"
+    assert ann["url"] == "/admin/users/?tab=leaders"
     assert str(ann["status"]) == "not a user"
     # Every Ministry by name, alphabetically, accents and case folded.
     assert ann["ministry_names"] == ["altar servers", "Choir", "Food pantry"]
@@ -434,7 +434,7 @@ def test_the_leaders_tab_draws_each_column():
     ):
         assert heading in region
     assert (
-        '<a href="/admin/users/#leaders-table" '
+        '<a href="/admin/users/?tab=leaders" '
         'aria-label="Not a user: import on Users">Not a user</a>'
     ) in region
     assert "data-local-instant" in region and "Never" in region
@@ -481,7 +481,7 @@ def test_the_by_ministry_tab_marks_a_ministry_with_no_user():
     # A leader who is not a user is named without a link; their "not a
     # user" links to the import table, named as the Leaders tab's link is.
     assert (
-        'Garcia, Ana: <a href="/admin/users/#leaders-table" '
+        'Garcia, Ana: <a href="/admin/users/?tab=leaders" '
         'aria-label="Not a user: import on Users">not a user</a>'
     ) in html
     assert ">Garcia, Ana</a>" not in html

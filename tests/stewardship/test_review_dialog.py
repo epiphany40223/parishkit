@@ -161,15 +161,13 @@ def test_the_status_line_keeps_its_space_and_is_polite():
     # The shared rule, not Campaign images' slot lines (.artwork-slot, #1410).
     rule = re.search(r"^\.review-outcome \{([^}]*)\}", css, re.M).group(1)
     assert "min-height" in rule and "white-space: nowrap" in rule
-    source = (TEMPLATES / "users.html").read_text(encoding="utf-8")
-    users = source.index('review-outcome.html" with outcome_id="users-outcome"')
-    leaders = source.index('review-outcome.html" with outcome_id="leaders-outcome"')
-    regions = [match.start() for match in re.finditer("<section id=", source)]
-    ends = [match.start() for match in re.finditer("</section>", source)]
-    # Above each table region, outside it, so a redraw keeps the line: the
-    # users line above the users table, the import's above the leaders
-    # table, where the reader acted.
-    assert users < regions[0] and ends[0] < leaders < regions[1]
+    # Above its tab's table region (#3146), outside it, so a redraw keeps the
+    # line: where the reader acted.
+    for key in ("users", "leaders", "emails"):
+        source = (TEMPLATES / f"users-{key}.html").read_text(encoding="utf-8")
+        line = source.index(f'review-outcome.html" with outcome_id="{key}-outcome"')
+        assert source.count("<section id=") == 1
+        assert line < source.index("<section id="), key
 
 
 def review_fragment():
@@ -321,7 +319,7 @@ def test_new_and_edit_user_review_in_the_dialog_and_return_to_users():
         source,
     )
     # The leader import stays on Users and redraws in place: no return.
-    users = (TEMPLATES / "users.html").read_text(encoding="utf-8")
+    users = (TEMPLATES / "users-leaders.html").read_text(encoding="utf-8")
     include = re.search(r'review=True dialog_id="leader-review"[^%]*%', users).group(0)
     assert "return_url" not in include and 'outcome_id="leaders-outcome"' in include
 

@@ -1,13 +1,14 @@
 """Email Ministry leaders through ``pk-admin get``/``post`` (#1622, #2780).
 
 Over #1592's deployments (``test_leader_emails_postgresql``), on the web's
-restricted login: the Users page (personal data, so only to ``--out``)
-lists the Ministry leaders; Email selected posts the chosen ones and draws
-the page's review, audited by count by the review definer; its Apply
-records the page's request through the same guard, once. In Testing, the
-emails it queues go only to the Testing recipient. The retired ``users
-email-leaders`` command did the same through its own options; the page's
-own refusals are tested in test_leader_emails_postgresql.py.
+restricted login: the Users page's Email leaders tab (``tab=emails``, #3146;
+personal data, so only to ``--out``) lists the Ministry leaders; Email
+selected posts the chosen ones and draws the page's review, audited by count
+by the review definer; its Apply records the page's request through the same
+guard, once. In Testing, the emails it queues go only to the Testing
+recipient. The retired ``users email-leaders`` command did the same through
+its own options; the page's own refusals are tested in
+test_leader_emails_postgresql.py.
 """
 
 # ruff: noqa: F811 -- imported pytest fixtures are injected by name.
@@ -57,7 +58,7 @@ def test_leaders_are_emailed_through_get_and_post_in_testing(
     _, secret, _ = paired(auth_service)
     runtime = SystemConfiguration.objects.get()
     assert runtime.mode == "testing" and runtime.testing_recipient
-    code, page, summary = out(run, "get", "users", secret=secret)
+    code, page, summary = out(run, "get", "users", "tab=emails", secret=secret)
     assert code == 0, summary
     chosen = form(page, "leader-emails")
     assert chosen["target"]["page"] == "user_leader_emails"

@@ -27,6 +27,7 @@ import pytest
 
 from .user_components import (
     LEADERS,
+    LEADERS_TAB,
     LIST,
     LIST_CONFIRM,
     LIST_FOLLOW,
@@ -126,7 +127,7 @@ def import_ann(page, component_origin, width=1280, path=LIST_FOLLOW, step_url=ST
     moves to step 2's heading.
     """
     page.set_viewport_size({"width": width, "height": 900})
-    page.goto(component_origin + path)
+    page.goto(component_origin + path + LEADERS_TAB)
     failures, posts = watch(page)
     top = page.evaluate(TABLE_TOP)
     page.get_by_role(
@@ -217,10 +218,7 @@ def test_the_import_goes_on_to_its_email_step_and_both_are_said(
     sent = posts[3]
     assert sent[0].endswith(STEP)
     assert sent[1]["action"] == ["confirm"] and "follow_on" not in sent[1]
-    # The email table's own line stays empty: the reader acted above it.
-    assert page.locator("#emails-outcome").inner_text() == ""
     assert page.evaluate(WHOLE)
-    visible(page.locator("#emails-table").get_by_text("· Still sending (queued)"))
     assert page.locator("#leaders-outcome-action button").count() == 0
     assert page.evaluate(TABLE_TOP) == top
     assert page.evaluate("window.notReloaded === true")
@@ -248,7 +246,7 @@ def test_not_now_keeps_the_import_and_email_them_now_offers_it_again(
     # The line is whole beside (or, on a phone, above) its action.
     assert page.evaluate(WHOLE)
     # Filling the slot moved nothing; the page shows the line, with its
-    # action, never the email table at the page's foot.
+    # action.
     assert page.evaluate(TABLE_TOP) == top
     assert page.evaluate(
         "(() => { const box = document.getElementById('leaders-outcome-action')"
@@ -305,7 +303,7 @@ def test_import_all_goes_on_to_three_emails(page, component_origin):
     """Import all's full review is Step 1 of 2 too; its step reviews all
     three leaders in the plural."""
     page.set_viewport_size({"width": 1280, "height": 900})
-    page.goto(component_origin + LIST_FOLLOW_ALL)
+    page.goto(component_origin + LIST_FOLLOW_ALL + LEADERS_TAB)
     failures, posts = watch(page)
     page.get_by_role("button", name="Import all").click()
     dialog = page.locator("#leader-review")
@@ -335,14 +333,15 @@ def test_import_all_goes_on_to_three_emails(page, component_origin):
     assert not failures
 
 
-def test_the_step_opens_though_the_email_section_is_unavailable(page, component_origin):
-    """The page redrawn behind the dialog has no email table (no current
-    campaign with Ministries): step 2 needs none of its controls, and Not
+def test_the_step_opens_though_the_email_tab_is_unavailable(page, component_origin):
+    """The Email leaders tab has no table (no current campaign with
+    Ministries), and no count: step 2 needs none of its controls, and Not
     now returns focus to the import's line."""
     dialog, failures, _posts, _top = import_ann(
         page, component_origin, path=LIST_FOLLOW_GONE
     )
-    assert page.locator("#leader-emails").count() == 0
+    label = page.locator("#user-tabs-tab-emails")
+    assert label.inner_text() == "Email leaders"
     dialog.get_by_role("button", name="Not now").click()
     hidden(dialog)
     eventually(page, f"({FOCUSED}) === 'leaders-outcome'")
@@ -354,7 +353,7 @@ def test_paused_mail_offers_no_step(page, component_origin):
     """Mail paused at Review: the import review says so instead of offering
     the email, has no step, and its Apply only imports."""
     page.set_viewport_size({"width": 1280, "height": 900})
-    page.goto(component_origin + LIST_PAUSED)
+    page.goto(component_origin + LIST_PAUSED + LEADERS_TAB)
     failures, posts = watch(page)
     page.get_by_role(
         "checkbox", name=f"Select Jones, Ann ({LEADERS[0]['email']})"
@@ -366,7 +365,7 @@ def test_paused_mail_offers_no_step(page, component_origin):
     assert not dialog.locator("[data-review-step]").is_visible()
     summary = dialog.locator("#leader-import-summary").inner_text()
     assert summary.endswith(
-        "Mail is paused, so email them from Email Ministry leaders once it resumes."
+        "Mail is paused, so email them from the Email leaders tab once it resumes."
     )
     assert NEXT not in summary
     dialog.get_by_role("button", name="Apply").click()
@@ -411,7 +410,7 @@ def test_an_import_without_a_step_ends_with_the_import(page, component_origin, p
     """An answer that names no step closes on Apply, as before: no step
     line, no second review, no action."""
     page.set_viewport_size({"width": 1280, "height": 900})
-    page.goto(component_origin + path)
+    page.goto(component_origin + path + LEADERS_TAB)
     failures, posts = watch(page)
     page.get_by_role(
         "checkbox", name=f"Select Smith, Bob ({LEADERS[1]['email']})"
@@ -479,8 +478,8 @@ def test_a_lost_send_never_offers_the_email_again(page, component_origin, width)
 
 def test_nothing_else_opens_while_email_them_now_is_read(page, component_origin):
     """#2547's review: while Email them now's review is read, Import
-    selected and Email selected do nothing (no post, no dialog); the step
-    then opens as usual."""
+    selected does nothing (no post, no dialog); the step then opens as
+    usual."""
     dialog, failures, posts, _top = import_ann(page, component_origin)
     dialog.get_by_role("button", name="Not now").click()
     hidden(dialog)
@@ -499,10 +498,7 @@ def test_nothing_else_opens_while_email_them_now_is_read(page, component_origin)
         "checkbox", name=f"Select Smith, Bob ({LEADERS[1]['email']})"
     ).check()
     page.get_by_role("button", name="Import selected").click()
-    page.locator("#leader-emails").get_by_role("checkbox").last.check()
-    page.get_by_role("button", name="Email selected").click()
     assert len(posts) == count
-    assert not page.evaluate("document.getElementById('emails-review').open")
     assert not page.evaluate("document.getElementById('leader-review').open")
     assert len(held) == 1
     held[0].continue_()
@@ -521,7 +517,7 @@ def test_a_hung_step_is_abandoned_and_the_dialog_can_be_closed(page, component_o
     keeps the import with Email them now."""
     page.clock.install()
     page.set_viewport_size({"width": 1280, "height": 900})
-    page.goto(component_origin + LIST_FOLLOW)
+    page.goto(component_origin + LIST_FOLLOW + LEADERS_TAB)
     failures, _posts = watch(page)
     logged = []
     page.on("console", lambda message: logged.append(message.text))

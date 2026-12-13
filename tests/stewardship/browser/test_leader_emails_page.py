@@ -1,6 +1,6 @@
 """The Users page's Email Ministry leaders section in real browsers (#1592).
 
-At the foot of the Users page: a selection column, Name, Email, Last
+The page's Email leaders tab (#3146): a selection column, Name, Email, Last
 successful sign-in and Last emailed. The bulk bar is the shared one
 (table-selection.html): ticking a row enables Email selected without moving
 anything, and with nobody to email both buttons are unavailable with the
@@ -20,6 +20,7 @@ import pytest
 
 from .test_components import axe_violations
 from .user_components import (
+    EMAILS_TAB,
     EMAILS_UNAVAILABLE,
     LIST,
     LIST_EMAILS,
@@ -68,12 +69,12 @@ def test_the_section_and_its_review_are_accessible(
     """No sideways scroll and no axe violation, with the review open too."""
     page.set_viewport_size({"width": width, "height": 900})
     for path in (LIST, SINGLE, EMAILS_UNAVAILABLE):
-        page.goto(component_origin + path)
+        page.goto(component_origin + path + EMAILS_TAB)
         assert page.evaluate(
             "document.documentElement.scrollWidth <= window.innerWidth"
         ), path
         assert axe_violations(page, axe_source) == [], path
-    page.goto(component_origin + LIST)
+    page.goto(component_origin + LIST + EMAILS_TAB)
     region(page).get_by_role(
         "checkbox", name="Select Leader, Lee (leader@example.org)"
     ).check()
@@ -90,7 +91,7 @@ def test_the_section_and_its_review_are_accessible(
 def test_columns_follow_the_shared_order(page, component_origin):
     """Selection, Name, Email, Last successful sign-in, Last emailed."""
     page.set_viewport_size({"width": 1280, "height": 900})
-    page.goto(component_origin + LIST)
+    page.goto(component_origin + LIST + EMAILS_TAB)
     headings = [
         text.strip().split("\n")[0].strip()
         for text in region(page).locator("thead th").all_inner_texts()
@@ -119,7 +120,7 @@ def test_ticking_a_row_enables_email_selected_without_moving_anything(
 ):
     """The reason is visible text in a reserved line; ticking clears it."""
     page.set_viewport_size({"width": 1280, "height": 900})
-    page.goto(component_origin + LIST)
+    page.goto(component_origin + LIST + EMAILS_TAB)
     selected = page.get_by_role("button", name="Email selected")
     reason = page.locator(REASON)
     eventually(page, f"document.querySelector('{REASON}').textContent.trim() !== ''")
@@ -139,7 +140,7 @@ def test_ticking_a_row_enables_email_selected_without_moving_anything(
 
 def test_nobody_to_email_says_why(page, component_origin):
     """With no Ministry leader user, Email selected is unavailable, with why."""
-    page.goto(component_origin + SINGLE)
+    page.goto(component_origin + SINGLE + EMAILS_TAB)
     assert page.get_by_role("button", name="Email selected").is_disabled()
     eventually(
         page,
@@ -152,7 +153,7 @@ def test_nobody_to_email_says_why(page, component_origin):
 
 def test_no_campaign_with_ministries_replaces_the_table(page, component_origin):
     """The section explains itself and offers nothing to apply."""
-    page.goto(component_origin + EMAILS_UNAVAILABLE)
+    page.goto(component_origin + EMAILS_UNAVAILABLE + EMAILS_TAB)
     visible(page.locator("#emails-unavailable").get_by_text(str(NO_CAMPAIGN)))
     assert page.get_by_role("button", name="Email selected").count() == 0
     assert page.get_by_role("button", name="Email all").count() == 0
@@ -161,7 +162,7 @@ def test_no_campaign_with_ministries_replaces_the_table(page, component_origin):
 def test_email_selected_reviews_then_applies_in_place(page, component_origin):
     """The review lists each leader's Ministries; Apply records and redraws."""
     page.set_viewport_size({"width": 1280, "height": 900})
-    page.goto(component_origin + LIST_EMAILS)
+    page.goto(component_origin + LIST_EMAILS + EMAILS_TAB)
     failures = watch(page)
     region(page).get_by_role(
         "checkbox", name="Select Young, Cy (cy.young@example.org)"

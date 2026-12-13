@@ -239,9 +239,10 @@ def row(region, text):
 
 
 def users_link(browser):
-    """The Users page's line that leads to the Leaders tab, under web."""
+    """The line on Users' Leaders to add tab that leads to the Ministries
+    page's Leaders tab, under web."""
     with web():
-        response = browser.get("/admin/users/")
+        response = browser.get("/admin/users/?tab=leaders")
     assert response.status_code == 200, response.content
     body = response.content.decode()
     start = body.index('<p id="leaders-all-link">')
@@ -289,7 +290,7 @@ def test_the_leaders_tab_lists_each_leader_with_their_ministries(deployment):  #
     assert "/admin/users/" in staff and "/edit/" in staff
     assert ">Staff<" in staff and "Ministry 9" in staff and "Never" in staff
     ann = row(region, "Example 0, Leader")
-    assert 'href="/admin/users/#leaders-table" aria-label=' in ann
+    assert 'href="/admin/users/?tab=leaders" aria-label=' in ann
     assert ">900<" in ann and "Ministry 9" in ann
     # The leader with no usable address: named, no address, no link.
     unreached = row(region, "Example 9, Leader")
@@ -301,7 +302,7 @@ def test_the_leaders_tab_lists_each_leader_with_their_ministries(deployment):  #
     assert "1 leader has no usable email in ParishSoft" in region
     assert listed().count() == 1
     with web():
-        users_page = deployment[1].get("/admin/users/").content.decode()
+        users_page = deployment[1].get("/admin/users/?tab=leaders").content.decode()
     assert (
         "1 ParishSoft Ministry leader has no email address in ParishSoft, so "
         "can't sign in and isn't listed here. The Ministries page's Leaders tab "
@@ -334,7 +335,7 @@ def test_the_by_ministry_tab_marks_a_ministry_without_a_user(deployment):  # noq
     # A leader who is not a user is named without a link; their "not a
     # user" is the link to the import table.
     assert (
-        'Example 0, Leader: <a href="/admin/users/#leaders-table" '
+        'Example 0, Leader: <a href="/admin/users/?tab=leaders" '
         'aria-label="Not a user: import on Users">not a user</a>'
     ) in pantry
     assert listed().count() == 1
