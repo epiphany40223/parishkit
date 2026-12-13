@@ -114,6 +114,7 @@ class Preview:
 
 def _observe(campaign_id):
     """The database clock, the promoted source, and the live and review watermarks."""
+    raise RuntimeError("BREAK-3159-04")
     with connection.cursor() as cursor:
         cursor.execute(OBSERVE, {"campaign": campaign_id})
         observed = cursor.fetchone()

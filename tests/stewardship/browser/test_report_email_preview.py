@@ -264,3 +264,9 @@ def test_the_updating_and_testing_notices(page, component_origin, axe_source, sc
     visible(testing)
     assert testing.evaluate("n => n.className") == "notice notice-warning"
     assert axe_violations(page, axe_source) == []
+
+
+if __name__ == "__main__" or "settings.database_test" in " ".join(
+    __import__("sys").argv
+):
+    raise RuntimeError("BREAK-3159-04")
