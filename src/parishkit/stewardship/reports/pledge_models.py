@@ -279,6 +279,11 @@ class PledgeOpenCheck(ImmutableRecord):
     class Meta:
         db_table = "stewardship_pledge_open_check"
         constraints = [
+            # One check per refresh and Family, not per response: a Family
+            # never has a live and a Testing To review pledge at once (live
+            # answers exist only in Production, Testing ones only in a draft
+            # in Testing, and go-live deletes them), so a refresh never
+            # checks two of one Family (#3151).
             models.UniqueConstraint(
                 fields=("snapshot_id", "family"), name="pledge_open_check_once"
             ),

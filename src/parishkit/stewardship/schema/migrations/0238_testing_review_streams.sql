@@ -442,7 +442,8 @@ LANGUAGE sql STABLE SET search_path TO pg_catalog,public,pg_temp AS $$
         SELECT campaign_uuid,NULL::uuid WHERE family_uuid IS NULL AND review_uuid IS NULL
     ), scopes AS (
         -- Live answers, and the current Testing rehearsal's while they may
-        -- be reviewed (0235): none while go-live deletes them.
+        -- be reviewed (0235): none while go-live deletes them. One Family
+        -- has items of only one of the two (see the open check guard).
         SELECT c.campaign,c.family,'live'::text AS answers_mode,
             NULL::uuid AS answers_epoch
         FROM chosen c
@@ -500,8 +501,14 @@ BEGIN
     THEN RAISE EXCEPTION 'Pledge open checks require the promoting source worker'
         USING ERRCODE='23514'; END IF;
     -- A To review pledge, not Confirmed, at the Family's current response
-    -- and the item's version (the definer selection above).
-    -- A Family may have one live and one Testing: this response's own.
+    -- and the item's version (the definer selection above), of this
+    -- response's own answers. The filter is defensive: a Family never has a
+    -- live and a Testing pledge at once (live answers exist only in
+    -- Production, Testing ones only in a draft campaign in Testing, and
+    -- go-live deletes them). Open checks are keyed by snapshot and Family
+    -- (0135's pledge_open_check_once), so a refresh of a Family with both
+    -- at To review would fail; keying them per response would need a later
+    -- migration.
     SELECT * INTO item FROM stewardship_pledge_refresh_items_v2(NULL,NEW.family_id,NULL) i
         WHERE i.submission_id=NEW.submission_id;
     IF item.family_id IS NULL OR item.base_stage IS DISTINCT FROM 'to_review'
