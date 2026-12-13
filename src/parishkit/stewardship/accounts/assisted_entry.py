@@ -206,37 +206,41 @@ class Refusal:
         )
 
 
-def rehearsal_ready(campaign_id):
-    """Whether the campaign's credential state points at an active rehearsal.
+def rehearsal_refusal(campaign_id):
+    """Why the campaign's Testing rehearsal refuses Open form now, or None.
 
     The rehearsal a Testing sign-in is bound to, read as the hand-off's
-    second step reads it (``family_authentication._scope``). The scheduler
-    makes it; until then every Testing code, link and Open form is refused
-    (#3154).
+    second step reads it (``family_authentication._scope``): the credential
+    state's pointer to an active rehearsal, with the go-live gate open. The
+    scheduler makes the rehearsal; until then every Testing code, link and
+    Open form is refused (#3154). Start go-live closes the gate and clears
+    the pointer, and the scheduler makes no rehearsal until Stop or Cancel
+    go-live opens it again, so that window gets the go-live words (OTHER),
+    not the wait's (#3170).
     """
-    return CampaignCredentialState.objects.filter(
-        campaign_id=campaign_id, rehearsal_epoch__state="active"
-    ).exists()
+    gate, state = CampaignCredentialState.objects.filter(
+        campaign_id=campaign_id
+    ).values_list("go_live_gate", "rehearsal_epoch__state").first() or (False, None)
+    if gate:
+        return Refusal(StaffEntryRefusal.OTHER)
+    return None if state == "active" else Refusal(NO_REHEARSAL)
 
 
-def campaign_refusal(campaign, system, *, rehearsal=None):
+def campaign_refusal(campaign, system):
     """Why ``campaign`` refuses Open form now, or None while it admits it.
 
     From the same facts, clock and admission as the hand-off's second step
     (``family_authentication._scope``), so a page never offers a button that
     step refuses for the campaign's dates or state (#3142), or, in Testing
-    mode, for want of the rehearsal (#3154). ``system`` is the
-    ``SystemConfiguration`` row. ``rehearsal`` is ``rehearsal_ready`` for
-    this campaign when the page has already read it; None reads it here,
-    only in Testing and only once the dates and state admit Open form.
+    mode, for its rehearsal (#3154). ``system`` is the
+    ``SystemConfiguration`` row. The rehearsal is read only in Testing and
+    only once the dates and state admit Open form; a page that needs this
+    answer twice (the directory's Testing notice too) passes it on rather
+    than asking again (#3170).
     """
     reason = staff_entry_refusal(campaign_facts(campaign, system), _now())
     if reason is None:
-        if system.mode != "testing":
-            return None
-        if rehearsal is None:
-            rehearsal = rehearsal_ready(campaign.pk)
-        return None if rehearsal else Refusal(NO_REHEARSAL)
+        return rehearsal_refusal(campaign.pk) if system.mode == "testing" else None
     if reason is StaffEntryRefusal.NOT_STARTED:
         return Refusal(reason, campaign.active_configuration.start_date)
     return Refusal(reason)

@@ -22,10 +22,7 @@ from django.urls import reverse
 from django.views.decorators.http import require_http_methods
 
 from parishkit.stewardship.accounts import role_refusal
-from parishkit.stewardship.accounts.assisted_entry import (
-    campaign_refusal,
-    rehearsal_ready,
-)
+from parishkit.stewardship.accounts.assisted_entry import campaign_refusal
 from parishkit.stewardship.accounts.authentication import denial, runtime
 from parishkit.stewardship.accounts.cryptography import CryptographicError
 from parishkit.stewardship.accounts.family_authentication import (
@@ -365,18 +362,11 @@ def directory(request, campaign_id):
                 system = SystemConfiguration.objects.select_related(
                     "current_campaign__active_configuration"
                 ).get()
-                # In Testing, the rehearsal codes and Open form need, read
-                # once for both so the note and Open form agree (#3154). The
+                # Asked once for both, so the Testing note and Open form
+                # agree and the rehearsal is read once (#3154, #3170). The
                 # page is the current campaign's (``current_campaign``).
-                rehearsal = (
-                    rehearsal_ready(campaign_id) if system.mode == "testing" else None
-                )
-                refused = campaign_refusal(
-                    system.current_campaign, system, rehearsal=rehearsal
-                )
-                testing = testing_codes_context(
-                    campaign_id, principal, rehearsal=rehearsal
-                )
+                refused = campaign_refusal(system.current_campaign, system)
+                testing = testing_codes_context(campaign_id, principal, refused=refused)
             report_url = reverse("admin:family_directory")
             # The response columns the Response choice shows (#933):
             # Submissions follows the envelope number and the dates follow
