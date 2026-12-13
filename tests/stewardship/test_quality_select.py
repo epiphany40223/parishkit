@@ -3777,6 +3777,27 @@ def test_a_test_module_the_selection_cannot_follow_keeps_every_job(
     assert decision["reason"] == f"the own diff changes {changed}, {why}"
 
 
+@pytest.mark.parametrize(
+    "shared", ["tests/conftest.py", f"{DB}/conftest.py", f"{DB}/leader_builders.py"]
+)
+def test_a_test_module_shared_test_code_imports_keeps_every_job(tmp_path, shared):
+    """A conftest or a shared builder importing a changed database test
+    module feeds tests coverage cannot name, so both the selection and the
+    path check run the whole group, as ``_refined`` does for other test
+    modules, with no string naming either file (#3159 reviews A-L1, B-L1)."""
+    mapped = {
+        **IMPORTED,
+        shared: f"from {DB.replace('/', '.')}.test_top_postgresql import NAME\n",
+    }
+    changed = f"{DB}/test_top_postgresql.py"
+    _, own, _, _ = own_decisions(tmp_path, {}, {changed: "Y = 2\n"}, None, mapped)
+    selection, reason = own["template"]
+    assert selection is None
+    assert reason.endswith(f": {changed} is imported by shared test code {shared}")
+    why = f"which shared test code {shared} imports"
+    assert own["refused_paths"] == [f"{changed}, {why}"]
+
+
 def test_a_test_module_whose_importers_are_unknown_is_refused(tmp_path):
     """Importers that cannot be traced refuse a test module the database
     tests load (#3159)."""

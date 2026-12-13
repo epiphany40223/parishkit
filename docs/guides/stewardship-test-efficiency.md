@@ -933,9 +933,11 @@ it in three ways:
   another, and the module itself if it is a database test file; the baseline
   runs every other test module. It is still refused when a string, or the
   import of a helper no database test loads, names it or a module that
-  imports it; when its importers cannot be traced; and when it is a browser
-  test, which the selection skips. A helper the database tests load still
-  runs the whole group.
+  imports it; when its importers cannot be traced; when shared test code (a
+  conftest or a builder, as for any other test module) imports it, even
+  through another; and when it is a browser test, which the selection
+  skips. The selection runs the whole group for shared test code importing
+  it too. A helper the database tests load still runs the whole group.
 
 `tests/conftest.py` lists some test modules by path to steer collection, for
 example the container-only ones. A change to one of those still runs the

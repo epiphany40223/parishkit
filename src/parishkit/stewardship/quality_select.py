@@ -890,10 +890,14 @@ def _refined(path, reach):
     found = reach(path)
     if found is None:
         return None, f"cannot trace which test modules import {path}"
-    shared = sorted(item for item in found if _shared(item))
-    if shared:
-        return None, f"{path} is imported by shared test code {shared[0]}"
+    if shared := _first_shared(found):
+        return None, f"{path} is imported by shared test code {shared}"
     return {item for item in found if _matches(item, DATABASE_TEST_FILES)}, None
+
+
+def _first_shared(importers):
+    """The first shared test code (``_shared``) among ``importers``, or None."""
+    return next((item for item in sorted(importers) if _shared(item)), None)
 
 
 def _data_file(path):
@@ -1436,6 +1440,13 @@ def select(
             dependents = importers(path)
             if dependents is None:
                 return None, f"cannot trace which test modules import {path}"
+            # As _refined does for any other test module: a conftest or a
+            # shared builder importing it feeds tests coverage cannot name
+            # (#3159 reviews). An untraceable one (deleted) is left to
+            # importers and the path check.
+            users = reach(path) if reach is not None else None
+            if users and (shared := _first_shared(users)):
+                return None, f"{path} is imported by shared test code {shared}"
             changed |= {path, *dependents}
         elif reach is not None and _test_code(path):
             dependents, reason = _refined(path, reach)
@@ -4522,7 +4533,10 @@ def _importing_namer(sources, path, loads, reach):
     - a string, or the import of a helper outside ``loads``, names it;
     - one of those names a module that imports it, which may load both by a
       name the import graph does not record;
-    - its importers (``reach``) cannot be traced.
+    - its importers (``reach``) cannot be traced;
+    - shared test code (``_shared``: a conftest or a builder) imports it,
+      which feeds tests coverage cannot name, as ``select`` and
+      ``_refined`` judge it.
     """
     if "postgresql" not in needs(path, frozenset(), loads):
         return "which the database tests load"
@@ -4531,6 +4545,8 @@ def _importing_namer(sources, path, loads, reach):
     users = reach(path)
     if users is None:
         return "whose importers cannot be traced"
+    if shared := _first_shared(users):
+        return f"which shared test code {shared} imports"
     for user in sorted(users):
         if (namer := _namer(sources, user, loads)) is not None:
             return f"which {user} imports, which {namer} names"
