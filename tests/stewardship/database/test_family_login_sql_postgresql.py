@@ -212,6 +212,9 @@ def test_web_admission_requires_exactly_the_login_function(family_service):  # n
         # #205).
         "stewardship_draft_links_v1"
         "(uuid, text, text, uuid[], uuid[], text[], text[], uuid)",
+        # A Testing report email's open requests (0236, #3151).
+        "stewardship_report_email_requests_v3"
+        "(uuid, uuid, timestamp with time zone, uuid)",
     }
     tables, columns = runtime_grants(ServiceRole.WEB)
     allowed = {table: set(grants) for table, grants in tables.items()}
