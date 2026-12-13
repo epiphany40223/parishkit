@@ -240,12 +240,18 @@ def test_a_dialog_is_never_open_on_a_tab_that_is_not_shown(page, component_origi
     dialog = page.get_by_role("dialog", name="Import 2 Ministry leaders?")
     visible(dialog)
     page.go_back()
-    eventually(page, f"({ADDRESS}) !== {LIST + LEADERS_TAB!r}")
+    # The refused switch puts the shown tab's own address back, so a reload
+    # and later visits open this tab, not the one Back named.
+    page.wait_for_timeout(300)
+    assert page.evaluate(ADDRESS) == LIST + LEADERS_TAB
     visible(dialog)
     has_attribute(tab(page, "leaders"), "aria-selected", "true")
     dialog.get_by_role("button", name="Cancel").click()
     hidden(dialog)
     choose(page, "users")
+    choose(page, "leaders")
+    assert page.evaluate(ADDRESS) == LIST + LEADERS_TAB
+    visible(panel(page, "leaders").locator("#leaders-table"))
     assert not failures
 
 

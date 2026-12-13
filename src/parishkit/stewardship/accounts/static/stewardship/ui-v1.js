@@ -2717,6 +2717,13 @@
   // is and nothing is announced). An unavailable tab does nothing.
   // Each drawn tab panel's address when another tab was last chosen.
   const panelAddresses = new WeakMap();
+  // The address at the last press or key, so before any Back or Forward: a
+  // refused one (below) puts it back, so that the address, a reload and the
+  // shown tab agree.
+  let settledAddress = window.location.href;
+  for (const type of ["pointerdown", "keydown"]) {
+    document.addEventListener(type, () => { settledAddress = window.location.href; }, true);
+  }
   // A change was applied on the page (redrawFrom, #3146): every drawn panel
   // whose tab is not shown may list what the change altered, so it counts as
   // not drawn, and choosing its tab fetches it again, at its own address.
@@ -2747,7 +2754,10 @@
     // Back or Forward never hides an open dialog with its tab: the dialog
     // would stay modal, so nothing on the page could be used, and unseen
     // (#3146).
-    if (shown && tabPanel(shown)?.querySelector("dialog[open]")) return;
+    if (shown && tabPanel(shown)?.querySelector("dialog[open]")) {
+      if (popped) window.history.pushState(null, "", settledAddress);
+      return;
+    }
     // Not on Back or Forward: the address is already the entry popped to.
     if (!popped && shown && tabPanel(shown)) panelAddresses.set(tabPanel(shown), window.location.href);
     const address = new URL(panelAddresses.get(panel) || tab.href);

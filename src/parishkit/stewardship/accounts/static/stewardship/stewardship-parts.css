@@ -798,12 +798,12 @@ details[data-html-source][open] > summary { margin: 0 0 var(--s2); }
    clamped line that may break anywhere asks for its whole width but can be
    squeezed, so it is cut only when the table runs out of room. The hidden
    copy of the title, which has no height, keeps a squeezed value from going
-   under its own width or 12rem, whichever is less, so a short one is never
+   under its own width or 10rem, whichever is less, so a short one is never
    cut to make room for another column; 18rem in a narrow window, where the
    table scrolls in its box anyway. */
 .cell-ellipsis { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; line-clamp: 1; overflow: hidden; word-break: break-all; white-space: normal; }
 .cell-ellipsis::before { display: flow-root; height: 0; max-width: 18rem; overflow: hidden; visibility: hidden; content: attr(title); white-space: nowrap; }
-@media (min-width: 60rem) { .cell-ellipsis::before { max-width: 12rem; } }
+@media (min-width: 60rem) { .cell-ellipsis::before { max-width: 10rem; } }
 /* A list of names shown whole (Ministries led, #2342): each name one
    nowrap unit, so it wraps only between names; the minimum width keeps a
    squeezed table from wrapping it to one name a line. */

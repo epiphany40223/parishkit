@@ -207,22 +207,25 @@ FIT = """(region) => {
 
 
 @pytest.mark.parametrize(
-    "path,regions",
+    "path,width,regions",
     [
-        (automation.ACCESS + "?ended=yes", ("live-table", "ended-table")),
-        (signed_in.PAGE, ("sessions-table",)),
+        # At 1280 the Linux image's wider fonts already made the live table
+        # scroll before #3146 (34 px; 7 px with the shared 10rem floor), so
+        # 1366 is the width it must fit.
+        (automation.ACCESS + "?ended=yes", 1366, ("live-table", "ended-table")),
+        (signed_in.PAGE, 1366, ("sessions-table",)),
     ],
 )
-def test_the_session_tables_fit_beside_the_sidebar_at_1366(
-    page, component_origin, path, regions
+def test_the_session_tables_fit_beside_the_sidebar(
+    page, component_origin, path, width, regions
 ):
-    """The UI conventions' "Table fit and row height": at 1366 px, beside
+    """The UI conventions' "Table fit and row height": at laptop widths, beside
     the sidebar, each session table fits its panel with no sideways scroll,
     so every Revoke and Sign out is in view, with the fixture's long
     Administrator address and space-less label (cut short) and the ended
     table's How it ended wrapping between words (#3073). Measured in the
     Linux image too, whose fonts are wider than macOS's."""
-    open_page(page, component_origin, path, width=1366)
+    open_page(page, component_origin, path, width=width)
     styled(page)
     for region in regions:
         assert page.evaluate(FIT, region) == {"scrolls": False, "hidden": []}, region

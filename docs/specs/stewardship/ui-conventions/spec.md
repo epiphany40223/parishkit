@@ -6518,7 +6518,7 @@ tooltip, and is shown whole on the user's Edit page
 ([Users table](../admin-portal/spec.md#users-table), #952, #963).
 The shared `cell-ellipsis` class draws such a value, alike in every table
 that has one: it takes the room its table has, and is cut short only when
-the table runs out of room. A value of up to 12rem is never cut to make
+the table runs out of room. A value of up to 10rem is never cut to make
 room for another column (18rem in a narrow window, where the table scrolls
 inside its box). No page sets a width of its own for it
 ([#3146](https://github.com/epiphany40223/parishkit/issues/3146)).
