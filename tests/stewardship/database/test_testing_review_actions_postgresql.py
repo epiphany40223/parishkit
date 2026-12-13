@@ -955,6 +955,49 @@ def test_review_work_pages_offer_only_what_can_be_used(response_service, google)
     assert b"Review in bulk still shows the requests already decided." in body
 
 
+def test_data_to_fix_counts_what_its_menu_counts(response_service, google):
+    """Data to fix in ParishSoft counts the rehearsal's census changes and
+    requests To enter by hand, the numbers beside the menu's entries and on
+    the lists its links open, and says not to enter them in ParishSoft; the
+    live answers beside them are not counted."""
+    harness, changes, join, _leave = rehearsed(response_service)
+    beside(harness, join.submission)
+    browser, _ = signed_in()
+    page = reverse("admin:parishsoft_fixes")
+    ministries = reverse("admin:ministry_report")
+
+    def counted(census, entries):
+        """Check both sections' numbers, on the page and its live fragment."""
+        for path in (page, reverse("admin:parishsoft_fixes_status")):
+            with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+                _, body = get(browser, path)
+            text = body.decode()
+            assert f"{census} census changes that Families reported are" in text
+            assert (
+                f"{entries} accepted Ministry request is still" in text
+                if entries
+                else "None: every accepted Ministry request has been" in text
+            )
+            assert text.count("Testing answers are counted here:") == 2
+            assert "Fix: enter each change" not in text
+
+    counted(3, 0)
+    staff = actor(harness, ("staff",), ())
+    items = [SimpleNamespace(name="census_changes", url="/x/")]
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        menu = admin_context._open_counts(
+            SimpleNamespace(), staff, items, harness.campaign, "testing"
+        )
+    assert menu == {"census_changes": 3}
+    assert decide(browser, ministries, decide_form(join, "accept"))[0] == 200
+    name = changes["first_name"]
+    assert decide(browser, CENSUS, decide_form(name, "ignore"))[0] == 200
+    counted(2, 1)
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        _, body = get(browser, f"{ministries}?stage=to_enter_by_hand")
+    assert str(join.pk).encode() in body
+
+
 def made_run(harness):
     """A review run of one census subject, stored as the start view stores it."""
     return ReviewRun.objects.create(

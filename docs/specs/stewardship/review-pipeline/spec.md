@@ -2186,9 +2186,9 @@ to the write to ParishSoft (the Administrator's decision, 2026-12-12):
   Start go-live begins a refresh beside its cleanup: that one skips every
   Testing item. A Member the Family added is not linked to a ParishSoft
   Member in Testing (`AddedMemberLink` is live only).
-- **Counts.** The menu's badges, Home's Review work and My review work
-  count the census changes and Ministry requests their pages list: the
-  rehearsal's in Testing mode. The other streams' Testing items offer no
+- **Counts.** The menu's badges, Home's Review work, My review work and
+  Data to fix in ParishSoft count the census changes and Ministry requests
+  their pages list: the rehearsal's in Testing mode. The other streams' Testing items offer no
   work yet, so they are not counted.
 - **Pledges, Limitations, Additional information** and **Review one at a
   time** can't be reviewed in Testing yet (the next piece of #3151): no row

@@ -1010,17 +1010,21 @@ def _open(stages, open_stages):
     return sum(stages.get(stage.value, 0) for stage in open_stages)
 
 
-def roster_entry_count(actor, campaign):
+def roster_entry_count(actor, campaign, mode="production"):
     """Ministry requests' To enter by hand count (``ENTRY_COUNT``), or None.
 
     The same ``OPEN_COUNTS`` read the menu runs for Home's Next steps and My
     review work, asked for Ministry requests alone and for its roster
     selection only (the To review selection is not run), so Data to fix in
-    ParishSoft (#2113) shows the number those cards show. None when the
-    actor may not enter roster changes, the campaign is not past go-live,
-    or the selection refuses (see ``_read_open_counts``).
+    ParishSoft (#2113) shows the number those cards show. ``mode`` chooses
+    the answers counted, as it does for the menu (#3151). None when the
+    actor may not enter roster changes, the campaign is neither past go-live
+    nor in a Testing rehearsal, or the selection refuses (see
+    ``_read_open_counts``).
     """
-    counts = _read_open_counts({"ministry_report"}, actor, campaign, followup=False)[0]
+    counts = _read_open_counts(
+        {"ministry_report"}, actor, campaign, followup=False, mode=mode
+    )[0]
     return counts.get(ENTRY_COUNT)
 
 
