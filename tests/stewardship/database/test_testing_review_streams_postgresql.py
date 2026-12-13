@@ -1035,18 +1035,62 @@ def earlier_successor():
     return body[: found.start()] + live + body[found.end() :]
 
 
+# The selections 0238 first wrote with each Family's response joined
+# through a CASE (#3151, integrated review), and the lookups that replaced
+# those joins.
+JOINED = (
+    "stewardship_pledge_review_states_v2",
+    "stewardship_financial_report_v2",
+    "stewardship_limitations_report_v3",
+)
+LOOKUP = re.compile(
+    r"JOIN LATERAL \(SELECT [^\n]*? FROM stewardship_submission (s|first)\n"
+    r"\s+WHERE (s|first)\.id="
+)
+LOOKUP_END = re.compile(r"\n\s+LIMIT 1\) (s|first) ON true")
+
+
+def joined_through_case(name):
+    """``name`` as 0238 first wrote it: each per-Family response lookup
+    back as the plain join through the CASE, which the planner turned
+    into a scan of every Family per response."""
+    start = TEXT.index(f"FUNCTION public.{name}(")
+    end = min(
+        found + len(marker)
+        for marker in ("\n$$;", "END $$;")
+        if (found := TEXT.find(marker, start)) >= 0
+    )
+    body = "CREATE OR REPLACE " + TEXT[start:end]
+    body, joins = LOOKUP.subn(r"JOIN stewardship_submission \1 ON \1.id=", body)
+    body, ends = LOOKUP_END.subn("", body)
+    assert joins == ends == (2 if name == "stewardship_financial_report_v2" else 1)
+    return body
+
+
 @pytest.mark.parametrize(
-    "stale", [*REPLACED, *ADDED, "rights", "requests rights", "grants", "jit"]
+    "stale",
+    [
+        *REPLACED,
+        *ADDED,
+        *(f"{name} joined" for name in JOINED),
+        "rights",
+        "requests rights",
+        "grants",
+        "jit",
+    ],
 )
 def test_migration_0238_self_check_refuses_the_old_definitions(db, stale):
     """0238's DO block passes on the installed schema, and refuses each
     function as it was before (the report emails' and the export's readers
     of Testing requests included), a missing new one, a definer function
-    that lost its rights, one whose grants changed and a pledge selection
-    that runs with JIT."""
+    that lost its rights, one whose grants changed, a pledge selection
+    that runs with JIT and a selection that joins each Family's response
+    through a CASE again."""
     acl = re.search(r"^SELECT set_config\(.*?, true\);", TEXT, re.M | re.S)[0]
     check = re.search(r"^DO \$check\$.*?\$check\$;", TEXT, re.M | re.S)[0]
-    if stale in ADDED:
+    if stale.endswith(" joined"):
+        statement = joined_through_case(stale.removesuffix(" joined"))
+    elif stale in ADDED:
         statement = f"DROP FUNCTION public.{stale}({ADDED[stale]})"
     elif stale == "stewardship_response_successor_v1":
         statement = earlier_successor()
@@ -1219,3 +1263,94 @@ def test_a_pledge_read_finds_each_familys_decision_by_itself(response_service, g
     assert decided == SEEDED * 3 // 5
     visited = sum(rows_visited(plan) for plan in plans)
     assert visited <= 50 * SEEDED, visited
+
+
+# An earlier live response of each seeded Family, which its effective one
+# (SEED's, now its second) replaced: the scope's responses then outnumber
+# the Families, as in a campaign where Families answer again.
+EARLIER = """
+UPDATE stewardship_submission SET family_version = 2
+WHERE id IN (SELECT md5('response' || g)::uuid FROM generate_series(1, %(n)s) g);
+INSERT INTO stewardship_submission
+SELECT (jsonb_populate_record(s, jsonb_build_object(
+    'id', md5('earlier' || g)::uuid, 'family_id', md5('family' || g)::uuid,
+    'baseline_id', gen_random_uuid(), 'correlation_id', gen_random_uuid(),
+    'campaign_sequence', 50000 + g, 'family_version', 1,
+    'prior_submission_id', NULL))).*
+FROM stewardship_submission s, generate_series(1, %(n)s) g
+WHERE s.id = %(response)s;
+UPDATE stewardship_family_campaign SET first_live_submission_id = md5('earlier'
+    || (family_duid - 900000))::uuid
+WHERE family_duid > 900000;
+"""
+
+
+def test_live_reads_find_each_familys_response_by_itself(response_service, google):
+    """The menu's counts, the live Limitations read and the scoped
+    Financial selection grow with the campaign's Families, not with their
+    square (#3151, integrated review).
+
+    0238's first bodies joined each Family to its response with
+    ``s.id=CASE WHEN answers_mode='live' THEN ... END``. The planner cannot
+    estimate the scope's ``IS NOT DISTINCT FROM``, took the scope's
+    responses for one row and scanned every Family once per response; the
+    menu runs the Limitations read on every Admin page, so in Production
+    each one slowed with the square of the campaign. Over 1,000 Families
+    with two responses each the first bodies visit four to eight million
+    rows per read; one lookup per Family keeps each under 100,000.
+    """
+    harness = response_service
+    financial_source(
+        harness, modules=MODULES, options=map(asdict, OPTIONS), selected=(4, 9)
+    )
+    harness = activate_response_service(harness)
+    sent = everything(harness)
+    seeded = {"n": SEEDED, "family": sent.family_id, "response": sent.pk}
+    # Every response is then rewritten, once with the load and once after
+    # it, so the responses' table grows with dead rows beside the live ones
+    # (about 1,170 pages instead of 830), as a campaign's does once its
+    # responses have changed. On the freshly loaded table the planner's
+    # costs happened to favour a hash join even for the first bodies, and
+    # they read as linear.
+    rewrite = "UPDATE stewardship_submission SET mode = mode"
+    with unguarded(), connection.cursor() as cursor:
+        cursor.execute(SEED, seeded)
+        cursor.execute(EARLIER, seeded)
+        cursor.execute(rewrite)
+    with unguarded(), connection.cursor() as cursor:
+        cursor.execute(rewrite)
+    analyze_all()
+    found = SimpleNamespace(
+        harness=harness, admin=actor(harness, ("administrator",), ())
+    )
+    statements = []
+
+    def record(execute, sql, params, many, context):
+        """Keep the menu's counts statement as it ran."""
+        if "stewardship_limitations_report_v3(" in sql:
+            statements.append((sql, params))
+        return execute(sql, params, many, context)
+
+    with connection.execute_wrapper(record):
+        counts = menu(found, mode="production")
+    # Every seeded Family's Cannot attend answer is counted, and Pledges.
+    assert counts["limitations_report"] == SEEDED + 1
+    assert counts["pledges_to_enter"] > 0
+    assert len(statements) == 1
+    filters = {"filters": FinancialQuery().sql_filters(), "proof": None}
+    reads = {
+        "menu": statements[0],
+        "limitations": (
+            "SELECT stewardship_limitations_report_v2(%s,%s::jsonb)",
+            [harness.campaign.pk, json.dumps(LimitationsQuery().form_values())],
+        ),
+        "financial": (
+            "SELECT stewardship_financial_report_v2(%s,%s::jsonb,'live',NULL,NULL,50)",
+            [harness.campaign.pk, json.dumps(filters)],
+        ),
+    }
+    visited = {
+        name: sum(map(rows_visited, nested_plans(statement, params)))
+        for name, (statement, params) in reads.items()
+    }
+    assert max(visited.values()) <= 200 * SEEDED, visited
