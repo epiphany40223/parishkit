@@ -142,19 +142,20 @@ def test_selection_survives_an_in_place_resort(page, component_origin):
 def test_rows_per_page_and_repeated_headings_work_after_a_swap(page, component_origin):
     """A new rows-per-page choice applies in place through the navigator's own
     form, and the swapped-in headings keep working: each click sorts again."""
-    page.goto(component_origin + "/ministries")
+    page.goto(component_origin + "/ministries-long")
     page.get_by_label("Rows per page").first.select_option("25")
     # The navigator's own form, as the browser would have sent it.
-    page.wait_for_url("**/ministries?sort=name&size=25&page=1#table")
+    page.wait_for_url("**/ministries-long?sort=name&size=25&page=1#table")
     assert page.get_by_label("Rows per page").last.input_value() == "25"
     assert page.evaluate("document.activeElement.matches('[data-page-size]')")
     page.get_by_role("link", name="Ministry (sort descending)").click()
     has_attribute(sort_heading(page, "name"), "aria-sort", "descending")
-    assert ministry_names(page) == ["Lectors", "Community outreach"]
+    assert ministry_names(page)[:2] == ["Lectors", "Greeters 58"]
     page.get_by_role("link", name="Ministry (sort ascending)").click()
     has_attribute(sort_heading(page, "name"), "aria-sort", "ascending")
-    assert ministry_names(page) == ["Community outreach", "Lectors"]
-    assert page.url.endswith("/ministries?size=25&sort=name#table")
+    assert ministry_names(page)[:2] == ["Community outreach", "Greeters 01"]
+    assert len(ministry_names(page)) == 25
+    assert page.url.endswith("/ministries-long?size=25&sort=name#table")
 
 
 def test_navigator_pages_in_place(page, component_origin):
@@ -364,7 +365,7 @@ def test_get_filter_applies_in_place(page, component_origin):
     assert page.evaluate("document.activeElement.textContent.trim()") == "Apply filters"
     has_text(
         page.get_by_role("status").filter(has_text="Showing"),
-        "Showing 1–1 of 1 · Page 1 of 1",
+        "Showing 1–1 of 1",
     )
     # The swapped-in table works as a loaded one: its heading sorts in place.
     assert sort_heading(page, "name").get_attribute("aria-sort") == "ascending"
@@ -380,9 +381,7 @@ def test_filter_with_no_matches_shows_the_empty_table(page, component_origin):
     assert ministry_names(page) == []
     assert page.evaluate(MARKED) == "kept"
     assert "q=Nothing" in page.url
-    has_text(
-        page.get_by_role("status").filter(has_text="No rows"), "No rows · Page 1 of 1"
-    )
+    has_text(page.get_by_role("status").filter(has_text="No rows"), "No rows")
 
 
 def test_post_filter_applies_in_place_with_csrf(page, component_origin):
@@ -410,7 +409,7 @@ def test_post_filter_applies_in_place_with_csrf(page, component_origin):
     assert "stage=to_handle" in body and "size=25" in body
     has_text(
         page.get_by_role("status").filter(has_text="Showing"),
-        "Showing 1–1 of 1 · Page 1 of 1",
+        "Showing 1–1 of 1",
     )
     visible(page.locator("#table tbody").get_by_text("Family 00"))
     # The row's own decision form (review-worklist-row-posts.html, #2780)
@@ -439,9 +438,7 @@ def test_post_filter_with_no_matches_empties_the_table(page, component_origin):
     page.get_by_label("Search Family name").fill("Nobody")
     page.get_by_role("button", name="Apply filters").click()
     visible(page.get_by_text("Nothing to review yet."))
-    has_text(
-        page.get_by_role("status").filter(has_text="No rows"), "No rows · Page 1 of 1"
-    )
+    has_text(page.get_by_role("status").filter(has_text="No rows"), "No rows")
 
 
 def test_filter_that_adds_columns_and_notes_updates_them(page, component_origin):
@@ -553,7 +550,7 @@ def test_limitations_filter_updates_the_table_and_its_counts(page, component_ori
     assert "show=cannot_serve" in sent.value.post_data
     has_text(
         page.get_by_role("status").filter(has_text="Showing"),
-        "Showing 1–2 of 2 · Page 1 of 1",
+        "Showing 1–2 of 2",
     )
     # Each row header's first line is the name, its Family DUID under it
     # (#2124).

@@ -1381,6 +1381,14 @@
     target.hash = id;
     return target.href;
   };
+  // Where focus goes when the paging control that had it went with the
+  // controls, because the fresh table fits one page (table-navigator.html,
+  // #3147): the table's own scroll region, which is named and focusable,
+  // else its in-place region. Null for a table that still has controls.
+  const unpagedTable = (region) => {
+    if (!region.querySelector(".table-nav") || region.querySelector(".table-nav-controls")) return null;
+    return region.querySelector(".table-scroll[tabindex]") || region;
+  };
   // Where focus goes after the swap. owner is the a[data-in-place] link or
   // form[data-in-place] that opted the control into the generic mechanism,
   // or null for a table control. The click and submit handlers decide it,
@@ -1396,7 +1404,9 @@
   // heading (by column) or the matching control of the same navigator. Previous and Next become plain text on the first
   // or last page, so each falls back to the other. Anything still missing,
   // or disabled, falls back to the region's first heading, else the region
-  // itself (refreshRegions).
+  // itself (refreshRegions). A paging control whose fresh table fits one
+  // page, and so has no controls (#3147), falls back to the table instead
+  // (unpagedTable).
   const focusAfter = (region, control, owner) => {
     if (!region.contains(control) || owner) {
       const keys = [owner?.dataset.inPlace, owner?.dataset.inPlaceFallback].filter(Boolean);
@@ -1425,7 +1435,8 @@
       : [".table-nav-form [type=submit]"];
     return (fresh) => {
       const nav = fresh.querySelectorAll(".table-nav")[index];
-      return choices.map((selector) => nav?.querySelector(selector)).find(Boolean);
+      return choices.map((selector) => nav?.querySelector(selector)).find(Boolean)
+        || unpagedTable(fresh);
     };
   };
   // What the live region says (owner as for focusAfter). A data-in-place
@@ -1470,7 +1481,8 @@
       const regions = [...document.querySelectorAll("[data-table-region][id]")];
       if (regions.length < 2) return tableCount(fresh);
       return regions.map((region) => {
-        const label = region.querySelector(".table-nav")?.getAttribute("aria-label");
+        const nav = region.querySelector(".table-nav");
+        const label = nav?.getAttribute("aria-label") || nav?.dataset.tableLabel;
         return label ? `${label}: ${tableCount(region)}` : tableCount(region);
       }).join(". ");
     }
@@ -1529,6 +1541,23 @@
       showPane(event.target);
     }
   });
+  // A table that becomes short enough for one page loses its paging controls
+  // (table-navigator.html, #3147). In a narrow window those wrapped under the
+  // count, so the line above the table would get shorter and pull the
+  // headings and rows up under the pointer: the fresh line keeps the old
+  // one's height until the next load. On one line both are the same height.
+  const holdNavigator = (region, fresh) => {
+    const tables = (root) => (root.matches("[data-table-region]") ? [root]
+      : [...root.querySelectorAll("[data-table-region][id]")]);
+    const copies = tables(fresh);
+    tables(region).forEach((table) => {
+      const copy = copies.find((other) => other.id === table.id);
+      if (!copy || copy.querySelector(".table-nav-controls")) return;
+      const height = table.querySelector(".table-nav")?.getBoundingClientRect().height;
+      const line = copy.querySelector(".table-nav");
+      if (height && line) line.style.minHeight = `${height}px`;
+    });
+  };
   // Swap one region for its fresh copy. Selections are restored on the copy
   // before it enters the document, so wireSelection's first update already
   // counts them and no change event fires for a tick the reader did not make.
@@ -1567,6 +1596,7 @@
     if (region.hasAttribute("data-keep-height")) {
       fresh.style.minHeight = empty ? "" : heldHeight(region);
     }
+    holdNavigator(region, fresh);
     region.replaceWith(fresh);
     enhanceSwapped(fresh);
   };
@@ -2060,6 +2090,9 @@
     if (!anchor) return null;
     const held = {anchor: anchor.id, tag: node.tagName, href: node.getAttribute("href"),
       text: node.textContent};
+    // A paging control's table, for when a re-read takes the controls away
+    // (unpagedTable, #3147).
+    if (node.closest(".table-nav")) held.table = node.closest("[data-table-region][id]")?.id;
     held.index = heldMatches(anchor, held).indexOf(node);
     return held;
   };
@@ -2074,7 +2107,10 @@
     const anchor = held.id ? null : document.getElementById(held.anchor);
     const match = held.id ? document.getElementById(held.id)
       : anchor && heldMatches(anchor, held)[held.index];
-    match?.focus({preventScroll: true});
+    const table = !match && held.table ? document.getElementById(held.table) : null;
+    const place = match || (table && unpagedTable(table));
+    if (place && place === table) table.setAttribute("tabindex", "-1");
+    place?.focus({preventScroll: true});
   };
   // A control whose re-read can take seconds (a report's Families counted,
   // #2324) is marked data-busy-control and keeps the working spinner's space;
@@ -2396,12 +2432,15 @@
         || (squeeze(swapped.textContent) ? swapped : document.querySelector("main h1") || swapped);
       target.setAttribute("tabindex", "-1");
     }
+    if (target === swapped && !target.hasAttribute("tabindex")) target.setAttribute("tabindex", "-1");
     target.focus({preventScroll: true});
     // Focus without scrolling kept the reader's place; if the control itself
     // is just outside the viewport, bring it into view, with no more than
     // its own scroll margin (a review card's decision brings its card's
-    // first line, #2945).
-    target.scrollIntoView({block: "nearest"});
+    // first line, #2945). A table that took focus from its paging controls
+    // is no control the reader looks for, and can be taller than the window,
+    // so the page stays where it is (#3147).
+    if (target !== unpagedTable(swapped)) target.scrollIntoView({block: "nearest"});
     // A form marked data-in-place-spoken (Load ParishSoft data's button,
     // #1404 PR 5) says nothing on success: the region it changes reads out
     // its own new state through its live-status announcer, or its outcome line

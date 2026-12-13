@@ -5476,6 +5476,33 @@ to it, since the chart already shows the whole series (the Response
 dashboard's daily table,
 [#1537](https://github.com/epiphany40223/parishkit/issues/1537)).
 
+A table that fits one page has **no paging controls**
+([#3147](https://github.com/epiphany40223/parishkit/issues/3147)): where
+every row the table holds under its filters fits the smallest rows-per-page
+choice it offers (25; 5 for the daily table), the line above it says only
+"Showing 1–5 of 5" (or "No rows"), with no page number, no controls and no
+second line below. The shared navigator decides this for every table, from
+the table's whole row count; no page has a setting, a style or a template
+branch of its own for it.
+
+- The measure is the smallest choice, not the one in use: 30 rows at 50 a
+  page keep their controls, so the reader can go back to 25.
+- A table whose count stopped short ("more than 10,000"), or that has no
+  count, keeps its controls. So does one whose address asks for fewer rows a
+  page than it offers while not every row fits that size.
+- An address, a saved link or a filter form still carries the page and size,
+  so they still apply once the table is longer.
+- The line above a table is as tall with the controls as without them where
+  the controls fit beside the count, so an in-place change that takes a
+  table from long to short, or back, moves neither the headings nor the rows
+  ([no layout shift](#no-layout-shift)). In a narrower window the controls
+  wrap under the count; a table that becomes short in place then keeps the
+  taller line until the page is next loaded, and one that becomes long grows
+  it, below the filter or other control the reader just used.
+- When the paging control that had focus is gone after an in-place change,
+  focus goes to the table's own scroll region, or to the table's in-place
+  region where it has none, without scrolling.
+
 Column headings sort the table on the server. Each sortable heading is a
 control that sorts by that column; choosing the sorted column again reverses
 it, and times and counts sort newest or largest first on the first choice.

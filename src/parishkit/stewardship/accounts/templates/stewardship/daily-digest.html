@@ -42,7 +42,7 @@ A converted page (#2771, A5m part 3 of #2420): the family look on admin-page.htm
 <thead><tr>{% for key, heading in columns %}{% sort_heading table key heading %}{% endfor %}</tr></thead>
 <tbody>{% for day, row in table.rows %}<tr>{% for value in row %}<td>{{ value|keep_money }}</td>{% endfor %}</tr>{% endfor %}</tbody>
 </table></div>
-{% include "stewardship/table-navigator.html" with table=table label=navigator_label %}
+{% include "stewardship/table-navigator.html" with table=table label=navigator_label below=True %}
 </div>
 </div></section>
 {% if comparison %}{% include 'stewardship/components/digest-comparison.html' %}{% endif %}

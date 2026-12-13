@@ -40,6 +40,10 @@ BACKGROUND_LATER = "/in-place-background-later"
 PRESENCE_LATER = "/in-place-presence-later"
 # A Rows per page choice of 25, and the routed answer to its re-read.
 BACKGROUND_25_LATER = "/in-place-background-25-later"
+# Routed answers that leave the background table 3 tasks, which fit one page,
+# and 60, which do not (test_table_paging.py, #3147).
+BACKGROUND_SHORT = "/in-place-background-short"
+BACKGROUND_LONG = "/in-place-background-long"
 FORM = "/in-place-form"
 # Where each fixture POST answers (status, Location or None, body). The
 # conftest adds the answers whose bodies are rendered pages.
@@ -164,15 +168,15 @@ def task(number):
     }
 
 
-def background_page(number, active, size=50, tasks=1, state="nonterminal"):
-    """The background page ``number`` of 51 tasks, with ``active`` running,
-    ``size`` rows per page and ``tasks`` rows drawn, in Task state
+def background_page(number, active, size=50, tasks=1, state="nonterminal", total=51):
+    """The background page ``number`` of ``total`` tasks, with ``active``
+    running, ``size`` rows per page and ``tasks`` rows drawn, in Task state
     ``state``."""
     table = window_table(
         PageWindow(number, size),
         [task(number + index * 100) for index in range(tasks)],
-        number == 1,
-        total=(51, False),
+        number == 1 and total > size,
+        total=(total, False),
         sorting=TASK_SORTING,
         sort=TASK_SORTING.default,
     )
@@ -267,6 +271,12 @@ def components(context, admin):
         ),
         BACKGROUND_25_LATER: html(
             "stewardship/background.html", background_page(1, 2, size=25)[1]
+        ),
+        BACKGROUND_SHORT: html(
+            "stewardship/background.html", background_page(1, 2, tasks=3, total=3)[1]
+        ),
+        BACKGROUND_LONG: html(
+            "stewardship/background.html", background_page(1, 2, tasks=50, total=60)[1]
         ),
         PRESENCE: html("stewardship/presence.html", presence_context),
         PRESENCE_LATER: html("stewardship/presence.html", presence_page(2)[1]),

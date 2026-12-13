@@ -82,7 +82,7 @@
 </table>
 </div>
 </div>
-{% include "stewardship/table-navigator.html" with table=table label=navigator_label %}
+{% include "stewardship/table-navigator.html" with table=table label=navigator_label below=True %}
 </div>
 </div>
 {% translate "Review the bulk action" as bulk_title %}{% include "stewardship/components/confirm-dialog.html" with review=True dialog_id="delivery-bulk-review" title=bulk_title apply_url=table.action outcome_id="delivery-bulk-outcome" fallback="delivery-bulk-outcome" redraw_body=True %}

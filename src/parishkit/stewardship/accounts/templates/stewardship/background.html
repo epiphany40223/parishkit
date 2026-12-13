@@ -42,7 +42,7 @@
   </tbody>
 </table>
 </div>
-{% include "stewardship/table-navigator.html" with table=table label=navigator_label %}
+{% include "stewardship/table-navigator.html" with table=table label=navigator_label below=True %}
 </div>
 {# The page updates itself (#1586): every 30 seconds ui-v1.js re-reads the address shown (so its filters, sort, size and page) quietly in place through this hidden link, which names the table's region, and refreshes the table and counts. The page has no Refresh link. #}
 <a hidden data-in-place data-in-place-quiet data-reread-every="30000" href="{% url 'admin:background' %}#{{ table.anchor }}">{% translate "Check for updates" %}</a>
