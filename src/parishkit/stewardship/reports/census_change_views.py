@@ -512,8 +512,8 @@ def report(request, campaign_id):
             admit_campaign(campaign_id, mutating=True)
         except PermissionError:
             mutable = False
-        # The current Testing rehearsal's changes (#3151) are listed
-        # read-only: no action, and the shared notice says why.
+        # The current Testing rehearsal's changes (#3151) are reviewed as
+        # live ones are, under the shared notice.
         testing = extra["scope"].mode == "testing"
         worklist, table = worklist_page(
             result,
@@ -560,10 +560,6 @@ def report(request, campaign_id):
                 # Administrator's: unavailable, with its reason, while the
                 # deployment's parishsoft_publication setting is off.
                 "publication_on": census_publication.enabled(),
-                # Testing answers are never written to ParishSoft, so while
-                # the page lists them (#3151) Update ParishSoft is
-                # unavailable, with that reason.
-                "testing": testing,
                 # The answers the page is drawn with, which its in-place
                 # reads send back (``drawn_answers``, #3151).
                 "answers_scope": drawn_answers.token(extra["scope"]),

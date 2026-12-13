@@ -161,7 +161,9 @@ def test_waiting_is_every_stage_a_person_still_acts_on():
 
 
 def test_the_card_follows_the_menu_entry():
-    """No entry, no card; greyed with the menu's reason; never a Continue."""
+    """No entry, no card; greyed with the menu's reason; never a Continue.
+    While Testing answers count, which can't be reviewed one at a time yet
+    (#3151), it has that reason and no link."""
     from types import SimpleNamespace
 
     from parishkit.stewardship.accounts.review_work import wizard_cards
@@ -176,6 +178,13 @@ def test_the_card_follows_the_menu_entry():
     [card] = wizard_cards({"entries": {"review_wizard": greyed}}, review)
     assert (card.url, card.reason) == (None, "No")
     assert wizard_cards(chrome, {"campaign": None}) == []
+    [card] = wizard_cards(chrome, review | {"testing": True})
+    assert card.url is None
+    assert card.reason == "Testing answers can't be reviewed one at a time yet."
+    [card] = wizard_cards(
+        {"entries": {"review_wizard": greyed}}, review | {"testing": True}
+    )
+    assert card.reason == "No"
 
 
 @pytest.mark.parametrize(

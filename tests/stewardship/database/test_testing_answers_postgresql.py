@@ -122,9 +122,11 @@ def test_staff_see_the_rehearsals_answers_until_go_live(request, auth_service, g
     scope = counted_now(campaign_id)
     assert scope == ResponseScope(campaign_id, "testing", epoch)
 
-    # Staff see the rehearsal's records on every tab, under the notice, and
-    # no tab offers a row action on them. (The Administrator signs in first,
-    # for the Production view after go-live.)
+    # Staff see the rehearsal's records on every tab, under the notice. This
+    # Family changed nothing, so no tab has a row to act on; the actions on a
+    # Testing change or request are test_testing_review_actions' own test
+    # (test_the_hub_decides_testing_items). (The Administrator signs in
+    # first, for the Production view after go-live.)
     admin, login = signed_in()
     assert login.status_code == 302
     browser = staff_browser(auth_service, google)

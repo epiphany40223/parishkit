@@ -818,7 +818,6 @@ def components(context, admin):
         | dict(
             item=row,
             form=form,
-            mutable=False,
             testing=True,
             leader=True,
             contact=values["contact"]

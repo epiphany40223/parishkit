@@ -29,10 +29,10 @@ FROZEN_SQL = (
 
 class Migration(migrations.Migration):
     dependencies = [
-        # The migration that installs the previous frozen file this branch has
-        # (0234); 0235 is another slice's.
         ("stewardship_reports", "0064_testing_pledge_reads"),
         ("stewardship_campaigns", "0027_testing_review_cleanup"),
+        # The migration that installs the previous frozen file (0235, #3151).
+        ("stewardship_responses", "0034_testing_review_actions"),
     ]
 
     operations = [

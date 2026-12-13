@@ -166,14 +166,18 @@ def test_testing_records_carry_the_notice_above_the_tabs(
     page, component_origin, axe_source
 ):
     """#3151: while the hub shows a Testing rehearsal's records, the shared
-    warning notice sits above the tabs and the Family tab offers no row
-    action; the page is accessible and fits a 320 px phone, the notice
-    wrapping inside it."""
+    warning notice sits above the tabs, saying which tabs' answers can be
+    reviewed; the page is accessible and fits a 320 px phone, the notice
+    wrapping inside it. (This page's rows are drawn without their worklist,
+    so without actions; the real page's actions on Testing rows are
+    ``test_testing_review_actions_postgresql.py``'s
+    ``test_the_hub_decides_testing_items``.)"""
     errors = watch(page)
     page.goto(component_origin + HUB_TESTING)
     notice = page.locator("p.notice.notice-warning[data-testing-answers]")
     visible(notice)
     assert "going live deletes it" in notice.inner_text()
+    assert "Only the Family and Member tabs" in notice.inner_text()
     tablist = page.get_by_role("tablist", name="Family information")
     assert notice.bounding_box()["y"] < tablist.bounding_box()["y"]
     panel = page.get_by_role("tabpanel", name="Family")

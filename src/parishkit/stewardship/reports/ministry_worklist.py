@@ -1088,8 +1088,8 @@ def worklist_context(
     tabs, #2064). ``live`` is a review region's drawn items (#2174): only
     those are shown, still decorated against every row, as the page drew
     them. ``scope`` is the answers ``result`` read (live ones when None):
-    the current Testing rehearsal's requests (#3151) are listed read-only,
-    with no action, under the shared Testing answers notice.
+    the current Testing rehearsal's requests (#3151) are reviewed as live
+    ones are, under the shared Testing answers notice.
     """
     leader = is_leader(principal)
     rows = result["rows"]
@@ -1100,7 +1100,7 @@ def worklist_context(
     start = (number - 1) * query.page_size
     page_rows = shown[start : start + query.page_size]
     testing = scope is not None and scope.mode == "testing"
-    roles = reader_roles(principal) if mutable and not testing else frozenset()
+    roles = reader_roles(principal) if mutable else frozenset()
     if contacts is True:
         contacts = row_contacts(campaign_id, principal, page_rows, **scoped(scope))
     decorated = decorate(
@@ -1153,6 +1153,7 @@ def worklist_context(
         silent=SILENT,
         add_body=ADD_BODY,
         testing=testing,
+        testing_reviewed=True,
         # A leader sees only published contact details in Testing.
         testing_template="stewardship/components/testing-contacts.html"
         if leader

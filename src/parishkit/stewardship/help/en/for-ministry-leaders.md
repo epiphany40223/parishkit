@@ -25,6 +25,11 @@ You start on [My review work](page:index), which has two steps:
 
 Both show the same requests, so either one is enough.
 
+While the parish is practising in
+[Testing mode](help:glossary#testing-mode), you can't download the requests or
+review one at a time yet. [Review in bulk](page:ministry_report) shows the
+practice requests, and you can decide them there.
+
 ## Decide a request {#decide}
 
 Choose Accept, Edit or Ignore for each request. The steps are in

@@ -93,6 +93,8 @@ def summary(actor, configuration, now):
         )
 
         result["first_campaign"] = first_campaign_offer(configuration)
+    # Whether the answers that count now are a Testing rehearsal's (#3151).
+    testing = False
     if campaign is not None:
         # The campaign panel's days left (#1673): the snapshot's clock and
         # the campaign's own dates, so no query.
@@ -117,6 +119,7 @@ def summary(actor, configuration, now):
             # is in Testing mode with one, the live ones otherwise, as every
             # report page does. (One small epoch read, in Testing mode only.)
             scope = counted_now(campaign.pk, configuration.mode)
+            testing = scope.mode == "testing"
             answered = Submission.objects.filter(
                 family=OuterRef("pk"),
                 mode=scope.response_mode,
@@ -148,7 +151,7 @@ def summary(actor, configuration, now):
             result["family_tiles"] = family_tiles(
                 counts,
                 recent=counts["recent"],
-                testing=scope.mode == "testing",
+                testing=testing,
             )
         if (
             campaign.state == "draft"
@@ -239,10 +242,13 @@ def summary(actor, configuration, now):
         # open-count statement (review_work.with_counts), so the panel adds
         # no statement. An Administrator gets the Staff Ministry cards, never
         # a leader's per-Ministry ones, so there is no leader value.
+        # ``testing`` makes its One at a time pane say why it can't be used
+        # (``review_work.wizard_cards``).
         result["review"] = {
             "campaign": campaign,
             "flags": read_flags(actor),
             "leader": None,
+            "testing": testing,
         }
     if "administrator" in actor.roles:
         from .security_events import open_events

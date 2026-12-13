@@ -68,6 +68,10 @@ from parishkit.stewardship.responses.models import (
     ProposalResolution,
     ProposedChange,
 )
+from parishkit.stewardship.responses.open_answers import (
+    additions_open,
+    answers_open,
+)
 from parishkit.stewardship.responses.refresh_checks import (
     FINAL_EXECUTIONS,
     check_states,
@@ -423,7 +427,8 @@ def worklist_page(
     is the table's choices as sent, for the view's own address. ``prefix``
     keeps the element ids apart where another page draws these rows (the
     Family hub's tabs, #2064). ``testing`` says the rows are the current
-    Testing rehearsal's (#3151): listed read-only, under the shared notice.
+    Testing rehearsal's (#3151): reviewed as live ones are, under the shared
+    notice.
     """
     rows = worklist_rows(table.rows)
     table = replace(table, rows=rows, method="post", action=action)
@@ -452,6 +457,7 @@ def worklist_page(
         export_template="stewardship/census-worklist-export.html",
         address=page_address(action, link_pairs(query, paging)),
         testing=testing,
+        testing_reviewed=True,
     )
     worklist.stage_choices.insert(-1, history_choice(counts))
     # The page opens on To review and Conflict together (#2331), first, so
@@ -741,8 +747,9 @@ def _correction(resolution):
 class CensusDecisions:
     """The census stream's worklist decisions, one campaign's (``DecisionService``).
 
-    ``decide`` checks that every chosen change is one of this campaign's live
-    changes or parish-added ones (otherwise it is denied, as an unknown one
+    ``decide`` checks that every chosen change is one this campaign may
+    review now, the Family's or one the parish added (``open_answers``: live
+    ones, or the current Testing rehearsal's; otherwise it is denied, as an unknown one
     is), records the decision through ``census_review.decide_census_changes``
     and ``census_additions`` all or none, and returns the notice the page
     shows. Add records a new addition (``census_additions.
@@ -774,7 +781,9 @@ class CensusDecisions:
         found = {
             addition.pk: addition
             for addition in CensusAddition.objects.select_related("family").filter(
-                pk__in=list(ids), family__campaign_id=self.campaign_id
+                additions_open(),
+                pk__in=list(ids),
+                family__campaign_id=self.campaign_id,
             )
         }
         if len(found) != len(ids):
@@ -787,12 +796,16 @@ class CensusDecisions:
         return found, latest
 
     def _proposals(self, ids):
-        """The chosen changes, by id, each this campaign's live change."""
+        """The chosen changes, by id, each one this campaign may review now
+        (live, or the current Testing rehearsal's: ``open_answers``)."""
         found = {
             proposal.pk: proposal
             for proposal in ProposedChange.objects.select_related("submission__family")
-            .filter(pk__in=list(ids), submission__campaign_id=self.campaign_id)
-            .filter(submission__mode="live")
+            .filter(
+                answers_open("submission__"),
+                pk__in=list(ids),
+                submission__campaign_id=self.campaign_id,
+            )
             .exclude(handling="report-only")
         }
         if len(found) != len(ids):

@@ -259,15 +259,18 @@ WITH subs AS (
               ORDER BY v.expected_version DESC LIMIT 1), 'new')
               NOT IN ('resolved', 'closed_no_response'))
     -- A census change the parish added (#1710) belongs to the Family, not
-    -- to a response: it is named through the Family's latest live response
-    -- (none in a Testing scope, whose responses never enter the pipeline).
+    -- to a response: it is named through the Family's latest response in
+    -- the scope, which holds the live additions, or those added in its
+    -- Testing rehearsal (#3151).
     UNION ALL
     SELECT 'census_addition', 'add:' || a.id, 0, a.created_at, a.actor_id,
         (SELECT id FROM subs ORDER BY family_version DESC LIMIT 1),
         a.entity_kind, a.entity_key, a.field, NULL, NULL, NULL, NULL,
         NULL, NULL, NULL, a.note, NULL
     FROM stewardship_census_addition a
-    WHERE a.family_id=%(family)s AND %(response_mode)s='live'
+    WHERE a.family_id=%(family)s
+      AND stewardship_addition_rehearsal_v1(a.family_id, a.created_at)
+          IS NOT DISTINCT FROM %(epoch)s
     UNION ALL
     SELECT 'census_addition_resolution', 'add:' || a.id, r.sequence,
         r.created_at, r.actor_id,
@@ -276,7 +279,9 @@ WITH subs AS (
         NULL, NULL, NULL, r.note, NULL
     FROM stewardship_census_addition a
     JOIN stewardship_census_addition_resolution r ON r.addition_id=a.id
-    WHERE a.family_id=%(family)s AND %(response_mode)s='live'
+    WHERE a.family_id=%(family)s
+      AND stewardship_addition_rehearsal_v1(a.family_id, a.created_at)
+          IS NOT DISTINCT FROM %(epoch)s
     -- Withdraw of an entered addition stores a reopening and then the
     -- withdrawal in one request (#2041): one Withdrawn line. Each row's
     -- time is its own statement's, so the pair is matched by its order

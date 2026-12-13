@@ -1,5 +1,7 @@
 {% load i18n %}{% comment %}
   The Testing answers notice's words (#3151), their one place: the shared
   notice (components/testing-answers.html) and a classic page's own notice
-  (ministry-followup.html) both draw them.
-{% endcomment %}{% translate "Testing answers: everything on this page comes from the campaign's current Testing rehearsal, and going live deletes it. Testing answers can't be reviewed yet." %}
+  (ministry-followup.html) both draw them. `reviewed`: the page's decisions
+  work on these answers (Census changes, Ministry requests). `hub`: the
+  Family hub, where they do on the Family and Member tabs only.
+{% endcomment %}{% if hub %}{% translate "Testing answers: everything on this page comes from the campaign's current Testing rehearsal, and going live deletes it, with every decision made on it. Nothing is written to ParishSoft. Only the Family and Member tabs' answers can be reviewed yet." %}{% elif reviewed %}{% translate "Testing answers: everything on this page comes from the campaign's current Testing rehearsal, and going live deletes it, with every decision made on it. Nothing is written to ParishSoft." %}{% else %}{% translate "Testing answers: everything on this page comes from the campaign's current Testing rehearsal, and going live deletes it. Testing answers can't be reviewed yet." %}{% endif %}

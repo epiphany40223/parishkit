@@ -331,7 +331,7 @@ def components(context, admin):
                     "notice": notice,
                     "mutable": True,
                     "administrator": testing,
-                    "testing": testing,
+                    "publication_on": testing,
                     "edit_today": "2054-10-06",
                     "add_fields": add_fields(),
                     "add_replaceable": [

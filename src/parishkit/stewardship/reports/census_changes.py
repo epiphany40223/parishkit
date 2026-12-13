@@ -354,7 +354,8 @@ ORDER BY f.family_duid, s.submitted_at, p.entity_kind,
 # ParishSoft source (an addition has no Family answer to take a name from).
 # Its creator, the note and its latest later step (Entered by hand,
 # withdrawn, or reopened by Back to review, #1840) with that step's
-# sequence come with it. Takes the unnamed-Family words, then the campaign.
+# sequence come with it. Takes the unnamed-Family words, the campaign, the
+# Family (or NULL) twice and the rehearsal epoch (NULL for live ones).
 ADDITION_ROWS = """
 SELECT a.id::text, a.entity_kind, a.entity_key, a.field, a.value::text,
     a.in_place_of_id::text, a.created_at, a.baseline::text, f.family_duid,
@@ -376,6 +377,10 @@ LEFT JOIN LATERAL (SELECT * FROM stewardship_census_addition_resolution x
 LEFT JOIN stewardship_portal_user u ON u.id=a.actor_id
 LEFT JOIN stewardship_portal_user ru ON ru.id=r.actor_id
 WHERE f.campaign_id=%s AND (%s::uuid IS NULL OR f.id=%s::uuid)
+    -- One answers scope (#3151), as ROWS reads: live additions (no epoch),
+    -- or those added in one Testing rehearsal.
+    AND stewardship_addition_rehearsal_v1(f.id, a.created_at)
+        IS NOT DISTINCT FROM %s::uuid
 ORDER BY f.family_duid, a.created_at, a.entity_kind, a.entity_key, a.field
 """
 ADDITION_COLUMNS = (
@@ -445,14 +450,15 @@ COLUMNS = (
 # size, as JSON text. Its FROM and WHERE are ROWS's without the joins that
 # only name a row (they are LEFT joins, so they never add or drop one), so
 # ``group_stages`` places exactly the rows the page places.
-# Takes ``%(campaign)s``.
+# Takes ``%(campaign)s`` and ``answers_parameters``' scope.
 OPEN_GROUPS = """
 SELECT coalesce(jsonb_agg(jsonb_build_array(
         g.handling, g.entity_kind, g.decision, g.execution, g.n)), '[]')::text
 FROM (
     SELECT p.handling, p.entity_kind, p.decision, p.execution, count(*) AS n
     FROM stewardship_campaign c
-    JOIN stewardship_submission s ON s.campaign_id=c.id AND s.mode='live'
+    JOIN stewardship_submission s ON s.campaign_id=c.id AND s.mode=%(answers_mode)s
+        AND s.rehearsal_epoch_id IS NOT DISTINCT FROM %(answers_epoch)s::uuid
     JOIN stewardship_proposed_change p ON p.submission_id=s.id
     JOIN stewardship_family_campaign f ON f.id=s.family_id
     WHERE c.id=%(campaign)s AND p.handling<>'report-only'
@@ -513,17 +519,19 @@ def group_stages(groups):
 # COUNTS`` embeds it): each entered change no later response of its Family
 # replaced (``census_rows``' latest, ``refresh_checks.replaced``), with its
 # version, as ``[id, version]`` lists. ``entered_stages`` places them.
-# Takes ``%(campaign)s``.
+# Takes ``%(campaign)s`` and ``answers_parameters``' scope.
 ENTERED = """
 SELECT coalesce(jsonb_agg(jsonb_build_array(p.id::text, p.version)), '[]')
 FROM stewardship_submission s
 JOIN stewardship_proposed_change p ON p.submission_id=s.id
-WHERE s.campaign_id=%(campaign)s AND s.mode='live'
+WHERE s.campaign_id=%(campaign)s AND s.mode=%(answers_mode)s
+    AND s.rehearsal_epoch_id IS NOT DISTINCT FROM %(answers_epoch)s::uuid
     AND p.handling<>'report-only' AND p.execution='resolved_external'
     AND NOT EXISTS (
         SELECT 1 FROM stewardship_submission ls
         JOIN stewardship_proposed_change lp ON lp.submission_id=ls.id
-        WHERE ls.campaign_id=s.campaign_id AND ls.mode='live'
+        WHERE ls.campaign_id=s.campaign_id AND ls.mode=s.mode
+            AND ls.rehearsal_epoch_id IS NOT DISTINCT FROM s.rehearsal_epoch_id
             AND ls.family_id=s.family_id AND ls.family_version>s.family_version
             AND lp.handling<>'report-only' AND lp.entity_kind=p.entity_kind
             AND lp.entity_key IS NOT DISTINCT FROM p.entity_key
@@ -531,7 +539,8 @@ WHERE s.campaign_id=%(campaign)s AND s.mode='live'
 """
 # My review work's read of the parish's additions (#1710, #2101): how many
 # are at each latest step (None before any), as ``[step, count]`` lists,
-# which ``addition_state`` names. Takes ``%(campaign)s``.
+# which ``addition_state`` names. Takes ``%(campaign)s`` and
+# ``answers_parameters``' scope.
 ADDITION_STEPS = """
 SELECT coalesce(jsonb_agg(jsonb_build_array(g.step, g.n)), '[]')
 FROM (
@@ -541,9 +550,22 @@ FROM (
     LEFT JOIN LATERAL (SELECT x.action FROM stewardship_census_addition_resolution x
         WHERE x.addition_id=a.id ORDER BY x.sequence DESC LIMIT 1) r ON true
     WHERE f.campaign_id=%(campaign)s
+        AND stewardship_addition_rehearsal_v1(f.id, a.created_at)
+            IS NOT DISTINCT FROM %(answers_epoch)s::uuid
     GROUP BY 1
 ) g
 """
+
+
+def answers_parameters(scope):
+    """The menu's and My review work's count parameters for ``scope`` (#3151).
+
+    ``answers_mode`` is how submissions spell it and ``answers_epoch`` its
+    rehearsal: live answers (None) unless the caller counts a Testing
+    rehearsal's (a ``ResponseScope``), so a count is of one scope only.
+    """
+    mode, epoch = _scope_values(scope)
+    return {"answers_mode": mode, "answers_epoch": epoch}
 
 
 def addition_state(step):
@@ -598,16 +620,14 @@ def census_changes(campaign_id, query, principal, *, family=None, scope=None):
     ``family`` (a Family record id) reads only that Family's changes: the
     Family hub's (#2064). Every rule that compares a change with others
     compares it with its own Family's, so the narrowing changes no row.
-    ``scope`` is the answers scope read (live answers when None; #3151). A
-    Testing rehearsal's changes come without the parish's additions, which
-    belong to live responses only (Add needs a Family's live response).
+    ``scope`` is the answers scope read (live answers when None; #3151): a
+    Testing rehearsal's changes, with those the parish added in it.
     """
     if not allows(principal, Capability.VIEW_CENSUS):
         raise PermissionError("Census changes are unavailable.")
     administrator = allows(principal, Capability.PUBLISH_CENSUS)
     changes = census_rows(campaign_id, family=family, scope=scope)
-    testing = scope is not None and scope.mode == "testing"
-    added = [] if testing else addition_rows(campaign_id, family=family)
+    added = addition_rows(campaign_id, family=family, scope=scope)
     result = select(changes + added, query, administrator=administrator)
     # What the worklist's Add needs from every row, whatever the filters:
     # the ignored changes an addition may be added in place of, and each
@@ -760,16 +780,26 @@ def census_rows(campaign_id, *, family=None, scope=None):
     return [shape(row) for row in rows]
 
 
-def addition_rows(campaign_id, *, family=None):
+def addition_rows(campaign_id, *, family=None, scope=None):
     """Every census change the parish added in the campaign, worded (#1710).
 
-    ``family`` narrows it to one Family, as ``census_rows``'s does. The
+    ``family`` narrows it to one Family and ``scope`` chooses the live ones
+    or a Testing rehearsal's, as ``census_rows``'s do. The
     caller has checked who may read them. Each is shaped as a change is
     (``shape_addition``), so the page, its filters and the downloads treat
     both alike.
     """
     with connection.cursor() as cursor:
-        cursor.execute(ADDITION_ROWS, [NAME_NOT_RECORDED, campaign_id, family, family])
+        cursor.execute(
+            ADDITION_ROWS,
+            [
+                NAME_NOT_RECORDED,
+                campaign_id,
+                family,
+                family,
+                None if scope is None else scope.rehearsal_epoch_id,
+            ],
+        )
         rows = [dict(zip(ADDITION_COLUMNS, values, strict=True)) for values in cursor]
     return [shape_addition(row) for row in rows]
 
