@@ -40,7 +40,7 @@ UNDONE = "/limitations-report-undone"
 UNDONE_NOTICE = "The answer of Family DUID 2 sent back to review."
 # A Family's Cannot contribute financially answer, decided on Pledges.
 CONTRIBUTION = "/limitations-report-cannot-contribute"
-# The current Testing rehearsal's answers (#3151), read-only.
+# The current Testing rehearsal's answers (#3151).
 TESTING = "/limitations-report-testing"
 PLEDGES_LINK = reverse("admin:pledges_to_enter") + "?stage=to_review"
 

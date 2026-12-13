@@ -1,11 +1,12 @@
-"""Pledges, Limitations, Additional information, Financial stewardship and
-Review one at a time while Testing answers count (#3151).
+"""Pledges, Limitations, Additional information and Financial stewardship
+while Testing answers count (#3151).
 
 While the site is in Testing mode with an active rehearsal, each page lists
 that rehearsal's answers under the shared Testing answers notice, to the
-readers who may open it in Production, and offers no action or export; a
-decision, a start of a review or a download sent anyway is refused and
-records nothing. An earlier rehearsal's records, waiting for cleanup, are
+readers who may open it in Production, with the actions live ones have
+(``test_testing_review_streams_postgresql.py`` takes them) and no export; a
+download sent anyway is refused and records nothing. An earlier rehearsal's
+records, waiting for cleanup, are
 never read. Production reads what it read before (the earlier tests of each
 page, unedited, and the scoped selections' equality with their originals,
 ``test_testing_pledge_reads_postgresql.py``). A page drawn with Testing
@@ -21,9 +22,7 @@ from uuid import uuid4
 import pytest
 from django.urls import reverse
 
-from parishkit.stewardship.accounts.models import PortalUser
 from parishkit.stewardship.audit.models import AuditEvent
-from parishkit.stewardship.campaigns.credential_models import FamilyCampaign
 from parishkit.stewardship.campaigns.models import Campaign
 from parishkit.stewardship.campaigns.rehearsals import (
     invalidate_rehearsal,
@@ -51,7 +50,7 @@ from parishkit.stewardship.responses.models import (
 
 from ..policy_factory import address
 from ..test_financial_answers import OPTIONS
-from .auth_builders import signed_in
+from .auth_builders import signed_in, unguarded
 from .campaign_builders import change, complete_empty_catchup
 from .credential_builders import rehearse
 from .response_builders import (
@@ -159,7 +158,7 @@ def reads(found, scope, principal=None):
             ),
             "information": information_page(
                 found.campaign_id,
-                InformationQuery(disposition="all"),
+                InformationQuery(disposition="all", sort="newest"),
                 whole=True,
                 scope=scope,
             )["rows"],
@@ -205,13 +204,14 @@ def test_each_read_takes_only_the_active_rehearsals_latest_answers(rehearsals):
         "current_actionable",
     )
     assert (replaced["text"], replaced["disposition"]) == ("First words", "superseded")
-    assert replaced["replacement_id"] == current["id"] == str(latest.pk)
+    asked = AdditionalInformationItem.objects.get(submission=latest)
+    assert replaced["replacement_id"] == current["id"] == str(asked.pk)
     assert ", " in current["family_name"] and current["family_duid"] == 1
 
     # Text sent again unchanged stays the earlier response's request; text
     # cleared withdraws it; a Cannot contribute answer is a Limitations row.
     same = answer(found.harness, "2,222.00", "Second words")
-    assert reads(found, found.scope)["information"][0]["id"] == str(latest.pk)
+    assert reads(found, found.scope)["information"][0]["id"] == str(asked.pk)
     cleared = answer(found.harness, "0", "", give=False)
     now = reads(found, found.scope)
     assert [row["disposition"] for row in now["information"]] == [
@@ -234,7 +234,8 @@ def test_each_read_takes_only_the_active_rehearsals_latest_answers(rehearsals):
 
 def test_the_testing_search_matches_as_the_stored_requests_search(rehearsals):
     """Additional information's Testing search matches the Family's name and
-    DUID and the text, ignoring case, and nothing else."""
+    DUID and the text, ignoring case, and nothing else: a stored request's,
+    and alike a text's from before migration 0238, which stored none."""
     found = rehearsals
     sent = answer(found.harness, "10.00", "Please CALL us")
 
@@ -247,11 +248,15 @@ def test_the_testing_search_matches_as_the_stored_requests_search(rehearsals):
             )
         )["rows"]
 
-    (row,) = matched("")
-    name = row["family_name"]
-    for text in ("call US", name.upper(), name.split(", ")[0], "1"):
-        assert [item["id"] for item in matched(text)] == [str(sent.pk)], text
-    assert matched("Earlier") == [] == matched("no such words")
+    stored = AdditionalInformationItem.objects.filter(submission=sent)
+    for key in (stored.get().pk, sent.pk):
+        (row,) = matched("")
+        name = row["family_name"]
+        for text in ("call US", name.upper(), name.split(", ")[0], "1"):
+            assert [item["id"] for item in matched(text)] == [str(key)], text
+        assert matched("Earlier") == [] == matched("no such words")
+        with unguarded():
+            stored.delete()
 
 
 def decide(item, version="0", action="accept", **fields):
@@ -278,13 +283,12 @@ def bulk(item, version="0", action="ignore"):
 
 
 def nothing_recorded():
-    """No review, request, run or export exists."""
+    """No review, run or export exists."""
     return not any(
         model.objects.exists()
         for model in (
             PledgeReview,
             LimitationReview,
-            AdditionalInformationItem,
             AdditionalInformationRevision,
             ReviewRun,
             ExportRequest,
@@ -309,17 +313,18 @@ def exports():
     )
 
 
-def test_the_pages_list_testing_answers_read_only(rehearsals, google):
+def test_the_pages_list_testing_answers_without_an_export(rehearsals, google):
     """An Administrator's pages in Testing: the notice, the rehearsal's rows,
-    no action, an unavailable export; every decision and download sent anyway
-    refused and nothing recorded; then go-live, after which a page drawn
-    before it refuses its in-place reads and a new load draws Production."""
+    their actions, an unavailable export; every download sent anyway refused
+    and nothing recorded; then go-live, after which a page drawn before it
+    refuses its in-place reads and a new load draws Production."""
     found = rehearsals
     sent = answer(
         found.harness, "2,222.00", "Please call us", attend=False, serve=False
     )
+    asked = AdditionalInformationItem.objects.get(submission=sent).pk
     queue = reverse("admin:information_queue")
-    item = reverse("admin:information_item", args=[sent.pk])
+    item = reverse("admin:information_item", args=[asked])
     admin, signed = signed_in()
     assert signed.status_code == 302
     lists = {
@@ -334,7 +339,7 @@ def test_the_pages_list_testing_answers_read_only(rehearsals, google):
             assert response.status_code == 200 and NOTICE in body, route
             assert words in body and b"1,111.00" not in body, route
             assert b"Earlier words" not in body, route
-            assert not [marker for marker in ACTIONS if marker in body], route
+            assert all(marker in body for marker in ACTIONS[:2]), route
             assert NO_EXPORT in body, route
             region = body[body.index(b"data-table-region") :]
             assert region.index(NOTICE) < region.index(b"<table"), route
@@ -352,49 +357,15 @@ def test_the_pages_list_testing_answers_read_only(rehearsals, google):
         assert len(buttons) == 3 and all(b" disabled" in found for found in buttons)
         drawn[FINANCIAL] = DRAWN.search(body).group(1)
         # One Information request's page: its text, its Family's contact
-        # details, no pointer to a decision.
+        # details and where to decide it.
         response, body = get(admin, item)
         assert response.status_code == 200 and NOTICE in body
         assert b"Please call us" in body and b"Contact details" in body
-        assert b"Decide this request" not in body
+        assert b"Decide this request" in body
         drawn[item] = DRAWN.search(body).group(1)
         assert len(set(drawn.values())) == 1
 
-        # Decisions sent anyway, on each kind of item, one row and in bulk.
-        edit = {"value_amount": "5", "value_frequency": "monthly"}
-        posts = [
-            (PLEDGES, decide(sent.pk)),
-            (PLEDGES, decide(sent.pk, action="edit", **edit)),
-            (PLEDGES, decide(sent.pk, action="ignore")),
-            (PLEDGES, decide(sent.pk, action="entered_by_hand")),
-            (PLEDGES, decide(sent.pk, action="back_to_review", note="Again")),
-            (PLEDGES, bulk(sent.pk)),
-            *(
-                (LIMITATIONS, form)
-                for answered in ("f1", "m1-3")
-                for form in (
-                    decide(answered),
-                    decide(answered, action="ignore"),
-                    decide(answered, action="handled"),
-                    decide(answered, action="back_to_review", note="Again"),
-                    bulk(answered),
-                )
-            ),
-            *(
-                (queue, form)
-                for version in ("0", "1")
-                for form in (
-                    decide(sent.pk, version),
-                    decide(sent.pk, version, "ignore"),
-                    decide(sent.pk, version, "handled"),
-                    decide(sent.pk, version, "back_to_review", note="Again"),
-                    bulk(sent.pk, version),
-                )
-            ),
-        ]
-        for route, form in posts:
-            response, _body = search(admin, route, form)
-            assert response.status_code == 403, (route, form)
+        # Downloads sent anyway.
         for name, form in exports():
             response, body = search(admin, reverse(f"admin:{name}"), form)
             assert response.status_code == 409 and NO_EXPORT in body, name
@@ -418,7 +389,7 @@ def test_the_pages_list_testing_answers_read_only(rehearsals, google):
         for route, form in (
             (PLEDGES, decide(sent.pk)),
             (LIMITATIONS, decide("f1")),
-            (queue, decide(sent.pk, "1")),
+            (queue, decide(asked, "1")),
         ):
             response, _body = search(admin, route, form, **in_place(drawn[route]))
             assert response.status_code == 410, route
@@ -457,7 +428,8 @@ def test_testing_answers_have_the_same_readers_as_live_ones(rehearsals, google):
         )
         assert change(store, store.active(), uuid4(), [rule]).state == "applied"
     queue = reverse("admin:information_queue")
-    item = reverse("admin:information_item", args=[sent.pk])
+    asked = AdditionalInformationItem.objects.get(submission=sent)
+    item = reverse("admin:information_item", args=[asked.pk])
     staff = browser_for(google, "staff@example.org", "synthetic-staff")
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
         response, body = get(staff, PLEDGES)
@@ -482,58 +454,3 @@ def test_testing_answers_have_the_same_readers_as_live_ones(rehearsals, google):
         for route in (PLEDGES, FINANCIAL, LIMITATIONS, queue, item):
             response, body = get(leader, route)
             assert response.status_code == 403 and b"Please call us" not in body
-
-
-def test_no_review_is_started_on_testing_answers(rehearsals, google):
-    """Review one at a time in Testing: the start page says why none can be
-    started, with no form; a start posted anyway is a 409 that stores no run;
-    a run page shows no Testing answer and no action on one. After go-live the
-    form is back."""
-    found = rehearsals
-    sent = answer(found.harness, "2,222.00", "Please call us", attend=False)
-    admin, signed = signed_in()
-    assert signed.status_code == 302
-    family = FamilyCampaign.objects.get(campaign_id=found.campaign_id, family_duid=1)
-    reader = PortalUser.objects.get(email="admin@example.org").pk
-    # A run naming each stream's Testing item, which no start could store.
-    runs = [
-        ReviewRun.objects.create(
-            user_id=reader,
-            campaign_id=found.campaign_id,
-            stream=stream,
-            filters={"mode": "basic", "stage": "waiting", "search_used": False},
-            sort="name",
-            subjects=[
-                {"kind": "family", "key": "", "family": str(family.pk), "items": [item]}
-            ],
-        )
-        for stream, item in (
-            ("pledges", str(sent.pk)),
-            ("limitations", "f1"),
-            ("information", str(sent.pk)),
-        )
-    ]
-    words = b"Testing answers can&#x27;t be reviewed one at a time yet"
-    start = {"mode": "basic", "sort": "name", "start": "1"}
-    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
-        response, body = get(admin, START)
-        assert response.status_code == 200
-        assert words in body or words.replace(b"&#x27;", b"'") in body
-        assert b'id="review-wizard-start"' not in body
-        for stream in ("census", "ministry", "pledges", "limitations", "information"):
-            response, body = search(admin, START, start | {"stream": stream})
-            assert response.status_code == 409, stream
-            assert b'id="review-start-testing"' in body
-        # A run's pages read live items only: nothing is listed to act on.
-        for run in runs:
-            response, body = get(admin, f"{START}1/?run={run.pk}")
-            assert response.status_code == 200 and b"No longer listed" in body
-            assert b"data-row-action=" not in body, run.stream
-            assert b"2,222" not in body and b"Please call us" not in body
-    assert ReviewRun.objects.count() == len(runs)
-    harness = activate_response_service(found.harness)
-    complete_empty_catchup(harness.campaign, uuid4())
-    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
-        response, body = get(admin, START)
-    assert response.status_code == 200 and b'id="review-wizard-start"' in body
-    assert b"review-start-testing" not in body

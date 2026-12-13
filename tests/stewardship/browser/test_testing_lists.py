@@ -2,10 +2,11 @@
 
 While the site is in Testing mode, Pledges, Limitations, Additional
 information and a request's page, and Financial stewardship show the current
-rehearsal's answers read-only: the shared notice above them, no row action or
-box, and the export unavailable with its reason. Review one at a time says
-why none can be started, with no form. Each page is the real template over
-sample rows. In Chromium and WebKit, on a 320 px phone and a desktop.
+rehearsal's answers: the shared notice above them, each list's row actions and
+boxes as for live answers, and the export unavailable with its reason. Review
+one at a time's start page and run pages have the notice too. Each page is the
+real template over sample rows. In Chromium and WebKit, on a 320 px phone and
+a desktop.
 """
 
 import pytest
@@ -15,9 +16,9 @@ from .information_components import TESTING as INFORMATION
 from .information_components import TESTING_ITEM
 from .limitations_components import TESTING as LIMITATIONS
 from .pledges_components import TESTING as PLEDGES
-from .review_wizard_components import TESTING_START_PATH
+from .review_wizard_components import TESTING_PAGE_PATH, TESTING_START_PATH
 from .test_bulk_bar import assert_accessible
-from .waits import has_text, visible
+from .waits import has_count, has_text, visible
 
 pytestmark = [
     pytest.mark.parametrize("browser_engine", ["chromium", "webkit"], indirect=True),
@@ -41,20 +42,29 @@ def assert_fits(page, notice, width):
         (FINANCIAL, "financial"),
     ],
 )
-def test_testing_answers_are_listed_read_only(
+def test_testing_answers_are_listed_under_the_notice(
     page, component_origin, axe_source, path, name, width
 ):
-    """The notice comes before the table, no row offers an action, and every
-    export button is unavailable, described by the line saying why."""
+    """The notice comes before the table; a list's rows offer their actions,
+    and Accept opens its dialog (Financial stewardship, a report, has none);
+    every export button is unavailable, described by the line saying why."""
     page.set_viewport_size({"width": width, "height": 900})
     page.goto(component_origin + path)
     notice = page.locator("p.notice.notice-warning[data-testing-answers]")
     visible(notice)
-    assert "going live deletes it" in notice.inner_text()
+    assert "with every decision made on it" in notice.inner_text()
     table = page.locator("[data-table-region] table").first
     assert notice.bounding_box()["y"] < table.bounding_box()["y"]
     assert table.locator("tbody tr").count() > 0
-    assert page.locator("[data-row-action], [data-select-row]").count() == 0
+    actions = page.locator("[data-row-action], [data-select-row]")
+    if path == FINANCIAL:
+        assert actions.count() == 0
+    else:
+        page.locator('[data-row-action="accept"]').first.click()
+        visible(page.locator("dialog[open]"))
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.keyboard.press("Escape")
+        has_count(page.locator("dialog[open]"), 0)
     has_text(
         page.locator(f"#{name}-export-testing"),
         "Testing answers can't be exported yet.",
@@ -69,11 +79,11 @@ def test_testing_answers_are_listed_read_only(
     assert_accessible(page, axe_source)
 
 
-def test_a_testing_requests_page_is_read_only(
+def test_a_testing_requests_page_has_the_notice(
     page, component_origin, axe_source, width
 ):
     """An Information request's page shows the notice above the request and
-    its contact details, and points at no decision."""
+    its contact details, and points at where to decide it."""
     page.set_viewport_size({"width": width, "height": 900})
     page.goto(component_origin + TESTING_ITEM)
     notice = page.locator("[data-testing-answers]")
@@ -81,21 +91,25 @@ def test_a_testing_requests_page_is_read_only(
     item = page.locator("#information-item")
     assert notice.bounding_box()["y"] < item.bounding_box()["y"]
     visible(page.locator("#information-contact"))
-    assert "Decide this request" not in item.inner_text()
+    assert "Decide this request" in item.inner_text()
     assert_fits(page, notice, width)
     assert_accessible(page, axe_source)
 
 
-def test_no_review_can_be_started(page, component_origin, axe_source, width):
-    """Review one at a time's start page says why, with no form to fill in."""
+@pytest.mark.parametrize("path", [TESTING_START_PATH, TESTING_PAGE_PATH])
+def test_review_one_at_a_time_has_the_notice(
+    page, component_origin, axe_source, path, width
+):
+    """The notice is above the start page's form and above a run page's
+    section, a leader's with the line about unpublished contact details."""
     page.set_viewport_size({"width": width, "height": 900})
-    page.goto(component_origin + TESTING_START_PATH)
-    notice = page.locator("#review-start-testing")
-    has_text(
-        notice,
-        "Testing answers can't be reviewed one at a time yet. The Review work "
-        "lists show them.",
-    )
-    assert page.locator("#review-wizard-start").count() == 0
+    page.goto(component_origin + path)
+    notice = page.locator("p.notice.notice-warning[data-testing-answers]")
+    visible(notice)
+    start = path == TESTING_START_PATH
+    below = page.locator("#review-wizard-start" if start else "[data-review-page]")
+    visible(below)
+    assert notice.bounding_box()["y"] < below.bounding_box()["y"]
+    has_count(page.locator("[data-testing-contacts]"), 0 if start else 1)
     assert_fits(page, notice, width)
     assert_accessible(page, axe_source)

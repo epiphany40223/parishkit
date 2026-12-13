@@ -50,7 +50,7 @@ STALE = "/pledges-stale"
 STALE_NOTICE = "Family 03: not recorded, changed by someone else."
 # Every amount at $99,999.99: answer, Reviewer's value, ParishSoft (#2258).
 WIDE = "/pledges-wide"
-# The current Testing rehearsal's pledges (#3151), read-only.
+# The current Testing rehearsal's pledges (#3151).
 TESTING = "/pledges-testing"
 
 

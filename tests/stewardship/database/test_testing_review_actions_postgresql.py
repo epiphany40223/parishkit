@@ -916,16 +916,13 @@ def test_the_menu_and_my_review_work_count_testing_items(response_service, googl
 
 def test_the_hub_decides_testing_items(response_service, google):
     """The Family and Member tabs offer a Testing item the actions a live one
-    has, and each tab's own dialog decides it; the page says which tabs do."""
+    has, and each tab's own dialog decides it."""
     harness, changes, join, _leave = rehearsed(response_service)
     live = beside(harness, join.submission)
     browser, _ = signed_in()
     family = join.submission.family_id
     _, body = get(browser, reverse("admin:timeline", args=[family]))
-    only = b"Only the Family and Member tabs&#x27; answers can be reviewed yet."
-    # In About this page and in the notice, which agree.
-    assert body.replace(b"tabs' ", b"tabs&#x27; ").count(only) == 2
-    assert b"reviewed here yet" not in body
+    assert b"data-testing-answers" in body and b"reviewed yet" not in body
     for key, prefix, item in (
         ("family", "hub-family-census", changes["home_address"]),
         ("member-1", "hub-member-1-census", changes["first_name"]),
@@ -946,46 +943,54 @@ def test_the_hub_decides_testing_items(response_service, google):
     assert unchanged(live)
 
 
-def test_review_work_pages_offer_only_what_can_be_used(response_service, google):
+def test_review_work_pages_offer_both_ways_to_review(response_service, google):
     """A Ministry leader's My review work counts their Testing requests on
-    Review in bulk alone: Review one at a time, which can't review them yet,
-    is unavailable with its reason and no number, as the page loads and as
-    its live read redraws it. Admin Home's pane says the same."""
+    Review one at a time and Review in bulk alike, as the page loads and as
+    its live read redraws it; Admin Home's pane links the first too. Their
+    review then holds the rehearsal's request, and not the live one."""
     harness, _changes, join, _leave = rehearsed(response_service)
     beside(harness, join.submission)
     admin, _ = signed_in()
     index = reverse("admin:index")
-    reason = "Testing answers can&#x27;t be reviewed one at a time yet."
+    start_page = reverse("admin:review_wizard")
     _, body = get(admin, index)
     pane = body.decode().split("data-review-wizard-card")[1].split("</section>")[0]
-    assert reason in pane and "data-review-wizard-link" not in pane
+    assert f'href="{start_page}"' in pane
     browser, *_ = leader(harness, google)
 
     def choices(body):
-        """The two choices' count, or None, once Review one at a time is
-        checked to be unavailable."""
+        """Each choice's count, once its button is checked to be a link."""
         one, bulk = body.decode().split('data-leader-choice="')[1:]
-        assert "disabled" in one and reason in one and "to review" not in one
-        assert "leader-choice-number" not in one
-        assert reverse("admin:review_wizard") not in one
+        assert f'href="{start_page}"' in one
         assert f'href="{reverse("admin:ministry_report")}"' in bulk
-        return re.search(r'leader-choice-number">(\d+)<', bulk)[1]
+        return [
+            re.search(r'leader-choice-number">(\d+)<', choice)[1]
+            for choice in (one, bulk)
+        ]
 
     response, body = get(browser, index)
-    assert response.status_code == 200 and choices(body) == "1"
-    assert b"Review in bulk is enough for the whole review" in body
-    assert b"Either one" not in body and b"either one" not in body
+    assert response.status_code == 200 and choices(body) == ["1", "1"]
     [(key, token)] = re.findall(
         r'data-live-item="([^"]+)" data-live-token="([^"]+)"', body.decode()
     )
+    # A leader's review of the one request, with the line about contacts.
+    form = {"stream": "ministry", "mode": "basic", "sort": "name"}
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        response, _ = search(browser, start_page, form)
+        assert response.status_code == 303
+        _, page = get(browser, response["Location"])
+    assert [item for s in ReviewRun.objects.get().subjects for item in s["items"]] == [
+        str(join.pk)
+    ]
+    assert b"data-testing-answers" in page and b"data-testing-contacts" in page
+    assert b"data-row-action=" in page
     # Nothing changed, so the live read sends nothing; then it counts anew.
     live = f"{index}?live={key}.{token}"
     assert get(browser, live)[1] == b""
     ministries = reverse("admin:ministry_report")
     assert decide(admin, ministries, decide_form(join, "accept"))[0] == 200
     _, body = get(browser, live)
-    assert choices(body) == "0"
-    assert b"Review in bulk still shows the requests already decided." in body
+    assert choices(body) == ["0", "0"]
 
 
 def test_data_to_fix_counts_what_its_menu_counts(response_service, google):
