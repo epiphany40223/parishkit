@@ -1115,6 +1115,121 @@ def test_a_decision_on_a_testing_request_is_exported_as_a_live_ones_is(
     assert LIVE not in text and EARLIER not in text
 
 
+def test_a_response_between_the_reads_is_never_left_out(found, monkeypatch):
+    """A Testing export reads the texts sent before 0238 before the stored
+    requests. The Family's next response, committed between the two reads,
+    is then in both, which the capture refuses (the page says retry), never
+    in neither, which would leave its request out of the file unnoticed."""
+    from parishkit.stewardship.reports import information_testing
+
+    query = InformationQuery(disposition="all")
+    actor = user("admin@example.org").pk
+    configuration = SystemConfiguration.objects.get().active_configuration_id
+    original = information_testing.changes
+
+    def earlier_text():
+        """The Family's text from before 0238: no stored request."""
+        with unguarded():
+            AdditionalInformationItem.objects.filter(
+                submission__family_id=found.sent.family_id
+            ).delete()
+
+    def answered(before):
+        """Read the texts with the next response just before or after."""
+
+        def read(*args):
+            """``changes``, with the Family's next response around it."""
+            if before:
+                whole_answer(found.harness)
+            rows = original(*args)
+            if not before:
+                whole_answer(found.harness)
+            return rows
+
+        monkeypatch.setattr(information_testing, "changes", read)
+        document = information_testing.testing_document(
+            found.scope, query, history=False
+        )
+        monkeypatch.setattr(information_testing, "changes", original)
+        return document
+
+    earlier_text()
+    document = answered(before=True)
+    newest = AdditionalInformationItem.objects.get(
+        submission__family_id=found.sent.family_id
+    )
+    assert [(row["id"], row["text"]) for row in document["rows"]] == [
+        (str(newest.pk), WRITTEN)
+    ]
+
+    earlier_text()
+    document = answered(before=False)
+    assert [row["text"] for row in document["rows"]] == [WRITTEN, WRITTEN]
+    with web_login(), pytest.raises(DatabaseError), transaction.atomic():
+        InformationExportSnapshot.objects.create(
+            campaign_id=found.campaign_id,
+            configuration_id=configuration,
+            actor_id=actor,
+            correlation_id=uuid4(),
+            parameters={
+                "filters": query.form_values(),
+                "history": False,
+                "mode": "testing",
+                "epoch": str(found.scope.rehearsal_epoch_id),
+            },
+            document=document,
+        )
+
+
+def test_a_family_gone_from_the_data_sorts_as_sql_sorts_it(found):
+    """A stored request whose Family the ParishSoft data no longer has comes
+    last by name and first by name descending, as PostgreSQL puts NULLs; a
+    text sent before 0238 is placed among the stored ones by that order."""
+    from parishkit.stewardship.reports.information_testing import testing_document
+
+    other = (
+        FamilyCampaign.objects.filter(campaign=found.harness.campaign)
+        .exclude(pk=found.sent.family_id)
+        .order_by("family_duid")
+        .first()
+    )
+    with unguarded(), connection.cursor() as cursor:
+        # Another Family's response in the rehearsal, from before 0238: it
+        # made no stored request.
+        baseline = clone(
+            "stewardship_family_form_baseline",
+            found.sent.baseline_id,
+            family_id=other.pk,
+        )
+        before = clone(
+            "stewardship_submission",
+            found.sent.pk,
+            family_id=other.pk,
+            baseline_id=baseline,
+            prior_submission_id=None,
+            family_version=1,
+            campaign_sequence=1000 + found.sent.campaign_sequence,
+        )
+        cursor.execute(
+            "UPDATE stewardship_submission SET answers=answers||%s::jsonb WHERE id=%s",
+            [json.dumps({"additional_information": EARLIER}), before],
+        )
+        cursor.execute(
+            "DELETE FROM stewardship_snapshot_family WHERE source_key=%s AND "
+            "snapshot_id=(SELECT snapshot_id FROM stewardship_source_current)",
+            [str(found.sent.family.family_duid)],
+        )
+    for sort, texts in (
+        ("name", [EARLIER, WRITTEN]),
+        ("name_desc", [WRITTEN, EARLIER]),
+    ):
+        query = InformationQuery(disposition="all", sort=sort)
+        rows = testing_document(found.scope, query, history=False)["rows"]
+        assert [(row["text"], row["family_name"] is None) for row in rows] == [
+            (text, text == WRITTEN) for text in texts
+        ], sort
+
+
 def test_a_production_capture_is_what_it_was(found):
     """Beside the rehearsal, an export of live answers reads the live ones,
     with parameters and a document of the shape it always had."""

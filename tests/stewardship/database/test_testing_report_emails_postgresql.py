@@ -402,6 +402,101 @@ def test_a_decision_on_a_testing_request_counts_as_a_live_ones_does(answered, go
     assert [(row.item_id, row.stage) for row in rows] == [(before.pk, "to_review")]
 
 
+def test_a_handled_or_replaced_testing_request_is_no_longer_open(answered, google):
+    """As a live one, a Testing stored request Staff marked Handled, and one
+    the Family's next response replaced, are no longer open (#3151): a
+    report lists only the request that replaced it."""
+    harness, current, _morning = answered
+    item = AdditionalInformationItem.objects.get(submission=current)
+    browser, _ = signed_in()
+    for action in ("accept", "handled"):
+        with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+            response, _body = search(
+                browser,
+                reverse("admin:information_queue"),
+                decide(item.pk, str(item.version), action),
+            )
+        assert response.status_code == 200
+        item.refresh_from_db()
+    assert item.follow_up_needed and item.followed_up_at is not None
+    replaced = request_of(answer(harness, 14, EARLIER))
+    latest = request_of(answer(harness, 14, "Later words."))
+    replaced = AdditionalInformationItem.objects.get(pk=replaced)
+    assert (replaced.disposition, replaced.replacement_id) == ("superseded", latest)
+    source = SourceCurrent.objects.get(singleton=True).snapshot_id
+    later = database_now() + timedelta(hours=1)
+    with task_login(ServiceRole.WORKER, exact=True, reconnect=True):
+        rows = open_requests(counted_now(harness.campaign.pk), source, later)
+    assert [(row.item_id, row.stage) for row in rows] == [(latest, "to_review")]
+
+
+def test_a_copy_reads_the_requests_its_send_listed(answered, google):
+    """A saved copy's request page and Family links read what its send
+    listed (#3151). A copy made before #3151, Testing or not, listed a live
+    request and reads it live. A Testing copy reads its rehearsal's, and
+    only while that rehearsal counts: once it ended, its request page says
+    No longer available and links nothing."""
+    harness, current, morning = answered
+    with campaign_clock(morning):
+        report = full_report(harness)
+        preparation = allocated(harness, identifier=report)
+    assert preparation.mode == "testing"
+    snapshot = ReportEmailSnapshot.objects.get(preparation=preparation)
+    browser, _ = signed_in()
+    path = reverse("admin:report_email_send", args=[preparation.pk])
+
+    def pages(key):
+        """The copy's page and its request ``key``'s page, as text."""
+        with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+            found = [browser.get(path), browser.get(f"{path}items/{key}/")]
+        assert [page.status_code for page in found] == [200, 200]
+        return [unescape(page.content.decode()) for page in found]
+
+    def keep(blocks):
+        """Give the copy these blocks, as only the schema owner could."""
+        with unguarded(), connection.cursor() as cursor:
+            cursor.execute(
+                "UPDATE stewardship_report_email_snapshot SET blocks=%s::jsonb "
+                "WHERE id=%s",
+                [json.dumps(blocks), snapshot.pk],
+            )
+
+    # Before #3151 a Testing send listed a live request, and its entries did
+    # not say whose answers they counted.
+    live = (
+        Submission.objects.filter(campaign=harness.campaign, mode="live")
+        .order_by("family__family_duid")
+        .first()
+    )
+    with unguarded():
+        request = AdditionalInformationItem.objects.create(
+            submission=live, text=LIVE, disposition="current_actionable"
+        )
+        blocks = [
+            {key: value for key, value in entry.items() if key != "answers"}
+            for entry in json.loads(json.dumps(snapshot.blocks))
+        ]
+        (requests,) = [b for b in blocks if b["block"] == "additional_information"]
+        requests["data"]["items"][0][0] = str(request.pk)
+    keep(blocks)
+    page, item = pages(request.pk)
+    assert f"/{live.family_id}/" in page and f"/{live.family_id}/" in item
+    assert "Current actionable request" in item
+    assert reverse("admin:information_item", args=[request.pk]) in item
+
+    keep(snapshot.blocks)
+    asked = request_of(current)
+    page, item = pages(asked)
+    assert f"/{current.family_id}/" in page and "Current actionable request" in item
+    invalidate_rehearsal(campaign_id=harness.campaign.pk, admit=lambda *args: True)
+    release_rehearsal_gate(campaign_id=harness.campaign.pk, admit=lambda *args: True)
+    rehearse(harness.campaign)
+    page, item = pages(asked)
+    assert "No longer available" in item
+    assert f"/{current.family_id}/" not in page + item
+    assert reverse("admin:information_item", args=[asked]) not in item
+
+
 def post_send_now(browser, harness, report, **headers):
     """Post a row's Send now as the page's form does."""
     definition = ScheduleDefinition.objects.get(pk=report)
