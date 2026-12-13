@@ -1104,6 +1104,108 @@ put_back_first() {
     echo "$runbook#service-images-3126." >&2
     roll_back="runbook, Service images, first"
 }
+# One-off containers and the full stop (#3129; operations specification,
+# "Checks, rollout and rollback"). Cron starts two every five minutes (the
+# backup request and the off-site uploader), and the full stop refuses while
+# one runs, with web already down. They end within seconds, so `full_stop`
+# waits for them first, this long at a time.
+oneoff_wait=120
+# No try of the full stop starts later than this after the first was due:
+# the longest that waiting and trying again keep web down beyond one full stop
+# (a Docker that hangs at the last question adds that question's limit).
+full_stop_window=300
+wait_for_oneoffs() {
+    # wait_for_oneoffs SECONDS: wait until no one-off container of the project
+    # is unfinished, saying once what it waits for. It only ever asks: the
+    # container may be a backup or an upload, so nothing stops or removes it.
+    # One that is only "created" counts too, unlike in the full stop itself:
+    # `docker compose run` is about to start it. Returns 2 once SECONDS have
+    # passed (logged, PS-R-014) and 1 when Docker does not answer. The polls
+    # are counted as well, so a clock set back cannot prolong the wait.
+    local limit=$1 started elapsed names poll=0
+    started=$(date -u +%s)
+    while true; do
+        limited "$query_limit" "looking for one-off containers" docker ps --all \
+            --filter "label=com.docker.compose.project=$project" \
+            --filter "label=com.docker.compose.oneoff=True" \
+            --format '{{.State}} {{.Label "com.docker.compose.service"}}' >"$work/oneoffs" || return 1
+        names=$(awk '$1 != "exited" && $1 != "dead" { print $2 }' "$work/oneoffs" | sort -u | tr '\n' ' ')
+        [ -n "$names" ] || return 0
+        elapsed=$(( $(date -u +%s) - started ))
+        if [ "$elapsed" -ge "$limit" ] || [ "$poll" -ge "$limit" ]; then
+            echo "TIMEOUT: waiting for one-off containers of $project to end (${names% }) gave up after ${elapsed}s (limit ${limit}s)" >&2
+            return 2
+        fi
+        [ "$poll" -gt 0 ] || echo "    waiting up to ${limit}s for one-off containers to end: ${names% }"
+        sleep 2
+        poll=$((poll + 2))
+    done
+}
+full_stop() {
+    # layout_full_stop once no one-off container runs, tried up to three times
+    # in all. Returns non-zero having said why, that the site is down, and
+    # what to do next.
+    #
+    # It is tried again only after a failure that a one-off container causes
+    # by running, starting or ending meanwhile, which waiting for it and
+    # repeating cures:
+    # - `ran`: one ran at either of the full stop's two looks. Not again when
+    #   the wait has just expired: that container runs longer than this waits;
+    # - `raced`: one removed itself (`run --rm`) or started between a look and
+    #   the `docker stop` or `docker rm` that names every container, or joined
+    #   a network before its `docker network rm`.
+    # Anything else would only fail again with web down: a PostgreSQL that
+    # does not start, a layout that still differs, an answer Docker does not
+    # give, or an expired limit (a TIMEOUT: line, never matched here).
+    local began try left waited retry ran='^One-off containers of '
+    local raced='^FAILED: (stopping the other containers|removing the containers|removing network )'
+    # The full stop's refusal as it is here: web is down, an earlier try may
+    # have stopped the stores, and this function says when to repeat.
+    local said=(sed -e 's/postgres and valkey were not stopped\./this try stopped nothing./'
+        -e 's/ Repeat once they finish\.$//' "$work/full-stop.err")
+    began=$(date -u +%s)
+    left=$full_stop_window
+    for try in 1 2 3; do
+        [ "$left" -lt "$oneoff_wait" ] || left=$oneoff_wait
+        waited=0
+        wait_for_oneoffs "$left" || waited=$?
+        layout_full_stop 2>"$work/full-stop.err" && return 0
+        retry=1
+        if grep -q "$ran" "$work/full-stop.err"; then
+            [ "$waited" -ne 2 ] || retry=0
+        else
+            grep -qE "$raced" "$work/full-stop.err" || retry=0
+        fi
+        if [ "$retry" = 0 ] || [ "$try" -eq 3 ]; then break; fi
+        left=$((full_stop_window - ($(date -u +%s) - began)))
+        if [ "$left" -le 0 ]; then
+            echo "TIMEOUT: trying the full stop again gave up after $((full_stop_window - left))s (limit ${full_stop_window}s)" >&2
+            break
+        fi
+        echo "    a one-off container most likely ran, started or ended meanwhile; trying the full stop again ($((try + 1)) of 3):"
+        "${said[@]}" | sed 's/^/    | /'
+    done
+    "${said[@]}" >&2
+    echo "The full stop did not finish; caddy serves the maintenance page: the site is down." >&2
+    # No image was started in the first two cases, so nothing about them there.
+    if grep -q "$ran" "$work/full-stop.err"; then
+        echo "Let the one-off container named above end by itself, then repeat the $mode with the" >&2
+        echo "same digest. It is most likely a cron backup or upload, which takes minutes, and at" >&2
+        echo "most about two and a half hours (a backup) or four (an upload). \`docker ps\` gives its" >&2
+        echo "name, and \`docker stats --no-stream NAME\`, run twice, shows whether it still works." >&2
+        echo "Only if it really hangs, see $runbook," >&2
+        echo "\"A one-off container that does not end\"." >&2
+    elif [ "$retry" = 1 ]; then
+        echo "Most likely a one-off container (a cron backup or upload) started or ended in the" >&2
+        echo "middle of it: repeat the $mode with the same digest. If the same lines come back, see" >&2
+        echo "$runbook, Database connection sources." >&2
+    else
+        echo "Fix the cause and repeat the $mode with the same digest ($runbook," >&2
+        echo "Database connection sources)." >&2
+        put_back_first
+    fi
+    return 1
+}
 limiter_note() {
     echo "    valkey restarted: expect one \"Login rate limiter state was lost\" alert (limiter_state_lost), which clears by itself about five minutes after web starts"
 }
@@ -1189,12 +1291,7 @@ if [ "$resumed" = 1 ]; then
             echo "Could not show that postgres can start on $reference; refusing the full stop." >&2
             exit 1
         fi
-        if ! layout_full_stop; then
-            echo "The full stop did not finish; caddy serves the maintenance page. Fix the cause and repeat" >&2
-            echo "(a one-off container that still ran: wait a minute)." >&2
-            put_back_first
-            exit 1
-        fi
+        full_stop || exit 1
         limiter_note
     fi
 fi
@@ -2336,13 +2433,7 @@ if [ -n "$changes$postgres_move" ]; then
     for move in "$postgres_move" "$valkey_move"; do
         [ -z "$move" ] || echo "    $move"
     done
-    if ! layout_full_stop; then
-        echo "The full stop did not finish; caddy serves the maintenance page. Fix the cause" >&2
-        echo "(a one-off container that still ran: wait a minute) and repeat the $mode with" >&2
-        echo "the same digest ($runbook, Database connection sources)." >&2
-        put_back_first
-        exit 1
-    fi
+    full_stop || exit 1
     echo "    postgres and valkey run with the rendered networks and command"
 elif [ -n "$valkey_move" ]; then
     step "3. Recreating valkey on its new image (postgres keeps running)"

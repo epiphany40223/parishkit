@@ -640,8 +640,47 @@ runbook's
 [database connection sources](../../../guides/stewardship-deployment-runbook.md#database-connection-sources-2111)
 section says how to tell success from failure.
 
+**Waiting for one-off containers**
+([#3129](https://github.com/epiphany40223/parishkit/issues/3129)). Cron starts
+two one-off containers every five minutes (the backup request and the off-site
+uploader), and the full stop comes with web already down, so a refusal there
+keeps the site down until somebody repeats the run. The upgrade's host half
+therefore waits before each full stop, after step 3 and when it finishes an
+earlier run's:
+
+- It waits up to two minutes for every unfinished one-off container of the
+  project to end, and says once which it waits for. "Unfinished" includes one
+  that is only created, since `docker compose run` is about to start it. An
+  expired wait is logged with what, the limit and the elapsed time. The full
+  stop is tried even then, since it looks for itself.
+- A full stop that fails because a one-off container ran, started or ended
+  meanwhile is tried again after another wait, three times in all: one ran at
+  either look, one removed itself before the script stopped or removed the
+  containers, or one had joined a network the script removes. A container that
+  outlived the wait and still runs ends the run at once. No other failure
+  is tried again (a PostgreSQL that does not start, a layout that still
+  differs, any expired limit), because it would fail again with web down.
+- No try starts later than five minutes after the first was due, which the
+  waits count toward. So web is down at most five minutes longer than one full
+  stop takes, plus one unanswered question to Docker if Docker itself hangs.
+- A one-off container that runs is never stopped, killed or removed to make
+  way: it may be a backup or an upload. One narrow case is left
+  ([#3132](https://github.com/epiphany40223/parishkit/issues/3132)): the full
+  stop takes one that is only created for finished, so one that cron creates
+  in the instant before the full stop's own look can still be stopped, with 60
+  seconds of grace.
+- When a container does not end, the refusal says that the site is down, how
+  long a backup or an upload may take, how to see whether it still works, and
+  to repeat the run with the same digest once it has ended. The runbook's
+  [a one-off container that does not end](../../../guides/stewardship-deployment-runbook.md#a-one-off-container-that-does-not-end)
+  section says what to do about one that really hangs.
+
+An upgrade that needs no full stop, a moved Valkey included, does none of this.
+
 `pk-restore` runs the same comparison and full stop (one block of shell
-shared with the upgrade, kept identical by a test) in its step 7, right
+shared with the upgrade, kept identical by a test; the waiting above is the
+upgrade's alone, because a restore refuses before it stops anything while the
+backup cron jobs are enabled) in its step 7, right
 after `retarget-image` and the pull and before `revoke-automation-sessions`
 and `restore-begin` need the `admin-recovery` network: a set rendered
 before this change (whose step 5 or running deployment started PostgreSQL
@@ -1361,7 +1400,8 @@ difference. (Docker calls a container that keeps crashing running.)
 - *After the retarget*, with every online service stopped and the pre-upgrade
   backup taken, a moved PostgreSQL takes the
   [full stop](#checks-rollout-and-rollback) a layout change takes (once, when
-  both apply), which recreates Valkey with it. A moved Valkey alone is
+  both apply, and after the same wait for one-off containers), which recreates
+  Valkey with it. A moved Valkey alone is
   recreated alone while PostgreSQL keeps running, which takes about ten
   seconds: nothing that signs in to it runs, no one-off has a route to it,
   and its data is a bind mount. What runs is then compared again, and a
