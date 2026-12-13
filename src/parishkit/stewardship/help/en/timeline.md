@@ -42,7 +42,7 @@ While the site is in [Testing mode](help:glossary#testing-mode) and the
 campaign has a Testing rehearsal, every tab shows the rehearsal's records,
 and a notice above the tabs says so. Going live deletes them. You can't
 review Testing answers yet, so their tabs offer no action icons. The export
-still holds the Production timeline only.
+holds the rehearsal's timeline, and its name and the file say Testing.
 
 ## Fill in the form for the Family {#open-form}
 

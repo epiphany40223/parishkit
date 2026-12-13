@@ -8,7 +8,6 @@ phase: during
 covers:
   - src/parishkit/stewardship/accounts/templates/stewardship/information-worklist-export.html
   - src/parishkit/stewardship/accounts/templates/stewardship/information-worklist-filters.html
-  - src/parishkit/stewardship/accounts/templates/stewardship/components/testing-export-reason.html
 ---
 
 Each row is what one Family wrote on its form, with its
@@ -47,5 +46,7 @@ together. To add every Staff decision, tick
 While the site is in [Testing mode](help:glossary#testing-mode) and the
 campaign has a Testing rehearsal, the list shows that rehearsal's requests,
 and a notice above the table says so. Going live deletes them. You can't
-decide or export Testing requests yet, so their rows have no action buttons.
-You can still open a request's own page.
+decide Testing requests yet, so their rows have no action buttons.
+
+You can open a request's own page, and export the list: the file's name and
+the file say Testing.

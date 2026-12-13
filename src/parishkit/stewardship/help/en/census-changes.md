@@ -13,7 +13,6 @@ covers:
   - src/parishkit/stewardship/accounts/templates/stewardship/census-worklist-member-correct.html
   - src/parishkit/stewardship/accounts/templates/stewardship/census-worklist-value.html
   - src/parishkit/stewardship/accounts/templates/stewardship/components/census-address-editor.html
-  - src/parishkit/stewardship/accounts/templates/stewardship/components/testing-export-reason.html
 ---
 
 Each row is one detail a Family changed, with its
@@ -107,6 +106,8 @@ choose **Withdraw** on its row.
 While the site is in [Testing mode](help:glossary#testing-mode) and the
 campaign has a Testing rehearsal, the list shows that rehearsal's changes,
 and a notice above the table says so. Going live deletes them. You can't
-decide or export Testing changes yet, so their rows have no action buttons,
-and **Update ParishSoft** is greyed out: Testing changes are never written
-to ParishSoft.
+decide Testing changes yet, so their rows have no action buttons, and
+**Update ParishSoft** is greyed out: Testing changes are never written to
+ParishSoft.
+
+You can export them: the file's name and the file say Testing.

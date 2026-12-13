@@ -10,7 +10,6 @@ covers:
   - src/parishkit/stewardship/accounts/templates/stewardship/ministry-worklist-edit.html
   - src/parishkit/stewardship/accounts/templates/stewardship/ministry-worklist-export.html
   - src/parishkit/stewardship/accounts/templates/stewardship/ministry-worklist-filters.html
-  - src/parishkit/stewardship/accounts/templates/stewardship/components/testing-export-reason.html
 ---
 
 When a Family asks to join or leave a Ministry, the request waits here until
@@ -100,11 +99,13 @@ Staff person.
 While the site is in [Testing mode](help:glossary#testing-mode) and the
 campaign has a Testing rehearsal, the list and each request's page show that
 rehearsal's requests, and a notice says so. Going live deletes them. You
-can't decide, record or download Testing requests yet, so their rows have no
-action buttons and a request's form is greyed out.
+can't decide or record Testing requests yet, so their rows have no action
+buttons and a request's form is greyed out.
 
-On Testing requests, a Ministry leader sees only the contact details the
-Member has published in ParishSoft.
+You can download them: the file's name and the file say Testing.
+
+On Testing requests and in their file, a Ministry leader sees only the
+contact details the Member has published in ParishSoft.
 
 ## Related {#related}
 

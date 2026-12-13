@@ -5,8 +5,6 @@ summary: Decide each Family's pledge, then type the accepted ones into ParishSof
 pages: [pledges_to_enter]
 roles: [administrator, staff]
 phase: during
-covers:
-  - src/parishkit/stewardship/accounts/templates/stewardship/components/testing-export-reason.html
 ---
 
 Each row is one Family's current pledge, with its
@@ -65,4 +63,6 @@ If the Family asks you to change it, choose **Open form** beside its code on
 While the site is in [Testing mode](help:glossary#testing-mode) and the
 campaign has a Testing rehearsal, the list shows that rehearsal's pledges,
 and a notice above the table says so. Going live deletes them. You can't
-decide or export Testing pledges yet, so their rows have no action buttons.
+decide Testing pledges yet, so their rows have no action buttons.
+
+You can export them: the file's name and the file say Testing.
