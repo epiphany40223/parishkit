@@ -20,6 +20,7 @@ import json
 import re
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from uuid import uuid4
 
@@ -33,6 +34,8 @@ from parishkit.stewardship.accounts import go_live_commands, go_live_views
 from parishkit.stewardship.accounts.models import PortalUser
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 from parishkit.stewardship.audit.models import AuditContext
+from parishkit.stewardship.campaigns import cleanup_tasks
+from parishkit.stewardship.campaigns.cleanup_batches import apply_checkpoint
 from parishkit.stewardship.campaigns.cleanup_catalog import (
     EXPORT_CAPTURES,
     any_testing_record_left,
@@ -43,6 +46,10 @@ from parishkit.stewardship.campaigns.cleanup_tasks import cleanup_handler
 from parishkit.stewardship.campaigns.credential_models import FamilyCampaign
 from parishkit.stewardship.campaigns.production_models import (
     ProductionTransitionRequest,
+)
+from parishkit.stewardship.campaigns.read_guards import (
+    READ_NAMESPACE,
+    campaign_lock_key,
 )
 from parishkit.stewardship.campaigns.rehearsals import (
     invalidate_rehearsal,
@@ -55,6 +62,7 @@ from parishkit.stewardship.jobs.models import TaskRun
 from parishkit.stewardship.jobs.queues import WorkQueue
 from parishkit.stewardship.jobs.storage import change_run, enqueue
 from parishkit.stewardship.reports import export_tasks
+from parishkit.stewardship.reports.directories import NoRehearsal
 from parishkit.stewardship.reports.export_models import (
     ExportAttempt,
     ExportCancellation,
@@ -388,8 +396,11 @@ def test_stored_exports_hold_the_rehearsal_and_say_so(
         if kind == "financial":
             assert "2222" in text
         if kind == "participation":
-            # One Family of the rehearsal's, whose pledge is the latest.
+            # One Family of the rehearsal's, whose pledge is the latest; the
+            # Summary is the rehearsal's as well as the daily rows.
             assert "2222" in text
+            if fmt == "csv":
+                assert "Summary,Population,Annual pledges,2222.00" in text, text
         for other in ("1111", "3333", EARLIER, LIVE):
             assert other not in text, (kind, other)
         with task_login(ServiceRole.WEB, exact=True, reconnect=True):
@@ -661,6 +672,29 @@ def test_an_ended_rehearsals_export_is_refused(found, google, root, settings):
     assert ExportRequest.objects.count() == before
 
 
+def test_a_capture_outlives_all_but_its_last_request(found, google, root, monkeypatch):
+    """Requests sharing a capture can fall in different batches: the capture
+    goes with the last of them, so no batch breaks the others' reference."""
+    admin, _signed = signed_in()
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        first = queue(admin, *stored_posts(found)[0][1:])
+    render(found, root, first)
+    with unguarded():
+        for _ in range(2):
+            clone(
+                "stewardship_export_request",
+                first.pk,
+                request_key=uuid4(),
+                task_id=uuid4(),
+            )
+    # Two records a batch, so three requests are never all in one.
+    monkeypatch.setattr(
+        cleanup_tasks, "apply_checkpoint", partial(apply_checkpoint, maximum=2)
+    )
+    assert go_live(found, root).state == "cleanup_complete"
+    assert not any(records().values())
+
+
 def ready_export(request, service, campaign):
     """An Additional information export of a ready campaign's rehearsal,
     queued by its signed-in Administrator."""
@@ -863,6 +897,43 @@ def test_start_waits_only_for_a_file_being_removed(ready_cleanup, root):
         )
     with web_login():
         assert start(ready_cleanup).state == "cleanup_queued"
+
+
+def test_a_download_being_read_holds_its_files_removal(found, google, root):
+    """The cleanup waits for a reader of the campaign's files, such as a
+    download, before it removes any; nothing is deleted meanwhile."""
+    admin, _signed = signed_in()
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        request = queue(admin, *stored_posts(found)[0][1:])
+    render(found, root, request)
+    reader = connection.copy()
+    try:
+        with reader.cursor() as cursor:
+            cursor.execute(
+                "SELECT pg_advisory_lock_shared(%s,%s)",
+                [READ_NAMESPACE, campaign_lock_key(found.campaign_id)],
+            )
+        transition = go_live(found, root)
+    finally:
+        reader.close()
+    assert transition.state == "cleanup_retry_wait" and files(root)
+    assert ExportRequest.objects.filter(pk=request.pk).exists()
+
+
+def test_a_financial_export_names_the_open_rehearsal(found):
+    """An ended rehearsal's scope is refused with the reason the page shows,
+    before SQL refuses the capture."""
+    with web_login(), pytest.raises(NoRehearsal):
+        create_financial_export(
+            found.harness.service.store,
+            user("admin@example.org").pk,
+            campaign_id=found.campaign_id,
+            query=FinancialQuery(scope="historical"),
+            format="csv",
+            browser_timezone="UTC",
+            request_key=uuid4(),
+            scope=found.earlier,
+        )
 
 
 def test_no_record_goes_before_its_file(found, google, root, tmp_path):
