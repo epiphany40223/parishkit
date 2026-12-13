@@ -2804,6 +2804,10 @@ def swap_pending():
         # 0228's function (#3018), which a full migration in the test creates
         # again; ``finally`` reinstalls the file last.
         cursor.execute("DROP FUNCTION public.stewardship_pledges_authorized_v1(uuid)")
+        # 0232's (#3151) too, with the retention triggers that call it.
+        cursor.execute(
+            "DROP FUNCTION public.stewardship_review_record_retention_v1() CASCADE"
+        )
         for statement in (
             *before_bounce_report(),
             *before_digest_funnel_charts(),
@@ -2948,6 +2952,21 @@ def swap_pending():
             module = sys.modules[
                 loader.disk_migrations[
                     ("stewardship_campaigns", "0026_testing_before_start")
+                ].__module__
+            ]
+            cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
+            # 0232 (#3151) after everything: the reruns above put back the
+            # review tables' guards with their DELETE and 0215's cleanup
+            # functions without the review categories. Its one created
+            # function is dropped first, with its triggers; each other
+            # statement can run again.
+            cursor.execute(
+                "DROP FUNCTION IF EXISTS "
+                "public.stewardship_review_record_retention_v1() CASCADE"
+            )
+            module = sys.modules[
+                loader.disk_migrations[
+                    ("stewardship_campaigns", "0027_testing_review_cleanup")
                 ].__module__
             ]
             cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))

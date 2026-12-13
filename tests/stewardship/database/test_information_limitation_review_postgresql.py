@@ -45,6 +45,7 @@ from parishkit.stewardship.responses.models import (
 )
 
 from .auth_builders import signed_in
+from .earlier_guards import put_back_delete_guards
 from .response_builders import activate_response_service, answers_for, respond, start
 from .role_grants import web_login
 from .task_logins import task_login
@@ -780,7 +781,9 @@ def test_migration_0151_check_refuses_the_previous_guard(response_service, googl
     with transaction.atomic(), connection.cursor() as cursor:
         # 0158 (#1889) has since replaced the guard without the Ignored
         # answer's note this check looks for, so it runs on 0151's own body,
-        # rolled back with the rest.
+        # rolled back with the rest, and with the guard's DELETE (0232,
+        # #3151, moved it).
+        put_back_delete_guards(cursor)
         cursor.execute(own)
         cursor.execute(check)  # 0151's definition passes.
         with pytest.raises(DatabaseError, match="Migration 0151"), transaction.atomic():

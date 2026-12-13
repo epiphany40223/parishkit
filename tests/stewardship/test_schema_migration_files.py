@@ -728,6 +728,9 @@ FROZEN = {
     "0231_testing_before_start.sql": (
         "ad76e7a11863fba5dc8606d3e1e62c5066f84fc54d376cb66575b4f882a1a791"
     ),
+    "0232_testing_review_cleanup.sql": (
+        "b1ec4f421fcc7e99a10c1c12d7ebf07c09fe31b87ca1b51ebe0a024c96ee57d2"
+    ),
 }
 
 

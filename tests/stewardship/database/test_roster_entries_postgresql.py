@@ -29,6 +29,7 @@ from parishkit.stewardship.workflows.review import undo_entered
 from parishkit.stewardship.workflows.roster import set_roster_entered
 
 from .auth_builders import signed_in
+from .earlier_guards import put_back_delete_guards
 from .task_logins import task_login
 from .test_export_views_postgresql import restricted_download_pool
 from .test_information_followup_postgresql import search
@@ -393,10 +394,12 @@ class Rollback(Exception):
 
 def test_migration_self_check_refuses_a_database_without_the_guards():
     """The DO block fails once the guard trigger is gone; the whole file,
-    run on a database without its objects, installs them."""
+    run on a database without its objects, installs them. Each runs with the
+    guard as 0061 made it (0232, #3151, moved its DELETE), rolled back."""
     text = FROZEN.read_text(encoding="utf-8")
     check = re.search(r"^DO \$check\$.*?\$check\$;", text, re.M | re.S)[0]
-    with connection.cursor() as cursor:
+    with transaction.atomic(), connection.cursor() as cursor:
+        put_back_delete_guards(cursor)
         cursor.execute(check)
         with (
             pytest.raises(DatabaseError, match="not guarded as declared"),
@@ -415,6 +418,7 @@ def test_migration_self_check_refuses_a_database_without_the_guards():
             )
             cursor.execute(text)
             raise Rollback
+        transaction.set_rollback(True)
 
 
 # The rule before the reviewed Family form (#1705): forms drawn before
