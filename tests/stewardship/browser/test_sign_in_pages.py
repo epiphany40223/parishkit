@@ -18,7 +18,7 @@ import pytest
 from . import sign_in_components as pages
 from .test_admin_notices import open_page
 from .test_components import axe_violations
-from .waits import styled, visible
+from .waits import eventually, styled, visible
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -238,9 +238,7 @@ def test_the_card_names_the_parish_at_its_top(
         }
         return
     # Wait for the file, so the drawn size is the logo's own.
-    page.wait_for_function(
-        "() => document.querySelector('main .brand img').naturalWidth > 0"
-    )
+    eventually(page, "document.querySelector('main .brand img').naturalWidth > 0")
     found = page.evaluate(BRAND)
     assert found["words"] == words
     assert found["above"] and found["first"] and found["centred"]
