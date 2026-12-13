@@ -3014,6 +3014,24 @@ is marked Testing. In Production the Users page's
 [Last emailed](../admin-portal/spec.md#email-ministry-leaders) does not count
 it.
 
-An export made in Testing is not in the inventory:
-its file and saved capture end with its download window
-([point-in-time exports](../operations/spec.md#point-in-time-exports)).
+An export made from Testing answers is found by the rehearsal its
+parameters name
+([Testing answers in an export](../reports/spec.md#testing-answers-in-an-export)),
+whatever its download window
+([point-in-time exports](../operations/spec.md#point-in-time-exports)), and
+is one cleanup category, its request
+(frozen migration 0237). Deleting the request deletes in the same step its
+attempts, its file's receipt, its download grants and their uses, its
+cancellation, its discard record and its capture (a capture two requests
+share goes with the last). They are one unit rather than a category each
+because a download can still add a grant, and the discard of an ended export
+its record, after the inventory is sealed. The worker removes the files
+first (`campaigns/cleanup_tasks.py`), so no file outlives its record; a file
+it cannot remove stops the cleanup, which is tried again like a failed
+batch. Start go-live waits for a file still being made or removed ("Wait
+until the files being made from Testing answers are finished."), and
+exports are held from then on. The final check asks for the requests, and
+for a capture left without one. The export's task runs stay, as every task's
+do: they name no Family and no answer. This replaced letting such a file
+end with its download window. An export of live answers made while the site
+was in Testing is not selected.

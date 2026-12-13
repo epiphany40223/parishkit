@@ -2150,11 +2150,11 @@ makes):
   fields](../ui-conventions/spec.md#conditional-fields)); a follow-up page's
   form is drawn unavailable, described by the notice. A Cannot contribute
   row on Limitations keeps its Open in Pledges link, which decides nothing.
-- The export is unavailable, its buttons described by the line "Testing
-  answers can't be exported yet." under them: a file of Testing answers
-  would not say so yet. A Ministry leader's
+- The export holds the Testing answers the list shows, and its file says so
+  ([Testing answers in an export](../reports/spec.md#testing-answers-in-an-export)),
+  a Ministry leader's Step 1 on
   [My review work](../admin-portal/spec.md#a-ministry-leaders-my-review-work)
-  draws its Step 1 download the same way, with the same line.
+  included.
 - On Census changes, **Update ParishSoft** is unavailable, described by
   "Unavailable in Testing.": Testing answers are never written to
   ParishSoft. Its page, whose own Testing gate writes nothing, is opened
@@ -2167,8 +2167,7 @@ makes):
   decision service and the follow-up save read live items only, a decision
   posted to Limitations (whose items are named by DUIDs) or Additional
   information (whose Testing requests are no stored items) is refused
-  before anything is read, and a download is refused (409) while the page
-  lists Testing answers.
+  before anything is read.
 - The menu's badges and My review work still count live items: they count
   work a person can do, and Testing items offer none yet.
 

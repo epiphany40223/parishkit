@@ -2172,9 +2172,8 @@ shows once and the heading reads "Step 1: Download the requests":
    menu greys Review in bulk out, both buttons are unavailable, with the
    menu's reason right under them: no download can start, so the row
    keeps no status line. While the site is in Testing mode with a Testing
-   rehearsal both are unavailable in the same way, with the review
-   worklists' line, "Testing answers can't be exported yet."
-   ([Testing answers on a worklist](../review-pipeline/spec.md#testing-answers-on-a-worklist),
+   rehearsal the file holds the rehearsal's requests and says so
+   ([Testing answers in an export](../reports/spec.md#testing-answers-in-an-export),
    [#3151](https://github.com/epiphany40223/parishkit/issues/3151)).
 2. **Review the requests.** One line saying that either choice does the
    whole review, because both show the same requests and details, then
