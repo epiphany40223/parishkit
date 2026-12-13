@@ -393,7 +393,11 @@ SNAPSHOT_AFFINITY = {
     "confirmed campaign, second half": (
         15,
         _modules(
-            "go_live_check", "go_live_cleanup", "go_live_confirm", "testing_pause"
+            "go_live_check",
+            "go_live_cleanup",
+            "go_live_confirm",
+            "testing_exports",
+            "testing_pause",
         ),
     ),
     # The scheduled campaign: ready_cleanup, ready_links and the confirmed
