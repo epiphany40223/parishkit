@@ -636,6 +636,18 @@ fieldset.editor-mode > legend { float: left; margin: 0; padding: 0; font-size: v
    time's start panel) keeps its own sheet's look (#2776 review). */
 .page section.panel[data-live-status="configuration"] { padding: var(--s4); }
 .page section.panel[data-live-status="configuration"] > h2 { margin: 0 0 var(--s2); font-size: var(--text-base); }
+/* A Background task's status panel (background-task-status.html), a classic
+   panel as the one above: its lines evenly spaced, the last one clear of the
+   hidden follow-up link after it, the stage boxes clear of the heading, a
+   notice as wide as the panel, and the spinner beside its words on a phone,
+   never alone on the line above them. The running line's help is as wide
+   too, so it keeps a line of its own below short words and long ones, and
+   the panel keeps its height as the words change (#3074). */
+[data-live-status="task"] > p { margin-bottom: 0; }
+[data-live-status="task"] > .stage-boxes { margin-top: var(--s3); }
+[data-live-status="task"] > .notice, [data-live-status="task"] > .live-running > .help { max-width: none; }
+[data-live-status="task"] > .live-running > strong { max-width: calc(100% - 1rem - var(--s2)); }
+[data-live-status="task"] > .live-running > br { display: none; }
 /* A change's outcome in words with the family's status colours, after the
    still-running line (above), and the step it leads to. */
 .live-done { color: var(--success); }

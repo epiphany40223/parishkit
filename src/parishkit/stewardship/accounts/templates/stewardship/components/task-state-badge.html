@@ -1,0 +1,8 @@
+{% load i18n static %}{% comment %}
+  A background task's state as the family's badge (UI-R-022): its words
+  (task-state.html), an icon only that state has, and its colour. Work the
+  system is getting over by itself (waiting to try again, stopped and
+  recovering) is a warning; only Failed, which waits for a person, is red.
+  Running shows the one spinner (UI-R-023), except in a task's history
+  (past), where the row is a record and nothing is under way.
+{% endcomment %}<span class="badge badge-{% if state == 'running' %}info{% elif state == 'succeeded' %}success{% elif state == 'failed' %}danger{% elif state == 'retry_wait' or state == 'abandoned' %}warning{% else %}neutral{% endif %}">{% if state == 'running' and not past %}{% include "stewardship/components/spinner.html" %}{% else %}<svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-{% if state == 'queued' %}clock{% elif state == 'running' %}play{% elif state == 'retry_wait' %}timeout{% elif state == 'abandoned' %}interrupted{% elif state == 'succeeded' %}ok{% elif state == 'failed' %}error{% elif state == 'cancelled' %}stop{% else %}unset{% endif %}"/></svg>{% endif %}{% include "stewardship/task-state.html" %}</span>

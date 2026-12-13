@@ -101,6 +101,7 @@ from .automation_components import POSTS as AUTOMATION_POSTS
 from .automation_components import SLOW_GETS as AUTOMATION_SLOW_GETS
 from .automation_components import canonical
 from .automation_components import components as automation_components
+from .background_components import components as background_components
 from .backup_test_components import components as backup_test_components
 from .backup_test_components import posts as backup_test_posts
 from .branding_components import POSTS as BRANDING_POSTS
@@ -2285,6 +2286,7 @@ def component_responses():
     responses.update(integration_gate_components(context, admin))
     responses.update(send_progress_components(context, admin))
     responses.update(send_history_components(context, admin))
+    responses.update(background_components(context, admin))
     responses.update(system_health_components(context, admin))
     responses.update(restore_review_components(context, admin))
     responses.update(held_emails_components(context, admin))

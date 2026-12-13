@@ -1,11 +1,13 @@
-{% extends 'stewardship/admin-base.html' %}{% load i18n %}
+{% extends 'stewardship/admin-page.html' %}{% load i18n static %}{# A converted page (#3074): its heading on the base's heading line and the refusal in one family notice. It keeps role="alert", which announces it when a command sent in place is refused and ui-v1.js shows this answer whole. #}
 {% block title %}{% translate "Delivery action unavailable" %}{% endblock %}
-{% block content %}<section class="flow panel">
-  <h1>{% translate "Delivery action unavailable" %}</h1>
-  <p class="notice notice-error" role="alert">{{ message }}</p>
-  <p>{% translate "Review the latest status before trying again; what you submitted is not shown here." %}</p>
-  {% if back %}<p><a href="{{ back }}">{% translate "Return to the previous page" %}</a></p>{% endif %}
-  <p><a href="{% url 'admin:deliveries' %}">{% translate "Review sent mail" %}</a></p>
-  <p><a href="{% url 'admin:background' %}">{% translate "Review background work" %}</a></p>
-  <p><a href="{% url 'admin:login' %}">{% translate "Sign in again" %}</a></p>
-</section>{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-background.css' %}">{% endblock %}
+{% block heading %}{% translate "Delivery action unavailable" %}{% endblock %}
+{% block content %}
+<div class="background-page">
+<div class="notice notice-danger"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg><div class="notice-body"><p role="alert">{{ message }}</p></div></div>
+<p>{% translate "Review the latest status before trying again; what you submitted is not shown here." %}</p>
+{% if back %}<p><a href="{{ back }}">{% translate "Return to the previous page" %}</a></p>{% endif %}
+<p><a href="{% url 'admin:deliveries' %}">{% translate "Review sent mail" %}</a></p>
+<p><a href="{% url 'admin:background' %}">{% translate "Review background work" %}</a></p>
+<p><a href="{% url 'admin:login' %}">{% translate "Sign in again" %}</a></p>
+</div>{% endblock %}

@@ -307,6 +307,29 @@ decides by a page's base template:
     five slots. A long value wraps in its cell, and a table too wide for
     the page scrolls in its own box
     ([UI-R-030](../../ui-conventions/spec.md#tables)).
+- **Background work tells its states by badge.** On the converted base
+  ([#3074](https://github.com/epiphany40223/parishkit/issues/3074)) every
+  state choice, sort, page size, update and Retry of
+  [Background work](../admin-portal/spec.md#background-indicators) and a
+  task's page works as before, and the export cleanup's and the delivery
+  commands' error pages are one family danger notice each, with the ways on
+  below it:
+  - Each State cell is a family badge: the state's words, unchanged, beside
+    an icon of its own, so no two states differ by colour alone
+    ([UI-R-022](../../ui-conventions/spec.md#buttons-and-status)). Waiting
+    to start and Cancelled are neutral, Running the accent, Waiting to try
+    again and Stopped unexpectedly the warning colour, Finished
+    successfully the success colour, and Failed the danger colour. Running
+    draws the working spinner in the list, but a still icon in a task's
+    history, whose rows are over.
+  - Both tables fit their box in a window 1280 px wide or more. A long name
+    wraps in its cell and a long state in its badge, and a narrower window
+    or larger text scrolls the table in its own box
+    ([UI-R-030](../../ui-conventions/spec.md#tables)). With no row, the line
+    saying why keeps to the part of the box in sight, so it is read without
+    scrolling.
+  - A task's status panel keeps its classic parts until every page that
+    draws it has converted.
 - **Help moves page by page**, apart from the base template; see
   [help](#help).
 - A page converts whole, in one pull request. A test lists the converted
