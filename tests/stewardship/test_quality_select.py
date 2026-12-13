@@ -3646,6 +3646,43 @@ def test_path_refusals_lets_only_unnamed_paths_through(tmp_path):
     assert qs.path_refusals(tmp_path, passing, known) is None
 
 
+@pytest.mark.parametrize(
+    ("source", "named"),
+    [
+        # Code that loads, runs or reads the file.
+        ("import page_parts\n", True),
+        ("from tests.stewardship.browser import page_parts\n", True),
+        ("from tests.stewardship.browser.page_parts import X\n", True),
+        ("from .page_parts import X as Y\n", True),
+        ('NAME = "tests.stewardship.browser.page_parts"\n', True),
+        ('PATH = ROOT / "browser" / "page_parts.py"\n', True),
+        ('PATH = f"{ROOT}/browser/page_parts.py"\n', True),
+        ('COMMAND = [b"python", b"page_parts.py"]\n', True),
+        ('start("import page_parts")\n', True),
+        # Prose, or a name that is not the file's.
+        ("# See page_parts.py.\n", False),
+        ('"""Serves what page_parts.py posts."""\n', False),
+        ('def f():\n    "Like page_parts."\n    b"page_parts.py"\n', False),
+        ("def page_parts():\n    page_parts = 1\n", False),
+        ("from .page_parts_postgresql import X\n", False),
+        ('NAME = "test_page_parts"\n', False),
+    ],
+)
+def test_only_code_that_may_load_or_read_a_file_names_it(tmp_path, source, named):
+    """A database test names a browser-tree helper by an import or a string
+    in its code, as a whole word; a comment, a docstring, a function or
+    variable of that name or a longer name does not count (#3159)."""
+    user, helper = (
+        f"{DB}/test_a_postgresql.py",
+        "tests/stewardship/browser/page_parts.py",
+    )
+    for name, text in {user: source, helper: "X = 1\n"}.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(text)
+    refused = qs.path_refusals(tmp_path, [helper], lambda: frozenset({user}))
+    assert refused == ([f"{helper}, which {user} names"] if named else [])
+
+
 def test_path_refusals_refuse_symlinks_and_their_targets(tmp_path):
     """pytest collects a linked file under the link's name, which no rule
     follows: a database-tree link to a non-database test module runs that
@@ -3845,13 +3882,14 @@ def test_real_tree_measured_qualifying_diff_runs_only_the_carriers(tmp_path):
     """On the real tree, the third shadow report's qualifying diffs (#3047,
     #3049: styles, a spec, browser tests and the non-database test module
     test_converted_sheet_rules.py, which only test_quality_select.py names)
-    still run only the carriers (#2844 review 2), but for #3049's
-    test_report_email_editor.py: its stem is part of four database test
-    modules' text, so it keeps every job (the fix's verification)."""
+    still run only the carriers (#2844 review 2). So does #3049's
+    test_report_email_editor.py: four database test modules import
+    test_report_email_editor_postgresql, a longer name (#3159)."""
     diff = [
         "docs/specs/stewardship/ui-conventions/spec.md",
         "src/parishkit/stewardship/accounts/static/stewardship/stewardship-parts.css",
         "tests/stewardship/browser/test_refused_admin_fields.py",
+        "tests/stewardship/browser/test_report_email_editor.py",
         "tests/stewardship/test_converted_sheet_rules.py",
     ]
     for path in diff:
@@ -3860,11 +3898,6 @@ def test_real_tree_measured_qualifying_diff_runs_only_the_carriers(tmp_path):
     assert qs.empty_selection(own["refined"][0])
     assert own["refused_paths"] == []
     assert qs.carriers_only(own, "pull_request", 29)[0] == list(range(3, 12))
-    editor = "tests/stewardship/browser/test_report_email_editor.py"
-    own = real_tree_own(tmp_path / "editor", [*diff, editor])
-    assert qs.empty_selection(own["refined"][0])
-    assert [why.partition(",")[0] for why in own["refused_paths"]] == [editor]
-    assert qs.carriers_only(own, "pull_request", 29)[0] == []
 
 
 def test_real_tree_help_topic_keeps_every_shard_job(tmp_path):

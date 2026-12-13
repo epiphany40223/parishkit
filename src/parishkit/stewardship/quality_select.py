@@ -4395,27 +4395,34 @@ def empty_selection(selection):
     )
 
 
-def _literals(text):
-    """A Python source's string constants, joined by NULs, docstrings left out.
+def _code_names(text):
+    """What a Python source's code may load or read by name: two strings.
 
-    Code names a file other than a module in a string (a path, a file name,
-    a glob); a docstring, a bare string statement or a comment names one
-    only in prose, as ``docs/specs/.../spec.md`` does in many test
-    docstrings. A NUL never occurs in a path, so no name spans two strings.
+    The first joins its imports' names by NULs (each module and each name
+    taken from one), the second its string and bytes constants. Code names
+    a file in one of these only: a module in an import or in a string
+    (``import_module("test_x")``), any file in a string (a path, a file
+    name, a glob). A comment, a docstring or another bare string statement
+    names one only in prose, as ``docs/specs/.../spec.md`` does in many test
+    docstrings, and a function or variable may share a module's name; none
+    of these count (#3159). A NUL never occurs in a path, so no name spans
+    two entries.
     """
     tree = ast.parse(text)
-    prose = {
-        id(node.value)
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)
-    }
-    return "\0".join(
-        node.value
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Constant)
-        and isinstance(node.value, str)
-        and id(node) not in prose
-    )
+    imports, strings, prose = [], [], set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            imports.append(getattr(node, "module", None) or "")
+            imports.extend(alias.name for alias in node.names)
+        elif isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant):
+            # ast.walk visits a statement before the constant it holds.
+            prose.add(id(node.value))
+        elif isinstance(node, ast.Constant) and id(node) not in prose:
+            if isinstance(node.value, bytes):
+                strings.append(node.value.decode("latin-1"))
+            elif isinstance(node.value, str):
+                strings.append(node.value)
+    return "\0".join(imports), "\0".join(strings)
 
 
 def _link_targets(root):
@@ -4443,17 +4450,21 @@ def _link_targets(root):
 def _namer(sources, path):
     """The first of ``sources`` that names ``path``, or None.
 
-    ``sources`` maps each file to its text and its strings (``_literals``).
-    Python is named by its stem anywhere in the text, any file by its file
-    name in a string.
+    ``sources`` maps each file to its imports and its strings
+    (``_code_names``). Python is named by its stem as a whole word in
+    either (``test_x`` does not name ``test_x_postgresql``), any file by its
+    file name anywhere in a string.
     """
     pure = PurePosixPath(path)
-    if pure.suffix == ".py":
-        for item, (text, _) in sources.items():
-            if item != path and pure.stem in text:
-                return item
-    for item, (_, strings) in sources.items():
-        if item != path and pure.name in strings:
+    # The word search is slow, so a plain search comes first.
+    stem = pure.stem if pure.suffix == ".py" else None
+    word = re.compile(rf"(?<!\w){re.escape(pure.stem)}(?!\w)")
+    for item, texts in sources.items():
+        if item == path:
+            continue
+        if stem and any(stem in text and word.search(text) for text in texts):
+            return item
+        if pure.name in texts[1]:
             return item
     return None
 
@@ -4471,9 +4482,11 @@ def _namers(root, loads):
     """
 
     def read(names):
-        """Each file's text and strings, by its repository path."""
-        texts = {name: (root / name).read_text(encoding="utf-8") for name in names}
-        return {name: (text, _literals(text)) for name, text in texts.items()}
+        """Each file's ``_code_names``, by its repository path."""
+        return {
+            name: _code_names((root / name).read_text(encoding="utf-8"))
+            for name in names
+        }
 
     helpers = {
         item.relative_to(root).as_posix()
@@ -4513,14 +4526,14 @@ def path_refusals(root, paths, closure):
       ``quality_paths.database_modules``), or that is a helper outside the
       browser tree (any file not named ``test_*.py``: helpers are what
       tests run by path);
-    - it is Python whose stem appears in the source of a closure module or
-      a test-tree helper (an import, a module name, a path);
-    - its file name appears in a string of such a source (``_literals``).
+    - it is Python whose stem is a word of an import or a string in the
+      source of a closure module or a test-tree helper (``_namer``);
+    - its file name appears in a string of such a source.
 
     ``_namers`` lists those sources: not a browser-tree helper that none of
-    the others names. A stem or name matched inside a longer one refuses
-    more, never less. A path the sources only build from pieces (``"test_" +
-    name``, a directory and a glob) is not seen.
+    the others names. Comments, docstrings and the names of functions and
+    variables never count (``_code_names``). A path the sources only build
+    from pieces (``"test_" + name``, a directory and a glob) is not seen.
 
     Returns each refused path with why, in diff order; None, which refuses
     them all, when the closure is unknown or a source cannot be read or
