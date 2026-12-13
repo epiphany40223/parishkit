@@ -529,6 +529,11 @@ LANGUAGE sql STABLE AS $$
     -- rehearsal's answers (#3151 slice 4).
     UNION ALL SELECT 'report_email_tests',id FROM public.stewardship_report_email_test
         WHERE campaign_id=campaign_uuid AND mode='testing'
+    -- An export made from Testing answers, by its marker. Its attempts,
+    -- receipts and captures are deleted with it
+    -- (stewardship_testing_export_purge_v1).
+    UNION ALL SELECT 'report_exports',id FROM public.stewardship_export_request
+        WHERE campaign_id=campaign_uuid AND parameters->>'mode'='testing'
 $$;
 REVOKE ALL ON FUNCTION public.stewardship_cleanup_inventory_v1(uuid) FROM PUBLIC;
 

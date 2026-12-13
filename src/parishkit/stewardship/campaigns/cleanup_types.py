@@ -69,6 +69,10 @@ class CleanupCategory(StrEnum):
     # A report email test made in Testing (#3151 slice 4): it kept the email
     # it drew, whose figures counted the rehearsal's answers.
     REPORT_TEST = "report_email_tests"
+    # An export made from a rehearsal's answers (#3151 slice 4), by the
+    # marker in its parameters. Its attempts, receipts, download grants and
+    # capture go with it in SQL, its files before it (``cleanup_tasks``).
+    REPORT_EXPORT = "report_exports"
 
 
 # The rehearsal credentials' categories retired with their tables (#205). No

@@ -1,0 +1,148 @@
+"""What a file of Testing answers says, and the marker its export carries (#3151).
+
+While the site is in Testing mode every export works, and holds the current
+rehearsal's answers (the answers that count now). Such a file must never be
+taken for a real one, so its name says ``testing`` and the file says it was
+made in Testing mode: the CSV and the first lines of an XLSX's table in a
+"Testing mode" row, the XLSX also on its "Report information" sheet and the
+PDF in the footer of every page (``PdfFrame.note``). A Production file says
+nothing and is exactly as before.
+
+A stored export (a queued one) also carries the rehearsal in its request's
+and its capture's parameters (``marker``): the capture reads that
+rehearsal's answers, its pages and download are refused once the rehearsal
+no longer counts (``admit``), and go-live finds and deletes the export by it
+(``campaigns/cleanup_catalog.py``, frozen migration 0237).
+"""
+
+from uuid import UUID
+
+from django.utils.translation import gettext_lazy as _
+
+# The report detail's name: ``PdfFrame.for_document`` draws the detail of
+# this name in every page's footer, as a directory export's note on codes.
+DETAIL = "Testing mode"
+NOTE = (
+    "Testing answers: this file was made from a Testing rehearsal. Going live "
+    "deletes these answers, so never use them as real ones."
+)
+# The page's answer to an export or download whose rehearsal ended.
+ENDED = _(
+    "The Testing rehearsal this export was made from has ended, so it can no "
+    "longer be downloaded. Open the report and export it again."
+)
+
+
+class RehearsalEnded(PermissionError):
+    """A stored Testing export whose rehearsal no longer counts (a 409).
+
+    Raised only after its reader was authorized, so the message discloses
+    nothing to anyone else; a caller that does not know it still refuses.
+    """
+
+
+def is_testing(scope):
+    """Whether ``scope`` (a ``ResponseScope`` or None) is a rehearsal's."""
+    return scope is not None and scope.mode == "testing"
+
+
+def details(testing):
+    """The report detail a Testing file adds, or none for a Production one."""
+    return ((DETAIL, NOTE),) if testing else ()
+
+
+def note(testing):
+    """The PDF footer's Testing line (``PdfFrame.note``), or an empty one."""
+    return NOTE if testing else ""
+
+
+def marked_csv(body, testing):
+    """A CSV's bytes, opened in Testing by the "Testing mode" row and a blank."""
+    if not testing:
+        return body
+    return f'{DETAIL},"{NOTE}"\r\n\r\n'.encode() + body
+
+
+def download_name(stem, stamp, fmt, testing):
+    """An on-request download's file name: ``stem-[testing-]stamp.fmt``."""
+    return f"{stem}-{'testing-' if testing else ''}{stamp}.{fmt}"
+
+
+def audit_mode(scope):
+    """What a file's audit entry adds: the mode, for a Testing file only."""
+    return {"report_mode": "testing"} if is_testing(scope) else {}
+
+
+def marker(scope):
+    """What a stored export's parameters add: nothing for live answers."""
+    if not is_testing(scope):
+        return {}
+    return {"mode": "testing", "epoch": str(scope.rehearsal_epoch_id)}
+
+
+def made_in_testing(parameters):
+    """Whether a stored export's parameters say it holds a rehearsal's answers."""
+    return (parameters or {}).get("mode") == "testing"
+
+
+def rehearsal_of(parameters):
+    """The rehearsal a stored export's parameters name, or None (Production).
+
+    A Timeline's capture names it ``rehearsal_epoch_id`` (migration 0063).
+    """
+    if not made_in_testing(parameters):
+        return None
+    return UUID(parameters.get("epoch") or parameters["rehearsal_epoch_id"])
+
+
+def require_scope(campaign_id, scope):
+    """Refuse a new Testing export whose rehearsal no longer counts (a 409).
+
+    Called inside the export's campaign lock, which go-live takes too, with
+    the scope the view chose (and checked against the page's) before it.
+    """
+    from .directories import NoRehearsal
+    from .response_dashboard import counted_now
+
+    if is_testing(scope) and counted_now(campaign_id) != scope:
+        raise NoRehearsal("That Testing rehearsal is not active.")
+
+
+def admit(request):
+    """Refuse a stored Testing export once its rehearsal no longer counts."""
+    from .response_dashboard import rehearsal_epoch
+
+    epoch = rehearsal_of(request.parameters)
+    if epoch is not None and rehearsal_epoch(request.campaign_id) != epoch:
+        raise RehearsalEnded("This export's Testing rehearsal has ended.")
+
+
+def unfinished_exports(campaign_id):
+    """Whether a Testing export's file, or its removal, is still in progress.
+
+    Start go-live waits for them: the task needs the request that cleanup
+    would delete. A failed or finished one never runs again by itself, and
+    Retry is refused once go-live begins.
+    """
+    from django.db.models import Q
+
+    from parishkit.stewardship.jobs.models import TaskRun
+
+    from .export_models import ExportAttempt, ExportRequest
+
+    requests = ExportRequest.objects.filter(
+        campaign_id=campaign_id, parameters__mode="testing"
+    )
+    return (
+        TaskRun.objects.exclude(state__in=("succeeded", "failed", "cancelled"))
+        .filter(
+            Q(task_type="report_export", domain_request_id__in=requests.values("pk"))
+            | Q(
+                task_type="report_export_cleanup",
+                domain_request_id__in=ExportAttempt.objects.filter(
+                    request__in=requests
+                ).values("pk"),
+            )
+        )
+        .exists()
+    )

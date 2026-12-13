@@ -19,7 +19,10 @@ from parishkit.stewardship.campaigns.production_models import (
     ProductionTransitionRequest,
 )
 from parishkit.stewardship.campaigns.production_storage import _status
-from parishkit.stewardship.campaigns.work_locks import work_transaction
+from parishkit.stewardship.campaigns.work_locks import (
+    lock_campaign_exports,
+    work_transaction,
+)
 from parishkit.stewardship.deployment import DeploymentProfile, _origin
 from parishkit.stewardship.observability import current_correlation
 from parishkit.stewardship.origin_check import check_public_origin
@@ -145,6 +148,9 @@ def start_cleanup(
     ):
         raise ValueError("Invalid go-live preview.")
     with work_transaction():
+        # No export of Testing answers is made between the inventory read
+        # below and the gate that stops them (#3151); before any row lock.
+        lock_campaign_exports(campaign_id)
         # Waiting for another operation's lock must not take a preview past
         # its lifetime (which, for Start go-live's re-signed preview, is not
         # its DNS proof: its Apply re-ran that check just before).

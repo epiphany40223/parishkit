@@ -740,6 +740,9 @@ FROZEN = {
     "0236_testing_report_emails.sql": (
         "965586eea9d94bd3a8e262de8ce9df9d1c0f7040db51251c31b1c28583444dd3"
     ),
+    "0237_testing_exports.sql": (
+        "f9a850aeb5123955fafb018ba4ae399713bc1375a0c5fd287eefd65fd1bafeed"
+    ),
 }
 
 

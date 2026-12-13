@@ -92,6 +92,9 @@ PROBLEMS = {
     "testing_delivery_unresolved": _(
         "Wait for or resolve all unfinished and uncertain Testing deliveries."
     ),
+    "testing_export_unfinished": _(
+        "Wait until the files being made from Testing answers are finished."
+    ),
     "production_delivery_unresolved": _(
         "Resolve uncertain or already allocated live mail before continuing."
     ),

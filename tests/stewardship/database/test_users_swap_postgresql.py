@@ -1356,6 +1356,16 @@ TESTING_REPORT_EMAILS = (
 )
 
 
+# 0237's functions (#3151), handled the same way, after them: the Testing
+# export marker's and the purge, which is dropped with its trigger.
+TESTING_EXPORTS = (
+    "public.stewardship_export_rehearsal_v1(jsonb)",
+    "public.stewardship_export_rehearsal_open_v1(uuid,jsonb)",
+    "public.stewardship_export_record_purged_v1(text,jsonb)",
+    "public.stewardship_testing_export_purge_v1()",
+)
+
+
 # The CLOSURE_TABLES entries that are views: the report email completion
 # proof (0156, #1786).
 CLOSURE_VIEWS = {"stewardship_report_email_completion_ready"}
@@ -2850,8 +2860,8 @@ def swap_pending():
         # creates again too; ``finally`` runs their files again last.
         for function in (*SCOPED_MINISTRY_READS, *SCOPED_PLEDGE_READS):
             cursor.execute(f"DROP FUNCTION {function}")
-        # 0236's (#3151), for the same reason.
-        for function in TESTING_REPORT_EMAILS:
+        # 0236's and 0237's (#3151), for the same reason.
+        for function in (*TESTING_REPORT_EMAILS, *TESTING_EXPORTS):
             cursor.execute(f"DROP FUNCTION {function} CASCADE")
         for statement in (
             *before_bounce_report(),
@@ -3031,6 +3041,16 @@ def swap_pending():
             module = sys.modules[
                 loader.disk_migrations[
                     ("stewardship_campaigns", "0028_testing_report_emails")
+                ].__module__
+            ]
+            cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
+            # 0237 (#3151) last: the reruns above put back the export guards
+            # and the cleanup functions without their Testing branches.
+            for function in TESTING_EXPORTS:
+                cursor.execute(f"DROP FUNCTION IF EXISTS {function} CASCADE")
+            module = sys.modules[
+                loader.disk_migrations[
+                    ("stewardship_campaigns", "0029_testing_exports")
                 ].__module__
             ]
             cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))

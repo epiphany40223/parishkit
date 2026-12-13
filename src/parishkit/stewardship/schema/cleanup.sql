@@ -48,6 +48,7 @@ RETURNS text LANGUAGE sql IMMUTABLE SET search_path TO pg_catalog, public, pg_te
         WHEN 'publication_fields' THEN 'stewardship_publication_field'
         WHEN 'review_runs' THEN 'stewardship_review_run'
         WHEN 'report_email_tests' THEN 'stewardship_report_email_test'
+        WHEN 'report_exports' THEN 'stewardship_export_request'
         ELSE NULL END
 $$;
 REVOKE ALL ON FUNCTION public.stewardship_cleanup_relation_v1(text) FROM PUBLIC;

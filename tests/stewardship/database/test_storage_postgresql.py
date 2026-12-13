@@ -838,6 +838,16 @@ def test_all_concrete_immutable_records_have_enabled_guard(db):
             "Publication plan fields are immutable",
         ),
     }
+    # A Testing export's records (#3151 slice 4) go with their request at
+    # go-live, and only then: each guard has that one escape.
+    export_guards = {
+        "stewardship_export_immutable_v1",
+        "stewardship_information_export_capture_v2",
+        "stewardship_directory_export_capture_v1",
+        "stewardship_financial_export_capture_v1",
+        "stewardship_timeline_export_capture_v1",
+        "stewardship_participation_export_capture_v1",
+    }
     cleanup_retention_contracts = {
         "stewardship_outbox_render": "outbox_renders",
         "stewardship_outbox_event": "outbox_events",
@@ -1098,6 +1108,13 @@ def test_all_concrete_immutable_records_have_enabled_guard(db):
             elif table in time_retention_contracts:
                 compact = "".join(row[2].split())
                 assert time_retention_contracts[table] in compact, table
+                assert compact.count("RETURNOLD") == 1, table
+            elif function in export_guards:
+                compact = "".join(row[2].split())
+                assert (
+                    "IFTG_OP='DELETE'ANDstewardship_export_record_purged_v1("
+                    "TG_TABLE_NAME,to_jsonb(OLD))THENRETURNOLD;ENDIF;"
+                ) in compact, table
                 assert compact.count("RETURNOLD") == 1, table
             elif contract == "immutable":
                 assert "RETURN OLD" not in row[2]

@@ -22,6 +22,13 @@ from parishkit.stewardship.reports.digest_models import (
     DailyDigestRecipient,
     DailyDigestSnapshot,
 )
+from parishkit.stewardship.reports.export_models import (
+    DirectoryExportSnapshot,
+    ExportRequest,
+    FinancialExportSnapshot,
+    InformationExportSnapshot,
+    TimelineExportSnapshot,
+)
 from parishkit.stewardship.reports.models import CampaignFactPin
 from parishkit.stewardship.reports.pledge_models import (
     PledgeOpenCheck,
@@ -121,6 +128,8 @@ def inventory_queries(campaign_id):
     submission (SQL admits a live one only beside a live submission); a
     ParishSoft update plan carries its own Testing flag; a review wizard run
     belongs to the campaign, which is a Testing draft whenever this runs.
+    An export is a Testing one by the rehearsal in its parameters
+    (``reports/testing_files.py``).
     stewardship_cleanup_inventory_v1 (schema/production.sql) is the same
     selection in SQL, and the manifest guard compares the two exactly.
     """
@@ -286,6 +295,9 @@ def inventory_queries(campaign_id):
         CleanupCategory.REPORT_TEST: ReportEmailTest.objects.filter(
             campaign_id=campaign_id, mode="testing"
         ),
+        CleanupCategory.REPORT_EXPORT: ExportRequest.objects.filter(
+            campaign_id=campaign_id, parameters__mode="testing"
+        ),
     }
     return MappingProxyType(queries)
 
@@ -325,7 +337,17 @@ ANSWER_CATEGORIES = frozenset(
         CleanupCategory.REPORT_SNAPSHOT,
         CleanupCategory.REPORT_RECIPIENT,
         CleanupCategory.REPORT_TEST,
+        # An export's attempts, receipts and capture go with its request.
+        CleanupCategory.REPORT_EXPORT,
     }
+)
+# The captures an export's request names, rather than the other way round, so
+# the final check asks for them too (``any_testing_record_left``).
+EXPORT_CAPTURES = (
+    InformationExportSnapshot,
+    DirectoryExportSnapshot,
+    FinancialExportSnapshot,
+    TimelineExportSnapshot,
 )
 
 
@@ -347,8 +369,18 @@ def any_testing_record_left(campaign_id):
         CleanupCategory.CENSUS_ADDITION,
         CleanupCategory.CENSUS_ADDITION_RESOLUTION,
     }
-    return _addition_left(campaign_id) or any(
-        queries[category].exists() for category in sorted(ANSWER_CATEGORIES - additions)
+    return (
+        _addition_left(campaign_id)
+        or any(
+            queries[category].exists()
+            for category in sorted(ANSWER_CATEGORIES - additions)
+        )
+        or any(
+            capture.objects.filter(
+                campaign_id=campaign_id, parameters__mode="testing"
+            ).exists()
+            for capture in EXPORT_CAPTURES
+        )
     )
 
 
