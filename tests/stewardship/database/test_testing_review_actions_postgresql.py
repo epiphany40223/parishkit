@@ -96,6 +96,7 @@ from .role_grants import web_login
 from .source_builders import prepare, promote
 from .task_logins import task_login
 from .test_export_views_postgresql import post
+from .test_hub_actions_postgresql import dialog_fields, icon, tab
 from .test_information_followup_postgresql import search
 from .test_ministry_exports_postgresql import leader
 from .test_ministry_reports_postgresql import actor
@@ -911,6 +912,38 @@ def test_the_menu_and_my_review_work_count_testing_items(response_service, googl
     assert counts[Stream.CENSUS] == {"to_enter_by_hand": 1}
     assert [(row["duid"], row["leave"]) for row in mine["ministries"]] == [(4, 1)]
     assert [row["leave"] for row in live["ministries"]] == [0]
+
+
+def test_the_hub_decides_testing_items(response_service, google):
+    """The Family and Member tabs offer a Testing item the actions a live one
+    has, and each tab's own dialog decides it; the page says which tabs do."""
+    harness, changes, join, _leave = rehearsed(response_service)
+    live = beside(harness, join.submission)
+    browser, _ = signed_in()
+    family = join.submission.family_id
+    _, body = get(browser, reverse("admin:timeline", args=[family]))
+    only = b"Only the Family and Member tabs&#x27; answers can be reviewed yet."
+    # In About this page and in the notice, which agree.
+    assert body.replace(b"tabs' ", b"tabs&#x27; ").count(only) == 2
+    assert b"reviewed here yet" not in body
+    for key, prefix, item in (
+        ("family", "hub-family-census", changes["home_address"]),
+        ("member-1", "hub-member-1-census", changes["first_name"]),
+        ("member-1", "hub-member-1-ministry", join),
+    ):
+        panel = tab(browser, family, key)
+        row = f"{prefix}-row-{item.pk}"
+        action, fields = dialog_fields(panel, f"{prefix}-decide")
+        chosen = fields | icon(panel, row, "accept") | {"note": ""}
+        status, body = decide(browser, action, chosen)
+        assert status == 200 and b"accepted." in body, body[:400]
+        drawn = tab(browser, family, key).split(f'id="{row}"')[1].split("</tr>")[0]
+        assert 'aria-pressed="true"' in drawn
+        item.refresh_from_db()
+    assert changes["home_address"].decision == "approved"
+    assert changes["first_name"].decision == "approved"
+    assert join.outcome == "joined"
+    assert unchanged(live)
 
 
 def test_review_work_pages_offer_only_what_can_be_used(response_service, google):
