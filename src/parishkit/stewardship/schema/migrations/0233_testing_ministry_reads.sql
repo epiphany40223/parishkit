@@ -29,6 +29,15 @@
 --     (newest 0198) copied whole with the same change, which the queue's
 --     Member contacts read (its caller derives the reader's scope from the
 --     actor, as for v1).
+-- One rule differs, for Testing answers only (reports spec, "Ministry change
+-- summary"). On a live request a Ministry leader sees the Member's own
+-- unpublished email and phones, because asking is consent to be contacted
+-- (#1591). A Testing request is no one's consent: staff may enter Testing
+-- answers for a real Family. So in the packet and report copies a Testing
+-- request is never consent, and a leader sees only what the Member
+-- publishes; the report also withholds a primary address ParishSoft does
+-- not publish. Staff and Administrators see operational values as before,
+-- and given live answers each copy returns exactly its original's result.
 -- Nothing else in the copies changes: the reader's scope still comes from
 -- the actor (stewardship_ministry_scope_v1), so a Ministry leader reads the
 -- Testing requests of the Ministries they lead, as with live ones. The
@@ -426,8 +435,10 @@ WITH selected AS MATERIALIZED (
         -- (#1591); a withdrawn one is not. Nor is any request of a Member
         -- whose current answer ('answered') is cannot participate in any
         -- ministries (physical limitations): those follow the publish
-        -- flags (Administrator, #1591), whatever the roster holds.
+        -- flags (Administrator, #1591), whatever the roster holds. A
+        -- Testing request is no one's consent (#3151, above).
         r.state NOT IN ('cancelled','superseded') AND a.cannot_serve IS NOT TRUE
+            AND answers_mode='live'
             AS consented,
         CASE WHEN r.entity_kind='proposed_member'
             THEN s.answers->'proposed_members'->r.entity_key END AS proposed
@@ -661,7 +672,8 @@ WITH selected AS MATERIALIZED (
             -- longer decide it. No request of a Member whose current answer
             -- ('answered') is cannot participate in any ministries (physical
             -- limitations) is consent (Administrator, #1591), whatever the
-            -- roster holds; the packet reads the same.
+            -- roster holds; the packet reads the same. A Testing request is
+            -- no one's consent (#3151, above).
             first_value(r.state NOT IN ('cancelled','superseded'))
                 OVER (PARTITION BY s.family_id,r.entity_kind,r.entity_key,
                     r.ministry_duid ORDER BY s.family_version DESC,r.id)
@@ -670,6 +682,7 @@ WITH selected AS MATERIALIZED (
                     OVER (PARTITION BY s.family_id,r.entity_kind,r.entity_key,
                         r.ministry_duid ORDER BY s.family_version DESC,r.id)
                 AND a.cannot_serve IS NOT TRUE
+                AND answers_mode='live'
                 AS consented
         FROM source x
         JOIN stewardship_submission s ON s.campaign_id=x.id AND s.mode=answers_mode AND s.rehearsal_epoch_id IS NOT DISTINCT FROM answers_epoch
@@ -830,7 +843,11 @@ WITH selected AS MATERIALIZED (
             AND m.source_key='member:'||r.entity_key
     ) c ON true
     LEFT JOIN LATERAL (
-        SELECT p.canonical::jsonb->'fields' AS fields
+        -- A Testing request shows a leader only an address ParishSoft
+        -- publishes (#3151, above).
+        SELECT CASE WHEN operational OR answers_mode='live'
+            OR p.canonical::jsonb->'publishable'='true'::jsonb
+            THEN p.canonical::jsonb->'fields' END AS fields
         FROM stewardship_snapshot_address m
         JOIN stewardship_source_address p ON p.id=m.payload_id
         WHERE r.action='join' AND (r.person IS NOT NULL OR r.proposed IS NOT NULL)
@@ -951,12 +968,13 @@ BEGIN
         RAISE EXCEPTION 'Migration 0233 (Testing Ministry requests) did not install the selections';
     END IF;
     -- The copies read the answers scope wherever their twins read live
-    -- answers, and nowhere live only; the wrappers pass the scope on and
-    -- take the reader's scope from the actor; no bare jsonb or containment
-    -- operator.
+    -- answers, and nowhere live only; a Testing request is never consent,
+    -- and the report withholds an unpublished address; the wrappers pass
+    -- the scope on and take the reader's scope from the actor; no bare
+    -- jsonb or containment operator.
     IF (SELECT count(*) FROM pg_proc p
         WHERE p.pronamespace='public'::regnamespace
-          AND p.prosrc NOT LIKE '%mode=''live''%'
+          AND p.prosrc !~ '\.mode\s*=\s*''live'''
           AND p.prosrc !~ '\s(\?[|&]?|@>|<@)\s'
           AND CASE p.proname
               WHEN 'stewardship_ministry_followup_v3' THEN
@@ -968,12 +986,14 @@ BEGIN
                   (SELECT count(*) FROM regexp_matches(p.prosrc,
                       'mode=answers_mode AND \w+\.rehearsal_epoch_id IS NOT DISTINCT FROM answers_epoch',
                       'g'))=5
-                  AND p.prosrc LIKE '%AND a.cannot_serve IS NOT TRUE%'
+                  AND p.prosrc ~ 'AND a\.cannot_serve IS NOT TRUE\s+AND answers_mode=''live''\s+AS consented'
+                  AND p.prosrc ~ 'CASE WHEN operational OR answers_mode=''live''\s+OR p\.canonical::jsonb->''publishable''=''true''::jsonb\s+THEN p\.canonical::jsonb->''fields'' END AS fields'
               WHEN 'stewardship_ministry_packet_v2' THEN
                   (SELECT count(*) FROM regexp_matches(p.prosrc,
                       'mode=answers_mode AND \w+\.rehearsal_epoch_id IS NOT DISTINCT FROM answers_epoch',
                       'g'))=5
                   AND p.prosrc LIKE '%LEFT JOIN stewardship_added_member_link l ON l.family_id=v.family_id%'
+                  AND p.prosrc ~ 'AND a\.cannot_serve IS NOT TRUE\s+AND answers_mode=''live''\s+AS consented'
               WHEN 'stewardship_ministry_followup_v4' THEN
                   p.prosrc LIKE '%public.stewardship_ministry_followup_v3(campaign_uuid,filters,%'
                   AND p.prosrc LIKE '%actor_uuid,answers_mode,answers_epoch,request_uuid,page_limit,page_offset)%'

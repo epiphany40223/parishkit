@@ -50,7 +50,10 @@ migration 0119). A Member whose latest live answer (from the Family's
 newest response that answers for them) marks them as unable to participate
 in any ministries keeps the publish flags on every one of their requests,
 current or history, whatever the roster shows (Administrator decision,
-2026-10-18, applied per Member). Python never
+2026-10-18, applied per Member). A Testing request is no one's consent,
+since staff may enter Testing answers for a real Family, so on one a leader
+gets only published values, the address included (#3151; frozen migration
+0233). Python never
 widens or narrows it: it only renders the visibility the SQL returns.
 """
 

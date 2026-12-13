@@ -2132,9 +2132,17 @@ makes):
   form is drawn unavailable, described by the notice.
 - The export is unavailable, its buttons described by the line "Testing
   answers can't be exported yet." under them: a file of Testing answers
-  would not say so yet. On Census changes, **Update ParishSoft** is
-  unavailable, described by "Unavailable in Testing.": Testing answers
-  are never written to ParishSoft.
+  would not say so yet. A Ministry leader's
+  [My review work](../admin-portal/spec.md#a-ministry-leaders-my-review-work)
+  draws its Step 1 download the same way, with the same line.
+- On Census changes, **Update ParishSoft** is unavailable, described by
+  "Unavailable in Testing.": Testing answers are never written to
+  ParishSoft. Its page, whose own Testing gate writes nothing, is opened
+  from here again once Testing changes can be reviewed (#3151's third
+  slice).
+- A Ministry leader sees only the contact details the Member publishes: a
+  Testing request is no one's consent
+  ([the rule](../reports/spec.md#ministry-change-summary)).
 - Every endpoint refuses a Testing item sent anyway: each stream's
   decision service and the follow-up save read live items only, and a
   download is refused (409) while the page lists Testing answers.

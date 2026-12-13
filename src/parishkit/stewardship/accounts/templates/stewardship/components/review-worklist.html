@@ -24,8 +24,9 @@
     hint in aria-describedby);
   - the table region: while it lists the current Testing rehearsal's
     answers (w.testing, #3151), the shared Testing answers notice first
-    (components/testing-answers.html), and no action at all (build drops
-    the reader's roles); then the selection bar (the bulk buttons, which wait
+    (components/testing-answers.html) with the stream's own line about
+    Testing answers under it, if it has one (w.testing_template), and no
+    action at all (build drops the reader's roles); then the selection bar (the bulk buttons, which wait
     until every ticked row offers their action, data-confirm-kind; Add, for
     readers allowed to add there), the table in the shared column order and
     each row's action icons, and each Edit's value editor;
@@ -67,7 +68,7 @@
 </form>
 <div id="{{ w.prefix }}-notice" class="action-status worklist-notice" tabindex="-1" data-table-sync>{% if w.address %}<a href="{{ w.address }}" data-page-address hidden></a>{% endif %}{% if notice %}<p data-confirm-announce{% if notice.saved %} data-pk-outcome="saved"{% endif %}>{{ notice }}</p>{% endif %}</div>
 <div id="{{ table.anchor }}" class="worklist-table" data-table-region data-live-items="{% if w.live_address %}{{ w.live_address }}{% else %}{{ w.action }}{% endif %}" data-live-view="{{ w.prefix }}-decide" data-live-columns="{{ w.live_columns }}">
-{% if w.testing %}{% include "stewardship/components/testing-answers.html" %}{% endif %}{% include "stewardship/table-navigator.html" with table=table label=w.pages_label %}
+{% if w.testing %}{% include "stewardship/components/testing-answers.html" %}{% if w.testing_template %}{% include w.testing_template %}{% endif %}{% endif %}{% include "stewardship/table-navigator.html" with table=table label=w.pages_label %}
 {% if w.selectable %}<div data-select-table data-missing-hint="{% blocktranslate with items=w.items %}Tick {{ items }} on this page to decide them together.{% endblocktranslate %}" data-kind-hint="{% blocktranslate with items=w.items %}Not every ticked row offers that action. Tick {{ items }} at the same stage, or use each row's own icons.{% endblocktranslate %}">{% endif %}
 {% if w.selectable or w.add %}<div class="bulk-bar">
 {% if w.add %}{% translate "Add" as add_label %}{% button type="button" variant="secondary" name="decide" value="add" data-confirm-open=w.add_dialog data-confirm-with=w.add_post data-title-one=add_label data-done-one="" %}{% translate "Add" %}{% endbutton %}

@@ -974,6 +974,8 @@ class Worklist:
     # table region opens with the shared Testing answers notice, and no row
     # offers an action (``build``) until Testing answers can be reviewed.
     testing: bool = False
+    # The stream's own line about Testing answers, under that notice.
+    testing_template: str | None = None
 
     max_bulk = MAX_BULK
 
@@ -1114,11 +1116,12 @@ def build(
     (``page_address``). ``silent`` names the actions whose decision records
     no note (a Ministry roster tick, R39 finding 2): their dialogs show no
     note, and the stream's service refuses one. ``templates`` takes the
-    stream's ``filters_template``, ``editor_template``, ``add_template`` and
-    ``export_template``. ``testing`` says the rows are the current Testing
-    rehearsal's answers (#3151): they are listed read-only, so the reader is
-    offered no row icon, selection, bulk action or Add, whatever their roles
-    (the services refuse a Testing item too), and the table says why.
+    stream's ``filters_template``, ``editor_template``, ``add_template``,
+    ``export_template`` and ``testing_template``. ``testing`` says the rows
+    are the current Testing rehearsal's answers (#3151): they are listed
+    read-only, so the reader is offered no row icon, selection, bulk action
+    or Add, whatever their roles (the services refuse a Testing item too),
+    and the table says why.
     """
     stream = Stream(stream)
     columns = tuple(columns)

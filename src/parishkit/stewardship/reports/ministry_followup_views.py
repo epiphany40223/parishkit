@@ -773,6 +773,9 @@ def _page_response(
                 # A Testing request (#3151): the shared notice says why the
                 # form is unavailable.
                 testing=testing,
+                # A leader's Contact details say that a Testing request
+                # shows only published ones.
+                leader=is_leader(principal),
                 answers_scope=drawn_answers.token(scope),
                 item=item,
                 contact=contact,

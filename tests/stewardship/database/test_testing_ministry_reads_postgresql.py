@@ -8,8 +8,9 @@ only. Ministry requests reads them while the site is in Testing mode
 originals; given live answers, each twin returns exactly its original's
 result, read through the restricted web login. 0233's closing check passes
 on the installed schema and refuses a twin that still reads live answers
-only, one made SECURITY DEFINER, one with other grants and a missing one,
-each in a transaction that is rolled back.
+only, one that shares an unpublished contact detail on a Testing request, one
+made SECURITY DEFINER, one with other grants and a missing one, each in a
+transaction that is rolled back.
 """
 
 import json
@@ -30,6 +31,9 @@ from .test_ministry_reports_postgresql import actor, setup
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
+# Member 3's email, which ParishSoft does not publish.
+EMAIL = "valid@example.org"
+
 
 def test_the_scoped_twins_read_live_answers_as_their_originals(response_service):
     """Production reads the original selections; their scoped twins (0233)
@@ -38,6 +42,9 @@ def test_the_scoped_twins_read_live_answers_as_their_originals(response_service)
     harness = setup(response_service)
     campaign_id = harness.campaign.pk
     staff = actor(harness, ("staff",), ())
+    # Food pantry's leader, who sees the Member's unpublished email on the
+    # live request: the copies share it on a live one only.
+    pantry = actor(harness, ("ministry_leader",), (9,))
     # Every request, every version, any Member presence; and the report's
     # whole history.
     followup = selection_filters(
@@ -45,14 +52,14 @@ def test_the_scoped_twins_read_live_answers_as_their_originals(response_service)
     )
     report = json.dumps(MinistryQuery(history="all", state="any").selection_filters())
 
-    def pair(sql, filters=followup):
+    def pair(sql, filters=followup, reader=staff):
         """Both results of one statement, decoded."""
         with (
             task_login(ServiceRole.WEB, exact=True, reconnect=True),
             transaction.atomic(),
             connection.cursor() as cursor,
         ):
-            cursor.execute(sql, {"c": campaign_id, "f": filters, "a": staff.identity})
+            cursor.execute(sql, {"c": campaign_id, "f": filters, "a": reader.identity})
             old, new = cursor.fetchone()
         return json.loads(old), json.loads(new)
 
@@ -70,6 +77,22 @@ def test_the_scoped_twins_read_live_answers_as_their_originals(response_service)
             report,
         )
         assert old == new and old["summaries"]
+    old, new = pair(
+        "SELECT stewardship_ministry_report_v4(%(c)s,%(f)s::jsonb,%(a)s,"
+        "9,'join')::text,"
+        "stewardship_ministry_report_v6(%(c)s,%(f)s::jsonb,%(a)s,'live',NULL,"
+        "9,'join')::text",
+        report,
+        pantry,
+    )
+    assert old == new and EMAIL in json.dumps(old["rows"])
+    old, new = pair(
+        "SELECT stewardship_ministry_packet_v1(%(c)s,NULL,true,false,"
+        "ARRAY[4,9]::bigint[])::text,"
+        "stewardship_ministry_packet_v2(%(c)s,NULL,true,false,"
+        "ARRAY[4,9]::bigint[],'live',NULL)::text"
+    )
+    assert old == new and EMAIL in json.dumps(old["sections"])
     old, new = pair(
         "SELECT stewardship_ministry_packet_v1(%(c)s,ARRAY[4,9]::bigint[],true,true,"
         "'{}'::bigint[])::text,"
@@ -90,10 +113,14 @@ MIGRATION = (SCHEMA_FILES / "migrations/0233_testing_ministry_reads.sql").read_t
     encoding="utf-8"
 )
 CHECK = MIGRATION[MIGRATION.index("DO $check$") :]
-FOLLOWUP_V1 = MIGRATION[
-    MIGRATION.index("CREATE FUNCTION public.stewardship_ministry_followup_v3(") :
-]
-FOLLOWUP_V1 = FOLLOWUP_V1[: FOLLOWUP_V1.index("\n$$;\n") + len("\n$$;\n")]
+
+
+def twin(name):
+    """0233's own definition of ``name``, as CREATE OR REPLACE."""
+    body = MIGRATION[MIGRATION.index(f"CREATE FUNCTION public.{name}(") :]
+    return body[: body.index("\n$$;\n") + len("\n$$;\n")].replace(
+        "CREATE FUNCTION", "CREATE OR REPLACE FUNCTION"
+    )
 
 
 def check_refuses(statement, message):
@@ -110,20 +137,32 @@ def check_refuses(statement, message):
 
 def test_migration_0233_check_passes_and_refuses_broken_twins():
     """0233's closing check passes on the installed schema and refuses a twin
-    that still reads live answers only (0198's own body), one made SECURITY
-    DEFINER, one with other grants, and a missing one."""
+    that still reads live answers only (0198's own body), one that takes a
+    Testing request as consent or shows its unpublished address, one made
+    SECURITY DEFINER, one with other grants, and a missing one."""
     with transaction.atomic(), connection.cursor() as cursor:
         cursor.execute(CHECK)
     installed = "did not install"
     # The twin with the scope taken out again: 0198's live-only reads.
-    live_only = FOLLOWUP_V1.replace(
-        "CREATE FUNCTION", "CREATE OR REPLACE FUNCTION"
-    ).replace(
+    live_only = twin("stewardship_ministry_followup_v3").replace(
         "mode=answers_mode AND s.rehearsal_epoch_id IS NOT DISTINCT FROM answers_epoch",
         "mode='live'",
     )
     assert live_only.count("mode='live'") == 2
     check_refuses(live_only, "\\(Testing Ministry requests\\) did not scope")
+    # Each rule that keeps unpublished details from a leader in Testing.
+    consent = "AND answers_mode='live'\n"
+    for name, rule in (
+        ("stewardship_ministry_report_v5", consent),
+        ("stewardship_ministry_packet_v2", consent),
+        ("stewardship_ministry_report_v5", " OR answers_mode='live'"),
+    ):
+        changed = twin(name)
+        assert changed.count(rule) == 1
+        check_refuses(
+            changed.replace(rule, "\n" if rule == consent else " OR true"),
+            "\\(Testing Ministry requests\\) did not scope",
+        )
     check_refuses(
         "ALTER FUNCTION public.stewardship_ministry_report_v5("
         "uuid,jsonb,boolean,bigint[],text,uuid,integer,text,integer,integer) "

@@ -103,6 +103,9 @@ rehearsal's requests, and a notice says so. Going live deletes them. You
 can't decide, record or download Testing requests yet, so their rows have no
 action buttons and a request's form is greyed out.
 
+On Testing requests, a Ministry leader sees only the contact details the
+Member has published in ParishSoft.
+
 ## Related {#related}
 
 - [Review one at a time](page:review_wizard) does the same work, one at a time.

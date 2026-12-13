@@ -55,6 +55,7 @@ from parishkit.stewardship.reports.ministry_worklist import (
     row_name,
     worklist_context,
 )
+from parishkit.stewardship.reports.response_metrics import ResponseScope
 from parishkit.stewardship.workflows.followup import FollowupRefusal, outcomes_for
 from parishkit.stewardship.workflows.models import STAFF_STATES
 from parishkit.stewardship.workflows.review import placement
@@ -133,6 +134,10 @@ LEADER, SORTED, SEARCHED, NOTHING = (
     "/ministry-requests-nothing",
 )
 GATED_REQUESTS = "/ministry-requests-gated"
+# The current Testing rehearsal's requests (#3151), read-only, as a Ministry
+# leader sees them: only published contact details, on the list and on one
+# request's page.
+TESTING, TESTING_ITEM = "/ministry-requests-testing", "/followup-item-testing"
 # Ministry requests at To enter by hand (R39 finding 2, which folded Roster
 # changes to enter into it): an accepted join, one for a Member ParishSoft
 # lists as deceased and one a later response replaced; then the same view
@@ -215,14 +220,22 @@ NONE_GIVEN = TYPICAL | {"emails": [], "phones": {}}
 
 
 def _worklist(
-    rows, *, query=None, principal=STAFF, mutable=True, marks=None, contacts=None
+    rows,
+    *,
+    query=None,
+    principal=STAFF,
+    mutable=True,
+    marks=None,
+    contacts=None,
+    scope=None,
 ):
     """The worklist page's context for detached selection ``rows`` (#1684).
 
     The real ``ministry_worklist`` places and decorates them, with no last
     decision and no Family asked again (no database); ``marks`` are the
     roster ticks, by request id; ``contacts`` the Members' email and phones
-    the Member cell lists (#2398), by request id.
+    the Member cell lists (#2398), by request id; ``scope`` the answers the
+    rows are from (live ones when None, #3151).
     """
     query = query or WorklistQuery()
     shaped = []
@@ -263,6 +276,7 @@ def _worklist(
         # Every shown request's Family, for the Member name's hub link.
         families={str(row["id"]): FAMILY for row in shaped},
         contacts=contacts,
+        scope=scope,
     ) | {
         # The page's viewer, whose role decides the Family hub link.
         "request": SimpleNamespace(principal=principal),
@@ -707,6 +721,19 @@ def components(context, admin):
         LEADER_STAGES: requests_page
         | _worklist(staged, query=every, principal=LEADS, marks=ticked)
         | dict(show_marks=False, campaign_marks=False),
+        TESTING: requests_page
+        | _worklist(
+            [row],
+            principal=LEADS,
+            contacts=LEADER_CONTACTS,
+            scope=ResponseScope(CAMPAIGN, "testing", UUID(int=150)),
+        )
+        | dict(
+            by_ministry=[],
+            show_marks=False,
+            show_leaders=False,
+            campaign_marks=False,
+        ),
         GATED_REQUESTS: requests_page | _worklist([row, proposed], mutable=False),
         "/followup-queue": values | _worklist([row], query=query),
         "/followup-all": values | _worklist([row, proposed], query=unfiltered),
@@ -787,6 +814,21 @@ def components(context, admin):
         ),
         "/followup-closed": values | dict(item=closed, history=[revision]),
         "/followup-item-gated": values | dict(item=row, form=form, mutable=False),
+        TESTING_ITEM: values
+        | dict(
+            item=row,
+            form=form,
+            mutable=False,
+            testing=True,
+            leader=True,
+            contact=values["contact"]
+            | dict(
+                email_visibility="not_published",
+                emails=[],
+                phone_visibility="available",
+                phones={"home": "2025550123"},
+            ),
+        ),
         # A request an Edit carried forward for another Ministry (#2257).
         EDITED_ITEM: values
         | dict(item=row | dict(reviewed_ministry_name="Another Ministry"), form=form),

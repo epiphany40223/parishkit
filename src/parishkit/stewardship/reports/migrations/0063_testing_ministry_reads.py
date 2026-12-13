@@ -2,14 +2,17 @@
 
 Its SQL is the frozen file ``schema/migrations/0233_testing_ministry_reads.sql``
 (prefix 0233 in the repository-wide file sequence), read whole and never
-parsed. It adds scoped twins of the follow-up selection and the Ministry
-report selection (``stewardship_ministry_followup_v3`` and ``_v4``,
-``stewardship_ministry_report_v5`` and ``_v6``), each a copy of its newest
+parsed. It adds five functions, the scoped twins of the follow-up
+selection, the Ministry report selection and the follow-up packet
+(``stewardship_ministry_followup_v3`` and ``_v4``,
+``stewardship_ministry_report_v5`` and ``_v6``, and
+``stewardship_ministry_packet_v2``), each a copy of its newest
 definition that reads one answers scope (a mode and a rehearsal epoch) where
 its twin reads live answers only, so Ministry requests can list a Testing
-rehearsal's requests while the site is in Testing mode. The earlier
+rehearsal's requests while the site is in Testing mode. On a Testing request
+a Ministry leader gets only the contact details the Member publishes. The earlier
 functions stay, unchanged, for Production and every other caller. It ends
-with a DO block that refuses to commit unless the four are installed as
+with a DO block that refuses to commit unless the five are installed as
 declared with their twins' owner, grants and settings. No model changes,
 so there is no state operation. Reversing needs its own forward migration,
 so, like the baseline, it has no reverse operation.

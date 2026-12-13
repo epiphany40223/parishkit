@@ -1153,6 +1153,10 @@ def worklist_context(
         silent=SILENT,
         add_body=ADD_BODY,
         testing=testing,
+        # A leader sees only published contact details in Testing.
+        testing_template="stewardship/components/testing-contacts.html"
+        if leader
+        else None,
     )
     worklist.stage_choices = stage_choices(counts, leader)
     # Its review region reads the remembered view, so a redrawn row's links

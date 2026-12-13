@@ -3126,6 +3126,29 @@ Ministry's leaders as
 explicitly authorized for this workflow. Birth date itself is not shown when
 age suffices.
 
+**A Testing request is no one's consent**
+([#3151](https://github.com/epiphany40223/parishkit/issues/3151), decided
+2026-12-12, for the Administrator to confirm): while
+Ministry requests lists a Testing rehearsal's requests
+([Testing answers on a worklist](../review-pipeline/spec.md#testing-answers-on-a-worklist)),
+a Ministry leader sees on them only the contact details the Member
+publishes in ParishSoft, never the unpublished ones a live request shares,
+because staff may enter Testing answers for a real Family that consented to
+nothing. That covers the list, the request's page and every other contact
+read of a Testing request. Unpublished email and phones read "Not
+published"; a primary address ParishSoft does not publish, which a live
+join request shows its leaders (above), reads "Unavailable"; a Member the
+Family added has no ParishSoft publish flags, so their email and phones
+read "Not published" too. Gender, age and a leave's current Ministry role
+show as on a live request. A leader's page says so once where the details
+are, under the list's Testing answers notice and in the request's Contact
+details: "Contact details the Member hasn't published aren't shown in
+Testing." Staff and Administrators see what they see in Production. The
+rule is in the answers-scoped selections (`stewardship_ministry_report_v5`
+and `stewardship_ministry_packet_v2`, frozen migration 0233).
+**Rejected:** sharing them as on a live request, which would show leaders
+real Members' unpublished details because a tester ticked a box.
+
 The per-Ministry counts have no export
 ([#1126](https://github.com/epiphany40223/parishkit/issues/1126)): they hold
 no parishioner data, and the page already shows them. The page's download
