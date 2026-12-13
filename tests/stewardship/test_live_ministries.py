@@ -54,6 +54,8 @@ def test_only_the_config_installer_may_read_the_catalog_function():
         LEADER_SCOPE_FUNCTION,
         MINISTRY_CATALOG_FUNCTION,
         REVIEW_WATERMARK_FUNCTION,
+        SCOPED_EDITS_IN_FORCE_FUNCTION,
+        SCOPED_FACT_EDITS_FUNCTION,
         runtime_functions,
     )
 
@@ -84,7 +86,8 @@ def test_only_the_config_installer_may_read_the_catalog_function():
     # coverage (#1594), and the statistics capture's pledge Edits in force
     # and review watermark (0184, 0185, #2202), and Open form's sign-in
     # (0188, #2294), and the counts a Stop this send preview shows (0208,
-    # #531), and a Testing report email's open requests (0236, #3151).
+    # #531), and a Testing report email's open requests (0236, #3151), and
+    # the scoped pledge Edits a Testing figure counts (0239, #3173).
     assert runtime_functions(ServiceRole.WEB) == {
         FAMILY_LOGIN_FUNCTION,
         FAMILY_ASSISTED_LOGIN_FUNCTION,
@@ -117,6 +120,8 @@ def test_only_the_config_installer_may_read_the_catalog_function():
         DEBUG_OFF_FUNCTION,
         EDITS_IN_FORCE_FUNCTION,
         REVIEW_WATERMARK_FUNCTION,
+        SCOPED_EDITS_IN_FORCE_FUNCTION,
+        SCOPED_FACT_EDITS_FUNCTION,
         "stewardship_family_send_stop_impact_v1(uuid, uuid, text, bigint)",
     }
     # The worker's definer routines purge ended Admin sessions (ADM-11),
@@ -158,6 +163,8 @@ def test_only_the_config_installer_may_read_the_catalog_function():
         EDITS_IN_FORCE_FUNCTION,
         REVIEW_WATERMARK_FUNCTION,
         FACT_EDITS_FUNCTION,
+        SCOPED_EDITS_IN_FORCE_FUNCTION,
+        SCOPED_FACT_EDITS_FUNCTION,
         DEBUG_OFF_FUNCTION,
         # Queue the pending off-site backup check when setup completes
         # (0186, #2200).
