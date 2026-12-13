@@ -2136,7 +2136,8 @@ and each Information request's page. Beside the live rules:
   no stored request to decide, and says so on the line under its stage,
   outside the Family's shortened text: "This can't be decided: it was sent
   before Testing requests could be. The Family's next Testing response
-  makes one that can." A request's page shows the Family's
+  makes one that can." The Family hub's Additional tab says the same after
+  that row's stage. A request's page shows the Family's
   contact details as for a live request (Staff and Administrators only, whom
   the publish flags do not limit).
 - **Review one at a time** starts a run of the answers that count now, and

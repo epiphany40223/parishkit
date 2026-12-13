@@ -528,6 +528,8 @@ def test_a_text_sent_before_0238_is_read_only_until_the_next_response(rehearsal)
     assert not ReviewRun.objects.exists()
     panel = tab(found.browser, found.sent.family_id, "other")
     assert "Please call us" in panel and "hub-other-information-row" not in panel
+    # The hub's Additional tab says why after the row's stage.
+    assert panel.count(reason.decode()) == 1
     assert menu(found).get("information_queue", 0) == 0
     before = every_row()
     for version, refused in (("0", 400), ("1", 403)):

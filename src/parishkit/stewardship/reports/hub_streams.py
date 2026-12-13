@@ -46,6 +46,7 @@ from .financial import (
 )
 from .financial_documents import period_years
 from .hub_census import FieldRow, Subject, scope_values
+from .information_worklist import UNSTORED
 from .ministries import outcome_label
 from .response_metrics import ResponseScope
 
@@ -419,7 +420,8 @@ def other_tab(row, members, *, ministry, information, family_duid=None, epoch=No
     rehearsal the response is of (None for a live one, #3151): one from
     before migration 0238 made no item, so its own Additional information
     answer is shown in the item's place, at the stage an item nobody has
-    decided yet is at, To review, with no action. With ``family_duid``
+    decided yet is at, To review, with no action and the reason after its
+    stage (``information_worklist.UNSTORED``). With ``family_duid``
     each Yes carries its Limitations item id, which names the rehearsal, and
     the current item its own, for their row actions (#2064).
     """
@@ -465,9 +467,16 @@ def other_tab(row, members, *, ministry, information, family_duid=None, epoch=No
                 follow_up_needed=False,
                 followed_up=False,
             )
+            # The reason it offers no action, under its stage, as the list
+            # says it (#3151).
             rows.append(
                 FieldRow(
-                    label, row["answer"], True, baseline_read=False, placement=placement
+                    label,
+                    row["answer"],
+                    True,
+                    baseline_read=False,
+                    placement=placement,
+                    note=str(UNSTORED),
                 )
             )
         elif row["item"] is None:

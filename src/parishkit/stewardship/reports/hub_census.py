@@ -274,7 +274,8 @@ class FieldRow:
     no reviewer set one. ``placement`` is the change's ``Placement`` (None
     for a report-only one); ``changed`` is False for an unchanged field,
     whose one value is ``answer``. ``note`` is any words shown after the
-    stage chip (a decided Ministry request's outcome, ``hub_streams``).
+    stage chip (a decided Ministry request's outcome, or why a Testing text
+    from before migration 0238 offers no action, ``hub_streams``).
     ``item_id`` is the change's own id (its stream's worklist item) and
     ``item`` that item's row as its stream's review worklist decorates it
     (``hub_actions``, #2064): the icons and dialogs its stream page draws,

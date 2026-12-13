@@ -11543,7 +11543,8 @@ it never mixes the two, and it has no mode control.
   own answers-scoped selection, so the tab reads as in Production.
 - **Additional tab.** A Testing response from before frozen migration 0238
   made no Additional information item, so its own answer shows in the item's
-  place, at To review, with no row action.
+  place, at To review, with no row action and, after its stage, the reason
+  ([Testing answers on a worklist](../review-pipeline/spec.md#testing-answers-on-a-worklist)).
 - **Empty states** are true in both modes: a Family with no response in the
   mode shown has not submitted its answers yet.
 - **After go-live** the rehearsal's records are deleted, and the hub shows
