@@ -217,7 +217,7 @@ def test_the_audience_filter_moves_nothing_and_works_with_the_search(
     field = page.get_by_role("searchbox", name="Search help")
     # Staff's topic alone: the search finds it, the filter leaves it out, and
     # the filter stays there to choose again.
-    field.fill("decide the requests families made")
+    field.fill("requests families made to join or leave")
     has_text(status, "No matches")
     hidden(staff)
     visible(page.get_by_role("heading", name="Topics", exact=True))
