@@ -14,7 +14,8 @@ is no state operation. Reversing needs its own forward migration, so, like
 the baseline, it has no reverse operation.
 
 It lives in the responses app and depends on the migration that installs
-0235, whose rule it asks.
+0235, whose rule it asks, and on the one that installs the previous frozen
+file (0237, the campaigns app's 0029), so the files apply in prefix order.
 """
 
 from pathlib import Path
@@ -30,6 +31,10 @@ FROZEN_SQL = (
 
 
 class Migration(migrations.Migration):
-    dependencies = [("stewardship_responses", "0034_testing_review_actions")]
+    dependencies = [
+        ("stewardship_responses", "0034_testing_review_actions"),
+        # The migration that installs the previous frozen file (0237, #3151).
+        ("stewardship_campaigns", "0029_testing_exports"),
+    ]
 
     operations = [migrations.RunSQL(FROZEN_SQL.read_text(encoding="utf-8"))]

@@ -310,20 +310,16 @@ def test_a_file_too_large_for_a_pdf_offers_only_xlsx(
 
 
 @pytest.mark.parametrize("width", [320, 1366])
-def test_testing_requests_cannot_be_downloaded_from_step_one(
+def test_testing_answers_leave_every_step_usable(
     page, component_origin, axe_source, width
 ):
-    """In Testing both Step 1 buttons are unavailable, described by the
-    review worklists' line right under them (#3151). Both of Step 2's
-    choices stay usable, with their count; both fit a 320 px phone."""
+    """In Testing (#3151) both Step 1 buttons stay usable: the file holds the
+    rehearsal's requests and says so. Both of Step 2's choices stay usable,
+    with their count; both fit a 320 px phone."""
     page.set_viewport_size({"width": width, "height": 768})
     page.goto(component_origin + LEADER_TESTING_PATH)
-    line = page.locator("#leader-export-testing")
-    expect(line).to_have_text("Testing answers can't be exported yet.")
     for name in ("Download spreadsheet (XLSX)", "Download PDF"):
-        button = page.get_by_role("button", name=name, exact=True)
-        expect(button).to_be_disabled()
-        expect(button).to_have_accessible_description(line.inner_text())
+        expect(page.get_by_role("button", name=name, exact=True)).to_be_enabled()
     choices = page.locator("[data-leader-choice]")
     expect(choices).to_have_count(2)
     names = ("Review one at a time", "Review in bulk")

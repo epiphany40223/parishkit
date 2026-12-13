@@ -22,6 +22,7 @@ from parishkit.stewardship.source.source_status import (
 )
 from parishkit.stewardship.web import dates
 
+from . import testing_files
 from .money import MoneyAmount
 from .participation import (
     SCOPE_CHOICE_LABEL,
@@ -99,11 +100,15 @@ class FinancialDocument:
         """The CSV's and XLSX table sheet's header block (R59 on #2324).
 
         Report, Families counted and Source as of, as label/value rows the
-        shared renderers write above the table (``information_rendering``).
+        shared renderers write above the table (``information_rendering``),
+        and that the answers are a Testing rehearsal's (#3151).
         """
         if self.scope is None:
             return ()
-        return header_rows(self.title, self.scope, dict(self.metadata)[SOURCE_AS_OF])
+        details = dict(self.metadata)
+        return header_rows(
+            self.title, self.scope, details[SOURCE_AS_OF]
+        ) + testing_files.details(testing_files.DETAIL in details)
 
     @property
     def frame_details(self):
@@ -254,6 +259,7 @@ def financial_document(result, parameters, *, parish_name, requested_at, timezon
             "Money",
             "Amounts are exact as pledged or recorded. Unavailable never means zero.",
         ),
+        *testing_files.details(testing_files.made_in_testing(parameters)),
     )
     rows = []
     for row in result["rows"]:

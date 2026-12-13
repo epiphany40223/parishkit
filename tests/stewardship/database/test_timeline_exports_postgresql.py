@@ -4,14 +4,15 @@ The campaign is the response-metrics ``funnel`` fixture, as the timeline
 page's own tests use it: the corpus Family signs in, opens the form, gets
 past the first step and submits in Testing, and, where a test needs
 Production lines, signs in live, opens the form and submits after the real
-activation. The export holds Production records only (#1570), as the
-Timeline shows outside Testing mode (in Testing it shows the rehearsal's,
-#3151). Its timeline is exported from the page's form, in a browser and
-through ``pk-admin post`` (a privileged action, #547, so with ``--yes``;
-#2780 retired ``export family-timeline``); both make the same record and
-event, the real worker renders the file with the Family code for an
-Administrator, and the file saved through the export's page is the
-browser's download byte for byte. The capture's SQL checks refuse what the
+activation. These tests export Production records, as the Timeline shows
+outside Testing mode (in Testing both hold the rehearsal's, #3151:
+``test_testing_exports_postgresql.py``). Its timeline is exported from the
+page's form, in a browser and through ``pk-admin post`` (a privileged
+action, #547, so with ``--yes``; #2780 retired ``export
+family-timeline``); both make the same record and event, the real worker
+renders the file with the Family code for an Administrator, and the file
+saved through the export's page is the browser's download byte for byte. The
+capture's SQL checks refuse what the
 web must never store.
 """
 
@@ -387,7 +388,8 @@ def test_staff_export_the_timeline_and_leaders_cannot(
         assert post(browser, page + "exports/", fields).status_code == 302
     staff = PortalUser.objects.get(email="staff@example.org")
     made = ExportRequest.objects.get(report="family_timeline")
-    assert made.requester_id == staff.pk and made.parameters["mode"] == "production"
+    # The page showed the rehearsal, and so does its file (#3151).
+    assert made.requester_id == staff.pk and made.parameters["mode"] == "testing"
     capture = TimelineExportSnapshot.objects.get(pk=made.timeline_snapshot_id)
     assert capture.actor_id == staff.pk
     assert requested() == [requested()[0]]
@@ -535,7 +537,7 @@ def test_a_requester_who_loses_the_designation_cannot_download(
 
 def test_the_capture_refuses_what_the_web_must_not_store(request, auth_service):
     """SQL admits only a well-formed capture of an Administrator or Staff
-    (#1799), never a Ministry leader's or a Staff Testing capture, and never
+    (#1799; a Testing one too, #3151), never a Ministry leader's, and never
     changes one."""
     from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
     from parishkit.stewardship.reports.response_dashboard import rehearsal_epoch
@@ -625,7 +627,7 @@ def test_the_capture_refuses_what_the_web_must_not_store(request, auth_service):
             "events": [{"at": "x", "what": "x" * 200, "detail": ""}] * 1000,
         }
     )
-    # A Testing capture of the active rehearsal is an Administrator's.
+    # A Testing capture of the active rehearsal.
     epoch = rehearsal_epoch(harness.campaign.pk)
     assert epoch is not None
     testing = {**parameters, "mode": "testing", "rehearsal_epoch_id": str(epoch)}
@@ -654,11 +656,10 @@ def test_the_capture_refuses_what_the_web_must_not_store(request, auth_service):
     staff = user("staff@example.org")
     leader = user("leader@example.org")
     configuration = SystemConfiguration.objects.get().active_configuration_id
-    # A real Staff member's Production capture is admitted (#1799); their
-    # Testing capture and a Ministry leader's capture are not.
+    # A real Staff member's capture is admitted, Production's (#1799) and
+    # the rehearsal's (#3151); a Ministry leader's is not.
     insert(actor=staff.pk)
-    with pytest.raises(DatabaseError, match="Invalid timeline export parameters"):
-        insert(actor=staff.pk, document={**good, "mode": "testing"}, values=testing)
+    insert(actor=staff.pk, document={**good, "mode": "testing"}, values=testing)
     with pytest.raises(DatabaseError, match="capture is unavailable"):
         insert(actor=leader.pk)
     # The worker never captures, even for an Administrator.
@@ -700,8 +701,8 @@ def test_a_production_export_matches_its_page(
     harness, families = rehearsed_timeline(request)
     # The Production view of an invited Family: whatever lines it has live.
     # The page shows the rehearsal's records while the site is in Testing
-    # mode (#3151), so it is read with the site in Production mode; the
-    # export is of Production records either way.
+    # mode (#3151), and its export holds what it shows, so both are read
+    # with the site in Production mode.
     family = families[11]
     page = reverse("admin:timeline", args=[family])
     browser, _ = signed_in()
@@ -710,12 +711,12 @@ def test_a_production_export_matches_its_page(
         SystemConfiguration.objects.update(mode="production")
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
         _, body = get(browser, page + "?size=all&sort=when")
-    with unguarded():
-        SystemConfiguration.objects.update(mode="testing")
     assert b"data-testing-answers" not in body
     shown = lines(body)
     code, landed, summary = exported(run, secret, family, "csv", "--yes")
     assert code == 0, summary
+    with unguarded():
+        SystemConfiguration.objects.update(mode="testing")
     export = made(landed)
     assert export.parameters["mode"] == "production"
     # The export's crumb is the Family's Timeline (#521, #1570).
@@ -842,6 +843,16 @@ def _function(text, name):
     """One CREATE OR REPLACE FUNCTION statement of a frozen file, whole."""
     start = text.index(f"CREATE OR REPLACE FUNCTION public.{name}(")
     return text[start : text.index("$$;", text.index("AS $$", start)) + len("$$;")]
+
+
+def as_0144_left_it(cursor):
+    """Put back 0144's own timeline capture over 0237's copy.
+
+    0237 (#3151) admits Staff's Testing capture, which 0144's DO block,
+    written before it, refuses. The caller rolls it back.
+    """
+    text = (MIGRATIONS / "0144_staff_timeline_export.sql").read_text(encoding="utf-8")
+    cursor.execute(_function(text, "stewardship_timeline_export_capture_v1"))
 
 
 def as_0063_left_them(cursor):
@@ -995,6 +1006,7 @@ def test_migration_0160_check_refuses_the_previous_definitions(name, earlier):
     previous = _function((MIGRATIONS / earlier).read_text(encoding="utf-8"), name)
     assert previous != _function(text, name)
     with transaction.atomic(), connection.cursor() as cursor:
+        as_0144_left_it(cursor)
         cursor.execute(acl)
         cursor.execute(check)  # The installed definitions pass.
         with pytest.raises(DatabaseError, match="Migration 0144"), transaction.atomic():
@@ -1010,6 +1022,7 @@ def test_migration_0160_check_refuses_changed_grants():
     acl = text[text.index("SELECT set_config(") : text.index("), true);") + 9]
     check = text[text.index("DO $check$") : text.index("$check$;") + len("$check$;")]
     with transaction.atomic(), connection.cursor() as cursor:
+        as_0144_left_it(cursor)
         cursor.execute(acl)
         cursor.execute(
             "REVOKE ALL ON FUNCTION "

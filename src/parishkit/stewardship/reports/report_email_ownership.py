@@ -15,6 +15,7 @@ into the scheduler and admits ``report`` schedules.
 from uuid import UUID, uuid4
 
 from django.db import connection
+from django.utils.translation import gettext_lazy as _
 
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 from parishkit.stewardship.campaigns.credential_models import (
@@ -39,6 +40,7 @@ from parishkit.stewardship.jobs.ownership import lock_task_claim
 from parishkit.stewardship.jobs.scheduler import SchedulerGuard
 from parishkit.stewardship.jobs.storage import _status, enqueue
 from parishkit.stewardship.storage import StorageInvariantError
+from parishkit.stewardship.web.refusals import UserFacingUnavailable
 
 from .report_email_models import ReportEmailPreparation
 
@@ -46,6 +48,7 @@ TASK_TYPE = "report_email_prepare"
 TERMINAL_PHASES = ("complete", "cancelled")
 # A report send's occurrence target, as a digest's.
 TARGET = "admins"
+GOING_LIVE_FIX = _("Try again once go-live has finished or been stopped.")
 
 
 def report_held(campaign_id, scope, *, gated, catching_up):
@@ -70,6 +73,23 @@ def report_held(campaign_id, scope, *, gated, catching_up):
         or gated()
         or (production and catching_up())
     )
+
+
+def refuse_during_go_live(campaign_id, message):
+    """Refuse, as ``message`` says, to queue a report email while go-live runs.
+
+    Start go-live closes the campaign's gate and seals the list of Testing
+    records its cleanup deletes; Confirm Production or Stop opens it again.
+    A send or test recorded between the two is not in the list, so it would
+    make that cleanup, or Confirm Production's final check, fail (#3151).
+    Asked under the work lock that Start go-live takes too, so neither can
+    miss the other; the database's insert guards repeat it.
+    """
+    require_work_order()
+    if CampaignCredentialState.objects.filter(
+        campaign_id=campaign_id, go_live_gate=True
+    ).exists():
+        raise UserFacingUnavailable(message, fix=GOING_LIVE_FIX)
 
 
 def waits_for_start(scope):

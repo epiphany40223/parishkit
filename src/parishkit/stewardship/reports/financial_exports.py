@@ -27,6 +27,7 @@ from .export_services import (
 )
 from .financial import FinancialQuery, giving_proof, name_families, shape_result
 from .financial_documents import financial_document
+from .testing_files import marker, rehearsal_of, require_scope
 
 REPORT = "financial"
 
@@ -54,13 +55,16 @@ def create_financial_export(
     browser_timezone,
     request_key,
     query=None,
+    scope=None,
 ):
     """Capture every matching Family once, as the page's export form does.
 
     The campaign-work transaction serializes the capture with mutation and purge
     producers, and the capture is one statement, never a paginated series that
     could mix a submission arriving between pages. File rendering stays
-    asynchronous.
+    asynchronous. ``scope`` is the answers captured: live ones when None, or
+    the Testing rehearsal the page showed (#3151), refused once it no longer
+    counts.
     """
     if any(
         not isinstance(value, UUID) for value in (user_id, campaign_id, request_key)
@@ -88,6 +92,7 @@ def create_financial_export(
 
     with export_transaction(campaign_id):
         admit()
+        require_scope(campaign_id, scope)
         previous = ExportRequest.objects.filter(
             requester_id=user_id, request_key=request_key
         ).first()
@@ -99,9 +104,17 @@ def create_financial_export(
                 previous.report,
                 previous.campaign_id,
                 previous.parameters.get("filters"),
+                rehearsal_of(previous.parameters),
                 previous.format,
                 previous.browser_timezone,
-            ) != (REPORT, campaign_id, filters, format, browser_timezone):
+            ) != (
+                REPORT,
+                campaign_id,
+                filters,
+                rehearsal_of(marker(scope)),
+                format,
+                browser_timezone,
+            ):
                 raise ExportRequestBound("Export request identity is already bound.")
             return previous
         configuration_id = SystemConfiguration.objects.get().active_configuration_id
@@ -111,7 +124,7 @@ def create_financial_export(
         parameters = {
             "filters": filters,
             "proof": giving_proof(_campaign(campaign_id)),
-        }
+        } | marker(scope)
         snapshot = FinancialExportSnapshot.objects.create(
             campaign_id=campaign_id,
             configuration_id=configuration_id,

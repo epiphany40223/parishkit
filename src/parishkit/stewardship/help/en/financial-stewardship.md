@@ -5,8 +5,6 @@ summary: See each Family's current pledge, beside its pledges and gifts in Paris
 pages: [financial_report]
 roles: [administrator, staff]
 phase: during
-covers:
-  - src/parishkit/stewardship/accounts/templates/stewardship/components/testing-export-reason.html
 ---
 
 Each row is one Family's current pledge. A later answer replaces an earlier
@@ -54,5 +52,5 @@ this page, and a line under the buttons explains a delay or a refusal.
 While the site is in [Testing mode](help:glossary#testing-mode) and the
 campaign has a Testing rehearsal, the totals, charts and table show that
 rehearsal's pledges, edited ones at the reviewer's value, and a notice at
-the top says so. Going live deletes them. You can't export Testing pledges
-yet. The ParishSoft figures are the real ones.
+the top says so. Going live deletes them. An export's name and the file
+itself say Testing. The ParishSoft figures are the real ones.

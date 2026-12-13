@@ -13,7 +13,6 @@ covers:
   - src/parishkit/stewardship/accounts/templates/stewardship/census-worklist-member-correct.html
   - src/parishkit/stewardship/accounts/templates/stewardship/census-worklist-value.html
   - src/parishkit/stewardship/accounts/templates/stewardship/components/census-address-editor.html
-  - src/parishkit/stewardship/accounts/templates/stewardship/components/testing-export-reason.html
 ---
 
 Each row is one detail a Family changed, with its
@@ -111,4 +110,6 @@ practise.
 
 **Update ParishSoft** checks ParishSoft and shows what it would update, but
 nothing is written there. Going live deletes the Testing changes and every
-decision made on them. You can't export them yet.
+decision made on them.
+
+You can export them: the file's name and the file say Testing.

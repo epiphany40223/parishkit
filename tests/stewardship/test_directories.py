@@ -1098,17 +1098,23 @@ def test_directory_exports_audit_and_admit_their_mode(monkeypatch, mode):
 
     Captures from before the Testing switch have no ``mode`` and are
     Production (#933). A Testing file is the page's view, so a Staff
-    requester downloads it as an Administrator does (#3151).
+    requester downloads it as an Administrator does, while its rehearsal
+    still counts (#3151).
     """
     from types import SimpleNamespace
 
     from parishkit.stewardship.audit.schemas import Action
-    from parishkit.stewardship.reports import export_services
+    from parishkit.stewardship.reports import export_services, response_dashboard
     from parishkit.stewardship.reports.export_models import ExportRequest
+    from parishkit.stewardship.reports.testing_files import RehearsalEnded
 
     parameters = {"filters": {}, "postal": False, "exact": False, "family_id": None}
+    epoch = uuid4()
     if mode is not None:
         parameters["mode"] = mode
+    if mode == "testing":
+        parameters["epoch"] = str(epoch)
+    monkeypatch.setattr(response_dashboard, "rehearsal_epoch", lambda campaign: epoch)
     requester = uuid4()
     request = ExportRequest(
         campaign_id=uuid4(),
@@ -1144,6 +1150,13 @@ def test_directory_exports_audit_and_admit_their_mode(monkeypatch, mode):
         else:
             with pytest.raises(PermissionError):
                 export_services.authorize(None, requester, request=request)
+    # Go-live, or a new rehearsal, ends the file with its answers.
+    monkeypatch.setattr(response_dashboard, "rehearsal_epoch", lambda campaign: None)
+    if mode == "testing":
+        with pytest.raises(RehearsalEnded):
+            export_services.authorize(None, requester, request=request)
+    else:
+        assert export_services.authorize(None, requester, request=request)
 
 
 @pytest.mark.parametrize(
@@ -1153,11 +1166,15 @@ def test_directory_exports_audit_and_admit_their_mode(monkeypatch, mode):
         ("family_directory", "production", "family_directory.csv"),
         ("family_directory", "testing", "family_directory-testing.csv"),
         ("postal_outreach", "testing", "postal_outreach-testing.csv"),
-        ("ministry", "testing", "ministry.csv"),
+        ("financial", "testing", "financial-testing.csv"),
+        ("family_timeline", "testing", "family_timeline-testing.csv"),
+        ("family_timeline", "production", "family_timeline.csv"),
+        ("participation", "testing", "participation-testing.csv"),
+        ("additional_information", None, "additional_information.csv"),
     ],
 )
 def test_a_testing_export_says_so_in_its_file_name(report, mode, name):
-    """A CSV has no report details, so its name carries the mode (#933)."""
+    """Every Testing export's name carries the mode (#933, #3151)."""
     from parishkit.stewardship.reports.export_models import ExportRequest
     from parishkit.stewardship.reports.export_views import file_name
 

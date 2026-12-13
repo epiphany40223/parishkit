@@ -145,14 +145,19 @@ def _pinned(snapshot):
 def _linkable(snapshot, preparation):
     """Whether Family names may link their Timeline (#1570).
 
-    The Timeline serves only the current campaign's live Families, so an
-    earlier campaign's copy, or a Testing send's rehearsal Families, show
-    plain names.
+    The Timeline shows the current campaign's answers that count now
+    (#3151), so an earlier campaign's copy, or one whose answers no longer
+    count (a Testing send of a rehearsal that ended), shows plain names.
     """
+    from .report_email_capture import answers_scope
+    from .response_dashboard import counted_now
+
     current = SystemConfiguration.objects.values_list(
         "current_campaign_id", flat=True
     ).get()
-    return current == snapshot.campaign_id and preparation.mode == "production"
+    return current == snapshot.campaign_id and answers_scope(
+        preparation
+    ) == counted_now(snapshot.campaign_id)
 
 
 def _participation(snapshot, preparation):
@@ -160,16 +165,34 @@ def _participation(snapshot, preparation):
 
     Only a send whose Participation charts block kept data needs it: the
     snapshot pins the generation (``ReportEmailSnapshot.fact_set``) for as
-    long as the snapshot is kept, so it is never current data.
+    long as the snapshot is kept, so it is never current data. A Testing
+    send pins none; its block kept the days themselves (#3151).
     """
     from .documents import participation_document
     from .models import CampaignDailyFactSet
 
-    charted = any(
-        entry["block"] == "participation_charts" and entry.get("data") is not None
-        for entry in snapshot.blocks
+    charted = next(
+        (
+            entry["data"]
+            for entry in snapshot.blocks
+            if entry["block"] == "participation_charts"
+            and entry.get("data") is not None
+        ),
+        None,
     )
-    if not charted or snapshot.fact_set_id is None:
+    if charted is not None and "days" in charted:
+        from .report_email_capture import answers_scope
+        from .testing_figures import kept_document
+
+        return kept_document(
+            charted["days"],
+            answers_scope(preparation),
+            CampaignConfiguration.objects.get(pk=preparation.timezone_configuration_id),
+            watermark=preparation.submission_watermark,
+            parish_name=snapshot.configuration.parish.name,
+            at=preparation.captured_at,
+        )
+    if charted is None or snapshot.fact_set_id is None:
         return None
     facts = CampaignDailyFactSet.objects.get(pk=snapshot.fact_set_id, state="ready")
     zone = CampaignConfiguration.objects.values_list("timezone", flat=True).get(
@@ -277,6 +300,8 @@ def item_context(snapshot, preparation, item_id):
     """
     from parishkit.stewardship.responses.models import AdditionalInformationItem
 
+    from .information_testing import testing_request
+    from .report_email_capture import answers_scope
     from .report_email_copy import copy_facts, listed_requests
 
     key = str(item_id)
@@ -290,6 +315,7 @@ def item_context(snapshot, preparation, item_id):
         for item in entry["data"]["items"]
         if item[0] == key
     ]
+    linkable = _linkable(snapshot, preparation)
     found = (
         AdditionalInformationItem.objects.filter(
             pk=item_id, submission__campaign_id=snapshot.campaign_id
@@ -297,12 +323,15 @@ def item_context(snapshot, preparation, item_id):
         .values_list("disposition", "submission__family_id")
         .first()
     )
+    if found is None and linkable and preparation.mode == "testing":
+        # A Testing request is read from the answers, not stored (#3151).
+        found = testing_request(answers_scope(preparation), item_id)
     disposition, family_id = found if found else (None, None)
     facts = copy_facts(snapshot, preparation, administrator=False)
     return {
         "title": facts.title,
         "row": {
-            "family_id": family_id if _linkable(snapshot, preparation) else None,
+            "family_id": family_id if linkable else None,
             "family_name": " ".join(name.split()),
             "family_duid": duid,
             "submitted_at": datetime.fromisoformat(submitted),

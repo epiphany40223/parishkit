@@ -13,6 +13,7 @@ from parishkit.stewardship.source.source_status import (
     source_status_label,
 )
 
+from . import testing_files
 from .weekly_presentation import DISPOSITIONS
 
 # Rows carry no internal references, in any format (Administrator,
@@ -51,6 +52,9 @@ class InformationDocument:
     item_count: int
     requested_at: datetime
     headings: ClassVar[tuple[str, ...]] = HEADINGS
+    # (label, value) rows above the table in the CSV and the XLSX's sheet: a
+    # Testing rehearsal's file says so there (#3151), any other has none.
+    header_rows: tuple[tuple[str, str], ...] = ()
     title: ClassVar[str] = "Additional information and follow-up"
     sheet_name: ClassVar[str] = "Information"
 
@@ -84,6 +88,7 @@ def information_document(payload, parameters, *, parish_name, requested_at, time
             for key, value in filters.items()
             if key not in {"start", "end", "zone"}
         }
+    marked = testing_files.details(testing_files.made_in_testing(parameters))
     metadata = (
         ("Report", "Additional information and follow-up"),
         ("Parish", parish_name),
@@ -101,6 +106,7 @@ def information_document(payload, parameters, *, parish_name, requested_at, time
             "Privacy",
             "Sensitive parish information. Share only with authorized recipients.",
         ),
+        *marked,
     )
     # A replacement is always a later submission of the same Family, so its
     # submission time finds its row; the capture holds only matching items.
@@ -157,4 +163,6 @@ def information_document(payload, parameters, *, parish_name, requested_at, time
                         revision["actor_label"],
                     )
                 )
-    return InformationDocument(metadata, tuple(rows), payload["total"], requested_at)
+    return InformationDocument(
+        metadata, tuple(rows), payload["total"], requested_at, marked
+    )

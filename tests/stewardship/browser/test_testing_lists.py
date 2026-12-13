@@ -3,10 +3,10 @@
 While the site is in Testing mode, Pledges, Limitations, Additional
 information and a request's page, and Financial stewardship show the current
 rehearsal's answers: the shared notice above them, each list's row actions and
-boxes as for live answers, and the export unavailable with its reason. Review
-one at a time's start page and run pages have the notice too. Each page is the
-real template over sample rows. In Chromium and WebKit, on a 320 px phone and
-a desktop.
+boxes as for live answers, and the export as in Production (its file says
+Testing). Review one at a time's start page and run pages have the notice too.
+Each page is the real template over sample rows. In Chromium and WebKit, on a
+320 px phone and a desktop.
 """
 
 import pytest
@@ -20,7 +20,7 @@ from .limitations_components import TESTING as LIMITATIONS
 from .pledges_components import TESTING as PLEDGES
 from .review_wizard_components import TESTING_PAGE_PATH, TESTING_START_PATH
 from .test_bulk_bar import assert_accessible
-from .waits import has_count, has_text, visible
+from .waits import has_count, visible
 
 pytestmark = [
     pytest.mark.parametrize("browser_engine", ["chromium", "webkit"], indirect=True),
@@ -49,7 +49,7 @@ def test_testing_answers_are_listed_under_the_notice(
 ):
     """The notice comes before the table; a list's rows offer their actions,
     and Accept opens its dialog (Financial stewardship, a report, has none);
-    every export button is unavailable, described by the line saying why."""
+    the export is offered as in Production."""
     page.set_viewport_size({"width": width, "height": 900})
     page.goto(component_origin + path)
     notice = page.locator("p.notice.notice-warning[data-testing-answers]")
@@ -67,16 +67,10 @@ def test_testing_answers_are_listed_under_the_notice(
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.keyboard.press("Escape")
         has_count(page.locator("dialog[open]"), 0)
-    has_text(
-        page.locator(f"#{name}-export-testing"),
-        "Testing answers can't be exported yet.",
-    )
     buttons = page.locator(f"#{name}-export-buttons button[name=format]")
     assert buttons.count() == 3
     for button in buttons.all():
-        assert button.is_disabled()
-        described = button.get_attribute("aria-describedby").split()
-        assert f"{name}-export-testing" in described
+        assert button.is_enabled()
     assert_fits(page, notice, width)
     assert_accessible(page, axe_source)
 

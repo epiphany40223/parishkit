@@ -75,7 +75,7 @@ from parishkit.stewardship.web.tables import (
     table_parameters,
 )
 
-from . import census_publication
+from . import census_publication, testing_files
 from .census_changes import (
     KINDS,
     OPEN_CHOICE,
@@ -192,16 +192,13 @@ def _principal(request, store, *, read_only=False, export=False):
     return principal
 
 
-def _error(campaign_id, *, status, testing=False):
-    """No private filter or exception values, and a way back to the page.
-
-    ``testing`` words a refused download of Testing answers (#3151).
-    """
+def _error(campaign_id, *, status):
+    """No private filter or exception values, and a way back to the page."""
     debug_swallowed("report request refused")
     response = HttpResponse(
         render_to_string(
             "stewardship/census-changes-error.html",
-            {"campaign_id": campaign_id, "status": status, "testing": testing},
+            {"campaign_id": campaign_id, "status": status},
         ),
         status=status,
         headers={"Cache-Control": "no-store"},
@@ -213,13 +210,16 @@ def _error(campaign_id, *, status, testing=False):
     return with_status_code(response)
 
 
-def _audit(action, principal, campaign_id, outcome, count=0, *, automatic=False):
+def _audit(
+    action, principal, campaign_id, outcome, count=0, *, automatic=False, **extra
+):
     """Retain access evidence as a count only, never a name or filter.
 
     ``automatic`` marks a review region's check that brought changed rows in
-    (#2174), as a report's automatic view is marked (#1620).
+    (#2174), as a report's automatic view is marked (#1620). ``extra`` is a
+    Testing file's ``report_mode`` (``testing_files.audit_mode``).
     """
-    context = {"outcome": outcome, "count": count}
+    context = {"outcome": outcome, "count": count} | extra
     if automatic:
         context["automatic"] = True
     with transaction.atomic():
@@ -413,6 +413,7 @@ def _respond(request, campaign_id, *, export, render):
                     Outcome.SUCCEEDED if completed else Outcome.FAILED,
                     count,
                     automatic=live is not None,
+                    **testing_files.audit_mode(extra.get("scope") if export else None),
                 )
             except (DatabaseError, StorageInvariantError) as error:
                 emit_failure(error, event=Event.REPORT_AUDIT_FAILED)
@@ -434,14 +435,12 @@ def _respond(request, campaign_id, *, export, render):
             a Testing rehearsal's changes while the site is in Testing mode,
             the live ones otherwise. An in-place read of a page drawn with
             other answers is refused before anything is read
-            (``drawn_answers``), and a download of Testing answers is
-            refused, as the page offers none.
+            (``drawn_answers``), and so is a download from one; a Testing
+            rehearsal's file says it is one (``testing_files``).
             """
             nonlocal count
             scope = counted_now(campaign_id)
             drawn_answers.check(request, scope)
-            if export and scope.mode == "testing":
-                raise drawn_answers.TestingExport("Testing answers are not exported.")
             extra["scope"] = scope
             result = census_changes(campaign_id, query, principal, scope=scope)
             count = len(result["rows"])
@@ -464,15 +463,17 @@ def _respond(request, campaign_id, *, export, render):
         handed_off = response.status_code == 200 and response.streaming
         if export and handed_off:
             for name, value in download_headers(
-                export_file_name(extra["format"], datetime.now(UTC)),
+                export_file_name(
+                    extra["format"],
+                    datetime.now(UTC),
+                    testing=testing_files.is_testing(extra["scope"]),
+                ),
                 content_type=FORMATS[extra["format"]],
             ).items():
                 response[name] = value
         return response
     except drawn_answers.AnswersChanged:
-        return drawn_answers.refusal()
-    except drawn_answers.TestingExport:
-        return _error(campaign_id, status=409, testing=True)
+        return drawn_answers.refusal(export=export)
     except (PermissionError, ObjectDoesNotExist):
         return denial()
     except (*SAFE_FAILURES, StorageInvariantError):
@@ -570,12 +571,14 @@ def report(request, campaign_id):
     return _respond(request, campaign_id, export=False, render=render)
 
 
-def export_file_name(fmt, now):
+def export_file_name(fmt, now, *, testing=False):
     """The download's file name, stamped with the UTC instant ``now``."""
-    return f"stewardship-census-changes-{now.strftime('%Y%m%d-%H%M%SZ')}.{fmt}"
+    return testing_files.download_name(
+        "stewardship-census-changes", now.strftime("%Y%m%d-%H%M%SZ"), fmt, testing
+    )
 
 
-def export_body(campaign_id, result, fmt, zone):
+def export_body(campaign_id, result, fmt, zone, *, testing=False):
     """The filtered list as the chosen file's bytes, times in ``zone``.
 
     The page's download renders its CSV, XLSX and PDF here alone, so the
@@ -586,11 +589,12 @@ def export_body(campaign_id, result, fmt, zone):
     request's date middleware (as the response lists' downloads do). The
     CSV is only the table, so it reads none of them. Every format marks
     the Families no longer in this campaign, as the page does (#2331): one
-    read for all the rows.
+    read for all the rows. ``testing`` says the changes are a Testing
+    rehearsal's, which the file then says (``testing_files``, #3151).
     """
     link_families(campaign_id, result["rows"])
     if fmt == "csv":
-        return census_csv(result, zone)
+        return testing_files.marked_csv(census_csv(result, zone), testing)
     parish = (
         SystemConfiguration.objects.select_related("active_configuration__parish")
         .get()
@@ -604,6 +608,7 @@ def export_body(campaign_id, result, fmt, zone):
         "campaign": campaign.active_configuration.name,
         # Truncated so Downloaded at keeps Created's second (#2453).
         "as_of": dates.download_instant(database_now()),
+        "testing": testing,
     }
     if fmt == "xlsx":
         return census_xlsx(result, zone, **context)
@@ -618,6 +623,12 @@ def export(request, campaign_id):
 
     def render(result, query, extra):
         """The chosen file format, with times in the chosen timezone."""
-        return export_body(campaign_id, result, extra["format"], extra["zone"])
+        return export_body(
+            campaign_id,
+            result,
+            extra["format"],
+            extra["zone"],
+            testing=testing_files.is_testing(extra["scope"]),
+        )
 
     return _respond(request, campaign_id, export=True, render=render)

@@ -44,7 +44,7 @@ and a notice above the tabs says so. Decide the answers on each tab as you
 would live ones, to practise.
 
 Going live deletes the records and every decision made on them. The export
-still holds the Production timeline only.
+holds the rehearsal's timeline, and its name and the file say Testing.
 
 ## Fill in the form for the Family {#open-form}
 

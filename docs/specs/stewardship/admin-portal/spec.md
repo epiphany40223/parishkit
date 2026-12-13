@@ -2177,9 +2177,8 @@ shows once and the heading reads "Step 1: Download the requests":
    menu greys Review in bulk out, both buttons are unavailable, with the
    menu's reason right under them: no download can start, so the row
    keeps no status line. While the site is in Testing mode with a Testing
-   rehearsal both are unavailable in the same way, with the review
-   worklists' line, "Testing answers can't be exported yet."
-   ([Testing answers on a worklist](../review-pipeline/spec.md#testing-answers-on-a-worklist),
+   rehearsal the file holds the rehearsal's requests and says so
+   ([Testing answers in an export](../reports/spec.md#testing-answers-in-an-export),
    [#3151](https://github.com/epiphany40223/parishkit/issues/3151)).
 2. **Review the requests.** One line saying that either choice does the
    whole review, because both show the same requests and details, then
@@ -10158,7 +10157,13 @@ emailed that address, and how that email has ended so far, in the words
 Outgoing mail uses for a delivery state ("Delivered", "Not sure it
 arrived" and the rest), "Cancelled: the mode or Testing recipient changed"
 when the mode or Testing recipient changed between Apply and the emails'
-preparation (nothing was sent), or "Never". A Ministry leader user with no Name is
+preparation (nothing was sent), or "Never". It counts only the emails sent
+in the site's current mode: in Testing, Testing ones; in Production,
+Production ones, so an email sent in Testing, which reached the Testing
+recipient alone, never looks as if the leader was emailed
+([#3151](https://github.com/epiphany40223/parishkit/issues/3151)). Going
+live deletes none of them: [Sent mail](#sent-mail) and the user's
+[timeline](#user-timeline) keep them, marked Testing. A Ministry leader user with no Name is
 listed under their email, so the table never hides them. The table follows the shared
 [Admin tables](../ui-conventions/spec.md#admin-tables): Name, Email, Last
 successful sign-in and Last emailed sort on the server, Name by default,
@@ -10226,7 +10231,9 @@ signs in with, the one the email was sent to, followed by the shared
 [Google Account guidance](#login-and-denial-behavior)'s which-address line
 ([#1593](https://github.com/epiphany40223/parishkit/issues/1593)). It lists each of the leader's Ministries with its
 requests to join and to leave still To review, or "None to review", counted
-as the follow-up queue's To review counts them in the leader's scope, and
+as the follow-up queue's To review counts them in the leader's scope (in
+Testing, the current rehearsal's requests, as Ministry requests lists them
+then, [#3151](https://github.com/epiphany40223/parishkit/issues/3151)), and
 names that stage rather than calling them open
 ([#2331](https://github.com/epiphany40223/parishkit/issues/2331)), then links
 [Ministry requests](../reports/spec.md#ministry-change-summary), and it

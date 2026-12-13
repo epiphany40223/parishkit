@@ -35,15 +35,14 @@ from parishkit.stewardship.web.responses import campaign_response
 from .artifacts import ArtifactChunks, ArtifactReceipt
 from .export_models import ExportPublication
 from .export_services import (
-    FAMILY_CODE_REPORTS,
     admit_campaign,
     audit,
     authorize,
     consume_download,
-    directory_mode,
 )
 from .export_window import download_end
 from .facts import FactUnavailable
+from .testing_files import made_in_testing
 
 CONTENT_TYPES = {
     "csv": "text/csv",
@@ -163,15 +162,15 @@ class Download:
 
 
 def file_name(job):
-    """The download's file name: the report, "-testing" for a Testing
-    rehearsal directory export (#933; a CSV has no report details to say
-    so), and the format. A campaign archive is named by the archive
-    format's convention, ``stewardship-<year>[-partial].xlsx`` (#1018)."""
+    """The download's file name: the report, "-testing" for an export of a
+    Testing rehearsal's answers (#933, #3151), and the format. A campaign
+    archive is named by the archive format's convention,
+    ``stewardship-<year>[-partial].xlsx`` (#1018)."""
     if job.report == "campaign_archive":
         from parishkit.stewardship.archive.export import archive_name
 
         return archive_name(job.parameters["year"], job.parameters["final"])
-    testing = job.report in FAMILY_CODE_REPORTS and directory_mode(job) == "testing"
+    testing = made_in_testing(job.parameters)
     return f"{job.report}{'-testing' if testing else ''}.{job.format}"
 
 

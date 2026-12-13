@@ -23,7 +23,8 @@ Family emails, or wait for the start. **View Testing responses** lists the
 Families whose Testing answers will be deleted.
 
 Choose **Check readiness and public web address**. Once everything passes,
-choose **Start go-live**. Its dialog lists what will be deleted.
+choose **Start go-live**. Its dialog lists what will be deleted. An export of
+Testing answers that is still being made is cancelled.
 
 Apply ends every Testing sign-in and starts deleting the Testing data, which
 can't be restored, even if you stop. Family codes and links keep working, so a
@@ -35,7 +36,8 @@ settings lock while going live.
 
 ## Prepare {#prepare}
 
-This step runs by itself: **Delete Testing data**, then
+This step runs by itself: **Delete Testing data** (with the files exported
+from Testing answers), then
 **Refresh ParishSoft data**, then **Check Family links**. Nothing reaches
 Families yet.
 

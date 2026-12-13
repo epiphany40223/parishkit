@@ -9,6 +9,7 @@ from parishkit.stewardship.accounts.authentication import denial, runtime
 from parishkit.stewardship.accounts.policy import Capability
 from parishkit.stewardship.accounts.role_refusal import require
 from parishkit.stewardship.storage import StorageInvariantError
+from parishkit.stewardship.web import drawn_answers
 from parishkit.stewardship.web.dates import (
     UnknownZone,
     parish_zone,
@@ -16,6 +17,7 @@ from parishkit.stewardship.web.dates import (
     unasked_zone,
 )
 
+from .directories import NoRehearsal
 from .export_services import ExportRequestBound
 from .export_ui import _redirect
 from .export_views import SAFE_FAILURES
@@ -40,11 +42,10 @@ def create(request, campaign_id):
         # An unknown campaign is a denial, never a filter problem with a link
         # back to a page that would only deny again.
         admit_report_read(campaign_id)
-        # The export's capture reads live answers, and a file of Testing
-        # answers would not say so yet, so none is made while they count
-        # (#3151); the page's buttons are unavailable then.
-        if counted_now(campaign_id).mode == "testing":
-            return _error(campaign_id, status=409, testing=True)
+        # The answers that count now (#3151). A post from a page drawn with
+        # others is refused, and the service checks them again in its lock.
+        scope = counted_now(campaign_id)
+        drawn_answers.check(request, scope)
         parameters = request.POST.copy()
         parameters.pop("csrfmiddlewaretoken", None)
         # The browser's zone is posted unasked, so it is optional and
@@ -78,10 +79,13 @@ def create(request, campaign_id):
                 format=values["format"],
                 browser_timezone=zone,
                 request_key=UUID(values["request_key"]),
+                scope=scope,
             )
         return _redirect(result.pk)
     except ExportRequestBound:
         return _error(campaign_id, status=409)
+    except (drawn_answers.AnswersChanged, NoRehearsal):
+        return drawn_answers.refusal(export=True)
     except (PermissionError, ObjectDoesNotExist):
         return denial()
     except (*SAFE_FAILURES, StorageInvariantError):

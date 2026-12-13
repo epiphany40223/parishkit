@@ -2,8 +2,7 @@
 {% block title %}{% blocktranslate with page=page_name %}{{ page }} unavailable{% endblocktranslate %}{% endblock %}
 {% block content %}
 <h1>{% blocktranslate with page=page_name %}{{ page }} unavailable{% endblocktranslate %}</h1>
-{% if testing %}<p class="notice notice-error" role="alert">{% translate "Testing answers can't be exported yet." %}</p>
-{% elif status == 409 %}<p class="notice notice-error" role="alert">{% translate "This request changed. Nothing was saved. Reload and review its latest status before trying again." %}</p>
+{% if status == 409 %}<p class="notice notice-error" role="alert">{% translate "This request changed. Nothing was saved. Reload and review its latest status before trying again." %}</p>
 {% elif status == 503 %}<p class="notice notice-error" role="alert">{% translate "This information is temporarily unavailable. Please retry later." %}</p>
 {% elif link %}<p class="notice notice-error" role="alert">{% translate "This link isn't valid any more." %}</p>
 {% else %}<p class="notice notice-error" role="alert">{% translate "This form could not be read. Nothing was saved." %}</p>{% endif %}

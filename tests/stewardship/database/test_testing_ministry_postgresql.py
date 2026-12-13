@@ -4,15 +4,15 @@ While the site is in Testing mode with an active rehearsal, Ministry requests
 and each request's follow-up page list that rehearsal's requests to Staff,
 Administrators and, for their own Ministries, Ministry leaders, under the
 shared Testing answers notice, with By Ministry's counts and each Member's
-contacts and the actions live ones have, but no export; deciding them is in
-``test_testing_review_actions_postgresql.py``. A Ministry leader sees only
-the contact details the Member publishes (a Testing request is no one's
-consent), and their My review work's download is unavailable. Production
-reads what it read before (the earlier tests of the page, unedited, and the
-scoped selections' equality with their originals,
-``test_testing_ministry_reads_postgresql.py``). While an earlier rehearsal's
-records wait for cleanup, Census changes and Ministry requests read only the
-active one's. Pages are read over HTTP as the restricted web login.
+contacts and the actions live ones have, and the export; deciding them is
+in ``test_testing_review_actions_postgresql.py``. A Ministry leader sees
+only the contact details the Member publishes (a Testing request is no
+one's consent). Production reads what it read before (the earlier tests of
+the page, unedited, and the scoped selections' equality with their
+originals, ``test_testing_ministry_reads_postgresql.py``). While an earlier
+rehearsal's records wait for cleanup, Census changes and Ministry requests
+read only the active one's. Pages are read over HTTP as the restricted web
+login.
 """
 
 import re
@@ -217,8 +217,8 @@ def by_ministry(body):
 def test_ministry_requests_list_the_rehearsals_requests(response_service, google):
     """In Testing, Staff and Administrators see the rehearsal's requests on
     Ministry requests and their follow-up pages, with By Ministry's counts
-    and each Member's contacts; a leader sees only their own Ministry's; a
-    download sent anyway is refused."""
+    and each Member's contacts, with their actions and the export; a leader
+    sees only their own Ministry's."""
     harness, join, leave = rehearsed_requests(response_service)
     campaign_id = harness.campaign.pk
     scope = counted_now(campaign_id)
@@ -268,8 +268,7 @@ def test_ministry_requests_list_the_rehearsals_requests(response_service, google
         assert response.status_code == 200 and b"data-testing-answers" in body
         assert str(join.pk).encode() in body and str(leave.pk).encode() in body
         assert all(marker in body for marker in ACTIONS)
-        assert NO_EXPORT in body
-        assert b'aria-describedby="followup-export-testing"' in body
+        assert NO_EXPORT not in body and b"Export these requests" in body
         # By Ministry counts the join (and no leave), and the Member cell
         # lists the Member's own contact details.
         assert by_ministry(body)[:5] == ["Food", "pantry", "1", "0", "1"]
@@ -280,13 +279,6 @@ def test_ministry_requests_list_the_rehearsals_requests(response_service, google
         assert response.status_code == 200 and b"data-testing-answers" in body
         assert EMAIL.encode() in body and PHONE in body
         assert ADDRESS.encode() in body and UNPUBLISHED not in body
-        # A download sent anyway is refused.
-        response, body = search(
-            admin,
-            reverse("admin:ministry_followup_export"),
-            {"format": "csv", "browser_timezone": "UTC", "stage": "all"},
-        )
-        assert response.status_code == 409 and NO_EXPORT in body
 
     # Food pantry's leader sees its Testing join, not Ministry 4's leave.
     browser, _head, _rule, _ = leader(harness, google)
@@ -304,12 +296,11 @@ def test_ministry_requests_list_the_rehearsals_requests(response_service, google
         assert EMAIL.encode() not in body and PHONE in body
         assert b"<dt>Email</dt><dd>Not published</dd>" in body
         assert body.count(UNPUBLISHED) == 1
-        # My review work's Step 1 is that refused download: unavailable,
-        # with the same line under it.
+        # My review work's Step 1 offers the same requests' file
+        # (test_testing_exports_postgresql.py reads it).
         response, body = get(browser, reverse("admin:index"))
         assert response.status_code == 200
-        assert step_one(body) == 2 and NO_EXPORT in body
-        assert b'id="leader-export-testing"' in body
+        assert step_one(body) == 0 and NO_EXPORT not in body
         leave_page = reverse("admin:ministry_followup_item", args=[leave.pk])
         assert get(browser, leave_page)[0].status_code == 403
         _, body = search(browser, route, {"stage": "all"})

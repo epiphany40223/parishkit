@@ -64,7 +64,6 @@ from .report_builders import (
     weekly_allocated,
 )
 from .task_logins import task_login
-from .test_family_mail_preparation_postgresql import family_mail  # noqa: F401
 from .test_report_email_copy_postgresql import listed_request
 from .test_report_email_editor_postgresql import fields, post, started
 from .test_weekly_observation_postgresql import respond
@@ -124,26 +123,30 @@ ADDED = datetime(2054, 10, 1, 14, tzinfo=UTC)
 FIRST_SEND = datetime(2054, 10, 2, 5, tzinfo=UTC)
 
 
-def daily_sent(family_mail):  # noqa: F811
+def daily_sent(harness):
     """A Daily-shaped report and its first send, for one day: id and snapshot.
 
     Added on the campaign's first day, so its first send is a scheduled
     send of one report day, not a recovery send of the days before it.
     """
-    store, campaign = family_mail.service.store, family_mail.campaign
+    store, campaign = harness.service.store, harness.campaign
     with campaign_clock(ADDED):
         identifier = add_digest(store, campaign)
     with campaign_clock(FIRST_SEND):
-        preparation = allocated(family_mail, identifier=identifier)
+        preparation = allocated(harness, identifier=identifier)
     return identifier, ReportEmailSnapshot.objects.get(preparation=preparation)
 
 
-def test_a_preview_draws_what_a_send_drew_and_writes_nothing(family_mail, google):  # noqa: F811
-    """Previewed at its send's clock, the Daily draws the send's subject, HTML
+def test_a_preview_draws_what_a_send_drew_and_writes_nothing(
+    live_response_service, google
+):
+    """Previewed at its send's clock in Production (Testing reads no fact
+    generation, #3151; ``test_testing_report_emails_postgresql``), the Daily
+    draws the send's subject, HTML
     and text from the send's own fact generation, not Updating; the row's
     Preview answers the dialog's fragment, records one event and nothing
     else, and its chart image is drawn again for the Administrator only."""
-    identifier, snapshot = daily_sent(family_mail)
+    identifier, snapshot = daily_sent(live_response_service)
     with campaign_clock(FIRST_SEND):
         values = snapshot.values
         with (
@@ -213,7 +216,7 @@ def test_a_preview_draws_what_a_send_drew_and_writes_nothing(family_mail, google
                 assert browser.get(path).status_code == 404
         assert written() == before
         # Another Administrator cannot use this one's recipe.
-        store = family_mail.service.store
+        store = live_response_service.service.store
         set_user(store, "second@example.org", "administrator", name="Second, Admin")
         # Another person: their own Google account, so their own identity.
         google[0].update(email="second@example.org", sub="synthetic-second-subject")
@@ -232,15 +235,15 @@ def test_a_preview_draws_what_a_send_drew_and_writes_nothing(family_mail, google
     ("target", "error", "words"),
     [
         ("read_fact_set", FactBusy("busy"), "being updated right now"),
-        ("digest_funnel", FactUnavailable("gone"), "being updated right now"),
+        ("response_metrics", FactUnavailable("gone"), "being updated right now"),
         ("_observe", NoSource("none"), "no ParishSoft data has been loaded"),
     ],
 )
-def test_a_refusal_says_why(family_mail, google, target, error, words):  # noqa: F811
+def test_a_refusal_says_why(live_response_service, google, target, error, words):
     """Figures locked or replaced while read say to try again, never that
     no data is loaded; only a campaign with no ParishSoft data says that.
     Nothing is recorded."""
-    identifier, _snapshot = daily_sent(family_mail)
+    identifier, _snapshot = daily_sent(live_response_service)
     with campaign_clock(FIRST_SEND):
         browser, _ = signed_in()
         seen, before = events(), written()

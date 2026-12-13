@@ -74,15 +74,13 @@ def test_confirm_production_checks_every_category_but_these():
         CleanupCategory.OUTBOX,
         CleanupCategory.OUTBOX_EVENT,
         CleanupCategory.OUTBOX_RENDER,
-        # Digests and report emails.
+        # Digests from before report emails, and report emails' fact pins.
         CleanupCategory.DIGEST_RECIPIENT,
         CleanupCategory.DIGEST_READY,
         CleanupCategory.DIGEST_SNAPSHOT,
         CleanupCategory.DIGEST_FACT_PIN,
         CleanupCategory.WEEKLY_RECIPIENT,
         CleanupCategory.WEEKLY_SNAPSHOT,
-        CleanupCategory.REPORT_RECIPIENT,
-        CleanupCategory.REPORT_SNAPSHOT,
         CleanupCategory.REPORT_FACT_PIN,
         # An earlier, cancelled go-live's list.
         CleanupCategory.PRIOR_INVENTORY,

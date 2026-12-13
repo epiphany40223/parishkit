@@ -24,6 +24,7 @@ from ..charts import (
     render_participation,
 )
 from ..daily_digest import report_day_cards
+from ..testing_figures import kept_days
 from .markup import style
 from .registry import STATUS, Block, Section
 
@@ -91,16 +92,20 @@ def draw(document, frame, options):
 def capture(document, options):
     """The charted dates, the charts drawn and the alt text's figures.
 
-    The image is kept beside them.
+    The image is kept beside them. A Testing send pins no fact generation,
+    so it keeps the charted days too (``testing_figures``, #3151).
     """
     chart = document.participation
     charts = shown_charts(document, options)
-    return {
+    data = {
         "first_date": chart.first_date.isoformat(),
         "last_date": chart.last_date.isoformat(),
         "charts": charts,
         "alt": " ".join(chart_alt(document, charts).split()),
     }
+    if document.mode == "testing":
+        data["days"] = kept_days(chart)
+    return data
 
 
 def check(options):
@@ -129,6 +134,8 @@ def copy(data, frame):
     The snapshot keeps the chart's dates and figures only as alt text; its
     pinned fact generation (``CopyFrame.participation``) holds every day,
     and is kept as long as the snapshot is, so a copy without it is broken.
+    A Testing send's days are the snapshot's own (``days``), from which
+    the frame's document is built.
     Only the charts the email drew are drawn: a snapshot records them under
     ``charts`` once the block can choose them (#1956); one without the key,
     every snapshot before that, drew every chart.

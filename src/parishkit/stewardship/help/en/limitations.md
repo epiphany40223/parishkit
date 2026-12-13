@@ -8,7 +8,6 @@ phase: during
 covers:
   - src/parishkit/stewardship/accounts/templates/stewardship/limitations-worklist-export.html
   - src/parishkit/stewardship/accounts/templates/stewardship/limitations-worklist-filters.html
-  - src/parishkit/stewardship/accounts/templates/stewardship/components/testing-export-reason.html
 ---
 
 This list holds Members who cannot take part in any Ministry. It also holds
@@ -56,4 +55,6 @@ While the site is in [Testing mode](help:glossary#testing-mode) and the
 campaign has a Testing rehearsal, the list shows that rehearsal's answers,
 and a notice above the table says so. Decide them as you would live ones, to
 practise. Going live deletes the Testing answers and every decision made on
-them. You can't export them yet.
+them.
+
+You can export them: the file's name and the file say Testing.

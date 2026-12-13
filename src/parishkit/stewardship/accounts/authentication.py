@@ -744,7 +744,7 @@ def index(request):
     """
     from parishkit.stewardship.audit.schemas import Action, ActorKind, Outcome
     from parishkit.stewardship.audit.services import record_action
-    from parishkit.stewardship.web import review_live
+    from parishkit.stewardship.web import drawn_answers, review_live
 
     from . import review_work
     from .admin_caller import AdminCaller
@@ -802,6 +802,13 @@ def index(request):
                 "principal": principal,
                 "configuration": config,
                 ("review" if landing else "dashboard"): data,
+                # A Ministry leader's Step 1 names the answers the page was
+                # drawn with, as a report page's export does (#3151).
+                **(
+                    {"answers_scope": drawn_answers.token(data["scope"])}
+                    if landing and data["scope"]
+                    else {}
+                ),
             },
         )
         with transaction.atomic():

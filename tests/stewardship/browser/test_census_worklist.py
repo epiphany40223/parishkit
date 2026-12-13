@@ -838,9 +838,9 @@ def test_testing_changes_are_reviewed_under_the_notice(
 ):
     """#3151: a Testing rehearsal's changes are listed under the shared
     notice at the top of the table region, with the row actions, boxes and
-    bulk bar live ones have, and Update ParishSoft opens; only the export
-    buttons are unavailable, described by the line saying why. The page is
-    accessible and fits a 320 px phone."""
+    bulk bar live ones have, and Update ParishSoft opens; the export is
+    offered as in Production. The page is accessible and fits a 320 px
+    phone."""
     page.goto(component_origin + TESTING)
     region = page.locator("[data-table-region]")
     notice = region.locator("p.notice.notice-warning[data-testing-answers]")
@@ -854,13 +854,11 @@ def test_testing_changes_are_reviewed_under_the_notice(
     page.locator('[data-row-action="accept"]').first.click()
     visible(page.locator("#census-decide-dialog"))
     page.keyboard.press("Escape")
-    reason = page.locator("#census-export-testing")
-    has_text(reason, "Testing answers can't be exported yet.")
+    assert page.locator("#census-export-testing").count() == 0
     buttons = page.locator("#census-export-buttons button")
     assert buttons.count() == 3
     for button in buttons.all():
-        assert button.is_disabled()
-        assert button.get_attribute("aria-describedby") == "census-export-testing"
+        assert button.is_enabled()
     update = page.get_by_role("link", name="Update ParishSoft")
     assert update.get_attribute("aria-disabled") is None
     assert update.get_attribute("href")

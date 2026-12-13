@@ -138,6 +138,11 @@ BEGIN
                   AND d.exact_request_id=(to_jsonb(OLD)->>'request_id')::uuid)) THEN
         RETURN NEW;
     END IF;
+    -- A Testing export's records go with their request at go-live
+    -- (stewardship_testing_export_purge_v1, 0237).
+    IF TG_OP='DELETE' AND stewardship_export_record_purged_v1(TG_TABLE_NAME,to_jsonb(OLD)) THEN
+        RETURN OLD;
+    END IF;
     RAISE EXCEPTION 'Export history is immutable' USING ERRCODE = '23514';
 END $$;
 
@@ -160,7 +165,17 @@ BEGIN
           AND ROW(NEW.campaign_id,NEW.requester_id,NEW.request_key,NEW.configuration_id,NEW.format,NEW.browser_timezone)=
               ROW(r.campaign_id,r.requester_id,NEW.id,r.configuration_id,r.format,r.browser_timezone)
           AND stewardship_fact_live(x.run_id,x.fence,x.worker_id)) INTO handoff;
-    IF NEW.report='participation' THEN
+    IF NEW.report='participation' AND NEW.parameters OPERATOR(pg_catalog.?) 'mode' THEN
+        -- A Testing rehearsal's figures are calculated for the export and
+        -- kept in its own capture (0237, #3151): no fact generation.
+        inputs_valid:=NEW.fact_set_id IS NULL
+            AND NEW.parameters->>'population_scope' IN ('historical','current')
+            AND NEW.parameters=jsonb_build_object(
+                'population_scope',NEW.parameters->>'population_scope',
+                'sort','date_asc','selected_ids','[]'::jsonb,'filters','{}'::jsonb,
+                'mode','testing','epoch',NEW.parameters->>'epoch')
+            AND stewardship_export_rehearsal_open_v1(NEW.campaign_id,NEW.parameters);
+    ELSIF NEW.report='participation' THEN
         SELECT * INTO facts FROM stewardship_daily_fact_set WHERE id=NEW.fact_set_id FOR SHARE;
         inputs_valid:=facts.id IS NOT NULL AND facts.state='ready'
             AND facts.campaign_id=NEW.campaign_id
@@ -284,7 +299,9 @@ END $$;
 CREATE FUNCTION public.stewardship_export_pin_guard_v1() RETURNS trigger
 LANGUAGE plpgsql SET search_path TO pg_catalog,public,pg_temp AS $$
 BEGIN
-    IF NEW.report IN ('participation','campaign_archive') AND NOT EXISTS(SELECT 1 FROM stewardship_fact_pin WHERE fact_set_id=NEW.fact_set_id
+    -- A Testing rehearsal's export uses no fact generation to pin (0237).
+    IF NEW.report IN ('participation','campaign_archive')
+       AND stewardship_export_rehearsal_v1(NEW.parameters) IS NULL AND NOT EXISTS(SELECT 1 FROM stewardship_fact_pin WHERE fact_set_id=NEW.fact_set_id
         AND parent_kind='export' AND parent_id=NEW.id)
     THEN RAISE EXCEPTION 'Export requires its retained fact pin' USING ERRCODE='23514'; END IF;
     RETURN NULL;
@@ -323,6 +340,12 @@ BEGIN
        OR NOT (
            (request.report='participation' AND EXISTS(SELECT 1 FROM stewardship_daily_fact_set f
                WHERE f.id=request.fact_set_id AND f.state='ready' AND f.expected_count=NEW.row_count))
+           -- A Testing rehearsal's days are in the export's own capture (0237).
+           OR (request.report='participation'
+               AND stewardship_export_rehearsal_v1(request.parameters) IS NOT NULL AND EXISTS(
+               SELECT 1 FROM stewardship_participation_export_snapshot s
+               WHERE s.request_id=request.id
+                 AND jsonb_array_length(s.document->'days')=NEW.row_count))
            OR (request.report='additional_information' AND EXISTS(
                SELECT 1 FROM stewardship_information_export_snapshot s
                WHERE s.id=request.information_snapshot_id AND s.row_count=NEW.row_count))

@@ -75,6 +75,8 @@ from parishkit.stewardship.web.contracts import filters
 from parishkit.stewardship.web.exports import csv_cell
 from parishkit.stewardship.web.review_worklist import NOT_SEEN
 
+from . import testing_files
+
 # Plain labels for "What changed", from the census forms' own field labels.
 LABELS = {
     **{field.name: field.label for field in FAMILY_FIELDS},
@@ -1287,7 +1289,7 @@ def census_csv(result, zone):
     return buffer.getvalue().encode("utf-8")
 
 
-def report_information(count, zone, *, parish, campaign, as_of):
+def report_information(count, zone, *, parish, campaign, as_of, testing=False):
     """The XLSX "Report information" rows: what the PDF's page frame states.
 
     The parish and campaign, the download time ``as_of`` in ``zone`` (a
@@ -1303,10 +1305,11 @@ def report_information(count, zone, *, parish, campaign, as_of):
         ("Display time zone", zone.key),
         ("Changes in this file", f"{count:,}"),
         ("Privacy", PRIVACY),
+        *testing_files.details(testing),
     )
 
 
-def census_xlsx(result, zone, *, parish, campaign, as_of):
+def census_xlsx(result, zone, *, parish, campaign, as_of, testing=False):
     """A literal-text sheet of the filtered rows, then report information.
 
     ``parish`` and ``campaign`` are names and ``as_of`` the download time,
@@ -1322,13 +1325,18 @@ def census_xlsx(result, zone, *, parish, campaign, as_of):
         sheet_title=TITLE,
         freeze_first_column=True,
         information=report_information(
-            len(result["rows"]), zone, parish=parish, campaign=campaign, as_of=as_of
+            len(result["rows"]),
+            zone,
+            parish=parish,
+            campaign=campaign,
+            as_of=as_of,
+            testing=testing,
         ),
         created=as_of,
     )
 
 
-def census_pdf(result, zone, *, parish, campaign, as_of):
+def census_pdf(result, zone, *, parish, campaign, as_of, testing=False):
     """The filtered rows as the shared framed zebra table (``pdf_design``).
 
     The table is ``HEADINGS`` over ``export_rows``: the CSV's and XLSX's
@@ -1348,6 +1356,7 @@ def census_pdf(result, zone, *, parish, campaign, as_of):
         stamp=f"Downloaded {dates.display_text(as_of.astimezone(zone))} ({zone.key})",
         details=(f"{count:,} {'change' if count == 1 else 'changes'} in this file.",),
         notice=PRIVACY,
+        note=testing_files.note(testing),
     )
     table = Table.weighted(HEADINGS, [PDF_WEIGHTS[name] for name in HEADINGS])
     rows = export_rows(

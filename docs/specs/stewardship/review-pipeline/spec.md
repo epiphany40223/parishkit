@@ -2218,16 +2218,14 @@ On every list:
   opens the table region (on a follow-up page, it sits above the request),
   saying the items are Testing answers that going live deletes, with every
   decision made on them, and that nothing is written to ParishSoft.
-- The export is unavailable, its buttons described by the line "Testing
-  answers can't be exported yet." under them: a file of Testing answers
-  would not say so yet. A Ministry leader's
+- The export holds the Testing answers the list shows, and its file says so
+  ([Testing answers in an export](../reports/spec.md#testing-answers-in-an-export)),
+  a Ministry leader's Step 1 on
   [My review work](../admin-portal/spec.md#a-ministry-leaders-my-review-work)
-  draws its Step 1 download the same way, with the same line.
+  included.
 - A Ministry leader sees only the contact details the Member publishes: a
   Testing request is no one's consent
   ([the rule](../reports/spec.md#ministry-change-summary)).
-- A download sent anyway is refused (409) while the list shows Testing
-  answers.
 
 ### Individual actions
 

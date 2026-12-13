@@ -4,11 +4,9 @@
   small export buttons (#1679, export_actions), each posting its format, in
   the browser's time zone. Its hidden filters, the Stage included, follow
   every in-place Apply, sort or page change (data-table-sync), so it
-  downloads the answers the table shows. While the list shows Testing
-  answers (worklist.testing, #3151) every button is unavailable, with the
-  line under the row saying why (the export refuses them too).
+  downloads the answers the table shows. A file of Testing answers (#3151)
+  says so itself.
 {% endcomment %}<div class="export-pane">
 <form id="table-export" data-table-sync method="post" action="{% url 'admin:limitations_export' %}">{% csrf_token %}
 {% for key,value in query_fields.items %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
-{% if worklist.testing %}{% export_actions "csv" "xlsx" "pdf" name="limitations" label=_("Export both tables") enabled=False describedby="limitations-export-testing" reserve=False %}{% else %}{% export_actions "csv" "xlsx" "pdf" name="limitations" label=_("Export both tables") %}{% endif %}</form>
-{% if worklist.testing %}{% include "stewardship/components/testing-export-reason.html" with reason_id="limitations-export-testing" %}{% endif %}</div>
+{% export_actions "csv" "xlsx" "pdf" name="limitations" label=_("Export both tables") %}</form></div>

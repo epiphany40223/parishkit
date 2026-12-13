@@ -1361,6 +1361,25 @@ OPEN_ANSWERS = (
 )
 
 
+# 0236's functions (#3151), handled as 0234's are, after them: the Testing
+# requests read, and the go-live refusal of a report email test, which is
+# dropped with its trigger.
+TESTING_REPORT_EMAILS = (
+    "public.stewardship_report_email_requests_v3(uuid,uuid,timestamptz,uuid)",
+    "public.stewardship_report_email_test_open_v1()",
+)
+
+
+# 0237's functions (#3151), handled the same way, after them: the Testing
+# export marker's and the purge, which is dropped with its trigger.
+TESTING_EXPORTS = (
+    "public.stewardship_export_rehearsal_v1(jsonb)",
+    "public.stewardship_export_rehearsal_open_v1(uuid,jsonb)",
+    "public.stewardship_export_record_purged_v1(text,jsonb)",
+    "public.stewardship_testing_export_purge_v1()",
+)
+
+
 # 0238's three functions (#3151); see the note above CLOSURE_CREATED.
 SCOPED_STREAM_READS = (
     "public.stewardship_pledge_review_states_v2(uuid,text,uuid,uuid)",
@@ -2876,6 +2895,9 @@ def swap_pending():
             *SCOPED_STREAM_READS,
         ):
             cursor.execute(f"DROP FUNCTION {function}")
+        # 0236's and 0237's (#3151), for the same reason.
+        for function in (*TESTING_REPORT_EMAILS, *TESTING_EXPORTS):
+            cursor.execute(f"DROP FUNCTION {function} CASCADE")
         for statement in (
             *before_bounce_report(),
             *before_digest_funnel_charts(),
@@ -3051,23 +3073,51 @@ def swap_pending():
                 ].__module__
             ]
             cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
-            # 0233, 0234, 0235 and 0238 (#3151), after everything their closing
-            # checks read is back, and the functions 0235 and 0238 replace.
+            # 0233, 0234 and 0235 (#3151), after everything their closing
+            # checks read is back, and the guards 0235 replaces.
             for function in (
                 *SCOPED_MINISTRY_READS,
                 *SCOPED_PLEDGE_READS,
                 *OPEN_ANSWERS,
-                *SCOPED_STREAM_READS,
             ):
                 cursor.execute(f"DROP FUNCTION IF EXISTS {function}")
             for key in (
                 ("stewardship_reports", "0063_testing_ministry_reads"),
                 ("stewardship_reports", "0064_testing_pledge_reads"),
                 ("stewardship_responses", "0034_testing_review_actions"),
-                ("stewardship_responses", "0035_testing_review_streams"),
             ):
                 module = sys.modules[loader.disk_migrations[key].__module__]
                 cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
+            # 0236 (#3151) after them: it calls 0233's selection, and 0232's
+            # rerun put back the cleanup functions without its category.
+            for function in TESTING_REPORT_EMAILS:
+                cursor.execute(f"DROP FUNCTION IF EXISTS {function} CASCADE")
+            module = sys.modules[
+                loader.disk_migrations[
+                    ("stewardship_campaigns", "0028_testing_report_emails")
+                ].__module__
+            ]
+            cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
+            # 0237 (#3151) after it: the reruns above put back the export
+            # guards and the cleanup functions without their Testing branches.
+            for function in TESTING_EXPORTS:
+                cursor.execute(f"DROP FUNCTION IF EXISTS {function} CASCADE")
+            module = sys.modules[
+                loader.disk_migrations[
+                    ("stewardship_campaigns", "0029_testing_exports")
+                ].__module__
+            ]
+            cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
+            # 0238 (#3151) last, after everything its closing check reads is
+            # back, with the functions it replaces.
+            for function in SCOPED_STREAM_READS:
+                cursor.execute(f"DROP FUNCTION IF EXISTS {function}")
+            module = sys.modules[
+                loader.disk_migrations[
+                    ("stewardship_responses", "0035_testing_review_streams")
+                ].__module__
+            ]
+            cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
             restore_views(cursor, views_before, sources=schema_sources())
             for app, name, applied in removed:
                 # A test that ran the full migration recorded the row again.

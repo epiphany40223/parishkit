@@ -18,7 +18,9 @@ reading anything: 410, which the page script already treats as final, with
 ``HEADER`` on the answer to tell it from any other refusal. A fetched tab
 panel, a row action's redraw or a table's filter, sort or page choice then
 loads the page again, drawn in the current scope; a periodic re-read or a
-review check stops and asks for a reload. A full page load sends no name, so
+review check stops and asks for a reload. An export sends the name too, and
+is refused with a 409, so a page drawn in Testing never downloads a
+Production file, nor the other way round. A full page load sends no name, so
 it is always drawn.
 """
 
@@ -44,16 +46,6 @@ class AnswersChanged(Exception):
     """An in-place read's page was drawn with other answers than count now."""
 
 
-class TestingExport(Exception):
-    """A download of Testing answers, which a review page does not offer.
-
-    While the site is in Testing mode a review worklist lists the current
-    rehearsal's answers with its export unavailable (a file of
-    Testing answers would not say so yet, #3151); its download view refuses
-    one sent anyway with this, answered as the page's own refusal.
-    """
-
-
 def check(request, scope):
     """Raise ``AnswersChanged`` if an in-place read names another scope.
 
@@ -66,16 +58,21 @@ def check(request, scope):
         raise AnswersChanged("The page was drawn with other answers.")
 
 
-def refusal():
+def refusal(*, export=False):
     """The answer to a read whose page was drawn with other answers: 410.
 
     ``HEADER`` marks it, so the page script loads the page again instead of
-    showing this line of text as the page.
+    showing this line of text as the page. An ``export`` is a 409, as a
+    directory export of an ended rehearsal is: no file is made, and the
+    export row says these words (``ui-v1.js`` exportRefusal).
     """
     response = private_response(
-        "The answers shown on this page changed (Testing or Production). "
+        "The answers shown on this page changed (Testing or Production), so "
+        "nothing was exported. Reload the page.\n"
+        if export
+        else "The answers shown on this page changed (Testing or Production). "
         "Reload the page.\n",
-        status=410,
+        status=409 if export else 410,
     )
     response[HEADER] = "changed"
     return response

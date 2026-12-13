@@ -3005,8 +3005,57 @@ Testing record while the go-live gate is closed, under the work order Start
 go-live takes, and a ParishSoft refresh promoted beside the cleanup skips
 the Testing answers.
 
-Report figures and report and Ministry leader emails count live answers only
-until #3151's reporting slice, which gives Testing figures a mode of their
-own and adds them here. An export made in Testing is not in the inventory:
-its file and saved capture end with its download window
-([point-in-time exports](../operations/spec.md#point-in-time-exports)).
+A report email counts its rehearsal's answers in Testing
+([Testing figures](../report-emails/spec.md#testing-figures)). Its figures
+are stored nowhere but in the send's snapshot, which the cleanup has always
+deleted with its recipients, and in the email a Send a test to me kept
+(`ReportEmailTest`, whose `mode` says it was made in Testing), which it
+deletes too (frozen migration 0236). The final check asks for both. Start
+go-live waits for a test still being made, as for any unfinished Testing
+mail, and a new test or Send now is refused from then until go-live finishes
+or is stopped ([Send a test to me](../report-emails/spec.md#send-a-test-to-me)),
+so none is made after the inventory is sealed.
+
+A Ministry leader email made in Testing is kept, as before. Its
+`LeaderEmailRequest` records its campaign and its mode, though its message
+names no campaign, so it could be told apart; it is kept because it holds
+only how many requests each Ministry had, never who made them, and because
+Sent mail and the user's timeline are the record of what was sent, where it
+is marked Testing. In Production the Users page's
+[Last emailed](../admin-portal/spec.md#email-ministry-leaders) does not count
+it.
+
+An export made from Testing answers is found by the rehearsal its
+parameters name
+([Testing answers in an export](../reports/spec.md#testing-answers-in-an-export)),
+whatever its download window
+([point-in-time exports](../operations/spec.md#point-in-time-exports)), and
+is one cleanup category, its request
+(frozen migration 0237). Deleting the request deletes in the same step its
+attempts, its file's receipt, its download grants and their uses, its
+cancellation, its discard record and its capture (a capture two requests
+share goes with the last). They are one unit rather than a category each
+because a download can still add a grant, and the discard of an ended export
+its record, after the inventory is sealed. The worker removes the files
+first (`campaigns/cleanup_tasks.py`), so no file outlives its record; a file
+it cannot remove stops the cleanup, which is tried again like a failed
+batch.
+
+Start go-live never waits for an export still being made, since one might
+never finish: a requester who lost access is refused at every try, and an
+ended rehearsal's export can't be cancelled on its own page. It cancels
+each in its own transaction, as the export's Cancel does and with the same
+audit entry, and exports are held from then on. The cleanup ends the
+waiting ones' tasks before it removes a file or deletes a record. One being
+rendered at that moment finds the cancellation at its next step and
+publishes nothing; the cleanup is tried again until it has, which its
+five-minute [read guard](#campaign-read-guards) (or its
+lease, if its worker died) bounds. Start waits only for an ended export's
+file being removed ("Wait a few minutes: the file of an ended Testing export
+is being deleted.", with a link to Background work), which always ends by
+itself.
+
+The final check asks for the requests, and for a capture left without one.
+The export's task runs stay, as every task's do: they name no Family and no
+answer. This replaced letting such a file end with its download window. An
+export of live answers made while the site was in Testing is not selected.

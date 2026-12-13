@@ -46,3 +46,17 @@ current state. To follow it up, choose
 A Daily or Weekly report sent before report emails replaced them opens a
 saved Daily report or Weekly report page. It shows what that email reported;
 a Weekly report also checks each request's current status.
+
+## In Testing mode {#testing}
+
+While the site is in [Testing mode](help:glossary#testing-mode), every report
+email goes only to the [Testing recipient](help:glossary#testing-recipient).
+Its figures and requests are those of the campaign's current Testing
+rehearsal, and so are a preview's and a test's. Going live deletes the saved
+copies of reports sent in Testing.
+
+While go-live is in progress, Send now and Send a test to me are refused. Try
+again once it has finished or been stopped.
+
+**Compared with past campaigns** is left out, because it never counts Testing
+answers.

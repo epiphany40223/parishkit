@@ -386,10 +386,10 @@ def observe(principal, store, *, page=False):
     under review. ``review`` holds the current campaign (or None) and its
     counts (``read_counts``); there is nothing to count without a campaign.
     ``testing`` says whether the answers that count now are a Testing
-    rehearsal's (#3151), which a leader's Step 1 download refuses. ``page``
-    is the page's own load (not a live read), which also reads, for a
-    Ministry leader's download of live answers, ``pdf_limit``: whether its
-    file is too large for a PDF (``leader_pdf_limit``).
+    rehearsal's (#3151). ``page`` is the page's own load (not a live read),
+    which also reads, for a Ministry leader's Step 1 download, ``scope``:
+    the answers its file holds; and ``pdf_limit``: whether that file is too
+    large for a PDF (``leader_pdf_limit``).
     """
     from parishkit.stewardship.campaigns.models import Campaign
     from parishkit.stewardship.campaigns.work_locks import read_transaction
@@ -418,13 +418,16 @@ def observe(principal, store, *, page=False):
             # None: no limit to show (the PDF is offered).
             "pdf_limit": None,
             "testing": scope is not None and scope.mode == "testing",
+            # Whose requests a leader's Step 1 file holds (#3151), or None.
+            "scope": None,
         }
-        if page and campaign and is_leader_page(principal) and not review["testing"]:
-            review["pdf_limit"] = leader_pdf_limit(campaign.pk, principal)
+        if page and campaign and is_leader_page(principal):
+            review["scope"] = scope
+            review["pdf_limit"] = leader_pdf_limit(campaign.pk, principal, scope=scope)
         return config, review, database_now()
 
 
-def leader_pdf_limit(campaign_id, principal):
+def leader_pdf_limit(campaign_id, principal, *, scope=None):
     """The PDF limit when a leader's Step 1 file would exceed it, else None.
 
     Step 1 is Review in bulk's own download at Every stage (#2405), so
@@ -438,12 +441,14 @@ def leader_pdf_limit(campaign_id, principal):
     the export's own refusal still answers a file that is too large; the
     read gets a savepoint inside the view's transaction, so only it is
     rolled back. A leader's scope is a few Ministries' requests, so one
-    whole read per load is cheap.
+    whole read per load is cheap. ``scope`` is the answers counted (live
+    ones when None, #3151).
     """
     from django.core.exceptions import ObjectDoesNotExist
 
     from parishkit.stewardship.campaigns.read_guards import ReadUnavailable
     from parishkit.stewardship.reports import ministry_followup_exports as exports
+    from parishkit.stewardship.reports.ministry_contacts import scoped
     from parishkit.stewardship.reports.ministry_worklist import (
         EVERY,
         WorklistQuery,
@@ -456,7 +461,9 @@ def leader_pdf_limit(campaign_id, principal):
     )
     try:
         with isolate():
-            result = read_rows(campaign_id, WorklistQuery(stage=EVERY), principal)
+            result = read_rows(
+                campaign_id, WorklistQuery(stage=EVERY), principal, **scoped(scope)
+            )
     except (DatabaseError, ValueError) as error:
         _record_failure(error)
         return None

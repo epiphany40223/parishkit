@@ -142,6 +142,18 @@ branch = "pr/testing-review-actions"
 status = "reserved"
 
 [[reservation]]
+number = 236
+issue = 3151
+branch = "pr/testing-report-emails"
+status = "reserved"
+
+[[reservation]]
+number = 237
+issue = 3151
+branch = "pr/testing-exports"
+status = "reserved"
+
+[[reservation]]
 number = 238
 issue = 3151
 branch = "pr/testing-review-actions-2"

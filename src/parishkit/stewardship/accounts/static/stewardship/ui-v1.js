@@ -1873,7 +1873,8 @@
   // the read (410) rather than mix the two on one page, and its answer
   // carries the same header. A fetched tab panel or a redraw (a filter, sort
   // or page choice included) then loads the page again; a periodic read or a
-  // review check stops and asks for a reload.
+  // review check stops and asks for a reload. An export sends it too, so a
+  // page never downloads a file of other answers than it shows (409).
   const ANSWERS_HEADER = "X-ParishKit-Answers";
   const inPlaceHeaders = (headers) => {
     const drawn = document.querySelector("meta[name=parishkit-answers]")?.content;
@@ -3869,7 +3870,7 @@
     let refusal = "";
     try {
       const response = await fetchWithin(form.getAttribute("action") || "", {method: "POST",
-        body: new URLSearchParams(fields), headers: {"X-Requested-With": "fetch"}},
+        body: new URLSearchParams(fields), headers: inPlaceHeaders({})},
       EXPORT_START_MS);
       if (isDownload(response)) {
         await saveDownload(response);

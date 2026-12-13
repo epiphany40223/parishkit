@@ -65,6 +65,7 @@ from parishkit.stewardship.web.review_worklist import (
 )
 from parishkit.stewardship.web.tables import paginate, table_parameters
 
+from . import testing_files
 from .export_services import admit_campaign
 from .export_views import SAFE_FAILURES
 from .family_links import link_families
@@ -148,16 +149,13 @@ def _principal(request, store, *, read_only=False, export=False):
     return principal
 
 
-def _error(campaign_id, *, status, testing=False):
-    """No private filter or exception values, and a way back to the report.
-
-    ``testing`` words a refused download of Testing answers (#3151).
-    """
+def _error(campaign_id, *, status):
+    """No private filter or exception values, and a way back to the report."""
     debug_swallowed("report request refused")
     response = HttpResponse(
         render_to_string(
             "stewardship/limitations-report-error.html",
-            {"campaign_id": campaign_id, "status": status, "testing": testing},
+            {"campaign_id": campaign_id, "status": status},
         ),
         status=status,
         headers={"Cache-Control": "no-store"},
@@ -309,7 +307,9 @@ def _respond(request, campaign_id, *, export, render):
             # A check that found nothing changed showed nothing (#2174).
             if live is not None and completed and not count:
                 return
-            choices = audit_choices(query, snapshot)
+            choices = audit_choices(query, snapshot) | testing_files.audit_mode(
+                extra.get("scope") if export else None
+            )
             if live is not None:
                 # A check that brought changed answers in, or failed: an
                 # automatic view (#1620).
@@ -342,8 +342,6 @@ def _respond(request, campaign_id, *, export, render):
             # guard, which waits for go-live, and passed to the whole read.
             scope = counted_now(campaign_id)
             drawn_answers.check(request, scope)
-            if export and scope.mode == "testing":
-                raise drawn_answers.TestingExport("Testing answers are not exported.")
             extra["scope"] = scope
             # A campaign that no longer exists is refused (ObjectDoesNotExist).
             Campaign.objects.only("pk").get(pk=campaign_id)
@@ -375,15 +373,17 @@ def _respond(request, campaign_id, *, export, render):
         handed_off = response.status_code == 200 and response.streaming
         if export and handed_off:
             for name, value in download_headers(
-                export_file_name(extra["format"], datetime.now(UTC)),
+                export_file_name(
+                    extra["format"],
+                    datetime.now(UTC),
+                    testing=testing_files.is_testing(extra["scope"]),
+                ),
                 content_type=FORMATS[extra["format"]],
             ).items():
                 response[name] = value
         return response
     except drawn_answers.AnswersChanged:
-        return drawn_answers.refusal()
-    except drawn_answers.TestingExport:
-        return _error(campaign_id, status=409, testing=True)
+        return drawn_answers.refusal(export=export)
     except (PermissionError, ObjectDoesNotExist):
         return denial()
     except (*SAFE_FAILURES, StorageInvariantError):
@@ -396,9 +396,11 @@ def _respond(request, campaign_id, *, export, render):
             finish(False)
 
 
-def export_file_name(fmt, now):
+def export_file_name(fmt, now, *, testing=False):
     """The download's file name, stamped with the UTC instant ``now``."""
-    return f"stewardship-limitations-{now.strftime('%Y%m%d-%H%M%SZ')}.{fmt}"
+    return testing_files.download_name(
+        "stewardship-limitations", now.strftime("%Y%m%d-%H%M%SZ"), fmt, testing
+    )
 
 
 def mark_left(campaign_id, result):
@@ -407,7 +409,7 @@ def mark_left(campaign_id, result):
     link_families(campaign_id, rows)
 
 
-def export_body(campaign_id, result, fmt, zone):
+def export_body(campaign_id, result, fmt, zone, *, testing=False):
     """The filtered report as the chosen file's bytes, times in ``zone``.
 
     The page's download renders through here, so its CSV, XLSX and PDF
@@ -417,11 +419,12 @@ def export_body(campaign_id, result, fmt, zone):
     parish's date format, lent explicitly, as the Census changes download
     does. The CSV is only the two tables, so it reads none of them. Every
     format marks the Families no longer in this campaign, as the page does
-    (#2331): one read for all the rows.
+    (#2331): one read for all the rows. ``testing`` says the answers are a
+    Testing rehearsal's, which the file then says (``testing_files``, #3151).
     """
     mark_left(campaign_id, result)
     if fmt == "csv":
-        return limitations_csv(result, zone)
+        return testing_files.marked_csv(limitations_csv(result, zone), testing)
     parish = (
         SystemConfiguration.objects.select_related("active_configuration__parish")
         .get()
@@ -435,6 +438,7 @@ def export_body(campaign_id, result, fmt, zone):
         campaign=campaign.active_configuration.name,
         # Truncated so Downloaded at keeps Created's second (#2453).
         as_of=dates.download_instant(database_now()),
+        testing=testing,
     )
     if fmt == "xlsx":
         return limitations_xlsx(result, zone, **context)
@@ -523,6 +527,7 @@ def export(request, campaign_id):
             file_at_stage(result, extra["stage"]),
             extra["format"],
             extra["zone"],
+            testing=testing_files.is_testing(extra["scope"]),
         )
 
     return _respond(request, campaign_id, export=True, render=render)

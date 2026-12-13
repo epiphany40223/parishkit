@@ -16,12 +16,14 @@ from parishkit.stewardship.audit.schemas import Action, ActorKind, Outcome
 from parishkit.stewardship.audit.services import record_action
 from parishkit.stewardship.campaigns.work_locks import (
     export_transaction,
+    require_work_order,
     work_transaction,
 )
 from parishkit.stewardship.jobs.ownership import database_now
 from parishkit.stewardship.jobs.storage import enqueue, retry_failed
 from parishkit.stewardship.schema_primitives import timezone_names
 
+from . import testing_files
 from .export_models import (
     ExportCancellation,
     ExportDownloadGrant,
@@ -119,6 +121,10 @@ def authorize(store, user_id, *, request=None):
         and "administrator" not in principal.roles
     ):
         raise PermissionError("This export is unavailable.")
+    if isinstance(request, ExportRequest):
+        # An export of a Testing rehearsal's answers goes with the rehearsal
+        # (#3151): never status, retry or download once it no longer counts.
+        testing_files.admit(request)
     return principal
 
 
@@ -159,8 +165,12 @@ def audit(action, request, actor_id, *, outcome, count=None):
     if count is not None:
         context["count"] = count
     # Exact-generation requests share this helper but have no Ministry payload.
-    # A directory export names whose responses it holds (#933).
-    if isinstance(request, ExportRequest) and request.report in FAMILY_CODE_REPORTS:
+    # A directory export names whose responses it holds (#933), and any other
+    # says so only when it holds a Testing rehearsal's (#3151).
+    if isinstance(request, ExportRequest) and (
+        request.report in FAMILY_CODE_REPORTS
+        or testing_files.made_in_testing(request.parameters)
+    ):
         context["report_mode"] = directory_mode(request)
     if isinstance(request, ExportRequest) and request.report == "ministry":
         context.update(
@@ -294,13 +304,39 @@ def cancel_export(store, user_id, request_id):
         admit_campaign(request.campaign_id, mutating=True)
         if ExportPublication.objects.filter(request=request).exists():
             raise ExportConflict("Completed exports cannot be cancelled.")
-        receipt, created = ExportCancellation.objects.get_or_create(
-            request=request,
-            defaults={"actor_id": user_id},
-        )
-        if created:
-            audit(Action.EXPORT_CANCELLED, request, user_id, outcome=Outcome.CANCELLED)
-        return receipt
+        return _record_cancellation(request, user_id)
+
+
+def _record_cancellation(request, user_id):
+    """Record and audit one export's cancellation, once; its receipt.
+
+    The worker ends a cancelled export at its next safe point without
+    rechecking its requester, and publishes no file of it.
+    """
+    receipt, created = ExportCancellation.objects.get_or_create(
+        request=request,
+        defaults={"actor_id": user_id},
+    )
+    if created:
+        audit(Action.EXPORT_CANCELLED, request, user_id, outcome=Outcome.CANCELLED)
+    return receipt
+
+
+def cancel_testing_exports(campaign_id, user_id):
+    """Cancel every unfinished export of Testing answers as go-live starts (#3151).
+
+    ``user_id`` is the Administrator whose Start go-live, already admitted,
+    holds the work lock; SQL checks that role again. Go-live deletes these
+    exports anyway, so Start never waits for one, not even one that can't
+    finish: its requester lost access, or its rehearsal ended. ``authorize``
+    would refuse the latter, so it is not asked. The cleanup worker then
+    ends their tasks (``export_tasks.end_cancelled_exports``).
+    """
+    require_work_order()
+    for request in ExportRequest.objects.filter(
+        pk__in=testing_files.unfinished_exports(campaign_id).values("domain_request_id")
+    ).order_by("pk"):
+        _record_cancellation(request, user_id)
 
 
 def retry_export(store, user_id, request_id, *, request_key):

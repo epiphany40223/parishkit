@@ -27,7 +27,7 @@ Both show the same requests, so either one is enough.
 
 While the parish is practising in
 [Testing mode](help:glossary#testing-mode), you see practice requests and can
-decide them. You can't download them yet.
+decide them. The download holds them and says Testing.
 
 ## Decide a request {#decide}
 

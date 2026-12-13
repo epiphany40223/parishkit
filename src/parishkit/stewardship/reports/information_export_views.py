@@ -7,12 +7,14 @@ from django.views.decorators.http import require_POST
 
 from parishkit.stewardship.accounts.authentication import denial, runtime
 from parishkit.stewardship.storage import StorageInvariantError
+from parishkit.stewardship.web import drawn_answers
 from parishkit.stewardship.web.dates import (
     parish_zone,
     unasked_zone,
 )
 from parishkit.stewardship.web.review_worklist import RETIRED_DATES, drop_retired_dates
 
+from .directories import NoRehearsal
 from .export_services import ExportRequestBound
 from .export_ui import _redirect
 from .export_views import SAFE_FAILURES
@@ -28,13 +30,12 @@ def create(request, campaign_id):
     try:
         service = runtime()
         principal = _principal(request, service.store)
+        # The answers that count now (#3151). A post from a page drawn with
+        # others is refused, and the service checks them again in its lock.
         if campaign_id is None:
             raise ValueError("There is no current campaign to export.")
-        # The export's capture reads stored live requests, so none is made
-        # while Testing answers count (#3151); the page's buttons are
-        # unavailable then.
-        if counted_now(campaign_id).mode == "testing":
-            return _error(campaign_id, status=409, testing=True)
+        scope = counted_now(campaign_id)
+        drawn_answers.check(request, scope)
         # The page has no submitted-date filter (#1888): a pane drawn before
         # then still posts its empty dates and zone, which are dropped
         # unread, so the export captures no date range.
@@ -72,10 +73,13 @@ def create(request, campaign_id):
             format=values["format"],
             browser_timezone=zone,
             request_key=UUID(values["request_key"]),
+            scope=scope,
         )
         return _redirect(result.pk)
     except ExportRequestBound:
         return _error(campaign_id, status=409, bound=True)
+    except (drawn_answers.AnswersChanged, NoRehearsal):
+        return drawn_answers.refusal(export=True)
     except (PermissionError, ObjectDoesNotExist):
         return denial()
     except (*SAFE_FAILURES, StorageInvariantError):
