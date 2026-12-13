@@ -21,11 +21,12 @@ from parishkit.stewardship.jobs.queue_wait import queue_wait
 from parishkit.stewardship.jobs.storage import TaskRetryConflict
 from parishkit.stewardship.observability import debug_swallowed
 from parishkit.stewardship.storage import StorageInvariantError
+from parishkit.stewardship.web import drawn_answers
 from parishkit.stewardship.web.dates import parish_zone, unasked_zone
 from parishkit.stewardship.web.refusals import with_status_code
 from parishkit.stewardship.web.responses import campaign_response
 
-from .directories import REACH, testing_codes_context
+from .directories import REACH, NoRehearsal, testing_codes_context
 from .export_models import ExportRequest
 from .export_services import (
     ExportConflict,
@@ -42,6 +43,9 @@ from .export_services import (
 )
 from .export_views import SAFE_FAILURES, _body, _principal, download_with_grant
 from .models import CampaignDailyFactSet
+from .response_dashboard import counted_now
+from .response_metrics import ResponseScope
+from .testing_dashboard import create_testing_export
 from .testing_files import ENDED, RehearsalEnded, made_in_testing
 from .workspace import ReportQuery
 
@@ -101,10 +105,21 @@ def _error(
 
 @require_POST
 def create(request, campaign_id):
-    """Pin the generation shown in the preview, including an explicitly stale one."""
+    """Pin the generation shown in the preview, including an explicitly stale one.
+
+    A page of a Testing rehearsal names the rehearsal and the population it
+    showed instead (#3151), since no generation is stored for one; it is
+    refused (409) once that rehearsal no longer counts.
+    """
     try:
         service = runtime()
         principal = _principal(request, service.store)
+        if campaign_id is None:
+            raise ValueError("There is no current campaign to export.")
+        scope = counted_now(campaign_id)
+        drawn_answers.check(request, scope)
+        if scope.mode == "testing" or "rehearsal" in request.POST:
+            return _create_testing(request, service, principal, campaign_id)
         values = _body(
             request,
             {"fact_set_id", "format", "request_key"},
@@ -124,6 +139,8 @@ def create(request, campaign_id):
             request_key=UUID(values["request_key"]),
         )
         return _redirect(job.pk)
+    except (drawn_answers.AnswersChanged, NoRehearsal):
+        return drawn_answers.refusal(export=True)
     except CampaignDailyFactSet.DoesNotExist:
         return _error(request, campaign_id=campaign_id, status=503)
     except ExportRequestBound:
@@ -134,6 +151,25 @@ def create(request, campaign_id):
         return _error(request, campaign_id=campaign_id, status=503)
     except ValueError:
         return _error(request, campaign_id=campaign_id, status=400)
+
+
+def _create_testing(request, service, principal, campaign_id):
+    """Queue the Testing rehearsal's dashboard export the page's form posted."""
+    values = _body(
+        request,
+        {"rehearsal", "scope", "format", "request_key"},
+        optional={"browser_timezone"},
+    )
+    job = create_testing_export(
+        service.store,
+        principal.identity,
+        scope=ResponseScope(campaign_id, "testing", UUID(values["rehearsal"])),
+        population=values["scope"],
+        format=values["format"],
+        browser_timezone=unasked_zone(values.get("browser_timezone"), parish_zone()),
+        request_key=UUID(values["request_key"]),
+    )
+    return _redirect(job.pk)
 
 
 def _origin(job, principal=None):

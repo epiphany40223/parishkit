@@ -21,6 +21,7 @@ from parishkit.stewardship.web import dates
 from parishkit.stewardship.web.exports import csv_cell
 from parishkit.stewardship.web.presentation import out_of
 
+from . import testing_files
 from .inputs import validate_day
 from .population_words import SCOPE_WORDS
 
@@ -168,6 +169,9 @@ class ParticipationDocument:
     # charts mark the close when the series runs past it, with responses
     # Staff entered after the campaign closed (#2298). None marks nothing.
     end_date: date | None = None
+    # Whether the figures count a Testing rehearsal's answers (#3151): the
+    # export's files then say so (``testing_files``).
+    testing: bool = False
 
     def __post_init__(self):
         """Reject mixed, reordered or incomplete series rather than repairing them."""
@@ -261,13 +265,14 @@ class ParticipationDocument:
         """The CSV's and each XLSX table sheet's header block (R59, #2324).
 
         Its population is the request's captured scope and its as-of the
-        exported generation's source time, in the requester's time zone.
+        exported generation's source time, in the requester's time zone; a
+        Testing rehearsal's also says it is one.
         """
         return header_rows(
             "Family participation",
             self.population_scope,
             self.source_as_of.astimezone(ZoneInfo(self.browser_timezone)),
-        )
+        ) + testing_files.details(self.testing)
 
     @property
     def as_of_label(self):

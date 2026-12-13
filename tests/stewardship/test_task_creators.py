@@ -194,6 +194,12 @@ SITES = {
         WEB,
         {"reports/information_export_views.py"},
     ),
+    "reports/testing_dashboard.py::create_testing_export": site(
+        # The Response dashboard's export form on a Testing page (#3151).
+        "report_export",
+        WEB,
+        {"reports/export_ui.py"},
+    ),
     "reports/timeline_exports.py::create_timeline_export": site(
         # The Timeline page's export form (ADM-11 PR 8g).
         "report_export",

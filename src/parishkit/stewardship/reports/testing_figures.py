@@ -30,11 +30,14 @@ from .participation import ParticipationDay, ParticipationDocument
 SCOPE = "current"
 
 
-def _document(scope, projection, days, *, source, watermark, parish_name, at):
+def _document(
+    scope, projection, days, *, source, watermark, parish_name, at, population=SCOPE
+):
     """The participation document of one rehearsal's ``days``.
 
     A stored document names its fact generation; this one names the
-    rehearsal, since there is no generation.
+    rehearsal, since there is no generation, and says it is Testing's.
+    There are no days before a campaign that has no answer yet starts.
     """
     generation, as_of = source
     return ParticipationDocument(
@@ -42,29 +45,41 @@ def _document(scope, projection, days, *, source, watermark, parish_name, at):
         fact_set_id=scope.rehearsal_epoch_id,
         parish_name=parish_name,
         campaign_name=projection.name,
-        population_scope=SCOPE,
+        population_scope=population,
         campaign_timezone=projection.timezone,
         browser_timezone=projection.timezone,
         source_generation=generation,
         source_as_of=as_of,
         submission_watermark=watermark,
         requested_at=at,
-        first_date=days[0].local_date,
-        last_date=days[-1].local_date,
+        first_date=days[0].local_date if days else None,
+        last_date=days[-1].local_date if days else None,
         financial_enabled=projection.values.get("financial") is not None,
         days=days,
         end_date=projection.end_date,
+        testing=True,
     )
 
 
 def testing_participation(
-    scope, projection, *, source_id, watermark, start, through, parish_name, at
+    scope,
+    projection,
+    *,
+    source_id,
+    watermark,
+    start,
+    through,
+    parish_name,
+    at,
+    population=SCOPE,
 ):
     """The rehearsal's daily figures from ``start`` to ``through``, calculated now.
 
     ``scope`` is a Testing ``ResponseScope``, ``watermark`` the last of its
     answers counted, ``projection`` the campaign configuration and ``at``
-    the capture instant. A pledge counts as the Family answered it. A
+    the capture instant. ``population`` is the Families counted (the Response
+    dashboard's choice, ``testing_dashboard``; every report email counts
+    today's). A pledge counts as the Family answered it. A
     source whose Families are no longer kept is ``FactUnavailable``, never
     an empty parish.
     """
@@ -79,7 +94,7 @@ def testing_participation(
         raise FactUnavailable("A Testing report's ParishSoft data is not kept.")
     inputs = FactInputs(
         scope.campaign_id,
-        SCOPE,
+        population,
         source_id,
         watermark,
         projection.pk,
@@ -103,6 +118,7 @@ def testing_participation(
         watermark=watermark,
         parish_name=parish_name,
         at=at,
+        population=population,
     )
 
 
@@ -121,8 +137,15 @@ def kept_days(document):
     ]
 
 
-def kept_document(kept, scope, projection, *, watermark, parish_name, at):
-    """The participation document a saved copy draws from its ``kept`` days."""
+def kept_document(
+    kept, scope, projection, *, watermark, parish_name, at, population=SCOPE
+):
+    """The participation document a saved copy or an export draws from its
+    ``kept`` days.
+
+    Its as-of is the last day's source; a capture with no such day (a draft
+    with no answer, before its campaign starts) names today's.
+    """
     days = []
     for row in kept:
         if set(row) != DAY_FIELDS:
@@ -138,12 +161,20 @@ def kept_document(kept, scope, projection, *, watermark, parish_name, at):
                 }
             )
         )
-    last = days[-1]
+    source = (days[-1].source_generation, days[-1].source_as_of) if days else (None,)
+    if source[0] is None:
+        source = (
+            SourceSnapshot.objects.filter(state="promoted")
+            .order_by("-generation")
+            .values_list("generation", "promoted_at")
+            .first()
+        )
     return _document(
         scope,
         projection,
         tuple(days),
-        source=(last.source_generation, last.source_as_of),
+        source=source,
+        population=population,
         watermark=watermark,
         parish_name=parish_name,
         at=at,

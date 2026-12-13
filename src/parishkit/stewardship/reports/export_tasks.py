@@ -40,6 +40,7 @@ from .export_window import window
 from .models import CampaignDailyFactSet, CampaignFactPin
 from .participation import participation_csv
 from .participation_summary import ParticipationSummary
+from .testing_files import made_in_testing
 
 
 def bound_request(status):
@@ -239,6 +240,11 @@ def load_document(request, *, general=None, store=None):
         from .archive_exports import archive_document
 
         return archive_document(request)
+    if made_in_testing(request.parameters):
+        # A Testing rehearsal's dashboard, from the request's own capture.
+        from .testing_dashboard import load_testing_export
+
+        return load_testing_export(request)
     facts = CampaignDailyFactSet.objects.get(
         pk=request.fact_set_id, campaign_id=request.campaign_id, state="ready"
     )

@@ -1,0 +1,846 @@
+"""Exports while Testing answers count, and their deletion at go-live (#3151).
+
+In Testing mode every page's export holds the current rehearsal's answers,
+for the people the Production one is for, and says Testing in its name and
+in the file: the four review lists read on request, Financial stewardship,
+Additional information, the Timeline and the Response dashboard queued and
+rendered by the real worker. An ended rehearsal's answers and (forged) live
+ones are there too and reach no file. A stored one names its rehearsal, is
+refused once that rehearsal no longer counts, and go-live deletes its
+request, its capture, every record hanging off it and its file. Pages are
+posted over HTTP as the restricted web login and files served through the
+restricted download login. Production exports' own tests pass unedited.
+"""
+
+import io
+import json
+import re
+from dataclasses import replace
+from pathlib import Path
+from uuid import uuid4
+
+import pytest
+from django.db import DatabaseError, IntegrityError, connection, transaction
+from django.urls import reverse
+from openpyxl import load_workbook
+
+from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
+from parishkit.stewardship.audit.models import AuditContext
+from parishkit.stewardship.campaigns.cleanup_catalog import (
+    EXPORT_CAPTURES,
+    any_testing_record_left,
+    iter_inventory,
+)
+from parishkit.stewardship.campaigns.cleanup_tasks import TASK_TYPE as CLEANUP
+from parishkit.stewardship.campaigns.cleanup_tasks import cleanup_handler
+from parishkit.stewardship.campaigns.credential_models import FamilyCampaign
+from parishkit.stewardship.campaigns.production_models import (
+    ProductionTransitionRequest,
+)
+from parishkit.stewardship.campaigns.rehearsals import (
+    invalidate_rehearsal,
+    release_rehearsal_gate,
+)
+from parishkit.stewardship.campaigns.work_locks import work_transaction
+from parishkit.stewardship.deployment import ServiceRole
+from parishkit.stewardship.jobs.dispatch import execute_hint
+from parishkit.stewardship.jobs.queues import WorkQueue
+from parishkit.stewardship.reports.export_models import (
+    ExportAttempt,
+    ExportCancellation,
+    ExportDiscard,
+    ExportDownloadGrant,
+    ExportDownloadUse,
+    ExportPublication,
+    ExportRequest,
+    InformationExportSnapshot,
+    ParticipationExportSnapshot,
+)
+from parishkit.stewardship.reports.export_tasks import export_handler
+from parishkit.stewardship.reports.financial import FinancialQuery
+from parishkit.stewardship.reports.financial_exports import create_financial_export
+from parishkit.stewardship.reports.information import InformationQuery
+from parishkit.stewardship.reports.information_exports import (
+    create_information_export,
+)
+from parishkit.stewardship.reports.response_dashboard import counted_now
+from parishkit.stewardship.reports.response_metrics import ResponseScope
+from parishkit.stewardship.reports.testing_files import (
+    DETAIL,
+    NOTE,
+    unfinished_exports,
+)
+from parishkit.stewardship.responses.models import AdditionalInformationItem
+
+from ..policy_factory import address
+from .auth_builders import signed_in, unguarded
+from .campaign_builders import change
+from .cleanup_builders import queued, run
+from .credential_builders import rehearse
+from .response_builders import answers_for, load_form, login, respond
+from .role_grants import web_login
+from .task_logins import task_login
+from .test_export_views_postgresql import post, restricted_download_pool
+from .test_information_followup_postgresql import search
+from .test_policy_postgresql import user
+from .test_report_workspace_postgresql import read as get
+from .test_testing_census_postgresql import DRAWN, in_place
+from .test_testing_pledges_postgresql import (
+    browser_for,
+    rehearsals,  # noqa: F401 (the fixture)
+)
+from .test_testing_review_cleanup_postgresql import clone, live_submission
+
+pytestmark = pytest.mark.django_db(transaction=True)
+
+MIGRATIONS = (
+    Path(__file__).resolve().parents[3] / "src/parishkit/stewardship/schema/migrations"
+)
+WRITTEN, EARLIER, LIVE = "Rehearsal words", "Earlier words", "Live words"
+MARK = f'{DETAIL},"{NOTE}"\r\n'.encode()
+ZONE = {"browser_timezone": "UTC"}
+# What each on-request download is posted with, and what its file holds.
+ON_REQUEST = {
+    "census_changes_export": ("stewardship-census-changes", b"Rehearsed"),
+    "ministry_followup_export": ("stewardship-ministry-requests", b"Leave"),
+    "pledges_to_enter_export": ("stewardship-pledges", b"$2,222.00"),
+    "limitations_export": ("stewardship-limitations", b"Cannot attend Mass"),
+}
+
+
+def whole_answer(harness):
+    """The corpus Family's answer in the rehearsal with something for every
+    list: a changed first name, a pledge, words, limits and a Ministry leave."""
+    client, response = login(harness.code)
+    harness = replace(harness, client=client, request=response.wsgi_request)
+    with web_login():
+        form = load_form(harness)
+        answers = answers_for(form)
+        offered = [o["id"] for o in form["financial"]["options"] if not o["free_text"]]
+        answers["members"]["3"]["first_name"] = "Rehearsed"
+        answers["financial"] = {
+            "annual_pledge": "2,222.00",
+            "frequency": "monthly",
+            "shares": {offered[0]: ""},
+        }
+        answers["additional_information"] = WRITTEN
+        answers["cannot_attend"] = True
+        answers["ministries"]["members"]["3"] = {"join": [], "leave": [4]}
+        return respond(harness, form, answers)
+
+
+@pytest.fixture
+def found(rehearsals):  # noqa: F811
+    """The active rehearsal's answer (a pledge, words, limits, a Ministry
+    leave, a census change), the earlier rehearsal's, and a forged live one
+    of another Family beside them."""
+    value = rehearsals
+    value.sent = whole_answer(value.harness)
+    other = (
+        FamilyCampaign.objects.filter(campaign=value.harness.campaign)
+        .exclude(pk=value.sent.family_id)
+        .order_by("family_duid")
+        .first()
+    )
+    with unguarded():
+        value.live = live_submission(value.sent, other)
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "UPDATE stewardship_submission SET annual_pledge=3333, "
+                "answers=answers||%s::jsonb WHERE id=%s",
+                [json.dumps({"additional_information": LIVE}), value.live.pk],
+            )
+        # The stored request a live response makes.
+        AdditionalInformationItem.objects.create(
+            submission=value.live, text=LIVE, disposition="current_actionable"
+        )
+    return value
+
+
+def stored_posts(found):
+    """Each queued export as (kind, route, the form its page posts)."""
+    stored = InformationQuery(disposition="all").form_values()
+    information = {
+        key: value
+        for key, value in stored.items()
+        if key not in ("start", "end", "zone")
+    }
+    timeline = reverse("admin:timeline_export", args=[found.sent.family_id])
+    return (
+        ("additional_information", reverse("admin:information_export"), information),
+        (
+            "financial",
+            reverse("admin:financial_export"),
+            FinancialQuery(scope="historical").form_values(),
+        ),
+        ("family_timeline", timeline, {}),
+        (
+            "participation",
+            reverse("admin:report_export_create"),
+            {"rehearsal": str(found.scope.rehearsal_epoch_id), "scope": "historical"},
+        ),
+    )
+
+
+def queue(browser, route, form, fmt="csv"):
+    """Post one page's export form; the request it made."""
+    key = str(uuid4())
+    response = post(browser, route, form | ZONE | {"format": fmt, "request_key": key})
+    assert response.status_code == 302, (route, response.status_code, response.content)
+    return ExportRequest.objects.get(request_key=key)
+
+
+def render(found, root, request):
+    """The real worker's render of one queued export."""
+    with task_login(ServiceRole.WORKER, exact=True, reconnect=True):
+        assert execute_hint(
+            request.task_id,
+            queue=WorkQueue.GENERAL,
+            worker_id=uuid4(),
+            handlers={
+                "report_export": export_handler(
+                    store=found.harness.service.store,
+                    root=root,
+                    general=found.harness.rings.general,
+                )
+            },
+        )
+
+
+def download(browser, settings, request):
+    """The published file, served as its page serves it: (response, body)."""
+    with restricted_download_pool(settings):
+        return search(
+            browser, reverse("admin:report_export_download", args=[request.pk]), {}
+        )
+
+
+@pytest.fixture
+def root(tmp_path, settings):
+    """The deployment's private reports storage."""
+    from parishkit.stewardship.campaigns.read_guards import DownloadPool, ReadLimits
+
+    path = tmp_path / "reports"
+    path.mkdir(mode=0o700)
+    settings.STEWARDSHIP_REPORTS_ROOT = path
+    settings.STEWARDSHIP_DOWNLOAD_POOL = DownloadPool(ReadLimits(process_pool_size=1))
+    return path
+
+
+def files(root):
+    """Every file in the reports storage."""
+    return [path for path in root.rglob("*") if path.is_file()]
+
+
+def contexts(action):
+    """Each ``action`` entry's context, oldest first."""
+    return list(
+        AuditContext.objects.filter(event__event_type=action)
+        .order_by("event__created_at", "event__id")
+        .values_list("context", flat=True)
+    )
+
+
+def test_the_review_lists_download_the_rehearsals_answers(found, google):
+    """Each on-request download holds the active rehearsal's answers alone,
+    says Testing in its name and its first row, and is audited as Testing; a
+    page drawn with other answers downloads nothing."""
+    admin, signed = signed_in()
+    assert signed.status_code == 302
+    page = reverse("admin:pledges_to_enter")
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        for name, (stem, words) in ON_REQUEST.items():
+            form = {"stage": "all", "format": "csv"} | ZONE
+            if name == "pledges_to_enter_export":
+                form.pop("stage")
+            response, body = search(admin, reverse(f"admin:{name}"), form)
+            assert response.status_code == 200, (name, body)
+            assert f'filename="{stem}-testing-2' in response["Content-Disposition"]
+            assert body.startswith(MARK + b"\r\n"), name
+            assert words in body, name
+            for other in (b"1111", b"3333", EARLIER.encode(), LIVE.encode()):
+                assert other not in body, (name, other)
+        # The buttons are the Production ones, under the page's notice.
+        response, body = get(admin, page)
+        assert response.status_code == 200 and b"data-testing-answers" in body
+        buttons = re.findall(rb'<button[^>]*name="format"[^>]*>', body)
+        assert len(buttons) == 3 and not any(b" disabled" in b for b in buttons)
+        drawn = DRAWN.search(body).group(1)
+        other = b"0" * len(drawn)
+        response, body = search(
+            admin,
+            reverse("admin:pledges_to_enter_export"),
+            {"format": "csv"} | ZONE,
+            **in_place(other),
+        )
+        assert response.status_code == 409 and b"nothing was exported" in body
+        response, _body = search(
+            admin,
+            reverse("admin:pledges_to_enter_export"),
+            {"format": "csv"} | ZONE,
+            **in_place(drawn),
+        )
+        assert response.status_code == 200
+    for action in (
+        "census_changes_exported",
+        "ministry_followup_exported",
+        "pledges_to_enter_exported",
+        "talents_report_exported",
+    ):
+        assert contexts(action), action
+    assert contexts("census_changes_exported")[0]["report_mode"] == "testing"
+    # The refused one read nothing and is no download.
+    assert [
+        (row["outcome"], row.get("report_mode"))
+        for row in contexts("pledges_to_enter_exported")
+    ] == [("succeeded", "testing")] * 2
+
+
+def test_a_ministry_leaders_testing_file_keeps_published_contacts(
+    response_service, google
+):
+    """A leader's Step 1 file in Testing lists their own Ministries'
+    requests with published contact details only, as their page does; Staff's
+    holds the Member's own (#3151, rule M2)."""
+    from .test_ministry_exports_postgresql import leader
+    from .test_testing_ministry_postgresql import EMAIL, rehearsed_requests
+
+    harness, _join, _leave = rehearsed_requests(response_service)
+    route = reverse("admin:ministry_followup_export")
+    step_one = {"stage": "all", "format": "csv"} | ZONE
+    admin, _signed = signed_in()
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        response, whole = search(admin, route, step_one)
+        assert response.status_code == 200 and EMAIL.encode() in whole
+    browser, *_ = leader(harness, google)
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        response, body = search(browser, route, step_one)
+        assert response.status_code == 200 and body.startswith(MARK)
+        assert "-testing-" in response["Content-Disposition"]
+        assert EMAIL.encode() not in body and b"Not published" in body
+        # Their Ministry's join, not the other Ministry's leave.
+        assert b",Join," in body and b",Leave" in whole and b",Leave" not in body
+        # The page offers it (no greyed button).
+        _, page = get(browser, reverse("admin:index"))
+        form = re.search(rb'<form id="leader-export".*?</form>', page, re.S).group()
+        assert b" disabled" not in form
+
+
+@pytest.mark.parametrize("fmt", ["csv", "xlsx"])
+def test_stored_exports_hold_the_rehearsal_and_say_so(
+    found, google, root, settings, fmt
+):
+    """Additional information, Financial stewardship, the Timeline and the
+    Response dashboard each queue a file of the active rehearsal, marked in
+    the request, the name and the file, with its status page saying so."""
+    admin, _signed = signed_in()
+    made = {}
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        for kind, route, form in stored_posts(found):
+            made[kind] = queue(admin, route, form, fmt)
+    epoch = str(found.scope.rehearsal_epoch_id)
+    for kind, request in made.items():
+        assert request.report == kind
+        assert request.parameters["mode"] == "testing"
+        assert epoch in (
+            request.parameters.get("epoch"),
+            request.parameters.get("rehearsal_epoch_id"),
+        )
+        render(found, root, request)
+        response, body = download(admin, settings, request)
+        assert response.status_code == 200, (kind, body)
+        assert f"{kind}-testing.{fmt}" in response["Content-Disposition"]
+        if fmt == "xlsx":
+            book = load_workbook(io.BytesIO(body))
+            cells = [
+                str(cell.value or "")
+                for sheet in book.worksheets
+                for row in sheet.iter_rows()
+                for cell in row
+            ]
+            text = "\n".join(cells)
+            assert NOTE in [
+                row[1].value for row in book["Report information"].iter_rows()
+            ]
+        else:
+            text = body.decode()
+            assert NOTE in text.split("\r\n\r\n")[0], kind
+        if kind == "additional_information":
+            assert WRITTEN in text
+        if kind == "financial":
+            assert "2222" in text
+        if kind == "participation":
+            # One Family of the rehearsal's, whose pledge is the latest.
+            assert "2222" in text
+        for other in ("1111", "3333", EARLIER, LIVE):
+            assert other not in text, (kind, other)
+        with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+            response, page = get(
+                admin, reverse("admin:report_export", args=[request.pk])
+            )
+            assert response.status_code == 200 and b"Testing rehearsal" in page
+    assert [row.get("report_mode") for row in contexts("export_requested")] == [
+        "testing"
+    ] * 4
+    # No calculation is stored or pinned for the dashboard's.
+    assert made["participation"].fact_set_id is None
+
+
+def test_testing_exports_have_the_production_readers(found, google):
+    """Staff export what they export in Production: the Timeline too, and
+    money only with the Family pledges designation; a leader none of them."""
+    store = found.harness.service.store
+    for email, roles in (
+        ("staff@example.org", ("staff",)),
+        ("leader@example.org", ("ministry_leader",)),
+    ):
+        rule = {"operation": "add", "section": "login_rules"} | address(
+            email, roles=roles
+        )
+        assert change(store, store.active(), uuid4(), [rule]).state == "applied"
+    staff = browser_for(google, "staff@example.org", "synthetic-staff")
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        for kind, route, form in stored_posts(found):
+            form = form | ZONE | {"format": "csv", "request_key": str(uuid4())}
+            status = post(staff, route, form).status_code
+            assert status == (403 if kind == "financial" else 302), kind
+    timeline = ExportRequest.objects.get(report="family_timeline")
+    assert timeline.requester_id != user("admin@example.org").pk
+    # No pledge line reaches Staff without the designation.
+    assert "2,222" not in json.dumps(timeline.timeline_snapshot.document)
+    leader = browser_for(google, "leader@example.org", "synthetic-leader")
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        for kind, route, form in stored_posts(found):
+            form = form | ZONE | {"format": "csv", "request_key": str(uuid4())}
+            assert post(leader, route, form).status_code == 403, kind
+
+
+def test_the_dashboard_counts_the_rehearsal(found, google):
+    """The Response dashboard's statistics, daily chart and export follow the
+    rehearsal, for both populations; nothing is stored as a calculation."""
+    from parishkit.stewardship.reports.models import CampaignDailyFactSet
+
+    admin, _signed = signed_in()
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        for population in ("historical", "current"):
+            route = reverse("admin:response_dashboard") + f"?scope={population}"
+            response, body = get(admin, route)
+            assert response.status_code == 200 and b"data-testing-answers" in body
+            assert b'aria-label="Population"' in body
+            assert b'id="participation-chart"' in body
+            assert b"2,222" in body and b"1,111" not in body and b"3,333" not in body
+            assert b'name="rehearsal"' in body and b"fact_set_id" not in body
+            assert b"data-live-url" not in body
+    # The page reads the statistics and the chart, so it records that too.
+    assert [row["outcome"] for row in contexts("participation_viewed")] == [
+        "started",
+        "succeeded",
+    ] * 2
+    assert not CampaignDailyFactSet.objects.filter(
+        campaign_id=found.campaign_id, submission_watermark=found.sent.campaign_sequence
+    ).exists()
+
+
+def go_live(found, root):
+    """Start go-live's cleanup with the files' storage, and run its worker."""
+    status = queued(found.harness)
+    assert run(status, handlers={CLEANUP: cleanup_handler(root)})
+    return ProductionTransitionRequest.objects.get(pk=status.request_id)
+
+
+def records():
+    """How many rows each export table holds, the captures among them."""
+    return {
+        model.__name__: model.objects.count()
+        for model in (
+            ExportRequest,
+            ExportAttempt,
+            ExportPublication,
+            ExportCancellation,
+            ExportDownloadGrant,
+            ExportDownloadUse,
+            ExportDiscard,
+            ParticipationExportSnapshot,
+            *EXPORT_CAPTURES,
+        )
+    }
+
+
+def test_go_live_deletes_testing_exports_and_keeps_production_ones(
+    found, google, root, settings
+):
+    """Every request, capture, receipt, download grant, discard and file made
+    from a rehearsal goes; a Production export in the same campaign, with
+    its file, stays; Python and SQL select the same requests."""
+    admin, _signed = signed_in()
+    actor = user("admin@example.org").pk
+    store = found.harness.service.store
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        made = {
+            kind: queue(admin, route, form) for kind, route, form in stored_posts(found)
+        }
+        kept = create_financial_export(
+            store,
+            actor,
+            campaign_id=found.campaign_id,
+            query=FinancialQuery(scope="historical"),
+            format="csv",
+            browser_timezone="UTC",
+            request_key=uuid4(),
+        )
+        stopped = queue(admin, *stored_posts(found)[0][1:])
+        post(admin, reverse("admin:report_export_cancel", args=[stopped.pk]))
+    for request in (*made.values(), kept, stopped):
+        if request != stopped:
+            render(found, root, request)
+    # A capture two requests share goes with the last of them.
+    shared = made["additional_information"]
+    with unguarded():
+        twin = clone(
+            "stewardship_export_request",
+            shared.pk,
+            request_key=uuid4(),
+            task_id=uuid4(),
+        )
+    # One was downloaded, one's saved data was discarded.
+    response, _body = download(admin, settings, made["financial"])
+    assert response.status_code == 200
+    with unguarded():
+        ExportDiscard.objects.create(
+            request=made["family_timeline"], documents=1, pins=0, by_deploy=False
+        )
+    assert len(files(root)) == 5
+    assert ExportCancellation.objects.exists() and ExportDownloadUse.objects.exists()
+
+    with work_transaction():
+        assert any_testing_record_left(found.campaign_id)
+        python = {
+            target.identifier
+            for target in iter_inventory(found.campaign_id)
+            if target.category == "report_exports"
+        }
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT target_id FROM stewardship_cleanup_inventory_v1(%s) "
+                "WHERE category='report_exports'",
+                [found.campaign_id],
+            )
+            assert python == {row[0] for row in cursor.fetchall()}
+    assert python == {row.pk for row in made.values()} | {stopped.pk, twin}
+    # Only the cleanup worker deletes one.
+    with (
+        pytest.raises(IntegrityError, match="Export history is immutable"),
+        work_transaction(),
+        connection.cursor() as cursor,
+    ):
+        cursor.execute(
+            "DELETE FROM stewardship_export_request WHERE id=%s", [shared.pk]
+        )
+
+    assert go_live(found, root).state == "cleanup_complete"
+    left = records()
+    assert (left["ExportRequest"], left["FinancialExportSnapshot"]) == (1, 1)
+    assert (left["ExportAttempt"], left["ExportPublication"]) == (1, 1)
+    for name in left.keys() - {
+        "ExportRequest",
+        "FinancialExportSnapshot",
+        "ExportAttempt",
+        "ExportPublication",
+    }:
+        assert left[name] == 0, name
+    assert ExportRequest.objects.get() == kept
+    assert [path.name for path in files(root)] == [ExportAttempt.objects.get().pk.hex]
+    with work_transaction():
+        assert not any_testing_record_left(found.campaign_id)
+
+
+def test_every_record_of_an_export_goes_with_it(found, google, root):
+    """Each table whose foreign key names an export, its attempt, its file's
+    receipt or its download grant is one the purge deletes, or one only a
+    Production latest-data export can fill: a new one has to be placed."""
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT DISTINCT c.conrelid::regclass::text FROM pg_constraint c "
+            "WHERE c.contype='f' AND c.confrelid IN ("
+            "'stewardship_export_request'::regclass,"
+            "'stewardship_export_attempt'::regclass,"
+            "'stewardship_export_publication'::regclass,"
+            "'stewardship_export_download_grant'::regclass)"
+        )
+        referring = {name for (name,) in cursor.fetchall()}
+        cursor.execute(
+            "SELECT prosrc FROM pg_proc "
+            "WHERE proname='stewardship_testing_export_purge_v1'"
+        )
+        (purge,) = cursor.fetchone()
+    deleted = set(re.findall(r"DELETE FROM (\w+)", purge))
+    assert referring - deleted == {"stewardship_exact_export_resolution"}
+    assert {model._meta.db_table for model in EXPORT_CAPTURES} <= deleted
+    assert "stewardship_export_download_grant" in deleted
+
+
+def test_an_ended_rehearsals_export_is_refused(found, google, root, settings):
+    """Once the rehearsal no longer counts, its exports' pages, downloads and
+    retries say so (409), and no page still showing it exports anything."""
+    admin, _signed = signed_in()
+    posts = stored_posts(found)
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        request = queue(admin, *posts[1][1:])
+        drawn = DRAWN.search(get(admin, reverse("admin:financial_report"))[1]).group(1)
+    render(found, root, request)
+    invalidate_rehearsal(campaign_id=found.campaign_id, admit=lambda *args: True)
+    release_rehearsal_gate(campaign_id=found.campaign_id, admit=lambda *args: True)
+    rehearse(found.harness.campaign)
+    ended = b"The Testing rehearsal this export was made from has ended"
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        response, page = get(admin, reverse("admin:report_export", args=[request.pk]))
+        assert response.status_code == 409 and ended in page
+    response, page = download(admin, settings, request)
+    assert response.status_code == 409 and ended in page
+    before = ExportRequest.objects.count()
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        for kind, route, form in posts:
+            form = form | ZONE | {"format": "csv", "request_key": str(uuid4())}
+            response = post(admin, route, form, **in_place(drawn))
+            assert response.status_code == 409, kind
+        # The dashboard's form names its rehearsal, so even a post without
+        # the page's answers is refused.
+        kind, route, form = posts[3]
+        form = form | ZONE | {"format": "csv", "request_key": str(uuid4())}
+        assert post(admin, route, form).status_code == 409
+    assert ExportRequest.objects.count() == before
+
+
+def test_start_go_live_waits_for_an_unfinished_export(found, google, root):
+    """A file still being made holds Start go-live; a finished, cancelled or
+    failed one does not."""
+    admin, _signed = signed_in()
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        request = queue(admin, *stored_posts(found)[0][1:])
+        assert unfinished_exports(found.campaign_id)
+    render(found, root, request)
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        assert not unfinished_exports(found.campaign_id)
+
+
+def test_no_record_goes_before_its_file(found, google, root, tmp_path):
+    """A file the worker cannot remove stops the cleanup before it deletes
+    anything; once it can, the next try finishes."""
+    admin, _signed = signed_in()
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        request = queue(admin, *stored_posts(found)[0][1:])
+    render(found, root, request)
+    folder = files(root)[0].parent
+    folder.chmod(0o755)
+    status = queued(found.harness)
+    run(status, handlers={CLEANUP: cleanup_handler(root)})
+    transition = ProductionTransitionRequest.objects.get(pk=status.request_id)
+    assert transition.state == "cleanup_retry_wait"
+    assert transition.failure_reason == "cleanup_file_failure"
+    assert transition.processed_count == 0
+    assert ExportRequest.objects.filter(pk=request.pk).exists() and files(root)
+    folder.chmod(0o700)
+
+
+def test_the_final_check_finds_an_export_or_a_capture_left(found, google, root):
+    """Confirm Production's check names a Testing export made after the
+    cleanup, and a capture left without its request."""
+    actor = user("admin@example.org").pk
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        request = create_information_export(
+            found.harness.service.store,
+            actor,
+            campaign_id=found.campaign_id,
+            query=InformationQuery(disposition="all"),
+            history=False,
+            format="csv",
+            browser_timezone="UTC",
+            request_key=uuid4(),
+            scope=found.scope,
+        )
+    capture = InformationExportSnapshot.objects.get()
+    rows = (
+        ("stewardship_export_request", request),
+        ("stewardship_information_export_snapshot", capture),
+    )
+    for table, row in rows:
+        erase(table, "id", row.pk)
+    # Its task too, or Start would wait for it.
+    erase("stewardship_task_event", "run_id", request.task_id)
+    erase("stewardship_task_run", "id", request.task_id)
+    assert go_live(found, root).state == "cleanup_complete"
+    with work_transaction():
+        assert not any_testing_record_left(found.campaign_id)
+    for table, row in rows:
+        with unguarded():
+            type(row).objects.bulk_create([row])
+        with work_transaction():
+            assert any_testing_record_left(found.campaign_id), table
+        erase(table, "id", row.pk)
+
+
+def erase(table, column, value):
+    """Delete one record as only the schema owner could."""
+    with unguarded(), connection.cursor() as cursor:
+        cursor.execute(f"DELETE FROM {table} WHERE {column}=%s", [value])
+
+
+def test_sql_admits_only_the_open_rehearsals_rows(found):
+    """The web supplies a rehearsal's requests, so SQL checks each is the
+    open rehearsal's: another answer's row, an ended rehearsal and a
+    document that does not add up are refused, as the web login."""
+    from parishkit.stewardship.reports.information_testing import testing_document
+
+    actor = user("admin@example.org").pk
+    configuration = SystemConfiguration.objects.get().active_configuration_id
+    query = InformationQuery(disposition="all")
+    good = testing_document(found.scope, query)
+    assert [row["text"] for row in good["rows"]] == [WRITTEN]
+    ended = testing_document(found.earlier, query)
+    assert [row["text"] for row in ended["rows"]] == [EARLIER]
+
+    def capture(document, scope=found.scope):
+        """Insert one capture, rolled back; its deferred binding never runs."""
+        with transaction.atomic():
+            InformationExportSnapshot.objects.create(
+                campaign_id=found.campaign_id,
+                configuration_id=configuration,
+                actor_id=actor,
+                correlation_id=uuid4(),
+                parameters={
+                    "filters": query.form_values(),
+                    "history": False,
+                    "mode": "testing",
+                    "epoch": str(scope.rehearsal_epoch_id),
+                },
+                document=document,
+            )
+            transaction.set_rollback(True)
+
+    live = good | {"rows": [good["rows"][0] | {"id": str(found.live.pk)}]}
+    with web_login():
+        capture(good)
+        for document, scope in (
+            (ended, found.scope),
+            (ended, found.earlier),
+            (live, found.scope),
+            (good | {"total": 2}, found.scope),
+            (good | {"extra": 1}, found.scope),
+            ({}, found.scope),
+        ):
+            with pytest.raises(DatabaseError):
+                capture(document, scope)
+
+
+def test_a_production_capture_is_what_it_was(found):
+    """Beside the rehearsal, an export of live answers reads the live ones,
+    with parameters and a document of the shape it always had."""
+    with web_login():
+        request = create_information_export(
+            found.harness.service.store,
+            user("admin@example.org").pk,
+            campaign_id=found.campaign_id,
+            query=InformationQuery(disposition="all"),
+            history=False,
+            format="csv",
+            browser_timezone="UTC",
+            request_key=uuid4(),
+            scope=ResponseScope(found.campaign_id),
+        )
+    assert set(request.parameters) == {"filters", "history"}
+    document = InformationExportSnapshot.objects.get().document
+    assert [row["text"] for row in document["rows"]] == [LIVE]
+    assert counted_now(found.campaign_id) == found.scope
+    assert "report_mode" not in contexts("export_requested")[0]
+
+
+def parts():
+    """0237's ACL capture and its closing self-check, as two statements."""
+    text = (MIGRATIONS / "0237_testing_exports.sql").read_text(encoding="utf-8")
+    acl = re.search(r"^SELECT set_config\(.*?, true\);", text, re.M | re.S)[0]
+    check = re.search(r"^DO \$check\$.*?\$check\$;", text, re.M | re.S)[0]
+    return acl, check
+
+
+def earlier(name, file):
+    """``name`` as ``file``, its latest copy before 0237, installed it."""
+    text = (MIGRATIONS / file).read_text(encoding="utf-8")
+    start = [
+        match.start()
+        for match in re.finditer(
+            rf"^CREATE OR REPLACE FUNCTION (?:public\.)?{name}\(", text, re.M
+        )
+    ][-1]
+    quote = re.compile(r"\bAS\s+(\$\w*\$)").search(text, start)
+    return text[start : text.index(quote[1] + ";", quote.end()) + len(quote[1]) + 1]
+
+
+OLD = {
+    "stewardship_export_immutable_v1": "0109_point_in_time_exports.sql",
+    "stewardship_information_export_capture_v2": "0109_point_in_time_exports.sql",
+    "stewardship_directory_export_capture_v1": "0228_family_pledges.sql",
+    "stewardship_financial_export_capture_v1": "0228_family_pledges.sql",
+    "stewardship_timeline_export_capture_v1": "0144_staff_timeline_export.sql",
+    "stewardship_participation_export_capture_v1": (
+        "0224_participation_unattributed_row.sql"
+    ),
+    "stewardship_export_request_guard_v1": "0144_staff_timeline_export.sql",
+    "stewardship_export_pin_guard_v1": "0084_campaign_archive_exports.sql",
+    "stewardship_export_publication_guard_v1": "0084_campaign_archive_exports.sql",
+    "stewardship_cleanup_relation_v1": "0236_testing_report_emails.sql",
+    "stewardship_cleanup_inventory_v1": "0236_testing_report_emails.sql",
+}
+CHANGED = {
+    "purge": "DROP TRIGGER export_testing_purge ON stewardship_export_request",
+    "protect": "DROP TRIGGER production_cleanup_protect ON stewardship_export_request",
+    "definer": "ALTER FUNCTION stewardship_testing_export_purge_v1() SECURITY INVOKER",
+    "granted": "GRANT EXECUTE ON FUNCTION stewardship_export_immutable_v1() "
+    "TO pg_monitor",
+    "marker": "CREATE OR REPLACE FUNCTION public.stewardship_export_rehearsal_v1("
+    "parameters jsonb) RETURNS uuid LANGUAGE sql IMMUTABLE AS "
+    "$$SELECT (parameters->>'epoch')::uuid$$",
+}
+
+
+@pytest.mark.parametrize("stale", [*OLD, *CHANGED])
+def test_migration_0237_self_check_refuses_a_stale_install(db, stale):
+    """0237's DO block passes on the installed schema and refuses each
+    replaced function as it was, a missing trigger, a purge that is not its
+    owner's and a changed grant, each in a rolled-back transaction."""
+    acl, check = parts()
+    statement = CHANGED.get(stale) or earlier(stale, OLD[stale])
+    with transaction.atomic(), connection.cursor() as cursor:
+        cursor.execute("SET LOCAL check_function_bodies = false")
+        cursor.execute("SET LOCAL search_path = public")
+        cursor.execute(acl)
+        cursor.execute(check)
+        cursor.execute(statement)
+        with (
+            pytest.raises(DatabaseError, match="Migration 0237"),
+            transaction.atomic(),
+        ):
+            cursor.execute(check)
+        transaction.set_rollback(True)
+
+
+def test_the_marker_names_either_kinds_rehearsal():
+    """The Timeline's parameters spell the rehearsal another way; a
+    Production export names none, in Python as in SQL."""
+    from parishkit.stewardship.reports.testing_files import marker, rehearsal_of
+
+    epoch = uuid4()
+    scope = ResponseScope(uuid4(), "testing", epoch)
+    cases = (
+        (marker(scope), epoch),
+        ({"mode": "testing", "rehearsal_epoch_id": str(epoch)}, epoch),
+        ({"mode": "production", "rehearsal_epoch_id": None}, None),
+        ({"filters": {}}, None),
+        (marker(ResponseScope(uuid4())), None),
+    )
+    with connection.cursor() as cursor:
+        for parameters, expected in cases:
+            cursor.execute(
+                "SELECT stewardship_export_rehearsal_v1(%s::jsonb)",
+                [json.dumps(parameters)],
+            )
+            assert cursor.fetchone()[0] == expected == rehearsal_of(parameters)

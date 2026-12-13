@@ -172,6 +172,8 @@ def test_participation_exports_need_no_zone(
 ):
     """The participation exports hold campaign dates, not action times."""
     calls = _queued(monkeypatch, module, service)
+    # The answers that count now are the live ones (#3151).
+    monkeypatch.setattr(module, "counted_now", ResponseScope)
     values = {field[0]: field[1], "format": "csv", "request_key": str(uuid4())}
     if zone is not None:
         values["browser_timezone"] = zone
