@@ -7,7 +7,9 @@ response Staff typed in from the Family's own. Now it is a two-step hand-off:
 
 1. ``open_form`` (Admin namespace) is a CSRF-protected POST. It re-checks the
    signed-in Admin's session and capabilities, the
-   current campaign and the Family, then stores a hand-off in Valkey under
+   current campaign, the Family and whether the campaign admits Open form now
+   (``refusal``, which the pages that offer the button ask too, #3142), then
+   stores a hand-off in Valkey under
    the SHA-256 of a fresh 256-bit secret, valid for ``HANDOFF_SECONDS``, and
    audits ``family_form_opened`` (a signed-in Admin's refusal is audited too,
    as denied). Its response, opened in a new tab, posts the secret to the
@@ -34,6 +36,8 @@ import hmac
 import json
 import re
 import secrets
+from dataclasses import dataclass
+from datetime import date
 from urllib.parse import urlsplit, urlunsplit
 from uuid import UUID
 
@@ -43,6 +47,7 @@ from django.db import connection, transaction
 from django.http import HttpResponseRedirect
 from django.shortcuts import render
 from django.urls import Resolver404, resolve, reverse
+from django.utils.translation import gettext_lazy as _
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 from redis.exceptions import RedisError
@@ -54,6 +59,12 @@ from parishkit.stewardship.audit.services import record_action
 from parishkit.stewardship.campaigns.credential_keys import key_set_lock
 from parishkit.stewardship.campaigns.credential_models import FamilyCampaign
 from parishkit.stewardship.campaigns.family_identity import code_context
+from parishkit.stewardship.campaigns.lifecycle import (
+    StaffEntryRefusal,
+    staff_entry_refusal,
+)
+from parishkit.stewardship.campaigns.runtime import _now, campaign_facts
+from parishkit.stewardship.web.presentation import parish_date
 from parishkit.stewardship.web.refusals import with_status_code
 
 from .cryptography import CryptographicError
@@ -95,7 +106,7 @@ def _key(secret):
 def start(client, record):
     """Store ``record`` under a fresh secret for ``HANDOFF_SECONDS``; return it."""
     value = json.dumps(record, sort_keys=True, separators=(",", ":"))
-    for _ in range(4):
+    for _attempt in range(4):
         secret = secrets.token_urlsafe(32)
         if client.set(_key(secret), value, ex=HANDOFF_SECONDS, nx=True):
             return secret
@@ -139,6 +150,83 @@ def may_open(principal):
     )
 
 
+# Why Open form is unavailable, in the words every page that offers it uses
+# (reports spec, "Open form"). The first two are a Family's own reasons; the
+# rest are the campaign's.
+REASONS = {
+    "no_code": _("Not available: this Family has no code for this campaign."),
+    "not_eligible": _(
+        "Not available: in the latest ParishSoft data this Family is no longer in "
+        "this campaign, so it can't use the Family form."
+    ),
+    StaffEntryRefusal.NOT_CURRENT: _(
+        "Not available: this is not the current campaign."
+    ),
+    StaffEntryRefusal.RESTORE_REVIEW: _(
+        "Not available while a restore review is under way."
+    ),
+    StaffEntryRefusal.ARCHIVED: _("Not available: this campaign is archived."),
+    StaffEntryRefusal.NOT_STARTED: _(
+        "Not available until the campaign starts on %(start)s."
+    ),
+    StaffEntryRefusal.DATES_PASSED: _(
+        "Not available: this Testing campaign's dates have passed."
+    ),
+    StaffEntryRefusal.OTHER: _("Not available for this campaign now."),
+}
+
+
+@dataclass(frozen=True)
+class Refusal:
+    """Why Open form is unavailable: a key of ``REASONS`` and, before the
+    campaign starts, its start date (the campaign's own calendar date)."""
+
+    reason: str
+    start: date | None = None
+
+    @property
+    def sentence(self):
+        """The reason in words, with the start date in the parish's format."""
+        words = REASONS[self.reason]
+        return (
+            words if self.start is None else words % {"start": parish_date(self.start)}
+        )
+
+
+def campaign_refusal(campaign, system):
+    """Why ``campaign`` refuses Open form now, or None while it admits it.
+
+    From the same facts, clock and admission as the hand-off's second step
+    (``family_authentication._scope``), so a page never offers a button that
+    step refuses for the campaign's dates or state (#3142). ``system`` is the
+    ``SystemConfiguration`` row.
+    """
+    reason = staff_entry_refusal(campaign_facts(campaign, system), _now())
+    if reason is None:
+        return None
+    if reason is StaffEntryRefusal.NOT_STARTED:
+        return Refusal(reason, campaign.active_configuration.start_date)
+    return Refusal(reason)
+
+
+def refusal(*, has_code, current=True, eligible=True, campaign=None):
+    """Why Open form is unavailable for one Family, or None when it is offered.
+
+    The one decision of the Timeline, a user's Timeline and the POST below.
+    ``has_code`` and ``eligible`` (``portal_eligible``) are the Family's,
+    ``current`` says its campaign is the current one, and ``campaign`` is that
+    campaign's own ``campaign_refusal``. The Family's reasons come first: the
+    campaign's start does not cure them.
+    """
+    if not has_code:
+        return Refusal("no_code")
+    if not current:
+        return Refusal(StaffEntryRefusal.NOT_CURRENT)
+    if not eligible:
+        return Refusal("not_eligible")
+    return campaign
+
+
 def _return_url(request, family_id):
     """Where Back from the Family form leads: the page Open form was clicked on.
 
@@ -170,7 +258,7 @@ def _refuse_open(principal, family_id):
 
     Called inside ``open_form``'s transaction. It names the Admin and the
     Family asked for, deployment-owned (the refusal may come before any
-    campaign is known), and never a reason, as the page gives none.
+    campaign is known), and never a reason.
     """
     record_action(
         Action.FAMILY_FORM_OPENED,
@@ -181,9 +269,15 @@ def _refuse_open(principal, family_id):
     )
 
 
-def _refusal(request, *, status=403):
-    """Render the plain Admin refusal for ``request``."""
-    response = render(request, "stewardship/open-form-refused.html", status=status)
+def _refusal(request, *, status=403, why=None):
+    """Render the plain Admin refusal for ``request``.
+
+    ``why`` is the ``Refusal`` to name, given only for a user who may open
+    forms; without it the page gives no reason.
+    """
+    response = render(
+        request, "stewardship/open-form-refused.html", {"refusal": why}, status=status
+    )
     response.stewardship_safe_error = True
     # The refusal log's code for this page's own refusal (#1444).
     return with_status_code(response)
@@ -193,10 +287,12 @@ def _refusal(request, *, status=403):
 def open_form(request, campaign_id, family_id):
     """Start a hand-off for one Family and post it to the Family form.
 
-    Refused, with one plain page and no reason, unless the signed-in Admin may
-    see Family codes now, the campaign is the current one and the Family is in
-    it with a code and may use the portal. The hand-off names the mode, so one
-    made in Testing never opens a Production session.
+    Refused, with one plain page, unless the signed-in Admin may see Family
+    codes now, the campaign is the current one and admits Open form now, and
+    the Family is in it with a code and may use the portal (``refusal``). The
+    page names the reason only to a user who may open forms (#3142). The
+    hand-off names the mode, so one made in Testing never opens a Production
+    session.
     """
     from .authentication import runtime
     from .sessions import authenticated_admin
@@ -211,19 +307,27 @@ def open_form(request, campaign_id, family_id):
                 _refuse_open(principal, family_id)
                 return _refusal(request)
             system = SystemConfiguration.objects.select_related(
-                "active_configuration__parish"
+                "active_configuration__parish",
+                "current_campaign__active_configuration",
             ).get()
-            if (
-                system.current_campaign_id != campaign_id
-                or not FamilyCampaign.objects.filter(
-                    pk=family_id,
-                    campaign_id=campaign_id,
-                    portal_eligible=True,
-                    code_ciphertext__isnull=False,
-                ).exists()
-            ):
+            family = (
+                FamilyCampaign.objects.filter(pk=family_id, campaign_id=campaign_id)
+                .only("code_ciphertext", "portal_eligible")
+                .first()
+            )
+            # A campaign that is no longer current, or a Family not in it, is
+            # refused with no reason: this request cannot tell why.
+            if system.current_campaign_id != campaign_id or family is None:
                 _refuse_open(principal, family_id)
                 return _refusal(request)
+            why = refusal(
+                has_code=family.code_ciphertext is not None,
+                eligible=family.portal_eligible,
+                campaign=campaign_refusal(system.current_campaign, system),
+            )
+            if why is not None:
+                _refuse_open(principal, family_id)
+                return _refusal(request, why=why)
             binding = secrets.token_urlsafe(32)
             secret = start(
                 service.limiter.client,

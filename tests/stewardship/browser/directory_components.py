@@ -1,7 +1,7 @@
 """Synthetic directory data rendered with production templates and native forms."""
 
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from urllib.parse import urlencode
 from uuid import UUID
 
@@ -9,6 +9,7 @@ from django.http import QueryDict
 from django.template.loader import render_to_string
 from django.urls import reverse
 
+from parishkit.stewardship.accounts.assisted_entry import Refusal
 from parishkit.stewardship.reports.directories import (
     CHECKS,
     CODE_MESSAGE,
@@ -56,6 +57,10 @@ def _table(rows, total, mailing, query=None):
         action=reverse("admin:family_directory"),
         sizes=(50,),
     )
+
+
+# The directory before the campaign starts (#3142): Open form is unavailable.
+NOT_STARTED = "/family-directory-not-started"
 
 
 def components(context, admin):
@@ -223,6 +228,16 @@ def components(context, admin):
         | {"table": _table([head_emails], 1, "no"), "total": 1},
         "/directory-gated": values | code_list | {"mutable": False},
         "/family-directory": values | code_list | {"page_path": "/family-directory"},
+        NOT_STARTED: values
+        | code_list
+        | {
+            "page_path": NOT_STARTED,
+            # The issue's own case, a Testing draft, so its notice shows too.
+            "testing_codes": True,
+            "testing_codes_administrator": True,
+            "family_test_url": "/admin/test-send/",
+            "open_form_refusal": Refusal("not_started", date(2027, 1, 5)),
+        },
         "/postal-directory": values | mailing,
         # The directory as first opened, with no filter applied: its Filters
         # panel starts closed (#227).

@@ -1,7 +1,7 @@
 {% load static i18n %}{% comment %}
-  The base of every classic Admin page, including the sign-in and setup
-  pages: the family's shared shell round a classic body (#2662, step A1 of
-  #2420; stewardship/ui spec, "Which pages this governs"). The shell is the
+  The base of every classic Admin page, including the setup pages: the
+  family's shared shell round a classic body (#2662, step A1 of #2420;
+  stewardship/ui spec, "Which pages this governs"). The shell is the
   one admin-page.html draws for a converted page (admin-shell.html, the
   shared parishkit/shell.css and shell.js), with the same page-wide notices
   at the page column's top (admin-notices.html, #2663); the page's own
@@ -32,7 +32,7 @@
   and only them, the dark colour scheme (#1264). admin-gate-v1.js also sets
   data-theme on the root html element, before the body is parsed, to the
   Appearance choice (the radios at the sidebar's foot) or the operating
-  system's scheme. A page with no one signed in (sign-in) has the bare
+  system's scheme. A page with no one signed in (an error page) has the bare
   shell: no sidebar and no Appearance, though a saved choice still applies.
 
   The skip link keeps the classic one's tabindex="0", so Safari's default

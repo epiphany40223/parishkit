@@ -2,8 +2,8 @@
 //
 // Opening and closing tiles: each tile's summary row is a disclosure button
 // (aria-expanded, aria-controls) whose details are a band the tile grid
-// places after the tile's row (ui-v1.css). The server draws Warning and
-// Error tiles open and Working tiles closed. An address whose anchor names
+// places after the tile's row (stewardship-health.css). The server draws
+// Warning and Error tiles open and Working tiles closed. An address whose anchor names
 // a tile (Home's lines link /admin/system/health/#health-backups) opens
 // exactly that tile on load and closes the others, whatever their state
 // (ui-conventions "Disclosures"); later, a link on the page or a changed

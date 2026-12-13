@@ -15,8 +15,8 @@
   before. A neutral information notice (ui-conventions, Notices), drawn
   with the page, so nothing moves when it is read. Only Administrators see
   System health, so the amounts may be shown.
-{% endcomment %}{% with pledge=unlisted_giving.pledge contribution=unlisted_giving.contribution %}<div class="notice notice-info" data-parishsoft-unlisted-giving>
+{% endcomment %}{% with pledge=unlisted_giving.pledge contribution=unlisted_giving.contribution %}<div class="notice notice-info" data-parishsoft-unlisted-giving>{% include "stewardship/components/level-icon.html" with level="info" %}<div class="notice-body">
 <p>{% blocktranslate trimmed with shown=unlisted_giving.total|number %}Gifts and pledges naming a Family or Member no longer in ParishSoft's lists ({{ shown }}): not attached to any Family, like anonymous gifts.{% endblocktranslate %}</p>
 <ul>{% for record in contribution.records %}<li>{% blocktranslate trimmed with amount=record.amount|keep_money fund=record.fund day=record.date|parish_date %}Gift of {{ amount }} to {{ fund }} on {{ day }}{% endblocktranslate %}, {% include "stewardship/parishsoft-unlisted-owner.html" %}</li>{% endfor %}{% for record in pledge.records %}<li>{% blocktranslate trimmed with fund=record.fund day=record.date|parish_date %}Pledge to {{ fund }} starting {{ day }}{% endblocktranslate %}, {% include "stewardship/parishsoft-unlisted-owner.html" %}</li>{% endfor %}</ul>
 {% if contribution.count > contribution.records|length or pledge.count > pledge.records|length %}<p>{% blocktranslate trimmed with limit=unlisted_giving.limit|number %}Only the first {{ limit }} of each kind are listed.{% endblocktranslate %}</p>{% endif %}
-</div>{% endwith %}
+</div></div>{% endwith %}

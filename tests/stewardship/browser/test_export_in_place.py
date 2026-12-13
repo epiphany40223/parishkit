@@ -30,6 +30,7 @@ from .ministry_leaders_components import PAGE as MINISTRIES
 from .past_campaign_components import PAGE as PAST_CAMPAIGNS
 from .pledges_components import PATH as PLEDGES
 from .review_work_components import LEADER_PATH
+from .sign_in_components import DENIED
 from .test_charts import assert_clean, watch
 from .timeline_components import ADMIN as TIMELINE
 from .waits import visible
@@ -330,6 +331,77 @@ def test_an_admin_banner_is_not_the_refusal(page, component_origin):
     expect(page.locator("#financial-export-status")).to_have_text(
         "Downloads are temporarily busy. Your generated export has not been discarded."
     )
+
+
+# What the line says when a sign-in refusal answers an export: the status's
+# own default, never the page's words to someone signing in (#3076).
+ENDED = (
+    "This was not done: you are not allowed to do this now, or your sign-in "
+    "has ended. Reload the page."
+)
+OUTAGE = "This was not done: the server can't do it right now. Try again in a moment."
+
+
+@pytest.mark.parametrize(
+    ("kind", "status", "said"), [("", 403, ENDED), ("unavailable", 503, OUTAGE)]
+)
+def test_a_sign_in_refusal_is_not_the_exports_reason(
+    page, component_origin, kind, status, said
+):
+    """The sign-in ended (403), or the limiter or configuration store is out
+    (the access gate's 503): the answer is the real denied.html, whose notice
+    is about signing in. The line keeps the status's own words."""
+    from playwright.sync_api import expect
+
+    page.goto(component_origin + "/financial-report")
+    button = _button(page, "Export complete results", "Export XLSX")
+    visible(button)
+    refusal = page.request.get(component_origin + DENIED[kind][0]).text()
+    # The page really has a notice of its own, about signing in.
+    assert 'role="alert"' in refusal or 'role="status"' in refusal
+    assert "Sign-in is " in refusal
+    _answer_export(
+        page,
+        component_origin,
+        _action(button),
+        queued=True,
+        status=status,
+        body=refusal,
+    )
+    button.click()
+    expect(page.locator("#financial-export-status")).to_have_text(said)
+    assert button.get_attribute("aria-disabled") is None
+
+
+@pytest.mark.parametrize("address", [STATUS, DOWNLOAD])
+def test_a_sign_in_that_ends_while_an_export_is_followed_says_so(
+    page, component_origin, address
+):
+    """The same denied.html (403) answers the status read, or the ready
+    file's Download, of an export already under way."""
+    from playwright.sync_api import expect
+
+    page.goto(component_origin + "/financial-report")
+    button = _button(page, "Export complete results", "Export XLSX")
+    visible(button)
+    refusal = page.request.get(component_origin + DENIED[""][0]).text()
+    # Pending first, so the refused read is the page's own, not the one the
+    # export's redirect makes, which some engines never route.
+    _serve_status(page, component_origin, ["pending" if address == STATUS else "ready"])
+    reads = []
+
+    def refuse(route):
+        """The refusal, after the first status read."""
+        reads.append(route.request.method)
+        if address == STATUS and len(reads) == 1:
+            route.fallback()
+            return
+        route.fulfill(status=403, content_type="text/html", body=refusal)
+
+    page.route("**" + address, refuse)
+    _answer_export(page, component_origin, _action(button), queued=True)
+    button.click()
+    expect(page.locator("#financial-export-status")).to_have_text(ENDED, timeout=15_000)
 
 
 @pytest.mark.parametrize(
