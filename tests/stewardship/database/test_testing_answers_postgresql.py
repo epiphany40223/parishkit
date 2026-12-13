@@ -7,9 +7,12 @@ the rehearsal's: the Family hub shows them to Staff as to an Administrator,
 with a notice above the tabs and no row action, and Home counts them. Each
 read is of one scope, so the live scope of the same Family shows nothing.
 After go-live, which deletes the rehearsal's records, the hub shows nothing
-from Testing. Every page is read over HTTP as the restricted web login.
+from Testing, and a hub page drawn before it refuses its in-place reads
+rather than draw Production records under its Testing notice. Every page
+is read over HTTP as the restricted web login.
 """
 
+import re
 from uuid import uuid4
 
 import pytest
@@ -19,6 +22,7 @@ from django.urls import reverse
 from parishkit.stewardship.accounts.admin_dashboard import summary
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 from parishkit.stewardship.accounts.sessions import database_now
+from parishkit.stewardship.audit.models import AuditEvent
 from parishkit.stewardship.campaigns.credential_models import FamilyCampaign
 from parishkit.stewardship.campaigns.models import Campaign
 from parishkit.stewardship.deployment import ServiceRole
@@ -170,3 +174,83 @@ def test_staff_see_the_rehearsals_answers_until_go_live(request, auth_service, g
     families, tiles = home(harness)
     assert families["eligible_responded"] == 0 and families["recent"] == 0
     assert note not in tiles["responded"].details
+
+
+# The answers a hub page was drawn with, from its head (drawn_answers).
+DRAWN = re.compile(rb'<meta name="parishkit-answers" content="([^"]+)">')
+
+
+def in_place(token, **headers):
+    """An in-place read's headers, as ui-v1.js sends them, by WSGI name."""
+    return {
+        "HTTP_X_REQUESTED_WITH": "fetch",
+        "HTTP_X_PARISHKIT_ANSWERS": token.decode(),
+        **headers,
+    }
+
+
+def test_an_open_hub_never_mixes_testing_and_production(request, google):
+    """A hub drawn with Testing answers refuses its in-place reads once they
+    no longer count (#3151 review): after go-live, the Additional tab's
+    panel and the Timeline table's 60-second re-read are answered 410
+    (which the page script ends by loading the page again, or by stopping
+    and asking for a reload) and read nothing, so no Production record is
+    drawn under the Testing notice. Nothing is audited for them. A load of
+    the page draws Production, under a new name."""
+    harness, _epoch = request.getfixturevalue("funnel")
+    open_form(harness)
+    respond(harness)
+    campaign_id = harness.campaign.pk
+    family = FamilyCampaign.objects.get(campaign_id=campaign_id, family_duid=1)
+    page = reverse("admin:timeline", args=[family.pk])
+    admin, login_ = signed_in()
+    assert login_.status_code == 302
+
+    # The page names the answers it is drawn with; its in-place reads with
+    # that name are answered while they still count.
+    response, body = as_web(admin, page)
+    assert response.status_code == 200 and b"data-testing-answers" in body
+    testing = DRAWN.search(body).group(1)
+    response, body = as_web(admin, page + "?tab=other", **in_place(testing))
+    assert response.status_code == 200 and b'id="hub-other-heading"' in body
+
+    # Go-live deletes the rehearsal's records and gives the Family a
+    # Production timeline.
+    harness = activate_response_service(harness)
+    complete_empty_catchup(harness.campaign, uuid4())
+    assert counted_now(campaign_id) == ResponseScope(campaign_id)
+    viewed = AuditEvent.objects.filter(event_type="family_timeline_viewed").count()
+
+    # A tab panel fetched when first chosen, and the table's re-read (a
+    # passive read with the digest of the lines it drew): both refused,
+    # neither drawing the Production view nor recorded.
+    refused = [
+        as_web(admin, page + "?tab=other", **in_place(testing)),
+        as_web(admin, page + "?tab=family", **in_place(testing)),
+        as_web(
+            admin,
+            page,
+            **in_place(
+                testing,
+                HTTP_X_PARISHKIT_READ="passive",
+                HTTP_X_PARISHKIT_SEEN="0" * 32,
+            ),
+        ),
+    ]
+    for response, body in refused:
+        assert response.status_code == 410
+        assert b"Reload the page" in body
+        assert b"hub-other-heading" not in body and b"has not submitted" not in body
+        assert b"<table" not in body
+    viewed_after = AuditEvent.objects.filter(event_type="family_timeline_viewed")
+    assert viewed_after.count() == viewed
+
+    # Loaded again, the page draws Production, with no notice and a new
+    # name, and its own in-place reads are answered.
+    response, body = as_web(admin, page)
+    assert response.status_code == 200 and b"data-testing-answers" not in body
+    production = DRAWN.search(body).group(1)
+    assert production != testing
+    response, body = as_web(admin, page + "?tab=family", **in_place(production))
+    assert response.status_code == 200
+    assert b"has not submitted census answers yet" in body

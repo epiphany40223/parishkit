@@ -1865,6 +1865,19 @@
     refusalNotes.set(key, note);
     markRefused(key, note, text);
   };
+  // The headers every in-place read sends: X-Requested-With, and on a page
+  // that shows Family answers the answers it was drawn with (its head's
+  // meta parishkit-answers; stewardship/web/drawn_answers.py, #3151). The head
+  // is never swapped, so this stays the page load's: once the answers that
+  // count change (go-live ends a Testing rehearsal), the server refuses
+  // the read (410) rather than mix the two on one page. A fetched tab panel
+  // or a redraw then loads the page again; a periodic read or a review
+  // check stops and asks for a reload.
+  const ANSWERS_HEADER = "X-ParishKit-Answers";
+  const inPlaceHeaders = (headers) => {
+    const drawn = document.querySelector("meta[name=parishkit-answers]")?.content;
+    return {...headers, "X-Requested-With": "fetch", ...(drawn ? {[ANSWERS_HEADER]: drawn} : {})};
+  };
   // Load the page a control leads to and bring this page up to date from it.
   // Success: every region present in both pages is swapped (the one the
   // control changes and any other on the page, so they never disagree), the
@@ -2133,7 +2146,7 @@
         ...init,
         signal: controller.signal,
         credentials: "same-origin",
-        headers: {...init.headers, "X-Requested-With": "fetch"},
+        headers: inPlaceHeaders(init.headers),
       });
       text = await response.text();
     } catch (error) {
@@ -4557,7 +4570,7 @@
     let response, text;
     try {
       response = await fetch(url, {credentials: "same-origin", cache: "no-store",
-        signal: controller.signal, headers: {...PASSIVE_READ, "X-Requested-With": "fetch"}});
+        signal: controller.signal, headers: inPlaceHeaders(PASSIVE_READ)});
       text = await response.text();
     } catch (error) {
       liveFailed(region, state);
@@ -6497,7 +6510,7 @@
   };
   const readPage = async (url, init) => {
     const response = await fetch(url, {...init, credentials: "same-origin",
-      headers: {...init?.headers, "X-Requested-With": "fetch"}});
+      headers: inPlaceHeaders(init?.headers)});
     return {response, text: await response.text()};
   };
   // Post one confirmed change (url, body) from the open dialog and follow its

@@ -11488,7 +11488,10 @@ Additional tab, for Staff as for Administrators
 [#3150](https://github.com/epiphany40223/parishkit/issues/3150) slice 1,
 which replaced #1570's Production records only). In Production mode it
 shows live records, as before. The page reads one scope, chosen once per
-view, so it never mixes the two, and it has no mode control.
+view and kept by its in-place reads (a tab panel, the Timeline table's
+re-read, a row action's redraw: one drawn with other answers is refused,
+[answers that count now](../reports/spec.md#answers-that-count-now)), so
+it never mixes the two, and it has no mode control.
 
 - **Notice.** Above the tabs, only while the page shows Testing records, a
   warning notice (the shared notice) says: "Testing answers: everything on

@@ -434,6 +434,20 @@ that shows Testing answers says so. Go-live deletes the Testing
 submissions, census changes and Ministry requests
 ([Production-transition cleanup](../background-processing/spec.md#production-transition-cleanup)).
 
+A page updated in place after it is drawn keeps its scope too. It names
+the answers it was drawn with (an opaque name of the mode and rehearsal,
+`web/drawn_answers.py`), and each in-place read sends that name back: a
+tab panel fetched when first chosen, a periodic re-read, a row action's
+redraw and a review region's check. Once the answers that count are
+others (go-live ended the rehearsal, or a rehearsal started), the read is
+refused with 410 before anything is read or audited, rather than drawn
+beside the page's earlier records. A fetched tab panel or a redraw then
+loads the page again, in the current scope; a periodic re-read or a
+review check stops and asks for a reload, leaving the page as it was
+drawn. A page that redraws all of its answers together (the response
+dashboard, the directory) carries its Testing notice inside the region
+it redraws instead.
+
 These follow the rule today: the [response dashboard](#response-dashboard),
 the [Campaign Family directory](#response-filters), the Family hub
 ([Timeline](#timeline)) and Home's Responses tiles
@@ -1407,7 +1421,9 @@ mode and the campaign has an active rehearsal, every tab (the summary and
 timeline, the Family and Member tabs, Financial stewardship and
 Additional) reads that rehearsal's records, for Staff as for
 Administrators; otherwise Production records. The scope is chosen once per
-page view and passed to every read, so a page never mixes the two. There
+page view and passed to every read, and the page's in-place reads keep it
+([answers that count now](#answers-that-count-now)), so a page never
+mixes the two. There
 is no Production or Testing control, and a `mode` in the address is
 refused as an invalid filter (400). While it shows Testing records, a
 warning notice above the tabs says "Testing answers: everything on this

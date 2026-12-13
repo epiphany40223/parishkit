@@ -34,6 +34,11 @@
   family look is stewardship-stepper.css, linked only while the stepper
   shows, as admin-base.html links stepper-v1.css.
 
+  A page that shows Family answers names the answers it is drawn with
+  (context answers_scope, web/drawn_answers.py, #3151) in a head meta,
+  which ui-v1.js sends with every in-place read, so a read after the
+  answers that count changed is refused rather than mixed in.
+
   Blocks: title, head, heading and heading_attrs (the h1's text and any
   attributes of its own), data_line and data_line_attrs, help_control (the
   place of the page's Help control, on its heading's line), banners,
@@ -42,7 +47,8 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1">{% if answers_scope %}
+  <meta name="parishkit-answers" content="{{ answers_scope }}">{% endif %}
   <title>{% block title %}{% translate "Stewardship campaign" %}{% endblock %}</title>
   <script src="{% static 'parishkit/theme.js' %}"></script>
   <script src="{% static 'stewardship/admin-gate-v1.js' %}"></script>

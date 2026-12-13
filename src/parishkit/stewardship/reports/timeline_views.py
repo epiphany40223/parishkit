@@ -17,11 +17,12 @@ rehearsal, that rehearsal's Testing records, with a notice above the tabs
 and no row actions on them yet; otherwise Production records. That
 replaced #1570's Production records only (the Administrator's rule of
 2026-12-12). The page has no mode choice, so a ``mode`` in the address is
-refused like any unknown filter. The export stays Production records (its
-SQL admits a Testing capture for Administrators only, migration 0144). The
-Family code is decrypted
-under the credential key-set lock inside the guard, as the directory page
-does.
+refused like any unknown filter. Its in-place reads send the answers the
+page was drawn with, and one drawn with others than count now is refused
+(``web/drawn_answers.py``), so an open page never mixes the two. The
+export stays Production records (its SQL admits a Testing capture for
+Administrators only, migration 0144). The Family code is decrypted under
+the credential key-set lock inside the guard, as the directory page does.
 
 The timeline is a shared Admin table (``web/tables.py``)
 whose When heading sorts it in place, newest first by default. Its rows are
@@ -90,7 +91,7 @@ from parishkit.stewardship.source.snapshot_names import snapshot_family_facts
 from parishkit.stewardship.source.source_status import NAME_NOT_RECORDED
 from parishkit.stewardship.source.workgroups import applied_evidence
 from parishkit.stewardship.storage import StorageInvariantError
-from parishkit.stewardship.web import review_live
+from parishkit.stewardship.web import drawn_answers, review_live
 from parishkit.stewardship.web.contracts import filters
 from parishkit.stewardship.web.dates import browser_day_start
 from parishkit.stewardship.web.report_errors import report_unavailable
@@ -466,7 +467,8 @@ def page_context(campaign, family_id, identity, timeline, as_of, **options):
     ``family_users``, the Family's users for an Administrator
     (``person_identity.family_user_rows``; empty for anyone else), and
     ``testing``, whether the records shown are the current rehearsal's
-    Testing ones (``counted_now``, #3151).
+    Testing ones (``counted_now``, #3151), and ``answers_scope``, their
+    ``drawn_answers.token``, which the page's in-place reads send back.
     """
     full = options.get("full", False)
     query = options.get("query") or TimelineQuery()
@@ -554,6 +556,9 @@ def page_context(campaign, family_id, identity, timeline, as_of, **options):
         # The page shows the current rehearsal's Testing records (#3151):
         # the notice above the tabs says so.
         "testing": options.get("testing", False),
+        # The answers the page is drawn with, named in its head, which its
+        # in-place reads send back (``drawn_answers``, #3151).
+        "answers_scope": options.get("answers_scope", ""),
     }
 
 
@@ -748,9 +753,6 @@ def timeline(request, campaign_id, family_id):
             )
             # A Family of another campaign is refused like a missing one.
             family = FamilyCampaign.objects.get(pk=family_id, campaign_id=campaign_id)
-            found = True
-            full = _full(principal)
-            codes = allows(principal, Capability.FAMILY_CODES)
             # Read once: the runtime mode attributes sign-ins.
             system = SystemConfiguration.objects.select_related(
                 "active_configuration__parish"
@@ -758,9 +760,17 @@ def timeline(request, campaign_id, family_id):
             # The answers that count now (#3151): the current rehearsal's
             # Testing records in Testing mode, the live ones otherwise, chosen
             # once and passed to every read below, so the page never mixes
-            # the two. There is no mode choice on the page.
+            # the two. There is no mode choice on the page. An in-place read
+            # (a tab panel, the table's re-read, a row action's redraw, a
+            # review check) of a page drawn with other answers is refused
+            # before anything is read or audited (``drawn_answers``): its
+            # answer would put this scope's records beside the other's.
             scope = counted_now(campaign_id, system.mode)
+            drawn_answers.check(request, scope)
             testing = scope.mode == "testing"
+            found = True
+            full = _full(principal)
+            codes = allows(principal, Capability.FAMILY_CODES)
             # The hub's Family and Member tabs (#1678): read on every load,
             # whichever tab is chosen, since the Member tabs' names need it.
             # The Financial tab only for the Family pledges designation
@@ -839,6 +849,7 @@ def timeline(request, campaign_id, family_id):
                 family_users=members,
                 edit_today=campaign_today(campaign).isoformat(),
                 testing=testing,
+                answers_scope=drawn_answers.token(scope),
                 **streams,
             )
             if seen and seen == context["table_digest"]:
@@ -866,6 +877,8 @@ def timeline(request, campaign_id, family_id):
             return report_unavailable()
         handed_off = response.status_code == 200 and response.streaming
         return response
+    except drawn_answers.AnswersChanged:
+        return drawn_answers.refusal()
     except (PermissionError, ObjectDoesNotExist):
         return denial()
     except (*SAFE_FAILURES, StorageInvariantError, CryptographicError):
