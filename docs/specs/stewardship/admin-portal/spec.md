@@ -1892,7 +1892,11 @@ per request and only when an entry's condition needs it, for a viewer whose
 menu has Ministries, Additional information or the directory. The other
 exception is the open counts on Census changes, Additional information,
 Ministry requests, Limitations and Pledges ([Menu groups](#menu-groups)): one query reads them all, only when the
-viewer's menu offers one of those entries as a link, once per request.
+viewer's menu offers one of those entries as a link, once per request. In
+Testing mode, with a rehearsal, Census changes and Ministry requests count
+the rehearsal's items, as their pages list them
+([Testing answers on a worklist](../review-pipeline/spec.md#testing-answers-on-a-worklist)),
+which takes one more small query, for its epoch.
 
 #### Home page
 
@@ -2109,7 +2113,8 @@ which lists exactly those rows), and for the others "To review: N", the
 rows its link opens by default; Ministry requests to enter by hand as
 "N to enter by hand" (Ministry requests at its Stage To enter by hand,
 `?stage=to_enter_by_hand`, counted with that Stage's own selection, only
-past go-live: a draft has no accepted request to enter); Additional
+past go-live, or in Testing mode for the rehearsal's requests: no other
+draft has an accepted request to enter); Additional
 information and Ministry requests as "To review: N". The to-enter card follows
 Ministry requests' menu entry, offered and greyed with its reason as that
 entry is ([roster entry](#roster-entry-on-ministry-requests)); when its
@@ -11519,13 +11524,15 @@ it never mixes the two, and it has no mode control.
 - **Notice.** Above the tabs, only while the page shows Testing records, a
   warning notice (the shared notice) says: "Testing answers: everything on
   this page comes from the campaign's current Testing rehearsal, and going
-  live deletes it. Testing answers can't be reviewed yet." It is page-load
-  state, so it reserves no space and moves nothing.
-- **No row actions yet.** Testing rows show their values and stages but
-  offer no [row action](#hub-row-actions), and no stream worklist is read
-  for them: the review services and several SQL guards accept live answers
-  only until #3150 slice 2 (#3151's later slices), which first extends the
-  go-live cleanup to every record a review can make.
+  live deletes it, with every decision made on it. Nothing is written to
+  ParishSoft. Only the Family and Member tabs' answers can be reviewed
+  yet." It is page-load state, so it reserves no space and moves nothing.
+- **Row actions.** The Family and Member tabs' census changes and Ministry
+  requests offer the [row actions](#hub-row-actions) live ones do
+  ([Testing answers on a worklist](../review-pipeline/spec.md#testing-answers-on-a-worklist)).
+  The Financial stewardship and Additional tabs' Testing rows show their
+  values and stages but offer none yet, and no stream worklist is read for
+  them, until the next piece of #3151.
 - **Financial stewardship tab.** A Testing pledge is read through
   [Financial stewardship](../reports/spec.md#financial-stewardship-detail)'s
   own answers-scoped selection, so the tab reads as in Production, at To

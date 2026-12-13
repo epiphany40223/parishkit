@@ -2524,11 +2524,13 @@ each check that the other has not happened.
 The value displayed on a repeat Family visit is computed from the immutable
 Family-submitted value, never an Admin review edit, until the release
 with [#1705](https://github.com/epiphany40223/parishkit/issues/1705)'s last
-slice deploys. From then on a live form shows the
+slice deploys. From then on a live form (and, since
+[#3151](https://github.com/epiphany40223/parishkit/issues/3151), a Testing
+form, from its own rehearsal's items) shows the
 [reviewed Family form](../review-pipeline/spec.md#reviewed-family-form)
 instead ([Families see reviewed changes](../review-pipeline/spec.md#families-see-reviewed-changes)),
-drawn by the rules after this list; a Testing form, and a form drawn
-before that release, keep these rules:
+drawn by the rules after this list; a form drawn before that keeps these
+rules:
 
 1. Start with the current ParishSoft value.
 2. If there is no prior effective response change, use current.
@@ -2958,8 +2960,9 @@ configuration, another campaign, current Portal users, or backup metadata.
 
 ### Testing records deleted at go-live
 
-In Testing, staff try the review pages on Testing answers
-([#3151](https://github.com/epiphany40223/parishkit/issues/3151)). Every
+In Testing, staff review Testing answers as they would live ones
+([which, and when](../review-pipeline/spec.md#testing-answers-on-a-worklist),
+[#3151](https://github.com/epiphany40223/parishkit/issues/3151)). Every
 record a review, follow-up or ParishSoft update could make from a Testing
 answer is therefore Testing detail, and the go-live cleanup inventories and
 deletes it with the answer it came from, so nothing made in Testing
@@ -2992,7 +2995,11 @@ same selection, compared exactly when the manifest is sealed. Cleanup
 completes only when SQL's selection is empty, and Confirm Production asks
 again whether a Testing answer or any record made from one is left
 ([Go live page](../admin-portal/spec.md#go-live-page)), so one made after
-cleanup refuses Production until a new go-live deletes it.
+cleanup refuses Production until a new go-live deletes it. None should be:
+every review guard, the refresh checks' guard and the review run's refuse a
+Testing record while the go-live gate is closed, under the work order Start
+go-live takes, and a ParishSoft refresh promoted beside the cleanup skips
+the Testing answers.
 
 Report figures and report and Ministry leader emails count live answers only
 until #3151's reporting slice, which gives Testing figures a mode of their

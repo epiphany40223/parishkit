@@ -456,10 +456,12 @@ the [Campaign Family directory](#response-filters), the Family hub
 review worklists ([Census changes](#pending-census-changes), Ministry
 requests with each request's follow-up page, [Pledges](#pledges),
 [Limitations](#limitations) and [Additional
-information](#additional-information) with each request's page), which list
-Testing items read-only
+information](#additional-information) with each request's page), where
+census changes and Ministry requests are reviewed as live ones are and the
+others are listed read-only for now
 ([Testing answers on a worklist](../review-pipeline/spec.md#testing-answers-on-a-worklist)),
-and [Financial stewardship](#financial-stewardship-detail). Review one at
+their menu badges and My review work, and [Financial
+stewardship](#financial-stewardship-detail). Review one at
 a time starts no review of Testing answers yet. Report and Ministry leader
 emails still read live answers only, as their own sections say, until the
 later slices of #3151 bring them in. The campaign comparison always reads
@@ -468,11 +470,15 @@ live answers only: it compares this campaign with finished ones.
 The shared **Testing answers notice** (`components/testing-answers.html`)
 is one warning notice: "Testing answers: everything on this page comes
 from the campaign's current Testing rehearsal, and going live deletes it.
-Testing answers can't be reviewed yet." It sits above the hub's tabs, at
-the top of a worklist's table region, above an Information request and at
-the top of Financial stewardship, as page-load state. A Ministry request's
-follow-up page draws the same words in its own notice, the one its
-unavailable form's controls name.
+Testing answers can't be reviewed yet." On Census changes and Ministry
+requests, whose Testing answers can be reviewed, it ends instead "and going
+live deletes it, with every decision made on it. Nothing is written to
+ParishSoft.", and on the hub, which shows both kinds, "Only the Family and
+Member tabs' answers can be reviewed yet." follows that. It sits above the
+hub's tabs, at the top of a worklist's table region, above an Information
+request and at the top of Financial stewardship, as page-load state. A
+Ministry request's follow-up page, a classic page, draws the same words in
+its own notice.
 
 **Rejected:** writing Testing answers as live ones (go-live could no
 longer tell which to delete), and a Testing/Production switch on each
@@ -1446,12 +1452,14 @@ is no Production or Testing control, and a `mode` in the address is
 refused as an invalid filter (400). While it shows Testing records, a
 warning notice above the tabs says "Testing answers: everything on this
 page comes from the campaign's current Testing rehearsal, and going live
-deletes it. Testing answers can't be reviewed yet." Its rows then offer no
-[row action](../admin-portal/spec.md#hub-row-actions): the review services
-accept live answers only until #3151's later slices, so none is read or
-drawn. Go-live deletes the rehearsal's records, after which the page shows
-nothing of them. The [export](#timeline-export) stays Production records
-in either mode, and in Testing its tip says so. Emails,
+deletes it, with every decision made on it. Nothing is written to
+ParishSoft. Only the Family and Member tabs' answers can be reviewed yet."
+Those tabs' rows offer their [row
+actions](../admin-portal/spec.md#testing-answers-in-the-hub), the other
+tabs' none until #3151's next piece. Go-live deletes the rehearsal's
+records, after which the page shows nothing of them. The
+[export](#timeline-export) stays Production records in either mode, and in
+Testing its tip says so. Emails,
 submissions, form opens and the engagement record carry their mode (and a
 Testing one its rehearsal epoch). A
 sign-in is the durable `family_login` audit event, which
@@ -3328,8 +3336,8 @@ and derives each row's stage from its stored decision and execution
 ([existing state to stage](../review-pipeline/spec.md#existing-state-to-stage));
 it stores no stage of its own. It reads the
 [answers that count now](#answers-that-count-now): the live responses'
-changes, or, while the site is in Testing mode, the current rehearsal's,
-read-only, without the parish's additions (Add needs a live response)
+changes and the parish's additions, or, while the site is in Testing mode,
+the current rehearsal's, reviewed as live ones are
 ([Testing answers on a worklist](../review-pipeline/spec.md#testing-answers-on-a-worklist),
 [#3151](https://github.com/epiphany40223/parishkit/issues/3151)).
 Pledges, share methods and Ministry rosters are not census
