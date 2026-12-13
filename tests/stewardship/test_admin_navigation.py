@@ -1600,3 +1600,9 @@ def test_pages_campaign_settings_no_longer_links_stay_in_the_menu(name, campaign
         for item in _menu("administrator", CAMPAIGNS[campaign], mode)
     }
     assert urls[name] == reverse(f"admin:{name}")
+
+
+if __name__ == "__main__" or "settings.database_test" in " ".join(
+    __import__("sys").argv
+):
+    raise RuntimeError("BREAK-3159-09")
