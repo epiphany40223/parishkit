@@ -166,6 +166,13 @@ def reads(found, scope, principal=None):
     )
 
 
+def by_disposition(rows):
+    """Additional information rows by disposition, each disposition once."""
+    listed = {row["disposition"]: row for row in rows}
+    assert len(listed) == len(rows), rows
+    return listed
+
+
 def test_each_read_takes_only_the_active_rehearsals_latest_answers(rehearsals):
     """The active rehearsal's answers, none of the earlier one's and none
     live: nothing before its first response, then each Family's latest, at
@@ -198,12 +205,12 @@ def test_each_read_takes_only_the_active_rehearsals_latest_answers(rehearsals):
     assert limited["member_duid"] == 3 and limited["decision"] is None
     assert limited["placement"].stage.value == "to_review"
     assert now["limitations"]["families"] == []
-    current, replaced = now["information"]
-    assert (current["text"], current["disposition"]) == (
-        "Second words",
-        "current_actionable",
-    )
-    assert (replaced["text"], replaced["disposition"]) == ("First words", "superseded")
+    # The test clock gives both responses one submit time, so the newest-
+    # first order of their rows is not fixed: take each by its disposition.
+    listed = by_disposition(now["information"])
+    assert sorted(listed) == ["current_actionable", "superseded"]
+    current, replaced = listed["current_actionable"], listed["superseded"]
+    assert current["text"] == "Second words" and replaced["text"] == "First words"
     asked = AdditionalInformationItem.objects.get(submission=latest)
     assert replaced["replacement_id"] == current["id"] == str(asked.pk)
     assert ", " in current["family_name"] and current["family_duid"] == 1
@@ -211,13 +218,11 @@ def test_each_read_takes_only_the_active_rehearsals_latest_answers(rehearsals):
     # Text sent again unchanged stays the earlier response's request; text
     # cleared withdraws it; a Cannot contribute answer is a Limitations row.
     same = answer(found.harness, "2,222.00", "Second words")
-    assert reads(found, found.scope)["information"][0]["id"] == str(asked.pk)
+    again = by_disposition(reads(found, found.scope)["information"])
+    assert again["current_actionable"]["id"] == str(asked.pk)
     cleared = answer(found.harness, "0", "", give=False)
     now = reads(found, found.scope)
-    assert [row["disposition"] for row in now["information"]] == [
-        "withdrawn",
-        "superseded",
-    ]
+    assert sorted(by_disposition(now["information"])) == ["superseded", "withdrawn"]
     (give,) = now["limitations"]["contributions"]
     assert give["pledge_item"] == str(cleared.pk) != str(same.pk)
 
