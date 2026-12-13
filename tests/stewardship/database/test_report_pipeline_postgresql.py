@@ -22,6 +22,7 @@ from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.reports.report_email_capture import open_requests
 from parishkit.stewardship.reports.report_email_cohort import frozen_cohort
 from parishkit.stewardship.reports.report_email_inputs import recorded_inputs
+from parishkit.stewardship.reports.response_metrics import ResponseScope
 from parishkit.stewardship.responses.models import AdditionalInformationItem
 
 from ..report_samples import report
@@ -219,7 +220,8 @@ def test_open_requests_are_every_current_request_not_followed_up(
     harness = live_response_service
     submitted = respond(harness, "Please call us").submitted_at
     source = scalar("SELECT snapshot_id FROM stewardship_source_current", [])
-    campaign = harness.campaign.pk
+    # The live answers' scope, which a Production send reads (#3151).
+    campaign = ResponseScope(harness.campaign.pk)
     first = open_requests(campaign, source, submitted)
     assert [item.text for item in first] == ["Please call us"]
     assert open_requests(campaign, source, submitted - timedelta(microseconds=1)) == ()
