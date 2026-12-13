@@ -8,11 +8,14 @@ with a notice above the tabs and no row action, and Home counts them. Each
 read is of one scope, so the live scope of the same Family shows nothing.
 After go-live, which deletes the rehearsal's records, the hub shows nothing
 from Testing, and a hub page drawn before it refuses its in-place reads
-rather than draw Production records under its Testing notice. Every page
-is read over HTTP as the restricted web login.
+rather than draw Production records under its Testing notice. While an
+earlier rehearsal's Testing records wait for cleanup, every read takes only
+the active rehearsal's. Every page is read over HTTP as the restricted web
+login.
 """
 
 import re
+from dataclasses import asdict, replace
 from uuid import uuid4
 
 import pytest
@@ -25,6 +28,10 @@ from parishkit.stewardship.accounts.sessions import database_now
 from parishkit.stewardship.audit.models import AuditEvent
 from parishkit.stewardship.campaigns.credential_models import FamilyCampaign
 from parishkit.stewardship.campaigns.models import Campaign
+from parishkit.stewardship.campaigns.rehearsals import (
+    invalidate_rehearsal,
+    release_rehearsal_gate,
+)
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.reports.hub_census import read_hub_census
 from parishkit.stewardship.reports.hub_streams import (
@@ -38,10 +45,15 @@ from parishkit.stewardship.reports.timelines import read_timeline
 from parishkit.stewardship.responses.models import Submission
 
 from ..policy_factory import address
+from ..test_financial_answers import OPTIONS
 from .auth_builders import signed_in
 from .campaign_builders import change, complete_empty_catchup
-from .response_builders import activate_response_service
+from .credential_builders import rehearse
+from .response_builders import activate_response_service, load_form, login
+from .role_grants import web_login
 from .task_logins import task_login
+from .test_financial_report_postgresql import pledge
+from .test_financial_source_postgresql import financial_source
 from .test_ministry_reports_postgresql import actor
 from .test_response_metrics_postgresql import (  # noqa: F401 (the fixture)
     funnel,
@@ -254,3 +266,63 @@ def test_an_open_hub_never_mixes_testing_and_production(request, google):
     response, body = as_web(admin, page + "?tab=family", **in_place(production))
     assert response.status_code == 200
     assert b"has not submitted census answers yet" in body
+
+
+def test_only_the_active_rehearsal_counts_while_an_earlier_one_waits(
+    response_service, google
+):
+    """Two rehearsals' Testing records at once (#3151 review): a cancelled
+    go-live releases the gate, a new rehearsal starts, and the earlier one's
+    records wait for their cleanup in batches. The hub's census, Additional
+    and Testing pledge reads and Home's counts take only the active
+    rehearsal's: none before it has a response, then its own."""
+    harness = response_service
+    financial_source(
+        harness, modules=["census", "financial"], options=map(asdict, OPTIONS)
+    )
+    campaign_id = harness.campaign.pk
+    with web_login():
+        earlier = pledge(harness, load_form(harness), annual_pledge="1,111.00")
+    family = FamilyCampaign.objects.get(pk=earlier.family_id)
+    first = counted_now(campaign_id).rehearsal_epoch_id
+    assert first == earlier.rehearsal_epoch_id
+
+    # Go-live starts, then is cancelled before the cleanup: a new rehearsal.
+    invalidate_rehearsal(campaign_id=campaign_id, admit=lambda *args: True)
+    release_rehearsal_gate(campaign_id=campaign_id, admit=lambda *args: True)
+    rehearse(harness.campaign)
+    scope = counted_now(campaign_id)
+    assert scope.mode == "testing" and scope.rehearsal_epoch_id not in (None, first)
+    assert Submission.objects.filter(rehearsal_epoch_id=first).exists()
+    campaign = Campaign.objects.select_related("active_configuration").get(
+        pk=campaign_id
+    )
+
+    def financial():
+        """The Financial tab's Testing read, as the web login runs it."""
+        with (
+            task_login(ServiceRole.WEB, exact=True, reconnect=True),
+            transaction.atomic(),
+        ):
+            return read_hub_financial(
+                campaign, family.family_duid, parish_name="P", scope=scope
+            )
+
+    # The new rehearsal has no response yet: nothing of the earlier one's.
+    census, other, timeline = reads(campaign_id, family, scope)
+    assert census.family is None and other.subject is None
+    assert financial().pledge is None
+    families, _tiles = home(harness)
+    assert families["eligible_responded"] == 0 and families["recent"] == 0
+
+    # Its own response is the one read, never the earlier one's pledge.
+    client, response = login(harness.code)
+    harness = replace(harness, client=client, request=response.wsgi_request)
+    with web_login():
+        pledge(harness, load_form(harness), annual_pledge="2,222.00")
+    census, other, timeline = reads(campaign_id, family, scope)
+    assert census.family is not None and other.subject is not None
+    rows = {row.label.split(" (")[0]: row for row in financial().pledge.rows}
+    assert rows["Annual pledge"].answer == "$2,222.00"
+    families, _tiles = home(harness)
+    assert families["eligible_responded"] == 1 and families["recent"] == 1
