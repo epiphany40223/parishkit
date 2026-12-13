@@ -34,16 +34,23 @@ but does not judge them. ``quality_select`` prints a ``CI_DATABASE_SHADOW``
 line with what the database test selection would have run (shadow mode,
 #2844), a ``CI_DATABASE_SHADOW_OWN`` line with what it would have run
 for the pull request's own diff alone, ``CI_DATABASE_SHADOW_TEMPLATE``
-and ``CI_DATABASE_SHADOW_OWN_TEMPLATE`` lines with both again under the
-template rule, and a ``CI_DATABASE_SHADOW_OWN_MODULE`` line with the own
-diff under the module rule too; the tool reports them without judging them,
-since every database test still runs. The exception is its
-``CI_DATABASE_APPLY`` line (``quality_select.carriers_only``): ``carriers
-only`` means the own-diff selection was empty and applied, so only the
-carrier shard jobs ran and the others never started. That run is complete
-pull-request evidence, judged like any other (the ``stewardship-postgresql``
-aggregate accepts the missing jobs only for that decision), and the report
-says so; ``whole group`` means every shard job ran. The help-check job (#3017)
+(and, while it is not applied, ``CI_DATABASE_SHADOW_OWN_TEMPLATE``) lines
+with both again under the template rule, and a
+``CI_DATABASE_SHADOW_OWN_MODULE`` line with the own diff under the module
+rule too; the tool reports them without judging them. Its
+``CI_DATABASE_APPLY`` line is the decision that applied
+(``quality_select.apply_decision``): ``subset: N of M tests, J jobs``
+means only the own diff's template-aware selection ran, in shard jobs 1 to
+J, and the others never started; ``all: reason`` means every shard job ran.
+A subset run is complete pull-request evidence, judged like any other (the
+``stewardship-postgresql`` aggregate accepts the missing jobs only for
+that decision), and the report says so; the tool also requires the shard
+jobs that ran to be exactly jobs 1 to J, and reports the ``ci:
+all-database`` label, refusing a subset run on a pull request that now
+carries it (the label is read only when a run starts). With
+``quality_select.APPLY_PULL_REQUESTS`` off, the line says ``carriers
+only`` (an empty own-diff selection ran only the carrier shard jobs) or
+``whole group``. The help-check job (#3017)
 prints a ``CI_HELP_CHECK`` line naming the help topics the change covers, which the
 tool reports for the reviewer from that job's log; a failed check is already
 a reason, as that job's failure.
@@ -58,6 +65,9 @@ import sys
 REPO = "epiphany40223/parishkit"
 WORKFLOW = "ci.yml"
 ALL_ENGINES_LABEL = "ci: all-engines"
+# quality_select.ALL_DATABASE_LABEL: a pull request carrying it runs every
+# database test (#2844).
+ALL_DATABASE_LABEL = "ci: all-database"
 # validate's group outputs, in ci.yml's order.
 OUTPUTS = (
     "postgresql",
@@ -110,12 +120,17 @@ SHADOW_OWN_TEMPLATE_LINE = re.compile(
 SHADOW_OWN_MODULE_LINE = re.compile(
     r"^\S+ CI_DATABASE_SHADOW_OWN_MODULE ((?:subset|all): .*?)\s*$"
 )
-# Whether the empty own-diff selection applied (#2844): "carriers only"
-# when only the carrier shard jobs ran, or "whole group" and why not.
+# The database test selection a pull request applied (#2844): "subset: N of
+# M tests, J jobs (...)" or "all: reason" (quality_select.applied_message);
+# with quality_select.APPLY_PULL_REQUESTS off, "carriers only" when only the
+# carrier shard jobs ran for an empty selection, or "whole group" and why.
 APPLY_LINE = re.compile(
-    r"^\S+ CI_DATABASE_APPLY ((?:carriers only|whole group): .*?)\s*$"
+    r"^\S+ CI_DATABASE_APPLY ((?:subset|all|carriers only|whole group): .*?)\s*$"
 )
 APPLIED = "carriers only"
+# The shard jobs an applied subset ran: "J jobs" in its line.
+APPLIED_JOBS = re.compile(r"^subset: [\d,]+ of [\d,]+ tests, (\d+) jobs\b")
+SHARD = "stewardship-postgresql-shard"
 # The shadow decisions' lines and how the report names each (#2844).
 SHADOW_LINES = (
     (SHADOW_LINE, "database selection (shadow, not applied)"),
@@ -230,19 +245,27 @@ def report_line(log, pattern=SHADOW_LINE):
 
 
 def database_lines(shadows, applied):
-    """Report the shadow decisions and whether the empty selection applied.
+    """Report the shadow decisions and the database decision that applied.
 
     ``shadows`` holds each ``SHADOW_LINES`` decision (or None) and
     ``applied`` the ``CI_DATABASE_APPLY`` decision (or None, as in a run
-    from before it or one whose database group did not run). When it
-    applied, the own-diff decision is named as applied, not shadow, and a
-    note says the missing shard jobs are by design: the run is complete
-    pull-request evidence, as the ``stewardship-postgresql`` aggregate
-    judges.
+    from before it or one whose database group did not run). The own
+    diff's template-aware decision, when it applied ("subset: N of M
+    tests, J jobs" or "all: reason"), is reported as the shard jobs' line,
+    not as a shadow. An empty selection applied in the carrier jobs alone
+    (the switched-off form) names the own-diff decision as applied. Either
+    way a note says the missing shard jobs are by design: the run is
+    complete pull-request evidence, as the ``stewardship-postgresql``
+    aggregate judges.
     """
     carriers = applied is not None and applied.startswith(f"{APPLIED}:")
+    # The own diff's template-aware decision, applied (#2844): its line is
+    # the CI_DATABASE_APPLY one, and it is no shadow.
+    templated = applied is not None and applied.startswith(("subset:", "all:"))
     lines = []
     for (pattern, label), shadow in zip(SHADOW_LINES, shadows, strict=True):
+        if templated and pattern is SHADOW_OWN_TEMPLATE_LINE:
+            continue
         if carriers and pattern is SHADOW_OWN_LINE:
             label = "database selection, own diff (APPLIED: carrier shard jobs only)"
         lines.append(f"{label}: {shadow or 'none'}")
@@ -253,7 +276,58 @@ def database_lines(shadows, applied):
             "stewardship-postgresql passed, this run is complete pull-request "
             "evidence (never release evidence)"
         )
+    elif templated and applied.startswith("subset:"):
+        lines.append(
+            "  the own diff's template-aware selection applied (#2844): only "
+            "its database tests ran, in only the shard jobs it needs; with "
+            "stewardship-postgresql passed, this run is complete pull-request "
+            "evidence (never release evidence)"
+        )
     return lines
+
+
+def all_database_line(labels, applied, reasons):
+    """Report the ``ci: all-database`` label; refuse a narrowed run under it.
+
+    The selector reads the label when the run starts, and adding it later
+    starts no run (#2844 reviews, L1). So a pull request that carries it
+    now, but whose run applied a subset, has not run every database test:
+    that is a reason, until a push or a close and reopen runs again. (With
+    ``quality_select.APPLY_PULL_REQUESTS`` off the label changes nothing,
+    so a ``carriers only`` run is not refused.)
+    """
+    label = ALL_DATABASE_LABEL in labels
+    if label and (applied or "").startswith("subset:"):
+        reasons.append(
+            f"the PR carries '{ALL_DATABASE_LABEL}', but this run ran only a "
+            "selection of the database tests (push or close and reopen to "
+            "run them all)"
+        )
+    return f"label '{ALL_DATABASE_LABEL}': {'set' if label else 'not set'}"
+
+
+def check_shard_jobs(jobs, applied, finished, reasons):
+    """Require an applied subset's shard jobs to be exactly those it planned.
+
+    The ``stewardship-postgresql`` aggregate checks the jobs left out
+    against validate's outputs; this checks the jobs that ran against
+    validate's log (#2844): an applied subset of J jobs ran shard jobs 1 to
+    J, no more and no fewer. A finished run that differs gets a reason; any
+    other decision leaves the aggregate to judge.
+    """
+    match = APPLIED_JOBS.match(applied or "")
+    if not match or not finished:
+        return
+    planned = int(match[1])
+    names = sorted(
+        (job["name"] for job in jobs if job["name"].startswith(f"{SHARD} (")),
+        key=natural,
+    )
+    if names != [f"{SHARD} ({job})" for job in range(1, planned + 1)]:
+        reasons.append(
+            f"{SHARD}: {len(names)} jobs ran, but the applied selection "
+            f"planned jobs 1 to {planned}"
+        )
 
 
 def natural(name):
@@ -429,6 +503,8 @@ def judge_run(chosen, runs, fetch, repo, labels, reasons, pending):
     lines.append(f"validate outputs: {shown}")
     lines.append(engines_line(jobs, outputs, plan, labels))
     lines += database_lines(shadows, applied)
+    lines.append(all_database_line(labels, applied, reasons))
+    check_shard_jobs(jobs, applied, finished, reasons)
     lines.append(f"help check: {help_check or 'none'}")
     lines.append("jobs:")
     before = len(reasons)

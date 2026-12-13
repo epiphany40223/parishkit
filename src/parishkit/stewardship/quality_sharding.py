@@ -1,6 +1,7 @@
 """Deterministic, complete test partitions for isolated CI runners."""
 
 import hashlib
+import math
 from fractions import Fraction
 from pathlib import Path
 
@@ -488,6 +489,36 @@ def job_count(count, per_job=PARTITIONS_PER_JOB):
     """Return how many packed CI jobs run ``count`` partitions."""
     light = carriers(count)
     return light + -(-(count - light) // per_job)
+
+
+# A ready pull request's applied database test selection (#2844) runs in as
+# few shard jobs as it needs: each ordinary partition is planned at about
+# this many estimated seconds (``estimated_seconds``), a little under a full
+# run's share. By the hints, map 48900509570's 8,967 tests take 28,309 s,
+# about 1,010 s an ordinary partition of 29, and those partitions take 910
+# to 1,720 s on a runner, against quality_ci.SHARD_TIMEOUT's 1,800 s. The
+# margin is for tests the selector cannot size: those main added since the
+# map (at most about 1% of the suite's seconds a day) and a new test file's
+# parametrized cases (quality_select.unknown_seconds counts each function
+# once).
+SELECTED_PARTITION_SECONDS = 900
+
+
+def selected_count(seconds, count, per_job=PARTITIONS_PER_JOB):
+    """The partition count for a selection of ``seconds`` estimated seconds.
+
+    A selection runs in as few CI jobs as it needs (#2844): the carriers,
+    which always run with the non-database baseline, take their
+    ``FIRST_SHARE`` of a ``SELECTED_PARTITION_SECONDS`` partition each, and
+    whole jobs of ``per_job`` ordinary partitions take the rest: at least
+    one such job, so a selection's tests the map does not know always have
+    an ordinary partition. Never more than ``count``, the full run's
+    partitions.
+    """
+    light = carriers(count)
+    rest = Fraction(seconds) / SELECTED_PARTITION_SECONDS - light * FIRST_SHARE
+    jobs = max(1, math.ceil(rest / per_job))
+    return min(count, light + per_job * jobs)
 
 
 def estimated_seconds(nodeid):
