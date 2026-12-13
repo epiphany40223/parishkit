@@ -1786,7 +1786,11 @@ to and the scheduler makes, normally within minutes of a new draft or a
 deploy ([real credential lifecycle](../architecture/spec.md#real-credential-lifecycle)).
 The rule reads it from the campaign's credential state, once per page: the
 directory's [Testing notice](#campaign-family-directory) uses the same read
-([#3154](https://github.com/epiphany40223/parishkit/issues/3154)). The
+([#3154](https://github.com/epiphany40223/parishkit/issues/3154)). From Start
+go-live until Confirm Production, Stop or Cancel, the same read finds the
+go-live gate closed: the scheduler makes no rehearsal then, so the rule gives
+"Not available for this campaign now.", never the wait's words
+([#3170](https://github.com/epiphany40223/parishkit/issues/3170)). The
 reasons, each shown in these words:
 
 | When | Words |
@@ -1799,7 +1803,7 @@ reasons, each shown in these words:
 | A Testing draft with no rehearsal yet | Not available: this campaign's Testing rehearsal has not started yet. The scheduler makes it within a few minutes when the campaign's dates haven't passed and the parish data from ParishSoft is up to date. |
 | An archived campaign | Not available: this campaign is archived. |
 | A restore review | Not available while a restore review is under way. |
-| Any other refusal of the campaign | Not available for this campaign now. |
+| A Testing draft during go-live, or any other refusal of the campaign | Not available for this campaign now. |
 
 A Family's own reason comes before the campaign's, since the start date does
 not cure it. The date is the campaign's start date, a
@@ -1813,7 +1817,8 @@ this tab and reload the Admin portal.", never advice to try again: a reloaded
 page offers Open form only if the campaign's dates and state, and in Testing
 its rehearsal, allow it. A refusal that comes from none of these is not
 foretold: the Family-side page makes it, with no reason. One case is known:
-during go-live's own steps.
+Start go-live between Open form's click and the new tab's sign-in. Once
+go-live has started, the pages foretell it.
 
 ##### Open form after the campaign closes
 
@@ -2280,7 +2285,10 @@ to ask an Administrator for a test invitation
 While the campaign refuses [Open form](#open-form), no
 code opens the form either, so the directory's notice keeps only the warning
 not to give out codes, and leaves out the test invitation and the link
-([#3142](https://github.com/epiphany40223/parishkit/issues/3142)). Until the
+([#3142](https://github.com/epiphany40223/parishkit/issues/3142)). An export
+status page asks Open form's rule too, so its notice says what the
+directory's does, for a draft past its end or during go-live as well
+([#3170](https://github.com/epiphany40223/parishkit/issues/3170)). Until the
 campaign has its Testing rehearsal, which every new Testing draft waits for
 ([Open form](#open-form)), it starts with the chosen-Family test page's words
 instead: "This campaign's Testing rehearsal has not started yet, so these
