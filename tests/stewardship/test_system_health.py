@@ -521,7 +521,9 @@ def test_an_unknown_workgroup_is_an_error_while_reminders_are_scheduled():
     (_, source, *_) = dashboard(health(problems=(scheduled,))).tiles
     assert source.state == "error"
     details = source_details(tiles({"health": health(problems=(scheduled,))}))
-    assert '<li class="notice notice-error" data-problem="workgroup_missing"' in details
+    assert (
+        '<li class="notice notice-danger" data-problem="workgroup_missing"' in details
+    )
     assert "Reminders are still scheduled" in details
     # Nothing is missing: scheduled Reminders alone are no problem.
     assert problems(reminders_scheduled=True) == []
@@ -1558,8 +1560,11 @@ def test_the_accept_region_sits_right_under_the_refusal():
     )
     details = tiles[tiles.index('id="health-source-details"') :]
     before, after = details.split('<div data-live-keyed="accept-change">', 1)
-    # The refusal's counts end the problems, then at once the region.
-    assert before.rstrip().endswith("</tbody></table></div>\n</div>\n</div>\n</div>")
+    # The refusal's counts end the problems (their notice's body, the notice
+    # and the problems' target close after them), then at once the region.
+    assert before.rstrip().endswith(
+        "</tbody></table></div>\n</div>\n</div></div>\n</div>"
+    )
     assert "data-refused-change" in before
     assert after.startswith(
         '<div id="accept-change" data-in-place-region>'
@@ -1635,7 +1640,7 @@ def test_an_accepted_refusal_is_listed_but_not_counted():
     assert "health-counted status-warning" in source(body)
     line = body[body.index('data-problem="source_destructive_change"') :]
     line = line[: line.index("</li>")]
-    assert "data-problem-handled" in line and "notice-error" not in line
+    assert "data-problem-handled" in line and "notice-danger" not in line
     assert (
         "The refused ParishSoft change was accepted once by admin@example.org; "
         "waiting for the next full refresh." in line
@@ -2197,7 +2202,9 @@ def test_the_refusal_holds_its_counts_and_ends_the_problems():
     # The WorkGroup item matches its tile's Warning, with its setting's link.
     workgroup = details[details.index('data-problem="workgroup_missing"') :]
     workgroup = workgroup[: workgroup.index("</li>")]
-    assert '<li class="notice" data-problem="workgroup_missing"' in details
+    assert (
+        '<li class="notice notice-warning" data-problem="workgroup_missing"' in details
+    )
     assert "Check the No-reminders WorkGroup setting" in workgroup
     # A missing name keeps the set applied before (#1305).
     assert (
@@ -2510,7 +2517,8 @@ def test_the_new_backup_problems_are_warning_items_after_the_others():
         item = details[details.index(f'data-problem="{kind}"') :]
         item = item[: item.index("</li>")]
         assert 'data-severity="warning"' in item and link in item, kind
-    assert '<li class="notice" data-problem="backup_key_mismatch"' in details
+    problem = '<li class="notice notice-warning" data-problem="backup_key_mismatch"'
+    assert problem in details
     assert 'data-backup-request="not_picked_up"' in details
     problems_end = details.index("</ul>")
     assert details.index('id="backup-now"') > problems_end
@@ -2566,7 +2574,8 @@ def test_the_backups_panel_repeats_no_problem_sentence():
     assert details.count("/admin/system/integrations/backup/") == 2
     # Without the incident, a failed copy is still a notice in the panel.
     quiet = backups_details(tiles({"health": health(offsite=offsite(kind="failed"))}))
-    assert '<p class="notice">Off-site copy:' in quiet
+    assert '<p class="notice-body">Off-site copy:' in quiet
+    assert '<div class="notice notice-warning">' in quiet
     # Testing: no off-site copies is a panel fact with its setup link.
     testing = backups_details(tiles({"health": health(mode="testing")}))
     assert "data-problem" not in testing
@@ -2903,7 +2912,7 @@ def test_a_resave_finding_is_its_tiles_problem_item_with_the_list():
     catalog = 'href="/admin/campaign/content/"'
     error = band(loaded_page(resave=[BLOCKED, RECOMMENDED]), "resave", "version")
     assert (
-        'class="notice notice-error" data-problem="resave" data-severity="error"'
+        'class="notice notice-danger" data-problem="resave" data-severity="error"'
         in error
     )
     assert "1 email cannot be sent until it is fixed" in error
@@ -2911,7 +2920,8 @@ def test_a_resave_finding_is_its_tiles_problem_item_with_the_list():
     assert error.count('href="/e/"') == 1 and error.count('href="/p/"') == 1
     assert catalog in error
     warning = band(loaded_page(resave=[RECOMMENDED]), "resave", "version")
-    assert 'class="notice" data-problem="resave" data-severity="warning"' in warning
+    item = 'class="notice notice-warning" data-problem="resave"'
+    assert f'{item} data-severity="warning"' in warning
     assert catalog in warning
     unchecked = band(loaded_page(resave=None), "resave", "version")
     assert 'data-severity="warning"' in unchecked and catalog in unchecked

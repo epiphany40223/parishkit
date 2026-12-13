@@ -74,17 +74,12 @@ def cancel_change(page):
 # Each caution: its page, how its dialog opens, and its words.
 CAUTIONS = {
     # The confirmation dialog's caution, on classic pages: Delete hosted
-    # files, Revoke automation sessions, Remove past campaign years, and
-    # Change status's Cancel this change.
+    # files, Remove past campaign years, and Change status's Cancel this
+    # change...
     "hosted-files": (
         LIBRARY,
         button("Delete parish-picnic"),
         "This cannot be undone. If any chosen file is in use, nothing is deleted.",
-    ),
-    "automation-access": (
-        ACCESS,
-        button("Revoke launch <assistant>"),
-        "This cannot be undone. If the work still needs a session, approve a new one.",
     ),
     "past-campaigns": (
         PAST_CAMPAIGNS,
@@ -97,16 +92,22 @@ CAUTIONS = {
         "A cancelled change cannot be resumed. To change the end date later, "
         "review it again on Campaign settings.",
     ),
-    # ...and on a converted page: Delete scheduled email's marked caution.
+    # ...and on converted pages: Revoke automation sessions, and Delete
+    # scheduled email's marked caution.
+    "automation-access": (
+        ACCESS,
+        button("Revoke launch <assistant>"),
+        "This cannot be undone. If the work still needs a session, approve a new one.",
+    ),
     "schedule-delete": (
         SCHEDULES,
         button("Delete Reminder 2"),
         "Email already sent is never recalled, and Family codes and links "
         "already emailed keep working.",
     ),
-    # Review answers drawn into the shared review dialog: the schedule
-    # review, on a converted page, then the go-live reviews and Update
-    # ParishSoft's, on classic pages.
+    # Review answers drawn into the shared review dialog, all on converted
+    # pages: the schedule review, the go-live reviews and Update
+    # ParishSoft's.
     "schedule-changes": (
         EDIT_SENT,
         review_changes,
@@ -140,8 +141,8 @@ CAUTIONS = {
         "This cannot be undone from here.",
     ),
     # A caution on the page itself, beside its button (no dialog): Cancel
-    # setup on Initial setup and on Finishing setup (the Administrator's
-    # call, 2026-12-11).
+    # setup on Initial setup, a classic page, and on Finishing setup, a
+    # converted one (the Administrator's call, 2026-12-11).
     "setup-cancel": (
         "/setup",
         None,
@@ -230,8 +231,18 @@ def test_each_caution_is_the_familys_warning_notice(
     assert axe_violations(page, axe_source) == []
 
 
-# The classic pages' cases, and the converted ones they are measured against.
-CONVERTED_CASES = ("schedule-changes", "schedule-delete")
+# The converted pages' cases, which the classic pages' are measured against.
+CONVERTED_CASES = (
+    "automation-access",
+    "go-live-confirm",
+    "go-live-start",
+    "go-live-stop",
+    "production-cancel",
+    "schedule-changes",
+    "schedule-delete",
+    "setup-finishing-cancel",
+    "update-parishsoft",
+)
 
 
 @pytest.mark.parametrize("case", sorted(set(CAUTIONS) - set(CONVERTED_CASES)))

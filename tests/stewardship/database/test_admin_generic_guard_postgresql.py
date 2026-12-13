@@ -57,6 +57,7 @@ from parishkit.stewardship.source.version_models import SourceFamily, SourceMemb
 from . import test_go_live_cleanup_postgresql as cleanup
 from .admin_cli_helpers.generic import runner
 from .admin_cli_helpers.go_live import approved
+from .campaign_builders import campaign_clock
 from .credential_builders import family_code
 from .snapshots import db_snapshots  # noqa: F401
 from .test_setup_credential_installation_postgresql import MATERIAL
@@ -221,6 +222,11 @@ def family_facts(ring):
 def mentions(text, fact):
     """Whether ``fact`` appears in ``text`` as a whole word."""
     return re.search(rf"(?<![\w@.]){re.escape(fact)}(?![\w@])", text) is not None
+
+
+def targets(document):
+    """The pages a page document's forms post to."""
+    return {(form.get("target") or {}).get("page") for form in _forms(document)}
 
 
 def test_no_page_or_secret_form_leaks_a_secret_csrf_token_or_family_data(
@@ -422,6 +428,16 @@ def test_no_page_or_secret_form_leaks_a_secret_csrf_token_or_family_data(
     # fail were the directory declared free of personal data ...
     directory = json.dumps(documents[("family_directory", ())], ensure_ascii=False)
     assert [fact for fact in facts if not mentions(directory, fact)] == []
+    # The campaign has not started, so the directory says so and offers no
+    # Open form (#3142). From the start on its buttons target the hand-off,
+    # which is excluded as answering with a one-use secret (AUTO-R-019).
+    assert "Not available until the campaign starts on " in directory
+    assert "family_open_form" not in targets(documents[("family_directory", ())])
+    starts = scheduled.campaign.active_configuration.starts_at
+    with campaign_clock(starts):
+        code, started, _ = run("get", "family_directory", secret=secret)
+    assert code == 0
+    assert "family_open_form" in targets(started) and routes["family_open_form"].secret
     # ... and under the real declarations it is refused before anything is
     # sent, with none of them in its output.
     monkeypatch.setattr(admin_automation, "PERSONAL_DATA", declared)
@@ -445,14 +461,6 @@ def test_no_page_or_secret_form_leaks_a_secret_csrf_token_or_family_data(
     # printed them included (AUTO-R-013, AUTO-R-020).
     records = [record.getMessage() + repr(vars(record)) for record in caplog.records]
     assert [fact for text in records for fact in facts if mentions(text, fact)] == []
-
-    # The directory's Open form buttons target the hand-off, which is
-    # excluded as answering with a one-use secret (AUTO-R-019).
-    targets = {
-        (form.get("target") or {}).get("page")
-        for form in _forms(documents[("family_directory", ())])
-    }
-    assert "family_open_form" in targets and routes["family_open_form"].secret
 
     # Nothing failed unexpectedly, and the data reaches every page and
     # status read of the set, but those listed as unreached.

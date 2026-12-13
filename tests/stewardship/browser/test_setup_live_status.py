@@ -130,7 +130,7 @@ def test_finishing_setup_failure_stops_watching(page, component_origin):
     page.evaluate(MARK)
     page.clock.fast_forward(2000)
     recorded(page, polls, 1)
-    visible(page.locator(".notice-error").get_by_text("Setup could not finish."))
+    visible(page.locator(".notice-danger").get_by_text("Setup could not finish."))
     has_text(page.locator("[data-live-announcer]"), "Setup could not finish.")
     # Cancel setup stays: it is what the failure asks for.
     visible(page.get_by_role("button", name="Cancel initial setup"))
