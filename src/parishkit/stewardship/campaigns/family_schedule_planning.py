@@ -564,6 +564,9 @@ def _read_planning_scope(
         campaign_id,
         scope,
         postclose=postclose,
+        # Only the rehearsal's creation asks for a scope without an epoch,
+        # and a draft's rehearsal may exist before its start (#3143).
+        before_start=allow_missing_epoch,
         gated=lambda: (
             CampaignWorkGate.objects.filter(campaign_id=campaign_id)
             .exclude(state="released")
@@ -618,9 +621,14 @@ def _require_links(scope):
         raise PermissionError("Testing planning requires the campaign's Family links.")
 
 
-def _planning_held(campaign_id, scope, *, postclose, gated, catching_up):
+def _planning_held(
+    campaign_id, scope, *, postclose, gated, catching_up, before_start=False
+):
     """Whether ordinary planning is held for ``scope``'s runtime and campaign.
 
+    ``before_start`` admits a Testing draft before its start, for creating
+    its rehearsal only (#3143); every planner leaves it False, so scheduled
+    Testing mail waits for the start however early the rehearsal exists.
     ``gated`` and ``catching_up`` are callables that read whether the
     campaign has an unreleased work gate or unfinished activation catch-up;
     each is called only when the conditions before it pass, as before. The
@@ -633,9 +641,11 @@ def _planning_held(campaign_id, scope, *, postclose, gated, catching_up):
         or runtime.current_campaign_id != campaign_id
         or runtime.restore_review_required
         or not (
-            campaign.active_configuration.starts_at
-            <= scope.instant
-            < campaign.active_configuration.ends_at
+            (
+                campaign.active_configuration.starts_at <= scope.instant
+                or (before_start and runtime.mode == "testing")
+            )
+            and scope.instant < campaign.active_configuration.ends_at
             or (
                 postclose
                 and runtime.mode == "production"

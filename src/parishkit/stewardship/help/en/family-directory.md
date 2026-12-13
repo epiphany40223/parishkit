@@ -32,12 +32,13 @@ What you submit is marked as entered by Staff, and a notice at the top of the
 form says so. After the campaign closes it still works, and the answer is
 marked Late.
 
-Until the campaign starts, **Open form** is greyed, and a line above the table
-gives the start date.
+After go-live, **Open form** is greyed until the campaign starts, and a line
+above the table gives the start date.
 
-In [Testing mode](help:glossary#testing-mode), codes and **Open form** work
-between the campaign's dates. Going live deletes the answers given in Testing.
-So don't give a code to a Family before go-live.
+In [Testing mode](help:glossary#testing-mode), codes and **Open form** already
+work, before the campaign starts too, and go-live doesn't change the codes. But
+going live deletes the answers given in Testing. So don't give a code to a
+Family before go-live.
 
 ## See how mail reaches a Family {#reach}
 

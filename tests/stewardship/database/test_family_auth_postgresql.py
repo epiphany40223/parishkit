@@ -712,9 +712,16 @@ def test_after_close_throttled_and_maintenance_keep_their_own_pages(
 
 
 def test_before_start_links_and_codes_keep_the_generic_denial(family_service):
-    """Only the ended page replaces the denial; before start stays generic."""
+    """Only the ended page replaces the denial; before start stays generic.
+
+    Production alone waits for the start: a Testing draft opens before it
+    (#3143, test_testing_before_start_postgresql.py).
+    """
+    from .response_builders import schedule_production
+
     starts_at = family_service.campaign.active_configuration.starts_at
     with campaign_clock(starts_at - timedelta(hours=1)):
+        schedule_production(family_service.campaign)
         link = Client().get("/access/" + family_service.token)
         code = Client().post("/", {"code": family_service.code})
     assert link.status_code == code.status_code == 403

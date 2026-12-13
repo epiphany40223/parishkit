@@ -1765,7 +1765,8 @@ Family's own page is served without them, not with them hidden, so it never
 holds a link to the Admin portal.
 
 Open form also works in Testing mode for the current draft
-campaign while the portal admits Testing sign-ins
+campaign while the portal admits Testing sign-ins, which is before the
+campaign's start too
 ([Testing use of real credentials](../architecture/spec.md#testing-use-of-real-credentials)):
 it signs in with the
 Family's real code into a Testing session of the current rehearsal, so its
@@ -1787,7 +1788,7 @@ words:
 | The Family has no code | Not available: this Family has no code for this campaign. |
 | Another campaign | Not available: this is not the current campaign. |
 | The Family left the campaign | Not available: in the latest ParishSoft data this Family is no longer in this campaign, so it can't use the Family form. |
-| Before the start date, in Testing or Production | Not available until the campaign starts on (date). |
+| Before the start date, in Production | Not available until the campaign starts on (date). |
 | A Testing draft whose end has passed | Not available: this Testing campaign's dates have passed. |
 | An archived campaign | Not available: this campaign is archived. |
 | A restore review | Not available while a restore review is under way. |
@@ -1837,7 +1838,8 @@ own code, link or session.
   (`lifecycle.staff_entry_admitted`) is the Family portal's, plus the
   current Production campaign once it has started and while it is
   `scheduled`, `active` or `closed`, whether or not the close has been
-  processed yet. Testing mode, a campaign not yet started and an `archived`
+  processed yet. A Testing draft past its end, a Production campaign not yet
+  started and an `archived`
   (or later) campaign stay refused; an installation runs one campaign and
   has no archive flow, so in practice the campaign stays closed. The form,
   submit and receipt guards admit the closed campaign for that session only.
