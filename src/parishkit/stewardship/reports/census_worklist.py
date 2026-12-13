@@ -403,7 +403,15 @@ def link_pairs(query, paging=None):
 
 
 def worklist_page(
-    result, query, table, action, *, mutable, paging=None, prefix="census"
+    result,
+    query,
+    table,
+    action,
+    *,
+    mutable,
+    paging=None,
+    prefix="census",
+    testing=False,
 ):
     """The page's ``worklist`` and its table, from ``census_changes``'s result.
 
@@ -414,7 +422,8 @@ def worklist_page(
     a Stage choice of its own, which Every stage does not count. ``paging``
     is the table's choices as sent, for the view's own address. ``prefix``
     keeps the element ids apart where another page draws these rows (the
-    Family hub's tabs, #2064).
+    Family hub's tabs, #2064). ``testing`` says the rows are the current
+    Testing rehearsal's (#3151): listed read-only, under the shared notice.
     """
     rows = worklist_rows(table.rows)
     table = replace(table, rows=rows, method="post", action=action)
@@ -442,6 +451,7 @@ def worklist_page(
         add_body=CENSUS_ADD_BODY,
         export_template="stewardship/census-worklist-export.html",
         address=page_address(action, link_pairs(query, paging)),
+        testing=testing,
     )
     worklist.stage_choices.insert(-1, history_choice(counts))
     # The page opens on To review and Conflict together (#2331), first, so

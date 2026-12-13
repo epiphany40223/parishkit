@@ -125,6 +125,10 @@ MEMBER_CORRECTED_NOTICE = (
 # naming Member ID 7, Add ID with a mark naming none.
 MEMBER_ID_UNDER_ENTERED = "/census-changes-member-id-under-entered"
 MEMBER_ADD_UNDER_ENTERED = "/census-changes-member-add-under-entered"
+# The current Testing rehearsal's changes (#3151), for an Administrator:
+# listed read-only under the shared notice, with the export and Update
+# ParishSoft unavailable, each saying why.
+TESTING = "/census-changes-testing"
 
 
 def components(context, admin):
@@ -276,6 +280,7 @@ def components(context, admin):
         step=(),
         phone=False,
         under_entered=False,
+        testing=False,
         **changes,
     ):
         """Render the page with the table paged and sorted as ``paging`` says,
@@ -286,7 +291,8 @@ def components(context, admin):
         The additions are tied to the changes of their field as the view
         ties them (``link_additions``). With ``under_entered``, a row's
         Member ID correction is drawn under its Entered by hand
-        (``MEMBER_ID_UNDER_ENTERED``)."""
+        (``MEMBER_ID_UNDER_ENTERED``). With ``testing`` they are a Testing
+        rehearsal's (#3151), drawn for an Administrator (``TESTING``)."""
         query = CensusQuery(stage=stage)
         additions = [addition(*step, phone=phone)] * added
         found = [shaped(index, **changes) for index in range(rows)]
@@ -300,7 +306,9 @@ def components(context, admin):
             carry=list(page_fields(query.form_values()).items()),
             sorting=SORTING,
         )
-        worklist, table = worklist_page(result, query, table, PATH, mutable=True)
+        worklist, table = worklist_page(
+            result, query, table, PATH, mutable=True, testing=testing
+        )
         for shown in table.rows if under_entered else ():
             # Accept, Ignore, Entered by hand, correction: swap the middle
             # two, so Entered by hand and the correction share column 2.
@@ -322,7 +330,8 @@ def components(context, admin):
                     "kind_choices": KIND_LABELS.items(),
                     "notice": notice,
                     "mutable": True,
-                    "administrator": False,
+                    "administrator": testing,
+                    "testing": testing,
                     "edit_today": "2054-10-06",
                     "add_fields": add_fields(),
                     "add_replaceable": [
@@ -380,4 +389,5 @@ def components(context, admin):
         "/census-changes-none-stage": page(size, rows=0, stage="to_review"),
         # The page's default two-stage choice, empty (#2331).
         "/census-changes-none-open": page(size, rows=0, stage="to_review_conflict"),
+        TESTING: page(size, testing=True),
     }

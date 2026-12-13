@@ -2,7 +2,9 @@
 
 Every census change a Family reported becomes a proposed-change row (one per
 atomic request, ``responses/proposals.py``). This report reads those rows for
-one campaign's live responses, as they are, and words them for the Admin and
+one campaign's live responses (or, while the site is in Testing mode, the
+current rehearsal's, read-only, #3151), as they are, and words them for the
+Admin and
 Staff who carry them into ParishSoft, by hand or by publication: who and what
 changed, ParishSoft's value now, the Family's answer and any Administrator
 edit, how the change reaches ParishSoft, and a status derived from the row's
@@ -246,7 +248,9 @@ class CensusQuery:
         return {name: getattr(self, name) for name in self.__dataclass_fields__}
 
 
-# One row per proposal of this campaign's live responses. Family names come
+# One row per proposal of this campaign's responses in one answers scope
+# (the unnamed-Family words, then the scope's submission mode and rehearsal
+# epoch, then the campaign and the Family twice; #3151). Family names come
 # from the current ParishSoft source as "Surname, heads", built by the shared
 # SQL lookup (migration 0045's stewardship_family_display_name_v1, the twin of
 # snapshot_family_names), so the page, its search and sort and the downloads
@@ -314,7 +318,10 @@ SELECT p.id::text, p.entity_kind, p.entity_key, p.field,
     p.created_at
 FROM stewardship_campaign c
 LEFT JOIN stewardship_source_current sc ON sc.singleton
-JOIN stewardship_submission s ON s.campaign_id=c.id AND s.mode='live'
+-- One answers scope (#3151): live answers (mode 'live', no epoch), or one
+-- Testing rehearsal's ('test' and its epoch), never both.
+JOIN stewardship_submission s ON s.campaign_id=c.id AND s.mode=%s
+    AND s.rehearsal_epoch_id IS NOT DISTINCT FROM %s::uuid
 JOIN stewardship_proposed_change p ON p.submission_id=s.id
 JOIN stewardship_family_campaign f ON f.id=s.family_id
 LEFT JOIN stewardship_snapshot_member mm ON p.entity_kind='member'
@@ -578,18 +585,29 @@ def entered_stages(entered):
 JSON_COLUMNS = ("baseline_value", "submitted_value", "current_value", "admin_value")
 
 
-def census_changes(campaign_id, query, principal, *, family=None):
+def _scope_values(scope):
+    """The submission mode and rehearsal epoch of ``scope`` (live if None)."""
+    if scope is None:
+        return "live", None
+    return scope.response_mode, scope.rehearsal_epoch_id
+
+
+def census_changes(campaign_id, query, principal, *, family=None, scope=None):
     """Read, word and filter the campaign's census changes for Admin or Staff.
 
     ``family`` (a Family record id) reads only that Family's changes: the
     Family hub's (#2064). Every rule that compares a change with others
     compares it with its own Family's, so the narrowing changes no row.
+    ``scope`` is the answers scope read (live answers when None; #3151). A
+    Testing rehearsal's changes come without the parish's additions, which
+    belong to live responses only (Add needs a Family's live response).
     """
     if not allows(principal, Capability.VIEW_CENSUS):
         raise PermissionError("Census changes are unavailable.")
     administrator = allows(principal, Capability.PUBLISH_CENSUS)
-    changes = census_rows(campaign_id, family=family)
-    added = addition_rows(campaign_id, family=family)
+    changes = census_rows(campaign_id, family=family, scope=scope)
+    testing = scope is not None and scope.mode == "testing"
+    added = [] if testing else addition_rows(campaign_id, family=family)
     result = select(changes + added, query, administrator=administrator)
     # What the worklist's Add needs from every row, whatever the filters:
     # the ignored changes an addition may be added in place of, and each
@@ -685,20 +703,26 @@ def link_additions(changes, added):
     return replacements
 
 
-def census_rows(campaign_id, *, family=None):
+def census_rows(campaign_id, *, family=None, scope=None):
     """Every census change of the campaign, read and worded, unfiltered.
 
     ``family`` (a Family record id) narrows the read to that Family's
-    changes, for the Family hub (#2064). The caller has checked who may
-    read them. Update ParishSoft (#528)
+    changes, for the Family hub (#2064). ``scope`` is the answers scope
+    read (a ``ResponseScope``; live answers when None): Census changes
+    passes the answers that count now (#3151). The caller has checked who
+    may read them. Update ParishSoft (#528)
     reads its plan's values from these rows, so both pages word a change
     the same way.
     """
+    response_mode, epoch = _scope_values(scope)
     with connection.cursor() as cursor:
         cursor.execute("SELECT 1 FROM stewardship_campaign WHERE id=%s", [campaign_id])
         if cursor.fetchone() is None:
             raise ReadUnavailable("Census change inputs are unavailable.")
-        cursor.execute(ROWS, [NAME_NOT_RECORDED, campaign_id, family, family])
+        cursor.execute(
+            ROWS,
+            [NAME_NOT_RECORDED, response_mode, epoch, campaign_id, family, family],
+        )
         rows = [dict(zip(COLUMNS, values, strict=True)) for values in cursor]
 
     # The refresh checks (#1689) of the final changes, which place them: only
