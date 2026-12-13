@@ -5,6 +5,7 @@ An exact current-scope input pins the complete source corpus before construction
 Historical scope uses permanent manifests/provenance, not source membership maps.
 """
 
+import json
 from contextlib import contextmanager
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
@@ -59,11 +60,35 @@ def pledge_edits(record):
     """The generation's recorded pledge Edits, by Family id (#2202).
 
     The database writes ``pledge_edits`` when the generation is created
-    (0185), so this only checks its shape and raises ``FactUnavailable``
-    on anything else rather than calculating from a malformed input.
+    (0185), so this only checks its shape (``parse_pledge_edits``).
+    """
+    return parse_pledge_edits(record.pledge_edits)
+
+
+def scoped_pledge_edits(scope):
+    """The pledge Edits in force on one answers scope's pledges now (#3173).
+
+    ``scope`` is a ``ResponseScope``. A Testing rehearsal's figures are
+    calculated when they are drawn, never stored as a generation, so they
+    read their Edits through 0239's scoped twin of the definer a generation
+    records them with, in the same shape.
+    """
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT public.stewardship_fact_pledge_edits_v2(%s,%s,%s)::text",
+            [scope.campaign_id, scope.response_mode, scope.rehearsal_epoch_id],
+        )
+        (values,) = cursor.fetchone()
+    return parse_pledge_edits(json.loads(values))
+
+
+def parse_pledge_edits(values):
+    """Pledge Edits as 0185's and 0239's definers write them, by Family id.
+
+    Only their shape is checked: anything else raises ``FactUnavailable``
+    rather than calculating from a malformed input.
     """
     edits = {}
-    values = record.pledge_edits
     if type(values) is not list:
         raise FactUnavailable("Fact pledge Edits are malformed.")
     for value in values:

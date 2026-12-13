@@ -205,6 +205,10 @@ def test_web_admission_requires_exactly_the_login_function(family_service):  # n
         "stewardship_pledge_edits_in_force_v1(uuid)",
         "stewardship_pledge_review_watermark_v1(uuid)",
         "stewardship_fact_pledge_edits_v1(uuid)",
+        # Their scoped twins, for a Testing report email's figures (0239,
+        # #3173).
+        "stewardship_pledge_edits_in_force_v2(uuid, text, uuid)",
+        "stewardship_fact_pledge_edits_v2(uuid, text, uuid)",
         # Queue the pending off-site backup check when setup completes
         # (0186, #2200).
         "stewardship_setup_backup_check_v1()",

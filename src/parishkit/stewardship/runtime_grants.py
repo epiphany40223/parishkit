@@ -542,6 +542,15 @@ REVIEW_WATERMARK_FUNCTION = "stewardship_pledge_review_watermark_v1(uuid)"
 # The pledge Edits a new fact generation records (0185, #2202): only the
 # worker allocates generations, and the database's own trigger reads it.
 FACT_EDITS_FUNCTION = "stewardship_fact_pledge_edits_v1(uuid)"
+# Their answers-scoped twins (0239, #3173): in Testing, the statistics
+# capture and the Testing figures (a report email's, calculated by the worker
+# for a send and by web for a Preview, and the dashboard's chart on web) count
+# a rehearsal's Edits in force. Web and the worker, which reads no answers or
+# pledge reviews.
+SCOPED_EDITS_IN_FORCE_FUNCTION = (
+    "stewardship_pledge_edits_in_force_v2(uuid, text, uuid)"
+)
+SCOPED_FACT_EDITS_FUNCTION = "stewardship_fact_pledge_edits_v2(uuid, text, uuid)"
 # A Testing rehearsal's open Additional information requests (0236, #3151):
 # web (Preview and Send a test) and the worker (a Testing send's capture and
 # its snapshot guard) list them in a report email. The worker has no grant
@@ -733,6 +742,11 @@ CLOSURE_FUNCTIONS = {
     TESTING_REQUESTS_FUNCTION: (
         "stewardship_campaigns",
         "0028_testing_report_emails",
+    ),
+    # The scoped pledge Edits (0239, #3173).
+    **dict.fromkeys(
+        (SCOPED_EDITS_IN_FORCE_FUNCTION, SCOPED_FACT_EDITS_FUNCTION),
+        ("stewardship_reports", "0065_testing_pledge_edits"),
     ),
 }
 
@@ -1222,6 +1236,8 @@ def runtime_functions(role, *, target=None):
                 REVIEW_WATERMARK_FUNCTION,
                 SEND_STOP_IMPACT_FUNCTION,
                 TESTING_REQUESTS_FUNCTION,
+                SCOPED_EDITS_IN_FORCE_FUNCTION,
+                SCOPED_FACT_EDITS_FUNCTION,
             },
             ServiceRole.CONFIG_INSTALLER: {
                 MINISTRY_CATALOG_FUNCTION,
@@ -1262,6 +1278,8 @@ def runtime_functions(role, *, target=None):
                 SETUP_BACKUP_CHECK_FUNCTION,
                 DRAFT_LINKS_FUNCTION,
                 TESTING_REQUESTS_FUNCTION,
+                SCOPED_EDITS_IN_FORCE_FUNCTION,
+                SCOPED_FACT_EDITS_FUNCTION,
             },
             "download": {LEADER_SCOPE_FUNCTION},
             ServiceRole.ADMIN_RECOVERY: {

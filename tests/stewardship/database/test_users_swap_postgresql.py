@@ -708,7 +708,10 @@ def test_the_swap_check_refuses_each_old_definition(tmp_path, name):
 # earlier files' reruns bring back older: handled the same way, after 0234.
 # 0238 (#3151) creates the scoped pledge and Additional information
 # selections (``SCOPED_STREAM_READS``) and replaces the live ones and the
-# guards of those streams: handled the same way, last of all.
+# guards of those streams: handled the same way, after 0237.
+# 0239 (#3173) creates the scoped twins of the pledge Edits' two definers
+# (``SCOPED_PLEDGE_EDITS``), which read 0238's selection: handled the same
+# way, last of all.
 # The columns 0185 (#2202) adds, by table.
 SERIES_IN_FORCE_COLUMNS = (
     ("stewardship_daily_fact_set", "pledge_edits"),
@@ -1386,6 +1389,11 @@ SCOPED_STREAM_READS = (
     "public.stewardship_pledge_stages_v2(uuid,text,uuid,uuid)",
     "public.stewardship_information_report_v3("
     "uuid,jsonb,text,uuid,integer,uuid,integer)",
+)
+# 0239's two functions (#3173); see the note above CLOSURE_CREATED.
+SCOPED_PLEDGE_EDITS = (
+    "public.stewardship_pledge_edits_in_force_v2(uuid,text,uuid)",
+    "public.stewardship_fact_pledge_edits_v2(uuid,text,uuid)",
 )
 # The live selections 0238 made read through those and 0234's.
 WRAPPED_SELECTIONS = (
@@ -2886,13 +2894,15 @@ def swap_pending():
         cursor.execute(
             "DROP FUNCTION public.stewardship_review_record_retention_v1() CASCADE"
         )
-        # 0233's, 0234's, 0235's and 0238's (#3151), which a full migration in
-        # the test creates again too; ``finally`` runs their files again last.
+        # 0233's, 0234's, 0235's, 0238's (#3151) and 0239's (#3173), which a
+        # full migration in the test creates again too; ``finally`` runs their
+        # files again last.
         for function in (
             *SCOPED_MINISTRY_READS,
             *SCOPED_PLEDGE_READS,
             *OPEN_ANSWERS,
             *SCOPED_STREAM_READS,
+            *SCOPED_PLEDGE_EDITS,
         ):
             cursor.execute(f"DROP FUNCTION {function}")
         # 0236's and 0237's (#3151), for the same reason.
@@ -3108,16 +3118,17 @@ def swap_pending():
                 ].__module__
             ]
             cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
-            # 0238 (#3151) last, after everything its closing check reads is
-            # back, with the functions it replaces.
-            for function in SCOPED_STREAM_READS:
+            # 0238 (#3151), after everything its closing check reads is
+            # back, with the functions it replaces, and 0239 (#3173) last,
+            # whose twins read 0238's selection.
+            for function in (*SCOPED_STREAM_READS, *SCOPED_PLEDGE_EDITS):
                 cursor.execute(f"DROP FUNCTION IF EXISTS {function}")
-            module = sys.modules[
-                loader.disk_migrations[
-                    ("stewardship_responses", "0035_testing_review_streams")
-                ].__module__
-            ]
-            cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
+            for key in (
+                ("stewardship_responses", "0035_testing_review_streams"),
+                ("stewardship_reports", "0065_testing_pledge_edits"),
+            ):
+                module = sys.modules[loader.disk_migrations[key].__module__]
+                cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
             restore_views(cursor, views_before, sources=schema_sources())
             for app, name, applied in removed:
                 # A test that ran the full migration recorded the row again.

@@ -759,7 +759,11 @@ A Production send reads exactly what it read before.
   calculation Production's facts use, for today's campaign Families. They are
   never stored as a `CampaignDailyFactSet`, which counts live answers only:
   the send's snapshot pins no fact generation, and keeps the charted days
-  itself for its saved copy. A pledge counts as the Family answered it.
+  itself for its saved copy. A pledge counts at its value in force: a
+  reviewer's Edit of a Testing pledge counts at the Reviewer's value, as on
+  Financial stewardship
+  ([values in force](../reports/spec.md#values-in-force-on-financial-stewardship),
+  [#3173](https://github.com/epiphany40223/parishkit/issues/3173)).
 - **Response funnel.** The rehearsal's, at the same as-of moment.
 - **Open additional information requests.** The rehearsal's, read as the
   [Additional information](../reports/spec.md#additional-information) page

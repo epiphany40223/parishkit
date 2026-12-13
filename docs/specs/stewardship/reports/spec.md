@@ -1290,7 +1290,11 @@ Administrators only). Testing mode with no rehearsal to read shows the live
 responses, as Production mode does, and as the directory's
 [Testing responses](#response-filters) do. Every part of the page follows
 the rehearsal, the statistics, the daily chart and the export included
-([#3151](https://github.com/epiphany40223/parishkit/issues/3151)). The
+([#3151](https://github.com/epiphany40223/parishkit/issues/3151)), and
+counts an edited Testing pledge at the Reviewer's value, as Financial
+stewardship does
+([values in force](#values-in-force-on-financial-stewardship),
+[#3173](https://github.com/epiphany40223/parishkit/issues/3173)). The
 pledges of last year are real ParishSoft figures in either mode. No
 calculation is stored for a rehearsal: the daily chart is calculated each
 time the page is read, by the calculation a Production one has
@@ -4518,6 +4522,21 @@ daily table, the comparisons' day figures and the archive export, which is
 checked against them) read the values in force through the participation
 facts, from the response each Edit reviewed onward
 ([pledge values in the participation facts](#pledge-values-in-the-participation-facts)).
+
+In Testing mode the same figures count the current rehearsal's Edits in
+force, as Financial stewardship does, so the two show the same totals for a
+rehearsal ([#3173](https://github.com/epiphany40223/parishkit/issues/3173)):
+the dashboard's statistics and daily chart, its export, and a Testing
+[report email's figures](../report-emails/spec.md#testing-figures). A
+rehearsal's figures are calculated when they are read, never stored, so
+frozen migration 0239 adds an answers-scoped twin (a mode and a rehearsal)
+of each narrow definer above: `stewardship_pledge_edits_in_force_v2` for the
+statistics and `stewardship_fact_pledge_edits_v2` for the day-by-day
+figures, which finds each Edit's response among that rehearsal's decisions
+only. Each keeps its original's login check, except that the day-by-day
+twin also admits the web login, which draws the Testing chart and a
+report email's Preview. Production calls the originals, unchanged, and
+neither scope's Edits are counted in the other's figures.
 
 ### Pledges
 

@@ -50,5 +50,6 @@ explains a delay or a refusal.
 
 While the site is in [Testing mode](help:glossary#testing-mode) and the
 campaign has a Testing rehearsal, everyone sees the rehearsal's responses in
-every figure. The daily chart is counted each time the page loads. An
-export's name and the file itself say Testing.
+every figure. A pledge a reviewer edited on Pledges counts at the reviewer's
+value, as on Financial stewardship. The daily chart is counted each time the
+page loads. An export's name and the file itself say Testing.

@@ -22,7 +22,7 @@ from decimal import Decimal
 from parishkit.stewardship.source.snapshot_models import SourceSnapshot
 
 from .calculations import calculate_participation
-from .facts import FactUnavailable
+from .facts import FactUnavailable, scoped_pledge_edits
 from .inputs import DAY_FIELDS, FactInputs
 from .materialization import calculation, eligible_families
 from .participation import ParticipationDay, ParticipationDocument
@@ -79,9 +79,10 @@ def testing_participation(
     answers counted, ``projection`` the campaign configuration and ``at``
     the capture instant. ``population`` is the Families counted (the Response
     dashboard's choice, ``testing_dashboard``; every report email counts
-    today's). A pledge counts as the Family answered it. A
-    source whose Families are no longer kept is ``FactUnavailable``, never
-    an empty parish.
+    today's). A pledge counts at its value in force, as Financial
+    stewardship counts it: a reviewer's Edit of the rehearsal's pledge from
+    the response it reviewed on (#3173). A source whose Families are no
+    longer kept is ``FactUnavailable``, never an empty parish.
     """
     source = (
         SourceSnapshot.objects.filter(
@@ -104,7 +105,7 @@ def testing_participation(
     days = calculate_participation(
         calculation(
             inputs,
-            {},
+            scoped_pledge_edits(scope),
             answers=scope.answers,
             current=lambda families: eligible_families(source_id, families),
             start=start,

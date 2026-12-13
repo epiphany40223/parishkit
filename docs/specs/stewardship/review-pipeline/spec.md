@@ -2188,8 +2188,10 @@ to the write to ParishSoft (the Administrator's decision, 2026-12-12):
   are numbered in one sequence whatever answers they were made on, as their
   unique keys require; only the decisions on the item's own answers place it.
 - **Financial stewardship** counts an edited Testing pledge at the
-  Reviewer's value, as it does a live one
-  ([values in force](../reports/spec.md#values-in-force-on-financial-stewardship)).
+  Reviewer's value, as it does a live one, and so do the Response
+  dashboard and a Testing report email's figures
+  ([values in force](../reports/spec.md#values-in-force-on-financial-stewardship),
+  [#3173](https://github.com/epiphany40223/parishkit/issues/3173)).
 - **Add** needs a Family that responded in the same answers: in Testing, in
   the current rehearsal. A parish-added census change names no response, so
   it belongs to the rehearsal under way when it was added

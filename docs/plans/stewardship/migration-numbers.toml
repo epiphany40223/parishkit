@@ -158,3 +158,9 @@ number = 238
 issue = 3151
 branch = "pr/testing-review-actions-2"
 status = "reserved"
+
+[[reservation]]
+number = 239
+issue = 3173
+branch = "pr/testing-pledge-edits"
+status = "reserved"
