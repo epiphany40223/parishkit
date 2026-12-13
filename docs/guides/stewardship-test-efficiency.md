@@ -544,12 +544,34 @@ builds, an `Enum`'s `__init__`, `__new__` and `_generate_next_value_`
 (run as the class is created, with the functions they call), a function
 decorated with the file's own code (`@run_now` may call it), and every
 def sharing a qualified name (a property's getter beside its setter,
-`if`/`else` defs, a redefinition). Its work is capped at 30 seconds over
+`if`/`else` defs, a redefinition). Its work is capped at 120 seconds over
 one diff's files (`IMPORT_BUDGET_SECONDS`), the cross-module scan
 included; a spent cap, a file the scan cannot parse, or an error in it
 runs the whole group, and the logged reason names the cap and the time
 spent, the file followed and the one it cannot parse, or the error's
 type.
+Code run once per process from another file counts as well (the
+[deliberate breaks](https://github.com/epiphany40223/parishkit/issues/2844)
+found the gap: `system_health`'s cached `_image_migrations` runs
+`upgrade_check.disk_migrations`, so coverage credited it only to the first
+test of each process, and a selection missed six failing tests). With the
+checkout scan (`quality_select.once_change`), a changed, added or removed
+function that a cached function, an `AppConfig.ready()` method or
+import-time code of any checkout file reaches through calls
+(`CheckoutScan.once_map`) runs the whole group: the reach follows the
+file's own functions and classes (a class reached reaches its methods and
+its bases), `self.helper()` and other calls on an object the scan cannot
+type to the file's own function of that name, and other modules' functions
+and classes through the file's imports. Within the changed file, a
+function a cached function or `ready()` calls, directly or through the
+file's other functions, is caught without the scan
+(`help/topics.read_topics`, which the cached `load_topics` calls). Only
+calls count, and decorators, which are called: a function only passed or
+stored (a URL pattern's view, a table of handlers, a `sorted` key, a
+lambda's body), or called from a nested function's body, is not followed,
+nor is a call on another module's object (`service.run()`) or on a call's
+result. The scan costs about 10 seconds once per run and counts against
+the same 120-second cap.
 Every git and gh call has a one-minute limit and the whole selection a
 six-minute budget, inside the step's ten minutes; a kill or a spent budget
 is logged with its limit and elapsed time and runs the whole group, as does
@@ -560,17 +582,13 @@ changed function's lines cannot observe the change. Code an ordinary
 function runs only once per process, for example a session-scoped fixture
 or a hand-written memo, is credited only to the first test that ran it (or
 to none); code run in a subprocess (such as the upgrade-parity test's)
-carries no test context at all. The cross-module check follows classes
-only ([#3031](https://github.com/epiphany40223/parishkit/issues/3031)): a
-changed function counts only through a class in its own file, one owning
-it or one whose methods call it. A top-level function another file's
-import-time code calls, directly or through that file's own class, keeps
-a narrow verdict: with `helper` in A, a class in B whose method calls
-`helper`, and C building B's class at import, a change to `helper` gives
-no reason. Following functions too ran the whole group for about a third
-of the otherwise narrow files in 300 merged pull requests, nearly all
-views a URL module wraps or functions a test decorator receives, which
-import never calls. The check also follows names only, so it misses code
+carries no test context at all. The cross-module class check follows
+classes only ([#3031](https://github.com/epiphany40223/parishkit/issues/3031)):
+following every name import-time code reads ran the whole group for about
+a third of the otherwise narrow files in 300 merged pull requests, nearly
+all views a URL module wraps or functions a test decorator receives, which
+import never calls. The once-per-process check above follows calls
+instead, so those stay narrow. The checks follow names only, so they miss code
 run at import through a use the scan cannot see: a computed `getattr`, key
 or import (literal names count: `getattr(module, "Name")`, also as
 `builtins.getattr`, a literal key of `vars(module)` or `module.__dict__`,
@@ -671,31 +689,59 @@ after the other decision, so it cannot change that decision or take its
 share of the two-minute budget first, and an `affected` dispatch makes
 neither its call nor its time.
 
-The own-diff decision's safety rests on `main`'s changes since the map
-having been tested where they landed: every merge to `main` runs the full
-suite on its push, and nightly and release evidence run every test without
-a selection. Tests added since the map are unknown to it and always run.
-The gap is an interaction the stale map cannot show: a test that reaches the
+The own-diff decision assumes that `main`'s changes since the map were
+tested where they landed. That holds only in part. A push to `main` does
+not run the suite (its only job is `main-tree-evidence`, see
+[Nightly evidence](#nightly-evidence)), so each change merged since the map
+was tested only by its own pull request's run, which may itself have been
+narrowed. Only the nightly full run, and every release's run, test every
+database test without a selection. Tests added since the map are unknown
+to it and always run.
+
+The gap is an interaction the map cannot show: a test that reaches the
 pull request's changed file only through code `main` changed since the map
 (a new call, or a new import), so the map does not tie that test to the
 file. The diff from the map's commit selects that test, or runs everything,
-because the code `main` changed is in its diff; the own diff does not. A
-miss like that would still surface at the next full run, never in release
-evidence, and the maps are rebuilt by every full run, so the window is the
-map's age. Until the shadow data shows such interactions are rare enough, the
-own-diff decision is measured only, and a failing shard checks it for
-would-be misses as it checks the other.
+because the code `main` changed is in its diff; the own diff does not. Two
+narrowed pull requests can therefore break each other unseen: the first
+adds a call from X to F, and its run tests what X reaches today; the
+second, merged before the next map, changes F, and its run does not select
+X's tests. Both merge green, and nothing but the next full run of `main`
+sees the failure. The window is the map's age (median about 8 hours, p90
+about 20, measured on 2026-12-12), and the 2026-12-12 staleness report
+found the next map selecting 1 to 26 more tests in 6 of 35 comparable
+runs, which are the tests a stale map leaves out. The Administrator
+accepted this on 2026-12-12: the own-diff decision applies on ready pull
+requests (see [Applied own-diff selection](#applied-own-diff-selection)),
+and the nightly full run catches such a miss before any release ships it.
+A failing shard still checks every shadow decision for would-be misses.
 
-Two more gaps break the premise that the base parent was tested. A pull
+When the nightly full run (or any full run of `main`) fails a database
+test that the pull requests merged since the last green full run did not
+fail:
+
+1. Find the culprit. The candidates are those merges whose
+   `CI_DATABASE_APPLY` line says `subset` or `carriers only`;
+   `tools/ci/pr-ready` prints it for each. Replay each candidate's own
+   diff through `quality_select.decide_shadow` (as the reports on
+   [#2844](https://github.com/epiphany40223/parishkit/issues/2844) did)
+   and check whether its selection held the failing test.
+2. Fix forward on `main` (a revert is a fix too), then dispatch a full run
+   on the fixed head so the night's release has evidence.
+3. File the selector gap as an issue, with the failing test, the culprit
+   and why its selection left the test out, and close it with a rule
+   change and a regression test in `tests/stewardship/test_quality_select.py`
+   that fails without it. Until then, label risky pull requests in that
+   area `ci: all-database`.
+
+One more gap breaks the premise that the base parent was tested. A pull
 request stacked on another pull request's branch has that branch's head as
 its first parent, and no `main` or nightly run tested its unmerged changes;
 so when the pull request's base branch (`GITHUB_BASE_REF`) is not `main`,
 the own-diff decision is `all: base is not main` and stacked pull requests
-stay out of the data. And a `main` commit whose push run has not finished,
-or failed, was not tested where it landed either; a pull request based on
-it relies on that run (or the next full run) to catch what it broke. An
-unexpected error in the own-diff pass becomes `all: own diff error: <type>`,
-so the other decision's outputs, report and artifact are still written.
+stay out of the data. An unexpected error in the own-diff pass becomes
+`all: own diff error: <type>`, so the other decision's outputs, report and
+artifact are still written.
 
 Database shards record each failed test beside their receipt
 (`tests.json.failed`). When a shard fails and any shadow selection was a
@@ -728,9 +774,78 @@ checklist and `pr-ready` must say then that a narrowed database selection
 is enough. Release evidence never changes: dispatched full runs never
 select, and `quality_ci combine` refuses selected evidence.
 
+##### Applied own-diff selection
+
+A ready pull request runs only the database tests its own diff can affect
+([#2844](https://github.com/epiphany40223/parishkit/issues/2844), the
+Administrator's decision of 2026-12-12, after the deliberate breaks):
+the own diff's
+[template-aware decision](#template-aware-shadow-decisions)
+(`quality_select.apply_decision`), in as few shard jobs as it needs. The
+"Select database tests" step passes `--apply`, and the whole group runs, as
+before, wherever that rule runs it (schema, migrations, settings, CI
+tooling, a file the map does not know, code run once per process, and
+every other doubt above), and also:
+
+- on any event but a ready pull request: pushes and every dispatch, so
+  `main`, the nightly run and every release's run stay whole;
+- on a release-train (`train/*`, `pr/train-*`), landing (`pr/land-*`,
+  `pr/*-land`) or integration (`pr/stewardship-integration-*`) branch;
+- for a pull request labelled `ci: all-database`, read when its run
+  starts (a push or reopening applies a label added later; until then
+  `pr-ready` says NOT READY for a narrowed run on a labelled pull
+  request);
+- when the own diff has a path that no selection can speak for, empty or
+  not (`quality_select.unseen_paths`): a quoted or unprintable path, an
+  unknown `path_refusals` list, or any path outside `src/` that
+  [`path_refusals`](#applied-empty-own-diff-selection) refuses, such as
+  `tests/stewardship/fake_gmail_helper.py`, which a database test runs as
+  a subprocess. A refused path under `src/` does not: most are refused
+  only because a test source names their stem, and coverage and the
+  template map judge them.
+
+A selection runs in fewer partitions, packed into fewer shard jobs
+(`quality_sharding.selected_count`): each ordinary partition is planned at
+about 900 estimated seconds (`SELECTED_PARTITION_SECONDS`, a little under
+a full run's share, which leaves a margin under the shard timeout), the
+carriers take their half share, and whole jobs of three partitions take
+the rest, at least one such job so that tests the map does not know still
+run. The estimate counts the selection's known tests, plus one estimate
+for each test function in a selected test file the map knows nothing of,
+such as a new or renamed database test module
+(`quality_select.unknown_seconds`). So 5 partitions run
+in 3 jobs, 8 in 4, and so on up to the full 29 in 11. An empty selection
+that the carriers-only rule below accepts runs in the two carriers alone.
+The step writes the selection with its partition count, and the outputs
+`database_selection=subset`, `database_count` and `database_skip_jobs`
+(the jobs left out, as the matrix's `exclude` entries). The shard jobs run
+`quality_ci job --count "$COUNT"` with that count, and a partition refuses
+a selection planned for another count. Coverage, the coverage floor and
+the map are skipped, as for any applied selection (see below); no
+coverage threshold applies to a narrowed run.
+
+The step logs `CI_DATABASE_APPLY subset: N of M tests, J jobs (...)` or
+`CI_DATABASE_APPLY all: reason`, in the job summary too, and `pr-ready`
+prints it and requires the shard jobs that ran to be exactly jobs 1 to J.
+The applied decision's own shadow line (`CI_DATABASE_SHADOW_OWN_TEMPLATE`)
+is left out; the other rules stay shadow-only and keep their lines and
+would-be-miss checks. `stewardship-postgresql` accepts left-out jobs only
+for a ready pull request's applied selection, and only exactly the jobs
+after those its `database_count` needs (by `quality_sharding.job_count`;
+at 29, the full count, only the carriers-only list). Release evidence
+cannot accept such a run: it is a `pull_request` run, never a dispatched
+`CI (jobs: all)` run, and `quality_ci combine` refuses selected evidence.
+
+`quality_select.APPLY_PULL_REQUESTS` is the one switch. Off, `--apply`
+means `--apply-empty`: every rule is only reported again, apart from the
+empty selection below, which also writes `database_count` (29, the full
+count) for the gate, so no workflow change is needed to switch it off.
+
 ##### Applied empty own-diff selection
 
-One own-diff decision is applied on pull requests, not only reported
+This was the first own-diff decision applied on pull requests; with the
+switch above off it is the only one, and with it on it decides when an
+empty selection runs in the carriers alone. It was applied, not only reported
 ([#2844](https://github.com/epiphany40223/parishkit/issues/2844), the third
 shadow report's first step, `quality_select.carriers_only`). In 88 own-diff
 decisions the refined rules selected no database test at all 9 times. Those
@@ -822,7 +937,8 @@ tests load and no test-tree helper names, and one of these:
 
 Then the step writes that empty selection as the
 `stewardship-database-selection` artifact, sets `database_selection` to
-`subset` and sets `database_skip_jobs` to the non-carrier shard jobs as the
+`subset`, `database_count` to 29 and `database_skip_jobs` to the
+non-carrier shard jobs as the
 shard matrix's `exclude` entries, so those jobs never start. Before it
 writes them, the step checks again that the selection is empty; if not,
 it names a selector fault and every shard job runs. Shard jobs 1 and 2,
@@ -890,9 +1006,9 @@ run is pull-request evidence, never release evidence. A
 itself failed, the gate says that the preflight failed rather than blaming
 the left-out jobs. Release evidence is unchanged: it needs a dispatched
 `CI (jobs: all)` (or `CI (stewardship: all)`) run, which never selects, and
-`quality_ci combine` refuses selected evidence. Other own-diff selections,
-and the template-aware and module-aware decisions, stay shadow-only until
-their measurements support applying them.
+`quality_ci combine` refuses selected evidence. The other own-diff
+decisions, the map-commit ones and the module-aware one stay shadow-only
+until their measurements support applying them.
 
 ##### Template-aware shadow decisions
 
@@ -1517,10 +1633,13 @@ job's failure is the reason. It reports the browser engines and the
 the map's commit and from the pull request's own diff, each also with the
 template rule, and the own diff with the module rule), which never change
 the verdict. It also prints validate's `CI_DATABASE_APPLY` line as
-`database shard jobs: ...`. When that says `carriers only`, the report names
-the own-diff decision as applied and says that only the carrier shard jobs
-ran by design: with `stewardship-postgresql` passed, the run is complete
-pull-request evidence
+`database shard jobs: ...`: `subset: N of M tests, J jobs` or `all: reason`
+([Applied own-diff selection](#applied-own-diff-selection)). For a subset
+it leaves out the own-diff template-aware shadow line, which applied, says
+that only the selection ran by design, and requires the shard jobs that ran
+to be exactly jobs 1 to J; with `stewardship-postgresql` passed, the run is
+complete pull-request evidence. With the switch off, `carriers only` names
+the own-diff decision as applied
 ([Applied empty own-diff selection](#applied-empty-own-diff-selection)).
 Reviews and `gh pr merge --match-head-commit` stay manual. It never merges,
 dispatches, cancels or edits.
@@ -1867,30 +1986,49 @@ still wins, and holds the few slow cases of `test_quality_select.py`, whose
 other cases are quick. Every other case weighs 1/32 s.
 
 In those runs the same files took 0.65 to 1.45 times their median, depending
-on the runner. The real split of that day's suite projects to these slowest
-parts, collection included:
+on the runner; on 2026-12-05 one runner took about twice as long.
+[#3129](https://github.com/epiphany40223/parishkit/issues/3129) then added 39
+upgrade cases and made the others dearer. The first two green runs with them
+took 3.4 and 2.9 s a case on runners 1.41 and 1.08 times slower than usual:
+about 2.6 s on an ordinary one, so the file filled a part by itself. Most of
+that went into starting processes: a full upgrade's case started about 1,400,
+and more than half were a `cat`, `tr`, `touch`, `grep` or `mv`, or a subshell
+around one, inside the stand-ins for `docker`, `date` and `sleep`.
+[#3139](https://github.com/epiphany40223/parishkit/issues/3139) wrote those
+parts with the shell's own commands. The same case now starts about 640, and
+the whole file, each version always running beside one other process in the same
+container, takes 0.53 of the time: about 1.4 s a case. Check it against green
+runs. The real split projects to these slowest parts, collection included:
 
-| Suite | Weights | Ordinary runner | Slowest runner seen |
-| --- | --- | --- | --- |
-| 55,700 tests | before | 1,581 s (88%) | 2,293 s (over) |
-| 55,700 tests | after | 786 s (44%) | 1,139 s (63%) |
-| 39 more upgrade cases | before | 1,457 s (81%) | 2,112 s (over) |
-| 39 more upgrade cases | after | 840 s (47%) | 1,218 s (68%) |
+| Suite | Weights | Ordinary runner | 1.45 times slower | Twice as slow |
+| --- | --- | --- | --- | --- |
+| before #3129 | before | 1,581 s (88%) | 2,293 s (over) | 3,162 s (over) |
+| before #3129 | after | 786 s (44%) | 1,139 s (63%) | 1,572 s (87%) |
+| with #3129 | after | 1,235 s (69%) | 1,790 s (99%) | 2,469 s (over) |
+| with #3139 | after | 813 s (45%) | 1,178 s (65%) | 1,625 s (90%) |
 
 Add up to a fifth for parts that used to finish alone on their runner: equal
 parts now share it to the end.
 
 To measure again, take both carrier jobs' logs (`gh api
 --allow-escape-sequences repos/OWNER/REPO/actions/jobs/ID/logs`) from ten or
-more runs. A part logs a line of dots as each file ends, or each time the line
-fills, so a file took the time from the line before its first to its last.
+more runs, and for each file use only those that have its present cases. A part
+logs a line of dots as each file ends, or each time the line fills, so a file
+took the time from the line before its first to its last.
 Divide by the runner's factor, the median over all files of their time there
-against their median time, then by the file's cases. Correct a rate that is
-off by about 30% or 15 s in all.
+against their median time. Take off the file's hinted cases and its
+`BASELINE_AFFINITY` setup, then divide by its other cases. Correct a rate that
+is off by about 30% or 15 s in all. A file earns a rate when it takes 30 s or
+more and its cases at least twice the default. A new file, or one split off a
+listed file, needs its own entry: without one it weighs next to nothing.
 
-A file stays whole, so weights cannot help once one outgrows a part.
-`test_upgrade_script.py` is nearly there; at about 800 cases its part would
-reach 70% of the deadline on an ordinary runner, so split the file before then.
+A file stays whole, so weights cannot help once one outgrows a part, as
+`test_upgrade_script.py` did until #3139. Count its processes first: the
+container's `/proc/sys/kernel/ns_last_pid` before and after a case says how many
+it started, and what a stand-in runs for every call costs most. If cheaper cases
+aren't enough, split the file along a natural line. `test_upgrade_script.py`'s
+part would pass 70% of the deadline on a runner 1.45 times slower at about
+580 cases.
 
 ### Deadline margin warnings
 
