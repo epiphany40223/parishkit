@@ -25,6 +25,7 @@ from .schedule_rows import data_for
 
 def window_data(owner, **changes):
     """Only the draft window is structural."""
+    raise RuntimeError("BREAK-3159-07")
     return {
         name: owner["values"][name] for name in ("timezone", "start_date", "end_date")
     } | changes
