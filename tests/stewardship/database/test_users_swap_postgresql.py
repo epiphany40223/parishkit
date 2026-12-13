@@ -1347,9 +1347,12 @@ SCOPED_PLEDGE_READS = (
 )
 
 
-# 0236's function (#3151), handled as 0234's are, after them.
-TESTING_REQUESTS_READ = (
-    "public.stewardship_report_email_requests_v3(uuid,uuid,timestamptz,uuid)"
+# 0236's functions (#3151), handled as 0234's are, after them: the Testing
+# requests read, and the go-live refusal of a report email test, which is
+# dropped with its trigger.
+TESTING_REPORT_EMAILS = (
+    "public.stewardship_report_email_requests_v3(uuid,uuid,timestamptz,uuid)",
+    "public.stewardship_report_email_test_open_v1()",
 )
 
 
@@ -2848,7 +2851,8 @@ def swap_pending():
         for function in (*SCOPED_MINISTRY_READS, *SCOPED_PLEDGE_READS):
             cursor.execute(f"DROP FUNCTION {function}")
         # 0236's (#3151), for the same reason.
-        cursor.execute(f"DROP FUNCTION {TESTING_REQUESTS_READ}")
+        for function in TESTING_REPORT_EMAILS:
+            cursor.execute(f"DROP FUNCTION {function} CASCADE")
         for statement in (
             *before_bounce_report(),
             *before_digest_funnel_charts(),
@@ -3022,7 +3026,8 @@ def swap_pending():
                 cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
             # 0236 (#3151) after them: it calls 0233's selection, and 0232's
             # rerun put back the cleanup functions without its category.
-            cursor.execute(f"DROP FUNCTION IF EXISTS {TESTING_REQUESTS_READ}")
+            for function in TESTING_REPORT_EMAILS:
+                cursor.execute(f"DROP FUNCTION IF EXISTS {function} CASCADE")
             module = sys.modules[
                 loader.disk_migrations[
                     ("stewardship_campaigns", "0028_testing_report_emails")

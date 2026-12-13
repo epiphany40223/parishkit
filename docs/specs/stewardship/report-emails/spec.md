@@ -1586,7 +1586,12 @@ Its details ([#2036](https://github.com/epiphany40223/parishkit/issues/2036)):
   that is not sending report emails in this mode ("This campaign is not
   sending report emails now, so no test was sent."): in Production one that
   is not scheduled, active or closed, in Testing one that has left draft,
-  as for the report's own sends; and an archived campaign, which offers no
+  as for the report's own sends; go-live in progress, from Start go-live
+  until Confirm Production or Stop ("Go-live is in progress, so no test was
+  sent. Try again once go-live has finished or been stopped."), because the
+  list of Testing records it deletes is already fixed
+  ([#3151](https://github.com/epiphany40223/parishkit/issues/3151)), which
+  the database refuses too; and an archived campaign, which offers no
   Send a test to me. Each is said in
   plain words with its error code; nothing is recorded but the refusal.
 - **Delivery.** The worker makes the message from the request's kept
@@ -1633,7 +1638,9 @@ never creates or satisfies a scheduled slot's fulfillment. Replaying the
 same request returns its original send, not a second one. The confirmation
 is bound to the report's current revision; a changed report refuses it as
 stale. Send now is unavailable while another send of the report is being
-prepared or delivered. The row's last send then shows the manual send, and
+prepared or delivered, and refused while go-live is in progress ("Go-live is
+in progress, so this report email was not sent. Try again once go-live has
+finished or been stopped."), as a [test](#send-a-test-to-me) is. The row's last send then shows the manual send, and
 the status line links its saved copy once it is made.
 
 ### Skip and unskip sends

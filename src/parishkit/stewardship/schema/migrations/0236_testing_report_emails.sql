@@ -22,6 +22,10 @@
 --       the text, unless it cleared it. One that was stored anyway is read
 --       at its stage. SECURITY DEFINER, for the worker and web logins only,
 --       because the worker may not read answers.
+--   stewardship_report_email_test_open_v1   refuses a report email test
+--       while the campaign's go-live gate is closed (trigger
+--       report_email_test_open): the cleanup's inventory is sealed by then,
+--       so a test added later would make it, or Confirm Production, fail.
 -- and replaces
 --   stewardship_report_email_preparation_guard_v1 (0192)   a Testing send
 --       records its own rehearsal's watermark, and its days begin at the
@@ -670,6 +674,21 @@ DROP TRIGGER IF EXISTS report_email_test_guard ON public.stewardship_report_emai
 CREATE TRIGGER report_email_test_guard BEFORE INSERT OR UPDATE
     ON public.stewardship_report_email_test
     FOR EACH ROW EXECUTE FUNCTION public.stewardship_report_email_test_guard_v1();
+-- A test is refused from Start go-live until Confirm Production or Stop, as
+-- Send now is (stewardship_report_email_scope_v1). Its name puts this after
+-- the guard, which has checked the work lock Start go-live takes too.
+CREATE FUNCTION public.stewardship_report_email_test_open_v1() RETURNS trigger
+LANGUAGE plpgsql SET search_path TO pg_catalog,public,pg_temp AS $$
+BEGIN
+    IF EXISTS(SELECT 1 FROM public.stewardship_campaign_credentials k
+        WHERE k.campaign_id=NEW.campaign_id AND k.go_live_gate) THEN
+        RAISE EXCEPTION 'Report email tests are refused during go-live' USING ERRCODE='23514';
+    END IF;
+    RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION public.stewardship_report_email_test_open_v1() FROM PUBLIC;
+CREATE TRIGGER report_email_test_open BEFORE INSERT ON public.stewardship_report_email_test
+    FOR EACH ROW EXECUTE FUNCTION public.stewardship_report_email_test_open_v1();
 DROP TRIGGER IF EXISTS report_email_test_retention ON public.stewardship_report_email_test;
 CREATE TRIGGER report_email_test_retention BEFORE DELETE ON public.stewardship_report_email_test
     FOR EACH ROW EXECUTE FUNCTION public.stewardship_review_record_retention_v1('report_email_tests','Report email tests are retained');
@@ -725,7 +744,15 @@ BEGIN
                 AND conrelid='public.stewardship_production_target'::regclass)),'''report_email_tests''')=0 THEN
         RAISE EXCEPTION 'Migration 0236: the report email test cleanup category is not installed as declared';
     END IF;
-    -- tgtype 23: row, before, insert and update; 11: row, before, delete.
+    -- tgtype 7: row, before, insert; 23: row, before, insert and update;
+    -- 11: row, before, delete.
+    IF NOT EXISTS (SELECT 1 FROM pg_trigger t JOIN pg_proc p ON p.oid=t.tgfoid
+            WHERE t.tgrelid='public.stewardship_report_email_test'::regclass
+              AND t.tgname='report_email_test_open' AND t.tgtype=7 AND t.tgenabled='O'
+              AND p.oid=to_regprocedure('public.stewardship_report_email_test_open_v1()')
+              AND strpos(p.prosrc,'k.campaign_id=NEW.campaign_id AND k.go_live_gate')>0) THEN
+        RAISE EXCEPTION 'Migration 0236: report email tests are not refused during go-live';
+    END IF;
     IF NOT EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid='public.stewardship_report_email_test'::regclass
             AND t.tgname='report_email_test_guard' AND t.tgtype=23 AND t.tgenabled='O')
        OR (SELECT count(*) FROM pg_trigger t JOIN pg_proc p ON p.oid=t.tgfoid

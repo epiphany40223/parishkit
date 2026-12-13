@@ -3001,7 +3001,11 @@ deleted with its recipients, and in the email a Send a test to me kept
 (`ReportEmailTest`, whose `mode` says it was made in Testing), which it
 deletes too (frozen migration 0236). The final check asks for both. Start
 go-live waits for a test still being made, as for any unfinished Testing
-mail. A Ministry leader email belongs to no campaign and is not selected, as
+mail, and a new test or Send now is refused from then until go-live finishes
+or is stopped ([Send a test to me](../report-emails/spec.md#send-a-test-to-me)),
+so none is made after the inventory is sealed.
+
+A Ministry leader email belongs to no campaign and is not selected, as
 before: its record holds only how many requests each Ministry had, never who
 made them. An export made in Testing is not in the inventory:
 its file and saved capture end with its download window

@@ -8,8 +8,8 @@
     "sha256": "f0b689b0ce82fda8b7d7d485985f2aa3128ee6e1eea7a90cc9a19bd6cb8a8c72"
   },
   "functions": {
-    "count": 851,
-    "sha256": "1b3c8beadd12ab607d7143e659c154349d26cd4cd7643331a963628c00e8988a"
+    "count": 852,
+    "sha256": "bdedaf4f722a2687e712bba4b99da0db54409f5d18c84c4a43c56fda2ca1987e"
   },
   "indexes": {
     "count": 1265,
@@ -24,7 +24,7 @@
     "sha256": "25428fcded92bae0b9deb1f7ab8d4fb858e99a56b408a696a3d2c91e2e65cabc"
   },
   "triggers": {
-    "count": 698,
-    "sha256": "ce96168947b712da8c9c546a2e81a168c0f843d199c23fa096209b1ac591b76e"
+    "count": 699,
+    "sha256": "1b8de72220cc61c4a655e7b24a6ecddf6f101f6035df9f10bdf540f278b463f9"
   }
 }

@@ -58,6 +58,7 @@ from parishkit.stewardship.web.refusals import UserFacingStale, UserFacingUnavai
 
 from .report_email_cohort import still_recipient
 from .report_email_models import ReportEmailTest
+from .report_email_ownership import refuse_during_go_live
 
 TASK_TYPE = "report_email_test"
 PURPOSE = "admin_report_test"
@@ -80,6 +81,7 @@ PENDING_FIX = _(
 )
 PAUSED = _("Mail is paused, so the test was not sent.")
 PAUSED_FIX = _("Send it after Resume.")
+GOING_LIVE = _("Go-live is in progress, so no test was sent.")
 NOT_SENDING = _("This campaign is not sending report emails now, so no test was sent.")
 
 
@@ -154,8 +156,9 @@ def request_test(actor_id, values, *, definition_id, scope=None):
     ``report-email send-test`` took the only request key (#2780). Raises
     the Preview refusals
     (``UserFacingMissing``), ``UserFacingStale`` while a test of the report
-    is pending and ``UserFacingUnavailable`` while Production mail is paused
-    or the campaign has ended. Nothing is written before the compile.
+    is pending and ``UserFacingUnavailable`` while Production mail is paused,
+    go-live is in progress or the campaign has ended. Nothing is written
+    before the compile.
     """
     from contextlib import nullcontext
 
@@ -194,9 +197,9 @@ def _queue(actor_id, definition_id, request_id, preview, campaign_id):
     """Record the drawn test and its task, audited, under the work lock.
 
     Rechecks what the compile ran outside the lock: the same campaign and
-    mode, a campaign that sends in that mode (``SENDING``), Production mail
-    not paused, and no pending test of the report. The guard and the unique
-    index repeat it.
+    mode, a campaign that sends in that mode (``SENDING``), no go-live in
+    progress, Production mail not paused, and no pending test of the report.
+    The guards (frozen files 0173 and 0236) and the unique index repeat it.
     """
     require_work_order()
     system = SystemConfiguration.objects.get()
@@ -208,6 +211,7 @@ def _queue(actor_id, definition_id, request_id, preview, campaign_id):
         )
     if not sends(system.mode, campaign.state):
         raise UserFacingUnavailable(NOT_SENDING)
+    refuse_during_go_live(campaign_id, GOING_LIVE)
     if system.mode == "production" and campaign.delivery_paused:
         raise UserFacingUnavailable(PAUSED, fix=PAUSED_FIX)
     if pending(actor_id, definition_id):

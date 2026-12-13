@@ -10,13 +10,17 @@ returns the same send.
 
 from uuid import UUID
 
+from django.utils.translation import gettext_lazy as _
+
 from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.jobs.delivery_admin import authorize
 from parishkit.stewardship.jobs.models import TaskRun
 from parishkit.stewardship.jobs.storage import _status, enqueue
 
 from .report_email_models import ReportEmailManualRequest
-from .report_email_ownership import TASK_TYPE
+from .report_email_ownership import TASK_TYPE, refuse_during_go_live
+
+GOING_LIVE = _("Go-live is in progress, so this report email was not sent.")
 
 
 def request_send_now(
@@ -32,7 +36,9 @@ def request_send_now(
     """Record one actor-bound Send now and allocate its preparation's task.
 
     ``revision_id`` is the report revision the confirmation named; a
-    changed report refuses the request in the database as stale.
+    changed report refuses the request in the database as stale. A new
+    request is refused while go-live is in progress
+    (``refuse_during_go_live``).
     """
     identities = (
         user_id,
@@ -57,6 +63,7 @@ def request_send_now(
             ) != (user_id, campaign_id, definition_id, revision_id, configuration_id):
                 raise ValueError("Send now command is already bound.")
             return _status(TaskRun.objects.get(pk=previous.task_id))
+        refuse_during_go_live(campaign_id, GOING_LIVE)
         task = enqueue(
             task_type=TASK_TYPE,
             domain_request_id=command_id,

@@ -34,19 +34,25 @@ from parishkit.stewardship.campaigns.cleanup_catalog import (
     any_testing_record_left,
     iter_inventory,
 )
+from parishkit.stewardship.campaigns.cleanup_requests import request_cancellation
 from parishkit.stewardship.campaigns.credential_models import FamilyCampaign
 from parishkit.stewardship.campaigns.models import CampaignConfiguration
+from parishkit.stewardship.campaigns.production_models import (
+    ProductionTransitionRequest,
+)
 from parishkit.stewardship.campaigns.rehearsals import (
     invalidate_rehearsal,
     release_rehearsal_gate,
 )
+from parishkit.stewardship.campaigns.schedule_models import ScheduleDefinition
 from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.jobs.outbox_models import OutboxMessage, OutboxRender
-from parishkit.stewardship.reports import testing_figures
+from parishkit.stewardship.reports import report_email_test, testing_figures
 from parishkit.stewardship.reports.models import CampaignDailyFactSet
 from parishkit.stewardship.reports.report_email_capture import observe, open_requests
 from parishkit.stewardship.reports.report_email_copy import copy_document
+from parishkit.stewardship.reports.report_email_list import report_records
 from parishkit.stewardship.reports.report_email_models import (
     ReportEmailPreparation,
     ReportEmailRecipient,
@@ -299,6 +305,102 @@ def test_a_testing_report_counts_the_current_rehearsal_and_go_live_deletes_it(
         assert any_testing_record_left(campaign_id)
 
 
+def post_send_now(browser, harness, report, **headers):
+    """Post a row's Send now as the page's form does."""
+    definition = ScheduleDefinition.objects.get(pk=report)
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        return browser.post(
+            reverse("admin:report_email_send_now"),
+            {
+                "report": str(report),
+                "revision": str(definition.current_revision_id),
+                "command_id": str(uuid4()),
+                "configuration_id": str(
+                    SystemConfiguration.objects.get().active_configuration_id
+                ),
+            },
+            HTTP_X_CSRFTOKEN=browser.cookies["pk_admin_csrf"].value,
+            **headers,
+        )
+
+
+def test_no_report_email_is_queued_while_go_live_runs(answered, google, monkeypatch):
+    """From Start go-live until Confirm Production or Stop, Send a test to me
+    and Send now are refused with the reason, posted by the page script or as
+    a page (as pk-admin posts), both while the cleanup runs and after it. So
+    the cleanup finishes and leaves nothing for the final check to refuse.
+    The database refuses a test by itself too. Once go-live is stopped, a
+    test is queued again."""
+    harness, _current, morning = answered
+    campaign_id = harness.campaign.pk
+    with campaign_clock(morning):
+        report = full_report(harness)
+    browser, _ = signed_in()
+    system = SystemConfiguration.objects.get()
+    (values,) = (
+        row["values"]
+        for row in report_records(system, campaign_id)
+        if row["id"] == str(report)
+    )
+    administrator = user("admin@example.org")
+
+    def refused():
+        """Every way to queue a send or a test is refused, and nothing is kept."""
+        with campaign_clock(morning):
+            test = post_test(browser, report)
+            with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+                page = browser.post(
+                    reverse("admin:report_email_test"),
+                    {"report": str(report)},
+                    HTTP_X_CSRFTOKEN=browser.cookies["pk_admin_csrf"].value,
+                    HTTP_ACCEPT="text/html",
+                )
+            now = post_send_now(browser, harness, report)
+            for answer, reason in (
+                (test, "Go-live is in progress, so no test was sent."),
+                (page, "Go-live is in progress, so no test was sent."),
+                (now, "Go-live is in progress, so this report email was not sent."),
+            ):
+                assert answer.status_code == 409, answer.content[:400]
+                body = unescape(answer.content.decode())
+                assert reason in body
+                assert "Try again once go-live has finished or been stopped." in body
+            with (
+                monkeypatch.context() as patched,
+                task_login(ServiceRole.WEB, exact=True, reconnect=True),
+                pytest.raises(IntegrityError, match="refused during go-live"),
+            ):
+                patched.setattr(
+                    report_email_test, "refuse_during_go_live", lambda *args: None
+                )
+                report_email_test.request_test(
+                    administrator.pk, values, definition_id=report
+                )
+        assert not ReportEmailTest.objects.exists()
+        assert not ReportEmailPreparation.objects.exists()
+
+    cleanup = queued(harness)
+    refused()
+    assert run(cleanup)
+    refused()
+    with work_transaction():
+        assert not any_testing_record_left(campaign_id)
+    finished = ProductionTransitionRequest.objects.get(pk=cleanup.request_id)
+    assert finished.state == "cleanup_complete"
+    request_cancellation(
+        request_id=finished.pk,
+        command_id=uuid4(),
+        expected_version=finished.version,
+        actor_id=uuid4(),
+        correlation_id=uuid4(),
+        admit=lambda *args: True,
+    )
+    rehearse(harness.campaign)
+    with campaign_clock(morning):
+        assert post_test(browser, report).status_code == 200
+    assert ReportEmailTest.objects.get().state == "queued"
+
+
 def test_a_preview_counts_the_rehearsal_and_its_images_draw_again(answered, google):
     """Preview draws the current rehearsal's answers without a fact
     generation, and redraws its chart from the same ones; once another
@@ -527,6 +629,14 @@ STALE = {
         "CREATE TRIGGER report_email_test_guard BEFORE INSERT OR UPDATE OR DELETE "
         "ON stewardship_report_email_test FOR EACH ROW "
         "EXECUTE FUNCTION stewardship_report_email_test_guard_v1()"
+    ),
+    "go-live-refusal-missing": lambda: (
+        "DROP TRIGGER report_email_test_open ON stewardship_report_email_test"
+    ),
+    "go-live-refusal-empty": lambda: (
+        "CREATE OR REPLACE FUNCTION public.stewardship_report_email_test_open_v1() "
+        "RETURNS trigger LANGUAGE plpgsql SET search_path TO pg_catalog,public,pg_temp "
+        "AS 'BEGIN RETURN NEW; END'"
     ),
     "retention-missing": lambda: (
         "DROP TRIGGER report_email_test_retention ON stewardship_report_email_test"
