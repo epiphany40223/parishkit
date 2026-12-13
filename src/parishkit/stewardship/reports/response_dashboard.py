@@ -99,8 +99,8 @@ def shown_mode(campaign_id):
     rehearsal, "production" otherwise, with no choice on the page and the
     same for every reader (Staff too, since the Administrator's rule of
     2026-12-12). The Response dashboard and the Campaign Family directory
-    both ask here, so the two always show the same mode; each still admits
-    the mode (``directories.admit_mode``) before and inside its read guard.
+    both ask here, before their read guard, so the two always show the same
+    mode; each admits it again inside the guard (``directories.admit_mode``).
     """
     return counted_now(campaign_id).mode
 

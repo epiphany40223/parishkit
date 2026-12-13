@@ -937,7 +937,7 @@ def test_testing_mode_follows_the_site_and_is_audited(monkeypatch):
     (#3151; Administrators only before, #933).
     """
     from parishkit.stewardship.reports import response_dashboard
-    from parishkit.stewardship.reports.directories import admit_mode
+    from parishkit.stewardship.reports.directories import NoRehearsal, admit_mode
     from parishkit.stewardship.reports.directory_views import (
         LINK_PRESETS,
         page_address,
@@ -964,10 +964,13 @@ def test_testing_mode_follows_the_site_and_is_audited(monkeypatch):
     admit_mode(campaign, "production")
     # Once the site no longer shows Testing answers (it left Testing mode,
     # or the rehearsal ended), a Testing read is refused; Production never.
+    # The refusal is NoRehearsal, the page's "no rehearsal" answer, never an
+    # access refusal: the reader may still open the page (#3151 review).
     monkeypatch.setattr(response_dashboard, "shown_mode", lambda campaign: "production")
     admit_mode(campaign, "production")
-    with pytest.raises(PermissionError):
+    with pytest.raises(NoRehearsal) as refused:
         admit_mode(campaign, "testing")
+    assert not isinstance(refused.value, PermissionError)
 
 
 @pytest.mark.parametrize("site", ["production", "testing"])

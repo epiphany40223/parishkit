@@ -41,7 +41,7 @@ from parishkit.stewardship.web.tables import paginate
 
 from .chart_specs import participation_chart
 from .digest_presentation import participation_table_context
-from .directories import admit_mode
+from .directories import NoRehearsal, admit_mode
 from .export_services import admit_campaign
 from .export_views import SAFE_FAILURES, _principal
 from .facts import FactUnavailable
@@ -279,6 +279,11 @@ def dashboard(request, campaign_id):
     except (StatisticsUnavailable, FactUnavailable, StorageInvariantError):
         return report_unavailable()
     except SAFE_FAILURES:
+        return report_unavailable()
+    except NoRehearsal:
+        # The Testing answers read before the guard no longer count inside
+        # it (go-live, #3151): the page is unavailable for now, never an
+        # access refusal, and a load once go-live finishes draws Production.
         return report_unavailable()
     except ValueError as error:
         # The page is built before the response starts, so a shaping fault

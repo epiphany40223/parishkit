@@ -2589,7 +2589,11 @@ every reader, Staff included (#3151, which replaced Administrators only);
 otherwise (Production mode, or Testing mode with no rehearsal to read) it
 reads the live responses. The view admits its mode again inside the read
 guard, so a page whose site left Testing (or whose rehearsal ended) while
-it was being read is refused rather than shown. A `mode` in a link or a
+it was being read is refused rather than shown: the directory answers its
+409 "That Testing rehearsal is no longer active" page and the response
+dashboard its report-unavailable page, never an access refusal, and a
+reload draws Production. (A load during go-live meets this, since the
+guard waits for go-live's campaign lock.) A `mode` in a link or a
 form posted to the page is refused (400) like any unknown field, and the
 page's own links and forms never send one there; its export form still
 names the mode and the rehearsal it showed (below). Testing rehearsal reads the campaign's active rehearsal

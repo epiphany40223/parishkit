@@ -41,7 +41,7 @@ from parishkit.stewardship.campaigns.work_locks import (
     work_transaction,
 )
 from parishkit.stewardship.deployment import ServiceRole
-from parishkit.stewardship.reports import directory_exports
+from parishkit.stewardship.reports import directory_exports, directory_views
 from parishkit.stewardship.reports.directories import (
     RESPONSES,
     DirectoryQuery,
@@ -575,6 +575,7 @@ def follow_list_links(browser, campaign_id):
 def test_directory_testing_mode_reads_the_rehearsal(
     quality_funnel,  # noqa: F811
     google,
+    monkeypatch,
 ):
     """In Testing mode the directory reads one rehearsal, never both (#933,
     #2324): the site's mode decides, with no switch and no mode in any
@@ -701,6 +702,21 @@ def test_directory_testing_mode_reads_the_rehearsal(
         assert b"data-testing-responses" in body
         assert b'data-sort-column="responded"' not in body
         assert b'id="directory-mode"' not in body
+
+    # A load that read Testing before its read guard and finds the site out
+    # of Testing inside it (go-live holds the campaign's lock meanwhile) is
+    # the page's "no rehearsal" answer, never the access refusal (#3151
+    # review).
+    shown = directory_views.shown_mode
+    monkeypatch.setattr(directory_views, "shown_mode", lambda campaign: "testing")
+    site_mode("production")
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        response, body = read_page(browser, directory)
+    assert response.status_code == 409
+    assert b"That Testing rehearsal is no longer active" in body
+    assert b"Access unavailable" not in body
+    site_mode("testing")
+    monkeypatch.setattr(directory_views, "shown_mode", shown)
 
     # Exporting the codes needs the Family pledges designation (#3018),
     # whatever the mode: a Staff member without it is refused, and an

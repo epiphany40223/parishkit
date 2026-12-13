@@ -157,6 +157,20 @@ def test_dashboard_follows_the_site_mode_for_admin_and_staff(
         assert tiles(body) == [0, 0, 0, 0, 0]
         assert b"never counted in Production" not in body
         assert b'id="production-unavailable"' in body
+        # A load that read Testing before its read guard and finds the
+        # rehearsal ended inside it (go-live holds the campaign's lock
+        # meanwhile) is the report-unavailable page, never the access
+        # refusal: a reload draws Production (#3151 review).
+        shown = workspace_views.shown_mode
+        monkeypatch.setattr(workspace_views, "shown_mode", lambda campaign: "testing")
+        caplog.clear()
+        response, body = get(admin, route)
+        assert response.status_code == 503
+        assert b"Access unavailable" not in body
+        assert not any(
+            record.msg == Event.REPORT_SHAPING_FAILED for record in caplog.records
+        )
+        monkeypatch.setattr(workspace_views, "shown_mode", shown)
         # A fault while shaping the page is the report's 503, not a 400 about
         # the reader's options, and the view is audited as failed.
         monkeypatch.setattr(workspace_views, "funnel_panels", broken)

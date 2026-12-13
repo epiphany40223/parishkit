@@ -113,13 +113,19 @@ def admit_mode(campaign_id, mode):
     (it left Testing mode, or the rehearsal ended). Production is always
     admitted. (A Testing export needs no recheck: its selection pins the
     active rehearsal, ``selection_parameters``.)
+
+    The refusal is ``NoRehearsal``, never an access refusal: the reader may
+    still open the page, which a load once go-live finishes draws in
+    Production. The guard waits for go-live's campaign lock, so a load
+    during go-live meets it (the directory answers its 409 page, the
+    dashboard the report-unavailable page).
     """
     # Imported here, keeping the dashboard view module out of the many
     # modules that import this one.
     from .response_dashboard import shown_mode
 
     if mode == "testing" and shown_mode(campaign_id) != "testing":
-        raise PermissionError("Testing responses are not shown now.")
+        raise NoRehearsal("Testing responses are not shown now.")
 
 
 # A row the Response filter lists although the Family has left the campaign
