@@ -38,6 +38,9 @@
 -- A Family's pledge decisions, and an answer's limitation decisions, keep
 -- one row of numbers whatever answers they were made on, as their unique
 -- keys require. For a live answer every check reads what it read before.
+-- The scoped selections look each Family's response up by itself (a
+-- LATERAL lookup by its key), so a read grows with the campaign's Families,
+-- not with their square, live answers included (#3151).
 --
 -- The new functions run with their caller's rights. Of the replaced ones,
 -- three are SECURITY DEFINER (stewardship_pledge_refresh_items_v2,
@@ -97,17 +100,24 @@ SET jit TO off AS $$
         SELECT f.id AS family_id,f.family_duid,s.id AS submission_id
         FROM stewardship_family_campaign f
         -- The Family's effective live response, or its latest response in
-        -- one Testing rehearsal, as 0234's selections read them.
-        JOIN stewardship_submission s ON s.id=CASE WHEN answers_mode='live'
-                THEN f.effective_submission_id
-                ELSE (SELECT t.id FROM stewardship_submission t
-                    WHERE t.family_id=f.id AND t.campaign_id=f.campaign_id
-                      AND t.mode=answers_mode
-                      AND t.rehearsal_epoch_id IS NOT DISTINCT FROM answers_epoch
-                    ORDER BY t.family_version DESC LIMIT 1) END
-            AND s.mode=answers_mode AND s.rehearsal_epoch_id IS NOT DISTINCT FROM answers_epoch
-            AND s.campaign_id=f.campaign_id
-            AND s.answers OPERATOR(pg_catalog.?) 'financial'
+        -- one Testing rehearsal, as 0234's selections read them, looked up
+        -- per Family by its key. As a plain join the planner took the
+        -- scoped responses for one row (it cannot estimate IS NOT DISTINCT
+        -- FROM) and rescanned the Families once per response: quadratic in
+        -- the campaign's Families (#3151). LIMIT 1 (the key is unique) keeps
+        -- the lookup from being flattened back into that join.
+        JOIN LATERAL (SELECT s.id FROM stewardship_submission s
+            WHERE s.id=CASE WHEN answers_mode='live'
+                    THEN f.effective_submission_id
+                    ELSE (SELECT t.id FROM stewardship_submission t
+                        WHERE t.family_id=f.id AND t.campaign_id=f.campaign_id
+                          AND t.mode=answers_mode
+                          AND t.rehearsal_epoch_id IS NOT DISTINCT FROM answers_epoch
+                        ORDER BY t.family_version DESC LIMIT 1) END
+                AND s.mode=answers_mode AND s.rehearsal_epoch_id IS NOT DISTINCT FROM answers_epoch
+                AND s.campaign_id=f.campaign_id
+                AND s.answers OPERATOR(pg_catalog.?) 'financial'
+            LIMIT 1) s ON true
         WHERE f.campaign_id=campaign_uuid AND (family_uuid IS NULL OR f.id=family_uuid)
     )
     SELECT c.family_id,c.family_duid::bigint,c.submission_id,
@@ -788,21 +798,29 @@ WITH selected AS MATERIALIZED (
     FROM source x
     JOIN stewardship_family_campaign i ON i.campaign_id=x.id
     -- One answers scope (0234): the Family's effective live response, or its
-    -- latest and first responses in one Testing rehearsal.
-    JOIN stewardship_submission s ON s.id=CASE WHEN answers_mode='live'
-            THEN i.effective_submission_id
-            ELSE (SELECT t.id FROM stewardship_submission t
-                WHERE t.family_id=i.id AND t.campaign_id=x.id AND t.mode=answers_mode
-                    AND t.rehearsal_epoch_id IS NOT DISTINCT FROM answers_epoch
-                ORDER BY t.family_version DESC LIMIT 1) END
-        AND s.mode=answers_mode AND s.rehearsal_epoch_id IS NOT DISTINCT FROM answers_epoch
-        AND s.campaign_id=x.id AND s.answers OPERATOR(pg_catalog.?) 'financial'
-    JOIN stewardship_submission first ON first.id=CASE WHEN answers_mode='live'
-            THEN i.first_live_submission_id
-            ELSE (SELECT t.id FROM stewardship_submission t
-                WHERE t.family_id=i.id AND t.campaign_id=x.id AND t.mode=answers_mode
-                    AND t.rehearsal_epoch_id IS NOT DISTINCT FROM answers_epoch
-                ORDER BY t.family_version LIMIT 1) END
+    -- latest and first responses in one Testing rehearsal, each looked up
+    -- per Family by its key. As plain joins the planner took the scoped
+    -- responses for one row and rescanned the Families once per response:
+    -- quadratic in the campaign's Families (#3151). LIMIT 1 (the key is
+    -- unique) keeps each lookup from being flattened back into that join.
+    JOIN LATERAL (SELECT s.* FROM stewardship_submission s
+        WHERE s.id=CASE WHEN answers_mode='live'
+                THEN i.effective_submission_id
+                ELSE (SELECT t.id FROM stewardship_submission t
+                    WHERE t.family_id=i.id AND t.campaign_id=x.id AND t.mode=answers_mode
+                        AND t.rehearsal_epoch_id IS NOT DISTINCT FROM answers_epoch
+                    ORDER BY t.family_version DESC LIMIT 1) END
+            AND s.mode=answers_mode AND s.rehearsal_epoch_id IS NOT DISTINCT FROM answers_epoch
+            AND s.campaign_id=x.id AND s.answers OPERATOR(pg_catalog.?) 'financial'
+        LIMIT 1) s ON true
+    JOIN LATERAL (SELECT first.submitted_at FROM stewardship_submission first
+        WHERE first.id=CASE WHEN answers_mode='live'
+                THEN i.first_live_submission_id
+                ELSE (SELECT t.id FROM stewardship_submission t
+                    WHERE t.family_id=i.id AND t.campaign_id=x.id AND t.mode=answers_mode
+                        AND t.rehearsal_epoch_id IS NOT DISTINCT FROM answers_epoch
+                    ORDER BY t.family_version LIMIT 1) END
+        LIMIT 1) first ON true
     LEFT JOIN stewardship_snapshot_family m
         ON m.snapshot_id=x.source_id AND m.source_key=i.family_duid::text
     LEFT JOIN stewardship_source_family p ON p.id=m.payload_id
@@ -1098,15 +1116,22 @@ WITH selected AS MATERIALIZED (
     FROM selected x
     JOIN stewardship_family_campaign i ON i.campaign_id=x.id
     -- One answers scope (0234): the Family's effective live response, or its
-    -- latest response in one Testing rehearsal.
-    JOIN stewardship_submission s ON s.id=CASE WHEN answers_mode='live'
-            THEN i.effective_submission_id
-            ELSE (SELECT t.id FROM stewardship_submission t
-                WHERE t.family_id=i.id AND t.campaign_id=x.id AND t.mode=answers_mode
-                    AND t.rehearsal_epoch_id IS NOT DISTINCT FROM answers_epoch
-                ORDER BY t.family_version DESC LIMIT 1) END
-        AND s.mode=answers_mode AND s.rehearsal_epoch_id IS NOT DISTINCT FROM answers_epoch
-        AND s.campaign_id=x.id
+    -- latest response in one Testing rehearsal, looked up per Family by its
+    -- key. As a plain join the planner took the scoped responses for one
+    -- row and rescanned the Families once per response: quadratic in the
+    -- campaign's Families, on every Admin page through the menu's counts
+    -- (#3151). LIMIT 1 (the key is unique) keeps the lookup from being
+    -- flattened back into that join.
+    JOIN LATERAL (SELECT s.id,s.submitted_at,s.answers FROM stewardship_submission s
+        WHERE s.id=CASE WHEN answers_mode='live'
+                THEN i.effective_submission_id
+                ELSE (SELECT t.id FROM stewardship_submission t
+                    WHERE t.family_id=i.id AND t.campaign_id=x.id AND t.mode=answers_mode
+                        AND t.rehearsal_epoch_id IS NOT DISTINCT FROM answers_epoch
+                    ORDER BY t.family_version DESC LIMIT 1) END
+            AND s.mode=answers_mode AND s.rehearsal_epoch_id IS NOT DISTINCT FROM answers_epoch
+            AND s.campaign_id=x.id
+        LIMIT 1) s ON true
     LEFT JOIN stewardship_snapshot_family m
         ON m.snapshot_id=x.source_id AND m.source_key=i.family_duid::text
     LEFT JOIN stewardship_source_family p ON p.id=m.payload_id
@@ -2834,8 +2859,9 @@ BEGIN
         RAISE EXCEPTION 'Migration 0238: a review guard or selection is not installed as declared';
     END IF;
     -- The live selections read live answers through the scoped ones, a
-    -- pledge's latest decision is found per Family, a check is of its own
-    -- response's pledge, and a decision is numbered after every other.
+    -- Family's response in the scope and a pledge's latest decision are
+    -- found per Family, a check is of its own response's pledge, and a
+    -- decision is numbered after every other.
     IF (SELECT count(*) FROM pg_proc p WHERE p.pronamespace='public'::regnamespace
         AND CASE p.proname
             WHEN 'stewardship_pledge_review_states_v1' THEN p.prosrc ~
@@ -2844,10 +2870,16 @@ BEGIN
                 'stewardship_pledge_stages_v2\(\s*campaign_uuid,''live'',NULL,family_uuid\)'
             WHEN 'stewardship_pledge_review_states_v2' THEN p.prosrc LIKE
                 '%WHERE r.family_id=c.family_id%ORDER BY r.sequence DESC LIMIT 1) l ON true%'
+                AND p.prosrc LIKE
+                '%JOIN LATERAL (SELECT s.id FROM stewardship_submission s%LIMIT 1) s ON true%'
             WHEN 'stewardship_pledge_stages_v2' THEN p.prosrc ~
                 'stewardship_pledge_review_states_v2\(\s*campaign_uuid,answers_mode,answers_epoch,family_uuid\)'
             WHEN 'stewardship_financial_report_v2' THEN p.prosrc ~
                 'stewardship_pledge_review_states_v2\(\s*x\.id,answers_mode,answers_epoch,NULL\)'
+                AND p.prosrc LIKE
+                '%JOIN LATERAL (SELECT s.* FROM stewardship_submission s%LIMIT 1) s ON true%'
+                AND p.prosrc LIKE
+                '%JOIN LATERAL (SELECT first.submitted_at FROM stewardship_submission first%LIMIT 1) first ON true%'
             WHEN 'stewardship_pledge_review_guard_v1' THEN p.prosrc ~
                 'stewardship_pledge_stages_v2\(\s*family\.campaign_id,response\.mode,response\.rehearsal_epoch_id,NEW\.family_id\)'
             WHEN 'stewardship_pledge_refresh_items_v2' THEN p.prosrc ~
@@ -2859,6 +2891,8 @@ BEGIN
             WHEN 'stewardship_limitations_report_v3' THEN
                 (SELECT count(*) FROM regexp_matches(p.prosrc,
                     'max\(n\.expected_version\)\+1','g'))=2
+                AND p.prosrc LIKE
+                '%JOIN LATERAL (SELECT s.id,s.submitted_at,s.answers FROM stewardship_submission s%LIMIT 1) s ON true%'
             WHEN 'stewardship_limitation_review_guard_v1' THEN p.prosrc LIKE
                 '%NEW.expected_version IS DISTINCT FROM decisions%'
             WHEN 'stewardship_response_derived_guard_v1' THEN p.prosrc LIKE

@@ -61,7 +61,7 @@ def test_testing_requests_show_a_leader_only_published_details(
     decides them under the shared notice, with one line where the contact
     details are saying unpublished ones aren't shown: under the list's
     notice and in a request page's Contact details. Both pages fit a 320 px
-    phone and are accessible."""
+    phone and are accessible, and the export is offered as in Production."""
     page.set_viewport_size({"width": width, "height": 900})
     words = "Contact details the Member hasn't published aren't shown in Testing."
     for path, within in ((TESTING, "#table"), (TESTING_ITEM, "#followup-contact")):
@@ -81,7 +81,11 @@ def test_testing_requests_show_a_leader_only_published_details(
     assert page.locator("#followup-save").is_enabled()
     page.goto(component_origin + TESTING)
     assert page.locator("[data-row-action]").count() > 0
-    assert page.locator("#followup-export-buttons button:enabled").count() == 0
+    # The export is offered as in Production (its file is marked Testing).
+    buttons = page.locator("#followup-export-buttons button")
+    assert buttons.count() == 3
+    for button in buttons.all():
+        assert button.is_enabled()
 
 
 # The first row's Member cell (#2398): the cell's box, the DUID line's and
