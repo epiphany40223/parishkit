@@ -699,6 +699,9 @@ def test_the_swap_check_refuses_each_old_definition(tmp_path, name):
 # request columns, which ``CLOSURE_ALTERED`` puts back after the created
 # objects: like 0228, ``swap_pending`` drops them itself and runs its file
 # again whole last.
+# 0234 (#3151) creates two more, the twins of the Financial stewardship and
+# Limitations selections (``SCOPED_PLEDGE_READS``), and is handled the same
+# way, after 0233.
 # The columns 0185 (#2202) adds, by table.
 SERIES_IN_FORCE_COLUMNS = (
     ("stewardship_daily_fact_set", "pledge_edits"),
@@ -1334,6 +1337,13 @@ SCOPED_MINISTRY_READS = (
     "uuid,jsonb,uuid,text,uuid,integer,text,integer,integer)",
     "public.stewardship_ministry_packet_v2("
     "uuid,bigint[],boolean,boolean,bigint[],text,uuid)",
+)
+
+
+# 0234's two functions (#3151); see the note above CLOSURE_CREATED.
+SCOPED_PLEDGE_READS = (
+    "public.stewardship_financial_report_v2(uuid,jsonb,text,uuid,integer,integer)",
+    "public.stewardship_limitations_report_v3(uuid,jsonb,text,uuid)",
 )
 
 
@@ -2823,9 +2833,9 @@ def swap_pending():
         # 0228's function (#3018), which a full migration in the test creates
         # again; ``finally`` reinstalls the file last.
         cursor.execute("DROP FUNCTION public.stewardship_pledges_authorized_v1(uuid)")
-        # 0233's (#3151), which a full migration in the test creates again
-        # too; ``finally`` runs its file again last.
-        for function in SCOPED_MINISTRY_READS:
+        # 0233's and 0234's (#3151), which a full migration in the test
+        # creates again too; ``finally`` runs their files again last.
+        for function in (*SCOPED_MINISTRY_READS, *SCOPED_PLEDGE_READS):
             cursor.execute(f"DROP FUNCTION {function}")
         for statement in (
             *before_bounce_report(),
@@ -2964,15 +2974,15 @@ def swap_pending():
                 ].__module__
             ]
             cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
-            # 0233 (#3151), after everything its closing check reads is back.
-            for function in SCOPED_MINISTRY_READS:
+            # 0233 and 0234 (#3151), after everything their closing checks
+            # read is back.
+            for function in (*SCOPED_MINISTRY_READS, *SCOPED_PLEDGE_READS):
                 cursor.execute(f"DROP FUNCTION IF EXISTS {function}")
-            module = sys.modules[
-                loader.disk_migrations[
-                    ("stewardship_reports", "0063_testing_ministry_reads")
-                ].__module__
-            ]
-            cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
+            for name in ("0063_testing_ministry_reads", "0064_testing_pledge_reads"):
+                module = sys.modules[
+                    loader.disk_migrations[("stewardship_reports", name)].__module__
+                ]
+                cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
             restore_views(cursor, views_before, sources=schema_sources())
             for app, name, applied in removed:
                 # A test that ran the full migration recorded the row again.

@@ -728,6 +728,9 @@ FROZEN = {
     "0233_testing_ministry_reads.sql": (
         "3fd7e8ebe07da097431f9049bfc14b309d6d441f5dd499bb859cec8915aeb47a"
     ),
+    "0234_testing_pledge_reads.sql": (
+        "ba3811ce9df5d35c9914205f0a6bb74a0154bd39becf149abe2ab16af69743c9"
+    ),
 }
 
 
