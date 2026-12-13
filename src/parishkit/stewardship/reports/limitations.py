@@ -1,4 +1,8 @@
-"""Limitations report over effective live responses (#247, #970).
+"""Limitations report over effective responses (#247, #970).
+
+The live responses, or, while the site is in Testing mode, the current
+rehearsal's (the answers that count now, #3151), through the selection's
+scoped twin ``stewardship_limitations_report_v3`` (migration 0234).
 
 Lists Members who cannot participate in ministries, and Families who cannot
 attend Mass or prayer services. The report was "Talents and limitations"
@@ -133,20 +137,27 @@ class LimitationsQuery:
         return {"search": self.search, "show": self.show}
 
 
-def limitations_report(campaign_id, query, principal, *, contributions=True):
+def limitations_report(
+    campaign_id, query, principal, *, contributions=True, scope=None
+):
     """Read and word the complete report for Admin or Staff.
 
     ``contributions`` adds the Families that cannot contribute financially
     (``contributions``, R39 finding 11), as the page and its downloads list
     them; a caller that needs only the summary passes False and pays
-    nothing for Pledges' read.
+    nothing for Pledges' read. ``scope`` is the answers read (live ones
+    when None, #3151).
     """
     if not allows(principal, Capability.CAMPAIGN_REPORT):
         raise PermissionError("The Limitations report is unavailable.")
+    call, answers = "stewardship_limitations_report_v2(%s,%s::jsonb)", ()
+    if scope is not None and scope.mode == "testing":
+        call = "stewardship_limitations_report_v3(%s,%s::jsonb,%s,%s::uuid)"
+        answers = (scope.response_mode, scope.rehearsal_epoch_id)
     with connection.cursor() as cursor:
         cursor.execute(
-            "SELECT stewardship_limitations_report_v2(%s,%s::jsonb)::text",
-            [campaign_id, json.dumps(query.form_values())],
+            f"SELECT {call}::text",
+            [campaign_id, json.dumps(query.form_values()), *answers],
         )
         value = cursor.fetchone()
     if value is None or value[0] is None:
@@ -160,7 +171,9 @@ def limitations_report(campaign_id, query, principal, *, contributions=True):
     name_rows(source, result["members"] + result["families"])
     result = shape_result(result)
     result["contributions"] = (
-        cannot_contribute(campaign_id, query, principal) if contributions else []
+        cannot_contribute(campaign_id, query, principal, scope=scope)
+        if contributions
+        else []
     )
     return result
 
@@ -177,7 +190,7 @@ def row_count(result):
     )
 
 
-def cannot_contribute(campaign_id, query, principal):
+def cannot_contribute(campaign_id, query, principal, *, scope=None):
     """The Families that cannot contribute financially, as Limitations rows.
 
     R39 finding 11: a Family's Cannot contribute financially answer (the
@@ -191,7 +204,8 @@ def cannot_contribute(campaign_id, query, principal):
     while the campaign has no financial module or its read is unavailable.
     A Pledges read that cannot be shaped (its stage disagreeing with its
     selection) leaves the rows out with a logged warning, so a Pledges
-    problem never takes Limitations down.
+    problem never takes Limitations down. ``scope`` is the answers read
+    (live ones when None, #3151).
     """
     from django.urls import reverse
 
@@ -200,7 +214,7 @@ def cannot_contribute(campaign_id, query, principal):
     if query.show != "any" or not allows(principal, Capability.FINANCIAL_DETAIL):
         return []
     try:
-        rows, _metadata = pledge_rows(campaign_id, principal, query.search)
+        rows, _metadata = pledge_rows(campaign_id, principal, query.search, scope=scope)
     except (PermissionError, ReadUnavailable):
         return []
     except ValueError as error:

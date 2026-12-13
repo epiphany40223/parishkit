@@ -54,6 +54,19 @@ class TestingExport(Exception):
     """
 
 
+def refuse_decision(scope):
+    """Refuse a decision posted while Testing answers count (a 403, #3151).
+
+    For a worklist whose items are not records of their own answers
+    (Limitations names them by DUIDs, and a Testing Additional information
+    request is no stored item), so its service can't tell a Testing item
+    from a live one. The page offers no decision then, so only a forged or
+    stale post meets this, and nothing is read or recorded.
+    """
+    if scope.mode == "testing":
+        raise PermissionError("Testing answers can't be reviewed yet.")
+
+
 def check(request, scope):
     """Raise ``AnswersChanged`` if an in-place read names another scope.
 

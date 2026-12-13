@@ -10,6 +10,10 @@ to review or Handled, and the bulk bar's, post to the page itself with the
 page's filters and table choices (``review_worklist.read_decision``), so
 the answer is the same page, refreshed in place, with a notice naming the
 answer. ``limitation_worklist`` builds the rows and records the decisions.
+
+While the site is in Testing mode, the page lists the current rehearsal's
+answers (the answers that count now, #3151), read-only under the shared
+Testing answers notice; a decision or a download sent anyway is refused.
 """
 
 from datetime import UTC, datetime
@@ -40,7 +44,7 @@ from parishkit.stewardship.responses.census_review import KeyRebound
 from parishkit.stewardship.schema_primitives import timezone_names
 from parishkit.stewardship.source.snapshot_names import current_snapshot
 from parishkit.stewardship.storage import StorageInvariantError
-from parishkit.stewardship.web import dates, review_live
+from parishkit.stewardship.web import dates, drawn_answers, review_live
 from parishkit.stewardship.web.contracts import (
     ErrorCode,
     FieldError,
@@ -83,6 +87,7 @@ from .limitations import (
 )
 from .limitations import at_stage as file_at_stage
 from .read_admission import admit_report_read
+from .response_dashboard import counted_now
 
 # The download's Stage values: the worklist's own choices.
 FILE_STAGES = frozenset({*(stage.value for stage in STAGES), EVERY_STAGE})
@@ -143,13 +148,16 @@ def _principal(request, store, *, read_only=False, export=False):
     return principal
 
 
-def _error(campaign_id, *, status):
-    """No private filter or exception values, and a way back to the report."""
+def _error(campaign_id, *, status, testing=False):
+    """No private filter or exception values, and a way back to the report.
+
+    ``testing`` words a refused download of Testing answers (#3151).
+    """
     debug_swallowed("report request refused")
     response = HttpResponse(
         render_to_string(
             "stewardship/limitations-report-error.html",
-            {"campaign_id": campaign_id, "status": status},
+            {"campaign_id": campaign_id, "status": status, "testing": testing},
         ),
         status=status,
         headers={"Cache-Control": "no-store"},
@@ -214,6 +222,11 @@ def _respond(request, campaign_id, *, export, render):
         service = runtime()
         principal = _principal(request, service.store, export=export)
         admit_report_read(campaign_id)
+        # An in-place read of a page drawn with answers that no longer count
+        # (#3151) is refused before a decision is recorded or anything is
+        # read or audited; ``content`` checks again inside the guard.
+        counted = counted_now(campaign_id)
+        drawn_answers.check(request, counted)
         try:
             # A review region's check (#2174) carries its drawn items alone:
             # every answer at every stage, unpaged, kept to those items.
@@ -268,6 +281,9 @@ def _respond(request, campaign_id, *, export, render):
                 extra["worklist"] = WorklistQuery.parse(parameters)
                 query = extra["worklist"].limitations
                 if decision is not None:
+                    # An answer is named by its DUIDs, so a Testing one can't
+                    # be told from a live one (#3151).
+                    drawn_answers.refuse_decision(counted)
                     extra["notice"] = record(
                         LimitationDecisions(service.store, campaign_id),
                         principal,
@@ -326,6 +342,13 @@ def _respond(request, campaign_id, *, export, render):
         def content():
             """Only detached authorized data reaches the template or file writer."""
             nonlocal count, snapshot
+            # The answers that count now (#3151), chosen once inside the read
+            # guard, which waits for go-live, and passed to the whole read.
+            scope = counted_now(campaign_id)
+            drawn_answers.check(request, scope)
+            if export and scope.mode == "testing":
+                raise drawn_answers.TestingExport("Testing answers are not exported.")
+            extra["scope"] = scope
             # A campaign that no longer exists is refused (ObjectDoesNotExist).
             Campaign.objects.only("pk").get(pk=campaign_id)
             # The report's SQL reads the current snapshot itself, and this
@@ -333,7 +356,7 @@ def _respond(request, campaign_id, *, export, render):
             # statements, so the audit names the snapshot only when it was
             # the same before and after the report.
             before = current_snapshot()
-            result = limitations_report(campaign_id, query, principal)
+            result = limitations_report(campaign_id, query, principal, scope=scope)
             if current_snapshot() == before:
                 snapshot = before
             count = row_count(result)
@@ -361,6 +384,10 @@ def _respond(request, campaign_id, *, export, render):
             ).items():
                 response[name] = value
         return response
+    except drawn_answers.AnswersChanged:
+        return drawn_answers.refusal()
+    except drawn_answers.TestingExport:
+        return _error(campaign_id, status=409, testing=True)
     except (PermissionError, ObjectDoesNotExist):
         return denial()
     except (*SAFE_FAILURES, StorageInvariantError):
@@ -448,7 +475,12 @@ def report(request, campaign_id):
         except PermissionError:
             mutable = False
         worklist, table = worklist_page(
-            counts, worklist_query, table, action, mutable=mutable
+            counts,
+            worklist_query,
+            table,
+            action,
+            mutable=mutable,
+            testing=extra["scope"].mode == "testing",
         )
         if live is not None:
             # A review region's check: only the rows that changed, or
@@ -468,6 +500,9 @@ def report(request, campaign_id):
                 "query_fields": worklist_query.form_values(),
                 "notice": extra.get("notice"),
                 "mutable": mutable,
+                # The answers the page is drawn with, which its in-place
+                # reads send back (``drawn_answers``, #3151).
+                "answers_scope": drawn_answers.token(extra["scope"]),
             },
             request=request,
         ).encode()

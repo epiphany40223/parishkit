@@ -300,7 +300,9 @@ def worklist_rows(rows):
     return found
 
 
-def worklist_page(counts, query, table, action, *, mutable, prefix="limitations"):
+def worklist_page(
+    counts, query, table, action, *, mutable, prefix="limitations", testing=False
+):
     """The page's ``worklist`` and its table, from the placed answers.
 
     ``table`` is the placed rows' page (``paginate``); its rows become the
@@ -308,6 +310,8 @@ def worklist_page(counts, query, table, action, *, mutable, prefix="limitations"
     the campaign: the reader is then offered no action at all, as the
     service would refuse them. ``prefix`` keeps the element ids apart where
     another page draws these rows (the Family hub's Additional tab, #2064).
+    ``testing`` says the rows are the current Testing rehearsal's (#3151):
+    listed read-only, under the shared notice.
     """
     rows = worklist_rows(table.rows)
     table = replace(table, rows=rows, method="post", action=action)
@@ -338,6 +342,7 @@ def worklist_page(counts, query, table, action, *, mutable, prefix="limitations"
             action,
             [("stage", "" if query.stage == Stage.TO_REVIEW.value else query.stage)],
         ),
+        testing=testing,
     )
     return worklist, table
 
