@@ -52,7 +52,7 @@ WITH answers AS (
     FROM answers a WHERE a.text<>a.previous
     WINDOW w AS (PARTITION BY a.family_id ORDER BY a.family_version)
 )
-SELECT c.id::text, c.text,
+SELECT c.id::text, c.family_id, c.text,
     CASE WHEN c.next_id IS NULL THEN 'current_actionable'
         WHEN c.next_text='' THEN 'withdrawn' ELSE 'superseded' END,
     CASE WHEN c.next_text<>'' THEN c.next_id::text END,
@@ -71,6 +71,7 @@ ORDER BY c.submitted_at DESC, c.family_version DESC, c.id
 """
 COLUMNS = (
     "id",
+    "family_id",
     "text",
     "disposition",
     "replacement_id",
@@ -90,6 +91,29 @@ UNDECIDED = {
     "previously_reported": False,
     "history": [],
 }
+
+
+def testing_request(scope, item_id):
+    """One of the rehearsal's requests as (disposition, Family id), or None.
+
+    A report email's saved copy asks what became of a request it listed
+    (``report_email_copy_views``).
+    """
+    values = {
+        "campaign": scope.campaign_id,
+        "mode": scope.response_mode,
+        "epoch": scope.rehearsal_epoch_id,
+        "unnamed": NAME_NOT_RECORDED,
+        # The names, which only the source gives, are not read.
+        "source": None,
+    }
+    with connection.cursor() as cursor:
+        cursor.execute(CHANGES, values)
+        for row in cursor.fetchall():
+            found = dict(zip(COLUMNS, row, strict=True))
+            if found["id"] == str(item_id):
+                return found["disposition"], found["family_id"]
+    return None
 
 
 def testing_page(scope, query, *, item_id=None):

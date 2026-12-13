@@ -133,19 +133,22 @@ def report_end(end, newest=None, zone=None):
     return max(end, newest.astimezone(ZoneInfo(zone)).date())
 
 
-def newest_response(campaign_id, watermark=None):
+def newest_response(campaign_id, watermark=None, *, answers=None):
     """The newest live response's instant, at or under ``watermark``; or None.
 
     ``report_end``'s input. ``watermark`` (a campaign sequence) keeps a
     recorded generation or send to the responses it counted, so a later
     late response never changes what it covers; None reads every live
-    response.
+    response. ``answers`` are a Testing report email's response filters
+    (``ResponseScope.answers``, #3151), in place of the live ones.
     """
     from django.db.models import Max
 
     from parishkit.stewardship.responses.models import Submission
 
-    rows = Submission.objects.filter(campaign_id=campaign_id, mode="live")
+    rows = Submission.objects.filter(
+        campaign_id=campaign_id, **(answers or {"mode": "live"})
+    )
     if watermark is not None:
         rows = rows.filter(campaign_sequence__lte=watermark)
     return rows.aggregate(newest=Max("submitted_at"))["newest"]

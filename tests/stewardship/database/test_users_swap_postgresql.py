@@ -1347,6 +1347,12 @@ SCOPED_PLEDGE_READS = (
 )
 
 
+# 0236's function (#3151), handled as 0234's are, after them.
+TESTING_REQUESTS_READ = (
+    "public.stewardship_report_email_requests_v3(uuid,uuid,timestamptz,uuid)"
+)
+
+
 # The CLOSURE_TABLES entries that are views: the report email completion
 # proof (0156, #1786).
 CLOSURE_VIEWS = {"stewardship_report_email_completion_ready"}
@@ -2841,6 +2847,8 @@ def swap_pending():
         # creates again too; ``finally`` runs their files again last.
         for function in (*SCOPED_MINISTRY_READS, *SCOPED_PLEDGE_READS):
             cursor.execute(f"DROP FUNCTION {function}")
+        # 0236's (#3151), for the same reason.
+        cursor.execute(f"DROP FUNCTION {TESTING_REQUESTS_READ}")
         for statement in (
             *before_bounce_report(),
             *before_digest_funnel_charts(),
@@ -3012,6 +3020,15 @@ def swap_pending():
                     loader.disk_migrations[("stewardship_reports", name)].__module__
                 ]
                 cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
+            # 0236 (#3151) after them: it calls 0233's selection, and 0232's
+            # rerun put back the cleanup functions without its category.
+            cursor.execute(f"DROP FUNCTION IF EXISTS {TESTING_REQUESTS_READ}")
+            module = sys.modules[
+                loader.disk_migrations[
+                    ("stewardship_campaigns", "0028_testing_report_emails")
+                ].__module__
+            ]
+            cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
             restore_views(cursor, views_before, sources=schema_sources())
             for app, name, applied in removed:
                 # A test that ran the full migration recorded the row again.

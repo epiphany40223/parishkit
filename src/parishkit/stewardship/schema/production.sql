@@ -525,6 +525,10 @@ LANGUAGE sql STABLE AS $$
     -- has no live answer to start one on.
     UNION ALL SELECT 'review_runs',id FROM public.stewardship_review_run
         WHERE campaign_id=campaign_uuid
+    -- A report email test made in Testing: the email it kept counted the
+    -- rehearsal's answers (#3151 slice 4).
+    UNION ALL SELECT 'report_email_tests',id FROM public.stewardship_report_email_test
+        WHERE campaign_id=campaign_uuid AND mode='testing'
 $$;
 REVOKE ALL ON FUNCTION public.stewardship_cleanup_inventory_v1(uuid) FROM PUBLIC;
 

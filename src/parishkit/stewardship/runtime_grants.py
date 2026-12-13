@@ -542,6 +542,13 @@ REVIEW_WATERMARK_FUNCTION = "stewardship_pledge_review_watermark_v1(uuid)"
 # The pledge Edits a new fact generation records (0185, #2202): only the
 # worker allocates generations, and the database's own trigger reads it.
 FACT_EDITS_FUNCTION = "stewardship_fact_pledge_edits_v1(uuid)"
+# A Testing rehearsal's open Additional information requests (0236, #3151):
+# web (Preview and Send a test) and the worker (a Testing send's capture and
+# its snapshot guard) list them in a report email. The worker has no grant
+# on response answers, where a Testing request is read from.
+TESTING_REQUESTS_FUNCTION = (
+    "stewardship_report_email_requests_v3(uuid, uuid, timestamp with time zone, uuid)"
+)
 # The setup wizard's Off-site backups step (0186, #2200): the general worker,
 # in the transaction writing the configured marker, queues one "Test access"
 # check of the applied folder; the definer reads the folder, the mailbox
@@ -722,6 +729,11 @@ CLOSURE_FUNCTIONS = {
     SEND_STOP_IMPACT_FUNCTION: ("stewardship_campaigns", "0022_family_send_stop"),
     # The Testing draft's links (0212, #205).
     DRAFT_LINKS_FUNCTION: ("stewardship_campaigns", "0023_draft_links"),
+    # A Testing report email's requests (0236, #3151).
+    TESTING_REQUESTS_FUNCTION: (
+        "stewardship_campaigns",
+        "0028_testing_report_emails",
+    ),
 }
 
 
@@ -1209,6 +1221,7 @@ def runtime_functions(role, *, target=None):
                 EDITS_IN_FORCE_FUNCTION,
                 REVIEW_WATERMARK_FUNCTION,
                 SEND_STOP_IMPACT_FUNCTION,
+                TESTING_REQUESTS_FUNCTION,
             },
             ServiceRole.CONFIG_INSTALLER: {
                 MINISTRY_CATALOG_FUNCTION,
@@ -1248,6 +1261,7 @@ def runtime_functions(role, *, target=None):
                 FACT_EDITS_FUNCTION,
                 SETUP_BACKUP_CHECK_FUNCTION,
                 DRAFT_LINKS_FUNCTION,
+                TESTING_REQUESTS_FUNCTION,
             },
             "download": {LEADER_SCOPE_FUNCTION},
             ServiceRole.ADMIN_RECOVERY: {

@@ -32,6 +32,7 @@ from parishkit.stewardship.reports.report_email_models import (
     ReportEmailPreparation,
     ReportEmailRecipient,
     ReportEmailSnapshot,
+    ReportEmailTest,
 )
 from parishkit.stewardship.reports.review_run_models import ReviewRun
 from parishkit.stewardship.reports.weekly_models import (
@@ -282,15 +283,19 @@ def inventory_queries(campaign_id):
             entity_id__in=entities.values("pk")
         ),
         CleanupCategory.REVIEW_RUN: ReviewRun.objects.filter(campaign_id=campaign_id),
+        CleanupCategory.REPORT_TEST: ReportEmailTest.objects.filter(
+            campaign_id=campaign_id, mode="testing"
+        ),
     }
     return MappingProxyType(queries)
 
 
 # The Testing answers and every record made from one (#3151): what Confirm
 # Production checks again. The rest of the inventory (sessions, mail,
-# occurrences, digests) is Testing work the go-live gate stops and the
-# cleanup's completion guard already found gone; final readiness reads no
-# Family or occurrence (test_confirmation_readiness_postgresql).
+# occurrences, the digests report emails replaced) is Testing work the
+# go-live gate stops and the cleanup's completion guard already found gone;
+# final readiness reads no Family or occurrence
+# (test_confirmation_readiness_postgresql).
 ANSWER_CATEGORIES = frozenset(
     {
         CleanupCategory.SUBMISSION,
@@ -315,6 +320,11 @@ ANSWER_CATEGORIES = frozenset(
         CleanupCategory.PUBLICATION_ENTITY,
         CleanupCategory.PUBLICATION_FIELD,
         CleanupCategory.REVIEW_RUN,
+        # A report email's figures (slice 4): a send's only copy is its
+        # snapshot, a test's the email it kept.
+        CleanupCategory.REPORT_SNAPSHOT,
+        CleanupCategory.REPORT_RECIPIENT,
+        CleanupCategory.REPORT_TEST,
     }
 )
 

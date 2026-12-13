@@ -31,6 +31,7 @@ from parishkit.stewardship.campaigns.readiness_families import (
 from parishkit.stewardship.campaigns.withdrawal_models import ProductionWithdrawal
 from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.jobs.admission import _scope
+from parishkit.stewardship.reports.report_email_models import ReportEmailTest
 from parishkit.stewardship.source.models import SourceCurrent
 from parishkit.stewardship.source.readiness import SourceReadiness, source_readiness
 from parishkit.stewardship.source.version_models import SnapshotFund, SnapshotMinistry
@@ -117,7 +118,14 @@ def collect_inputs(caller, service, campaign_id):
         problems = list(config.problems)
         if source.reason not in {"ready", "full_refresh_stale"}:
             problems.append(source.reason)
-        if cleanup.unresolved:
+        # A report email test still waiting to be made (#3151): its task
+        # needs the record that cleanup would delete.
+        if (
+            cleanup.unresolved
+            or ReportEmailTest.objects.filter(
+                campaign_id=campaign_id, mode="testing", state="queued"
+            ).exists()
+        ):
             problems.append("testing_delivery_unresolved")
         if impact.counts.blocked_families or digests.blocked_groups:
             problems.append("production_delivery_unresolved")
