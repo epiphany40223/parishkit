@@ -5,6 +5,7 @@ developer's macOS, whose BSD ``stat`` has no ``-c`` and whose BSD ``ln``
 has no ``-T``.
 """
 
+import functools
 import subprocess
 import sys
 
@@ -49,6 +50,7 @@ except (OSError, IndexError):
 """
 
 
+@functools.cache
 def gnu_stat_missing():
     """Whether this host's ``stat`` lacks GNU's ``-c`` format option."""
     result = subprocess.run(
@@ -57,6 +59,7 @@ def gnu_stat_missing():
     return result.returncode != 0
 
 
+@functools.cache
 def gnu_ln_missing():
     """Whether this host's ``ln`` lacks GNU's ``-T`` option."""
     result = subprocess.run(

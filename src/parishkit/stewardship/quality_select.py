@@ -79,6 +79,14 @@ literal ``importlib.import_module("a.b")`` under any name ``from
 importlib import import_module as im`` gives it, assigned to one or
 several plain names (annotated too) or read from straight away
 (``import_module("a.b").Rule()``).
+The deliberate breaks of #2844 found the gap that design left: coverage
+credits what a cached function or import-time code runs to the first
+test (or to none), whichever file calls it. So, with the checkout scan
+(``once_change``), a changed function any checkout file's cached
+function, ``AppConfig.ready()`` or import-time code reaches through
+calls (``CheckoutScan.once_map``: the file's own functions and classes,
+and other modules' through imports) runs the whole group too; within
+one file, ``_function_change`` follows the file's own function bodies.
 Full runs and release evidence never use a selection;
 ``quality_ci.combine`` refuses one.
 
@@ -178,7 +186,7 @@ from .quality_paths import (
     needs,
     pytest_path,
 )
-from .quality_sharding import carriers, estimated_seconds, job_count
+from .quality_sharding import carriers, estimated_seconds, job_count, selected_count
 
 MAP_ARTIFACT = "stewardship-test-map"
 MAP_SCHEMA = 1
@@ -217,7 +225,9 @@ MODULE_BUDGET_SECONDS = 60
 # global_change's import-time class check (#3023) caps its pure-Python work
 # at this, totalled over every file one diff judges. Past it, each further
 # file runs the whole group with a reason naming the cap and the time spent.
-IMPORT_BUDGET_SECONDS = 30
+# One scan of the tree for code run once per process takes about 21 s in the
+# Linux image on a fast Mac, and more on a busy CI runner (#2844).
+IMPORT_BUDGET_SECONDS = 120
 # Each database run's record of prepared-snapshot use (#2742), beside its
 # tests.json: one JSON object per line with the snapshot's ``key``, the
 # coverage ``context`` (``<nodeid>|<phase>``) of the test phase that built or
@@ -378,6 +388,26 @@ SHADOW_OWN_MODULE_SELECTION = "database-shadow-own-module-selection.json"
 # evidence, "affected" dispatches) never applies it.
 APPLY_LINE = "CI_DATABASE_APPLY"
 APPLY_EVENT = "pull_request"
+# The one switch for the applied selection (#2844, the Administrator's
+# decision of 2026-12-12): with it on, a ready pull request runs its own
+# diff's template-aware selection (``apply_decision``) in as few shard jobs
+# as it needs. Off, pull requests are as before: every rule is only
+# reported, apart from the empty selection ``carriers_only`` applies.
+APPLY_PULL_REQUESTS = True
+# A pull request carrying this label runs the whole group (#2844), read when
+# its run starts.
+ALL_DATABASE_LABEL = "ci: all-database"
+# Head branches that always run the whole group: a release train's, a
+# landing branch's and an integration branch's runs are merge evidence for
+# several changes at once. The names in use: train/t49, pr/train-t167,
+# pr/land-ui-batch7, pr/ui-b3-land and pr/stewardship-integration-<date>.
+WHOLE_GROUP_BRANCHES = (
+    "train/*",
+    "pr/train-*",
+    "pr/land-*",
+    "pr/*-land",
+    "pr/stewardship-integration-*",
+)
 # Own-diff paths that keep every shard job, even when the selection is
 # empty: application code runs or reads them, and nothing attributes that
 # to tests. Coverage cannot attribute Python run at import (a mapped file
@@ -1855,6 +1885,7 @@ def _function_change(before, after):
     """
     old_functions, new_functions = _functions(before), _functions(after)
     import_time = import_time_functions(before) | import_time_functions(after)
+    once = _once_reached(before) | _once_reached(after)
     for name, (dumps, nodes) in new_functions.items():
         if old_functions.get(name, (None,))[0] == dumps:
             continue
@@ -1871,7 +1902,57 @@ def _function_change(before, after):
             for item in node.decorator_list
         ):
             return f"changes cached {name}, which runs once per process"
+        if leaf in once:
+            return f"changes {name}, which {once[leaf]} calls once per process"
     return None
+
+
+def _once_roots(tree):
+    """This file's functions that run once per process, by leaf name, each
+    to how a reason names it: a cached one (``CACHE_DECORATORS``) and the
+    ``ready()`` method of a Django ``AppConfig`` subclass (break 07 of
+    #2844's deliberate breaks). A ``ready`` elsewhere (a view, a test
+    helper) is an ordinary function."""
+    return dict(filter(None, map(_once_root, ast.walk(tree))))
+
+
+def _once_root(node):
+    """``(leaf name, label)`` when ``node`` is a ``_once_roots`` function or
+    a class holding ``ready()`` (``AppConfig``), else None."""
+    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and any(
+        _decorator_name(item) in CACHE_DECORATORS for item in node.decorator_list
+    ):
+        return node.name, f"cached {node.name}"
+    if (
+        isinstance(node, ast.ClassDef)
+        and any(
+            (_decorator_name(base) or "").endswith("AppConfig") for base in node.bases
+        )
+        and any(
+            isinstance(item, ast.FunctionDef) and item.name == "ready"
+            for item in node.body
+        )
+    ):
+        return "ready", "ready()"
+    return None
+
+
+def _once_reached(tree):
+    """The functions of this file a once-per-process function reaches, each
+    to that function (``_once_roots``), the roots themselves left out.
+
+    Coverage credits what such a function runs to the first test that
+    called it in each process only, so a changed function it reaches,
+    directly or through the file's other functions, cannot be attributed
+    (#2844: ``system_health._image_migrations`` runs ``disk_migrations``,
+    ``topics.load_topics`` runs ``read_topics``). Another file's cached
+    functions are ``CheckoutScan.once_map``'s.
+    """
+    bodies, found = _function_bodies(tree), {}
+    for name, label in sorted(_once_roots(tree).items()):
+        for item in sorted(_reached(bodies, {name}) - {name}):
+            found.setdefault(item, label)
+    return found
 
 
 def import_time_method(before, after, clock=None, elsewhere=None):
@@ -2012,7 +2093,7 @@ def _used_elsewhere(before, after, first, second, run_at_import):
     return f"changes {name}, which {item} can run at import (as {local})"
 
 
-def global_change(old, new, since="the map", clock=None, elsewhere=None):
+def global_change(old, new, since="the map", clock=None, elsewhere=None, once=None):
     """Why a Python change cannot be credited to the tests coverage recorded.
 
     Coverage records code that runs once per process only under the first
@@ -2025,7 +2106,9 @@ def global_change(old, new, since="the map", clock=None, elsewhere=None):
     across one diff's files), returns a reason, which runs the whole group.
     With ``elsewhere`` (``import_time_method``), so does a change to a
     method of a class that another file's import-time code can run, or to a
-    function such a class's methods call (#3031).
+    function such a class's methods call (#3031). With ``once``
+    (``once_change``), so does a changed function that another file's
+    cached function, ``ready()`` or import-time code reaches (#2844).
     Only a change confined to ordinary function bodies returns None.
     ``since`` names where ``old`` came from, for the added-or-deleted
     reason.
@@ -2046,7 +2129,56 @@ def global_change(old, new, since="the map", clock=None, elsewhere=None):
         # spends the shared cap only where its verdict counts; _skeleton
         # stripped the bodies it needs, so it gets fresh trees.
         function = import_time_method(ast.parse(old), ast.parse(new), clock, elsewhere)
+    if function is None and once is not None:
+        # Fresh trees again: _skeleton emptied these.
+        function = once_change(ast.parse(old), ast.parse(new), clock, once)
     return function
+
+
+def once_change(before, after, clock, once):
+    """Why a changed function runs once per process from another file, or
+    None (#2844, the deliberate breaks' break 07).
+
+    ``once(names, deadline)`` is ``CheckoutScan.run_once`` for the changed
+    file: the first changed, added or removed function (qualified name)
+    that a cached function, ``ready()`` or import-time code of any checkout
+    file reaches (``CheckoutScan.once_map``), with what reaches it. Its
+    time counts on ``clock`` against ``IMPORT_BUDGET_SECONDS`` as
+    ``import_time_method``'s does, and a spent cap, a scan that cannot be
+    made or any error runs the whole group with a reason.
+    """
+    clock = {"seconds": 0.0} if clock is None else clock
+    old_functions, new_functions = _functions(before), _functions(after)
+    changed = {
+        name
+        for name in old_functions.keys() | new_functions.keys()
+        if old_functions.get(name, (None,))[0] != new_functions.get(name, (None,))[0]
+    }
+    if not changed:
+        return None
+    cap = (
+        f"was not checked for code run once per process: its "
+        f"{IMPORT_BUDGET_SECONDS} s cap was spent after "
+    )
+    if clock["seconds"] > IMPORT_BUDGET_SECONDS:
+        return f"{cap}{clock['seconds']:.1f} s"
+    why = "cannot be checked for code run once per process"
+    began = time.monotonic()
+    # Each failure becomes the reason, which runs the whole group.
+    try:
+        hit = once(changed, began + IMPORT_BUDGET_SECONDS - clock["seconds"])
+    except ModuleBudget:
+        hit = f"{cap}{clock['seconds'] + time.monotonic() - began:.1f} s"
+    except ScanError as error:
+        hit = f"{why}: {error}"
+    except Exception as error:
+        # Only the type: the text could carry source.
+        hit = f"{why} ({type(error).__name__})"
+    clock["seconds"] += time.monotonic() - began
+    if hit is None or isinstance(hit, str):
+        return hit
+    name, origin = hit
+    return f"changes {name}, which {origin} reaches once per process"
 
 
 def _signature(node):
@@ -2874,6 +3006,116 @@ def _names_for(references, module, name, spelled=True):
     return local
 
 
+def _calls(nodes):
+    """What running ``nodes`` calls: the bare names and ``(owner,
+    attribute)`` pairs (``_dotted`` owner, ``""`` when not a plain chain)
+    of every call's callee and every decorator (called with what it
+    decorates).
+
+    A nested ``def`` runs only when called, so its body is left out; its
+    decorators and default values run where it is defined. A class body
+    runs where it is defined, so it counts; a lambda's body is left out
+    too (a test's parametrized action). A main guard never runs on import.
+    A function only passed or stored (a URL pattern's view, a table of
+    handlers, a callback, a ``sorted`` key) is not a call.
+    """
+    names, attributes, pending = set(), set(), list(nodes)
+
+    def add(callee):
+        """Record one callee."""
+        if isinstance(callee, ast.Name):
+            names.add(callee.id)
+        elif isinstance(callee, ast.Attribute):
+            attributes.add((_dotted(callee.value), callee.attr))
+
+    while pending:
+        node = pending.pop()
+        if _is_main_guard(node) or isinstance(node, ast.Lambda):
+            continue
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            for decorator in node.decorator_list:
+                add(decorator)
+                pending.append(decorator)
+            if isinstance(node, ast.ClassDef):
+                pending.extend([*node.bases, *node.keywords, *node.body])
+            else:
+                arguments = node.args
+                pending.extend(arguments.defaults)
+                pending.extend(i for i in arguments.kw_defaults if i is not None)
+            continue
+        if isinstance(node, ast.Call):
+            add(node.func)
+        pending.extend(ast.iter_child_nodes(node))
+    return names, attributes
+
+
+def once_facts(path, tree):
+    """One file's part of ``CheckoutScan.once_map``.
+
+    Returns ``imports`` (each local name an import binds, anywhere in the
+    file, to ``("module", dotted)`` and ``("object", module, name)``
+    targets), ``functions`` (each function's leaf name to what its bodies
+    call, ``_calls``), ``classes`` (each class to its methods' leaf names
+    and its bases, as ``_calls`` gives names) and ``roots``: ``(label,
+    names, attributes)`` for each cached function and ``ready()``
+    (``_once_roots``) and for what the file's import-time code calls.
+    """
+    package = _package(path)
+    imports, functions, classes, roots = {}, {}, {}, {}
+    for node in ast.walk(tree):
+        if root := _once_root(node):
+            roots.setdefault(root[1], root[0])
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                target = alias.name if alias.asname else alias.name.split(".")[0]
+                imports.setdefault(alias.asname or target, set()).add(
+                    ("module", target)
+                )
+        elif isinstance(node, ast.ImportFrom):
+            base = node.module or ""
+            if node.level:
+                anchor = package[: len(package) - node.level + 1]
+                base = ".".join([*anchor, *([base] if base else [])])
+            for alias in node.names:
+                if alias.name != "*":
+                    imports.setdefault(alias.asname or alias.name, set()).update(
+                        {
+                            ("object", base, alias.name),
+                            ("module", f"{base}.{alias.name}"),
+                        }
+                    )
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            names, attributes = functions.setdefault(node.name, (set(), set()))
+            found = _calls(node.body)
+            names |= found[0]
+            attributes |= found[1]
+        elif isinstance(node, ast.ClassDef):
+            methods = {
+                item.name
+                for item in node.body
+                if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))
+            }
+            bases = (
+                {item.id for item in node.bases if isinstance(item, ast.Name)},
+                {
+                    (_dotted(item.value), item.attr)
+                    for item in node.bases
+                    if isinstance(item, ast.Attribute)
+                },
+            )
+            classes[node.name] = (methods, bases)
+    starts = [(label, {name}, set()) for label, name in sorted(roots.items())]
+    calls = _calls(tree.body)
+    if calls[0] or calls[1]:
+        starts.append(("import-time code", *calls))
+    return {
+        "imports": imports,
+        "functions": functions,
+        "classes": classes,
+        "roots": starts,
+    }
+
+
 class ModuleBudget(Exception):
     """The module-aware decision spent ``MODULE_BUDGET_SECONDS``."""
 
@@ -3051,6 +3293,106 @@ class CheckoutScan:
                     return origin, item, (direct or early)[0]
                 followed = local | (every & summary["top"])
                 pending.extend((item, alias, origin) for alias in sorted(followed))
+        return None
+
+    def once_map(self):
+        """Every checkout function that code run once per process reaches,
+        as ``(file, leaf name)``, to what reaches it (#2844, break 07).
+
+        Coverage credits code run once per process to the first test that
+        ran it, or to none at import, so a changed function in this map
+        cannot be attributed to its tests. The starts are each file's
+        ``once_facts`` roots: cached functions, ``ready()`` and what
+        import-time code calls (pytest imports a test module while it
+        collects, before any test). From each, what runs is followed: a
+        bare name to the file's own function or class (a class to all its
+        methods and its bases), or through the file's imports to another
+        checkout module's function, class or re-export; an attribute read
+        from an imported module (``topics.load_topics``) to that module's
+        name; and an attribute of a plain name no import binds
+        (``self.helper``, ``row.check``) to the file's own function of that
+        leaf name. Only calls count, and a decorator, which is called; a
+        function only passed or stored is not followed, nor is a nested
+        function's body. Calls on an object of another module's class
+        (``service.run()``), on a call's result (``make().run()``), and
+        computed names are not followed. Raises ``ScanError`` naming a file
+        it cannot read or parse.
+        """
+        if "once_map" in self.cache:
+            return self.cache["once_map"]
+        texts = self.texts()
+        if texts is None:
+            raise ScanError("cannot read the checkout's Python files")
+        modules = {module_name(item): item for item in texts}
+        facts = {}
+
+        def facts_of(item):
+            """``once_facts`` of one checkout file, made once."""
+            if item not in facts:
+                self._check()
+                try:
+                    # A fresh parse: module_references' full walk is not
+                    # needed here.
+                    tree = ast.parse(texts[item])
+                except (SyntaxError, ValueError):
+                    raise ScanError(f"{item} cannot be parsed") from None
+                facts[item] = once_facts(item, tree)
+            return facts[item]
+
+        reached, pending = {}, []
+
+        def reach(item, name, origin):
+            """Reach ``name`` as ``item`` binds it: a function, a class or an
+            imported name."""
+            known = facts_of(item)
+            if name in known["functions"] and (item, name) not in reached:
+                reached[(item, name)] = origin
+                pending.append((item, *known["functions"][name], origin))
+            if name in known["classes"] and (item, name) not in reached:
+                reached[(item, name)] = origin
+                methods, uses = known["classes"][name]
+                pending.append((item, *uses, origin))
+                for method in sorted(methods):
+                    reach(item, method, origin)
+            for target in sorted(known["imports"].get(name, ())):
+                if target[0] == "object" and target[1] in modules:
+                    reach(modules[target[1]], target[2], origin)
+
+        def run(item, names, attributes, origin):
+            """Follow what running some of ``item``'s code reads."""
+            known = facts_of(item)
+            for name in sorted(names):
+                reach(item, name, origin)
+            for owner, attribute in sorted(attributes):
+                head, _, rest = owner.partition(".")
+                spelled = {
+                    ".".join([target[1], *([rest] if rest else [])])
+                    for target in known["imports"].get(head, ())
+                    if target[0] == "module"
+                }
+                for module in sorted(spelled & modules.keys()):
+                    reach(modules[module], attribute, origin)
+                if head and head not in known["imports"]:
+                    # ``self.helper()``, ``row.check()``: an object the scan
+                    # cannot type, taken as one of this file's own.
+                    reach(item, attribute, origin)
+
+        for item in sorted(texts):
+            for label, names, attributes in facts_of(item)["roots"]:
+                run(item, names, attributes, f"{label} in {item}")
+                while pending:
+                    run(*pending.pop())
+        self.cache["once_map"] = reached
+        return reached
+
+    def run_once(self, where, names):
+        """The first of ``where``'s changed function ``names`` (qualified)
+        that ``once_map`` holds, as ``(name, what reaches it)``, or None."""
+        reached = self.once_map()
+        for name in sorted(names):
+            origin = reached.get((where, name.rpartition(".")[2]))
+            if origin is not None:
+                return name, origin
         return None
 
 
@@ -3527,7 +3869,15 @@ def decide_shadow(root, directory, count, tool=None, own=False, base_ref=None):
                     scan.deadline = deadline
                     return scan.run_at_import(path, names)
 
-                verdicts[path] = global_change(*versions(path), since, clock, elsewhere)
+                def once(names, deadline):
+                    """Which of the file's changed functions code run once
+                    per process reaches (#2844), within the cap."""
+                    scan.deadline = deadline
+                    return scan.run_once(path, names)
+
+                verdicts[path] = global_change(
+                    *versions(path), since, clock, elsewhere, once
+                )
             return verdicts[path]
 
         changed.versions = versions
@@ -4249,6 +4599,155 @@ def apply_message(skipped, reason, count):
     )
 
 
+def unseen_paths(own):
+    """Why a selection proves nothing for the own diff's paths, or None.
+
+    ``path_refusals`` lists the paths the refined rules cannot follow: a
+    test-tree helper tests run by path (``fake_gmail_helper.py``), a file
+    tests load or read by a name the import graph does not record, a
+    deleted test-tree file, a symlink (#3081's reviews). No selection,
+    empty or not, says anything about the tests such a path affects
+    (#2844 review H1), so any of them outside ``src/``, an unknown list or
+    a quoted or unprintable path (which no pattern can be trusted to
+    match) runs the whole group. A refused path under ``src/`` does not:
+    ``path_refusals`` refuses most of them only because test sources
+    happen to name their stems, and coverage and the template map judge
+    them.
+    """
+    paths, refused = own.get("paths"), own.get("refused_paths")
+    if paths is None or refused is None:
+        return "cannot tell which changed files the database tests load or name"
+    for path in paths:
+        if path.startswith('"') or not path.isprintable():
+            return f"the own diff lists {path!r}, a quoted or unprintable path"
+    # Each refusal starts with its path, then ", " and why.
+    outside = next((item for item in refused if not item.startswith("src/")), None)
+    return None if outside is None else f"the own diff changes {outside}"
+
+
+def unknown_seconds(root, selection):
+    """Estimated seconds of the selected test files the map knows no test of.
+
+    A pull request that adds a database test file, or renames one (a
+    delete and an add), runs every test in it, but the map knows none of
+    them, so ``known_selected`` cannot size them (#2844 reviews, L2). Each
+    test function in such a file counts once at its ``estimated_seconds``;
+    parametrized cases count once too, which the partition target's margin
+    covers. A file that cannot be read or parsed counts nothing: its
+    collection fails the shard, which is red, never falsely green.
+    """
+    known = {node.split("::", 1)[0] for node in selection["known"]}
+    total = 0
+    for name in sorted(set(selection["files"]) - known):
+        try:
+            tree = ast.parse((Path(root) / name).read_text(encoding="utf-8"))
+        except (OSError, SyntaxError, UnicodeDecodeError, ValueError):
+            continue
+        total += sum(
+            estimated_seconds(f"{name}::{node.name}")
+            for node in ast.walk(tree)
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and node.name.startswith("test")
+        )
+    return total
+
+
+def apply_decision(own, event, count, head_ref=None, all_database=False, root=None):
+    """What a ready pull request runs of the database group (#2844).
+
+    The own diff's template-aware decision (``decide_shadow``'s
+    ``own["template"]``) applies, with the whole group wherever that rule
+    runs it, and also for any event but ``APPLY_EVENT`` (a push, every
+    dispatch, so main, the nightly run and release evidence), a head branch
+    in ``WHOLE_GROUP_BRANCHES``, or a pull request carrying
+    ``ALL_DATABASE_LABEL``. So does an own diff with a path no selection
+    can speak for (``unseen_paths``), empty selection or not. A selection
+    runs in as few shard jobs as it needs: an empty one ``carriers_only``
+    accepts in the carrier jobs alone, as before; any other at the
+    partition count ``selected_count`` gives for its known tests' estimated
+    seconds, plus, given the checkout ``root``, those of the selected test
+    files the map knows nothing of (``unknown_seconds``), in that count's
+    jobs.
+
+    Returns a dict: ``selection`` (None for the whole group; else the
+    selection with its partition ``count`` added, so the shards can check
+    it), ``count`` (the partitions the shards run), ``jobs`` (how many
+    shard jobs run), ``skipped`` (the shard jobs, by number, left out of
+    the matrix) and ``reason``.
+    """
+
+    def whole(reason):
+        """The whole group, every shard job, and why."""
+        return {
+            "selection": None,
+            "count": count,
+            "jobs": job_count(count),
+            "skipped": [],
+            "reason": reason,
+        }
+
+    if event != APPLY_EVENT:
+        return whole(f"not a {APPLY_EVENT} run ({event or 'no event'})")
+    if head_ref and _matches(head_ref, WHOLE_GROUP_BRANCHES):
+        return whole(f"{head_ref} is a release-train or landing branch")
+    if all_database:
+        return whole(f"the pull request carries the {ALL_DATABASE_LABEL!r} label")
+    if own is None or own.get("template") is None:
+        return whole("no own-diff template-aware decision was made")
+    selection, reason = own["template"]
+    if selection is None:
+        return whole(reason)
+    if doubt := unseen_paths(own):
+        return whole(doubt)
+    if empty_selection(selection) and carriers_only(own, event, count)[0]:
+        used, running = count, carriers(count)
+    else:
+        seconds = _size(known_selected(selection))["seconds"]
+        if root is not None:
+            seconds += unknown_seconds(root, selection)
+        used = selected_count(seconds, count)
+        running = job_count(used)
+    return {
+        "selection": {**selection, "count": used},
+        "count": used,
+        "jobs": running,
+        "skipped": list(range(running + 1, job_count(count) + 1)),
+        "reason": reason,
+    }
+
+
+def skip_value(jobs):
+    """The ``database_skip_jobs`` output for the shard jobs left out: the
+    matrix's exclude entries, ``[{"job":3},...]``, which the
+    ``stewardship-postgresql`` gate checks exactly."""
+    return json.dumps([{"job": job} for job in jobs], separators=(",", ":"))
+
+
+def applied_message(decision):
+    """The ``CI_DATABASE_APPLY`` line of ``apply_decision``'s decision.
+
+    ``subset: N of M tests, J jobs; ...`` or ``all: reason; ...``, which
+    tools/ci/pr_ready.py reports and checks against the shard jobs that ran.
+    """
+    selection = decision["selection"]
+    if selection is None:
+        return f"{APPLY_LINE} all: {decision['reason']}; every shard job runs"
+    skipped = decision["skipped"]
+    left = (
+        f"jobs {skipped[0]}-{skipped[-1]} never start"
+        if len(skipped) > 1
+        else f"job {skipped[0]} never starts"
+        if skipped
+        else "no job is left out"
+    )
+    return (
+        f"{APPLY_LINE} subset: {len(known_selected(selection)):,} of "
+        f"{len(selection['known']):,} tests, {decision['jobs']} jobs ({left}); "
+        f"{decision['reason']}; complete pull-request evidence, never release "
+        "evidence"
+    )
+
+
 def failed_tests(directory):
     """The database tests the partitions under ``directory`` recorded failing.
 
@@ -4339,11 +4838,20 @@ def main(argv=None):
     ``--own-template-selection`` and ``--own-module-selection``, when
     given) instead.
 
-    ``--apply-empty`` (with ``--shadow``, on a pull request only) applies
-    the empty own-diff selection (``carriers_only``): it then writes that
-    selection, ``database_selection=subset`` and ``database_skip_jobs``,
-    the shard jobs the matrix leaves out, and always logs the
-    ``CI_DATABASE_APPLY`` line saying whether it applied and why.
+    ``--apply`` (with ``--shadow``, on a pull request only) applies the
+    own diff's template-aware decision (``apply_decision``) while
+    ``APPLY_PULL_REQUESTS`` is on: a selection writes the selection file,
+    ``database_selection=subset``, ``database_count`` (the partitions the
+    shards run) and, when jobs are left out, ``database_skip_jobs`` (the
+    shard matrix's exclude entries); the whole group writes none of them.
+    Either way it logs the ``CI_DATABASE_APPLY`` line (``applied_message``),
+    and the applied decision's own shadow line is left out: shadow lines
+    report only rules not applied. ``--all-database true`` says the pull
+    request carries ``ALL_DATABASE_LABEL``. With the switch off, ``--apply``
+    is ``--apply-empty``: only the empty own-diff selection applies
+    (``carriers_only``), writing that selection,
+    ``database_selection=subset`` and ``database_skip_jobs``, and the
+    ``CI_DATABASE_APPLY`` line says whether it applied and why.
     """
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--count", type=int)
@@ -4367,6 +4875,20 @@ def main(argv=None):
             "with --shadow, on a pull request: apply an empty own-diff "
             "selection, so only the carrier shard jobs run (#2844)"
         ),
+    )
+    parser.add_argument(
+        "--apply",
+        action="store_true",
+        help=(
+            "with --shadow, on a pull request: apply the own diff's "
+            "template-aware selection in as few shard jobs as it needs (#2844)"
+        ),
+    )
+    parser.add_argument(
+        "--all-database",
+        choices=("true", "false"),
+        default="false",
+        help=f"whether the pull request carries the {ALL_DATABASE_LABEL!r} label",
     )
     parser.add_argument("--misses", type=Path, help="a shard's partitions")
     parser.add_argument("--shadow-selection", type=Path)
@@ -4410,13 +4932,16 @@ def main(argv=None):
         print("\n".join(line for block in blocks for line in block))
         _append(args.summary, [block[-1] for block in blocks])
         return 0
+    applying = args.apply or args.apply_empty
     if None in (args.count, args.map_directory) or (
-        args.selection is None and (args.apply_empty or not args.shadow)
+        args.selection is None and (applying or not args.shadow)
     ):
         parser.error("selecting needs --count, --map-directory and --selection")
-    if args.apply_empty and not args.shadow:
+    if applying and not args.shadow:
         # Only a shadow run makes the own-diff decision it applies.
-        parser.error("--apply-empty needs --shadow")
+        parser.error("--apply and --apply-empty need --shadow")
+    # The one switch (APPLY_PULL_REQUESTS): off, --apply is --apply-empty.
+    switched = args.apply and APPLY_PULL_REQUESTS
     start = time.monotonic()
     budget = SHADOW_BUDGET_SECONDS if args.shadow else BUDGET_SECONDS
     # Only a shadow run makes the own-diff decision, so an affected
@@ -4496,10 +5021,48 @@ def main(argv=None):
         if own is not None:
             outputs.append(f"database_shadow_own={report['own']['decision']}")
             messages.append(own_message(report))
+        if switched:
+            # The applied decision is reported by its CI_DATABASE_APPLY
+            # line, not as a shadow (#2844).
+            template_lines = (
+                [
+                    line
+                    for line in template_lines[0]
+                    if not line.startswith("database_shadow_own_template=")
+                ],
+                [
+                    line
+                    for line in template_lines[1]
+                    if not line.startswith(f"{SHADOW_OWN_TEMPLATE_LINE} ")
+                ],
+            )
         outputs.extend(template_lines[0] + module_lines[0])
         messages.extend(template_lines[1] + module_lines[1])
-    skipped = []
-    if args.apply_empty:
+    skipped, applied = [], False
+    if switched:
+        decision = apply_decision(
+            own,
+            os.environ.get("GITHUB_EVENT_NAME"),
+            args.count,
+            os.environ.get("GITHUB_HEAD_REF"),
+            args.all_database == "true",
+            Path.cwd(),
+        )
+        if decision["selection"] is not None:
+            # The selection file first: if writing it fails, no output
+            # names a selection and every shard job runs.
+            args.selection.write_text(
+                json.dumps(decision["selection"]), encoding="utf-8"
+            )
+            outputs += [
+                "database_selection=subset",
+                f"database_count={decision['count']}",
+            ]
+            if decision["skipped"]:
+                outputs.append(f"database_skip_jobs={skip_value(decision['skipped'])}")
+            applied = True
+        messages.append(applied_message(decision))
+    elif applying:
         skipped, why = carriers_only(
             own, os.environ.get("GITHUB_EVENT_NAME"), args.count
         )
@@ -4517,16 +5080,32 @@ def main(argv=None):
             # The selection file first: if writing it fails, no output
             # names a selection and every shard job runs.
             args.selection.write_text(json.dumps(own["refined"][0]), encoding="utf-8")
-            skip = json.dumps([{"job": job} for job in skipped], separators=(",", ":"))
-            outputs += ["database_selection=subset", f"database_skip_jobs={skip}"]
+            # The count too: the stewardship-postgresql gate checks the
+            # jobs left out against it, and refuses an empty one (#2844
+            # reviews, M1). The shards already default to it.
+            outputs += [
+                "database_selection=subset",
+                f"database_count={args.count}",
+                f"database_skip_jobs={skip_value(skipped)}",
+            ]
         messages.append(apply_message(skipped, why, args.count))
     if args.shadow and args.report is not None:
-        messages.append(
-            "Database tests: the empty own-diff selection applies (#2844); the "
-            "shadow decisions above are only reported."
-            if skipped
-            else "Database tests: shadow only (#2844); every database test still runs."
-        )
+        if switched:
+            messages.append(
+                "Database tests: the own diff's template-aware selection applies "
+                "(#2844); the shadow decisions above are only reported."
+                if applied
+                else "Database tests: every database test runs (#2844); the shadow "
+                "decisions above are only reported."
+            )
+        else:
+            messages.append(
+                "Database tests: the empty own-diff selection applies (#2844); the "
+                "shadow decisions above are only reported."
+                if skipped
+                else "Database tests: shadow only (#2844); every database test "
+                "still runs."
+            )
     print("\n".join([*outputs, *messages]))
     # Outputs before the summary: a failure only before the outputs are
     # written leaves them empty (every shard job runs); a failed summary
