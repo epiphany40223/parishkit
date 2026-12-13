@@ -153,9 +153,10 @@ reads only paths in the PostgreSQL group and no test-tree Python file, so
 a helper a database test runs by path (a subprocess script, say), or a
 file it reads that the group rules leave out, looks unreachable to them.
 ``carriers_only`` therefore refuses every changed path that the database
-tests' modules or a test-tree helper name, test-tree helpers outside the
-browser tree, the database tests' own modules, deleted test-tree Python
-and symlinks (``path_refusals``). A quoted or unprintable path keeps
+tests' modules or a test-tree helper name in code, test-tree helpers
+outside the browser tree or that the database tests load, test modules
+they load by a name or path the import graph does not record, deleted
+test-tree Python and symlinks (``path_refusals``). A quoted or unprintable path keeps
 every job too. Any doubt, error or other decision runs every job, and
 pushes and dispatches never apply it: full runs and release evidence
 still run every test.
@@ -3974,7 +3975,7 @@ def decide_shadow(root, directory, count, tool=None, own=False, base_ref=None):
         base, pair, mine, on_base, prefix = own_pass()
         if mine is not None:
             listed = [path for path in mine if path]
-            refused = path_refusals(root, listed, database)
+            refused = path_refusals(root, listed, database, reach)
     except Exception as error:
         # Shadow only: a bug here must never cost the map-commit decision
         # its outputs, report and artifact, which main() writes afterwards.
@@ -4447,24 +4448,26 @@ def _link_targets(root):
     return found
 
 
-def _namer(sources, path):
+def _namer(sources, path, followed=frozenset()):
     """The first of ``sources`` that names ``path``, or None.
 
     ``sources`` maps each file to its imports and its strings
     (``_code_names``). Python is named by its stem as a whole word in
     either (``test_x`` does not name ``test_x_postgresql``), any file by its
-    file name anywhere in a string.
+    file name anywhere in a string. An import in a ``followed`` source does
+    not count: the import graph follows it.
     """
     pure = PurePosixPath(path)
     # The word search is slow, so a plain search comes first.
     stem = pure.stem if pure.suffix == ".py" else None
     word = re.compile(rf"(?<!\w){re.escape(pure.stem)}(?!\w)")
-    for item, texts in sources.items():
+    for item, (imports, strings) in sources.items():
         if item == path:
             continue
+        texts = (strings,) if item in followed else (strings, imports)
         if stem and any(stem in text and word.search(text) for text in texts):
             return item
-        if pure.name in texts[1]:
+        if pure.name in strings:
             return item
     return None
 
@@ -4505,7 +4508,36 @@ def _namers(root, loads):
     return sources
 
 
-def path_refusals(root, paths, closure):
+def _importing_namer(sources, path, loads, reach):
+    """Why a test module the database tests load is refused, or None (#3159).
+
+    The selection runs every database test file that imports a changed test
+    module, even through another, and the module itself if it is a database
+    test file; the baseline runs every other test module. So an import by a
+    module the database tests load (``loads``) needs nothing more. The
+    module is refused when:
+
+    - the group rules leave it out of the PostgreSQL group, as a browser
+      test, so the selection skips it;
+    - a string, or the import of a helper outside ``loads``, names it;
+    - one of those names a module that imports it, which may load both by a
+      name the import graph does not record;
+    - its importers (``reach``) cannot be traced.
+    """
+    if "postgresql" not in needs(path, frozenset(), loads):
+        return "which the database tests load"
+    if (namer := _namer(sources, path, loads)) is not None:
+        return f"which {namer} names"
+    users = reach(path)
+    if users is None:
+        return "whose importers cannot be traced"
+    for user in sorted(users):
+        if (namer := _namer(sources, user, loads)) is not None:
+            return f"which {user} imports, which {namer} names"
+    return None
+
+
+def path_refusals(root, paths, closure, reach):
     """The own-diff paths ``carriers_only`` refuses, each with why, or None.
 
     The refined rules judge test-tree Python by import edges alone, and
@@ -4525,7 +4557,9 @@ def path_refusals(root, paths, closure):
       database tests' closure holds (``closure()``, which is
       ``quality_paths.database_modules``), or that is a helper outside the
       browser tree (any file not named ``test_*.py``: helpers are what
-      tests run by path);
+      tests run by path). A test module in the closure is refused only
+      when ``_importing_namer`` says why: the selection already runs it
+      and the database tests importing it (``reach``, as for ``select``);
     - it is Python whose stem is a word of an import or a string in the
       source of a closure module or a test-tree helper (``_namer``);
     - its file name appears in a string of such a source.
@@ -4561,7 +4595,11 @@ def path_refusals(root, paths, closure):
         elif test_code and not (root / path).is_file():
             refused.append(f"{path}, a deleted test-tree file")
         elif test_code and path in loads:
-            refused.append(f"{path}, which the database tests load")
+            why = "which the database tests load"
+            if pure.name.startswith("test_"):
+                why = _importing_namer(sources, path, loads, reach)
+            if why is not None:
+                refused.append(f"{path}, {why}")
         elif (
             test_code
             and not pure.name.startswith("test_")
