@@ -23,6 +23,9 @@
     only their work, it has no "Stream:" line (they review one stream),
     and the Sort is part of Advanced, shown only while Advanced is chosen
     (in Basic it is not sent, so the run starts with Last name A–Z).
+  - While Testing answers count (testing, #3151) none can be reviewed, so
+    the panel holds one notice saying so in place of the form: every choice
+    in it is about a run that cannot start. The server refuses a start too.
   - A converted page (#2756): the family's fields on admin-page.html, its
     layout in stewardship-review.css; the stream filter templates, which
     the review worklists share, keep their markup (stewardship-parts.css).
@@ -37,7 +40,8 @@
 {% aboutpage "review-wizard" %}<p>{% if leader %}{% translate "Review the join and leave requests for the Ministries you lead, one Member at a time, with Previous and Next. Acting on a request is optional, and you can finish at any time." %}{% else %}{% translate "Review one Family or Member at a time, with Previous and Next. Each page shows what that Family or Member sent for the stream you choose, with the same actions as the Family's Timeline; acting is optional, and you can finish at any time. The Review work tables remain for deciding many items at once." %}{% endif %}</p>{% endaboutpage %}
 <section class="panel review-start" aria-labelledby="review-start-heading" data-help-topic="review-one-at-a-time" data-help-section="{% if leader %}leader-start{% else %}start{% endif %}">
 <h2 id="review-start-heading">{% translate "Start a review" %}</h2>
-<form method="post" action="{{ start_url }}" id="review-wizard-start" data-review-start data-require-complete data-missing-hint="{% translate 'Choose a stream to start.' %}">{% csrf_token %}
+{% if testing %}<p class="notice notice-warning" id="review-start-testing"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><span class="notice-body">{% if leader %}{% translate "Testing answers can't be reviewed yet, so there is nothing to review one at a time. Review in bulk shows them." %}{% else %}{% translate "Testing answers can't be reviewed yet, so there is nothing to review one at a time. The Review work lists show them." %}{% endif %}</span></p>
+{% else %}<form method="post" action="{{ start_url }}" id="review-wizard-start" data-review-start data-require-complete data-missing-hint="{% translate 'Choose a stream to start.' %}">{% csrf_token %}
 {% if single %}{% with only=streams.0 %}<input type="hidden" name="stream" value="{{ only.stream.key }}">{% if not leader %}<p>{% blocktranslate with stream=only.label %}Stream: {{ stream }}{% endblocktranslate %}</p>{% endif %}{% endwith %}
 {% else %}<fieldset class="choice-pair" id="review-stream" aria-labelledby="review-stream-legend"><legend id="review-stream-legend">{% translate "Stream" %}</legend>
 <span class="choice-pair-options">{% for item in streams %}<label for="review-stream-{{ item.stream.key }}"><input type="radio" id="review-stream-{{ item.stream.key }}" name="stream" value="{{ item.stream.key }}"{% if item.stream.key == chosen %} checked{% endif %} required{% if not item.available %} disabled aria-describedby="review-stream-{{ item.stream.key }}-reason"{% endif %}>{{ item.label }}</label>{% endfor %}</span>
@@ -53,6 +57,6 @@
 <p class="action-status" id="review-start-notice" data-review-notice{% if refused %} role="alert"{% endif %}>{{ notice|default:"" }}</p>
 {% button type="submit" name="start" value="1" aria-describedby="review-start-hint" %}{% translate "Start" %}{% endbutton %}
 <p class="help" id="review-start-hint" data-complete-hint="reserve"></p>
-</form>
+</form>{% endif %}
 </section>
 {% endblock %}

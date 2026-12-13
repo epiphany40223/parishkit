@@ -26,6 +26,12 @@ Every request re-checks the stream page's own access (its ``_principal``),
 so a role change mid-run takes effect on the next page; a run's start and
 each page are audited as that stream page's view, with the count read.
 
+While the site is in Testing mode with an active rehearsal, no run starts
+(#3151): Testing answers can't be reviewed yet, so the start page says so in
+place of its form, and a start posted anyway is refused (409) and stores
+nothing. A run's pages read live items only, so one left open lists nothing
+and offers no action.
+
 A page's section is the Family hub's section for its stream, read live
 through the stream's own scoped read (``review_sections``): only the run's
 matched items the read still lists for this reader are shown, and the
@@ -70,6 +76,7 @@ from parishkit.stewardship.web.tabs import PARAMETER as TAB
 from .export_views import SAFE_FAILURES
 from .ministries import unscoped
 from .read_admission import admit_report_read
+from .response_dashboard import counted_now
 from .review_run_models import ReviewRun
 from .review_streams import BY_KEY, EVERY, STREAMS
 from .review_wizard import FAMILY, SORTS, WAITING, TooManyPages, progress, sequence
@@ -282,6 +289,28 @@ def _render(
     return response
 
 
+def _testing(campaign_id):
+    """Whether Testing answers count now (#3151), so no run may start."""
+    return counted_now(campaign_id).mode == "testing"
+
+
+def _testing_start(request, campaign_id, principal, store, *, status=200):
+    """The start page while Testing answers count: why none can be started.
+
+    ``status`` is 409 for a start posted anyway, which stores nothing.
+    """
+    from .ministry_worklist import is_leader
+
+    return _render(
+        request,
+        campaign_id,
+        lambda: _reader(request, store, read_only=True),
+        lambda: {"testing": True, "leader": is_leader(principal)},
+        template=START_TEMPLATE,
+        status=status,
+    )
+
+
 def _start_run(request, campaign_id, store, offered):
     """Start a run from the posted choices; see the module docstring.
 
@@ -374,6 +403,15 @@ def start(request, campaign_id):
             # sentence as the Ministry reports (#939, #2165), not the
             # generic sign-in denial.
             raise unscoped(principal, "Review one at a time is unavailable.")
+        if _testing(campaign_id):
+            refused = request.method == "POST"
+            return _testing_start(
+                request,
+                campaign_id,
+                principal,
+                service.store,
+                status=409 if refused else 200,
+            )
         if request.method == "POST":
             return _start_run(request, campaign_id, service.store, offered)
         if request.GET:

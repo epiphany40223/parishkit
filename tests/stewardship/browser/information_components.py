@@ -44,6 +44,8 @@ OLDER, NEWER = ITEM + "?page=2", ITEM + "?page=1"
 REPLACED = "/information-item-replaced"
 CONTACTS_WAITING = "/information-contacts-waiting"
 CONTACTS_READY = "/information-contacts-ready"
+# The current Testing rehearsal's requests and one of their pages (#3151).
+TESTING, TESTING_ITEM = "/information-testing", "/information-item-testing"
 ROWS = 30
 # The selection's filters with none applied, over every request.
 EVERY_REQUEST = InformationQuery(disposition="all")
@@ -137,12 +139,14 @@ def components(context, admin):
         rows=ROWS,
         mutable=True,
         information=EVERY_REQUEST,
+        testing=False,
         **changes,
     ):
         """Render the worklist with the table paged and sorted as ``paging``
         says, the Stage filter at ``stage`` and the selection's filters at
         ``information``, ``notice`` above the table and ``changes``
-        (``placed``'s) applied, for a Staff reader."""
+        (``placed``'s) applied, for a Staff reader; ``testing`` says they are
+        a Testing rehearsal's (#3151)."""
         query = WorklistQuery(stage=stage, information=information)
         found = [placed(index, when, **changes) for index in range(rows)]
         counts = {}
@@ -160,7 +164,9 @@ def components(context, admin):
             carry=list(page_fields(query.form_values()).items()),
             sorting=SORTING,
         )
-        worklist, table = worklist_page(counts, query, table, PATH, mutable=mutable)
+        worklist, table = worklist_page(
+            counts, query, table, PATH, mutable=mutable, testing=testing
+        )
         return (
             "information",
             {
@@ -243,6 +249,8 @@ def components(context, admin):
         # What Apply returns for Stage To handle, one request there.
         "/information-to-handle": page(size, stage="to_handle", accepted={0}),
         "/information-queue-gated": page(size, mutable=False),
+        TESTING: page(size, testing=True),
+        TESTING_ITEM: ("information", request | {"history": [], "testing": True}),
         # No requests at all, and none at the stage chosen.
         "/information-none": page(size, rows=0),
         "/information-none-stage": page(size, rows=0, stage="to_review"),

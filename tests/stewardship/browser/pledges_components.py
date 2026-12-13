@@ -50,6 +50,8 @@ STALE = "/pledges-stale"
 STALE_NOTICE = "Family 03: not recorded, changed by someone else."
 # Every amount at $99,999.99: answer, Reviewer's value, ParishSoft (#2258).
 WIDE = "/pledges-wide"
+# The current Testing rehearsal's pledges (#3151), read-only.
+TESTING = "/pledges-testing"
 
 
 def _row(index, stage="to_review", latest=None, check=None, *, base=None, **extra):
@@ -188,10 +190,15 @@ def wide_rows():
     ]
 
 
-def _page(context, admin, found, stage, notice=None):
-    """The real page for ``found`` at ``stage``, for a Staff reader."""
+def _page(context, admin, found, stage, notice=None, testing=False):
+    """The real page for ``found`` at ``stage``, for a Staff reader.
+
+    ``testing`` says they are a Testing rehearsal's (#3151).
+    """
     extra = {"paging": {"size": "25"}, "search": ""}
-    page = views.page_context(found, stage, extra, STAFF, mutable=True, notice=notice)
+    page = views.page_context(
+        found, stage, extra, STAFF, mutable=True, notice=notice, testing=testing
+    )
     return (
         "text/html",
         render_to_string(
@@ -218,4 +225,5 @@ def components(context, admin):
         SHARES_EVERY: _page(context, admin, rows(shares=True), "all"),
         STALE: _page(context, admin, rows(), "to_review", STALE_NOTICE),
         WIDE: _page(context, admin, wide_rows(), "all"),
+        TESTING: _page(context, admin, rows(), "to_review", testing=True),
     }
