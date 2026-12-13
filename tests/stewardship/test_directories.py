@@ -623,6 +623,90 @@ def test_testing_notice_never_says_codes_work_while_open_form_is_refused(
     assert "/admin/test-send/" not in html
 
 
+def test_testing_notice_says_the_codes_wait_for_the_rehearsal():
+    """Before the campaign has its Testing rehearsal (#3154), the notice says
+    the codes don't work yet, in the chosen-Family test page's words, and
+    Open form's line says what the rehearsal waits for."""
+    from uuid import UUID
+
+    from parishkit.stewardship.accounts.assisted_entry import NO_REHEARSAL, Refusal
+
+    html = render_to_string(
+        "stewardship/directory.html",
+        {
+            "campaign_id": UUID(int=80),
+            "metadata": {"source_generation": 1},
+            "total": 0,
+            "testing_codes": True,
+            "testing_codes_waiting": True,
+            "testing_codes_administrator": True,
+            "family_test_url": "/admin/test-send/",
+            "table": _table([]),
+            "query": DirectoryQuery(),
+            "show_codes": True,
+            "open_form_refusal": Refusal(NO_REHEARSAL),
+        },
+    ).replace("&#x27;", "'")
+    notice = html[html.index("data-testing-codes") :].split("</p>")[0]
+    assert (
+        "This campaign's Testing rehearsal has not started yet, so these codes "
+        "don't work yet. Answers entered in Testing are deleted at go-live"
+    ) in notice
+    assert "work now" not in html and "/admin/test-send/" not in html
+    reason = html[html.index("data-open-form-refusal") :].split("</p>")[0]
+    assert (
+        "Not available: this campaign's Testing rehearsal has not started yet. "
+        "The scheduler makes it within a few minutes"
+    ) in reason
+
+
+@pytest.mark.parametrize(
+    "mode, refused, ready, expected",
+    [
+        ("production", None, None, None),
+        ("testing", None, True, None),
+        ("testing", None, False, "no_rehearsal"),
+        ("testing", None, None, "no_rehearsal"),
+        ("testing", "dates_passed", None, "dates_passed"),
+    ],
+)
+def test_open_form_waits_for_the_testing_rehearsal(
+    monkeypatch, mode, refused, ready, expected
+):
+    """Open form's campaign rule also needs the rehearsal in Testing (#3154).
+
+    It reads the rehearsal only in Testing, only once the dates and state
+    admit Open form, and only when the page has not read it already; a
+    reason from the dates or state comes first.
+    """
+    from types import SimpleNamespace
+
+    from parishkit.stewardship.accounts import assisted_entry
+    from parishkit.stewardship.campaigns.lifecycle import StaffEntryRefusal
+
+    reads = []
+    monkeypatch.setattr(assisted_entry, "campaign_facts", lambda *_: None)
+    monkeypatch.setattr(assisted_entry, "_now", lambda: None)
+    monkeypatch.setattr(
+        assisted_entry,
+        "staff_entry_refusal",
+        lambda *_: refused and StaffEntryRefusal(refused),
+    )
+    monkeypatch.setattr(
+        assisted_entry, "rehearsal_ready", lambda pk: reads.append(pk) or False
+    )
+    campaign = SimpleNamespace(pk="campaign")
+    found = assisted_entry.campaign_refusal(
+        campaign, SimpleNamespace(mode=mode), rehearsal=ready
+    )
+    assert (found and found.reason) == expected
+    assert reads == (
+        ["campaign"] if mode == "testing" and not refused and ready is None else []
+    )
+    if found is not None and found.reason == "no_rehearsal":
+        assert found.sentence.startswith("Not available: this campaign's Testing")
+
+
 @pytest.mark.parametrize(
     "response, active",
     [

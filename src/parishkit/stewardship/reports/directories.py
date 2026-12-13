@@ -352,7 +352,7 @@ class DirectoryQuery:
         }
 
 
-def testing_codes_context(campaign_id, principal):
+def testing_codes_context(campaign_id, principal, *, rehearsal=None):
     """Template context for the Testing-mode note about live Family codes.
 
     In Testing mode a code from the directory opens a Testing session, whose
@@ -361,7 +361,13 @@ def testing_codes_context(campaign_id, principal):
     chosen-Family test send. That page is Administrator only (CONFIGURE), so
     Staff get no link (#591) and the note asks them to have an Administrator
     send one instead.
+
+    A code works only once the campaign has its rehearsal, which the
+    scheduler makes (#3154): until then ``testing_codes_waiting`` makes the
+    note say so instead. ``rehearsal`` is ``assisted_entry.rehearsal_ready``
+    when the page has already read it for Open form; None reads it here.
     """
+    from parishkit.stewardship.accounts.assisted_entry import rehearsal_ready
     from parishkit.stewardship.accounts.campaign_family_test import (
         chosen_family_test_url,
     )
@@ -372,6 +378,8 @@ def testing_codes_context(campaign_id, principal):
     runtime = SystemConfiguration.objects.first()
     if runtime is None or runtime.mode != "testing":
         return {"testing_codes": False, "family_test_url": None}
+    if rehearsal is None:
+        rehearsal = rehearsal_ready(campaign_id)
     administrator = allows(principal, Capability.CONFIGURE)
     url = None
     if administrator:
@@ -379,6 +387,7 @@ def testing_codes_context(campaign_id, principal):
         url = chosen_family_test_url(runtime, campaign)
     return {
         "testing_codes": True,
+        "testing_codes_waiting": not rehearsal,
         "testing_codes_administrator": administrator,
         "family_test_url": url,
     }

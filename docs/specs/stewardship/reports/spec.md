@@ -1780,8 +1780,14 @@ the directory and the Open form POST, which refuses for the same reasons
 before it stores a hand-off. For the campaign it reads the admission the
 hand-off itself applies (`lifecycle.staff_entry_admitted`) and names why it
 says no (`lifecycle.staff_entry_refusal`), so the pages and the hand-off
-agree on the campaign's dates and state. The reasons, each shown in these
-words:
+agree on the campaign's dates and state. In Testing mode, a campaign those
+admit also needs its current rehearsal, which the hand-off's sign-in is bound
+to and the scheduler makes, normally within minutes of a new draft or a
+deploy ([real credential lifecycle](../architecture/spec.md#real-credential-lifecycle)).
+The rule reads it from the campaign's credential state, once per page: the
+directory's [Testing notice](#campaign-family-directory) uses the same read
+([#3154](https://github.com/epiphany40223/parishkit/issues/3154)). The
+reasons, each shown in these words:
 
 | When | Words |
 | --- | --- |
@@ -1790,6 +1796,7 @@ words:
 | The Family left the campaign | Not available: in the latest ParishSoft data this Family is no longer in this campaign, so it can't use the Family form. |
 | Before the start date, in Production | Not available until the campaign starts on (date). |
 | A Testing draft whose end has passed | Not available: this Testing campaign's dates have passed. |
+| A Testing draft with no rehearsal yet | Not available: this campaign's Testing rehearsal has not started yet. The scheduler makes it within a few minutes when the campaign's dates haven't passed and the parish data from ParishSoft is up to date. |
 | An archived campaign | Not available: this campaign is archived. |
 | A restore review | Not available while a restore review is under way. |
 | Any other refusal of the campaign | Not available for this campaign now. |
@@ -1803,11 +1810,10 @@ Admin-side refusal page gives everyone else "This Family's form cannot be
 opened now." in the reason's place, as it does when the reason is not known (a
 Family it cannot find, or a service that is down). Either way it ends "Close
 this tab and reload the Admin portal.", never advice to try again: a reloaded
-page offers Open form only if the campaign's dates and state allow it.
-A refusal that comes from neither is not foretold: the Family-side page makes
-it, with no reason. Two cases are known: one during go-live's own steps, and
-one in a Testing draft that has no rehearsal yet, until the scheduler's next
-pass creates it.
+page offers Open form only if the campaign's dates and state, and in Testing
+its rehearsal, allow it. A refusal that comes from none of these is not
+foretold: the Family-side page makes it, with no reason. One case is known:
+during go-live's own steps.
 
 ##### Open form after the campaign closes
 
@@ -2274,7 +2280,16 @@ to ask an Administrator for a test invitation
 While the campaign refuses [Open form](#open-form), no
 code opens the form either, so the directory's notice keeps only the warning
 not to give out codes, and leaves out the test invitation and the link
-([#3142](https://github.com/epiphany40223/parishkit/issues/3142)).
+([#3142](https://github.com/epiphany40223/parishkit/issues/3142)). Until the
+campaign has its Testing rehearsal, which every new Testing draft waits for
+([Open form](#open-form)), it starts with the chosen-Family test page's words
+instead: "This campaign's Testing rehearsal has not started yet, so these
+codes don't work yet.", then that warning; Open form's reason under the count
+line says what the rehearsal waits for, and an export status page, which has
+no such line, says it in the notice ("The scheduler makes it within a few
+minutes when the campaign's dates haven't passed and the parish data from
+ParishSoft is up to date.")
+([#3154](https://github.com/epiphany40223/parishkit/issues/3154)).
 
 The manual code is intentionally a low-sensitivity, campaign-bound access
 mechanism. Admin and Staff already hold broader parish-data access, and the code

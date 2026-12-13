@@ -40,6 +40,10 @@ work, before the campaign starts too, and go-live doesn't change the codes. But
 going live deletes the answers given in Testing. So don't give a code to a
 Family before go-live.
 
+A new Testing campaign needs a few minutes before its codes work. Until then
+the page says its Testing rehearsal has not started yet, and **Open form** is
+greyed with the reason. Reload the page a few minutes later.
+
 ## See how mail reaches a Family {#reach}
 
 **Campaign mail can reach** says whether a Family gets campaign email, postal

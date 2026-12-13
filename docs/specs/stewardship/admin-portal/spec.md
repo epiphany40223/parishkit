@@ -6769,7 +6769,8 @@ minutes while the campaign's end has not passed and the source population is
 current, and
 the campaign's Family links, and the page says which is missing. Without
 the rehearsal it says "This campaign's Testing rehearsal has not started
-yet", and what it waits for. Without the links it says "This campaign's
+yet", and what it waits for; the Campaign Family directory and
+[Open form](../reports/spec.md#open-form) give the same reason then. Without the links it says "This campaign's
 Family links are not made yet, so no Family test can be sent. A full
 ParishSoft refresh makes them.", with a **Refresh from ParishSoft** link,
 and the unavailable Send gives the same reason
