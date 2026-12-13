@@ -504,10 +504,13 @@ A file of Testing answers is never taken for a real one:
   in a queued one (`financial-testing.xlsx`).
 - **The file** has the detail **Testing mode**, "Testing answers: this file
   was made from a Testing rehearsal. Going live deletes these answers, so
-  never use them as real ones." It is the CSV's first row, before a blank
-  row and the table; a row on the XLSX's Report information sheet (and above
-  the table of a queued report's sheet); and a line in the footer of every
-  PDF page. The directory's files keep their own detail
+  never use them as real ones." In the CSV it is the first row, before a
+  blank row and the table; a CSV that opens with header rows (Financial
+  stewardship's and the response dashboard's Report, Families counted and
+  Source as of) has it as their last one. It is also a row on the XLSX's
+  Report information sheet (and above the table of a queued report's sheet)
+  and a line in the footer of every PDF page. The directory's files keep
+  their own detail
   ([Testing responses](#response-filters)).
 - **Its audit entries** record `report_mode` `testing`. A Production file,
   its name and its audit entries are as they were; only the directory's

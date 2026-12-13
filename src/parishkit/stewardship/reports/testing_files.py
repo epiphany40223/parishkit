@@ -3,10 +3,12 @@
 While the site is in Testing mode every export works, and holds the current
 rehearsal's answers (the answers that count now). Such a file must never be
 taken for a real one, so its name says ``testing`` and the file says it was
-made in Testing mode: the CSV and the first lines of an XLSX's table in a
-"Testing mode" row, the XLSX also on its "Report information" sheet and the
-PDF in the footer of every page (``PdfFrame.note``). A Production file says
-nothing and is exactly as before.
+made in Testing mode, in a "Testing mode" row: the CSV's first row, or the
+last of the header rows above the table in a report whose CSV has them
+(Financial stewardship, the Response dashboard); the same place above a
+queued XLSX's table, and every XLSX's "Report information" sheet; and the
+footer of every PDF page (``PdfFrame.note``). A Production file says nothing
+and is exactly as before.
 
 A stored export (a queued one) also carries the rehearsal in its request's
 and its capture's parameters (``marker``): the capture reads that
