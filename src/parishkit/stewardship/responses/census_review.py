@@ -90,6 +90,7 @@ from .models import (
     ProposedChange,
     open_additions,
 )
+from .open_answers import answers_open
 from .publication import MEMBER_FIELDS, encode_member_value
 
 # A review may start only while the change is open: never while it is queued
@@ -720,7 +721,9 @@ def decide_census_changes(
     from which each change's own key is derived (``bulk_key_for``), so a
     repeated post records nothing more. ``value`` is Edit's raw value, one
     change only; ``member`` is the ParishSoft Member ID typed for Entered by
-    hand on one New Member (#1749), or None. Every change is locked in
+    hand on one New Member (#1749), or None. Each change must be one whose
+    answer may be reviewed now (``open_answers``: live, or the current
+    Testing rehearsal's, #3151). Every change is locked in
     primary-key order first, in one work transaction (as the publish worker
     locks), and recorded exactly as its own icon would record it (its own
     review or resolution row, version and audit event). They must all
@@ -754,7 +757,7 @@ def decide_census_changes(
         proposals = list(
             ProposedChange.objects.select_for_update(of=("self",))
             .select_related("submission__campaign__active_configuration")
-            .filter(pk__in=list(versions), submission__mode="live")
+            .filter(answers_open("submission__"), pk__in=list(versions))
             .order_by("pk")
         )
         if len(proposals) != len(versions):

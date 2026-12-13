@@ -155,7 +155,7 @@ def home_label(principal):
     return _("My review work") if lands_here(principal) else _("Home")
 
 
-def read_counts(principal, campaign_id):
+def read_counts(principal, campaign_id, scope=None):
     """This module's counts by stage value, for the streams this person reviews.
 
     Returns ``{stream: {stage value: count}}`` (Not seen in ParishSoft under
@@ -165,6 +165,10 @@ def read_counts(principal, campaign_id):
     (``FLAG_STREAMS`` outside ``COUNTED``) maps to an empty dict; ``panels``
     adds the menu's (see the module docstring). A stream whose count could
     not be read maps to None, and its cards show no number for it.
+    ``scope`` is the answers that count now (live ones when None, #3151): in
+    Testing mode Census changes and Ministry requests count the current
+    rehearsal's; the other streams' Testing answers can't be reviewed yet,
+    so they count none.
 
     The counts only decorate the landing, so a failure must never take the
     page (or Admin Home) down, as the menu's own counts never do: a database
@@ -178,12 +182,14 @@ def read_counts(principal, campaign_id):
     flags = read_flags(principal)
     counts = {}
     if any(flags.values()):
-        counts = _guarded(flags, lambda: settle(_read(flags, principal, campaign_id)))
+        counts = _guarded(
+            flags, lambda: settle(_read(flags, principal, campaign_id, scope))
+        )
     leader = None
     if leads_ministries(principal):
         from parishkit.stewardship.reports.ministry_followup import my_ministries
 
-        leader = my_ministries(campaign_id, principal)
+        leader = my_ministries(campaign_id, principal, scope)
     return {**counts, "leader": leader}
 
 
@@ -238,25 +244,28 @@ def _guarded(flags, read):
 def parameters(flags):
     """``COUNTS``' own flag parameters (``review_<flag>``) for ``flags``.
 
-    ``campaign``, ``viewer``, ``roster_filters`` and ``roster_outcomes`` are
-    the caller's: the menu's statement passes the same values under those
-    names.
+    ``campaign``, ``viewer``, ``roster_filters``, ``roster_outcomes`` and the
+    answers scope (``census_changes.answers_parameters``) are the caller's:
+    the menu's statement passes the same values under those names.
     """
     return {f"review_{flag}": bool(flags.get(flag)) for flag in COUNTED}
 
 
-def _read(flags, principal, campaign_id):
+def _read(flags, principal, campaign_id, scope=None):
     """Run ``COUNTS`` and place every group in its stage; see ``read_counts``."""
+    from parishkit.stewardship.reports.census_changes import answers_parameters
     from parishkit.stewardship.reports.ministry_followup import (
         FollowupQuery,
+        followup_counts,
         selection_filters,
     )
     from parishkit.stewardship.workflows.roster import ROSTER_OUTCOMES
 
     with connection.cursor() as cursor:
         cursor.execute(
-            statement(),
+            followup_counts(statement(), scope),
             parameters(flags)
+            | answers_parameters(scope)
             | {
                 "campaign": campaign_id,
                 "viewer": principal.identity,
@@ -401,7 +410,9 @@ def observe(principal, store, *, page=False):
             )
             # The chrome reads the current campaign too; give it this row.
             config.current_campaign = campaign
-        counts = read_counts(principal, campaign.pk) if campaign else {}
+        # The answers that count now, which every count here is of (#3151).
+        scope = counted_now(campaign.pk, config.mode) if campaign else None
+        counts = read_counts(principal, campaign.pk, scope) if campaign else {}
         review = {
             "campaign": campaign,
             "counts": counts,
@@ -410,7 +421,7 @@ def observe(principal, store, *, page=False):
             "testing": False,
         }
         if page and campaign and is_leader_page(principal):
-            review["testing"] = counted_now(campaign.pk, config.mode).mode == "testing"
+            review["testing"] = scope.mode == "testing"
             if not review["testing"]:
                 review["pdf_limit"] = leader_pdf_limit(campaign.pk, principal)
         return config, review, database_now()

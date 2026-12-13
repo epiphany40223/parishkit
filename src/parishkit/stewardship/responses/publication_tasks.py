@@ -59,6 +59,7 @@ from parishkit.stewardship.storage import StorageInvariantError
 
 from .accepted_base import with_accepted_base
 from .models import ProposedChange
+from .open_answers import answers_open
 from .publication import PLANNABLE_EXECUTIONS, plan_entity
 from .publication_gateway import ContactGatewayError
 from .publication_models import (
@@ -213,15 +214,17 @@ def _request_binding(execution):
 def approved_changes(campaign_id):
     """Every open, approved, Automatic Member change of the campaign.
 
-    The changes a preflight considers, from the campaign's live responses:
+    The changes a preflight considers, from the campaign's live responses,
+    or its current Testing rehearsal's (``open_answers``, #3151), whose plan
+    is marked Testing and never written:
     the review pipeline's Ready to update changes and the accepted ones in
     Conflict, which hold their Member back. Preflight and the Update
     ParishSoft page's waiting count (#528, #1688) both leave out those whose
     Member left the Family (``publication_plans.unlisted_changes``, #1738).
     """
     return ProposedChange.objects.filter(
+        answers_open("submission__"),
         submission__campaign_id=campaign_id,
-        submission__mode="live",
         entity_kind="member",
         handling="api",
         decision="approved",
@@ -247,8 +250,8 @@ def publication_running(campaign_id):
 def _preflight_scope():
     """The campaign, promoted snapshot, organization and changes to plan.
 
-    The changes are every open, approved, Automatic Member change from a
-    live response in the current campaign; they are grouped by Member. A
+    The changes are every open, approved, Automatic Member change of the
+    current campaign (``approved_changes``); they are grouped by Member. A
     change whose Member the promoted data no longer lists, active and
     living, in that change's Family (``unlisted_changes``, #1738) is left
     out: it stays open and unplanned, and its Member is not read for it.

@@ -40,8 +40,9 @@ If it says “Nothing matches these filters.”, or that there are more than 5,0
 pages, change the filters. Then choose **Start** again.
 
 In [Testing mode](help:glossary#testing-mode), with a Testing rehearsal, you
-can't start a review yet, and the page says so. The review lists still show
-the Testing answers.
+can't start a review yet, and the page says so. The review lists show the
+Testing answers instead. You can't start one while going live is under way
+either.
 
 ## Go through the pages {#pages}
 

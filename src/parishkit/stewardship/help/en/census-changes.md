@@ -106,7 +106,9 @@ choose **Withdraw** on its row.
 
 While the site is in [Testing mode](help:glossary#testing-mode) and the
 campaign has a Testing rehearsal, the list shows that rehearsal's changes,
-and a notice above the table says so. Going live deletes them. You can't
-decide or export Testing changes yet, so their rows have no action buttons,
-and **Update ParishSoft** is greyed out: Testing changes are never written
-to ParishSoft.
+and a notice above the table says so. Decide them as you would live ones, to
+practise.
+
+**Update ParishSoft** checks ParishSoft and shows what it would update, but
+nothing is written there. Going live deletes the Testing changes and every
+decision made on them. You can't export them yet.

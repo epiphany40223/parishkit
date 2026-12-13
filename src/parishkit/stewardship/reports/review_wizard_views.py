@@ -58,6 +58,7 @@ from parishkit.stewardship.accounts.role_refusal import signed_out
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 from parishkit.stewardship.accounts.sessions import authenticated_admin
 from parishkit.stewardship.audit.schemas import Outcome
+from parishkit.stewardship.campaigns.credential_models import CampaignCredentialState
 from parishkit.stewardship.campaigns.models import Campaign
 from parishkit.stewardship.observability import Event, emit_failure
 from parishkit.stewardship.pipeline import Stage
@@ -87,6 +88,10 @@ PAGE_TEMPLATE = "stewardship/review-wizard-page.html"
 NOTHING = "Nothing matches these filters."
 TOO_MANY = (
     "This selection has more than 5,000 pages. Narrow the filters, then start again."
+)
+GOING_LIVE = (
+    "Going live is under way, so a review can't be started until it finishes "
+    "or is stopped."
 )
 # Which navigation control a move came from, so the page it opens puts focus
 # on the same control (the address's ``from``, a closed word).
@@ -320,7 +325,10 @@ def _start_run(request, campaign_id, store, offered):
     (unfinished runs are never offered again, R52 Part W; an open tab on
     one says it is no longer open). A selection with nothing in it, or with
     more than 5,000 pages, draws the start page again with its words and
-    starts nothing, leaving the earlier runs as they are.
+    starts nothing, leaving the earlier runs as they are. So does a start
+    while the go-live gate is closed (409): go-live's cleanup has listed the
+    runs it deletes, and one added now would stop it (#3151; the run's own
+    guard refuses it too, and settles a race).
     """
     stream, mode, sort, values, stored = parse_start(request.POST, offered)
     principal = stream.principal(request, store)
@@ -342,6 +350,10 @@ def _start_run(request, campaign_id, store, offered):
             subjects, note, status = None, TOO_MANY, 400
         if subjects == []:
             note = NOTHING
+        if CampaignCredentialState.objects.filter(
+            campaign_id=campaign_id, go_live_gate=True
+        ).exists():
+            subjects, note, status = None, GOING_LIVE, 409
         if subjects:
             ReviewRun.objects.filter(
                 user_id=principal.identity, campaign_id=campaign_id, finished_at=None

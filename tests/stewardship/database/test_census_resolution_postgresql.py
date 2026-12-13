@@ -19,6 +19,10 @@ import pytest
 from django.db import DatabaseError, IntegrityError, connection, transaction
 
 from parishkit.stewardship.audit.models import AuditContext, AuditEvent
+from parishkit.stewardship.campaigns.rehearsals import (
+    invalidate_rehearsal,
+    release_rehearsal_gate,
+)
 from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.responses.census_review import (
@@ -438,14 +442,19 @@ def test_leaders_testing_responses_and_gated_campaigns_are_refused(
     assert b'name="resolve"' not in body and b"census-enter-dialog" not in body
 
 
-def test_testing_responses_take_no_resolution(response_service):
-    """A Testing-mode response's proposals are refused by the service and SQL."""
+def test_an_ended_rehearsals_responses_take_no_resolution(response_service):
+    """A Testing response's proposals are refused by the service and SQL once
+    its rehearsal ended (#3151; while it is open, see
+    ``test_testing_review_actions_postgresql.py``)."""
     harness = response_service
     start(harness)
     submit_live(harness)
     admin = user("admin@example.org").pk
     home = ProposedChange.objects.get(field="home_address")
     assert home.submission.mode != "live"
+    campaign_id = harness.campaign.pk
+    invalidate_rehearsal(campaign_id=campaign_id, admit=lambda *args: True)
+    release_rehearsal_gate(campaign_id=campaign_id, admit=lambda *args: True)
     with pytest.raises(ProposedChange.DoesNotExist):
         resolve(harness, admin, home, "entered")
     with pytest.raises((IntegrityError, DatabaseError)):

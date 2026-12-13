@@ -513,7 +513,7 @@ def test_no_review_is_started_on_testing_answers(rehearsals, google):
             ("information", str(sent.pk)),
         )
     ]
-    words = b"Testing answers can&#x27;t be reviewed yet"
+    words = b"Testing answers can&#x27;t be reviewed one at a time yet"
     start = {"mode": "basic", "sort": "name", "start": "1"}
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
         response, body = get(admin, START)

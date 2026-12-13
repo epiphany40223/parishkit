@@ -14,7 +14,8 @@ follow the other campaign report pages (the response dashboard's
 ``response_dashboard``, say). The page shows the answers that count now
 (``counted_now``, #3151): while the site is in Testing mode with an active
 rehearsal, that rehearsal's Testing records, with a notice above the tabs
-and no row actions on them yet; otherwise Production records. That
+(row actions on the Family and Member tabs only, so far); otherwise
+Production records. That
 replaced #1570's Production records only (the Administrator's rule of
 2026-12-12). The page has no mode choice, so a ``mode`` in the address is
 refused like any unknown filter. Its in-place reads send the answers the
@@ -383,8 +384,9 @@ def hub_reads(campaign, family, census, chosen, *, principal, parish_name, scope
     each None when its tab is not the chosen one. A tab whose stream the
     reader's role may not see reads nothing (both hub roles may, today).
     ``scope`` is the answers that count now (``counted_now``; live ones when
-    None). Testing answers are shown without row actions (#3151): the
-    review services do not accept them yet, so none is read or offered.
+    None). A Testing request offers the actions a live one does (#3151); a
+    Testing pledge, limitation or Additional information answer none yet, so
+    none is read or offered.
     """
     scope = scope or ResponseScope(campaign.pk)
     testing = scope.mode == "testing"
@@ -406,10 +408,8 @@ def hub_reads(campaign, family, census, chosen, *, principal, parish_name, scope
     unread = {"unsubmitted", "joined"}
     if subject is not None and subject.mark not in unread and "ministry" in modules:
         rows = read_member_ministry(campaign.pk, family.pk, subject.entity, scope)
-        reads["hub_ministry"], reads["hub_ministry_actions"] = (
-            (rows, None)
-            if testing
-            else ministry_tab(campaign.pk, rows, subject.key, principal)
+        reads["hub_ministry"], reads["hub_ministry_actions"] = ministry_tab(
+            campaign.pk, rows, subject.key, principal, scope
         )
     if (
         chosen == "financial"
@@ -789,9 +789,11 @@ def timeline(request, campaign_id, family_id):
             chosen = hub_tabs("", parameters, sections, census).selected
             # The chosen census tab's row actions (#2064): its changes as
             # Census changes reads and decorates them, read only while that
-            # tab is drawn. Testing answers offer none yet (#3151).
-            if census is not None and not testing:
-                census = census_tab(campaign_id, family.pk, census, chosen, principal)
+            # tab is drawn, Testing answers' too (#3151).
+            if census is not None:
+                census = census_tab(
+                    campaign_id, family.pk, census, chosen, principal, scope
+                )
             records = read_timeline(
                 scope,
                 family.pk,

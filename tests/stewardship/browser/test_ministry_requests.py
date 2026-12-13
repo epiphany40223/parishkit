@@ -57,8 +57,8 @@ def test_ministry_requests_fit_the_window_and_pass_axe(
 def test_testing_requests_show_a_leader_only_published_details(
     page, component_origin, axe_source, width
 ):
-    """#3151: a Testing rehearsal's requests, as a Ministry leader sees them,
-    read-only under the shared notice, with one line where the contact
+    """#3151: a Testing rehearsal's requests, as a Ministry leader sees and
+    decides them under the shared notice, with one line where the contact
     details are saying unpublished ones aren't shown: under the list's
     notice and in a request page's Contact details. Both pages fit a 320 px
     phone and are accessible."""
@@ -78,9 +78,9 @@ def test_testing_requests_show_a_leader_only_published_details(
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.evaluate(axe_source)
         assert page.evaluate(AXE) == [], path
-    assert page.locator("#followup-save").is_disabled()
+    assert page.locator("#followup-save").is_enabled()
     page.goto(component_origin + TESTING)
-    assert page.locator("[data-row-action], [data-select-row]").count() == 0
+    assert page.locator("[data-row-action]").count() > 0
     assert page.locator("#followup-export-buttons button:enabled").count() == 0
 
 

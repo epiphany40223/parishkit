@@ -93,8 +93,8 @@ def test_no_review_can_be_started(page, component_origin, axe_source, width):
     notice = page.locator("#review-start-testing")
     has_text(
         notice,
-        "Testing answers can't be reviewed yet, so there is nothing to review "
-        "one at a time. The Review work lists show them.",
+        "Testing answers can't be reviewed one at a time yet. The Review work "
+        "lists show them.",
     )
     assert page.locator("#review-wizard-start").count() == 0
     assert_fits(page, notice, width)

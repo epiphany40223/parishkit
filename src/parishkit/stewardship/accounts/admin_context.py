@@ -122,7 +122,7 @@ def portal_chrome(request):
     if back and back["label"] == admin_navigation.PAGES["index"].label:
         back = back | {"label": home_label}
     # The open counts leave their counts by stage on the request too.
-    open_counts = _open_counts(request, actor, items, campaign)
+    open_counts = _open_counts(request, actor, items, campaign, configuration.mode)
     attach_counts(
         sections, open_counts, getattr(request, "_stewardship_open_stages", {})
     )
@@ -724,7 +724,7 @@ def attach_counts(sections, counts, stages=None):
                 entry["entry_count"] = counts.get(ENTRY_COUNT) if entry["url"] else None
 
 
-def _open_counts(request, actor, items, campaign):
+def _open_counts(request, actor, items, campaign, mode="production"):
     """Open item counts for the menu's queue entries, by entry name (#585).
 
     Only an entry the viewer's menu offers as a link right now gets a count,
@@ -733,6 +733,12 @@ def _open_counts(request, actor, items, campaign):
     kept on the request, so another render of the chrome in the same
     request reuses it.
     A count is never cached longer: a stale number misleads in a work queue.
+
+    ``mode`` is the site's. In Testing mode Census changes and Ministry
+    requests count the current rehearsal's answers, the ones their pages
+    list (``response_dashboard.counted_now``, #3151; one small epoch read,
+    then only). The other queues' Testing answers can't be reviewed yet, so
+    those count live answers, of which a draft has none.
 
     A view that already read the To enter by hand count for this request
     (Data to fix in ParishSoft, #2113) leaves it on
@@ -785,6 +791,7 @@ def _open_counts(request, actor, items, campaign):
                     review,
                     roster=known is UNREAD,
                     downloaded=request_downloaded(request),
+                    mode=mode,
                 )
         except DatabaseError as error:
             _record_open_counts_failure(error)
@@ -813,6 +820,7 @@ def _read_open_counts(
     followup=True,
     roster=True,
     downloaded=None,
+    mode="production",
 ):
     """Run ``OPEN_COUNTS`` for the ``offered`` entries; see ``_open_counts``.
 
@@ -830,6 +838,7 @@ def _read_open_counts(
 
     ``downloaded`` is the request's shared ParishSoft download check
     (``request_downloaded``), asked only when the Pledges count is read.
+    ``mode`` is the site's, which chooses the answers counted.
     """
     from parishkit.stewardship.reports import (
         census_changes,
@@ -839,23 +848,31 @@ def _read_open_counts(
     from parishkit.stewardship.reports.limitations import LimitationsQuery
     from parishkit.stewardship.reports.ministry_followup import (
         FollowupQuery,
+        followup_counts,
         in_scope,
         selection_filters,
     )
+    from parishkit.stewardship.reports.response_dashboard import counted_now
     from parishkit.stewardship.workflows.roster import ROSTER_OUTCOMES, can_tick
+
+    # The answers that count now (#3151); None for live ones, asked of the
+    # database only in Testing mode.
+    scope = counted_now(campaign.pk, mode) if mode == "testing" else None
+    testing = scope is not None and scope.mode == "testing"
 
     # The menu offers Census changes only to those who may read it; checking
     # the page's own capability again keeps the count from ever reaching
     # anyone else, whatever the caller passes.
     census = "census_changes" in offered and allows(actor, Capability.VIEW_CENSUS)
     # Likewise the To enter by hand count, which only Administrators and
-    # Staff see (can_tick), and only past go-live (ROSTER_STATES).
+    # Staff see (can_tick), and only past go-live (ROSTER_STATES) or while a
+    # rehearsal's requests are reviewed.
     asked = roster
     roster = (
         roster
         and "ministry_report" in offered
         and can_tick(actor)
-        and getattr(campaign, "state", None) in ROSTER_STATES
+        and (testing or getattr(campaign, "state", None) in ROSTER_STATES)
     )
     # Pledges' own admission (FINANCIAL_DETAIL), checked again, for its own
     # count and Limitations' Cannot contribute part.
@@ -875,8 +892,9 @@ def _read_open_counts(
         )
     with connection.cursor() as cursor:
         cursor.execute(
-            sql,
-            {
+            followup_counts(sql, scope),
+            census_changes.answers_parameters(scope)
+            | {
                 "census": census,
                 "information": "information_queue" in offered,
                 "ministry": followup and "ministry_report" in offered,

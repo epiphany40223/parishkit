@@ -14,6 +14,7 @@ from parishkit.stewardship.audit.schemas import Action, ActorKind, Outcome
 from parishkit.stewardship.audit.services import record_action
 from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.reports.export_services import admit_campaign
+from parishkit.stewardship.responses.open_answers import answers_open
 from parishkit.stewardship.storage import StaleRecordError
 from parishkit.stewardship.web.content import bounded_text
 from parishkit.stewardship.web.contracts import check_version
@@ -209,8 +210,10 @@ def write_revision(actor_id, target, intent, request_key, system):
 
 
 def _targets(store, actor_id, versions, *, gone_ok=False):
-    """Lock live requests in one stable order and authorize each Ministry.
+    """Lock requests in one stable order and authorize each Ministry.
 
+    Each must be one whose answer may be reviewed now: live, or the current
+    Testing rehearsal's (``open_answers``, #3151); any other reads as unknown.
     Then refuse the whole edit if any request's Member is no longer in
     ParishSoft (#1217, ``MemberNotInSource``): read after the locks and the
     scope check, so it names only a request the actor may edit. ``gone_ok``
@@ -221,7 +224,7 @@ def _targets(store, actor_id, versions, *, gone_ok=False):
     rows = list(
         MinistryRequest.objects.select_for_update(of=("self",))
         .select_related("submission")
-        .filter(pk__in=versions, submission__mode="live")
+        .filter(answers_open("submission__"), pk__in=versions)
         .order_by("pk")
     )
     if len(rows) != len(versions):
