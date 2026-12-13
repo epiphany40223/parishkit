@@ -373,7 +373,8 @@ A Family participates on the campaign-local date, resolved with the Campaign's
 immutable timezone snapshot, of its first live submission version. Repeat
 submissions never increase or move that count. Testing
 submissions are excluded everywhere except the Admin views of a site in
-Testing mode, where the site's mode decides which responses are shown.
+Testing mode, where the site's mode decides which responses are shown
+([answers that count now](#answers-that-count-now)).
 
 The population scope (`scope`) is `historical` or `current`, labelled as the
 shared rule says. **Current** is the pages' default (the Administrator,
@@ -407,6 +408,44 @@ requires at least one such address not currently suppressed after permanent
 provider refusal. Statistics name these as separate populations; the
 no-deliverable-email report complements the deliverable count and explains
 invalid, absent, and suppressed head email without showing credential/link data.
+
+### Answers that count now
+
+The Administrator's rule (2026-12-12,
+[#3151](https://github.com/epiphany40223/parishkit/issues/3151)): in
+Testing mode most of the system works, so that staff can test it fully;
+only effects seen outside it are held back (nothing is written to
+ParishSoft, and campaign mail goes to the Testing recipient). It replaced
+"Testing responses are for Administrators only"
+([#477](https://github.com/epiphany40223/parishkit/issues/477), kept on
+2026-10-31) and "the Timeline shows Production records only" (#1570).
+
+One rule chooses whose answers a page reads: **the answers that count
+now**. While the site is in Testing mode and the campaign has an active
+rehearsal, they are that rehearsal's Testing answers (mode `test` and that
+rehearsal epoch); in every other case they are the live answers (mode
+`live`, no epoch). The rule is defined once (`response_metrics.counted_scope`,
+read by `response_dashboard.counted_now`), and every page that follows it
+reads through that one scope, chosen once per page, so a page, count or
+file never mixes Testing and live answers. Everyone who may open the page
+sees them; no page has a Testing or Production control of its own
+([#2324](https://github.com/epiphany40223/parishkit/issues/2324)). A page
+that shows Testing answers says so. Go-live deletes the Testing
+submissions, census changes and Ministry requests
+([Production-transition cleanup](../background-processing/spec.md#production-transition-cleanup)).
+
+These follow the rule today: the [response dashboard](#response-dashboard),
+the [Campaign Family directory](#response-filters), the Family hub
+([Timeline](#timeline)) and Home's Responses tiles
+([Home page](../admin-portal/spec.md#home-page)). The review worklists,
+Financial stewardship, report and Ministry leader emails and the campaign
+comparison still read live answers only, as their own sections say, until
+the later slices of #3151 bring them in.
+
+**Rejected:** writing Testing answers as live ones (go-live could no
+longer tell which to delete), and a Testing/Production switch on each
+page (the site's mode already decides, and a reader could be looking at
+the wrong one).
 
 ## Participation graph
 
@@ -1058,8 +1097,8 @@ its buckets and send markers, is gone (Administrator, 2026-12-07; [#2780](https:
 
 ### Response dashboard
 
-**Access:** Admin and Staff (`CAMPAIGN_REPORT`); Testing responses are
-shown to Administrators only.
+**Access:** Admin and Staff (`CAMPAIGN_REPORT`), Testing responses
+included ([answers that count now](#answers-that-count-now)).
 
 `/admin/reports/responses/` is the campaign's one response report
 ([#1537](https://github.com/epiphany40223/parishkit/issues/1537), which
@@ -1147,11 +1186,11 @@ responses are shown follows the site's mode, never the page
 removed the page's Responses shown choice): in Production mode the page
 reads live responses and Production mail; in Testing mode, while the
 campaign has an active rehearsal, it reads that rehearsal epoch and is
-labelled as Testing, for Administrators only, since Testing responses
-appear only in Admin testing views
-([#477](https://github.com/epiphany40223/parishkit/issues/477); kept by the
-Administrator, 2026-10-31): Staff see the live responses in either mode,
-as they did before. Testing mode with no rehearsal to read shows the live
+labelled as Testing, for every reader, Staff included: the
+[answers that count now](#answers-that-count-now) (the Administrator,
+2026-12-12, which replaced
+[#477](https://github.com/epiphany40223/parishkit/issues/477)'s
+Administrators only). Testing mode with no rehearsal to read shows the live
 responses, as Production mode does, and as the directory's
 [Testing responses](#response-filters) do. The statistics, the daily chart and the
 export count Production responses only, so in Testing mode the page shows
@@ -1225,8 +1264,8 @@ invited but never opened, submitted more than once, and ParishSoft data to
 check) were removed
 ([#933](https://github.com/epiphany40223/parishkit/issues/933)). The
 [Campaign Family directory's Response filters](#response-filters)
-are the only way to list those Families, in Production and (for
-Administrators) Testing, with Family codes, contact details and the queued
+are the only way to list those Families, in Production and Testing, with
+Family codes, contact details and the queued
 CSV, XLSX and PDF export (the Response dashboard's Lists of Families links
 into them were removed with that panel,
 [#1537](https://github.com/epiphany40223/parishkit/issues/1537)). Per the Administrator's rule against legacy
@@ -1360,19 +1399,34 @@ this Family who are users** when there are any (each linking the user's
 Admin activity, which stays on that Administrator-only page), and the
 timeline table described next.
 
-**Records shown.** The page shows Production records only: there is no
-Production or Testing control (the Administrator's decision on #1570), and a
-`mode` in the address is refused as an invalid filter (400). While a
-rehearsal is active in Testing mode, Testing responses are shown to
-Administrators on the
-[response dashboard](#response-dashboard) and, per Family, on the
-[Campaign Family directory](#response-filters). Emails,
-submissions, form opens and the engagement record carry their mode. A
+**Records shown.** The page shows the
+[answers that count now](#answers-that-count-now)
+([#3151](https://github.com/epiphany40223/parishkit/issues/3151), which
+replaced #1570's Production records only): while the site is in Testing
+mode and the campaign has an active rehearsal, every tab (the summary and
+timeline, the Family and Member tabs, Financial stewardship and
+Additional) reads that rehearsal's records, for Staff as for
+Administrators; otherwise Production records. The scope is chosen once per
+page view and passed to every read, so a page never mixes the two. There
+is no Production or Testing control, and a `mode` in the address is
+refused as an invalid filter (400). While it shows Testing records, a
+warning notice above the tabs says "Testing answers: everything on this
+page comes from the campaign's current Testing rehearsal, and going live
+deletes it. Testing answers can't be reviewed yet." Its rows then offer no
+[row action](../admin-portal/spec.md#hub-row-actions): the review services
+accept live answers only until #3151's later slices, so none is read or
+drawn. Go-live deletes the rehearsal's records, after which the page shows
+nothing of them. The [export](#timeline-export) stays Production records
+in either mode, and in Testing its tip says so. Emails,
+submissions, form opens and the engagement record carry their mode (and a
+Testing one its rehearsal epoch). A
 sign-in is the durable `family_login` audit event, which
-carries no mode, so it is shown only when the system was in Production at
-that instant (from the runtime mode transitions); a sign-out or session end
+carries no mode, so it is shown only when the system was in the page's
+mode at that instant (from the runtime mode transitions, and for Testing
+within the rehearsal's lifetime); a sign-out or session end
 belongs to the Family session its sign-in started, so it is shown exactly
-when that sign-in is.
+when that sign-in is. The empty states are true in either mode: a Family
+with no response in the mode shown "has not submitted" its answers yet.
 
 **Timeline table.** A [shared Admin table](../ui-conventions/spec.md#admin-tables)
 with one row per line and the columns When, What happened and Details. It
@@ -1959,8 +2013,12 @@ longer download it. The status page, download, Retry, Cancel and the short
 download window are the shared
 [point-in-time](../operations/spec.md#point-in-time-exports) lifecycle's.
 The request records `export_requested` with its line count, and the download
-`export_downloaded`, never a name, code or line of text. The page no
-longer offers Testing records (#1570).
+`export_downloaded`, never a name, code or line of text. The export
+offers no Testing records: while the page shows Testing records
+([records shown](#timeline), #3151) its tip says the file holds the
+Production timeline, not the Testing records shown. (A Testing capture
+would need the capture trigger, which admits one for an Administrator
+only, migration 0144, opened to Staff by a new forward migration.)
 
 ## Additional information
 
@@ -2508,11 +2566,14 @@ it can also include an active Family with no campaign record, which the old
 site's mode, never a choice on the page
 ([#2324](https://github.com/epiphany40223/parishkit/issues/2324), which
 removed the Administrators' Responses shown switch, as on the
-[response dashboard](#response-dashboard)): in Testing mode, while the
-campaign has an active rehearsal, the page reads that rehearsal for an
-Administrator; otherwise (Production mode, Testing mode with no rehearsal
-to read, or a Staff reader, since Testing responses stay for
-Administrators only, as before) it reads the live responses. A `mode` in a link or a
+[response dashboard](#response-dashboard)): it reads the
+[answers that count now](#answers-that-count-now). In Testing mode, while
+the campaign has an active rehearsal, the page reads that rehearsal for
+every reader, Staff included (#3151, which replaced Administrators only);
+otherwise (Production mode, or Testing mode with no rehearsal to read) it
+reads the live responses. The view admits its mode again inside the read
+guard, so a page whose site left Testing (or whose rehearsal ended) while
+it was being read is refused rather than shown. A `mode` in a link or a
 form posted to the page is refused (400) like any unknown field, and the
 page's own links and forms never send one there; its export form still
 names the mode and the rehearsal it showed (below). Testing rehearsal reads the campaign's active rehearsal
@@ -2526,9 +2587,11 @@ the rehearsal epoch the page read, and the export's selection pins that
 epoch: if it is no longer the campaign's active rehearsal when the export
 is queued, the export is refused (409) and nothing is made, so the file
 never holds a later rehearsal than the page showed; a page drawn without a
-rehearsal exports live responses. A Testing export is admitted
-for Administrators only, in either site mode (queuing, downloading and
-retrying alike); a Staff member asking for one is refused (403). Its
+rehearsal exports live responses. A Testing export needs no role of its
+own, since it is the page's view: anyone the directory's exports admit
+(they need Family codes, so the Family pledges designation, #3018) queues,
+downloads and retries it as a Production one (#3151; Administrators only
+before). Its
 columns are the Production file's. Its XLSX and PDF report
 details add **Responses shown: Testing rehearsal**; a CSV has no report
 details, so the downloaded file's name says it instead

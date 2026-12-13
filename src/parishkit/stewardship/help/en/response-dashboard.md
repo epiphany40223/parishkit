@@ -46,8 +46,8 @@ the tiles and every row of the daily table. The buttons wait until a complete
 chart is ready. The file downloads on this page, and a line under the buttons
 explains a delay or a refusal.
 
-## In Testing mode {#testing roles=administrator}
+## In Testing mode {#testing}
 
 While the site is in [Testing mode](help:glossary#testing-mode) and the
-campaign has a Testing rehearsal, you see the rehearsal's responses. Staff
-still see the live ones. Only the step tiles show until Production.
+campaign has a Testing rehearsal, everyone sees the rehearsal's responses.
+Only the step tiles show until Production.

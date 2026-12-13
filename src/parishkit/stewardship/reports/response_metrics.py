@@ -190,6 +190,26 @@ class ResponseScope:
         return MODES[self.mode][1]
 
 
+def counted_scope(campaign_id, site_mode, epoch):
+    """The answers that count now (#3151): one ``ResponseScope``, chosen once.
+
+    ``site_mode`` is the site's mode ("testing" or "production") and
+    ``epoch`` the campaign's active rehearsal epoch (None without one). In
+    Testing mode with an active rehearsal, the answers that count are that
+    rehearsal's Testing answers; in every other case, the live ones. The
+    Administrator's rule (2026-12-12): in Testing, staff test the whole
+    system on Testing answers, and only effects seen outside it are held
+    back. Every page that shows answers reads through this one scope, so a
+    page never mixes Testing and live answers, and none offers a mode
+    choice of its own (#2324). Testing answers are never written as live
+    ones: go-live could no longer tell which to delete. The database read
+    is ``response_dashboard.counted_now``.
+    """
+    if site_mode == "testing" and epoch is not None:
+        return ResponseScope(campaign_id, "testing", epoch)
+    return ResponseScope(campaign_id)
+
+
 @dataclass(frozen=True)
 class FamilyResponse:
     """One Family's funnel instants as they stood at the metrics' ``as_of``.

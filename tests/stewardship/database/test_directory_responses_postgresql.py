@@ -584,8 +584,9 @@ def test_directory_testing_mode_reads_the_rehearsal(
     Testing list's length for an Administrator; the page is labelled,
     leaves out the Production-only Responded column and audits the mode. A
     mode in a link or form is refused (400). An export queued in Testing
-    pins the rehearsal epoch and records the mode. Staff see the live
-    responses in Testing mode too, and a Testing export is refused to them.
+    pins the rehearsal epoch and records the mode. Staff see the
+    rehearsal's responses in Testing mode too (#3151); without the Family
+    pledges designation their code export is refused, as in Production.
     """
     harness, epoch = quality_funnel
     open_form(harness)
@@ -685,8 +686,8 @@ def test_directory_testing_mode_reads_the_rehearsal(
     )
     assert requested.context["report_mode"] == "testing"
 
-    # Testing rehearsal responses stay for Administrators only (#933): in
-    # Testing mode Staff see the live responses, as before #2324.
+    # Staff see the rehearsal's responses in Testing mode too (#3151;
+    # Administrators only before, #933), as an Administrator does.
     store = harness.service.store
     staff = address("staff@example.org", roles=("staff",))
     patch = [{"operation": "add", "section": "login_rules", **staff}]
@@ -697,14 +698,14 @@ def test_directory_testing_mode_reads_the_rehearsal(
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
         response, body = read_page(browser, directory)
         assert response.status_code == 200
-        assert b"data-testing-responses" not in body
-        assert b'data-sort-column="responded"' in body
+        assert b"data-testing-responses" in body
+        assert b'data-sort-column="responded"' not in body
         assert b'id="directory-mode"' not in body
 
-    # A Testing export stays for Administrators only, in Testing mode too:
-    # Staff are refused, and an Administrator who became Staff can no
-    # longer retry theirs (authorize, before any other check), as for
-    # downloading it.
+    # Exporting the codes needs the Family pledges designation (#3018),
+    # whatever the mode: a Staff member without it is refused, and an
+    # Administrator who became such a Staff member can no longer retry
+    # theirs (authorize, before any other check), as for downloading it.
     second = address("second@example.org")
     patch = [{"operation": "add", "section": "login_rules", **second}]
     assert change(store, store.active(), uuid4(), patch).state == "applied"

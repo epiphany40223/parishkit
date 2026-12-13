@@ -929,14 +929,14 @@ def test_directory_tags_a_current_response_staff_entered():
     assert html.index("(entered by Staff)") < html.index(">Own<")
 
 
-def test_testing_mode_follows_the_site_and_is_audited():
+def test_testing_mode_follows_the_site_and_is_audited(monkeypatch):
     """The directory's mode follows the site's (#2324): no link preset or
     page address carries it, the query still holds and audits it (the
-    export form and the command line send it), and Testing stays for
-    Administrators only (#933), whatever the site's mode.
+    export form and the command line send it), and a Testing read is
+    admitted only while the site shows Testing answers, for every reader
+    (#3151; Administrators only before, #933).
     """
-    from types import SimpleNamespace
-
+    from parishkit.stewardship.reports import response_dashboard
     from parishkit.stewardship.reports.directories import admit_mode
     from parishkit.stewardship.reports.directory_views import (
         LINK_PRESETS,
@@ -958,39 +958,47 @@ def test_testing_mode_follows_the_site_and_is_audited():
     route = reverse("admin:family_directory")
     assert page_address(route, query, postal=False) == route + "?response=submitted"
     assert page_address(route, DirectoryQuery(mode="testing"), postal=False) == route
-    administrator = SimpleNamespace(roles=frozenset({"administrator"}))
-    staff = SimpleNamespace(roles=frozenset({"staff"}))
-    admit_mode(administrator, "testing")
-    admit_mode(staff, "production")
+    campaign = uuid4()
+    monkeypatch.setattr(response_dashboard, "shown_mode", lambda campaign: "testing")
+    admit_mode(campaign, "testing")
+    admit_mode(campaign, "production")
+    # Once the site no longer shows Testing answers (it left Testing mode,
+    # or the rehearsal ended), a Testing read is refused; Production never.
+    monkeypatch.setattr(response_dashboard, "shown_mode", lambda campaign: "production")
+    admit_mode(campaign, "production")
     with pytest.raises(PermissionError):
-        admit_mode(staff, "testing")
+        admit_mode(campaign, "testing")
 
 
 @pytest.mark.parametrize("site", ["production", "testing"])
 @pytest.mark.parametrize("rehearsal", [False, True])
-def test_shown_mode_is_testing_only_for_an_administrator_in_testing_mode(
+def test_shown_mode_is_testing_in_testing_mode_with_a_rehearsal(
     monkeypatch, site, rehearsal
 ):
-    """Whose responses the pages show (#2324): the site's mode decides, but
-    Testing rehearsal responses stay for Administrators only (#477, #933),
-    so Staff always see the live responses, as they did before."""
-    from types import SimpleNamespace
+    """Whose responses the pages show (#2324, #3151): the answers that count
+    now, the same for every reader: the rehearsal's in Testing mode with an
+    active rehearsal, Production otherwise. The rehearsal is read only in
+    Testing mode."""
     from uuid import UUID
 
     from parishkit.stewardship.reports import response_dashboard
 
+    reads = []
     monkeypatch.setattr(response_dashboard, "site_mode", lambda: site)
     monkeypatch.setattr(
         response_dashboard,
         "rehearsal_epoch",
-        lambda campaign_id: UUID(int=7) if rehearsal else None,
+        lambda campaign_id: (
+            reads.append(campaign_id) or (UUID(int=7) if rehearsal else None)
+        ),
     )
-    administrator = SimpleNamespace(roles=frozenset({"administrator"}))
-    staff = SimpleNamespace(roles=frozenset({"staff"}))
     testing = site == "testing" and rehearsal
-    shown = response_dashboard.shown_mode(UUID(int=1), administrator)
+    shown = response_dashboard.shown_mode(UUID(int=1))
     assert shown == ("testing" if testing else "production")
-    assert response_dashboard.shown_mode(UUID(int=1), staff) == "production"
+    scope = response_dashboard.counted_now(UUID(int=1))
+    assert scope.rehearsal_epoch_id == (UUID(int=7) if testing else None)
+    assert scope.response_mode == ("test" if testing else "live")
+    assert bool(reads) is (site == "testing")
 
 
 def test_testing_selection_pins_the_active_rehearsal(monkeypatch):
@@ -1083,11 +1091,11 @@ def test_testing_view_is_labelled_and_leaves_out_production_responses(testing):
 
 @pytest.mark.parametrize("mode", [None, "production", "testing"])
 def test_directory_exports_audit_and_admit_their_mode(monkeypatch, mode):
-    """Each directory export's audit names its mode; Testing is Admin only.
+    """Each directory export's audit names its mode; any mode downloads.
 
     Captures from before the Testing switch have no ``mode`` and are
-    Production (#933). A Staff requester (or one who stopped being an
-    Administrator) can no longer download a Testing export.
+    Production (#933). A Testing file is the page's view, so a Staff
+    requester downloads it as an Administrator does (#3151).
     """
     from types import SimpleNamespace
 
@@ -1121,7 +1129,7 @@ def test_directory_exports_audit_and_admit_their_mode(monkeypatch, mode):
     ]
     assert sanitize(ContextKind.ACTION, {"report_mode": shown})
     monkeypatch.setattr(export_services, "allows", lambda principal, need: True)
-    for roles, admitted in (({"administrator"}, True), ({"staff"}, shown != "testing")):
+    for roles, admitted in (({"administrator"}, True), ({"staff"}, True)):
         principal = SimpleNamespace(identity=requester, roles=frozenset(roles))
         monkeypatch.setattr(
             export_services,

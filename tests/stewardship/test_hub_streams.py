@@ -96,6 +96,53 @@ def test_a_ministry_state_with_no_stage_is_shown_without_one(caplog):
     assert any("hub_ministry_stage" in str(vars(item)) for item in caplog.records)
 
 
+def test_a_testing_pledge_is_worded_as_the_report_words_one(monkeypatch):
+    """A Testing pledge (#3151) is read outside the report's live-only
+    selection, then shaped by the report's own ``shape_result``: its amount
+    against ParishSoft's comparison-period pledges, its frequency with the
+    installment, and its one stage, To review, with no Edit in force."""
+    from datetime import UTC, date, datetime
+    from types import SimpleNamespace
+
+    from parishkit.stewardship.reports import financial
+    from parishkit.stewardship.reports.hub_streams import testing_pledge_result
+
+    monkeypatch.setattr(financial, "seen_configurations", lambda *args: {})
+    submitted = datetime(2026, 10, 4, 15, tzinfo=UTC)
+    found = ("p-1", "1200.00", None, "c-1", False, submitted, submitted)
+    answers = {"frequency": "monthly", "cannot_give": False, "shares": {}}
+    giving = SimpleNamespace(
+        pledge=MoneyAmount(100000),
+        contributions=MoneyAmount(90000),
+        observation=SimpleNamespace(through_date=date(2026, 9, 30)),
+    )
+    values = {
+        "financial": {k: METADATA[k] for k in ("comparison_start", "comparison_end")}
+    }
+    result = financial.shape_result(
+        testing_pledge_result(found, answers, giving, values, 1234),
+        campaign_id=CAMPAIGN.pk,
+        parish_name="Parish",
+        configuration=values | {"share_options": []},
+    )
+    tab = financial_tab(result["rows"][0], result["metadata"])
+    assert tab.pledge.addition.stage_label == "To review"
+    assert tab.pledge.addition.item is None
+    assert [(row.label, row.baseline, row.answer) for row in tab.pledge.rows[:2]] == [
+        ("Annual pledge (ParishSoft 2026)", "$1,000.00", "$1,200.00"),
+        ("Frequency", "", "Monthly ($100.00 each)"),
+    ]
+    assert tab.contributions.display == "$900.00"
+    assert tab.through == date(2026, 9, 30)
+    # Without a proven giving read the ParishSoft figures are unavailable.
+    unproven = SimpleNamespace(
+        pledge=MoneyAmount(None), contributions=MoneyAmount(None), observation=None
+    )
+    raw = testing_pledge_result(found, answers, unproven, values, 1234)
+    assert raw["rows"][0]["pledge_total"] is None
+    assert raw["metadata"]["giving_through"] is None
+
+
 def test_the_financial_tab_is_one_pledge_item():
     """The pledge's one stage, its amount against ParishSoft's, and the rest."""
     tab = financial_tab(shaped_pledge(), METADATA)
@@ -178,6 +225,31 @@ def test_the_last_tab_stages_each_yes_and_the_current_item():
     assert [row.label for row in tab.subject.rows] == [
         "Cannot attend Mass or prayer services"
     ]
+
+
+def test_a_testing_response_shows_its_own_additional_information():
+    """A Testing response makes no Additional information item (#3151), so
+    its own answer shows in the item's place, To review, with no item id to
+    act on; a live response's answer without an item stays "None given",
+    as before, and a Testing one without an answer too."""
+    members = shape(ANSWERS, NAMES, ROWS).members
+    row = other(answer="Please call")
+    tab = other_tab(row, members, ministry=False, information=True, testing=True)
+    (information,) = [
+        r
+        for r in tab.subject.changed
+        if r.label != "Cannot attend Mass or prayer services"
+    ]
+    assert (information.label, information.answer, information.stage_label) == (
+        "Additional information",
+        "Please call",
+        "To review",
+    )
+    assert tab.item is None and not information.item_id
+    live = other_tab(row, members, ministry=False, information=True)
+    assert live.subject.rows[-1].answer == "None given"
+    empty = other_tab(other(), members, ministry=False, information=True, testing=True)
+    assert empty.subject.rows[-1].answer == "None given"
 
 
 def render(tab, **options):
@@ -351,7 +423,7 @@ def test_only_a_member_with_no_response_skips_the_ministry_read(monkeypatch):
     monkeypatch.setattr(
         timeline_views,
         "read_member_ministry",
-        lambda campaign_id, family_id, entity: calls.append(entity) or (),
+        lambda campaign_id, family_id, entity, scope=None: calls.append(entity) or (),
     )
     campaign = SimpleNamespace(
         pk=CAMPAIGN.pk,

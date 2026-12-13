@@ -63,10 +63,10 @@ def test_dashboard_follows_the_site_mode_for_admin_and_staff(
     caplog,
 ):
     """The site's mode decides whose responses are shown (#2324): Testing
-    mode with a rehearsal shows it to an Administrator, Production mode (or
-    no rehearsal) the live responses; Staff always see the live responses,
-    since Testing stays for Administrators only (#477). A ``mode`` in the
-    address is refused, and every view is audited."""
+    mode with a rehearsal shows it, Production mode (or no rehearsal) the
+    live responses, to Staff as to an Administrator (#3151; Testing was for
+    Administrators only before, #477). A ``mode`` in the address is
+    refused, and every view is audited."""
     harness, epoch = funnel
     open_form(harness)
     respond(harness)
@@ -125,7 +125,8 @@ def test_dashboard_follows_the_site_mode_for_admin_and_staff(
         ).count()
         == 3
     )
-    # Staff never see the rehearsal (#477), in Testing mode too.
+    # Staff see the rehearsal in Testing mode too (#3151), as an
+    # Administrator does.
     store = auth_service.store
     staff = address("staff@example.org", roles=("staff",))
     assert (
@@ -142,9 +143,9 @@ def test_dashboard_follows_the_site_mode_for_admin_and_staff(
     assert login.status_code == 302
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
         response, body = get(browser, route)
-        assert response.status_code == 200 and tiles(body) == [0, 0, 0, 0, 0]
-        assert b"never counted in Production" not in body
-        assert b'id="production-unavailable"' in body
+        assert response.status_code == 200 and tiles(body) == [0, 1, 1, 1, 1]
+        assert b"never counted in Production" in body
+        assert b'id="production-only"' in body
         assert get(browser, route + "?mode=testing")[0].status_code == 400
     # With the rehearsal ended, Testing mode shows the live responses.
     RehearsalEpoch.objects.filter(pk=epoch).update(

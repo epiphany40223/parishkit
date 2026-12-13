@@ -303,6 +303,9 @@ HUB_PLEDGE = "/hub-pledge"
 HUB_PLEDGE_FRESH = "/hub-pledge-fresh"
 # The edited pledge with every amount at $99,999.99 (#2258).
 HUB_PLEDGE_WIDE = "/hub-pledge-wide"
+# The Family tab while the page shows a Testing rehearsal's records
+# (#3151): the notice above the tabs, and no row action.
+HUB_TESTING = "/hub-testing"
 HOME_CHANGE = {
     "id": HOME_ID,
     "entity_kind": "family",
@@ -404,6 +407,10 @@ def components(context, admin):
     pages[HUB_JOINED] = (
         TIMELINE,
         {"full": True, "parameters": {"tab": "member-5"}, "census": JOINED},
+    )
+    pages[HUB_TESTING] = (
+        TIMELINE,
+        {"full": True, "parameters": {"tab": "family"}, "testing": True},
     )
     pages |= {
         path: (

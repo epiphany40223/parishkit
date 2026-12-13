@@ -61,8 +61,9 @@ campaign. **Open the getting-started guide** opens the help centre.
 ## Check the campaign {#campaign roles=administrator}
 
 The campaign's panel shows its dates, the next Family mailing and how many
-Families responded. The responded count leaves out answers given in
-[Testing mode](help:glossary#testing-mode).
+Families responded. In [Testing mode](help:glossary#testing-mode), with a
+Testing rehearsal, the response counts are the rehearsal's, as each count
+says.
 
 **ParishSoft data as of** says when the newest data was read. With no
 campaign yet, [create the campaign](help:before-the-campaign#create) here, once

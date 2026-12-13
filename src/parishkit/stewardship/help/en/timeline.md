@@ -17,7 +17,6 @@ The **Timeline** tab's summary says whether the Family submitted, the last
 email sent to it and its Family code. Below it are its emails, sign-ins,
 sign-outs, ended sessions, form opens, submissions, the census changes and
 Ministry requests each response asked for, and review actions, newest first.
-Only Production records show here.
 
 - Choose **When** to reverse the order.
 - Narrow the lines with **Kind**, **From** and **Through**, then choose
@@ -36,6 +35,14 @@ stewardship and Additional tabs show the pledge and other answers.
 
 Where you may decide an answer, its tab offers the same action icons as its
 list's page.
+
+## In Testing mode {#testing}
+
+While the site is in [Testing mode](help:glossary#testing-mode) and the
+campaign has a Testing rehearsal, every tab shows the rehearsal's records,
+and a notice above the tabs says so. Going live deletes them. You can't
+review Testing answers yet, so their tabs offer no action icons. The export
+still holds the Production timeline only.
 
 ## Fill in the form for the Family {#open-form}
 

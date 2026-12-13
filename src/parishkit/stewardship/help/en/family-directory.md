@@ -63,11 +63,11 @@ No invitation delivered is about email, not the postal list.
 
 Tick **Include response columns** to add the dates that matter for the choice.
 
-## In Testing mode {#testing roles=administrator}
+## In Testing mode {#testing}
 
 While the site is in [Testing mode](help:glossary#testing-mode) and the
 campaign has a Testing rehearsal, **Response** and the response columns use
-only the rehearsal's answers.
+only the rehearsal's answers, for everyone who opens this page.
 
 ## Fix ParishSoft data {#check}
 

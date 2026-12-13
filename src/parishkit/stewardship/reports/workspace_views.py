@@ -6,10 +6,10 @@ bottom, its Families counted choice (#2324), one Summary panel of stat tiles
 ``response_dashboard``), and the daily participation chart and table with
 their export, each read under the page's one campaign read guard. The
 choice's population (``scope``) sets every one of those figures. Whose
-responses are shown follows the site's mode (``shown_mode``): in Testing
-mode, with an active rehearsal, an Administrator sees the rehearsal's
-Families by stage only, since the statistics, the daily chart and the export
-count Production responses; every other reader sees Production (#477).
+responses are shown are the answers that count now (``shown_mode``,
+#3151): in Testing mode, with an active rehearsal, every reader sees the
+rehearsal's Families by stage only, since the statistics, the daily chart
+and the export count Production responses; otherwise Production.
 """
 
 from contextlib import ExitStack
@@ -159,9 +159,8 @@ def dashboard(request, campaign_id):
     The query is parsed first, so only a malformed address is a 400 (an
     old link's ``mode`` included, #2324); a fault while shaping the page is
     the report's 503. Whose responses are shown is the site's mode
-    (``shown_mode``), read once before the guard; a Testing view is for
-    Administrators only, checked before anything is read and again inside
-    the guard (#477). Every view records
+    (``shown_mode``), read once before the guard and admitted again inside
+    it (``admit_mode``), for every reader (#3151). Every view records
     ``response_dashboard_viewed`` (the funnel read) when it ends; a
     Production view also records
     ``participation_viewed``, started and then succeeded or failed, since
@@ -182,11 +181,8 @@ def dashboard(request, campaign_id):
             query = ReportQuery.parse(request.GET)
         except ValueError:
             return private_response("Invalid report filters.\n", status=400)
-        mode = shown_mode(campaign_id, principal)
+        mode = shown_mode(campaign_id)
         production = mode == "production"
-        # Testing responses are shown to Administrators only (#477): checked
-        # before anything is read and again inside the guard.
-        admit_mode(principal, mode)
         identities = (campaign_id,)
         admit_report_read(campaign_id)
         if production:
@@ -222,7 +218,8 @@ def dashboard(request, campaign_id):
             fresh = _principal(request, service.store, read_only=True)
             if fresh.identity != principal.identity:
                 raise PermissionError("Report access changed.")
-            admit_mode(fresh, mode)
+            # The mode read before the guard still holds (#3151).
+            admit_mode(campaign_id, mode)
             principal = fresh
             for identifier in identities:
                 admit_report_read(identifier)

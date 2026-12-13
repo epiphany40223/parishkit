@@ -8,13 +8,15 @@ share and bar, so the page draws no funnel chart; nor does the emailed
 daily report (#1370), so no funnel chart is drawn anywhere. The page reads
 the metrics once; the tiles are a pure function of that one result.
 
-Whose responses the page shows follows the site's mode (#2324,
-``shown_mode``): for an Administrator in Testing mode, the campaign's active
-rehearsal epoch; Production otherwise, and always for every other reader
-(#477). The page has no choice of its own. The page counts the funnel over
-its Families counted population (``scoped_metrics``). The funnel holds
-counts only, never a Family's name or identifier; the directory's Response
-filters list the Families behind them (#933).
+Whose responses the page shows are the answers that count now (#2324,
+#3151, ``counted_now``): in Testing mode, the campaign's active rehearsal
+epoch; Production otherwise. Everyone who may open the page sees them
+(Staff too since the Administrator's rule of 2026-12-12, which replaced
+#477's Administrators only). The page has no choice of its own. The page
+counts the funnel over its Families counted population
+(``scoped_metrics``). The funnel holds counts only, never a Family's name
+or identifier; the directory's Response filters list the Families behind
+them (#933).
 """
 
 from dataclasses import replace
@@ -31,7 +33,12 @@ from parishkit.stewardship.campaigns.credential_models import RehearsalEpoch
 from parishkit.stewardship.web.stat_tiles import tile
 
 from .chart_specs import STAGE_LABELS, share
-from .response_metrics import ResponseScope, response_metrics, summarize
+from .response_metrics import (
+    ResponseScope,
+    counted_scope,
+    response_metrics,
+    summarize,
+)
 
 
 def tiles(metrics):
@@ -71,22 +78,31 @@ def rehearsal_epoch(campaign_id):
     )
 
 
-def shown_mode(campaign_id, principal):
-    """Whose responses the report pages show ``principal`` (#933, #2324).
+def counted_now(campaign_id, mode=None):
+    """The answers that count now for one campaign (``counted_scope``, #3151).
 
-    The site's mode decides, with no choice on the page: in Testing mode,
-    while the campaign has an active rehearsal, an Administrator sees that
-    rehearsal's responses ("testing"). Every other case shows the live
-    responses ("production"): Production mode, no rehearsal to read, or a
-    reader who is not an Administrator, since Testing rehearsal responses
-    stay for Administrators only (#477, #933; Administrator, 2026-10-31).
-    The Response dashboard and the Campaign Family directory both ask here,
-    so the two always show one reader the same mode; each still admits the
-    mode (``directories.admit_mode``) before and inside its read guard.
+    Reads the site's mode (unless the caller read it already: ``mode``) and,
+    in Testing mode only, the campaign's active rehearsal epoch. Every page
+    that shows Family answers asks here, so the Response dashboard, the
+    Campaign Family directory, the Family hub and Home always agree.
     """
-    if "administrator" not in principal.roles or site_mode() != "testing":
-        return "production"
-    return "testing" if rehearsal_epoch(campaign_id) is not None else "production"
+    mode = site_mode() if mode is None else mode
+    epoch = rehearsal_epoch(campaign_id) if mode == "testing" else None
+    return counted_scope(campaign_id, mode, epoch)
+
+
+def shown_mode(campaign_id):
+    """Whose responses the report pages show (#933, #2324, #3151).
+
+    The mode of the answers that count now (``counted_now``): "testing"
+    while the site is in Testing mode and the campaign has an active
+    rehearsal, "production" otherwise, with no choice on the page and the
+    same for every reader (Staff too, since the Administrator's rule of
+    2026-12-12). The Response dashboard and the Campaign Family directory
+    both ask here, so the two always show the same mode; each still admits
+    the mode (``directories.admit_mode``) before and inside its read guard.
+    """
+    return counted_now(campaign_id).mode
 
 
 def site_mode():

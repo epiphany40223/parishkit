@@ -44,19 +44,22 @@ from .financial import (
     share_cell,
 )
 from .financial_documents import period_years
-from .hub_census import FieldRow, Subject
+from .hub_census import FieldRow, Subject, scope_values
 from .ministries import outcome_label
+from .response_metrics import ResponseScope
 
 # --- Member tabs: Ministry joins and leaves --------------------------------
 
-# Each Ministry's newest request for one Member among the Family's live
-# responses (``responses.ministry_requests.request_index``'s rule, restated
+# Each Ministry's newest request for one Member among the Family's
+# responses in the scope (live, or one rehearsal's Testing answers, #3151;
+# ``responses.ministry_requests.request_index``'s rule, restated
 # because that function takes the response work lock), with its latest
 # Entered in ParishSoft tick (the tick ``workflows.roster.roster_marks``
 # reads: the entry with the highest sequence), and its Member's standing in
 # ParishSoft as Ministry requests reads it (#1217,
 # stewardship_ministry_request_member_status_v1: NULL for an added Member).
-# Takes %(family)s, %(campaign)s, %(kind)s and %(key)s.
+# Takes %(family)s, %(campaign)s, %(response_mode)s, %(epoch)s, %(kind)s and
+# %(key)s.
 MINISTRY_REQUESTS = """
 SELECT DISTINCT ON (r.ministry_duid) r.id::text, r.ministry_duid, r.action, r.state,
     r.outcome, r.resolution_source_id IS NOT NULL,
@@ -65,7 +68,8 @@ SELECT DISTINCT ON (r.ministry_duid) r.id::text, r.ministry_duid, r.action, r.st
     stewardship_ministry_request_member_status_v1(r.id)
 FROM stewardship_ministry_request r
 JOIN stewardship_submission s ON s.id=r.submission_id
-WHERE s.family_id=%(family)s AND s.campaign_id=%(campaign)s AND s.mode='live'
+WHERE s.family_id=%(family)s AND s.campaign_id=%(campaign)s
+    AND s.mode=%(response_mode)s AND s.rehearsal_epoch_id IS NOT DISTINCT FROM %(epoch)s
     AND r.entity_kind=%(kind)s AND r.entity_key=%(key)s
 ORDER BY r.ministry_duid, s.family_version DESC
 """
@@ -91,18 +95,21 @@ BASELINES = {"join": _("Not in this Ministry"), "leave": _("In this Ministry")}
 ANSWERS = {"join": _("Join"), "leave": _("Leave")}
 
 
-def read_member_ministry(campaign_id, family_id, entity):
+def read_member_ministry(campaign_id, family_id, entity, scope=None):
     """The chosen Member tab's Ministry rows: one statement, three with any.
 
     ``entity`` is the Member's ``(entity_kind, entity_key)``, as its
-    requests name it. The Ministry names come from the current catalog,
-    read only when there is a request to name.
+    requests name it, and ``scope`` the answers that count now (live ones
+    when None). The Ministry names come from the current catalog, read only
+    when there is a request to name.
     """
     kind, key = entity
+    scope = scope or ResponseScope(campaign_id)
     with connection.cursor() as cursor:
         cursor.execute(
             MINISTRY_REQUESTS,
-            {"family": family_id, "campaign": campaign_id, "kind": kind, "key": key},
+            {"family": family_id, "campaign": campaign_id, "kind": kind, "key": key}
+            | scope_values(scope),
         )
         rows = [dict(zip(REQUEST_COLUMNS, values, strict=True)) for values in cursor]
     names = ministry_names([row["ministry"] for row in rows]) if rows else {}
@@ -196,15 +203,21 @@ class HubFinancial:
     cannot_give: bool = False
 
 
-def read_hub_financial(campaign, family_duid, *, parish_name):
+def read_hub_financial(campaign, family_duid, *, parish_name, scope=None):
     """The Financial tab, read as Financial stewardship detail reads it.
 
     The completeness proof (two statements), then the report's own
     selection, unpaged and narrowed by the Family's DUID (its search also
     matches longer DUIDs and names, so only the Family's own row is kept),
     then the configurations the answers were given under, which word the
-    share methods.
+    share methods. ``scope`` is the answers that count now: a Testing scope
+    is read by ``read_testing_financial``, since the report's selection
+    reads live answers only.
     """
+    if scope is not None and scope.mode == "testing":
+        return read_testing_financial(
+            campaign, family_duid, scope, parish_name=parish_name
+        )
     proof = giving_proof(campaign)
     # The Family's own row whatever its status today (historical, #2324):
     # the hub is a lookup, not a population report.
@@ -235,6 +248,114 @@ def read_hub_financial(campaign, family_duid, *, parish_name):
         configuration=campaign.active_configuration.values,
     )
     return financial_tab(result["rows"][0], result["metadata"])
+
+
+# The Family's latest response in one Testing rehearsal (#3151), with its
+# pledge as the report's selection words a row with no Edit in force: the
+# annual pledge as canonical text, the financial answers, the configuration
+# answered under, whether Staff entered it, and the rehearsal's first
+# submission. Takes %(campaign)s, %(duid)s, %(response_mode)s and %(epoch)s.
+TESTING_PLEDGE = """
+SELECT s.id::text, s.annual_pledge::numeric(24,2)::text,
+    s.answers->'financial', s.configuration_id::text, s.entered_by_id IS NOT NULL,
+    s.submitted_at, (SELECT min(f.submitted_at) FROM stewardship_submission f
+        WHERE f.family_id=s.family_id AND f.mode=s.mode
+            AND f.rehearsal_epoch_id=s.rehearsal_epoch_id)
+FROM stewardship_family_campaign i
+JOIN stewardship_submission s ON s.family_id=i.id AND s.campaign_id=i.campaign_id
+WHERE i.campaign_id=%(campaign)s AND i.family_duid=%(duid)s
+    AND s.mode=%(response_mode)s AND s.rehearsal_epoch_id=%(epoch)s
+ORDER BY s.family_version DESC
+LIMIT 1
+"""
+
+
+def read_testing_financial(campaign, family_duid, scope, *, parish_name):
+    """The Financial tab of a Testing rehearsal's answers (#3151).
+
+    Financial stewardship's selection (``stewardship_financial_report_v1``)
+    reads live answers only, so the hub reads the Family's latest Testing
+    response itself (``TESTING_PLEDGE``) and its ParishSoft pledges and
+    contributions for the comparison period as the Family form reads them
+    (``load_financial_inputs``, the same completeness rule), then words them
+    through the report's own ``shape_result``, so the tab reads as in
+    Production. A Testing pledge has no review yet, so no Edit is in force.
+    """
+    from parishkit.stewardship.responses.inputs import FormInputsUnavailable
+    from parishkit.stewardship.responses.source_inputs import load_financial_inputs
+    from parishkit.stewardship.source.snapshot_models import SourceCurrent
+
+    values = campaign.active_configuration.values
+    with connection.cursor() as cursor:
+        cursor.execute(
+            TESTING_PLEDGE,
+            {"campaign": campaign.pk, "duid": family_duid} | scope_values(scope),
+        )
+        found = cursor.fetchone()
+    # The latest response, as the report's effective one: without financial
+    # answers there is no pledge to show.
+    if found is None or found[2] is None:
+        return HubFinancial()
+    financial = found[2]
+    financial = json.loads(financial) if isinstance(financial, str) else financial
+    snapshot = SourceCurrent.objects.values_list("snapshot_id", flat=True).first()
+    if snapshot is None:
+        return HubFinancial(available=False)
+    try:
+        giving = load_financial_inputs(
+            snapshot, family_duid, configuration=values, campaign_id=campaign.pk
+        )
+    except FormInputsUnavailable:
+        return HubFinancial(available=False)
+    result = shape_result(
+        testing_pledge_result(found, financial, giving, values, family_duid),
+        campaign_id=campaign.pk,
+        parish_name=parish_name,
+        configuration=values,
+    )
+    return financial_tab(result["rows"][0], result["metadata"])
+
+
+def testing_pledge_result(found, financial, giving, values, family_duid):
+    """One Testing pledge as the report's selection would return it (#3151).
+
+    ``found`` is ``TESTING_PLEDGE``'s row, ``financial`` its decoded
+    financial answers, ``giving`` the Family's ``FinancialInputs`` (its
+    ParishSoft pledge and contribution totals, unavailable without a proven
+    giving read) and ``values`` the campaign configuration's values. The
+    row carries the keys ``shape_result`` reads, with no Edit in force.
+    """
+    pledge_id, annual, _answers, configuration_id, staff, submitted, first = found
+    row = {
+        "id": pledge_id,
+        "family_duid": family_duid,
+        "annual_pledge": annual,
+        "frequency": financial.get("frequency") or None,
+        "cannot_give": financial.get("cannot_give") is True,
+        "shares": financial.get("shares") or {},
+        "configuration_id": configuration_id,
+        "family_answer": None,
+        "edited": False,
+        "staff_entered": staff,
+        "submitted_at": submitted.isoformat(),
+        "first_submitted_at": first.isoformat(),
+        "pledge_total": giving.pledge.canonical,
+        "contribution_total": giving.contributions.canonical,
+    }
+    window = values.get("financial") or {}
+    through = giving.observation.through_date if giving.observation else None
+    return {
+        "rows": [row],
+        # One Family's row: the summary and the data's date are not shown,
+        # but the shaping reads their keys.
+        "summary": {"frequencies": {}, "shares": {}, "annual_total": annual},
+        "metadata": {
+            "comparison_start": window.get("comparison_start"),
+            "comparison_end": window.get("comparison_end"),
+            "source_as_of": submitted.isoformat(),
+            "giving_through": through.isoformat() if through else None,
+        },
+    }
 
 
 def frequency_words(label, installment=""):
@@ -297,23 +418,35 @@ def financial_tab(row, metadata):
 
 # --- Additional tab (cannot participate and Additional information) -------
 
-# The Family's effective live response (the one the Limitations and
-# Additional information pages read): its cannot-attend and per-Member
-# cannot-participate answers, and the Family's current Additional
-# information item (the newest current, actionable one of its live
-# responses). Takes %(family)s and %(campaign)s.
+# The Family's current response in the scope, with its cannot-attend and
+# per-Member cannot-participate answers and its Additional information
+# answer, and the Family's current Additional information item (the newest
+# current, actionable one of its responses in the scope). The live
+# response is the Family's effective one (the one the Limitations and
+# Additional information pages read); a Testing one is the Family's latest
+# in the rehearsal (#3151), which has no item, since a Testing response
+# makes none (``responses.followup``). Takes %(family)s, %(campaign)s,
+# %(response_mode)s and %(epoch)s (``scope_values``).
 OTHER = """
 SELECT s.answers->'cannot_attend' = 'true'::jsonb,
     coalesce(s.answers->'service', '{}'::jsonb)::text,
-    a.id, a.text, a.disposition, a.follow_up_needed, a.followed_up_at IS NOT NULL
+    a.id, a.text, a.disposition, a.follow_up_needed, a.followed_up_at IS NOT NULL,
+    nullif(s.answers->>'additional_information', '')
 FROM stewardship_family_campaign i
-JOIN stewardship_submission s ON s.id=i.effective_submission_id
-    AND s.mode='live' AND s.campaign_id=i.campaign_id
+JOIN stewardship_submission s ON s.id=CASE WHEN %(epoch)s::uuid IS NULL
+        THEN i.effective_submission_id
+        ELSE (SELECT t.id FROM stewardship_submission t
+            WHERE t.family_id=i.id AND t.campaign_id=i.campaign_id
+                AND t.mode=%(response_mode)s AND t.rehearsal_epoch_id=%(epoch)s
+            ORDER BY t.family_version DESC LIMIT 1) END
+    AND s.mode=%(response_mode)s AND s.campaign_id=i.campaign_id
 LEFT JOIN LATERAL (
     SELECT a.id, a.text, a.disposition, a.follow_up_needed, a.followed_up_at
     FROM stewardship_additional_information a
     JOIN stewardship_submission t ON t.id=a.submission_id
-    WHERE t.family_id=i.id AND t.campaign_id=i.campaign_id AND t.mode='live'
+    WHERE t.family_id=i.id AND t.campaign_id=i.campaign_id
+        AND t.mode=%(response_mode)s
+        AND t.rehearsal_epoch_id IS NOT DISTINCT FROM %(epoch)s
         AND a.disposition='current_actionable'
     ORDER BY t.family_version DESC
     LIMIT 1
@@ -328,6 +461,7 @@ OTHER_COLUMNS = (
     "disposition",
     "follow_up_needed",
     "followed_up",
+    "answer",
 )
 
 
@@ -335,7 +469,8 @@ OTHER_COLUMNS = (
 class HubOther:
     """The last tab: its fields (a ``Subject``) and the current item's id.
 
-    ``subject`` is None before the Family's first live response. ``item``
+    ``subject`` is None before the Family's first response in the scope
+    shown. ``item``
     is the current Additional information item's id, None without one.
     ``ministry`` says the campaign has Ministry stewardship, whose
     Limitations page the panel links to, and ``information`` that it has
@@ -353,7 +488,14 @@ class HubOther:
 
 
 def read_hub_other(
-    campaign_id, family_id, members, *, ministry, information, family_duid=None
+    campaign_id,
+    family_id,
+    members,
+    *,
+    ministry,
+    information,
+    family_duid=None,
+    scope=None,
 ):
     """The last tab's answers: one statement.
 
@@ -361,10 +503,14 @@ def read_hub_other(
     from the census read the page already made); ``ministry`` and
     ``information`` say whether those streams are in the campaign.
     ``family_duid``, when given, names each answer's Limitations item
-    (``other_tab``).
+    (``other_tab``). ``scope`` is the answers that count now (live ones
+    when None).
     """
+    scope = scope or ResponseScope(campaign_id)
     with connection.cursor() as cursor:
-        cursor.execute(OTHER, {"family": family_id, "campaign": campaign_id})
+        cursor.execute(
+            OTHER, {"family": family_id, "campaign": campaign_id} | scope_values(scope)
+        )
         found = cursor.fetchone()
     if found is None:
         return HubOther(ministry=ministry, information=information)
@@ -376,10 +522,11 @@ def read_hub_other(
         ministry=ministry,
         information=information,
         family_duid=family_duid,
+        testing=scope.mode == "testing",
     )
 
 
-def other_tab(row, members, *, ministry, information, family_duid=None):
+def other_tab(row, members, *, ministry, information, family_duid=None, testing=False):
     """The last tab's rows from one ``OTHER`` row, in form order.
 
     A Yes to a cannot answer is an item (``cannot_participate_placement``);
@@ -387,9 +534,12 @@ def other_tab(row, members, *, ministry, information, family_duid=None):
     tab order; a Member the response answered for without a tab is named
     as an unnamed Member is. The current Additional information item is
     staged by ``information_placement``; without one, Additional
-    information is unchanged ("None given"). With ``family_duid`` each Yes
-    carries its Limitations item id and the current item its own, for their
-    row actions (#2064).
+    information is unchanged ("None given"). With ``testing`` (a Testing
+    response, which makes no item, #3151) the response's own Additional
+    information answer, if any, is shown in the item's place, at the stage
+    an item nobody has saved yet is at, To review. With ``family_duid``
+    each Yes carries its Limitations item id and the current item its own,
+    for their row actions (#2064).
     """
 
     def item(kind, key=""):
@@ -425,7 +575,20 @@ def other_tab(row, members, *, ministry, information, family_duid=None):
             )
     if information:
         label = str(_("Additional information"))
-        if row["item"] is None:
+        if row["item"] is None and testing and row.get("answer"):
+            placement = _placed(
+                information_placement,
+                "hub_information_stage",
+                disposition="current_actionable",
+                follow_up_needed=False,
+                followed_up=False,
+            )
+            rows.append(
+                FieldRow(
+                    label, row["answer"], True, baseline_read=False, placement=placement
+                )
+            )
+        elif row["item"] is None:
             rows.append(FieldRow(label, str(_("None given"))))
         else:
             placement = _placed(

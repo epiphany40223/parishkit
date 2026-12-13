@@ -92,9 +92,9 @@ CHECK_FLAGS = (
     ("envelope_zero", "Envelope number 0"),
 )
 # Whose responses the directory reads (#933): Production, or the campaign's
-# active Testing rehearsal, which only Administrators may read, as on the
-# Response dashboard. The page follows the site's mode
-# (``response_dashboard.shown_mode``, #2324).
+# active Testing rehearsal, as on the Response dashboard. The page follows
+# the answers that count now (``response_dashboard.shown_mode``, #2324,
+# #3151), for every reader who may open it.
 MODES = {"production": "Production", "testing": "Testing rehearsal"}
 
 
@@ -102,15 +102,24 @@ class NoRehearsal(ValueError):
     """Testing responses were asked for, but the campaign has no active rehearsal."""
 
 
-def admit_mode(principal, mode):
-    """Testing responses are shown to Administrators only (#933).
+def admit_mode(campaign_id, mode):
+    """Admit a read of ``mode``'s responses: Testing only while they count.
 
-    Staff asking for them get the role refusal (#1924), not sign-in wording.
+    Testing answers are read by everyone who may open the page, as
+    Production ones are (the Administrator's rule of 2026-12-12, #3151,
+    replacing #933's Administrators only). The Response dashboard and the
+    directory recheck the mode they read before their read guard inside it:
+    a Testing read is refused once the site no longer shows Testing answers
+    (it left Testing mode, or the rehearsal ended). Production is always
+    admitted. (A Testing export needs no recheck: its selection pins the
+    active rehearsal, ``selection_parameters``.)
     """
-    from parishkit.stewardship.accounts.role_refusal import require_role
+    # Imported here, keeping the dashboard view module out of the many
+    # modules that import this one.
+    from .response_dashboard import shown_mode
 
-    if mode == "testing":
-        require_role(principal, "administrator")
+    if mode == "testing" and shown_mode(campaign_id) != "testing":
+        raise PermissionError("Testing responses are not shown now.")
 
 
 # A row the Response filter lists although the Family has left the campaign
@@ -228,8 +237,8 @@ class DirectoryQuery:
     responses: str = "no"
     # Whose responses the Response filter, the response columns and their
     # orders read (#933): "production" (live responses) or "testing" (the
-    # campaign's active rehearsal; Administrators only, checked by callers
-    # with ``admit_mode``). The page sets it from the site's mode
+    # campaign's active rehearsal, while its answers count, checked by
+    # callers with ``admit_mode``). The page sets it from the site's mode
     # (``shown_mode``) and never accepts it (#2324); the export form and
     # the command line still carry it. Every other column reads the same
     # data in both.

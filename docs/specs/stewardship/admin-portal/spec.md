@@ -2058,10 +2058,15 @@ Campaign Families; the Campaign Families responded, as the count, "out of
 hours**: every Family with a submission in that rolling window, a
 resubmission too, so it is not the daily chart's first responses since
 local midnight, and its label says submitted
-([#2331](https://github.com/epiphany40223/parishkit/issues/2331); Testing
-responses while in Testing mode, as the tile's explanation then says).
-The second tile does not count Testing responses; while in Testing mode a
-line under the tiles says so. The Response dashboard keeps the choice
+([#2331](https://github.com/epiphany40223/parishkit/issues/2331)). The two
+response tiles count the
+[answers that count now](../reports/spec.md#answers-that-count-now)
+([#3151](https://github.com/epiphany40223/parishkit/issues/3151)): while
+the site is in Testing mode with an active rehearsal, that rehearsal's
+Testing responses, and each tile's explanation then says "Testing
+responses, while in Testing mode"; otherwise the live ones. (Campaign
+Families responded counted live responses only before #3151, with a line
+under the tiles saying so; that line is gone.) The Response dashboard keeps the choice
 between all Families and those who can use the Family form now; Home does
 not repeat it. The campaign panel's heading row links the Response
 dashboard, shown as the viewer's menu entry is.
@@ -8456,8 +8461,9 @@ line the first rows start on a laptop screen with the help closed
   ([family names link to the Timeline](../ui-conventions/spec.md#family-and-member-names),
   [#1570](https://github.com/epiphany40223/parishkit/issues/1570)), through
   the current campaign's record for the Family's DUID, read for the shown
-  page in one query. Every other Recipient (a Testing email, whose Family's
-  Testing records the Production-only Timeline does not show; a Family the
+  page in one query. Every other Recipient (a Testing email, not linked yet,
+  though the Timeline shows the current rehearsal's records in Testing mode
+  since [#3151](https://github.com/epiphany40223/parishkit/issues/3151); a Family the
   current campaign has no record of; a Family the latest ParishSoft data no
   longer has, for which the shared link draws only its badge, never a
   link; and an email to a person who is not a current user) redraws this
@@ -11374,8 +11380,11 @@ holds a second comparison that could drift from the review worklist:
 
 - one row per field, with the **Baseline** (the ParishSoft value the Family
   answered from, or nothing for data ParishSoft does not hold) beside the
-  **Family's answer** (its latest live response), and the **Reviewer's
-  value** when a reviewer edited or added one;
+  **Family's answer** (its latest response among the
+  [answers that count now](../reports/spec.md#answers-that-count-now): the
+  current rehearsal's in Testing mode, the live ones otherwise; see
+  [Testing answers in the hub](#testing-answers-in-the-hub)), and the
+  **Reviewer's value** when a reviewer edited or added one;
 - unchanged fields read as unchanged, and each changed field shows its
   change's **stage**, with the stage's word and chip exactly as the
   [pipeline vocabulary](../review-pipeline/spec.md#pipeline-vocabulary)
@@ -11467,6 +11476,42 @@ same icons, selected states, words and dialogs:
   included: the decision's POST records the stream page's own view, whose
   answer is discarded because the hub tab is refetched), and the tab's
   redraw that follows is one more hub view.
+
+### Testing answers in the hub
+
+While the site is in Testing mode and the campaign has an active
+rehearsal, the hub shows that rehearsal's records on every tab: the
+summary and the timeline lines, the Family and Member tabs (census fields
+and Ministry joins and leaves), the Financial stewardship tab and the
+Additional tab, for Staff as for Administrators
+([answers that count now](../reports/spec.md#answers-that-count-now);
+[#3150](https://github.com/epiphany40223/parishkit/issues/3150) slice 1,
+which replaced #1570's Production records only). In Production mode it
+shows live records, as before. The page reads one scope, chosen once per
+view, so it never mixes the two, and it has no mode control.
+
+- **Notice.** Above the tabs, only while the page shows Testing records, a
+  warning notice (the shared notice) says: "Testing answers: everything on
+  this page comes from the campaign's current Testing rehearsal, and going
+  live deletes it. Testing answers can't be reviewed yet." It is page-load
+  state, so it reserves no space and moves nothing.
+- **No row actions yet.** Testing rows show their values and stages but
+  offer no [row action](#hub-row-actions), and no stream worklist is read
+  for them: the review services and several SQL guards accept live answers
+  only until #3150 slice 2 (#3151's later slices), which first extends the
+  go-live cleanup to every record a review can make.
+- **Financial stewardship tab.** Financial stewardship's selection reads
+  live answers only, so a Testing pledge is read from the Family's latest
+  Testing response and its ParishSoft pledges and contributions for the
+  comparison period as the Family form reads them, then worded by that
+  page's own shaping, so the tab reads as in Production, at To review.
+- **Additional tab.** A Testing response makes no Additional information
+  item, so the response's own Additional information answer shows in the
+  item's place, at To review.
+- **Empty states** are true in both modes: a Family with no response in the
+  mode shown has not submitted its answers yet.
+- **After go-live** the rehearsal's records are deleted, and the hub shows
+  nothing of them.
 
 ### Family and Member tabs
 

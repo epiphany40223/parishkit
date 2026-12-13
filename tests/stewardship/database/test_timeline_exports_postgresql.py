@@ -4,8 +4,9 @@ The campaign is the response-metrics ``funnel`` fixture, as the timeline
 page's own tests use it: the corpus Family signs in, opens the form, gets
 past the first step and submits in Testing, and, where a test needs
 Production lines, signs in live, opens the form and submits after the real
-activation. The Timeline shows Production records only (#1570), and so does
-its export. Its timeline is exported from the page's form, in a browser and
+activation. The export holds Production records only (#1570), as the
+Timeline shows outside Testing mode (in Testing it shows the rehearsal's,
+#3151). Its timeline is exported from the page's form, in a browser and
 through ``pk-admin post`` (a privileged action, #547, so with ``--yes``;
 #2780 retired ``export family-timeline``); both make the same record and
 event, the real worker renders the file with the Family code for an
@@ -691,16 +692,27 @@ def test_a_production_export_matches_its_page(
 ):
     """The file's lines are the page's, from a capture nothing may change or
     delete."""
+    from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
+
+    from .auth_builders import unguarded
     from .test_timelines_postgresql import lines
 
     harness, families = rehearsed_timeline(request)
     # The Production view of an invited Family: whatever lines it has live.
+    # The page shows the rehearsal's records while the site is in Testing
+    # mode (#3151), so it is read with the site in Production mode; the
+    # export is of Production records either way.
     family = families[11]
     page = reverse("admin:timeline", args=[family])
     browser, _ = signed_in()
     run, secret = from_browser(monkeypatch, tmp_path, harness.rings)
+    with unguarded():
+        SystemConfiguration.objects.update(mode="production")
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
         _, body = get(browser, page + "?size=all&sort=when")
+    with unguarded():
+        SystemConfiguration.objects.update(mode="testing")
+    assert b"data-testing-answers" not in body
     shown = lines(body)
     code, landed, summary = exported(run, secret, family, "csv", "--yes")
     assert code == 0, summary

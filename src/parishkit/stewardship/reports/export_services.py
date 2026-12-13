@@ -107,9 +107,8 @@ def authorize(store, user_id, *, request=None):
         # Codes need the directory page's own capability too, so a requester
         # who loses it can no longer download an earlier export.
         permitted = permitted and allows(principal, Capability.FAMILY_CODES)
-        # Testing rehearsal responses are for Administrators only (#933).
-        if directory_mode(request) == "testing":
-            permitted = permitted and "administrator" in principal.roles
+        # A Testing rehearsal file is the page's view too, so it needs no
+        # role of its own (#3151; Administrators only before, #933).
     elif isinstance(request, ExportRequest) and request.report == "family_test_names":
         # Real Family names from a chosen-Family test review (#817) need that
         # page's own capability, which only an Administrator holds.
