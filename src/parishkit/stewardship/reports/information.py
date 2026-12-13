@@ -1,4 +1,4 @@
-"""Bounded, private staff queue queries over live Family submissions."""
+"""Bounded, private staff queue queries over Family submissions."""
 
 import json
 from dataclasses import dataclass, replace
@@ -165,7 +165,7 @@ def name_families(result):
 
 
 def information_page(
-    campaign_id, query, *, item_id=None, page_size=PAGE_SIZE, whole=False
+    campaign_id, query, *, item_id=None, page_size=PAGE_SIZE, whole=False, scope=None
 ):
     """Detach one coherent source/item page under the caller's campaign guard.
 
@@ -175,8 +175,14 @@ def information_page(
     every matching request by follow-up state, beside ``total`` (#720).
     ``whole`` reads every matching request in one statement instead of one
     page, as the review worklist does (#1685), which places, filters and
-    pages them itself.
+    pages them itself. ``scope`` is the answers read: the stored live
+    requests when None, or a Testing rehearsal's (#3151), derived from its
+    responses and always read whole (``information_testing``).
     """
+    if scope is not None and scope.mode == "testing":
+        from .information_testing import testing_page
+
+        return testing_page(scope, query, item_id=item_id)
     with connection.cursor() as cursor:
         cursor.execute(
             "SELECT stewardship_information_report_v2(%s,%s::jsonb,%s,%s,%s)::text",

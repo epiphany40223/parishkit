@@ -24,6 +24,7 @@ from parishkit.stewardship.reports import (
 )
 from parishkit.stewardship.reports.financial import DATES, FinancialQuery
 from parishkit.stewardship.reports.information import InformationQuery
+from parishkit.stewardship.reports.response_metrics import ResponseScope
 
 ZONE = (
     b"The dates came without your computer's time zone. Go back, reload the page"
@@ -37,6 +38,8 @@ def _signed_in(monkeypatch, module):
     """Stand in for the runtime and the signed-in principal, which need a DB."""
     monkeypatch.setattr(module, "runtime", Mock())
     monkeypatch.setattr(module, "_principal", Mock())
+    # Live answers count, as in Production (#3151).
+    monkeypatch.setattr(module, "counted_now", ResponseScope)
     # The export's own capability check (#3018) passes the stand-in through.
     monkeypatch.setattr(
         module, "require", lambda principal, capability: principal, raising=False

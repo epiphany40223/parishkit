@@ -226,7 +226,7 @@ def _latest(ids):
     }
 
 
-def requests(campaign_id, query, *, history=False):
+def requests(campaign_id, query, *, history=False, scope=None):
     """Every request the filters match, each with its placement, and the counts.
 
     Returns ``(metadata, rows, counts)``: the selection's metadata (the
@@ -234,9 +234,10 @@ def requests(campaign_id, query, *, history=False):
     each stage's count (History's too) over every request the search and
     dates match, for the Stage filter's choices. ``history`` keeps History's
     rows under Every stage too: a review region's check (#2174) finds a
-    drawn request whatever stage it has moved to.
+    drawn request whatever stage it has moved to. ``scope`` is the answers
+    read (live ones when None, #3151).
     """
-    result = information_page(campaign_id, query.information, whole=True)
+    result = information_page(campaign_id, query.information, whole=True, scope=scope)
     rows = result["rows"]
     latest = _latest([row["id"] for row in rows])
     labels = actor_names(revision.actor_id for revision in latest.values())
@@ -332,7 +333,9 @@ def stage_counts(counts):
     }
 
 
-def worklist_page(counts, query, table, action, *, mutable, prefix="information"):
+def worklist_page(
+    counts, query, table, action, *, mutable, prefix="information", testing=False
+):
     """The page's ``worklist`` and its table, from the placed requests.
 
     ``table`` is the placed rows' page (``paginate``); its rows become the
@@ -343,7 +346,9 @@ def worklist_page(counts, query, table, action, *, mutable, prefix="information"
     (To review is the plain address), the one choice its GET takes
     (#1818), so a reload after an in-place answer draws the same Stage.
     ``prefix`` keeps the element ids apart where another page draws these
-    rows (the Family hub's Additional tab, #2064).
+    rows (the Family hub's Additional tab, #2064). ``testing`` says the
+    rows are the current Testing rehearsal's (#3151): listed read-only, under
+    the shared notice.
     """
     rows = worklist_rows(table.rows)
     table = replace(table, rows=rows, method="post", action=action)
@@ -372,6 +377,7 @@ def worklist_page(counts, query, table, action, *, mutable, prefix="information"
             action,
             [("stage", "" if query.stage == Stage.TO_REVIEW.value else query.stage)],
         ),
+        testing=testing,
     )
     history = Stage.HISTORY.value
     worklist.stage_choices.insert(

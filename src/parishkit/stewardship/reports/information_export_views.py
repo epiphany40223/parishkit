@@ -19,6 +19,7 @@ from .export_views import SAFE_FAILURES
 from .information import InformationQuery
 from .information_exports import create_information_export
 from .information_views import _error, _principal
+from .response_dashboard import counted_now
 
 
 @require_POST
@@ -27,6 +28,11 @@ def create(request, campaign_id):
     try:
         service = runtime()
         principal = _principal(request, service.store)
+        # The export's capture reads stored live requests, so none is made
+        # while Testing answers count (#3151); the page's buttons are
+        # unavailable then.
+        if counted_now(campaign_id).mode == "testing":
+            return _error(campaign_id, status=409, testing=True)
         # The page has no submitted-date filter (#1888): a pane drawn before
         # then still posts its empty dates and zone, which are dropped
         # unread, so the export captures no date range.

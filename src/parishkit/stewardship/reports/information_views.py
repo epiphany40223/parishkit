@@ -18,6 +18,11 @@ the passive status ``contacts_status`` (#1863, ``web.part_status``), which
 is never audited and never extends the sign-in; once newer data is in use,
 the page re-reads its own address once, passively, and that view is audited
 marked automatic, as a report's re-read for newer figures is (#1620).
+
+While the site is in Testing mode, both pages show the current rehearsal's
+requests (the answers that count now, #3151), read from the Families' Testing
+answers (``information_testing``), read-only under the shared Testing answers
+notice; a decision or an export sent anyway is refused.
 """
 
 from uuid import uuid4
@@ -46,7 +51,7 @@ from parishkit.stewardship.responses.information import (
     latest_revision,
 )
 from parishkit.stewardship.storage import StorageInvariantError
-from parishkit.stewardship.web import review_live
+from parishkit.stewardship.web import drawn_answers, review_live
 from parishkit.stewardship.web.contracts import (
     ErrorCode,
     FieldError,
@@ -92,6 +97,7 @@ from .information_worklist import (
     worklist_page,
 )
 from .read_admission import admit_report_read
+from .response_dashboard import counted_now
 
 # The Contact details, when the ParishSoft data was replaced while the page
 # read them (#1863): the notice that stands in for them until newer data is
@@ -121,10 +127,11 @@ def _principal(request, store, *, read_only=False):
     return require(principal, Capability.ADDITIONAL_FOLLOWUP)
 
 
-def _error(campaign_id, *, item_id=None, status=400, bound=False):
+def _error(campaign_id, *, item_id=None, status=400, bound=False, testing=False):
     """No private form/exception values or database-dependent context processors.
 
-    ``bound`` marks a reused export form, whose 409 differs from a decision's.
+    ``bound`` marks a reused export form, whose 409 differs from a decision's,
+    and ``testing`` a refused export of Testing answers (#3151).
     """
     debug_swallowed("report request refused")
     response = HttpResponse(
@@ -135,6 +142,7 @@ def _error(campaign_id, *, item_id=None, status=400, bound=False):
                 "item_id": item_id,
                 "status": status,
                 "bound": bound,
+                "testing": testing,
             },
         ),
         status=status,
@@ -220,14 +228,17 @@ def decision_label(revision):
     )
 
 
-def _list_context(campaign_id, query, paging, principal, live=None):
+def _list_context(campaign_id, query, paging, principal, scope, live=None):
     """The worklist page's context: the placed requests, one page of them.
 
     With ``live`` (a review region's check, #2174) the rows are the drawn
     requests that changed, History included, and ``live_count`` their count.
+    ``scope`` is the answers that count now (#3151).
     """
     action = reverse("admin:information_queue")
-    metadata, rows, counts = requests(campaign_id, query, history=live is not None)
+    metadata, rows, counts = requests(
+        campaign_id, query, history=live is not None, scope=scope
+    )
     table = paginate(
         review_live.pick(rows, live),
         paging,
@@ -238,7 +249,14 @@ def _list_context(campaign_id, query, paging, principal, live=None):
     # page's Family record ids.
     link_families(campaign_id, table.rows)
     mutable = _mutable(campaign_id)
-    worklist, table = worklist_page(counts, query, table, action, mutable=mutable)
+    worklist, table = worklist_page(
+        counts,
+        query,
+        table,
+        action,
+        mutable=mutable,
+        testing=scope.mode == "testing",
+    )
     count = None
     if live is not None:
         worklist, table, count = review_live.narrow(worklist, table, live)
@@ -254,10 +272,13 @@ def _list_context(campaign_id, query, paging, principal, live=None):
     }
 
 
-def _item_context(campaign_id, item_id, history_page, principal, history_only):
-    """One request's page: its text, Stage, Family contact details and history."""
+def _item_context(campaign_id, item_id, history_page, principal, history_only, scope):
+    """One request's page: its text, Stage, Family contact details and history.
+
+    ``scope`` is the answers that count now (#3151).
+    """
     result = information_page(
-        campaign_id, InformationQuery(disposition="all"), item_id=item_id
+        campaign_id, InformationQuery(disposition="all"), item_id=item_id, scope=scope
     )
     item = result["rows"][0]
     history, more_history = information_history(
@@ -356,7 +377,15 @@ def _respond(request, campaign_id, *, item_id=None):
                 parameters["stage"] = Stage.TO_REVIEW.value
             query = WorklistQuery.parse(parameters)
         admit_report_read(campaign_id)
+        # An in-place read of a page drawn with answers that no longer count
+        # (#3151) is refused before a decision is recorded or anything is
+        # read or audited; ``content`` checks again inside the guard.
+        counted = counted_now(campaign_id)
+        drawn_answers.check(request, counted)
         if decision is not None:
+            # A Testing request is no stored item, so it takes no decision
+            # (#3151).
+            drawn_answers.refuse_decision(counted)
             notice = record(
                 InformationDecisions(service.store, campaign_id), principal, decision
             )
@@ -408,18 +437,29 @@ def _respond(request, campaign_id, *, item_id=None):
         def content():
             """All lazy SQL and rendering stay within the response-owned barrier."""
             nonlocal changed
+            # The answers that count now (#3151), chosen once inside the read
+            # guard, which waits for go-live, and passed to the whole read.
+            scope = counted_now(campaign_id)
+            drawn_answers.check(request, scope)
             context = (
-                _list_context(campaign_id, query, paging, principal, live)
+                _list_context(campaign_id, query, paging, principal, scope, live)
                 if item_id is None
                 else _item_context(
-                    campaign_id, item_id, history_page, principal, history_only
+                    campaign_id, item_id, history_page, principal, history_only, scope
                 )
             )
             if live is not None:
                 changed = context["live_count"]
                 if not changed:
                     return iter((b"",))
-            context |= {"campaign_id": campaign_id, "notice": notice}
+            context |= {
+                "campaign_id": campaign_id,
+                "notice": notice,
+                "testing": scope.mode == "testing",
+                # The answers the page is drawn with, which its in-place
+                # reads send back (``drawn_answers``, #3151).
+                "answers_scope": drawn_answers.token(scope),
+            }
             if item_id is None:
                 # The export form's own key, so a repeated submit is a replay.
                 context["request_key"] = uuid4()
@@ -439,6 +479,8 @@ def _respond(request, campaign_id, *, item_id=None):
             return _error(campaign_id, item_id=item_id, status=503)
         handed_off = response.status_code == 200 and response.streaming
         return response
+    except drawn_answers.AnswersChanged:
+        return drawn_answers.refusal()
     except KeyRebound:
         # The same drawn form was sent again with other choices (its first
         # answer was lost): nothing was recorded, and a reload draws fresh

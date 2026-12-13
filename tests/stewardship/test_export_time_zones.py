@@ -33,6 +33,7 @@ from parishkit.stewardship.reports import (
 from parishkit.stewardship.reports.directories import DirectoryQuery
 from parishkit.stewardship.reports.financial import FinancialQuery
 from parishkit.stewardship.reports.information import InformationQuery
+from parishkit.stewardship.reports.response_metrics import ResponseScope
 from parishkit.stewardship.reports.workspace import ReportQuery
 from parishkit.stewardship.web import dates
 from parishkit.stewardship.web.dates import download_zone, unasked_zone
@@ -265,6 +266,8 @@ def test_the_queued_report_exports_need_no_zone(
     """Financial stewardship and Additional information no longer ask (#1679)."""
     calls = _queued(monkeypatch, module, service)
     monkeypatch.setattr(module, "admit_report_read", Mock(), raising=False)
+    # Live answers count, as in Production (#3151).
+    monkeypatch.setattr(module, "counted_now", ResponseScope)
     values = query().form_values() | {"format": "csv", "request_key": str(uuid4())}
     values.pop("page", None)
     if zone is not None:

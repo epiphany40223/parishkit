@@ -1,0 +1,152 @@
+"""Additional information's Testing requests, read from the answers (#3151).
+
+A live response that changes a Family's Additional information text makes a
+stored request (``responses.followup.derive_additional_information``); a
+Testing response makes none. While the site is in Testing mode, the
+Additional information list and a request's page show the current rehearsal's
+requests all the same, read-only, so this module derives them from the
+rehearsal's responses by the same rule: each response whose text differs from
+the Family's response before it, and is not blank, is a request, named by
+that response's id. The Family's last such change is current; one a later
+response replaced is superseded, and one it cleared is withdrawn.
+
+``testing_page`` returns what ``information.information_page`` returns, so
+the list, its stages and the request page draw the rows as they draw stored
+ones. No Testing request has a decision yet, so each is at version 0.
+"""
+
+from django.core.exceptions import ObjectDoesNotExist
+from django.db import connection
+
+from parishkit.stewardship.campaigns.read_guards import ReadUnavailable
+from parishkit.stewardship.source.source_status import NAME_NOT_RECORDED
+
+from .information import name_families
+from .weekly_presentation import DISPOSITIONS
+
+# The current ParishSoft data the names come from, as the stored requests'
+# selection (stewardship_information_report_v2) names it.
+SOURCE = """
+SELECT sc.snapshot_id::text, ss.generation, ss.promoted_at
+FROM stewardship_campaign c
+JOIN stewardship_source_current sc ON sc.singleton
+JOIN stewardship_source_snapshot ss ON ss.id=sc.snapshot_id
+    AND ss.state='promoted' AND ss.compacted_at IS NULL
+WHERE c.id=%(campaign)s
+"""
+# Each change of a Family's text among its responses in one answers scope,
+# with the change after it, and the Family's surname and whether it is still
+# in the campaign as the stored requests' selection reads them. Takes
+# %(campaign)s, %(mode)s, %(epoch)s, %(source)s and %(unnamed)s.
+CHANGES = """
+WITH answers AS (
+    SELECT s.id, s.family_id, s.family_version, s.submitted_at,
+        coalesce(s.answers->>'additional_information','') AS text,
+        lag(coalesce(s.answers->>'additional_information',''),1,'') OVER (
+            PARTITION BY s.family_id ORDER BY s.family_version) AS previous
+    FROM stewardship_submission s
+    WHERE s.campaign_id=%(campaign)s AND s.mode=%(mode)s
+        AND s.rehearsal_epoch_id IS NOT DISTINCT FROM %(epoch)s::uuid
+), changes AS (
+    SELECT a.*, lead(a.id) OVER w AS next_id, lead(a.text) OVER w AS next_text
+    FROM answers a WHERE a.text<>a.previous
+    WINDOW w AS (PARTITION BY a.family_id ORDER BY a.family_version)
+)
+SELECT c.id::text, c.text,
+    CASE WHEN c.next_id IS NULL THEN 'current_actionable'
+        WHEN c.next_text='' THEN 'withdrawn' ELSE 'superseded' END,
+    CASE WHEN c.next_text<>'' THEN c.next_id::text END,
+    c.submitted_at, i.family_duid,
+    CASE WHEN p.id IS NOT NULL THEN
+        stewardship_family_surname_v1(p.canonical::jsonb, %(unnamed)s) END,
+    CASE WHEN jsonb_typeof(p.canonical::jsonb->'portal_eligible')='boolean'
+        THEN (p.canonical::jsonb->'portal_eligible')::boolean END
+FROM changes c
+JOIN stewardship_family_campaign i ON i.id=c.family_id
+LEFT JOIN stewardship_snapshot_family m
+    ON m.snapshot_id=%(source)s::uuid AND m.source_key=i.family_duid::text
+LEFT JOIN stewardship_source_family p ON p.id=m.payload_id
+WHERE c.text<>''
+ORDER BY c.submitted_at DESC, c.family_version DESC, c.id
+"""
+COLUMNS = (
+    "id",
+    "text",
+    "disposition",
+    "replacement_id",
+    "submitted_at",
+    "family_duid",
+    "family_name",
+    "active",
+)
+# What a stored request's Staff decisions would fill in, none made yet.
+UNDECIDED = {
+    "version": 0,
+    "follow_up_needed": False,
+    "followed_up_at": None,
+    "followed_up_by_id": None,
+    "completed_by": "",
+    "notes": "",
+    "previously_reported": False,
+    "history": [],
+}
+
+
+def testing_page(scope, query, *, item_id=None):
+    """The rehearsal's requests ``query``'s search matches, newest first.
+
+    ``scope`` is a Testing ``ResponseScope``. With ``item_id`` only that
+    request, or ``ObjectDoesNotExist``. The search matches the shown Family
+    name, its surname, its DUID and the text, as the stored requests' does.
+    The caller has checked who may read them and holds the read guard.
+    """
+    values = {
+        "campaign": scope.campaign_id,
+        "mode": scope.response_mode,
+        "epoch": scope.rehearsal_epoch_id,
+        "unnamed": NAME_NOT_RECORDED,
+    }
+    with connection.cursor() as cursor:
+        cursor.execute(SOURCE, values)
+        found = cursor.fetchone()
+        if found is None:
+            raise ReadUnavailable("Information report inputs are unavailable.")
+        source, generation, promoted = found
+        cursor.execute(CHANGES, values | {"source": source})
+        rows = [
+            dict(zip(COLUMNS, row, strict=True)) | UNDECIDED
+            for row in cursor.fetchall()
+        ]
+    if item_id is not None:
+        rows = [row for row in rows if row["id"] == str(item_id)]
+        if not rows:
+            raise ObjectDoesNotExist("Information item is unavailable.")
+    surnames = {row["id"]: row["family_name"] for row in rows}
+    result = {
+        "metadata": {
+            "source_id": source,
+            "source_generation": generation,
+            "source_as_of": promoted,
+        },
+        "rows": rows,
+    }
+    name_families(result)
+    search = query.search.lower()
+    if search:
+        result["rows"] = [
+            row
+            for row in rows
+            if any(
+                search in (text or "").lower()
+                for text in (
+                    row["family_name"],
+                    surnames[row["id"]],
+                    str(row["family_duid"]),
+                    row["text"],
+                )
+            )
+        ]
+    for row in result["rows"]:
+        row["disposition_label"] = DISPOSITIONS[row["disposition"]]
+    result["total"] = len(result["rows"])
+    return result
