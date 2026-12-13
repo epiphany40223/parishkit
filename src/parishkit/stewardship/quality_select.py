@@ -4440,6 +4440,58 @@ def _link_targets(root):
     return found
 
 
+def _namer(sources, path):
+    """The first of ``sources`` that names ``path``, or None.
+
+    ``sources`` maps each file to its text and its strings (``_literals``).
+    Python is named by its stem anywhere in the text, any file by its file
+    name in a string.
+    """
+    pure = PurePosixPath(path)
+    if pure.suffix == ".py":
+        for item, (text, _) in sources.items():
+            if item != path and pure.stem in text:
+                return item
+    for item, (_, strings) in sources.items():
+        if item != path and pure.name in strings:
+            return item
+    return None
+
+
+def _namers(root, loads):
+    """The test-tree files whose naming a path counts, as ``_namer``'s sources.
+
+    Those are the modules the database tests load (``loads``) and the
+    test-tree helpers: any ``tests/**.py`` file not named ``test_*.py`` or
+    ``conftest.py`` (pytest loads a conftest only for the tests under it,
+    and the database tests' conftests are in ``loads``). A browser-tree
+    helper counts only once one of the others names it, or another such
+    browser-tree helper does: only the browser job runs the rest of that
+    tree (#3159). Raises as reading or parsing a file does.
+    """
+
+    def read(names):
+        """Each file's text and strings, by its repository path."""
+        texts = {name: (root / name).read_text(encoding="utf-8") for name in names}
+        return {name: (text, _literals(text)) for name, text in texts.items()}
+
+    helpers = {
+        item.relative_to(root).as_posix()
+        for item in _python_files(root / "tests")
+        if not item.name.startswith("test_") and item.name != "conftest.py"
+    }
+    browser = {name for name in helpers - loads if name.startswith(BROWSER_TREE)}
+    sources = read(sorted((loads | helpers) - browser))
+    fresh = sources
+    while fresh:
+        # A helper only a newly counted one names counts in the next round.
+        named = {name for name in browser if _namer(fresh, name)}
+        browser -= named
+        fresh = read(sorted(named))
+        sources = {**sources, **fresh}
+    return sources
+
+
 def path_refusals(root, paths, closure):
     """The own-diff paths ``carriers_only`` refuses, each with why, or None.
 
@@ -4465,12 +4517,10 @@ def path_refusals(root, paths, closure):
       a test-tree helper (an import, a module name, a path);
     - its file name appears in a string of such a source (``_literals``).
 
-    A test-tree helper is any ``tests/**.py`` file not named ``test_*.py``
-    or ``conftest.py``: pytest loads a conftest only for the tests under
-    it, and the database tests' conftests are in their closure. A stem or
-    name matched inside a longer one refuses more, never less. A path the
-    sources only build from pieces (``"test_" + name``, a directory and a
-    glob) is not seen.
+    ``_namers`` lists those sources: not a browser-tree helper that none of
+    the others names. A stem or name matched inside a longer one refuses
+    more, never less. A path the sources only build from pieces (``"test_" +
+    name``, a directory and a glob) is not seen.
 
     Returns each refused path with why, in diff order; None, which refuses
     them all, when the closure is unknown or a source cannot be read or
@@ -4483,16 +4533,7 @@ def path_refusals(root, paths, closure):
     if loads is None:
         return None
     try:
-        helpers = {
-            item.relative_to(root).as_posix()
-            for item in _python_files(root / "tests")
-            if not item.name.startswith("test_") and item.name != "conftest.py"
-        }
-        texts = {
-            item: (root / item).read_text(encoding="utf-8")
-            for item in sorted(loads | helpers)
-        }
-        strings = {item: _literals(text) for item, text in texts.items()}
+        sources = _namers(root, loads)
         links = _link_targets(root)
     except (OSError, SyntaxError, UnicodeDecodeError, ValueError):
         return None
@@ -4500,12 +4541,6 @@ def path_refusals(root, paths, closure):
     for path in judged:
         pure = PurePosixPath(path)
         test_code = _matches(path, TEST_CODE)
-        namer = None
-        if pure.suffix == ".py":
-            namer = next((item for item in texts if pure.stem in texts[item]), None)
-        namer = namer or next(
-            (item for item in strings if pure.name in strings[item]), None
-        )
         if (root / path).is_symlink() or any(
             path == link or path.startswith(f"{link}/") for link in links
         ):
@@ -4520,7 +4555,7 @@ def path_refusals(root, paths, closure):
             and not path.startswith(BROWSER_TREE)
         ):
             refused.append(f"{path}, a test-tree helper (tests may run it by path)")
-        elif namer is not None:
+        elif (namer := _namer(sources, path)) is not None:
             refused.append(f"{path}, which {namer} names")
     return refused
 

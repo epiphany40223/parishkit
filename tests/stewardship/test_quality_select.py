@@ -3547,9 +3547,10 @@ def test_test_tree_python_a_database_test_runs_by_path_keeps_every_job(
 def test_path_refusals_lets_only_unnamed_paths_through(tmp_path):
     """Outside the database tests' closure, a browser-tree file, a test
     module and any other path that no closure module or test-tree helper
-    names pass: another test module or a conftest naming one does not
-    count, nor does a name in a docstring or a comment, nor a stem inside a
-    path the sources do not name. A helper outside the browser tree, a
+    names pass: another test module, a conftest or a browser-tree helper
+    that nothing else names (#3159) naming one does not count, nor does a
+    name in a docstring or a comment, nor a stem inside a path the sources
+    do not name. A helper outside the browser tree, a
     closure file, a named or deleted test module, a named browser-tree file
     and a named data file refuse, and so do an unknown closure and an
     unreadable or unparsable source (#2844 review 2 and the fix's
@@ -3572,6 +3573,11 @@ def test_path_refusals_lets_only_unnamed_paths_through(tmp_path):
         "tests/stewardship/browser/waits.py": "",
         "tests/stewardship/browser/fake_server.py": "",
         "tests/stewardship/browser/test_page.py": "",
+        "tests/stewardship/browser/list_components.py": "",
+        "tests/stewardship/browser/step_components.py": (
+            'from . import list_components\n\nPAGE = "test_page.py"\n'
+            'TOOL = "page-tool.py"\n'
+        ),
         "tests/stewardship/helper.py": 'CANNED = "reply.json"\n',
         "tests/stewardship/canned/reply.json": "{}",
         "tests/sync/runner.py": "VALUE = 1\n",
@@ -3592,6 +3598,9 @@ def test_path_refusals_lets_only_unnamed_paths_through(tmp_path):
         "tests/stewardship/test_plain.py",
         "tests/stewardship/browser/waits.py",
         "tests/stewardship/browser/test_page.py",
+        "tests/stewardship/browser/list_components.py",
+        "tests/stewardship/browser/step_components.py",
+        "tools/page-tool.py",
         "docs/specs/x/spec.md",
         "src/parishkit/stewardship/static/stewardship/site.css",
         "src/parishkit/stewardship/static/stewardship/stewardship-parts.css",
@@ -3717,13 +3726,26 @@ def test_a_left_out_path_a_database_test_names_keeps_every_job(tmp_path, changed
             "tests/stewardship/canned/reply.json, which "
             "tests/stewardship/x_helper.py names",
         ),
+        # Browser-tree helpers only that browser-tree script names, one
+        # through the other (#3159).
+        (
+            "tests/stewardship/browser/server_pages.py",
+            "tests/stewardship/browser/server_pages.py, which "
+            "tests/stewardship/browser/fake_server.py names",
+        ),
+        (
+            "tests/stewardship/browser/server_parts.py",
+            "tests/stewardship/browser/server_parts.py, which "
+            "tests/stewardship/browser/server_pages.py names",
+        ),
     ],
 )
 def test_a_file_a_run_by_path_script_reaches_keeps_every_job(tmp_path, changed, why):
-    """A browser-tree script a database test's fake runs by path, and a data
-    file only a helper run by path names, get an empty own-diff selection:
-    nothing imports either. carriers_only refuses both (#2844 fix
-    verification, F3 and F4)."""
+    """A browser-tree script a database test's fake runs by path, a data
+    file only a helper run by path names, and a browser-tree helper only
+    that script names, directly or through another, get an empty own-diff
+    selection: nothing a database test loads imports them. carriers_only
+    refuses them all (#2844 fix verification, F3 and F4)."""
     mapped = {
         f"{DB}/test_mail_postgresql.py": (
             "from tests.stewardship.mail_fakes import start\n\n\n"
@@ -3735,7 +3757,9 @@ def test_a_file_a_run_by_path_script_reaches_keeps_every_job(tmp_path, changed, 
             "from pathlib import Path\n\n"
             'REPLY = Path(__file__).with_name("canned") / "reply.json"\n'
         ),
-        "tests/stewardship/browser/fake_server.py": "VALUE = 1\n",
+        "tests/stewardship/browser/fake_server.py": "from . import server_pages\n",
+        "tests/stewardship/browser/server_pages.py": 'PART = "server_parts.py"\n',
+        "tests/stewardship/browser/server_parts.py": "VALUE = 1\n",
         "tests/stewardship/canned/reply.json": "{}\n",
     }
     _, own, _, _ = own_decisions(
