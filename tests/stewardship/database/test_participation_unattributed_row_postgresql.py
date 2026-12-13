@@ -107,7 +107,13 @@ def test_the_do_block_passes_installed_and_refuses_each_missing_part():
 
 
 def test_the_file_runs_again_whole():
-    """The replacement and its check can run twice (the users swap reruns it)."""
+    """The replacement and its check can run twice (the users swap reruns it).
+
+    Rolled back: the file's body is older than the installed one (0237
+    replaced the capture again), so keeping it would change the schema for
+    every later test.
+    """
     with transaction.atomic(), connection.cursor() as cursor:
         cursor.execute(FROZEN)
         cursor.execute(FROZEN)
+        transaction.set_rollback(True)
