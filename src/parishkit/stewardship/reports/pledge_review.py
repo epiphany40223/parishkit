@@ -158,6 +158,36 @@ def read_items(campaign_id, family_id=None):
     }
 
 
+def testing_items(rows):
+    """The items of a Testing rehearsal's pledges, by submission id (#3151).
+
+    ``rows`` are the scoped selection's. The shared stage selection reads
+    live pledges only, and no decision or refresh check can name a Testing
+    one yet, so each item is To review at version 0. One read, for the
+    Families' campaign record ids.
+    """
+    families = dict(
+        Submission.objects.filter(pk__in=[row["id"] for row in rows]).values_list(
+            "pk", "family_id"
+        )
+    )
+    to_review = Stage.TO_REVIEW.value
+    return {
+        pk: Item(
+            family_id=families[pk],
+            family_duid=row["family_duid"],
+            submission_id=pk,
+            sequence=0,
+            stage=to_review,
+            base_stage=to_review,
+            review=None,
+            in_force=False,
+        )
+        for row in rows
+        if (pk := UUID(row["id"])) in families
+    }
+
+
 def placement(item):
     """The item's stage and decision on the pipeline.
 

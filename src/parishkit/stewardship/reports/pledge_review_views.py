@@ -13,18 +13,21 @@ buttons below the table download the applied Stage and search as CSV, XLSX
 or PDF (review pipeline spec, "Manual handling reports").
 
 The pledges come from the Financial stewardship selection
-(``stewardship_financial_report_v1``, read whole, without the ParishSoft
+(``financial.select_financial``, read whole, without the ParishSoft
 comparison money, with each Family's own answer put back in place of the
 values in force, ``financial.family_answers``) and the stages from
 ``pledge_review.read_items``, in the same guarded read; filtering, sorting
 and paging happen in memory, as the other worklists' do. The view and each
 download are audited as a count only; a Ministry leader never reaches either
 (``Capability.FINANCIAL_DETAIL``).
+
+While the site is in Testing mode, the page lists the current rehearsal's
+pledges (the answers that count now, #3151), each To review, read-only under
+the shared Testing answers notice, and the download is refused.
 """
 
 import csv
 import io
-import json
 from collections import Counter
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
@@ -69,7 +72,7 @@ from parishkit.stewardship.source.source_status import (
     source_status_label,
 )
 from parishkit.stewardship.storage import StorageInvariantError
-from parishkit.stewardship.web import dates, review_live
+from parishkit.stewardship.web import dates, drawn_answers, review_live
 from parishkit.stewardship.web.content import bounded_text
 from parishkit.stewardship.web.contracts import (
     ErrorCode,
@@ -112,6 +115,7 @@ from .financial import (
     family_answers,
     in_offered_order,
     name_families,
+    select_financial,
     shape_result,
     share_cell,
     share_text,
@@ -128,9 +132,11 @@ from .pledge_review import (
     read_items,
     reader_roles,
     share_options,
+    testing_items,
     version_of,
 )
 from .read_admission import admit_report_read
+from .response_dashboard import counted_now
 
 FORMATS = {
     "csv": "text/csv",
@@ -254,9 +260,6 @@ HELD = ALREADY_HELD
 # holds something.
 NOTHING = "Nothing to enter: ParishSoft holds no pledge."
 EDIT_REFUSED = "Correct the value, then save it again."
-# The worklist's default filters, as the Financial stewardship selection
-# takes them: every Family's current pledge.
-SELECTION = "SELECT stewardship_financial_report_v1(%s,%s::jsonb,NULL,NULL)::text"
 
 
 def _text(value):
@@ -293,7 +296,7 @@ def _principal(request, store, *, read_only=False):
     return require(principal, Capability.FINANCIAL_DETAIL)
 
 
-def pledge_rows(campaign_id, principal, search=""):
+def pledge_rows(campaign_id, principal, search="", *, scope=None):
     """Every Family's current pledge with its item, stage and last decision.
 
     The Financial stewardship selection (no filter but ``search``, which
@@ -307,20 +310,16 @@ def pledge_rows(campaign_id, principal, search=""):
     an Edit's share methods are worded and offered from (#2177): the
     Family's own share methods as stored (``family_shares``), the
     campaign's current wording (``wording``) and its offered methods
-    (``options``).
+    (``options``). ``scope`` is the answers read (live ones when None); a
+    Testing rehearsal's pledges (#3151) have no decision, so each is To
+    review (``pledge_review.testing_items``).
     """
     # Every pledge, whatever its Family's status today (historical, #2324):
     # Pledges is a worklist, not a population report.
     query = FinancialQuery(scope="historical", search=search)
-    with connection.cursor() as cursor:
-        cursor.execute(
-            SELECTION,
-            [campaign_id, json.dumps({"filters": query.sql_filters(), "proof": None})],
-        )
-        value = cursor.fetchone()
-    if value is None or value[0] is None:
+    result = select_financial(campaign_id, query, None, scope=scope)
+    if result is None:
         raise ReadUnavailable("Pledges are unavailable.")
-    result = json.loads(value[0])
     if result.get("disabled"):
         raise PermissionError("Financial stewardship is not enabled for this campaign.")
     if result.get("unavailable"):
@@ -349,7 +348,11 @@ def pledge_rows(campaign_id, principal, search=""):
     )
     options = share_options(configuration, campaign_id)
     name_families(result)
-    items = read_items(campaign_id)
+    items = (
+        testing_items(result["rows"])
+        if scope is not None and scope.mode == "testing"
+        else read_items(campaign_id)
+    )
     checks = pledge_check_states(items.values())
     names = actor_names(item.review.actor_id for item in items.values() if item.review)
     rows = []
@@ -706,11 +709,16 @@ def export_body(campaign_id, rows, fmt, zone):
         )
 
 
-def _error(*, status):
-    """No private values, and a way back to the list."""
+def _error(*, status, testing=False):
+    """No private values, and a way back to the list.
+
+    ``testing`` words a refused download of Testing answers (#3151).
+    """
     debug_swallowed("report request refused")
     response = HttpResponse(
-        render_to_string("stewardship/pledges-error.html", {"status": status}),
+        render_to_string(
+            "stewardship/pledges-error.html", {"status": status, "testing": testing}
+        ),
         status=status,
         headers={"Cache-Control": "no-store"},
     )
@@ -851,6 +859,10 @@ def _respond(request, campaign_id, *, export, parameters, private, render):
         service = runtime()
         principal = _principal(request, service.store)
         admit_report_read(campaign_id)
+        # An in-place read of a page drawn with answers that no longer count
+        # (#3151) is refused before anything is read or audited; ``content``
+        # checks again inside the guard.
+        drawn_answers.check(request, counted_now(campaign_id))
         try:
             # A review region's check (#2174) carries its drawn items alone:
             # every pledge at every stage, unpaged, kept to those items.
@@ -899,7 +911,18 @@ def _respond(request, campaign_id, *, export, parameters, private, render):
         def content():
             """Only detached authorized data reaches the template or file."""
             nonlocal count
-            rows, _metadata = pledge_rows(campaign_id, principal, extra["search"])
+            # The answers that count now (#3151), chosen once inside the read
+            # guard, which waits for go-live. An in-place read of a page
+            # drawn with other answers is refused before anything is read,
+            # and so is a download of Testing answers.
+            scope = counted_now(campaign_id)
+            drawn_answers.check(request, scope)
+            if export and scope.mode == "testing":
+                raise drawn_answers.TestingExport("Testing answers are not exported.")
+            extra["scope"] = scope
+            rows, _metadata = pledge_rows(
+                campaign_id, principal, extra["search"], scope=scope
+            )
             rows = review_live.pick(rows, live)
             count = len(at_stage(rows, stage))
             page = render(rows, stage, extra, principal)
@@ -926,6 +949,10 @@ def _respond(request, campaign_id, *, export, parameters, private, render):
             ).items():
                 response[name] = value
         return response
+    except drawn_answers.AnswersChanged:
+        return drawn_answers.refusal()
+    except drawn_answers.TestingExport:
+        return _error(status=409, testing=True)
     except (PermissionError, ObjectDoesNotExist):
         return denial()
     except (*SAFE_FAILURES, StorageInvariantError):
@@ -1069,7 +1096,16 @@ def stage_table(rows, stage, extra, *, action):
 
 
 def page_context(
-    rows, stage, extra, roles, *, mutable, notice, prefix=PREFIX, principal=None
+    rows,
+    stage,
+    extra,
+    roles,
+    *,
+    mutable,
+    notice,
+    prefix=PREFIX,
+    principal=None,
+    testing=False,
 ):
     """The page's template context for the applied view.
 
@@ -1079,6 +1115,8 @@ def page_context(
     ``prefix`` keeps the element ids apart where another page draws these
     rows (the Family hub's Financial tab, #2064). ``principal`` is the
     reader, whose role decides whether an Entered by name links (#2259).
+    ``testing`` says the rows are the current Testing rehearsal's (#3151):
+    listed read-only, under the shared notice.
     """
     action = reverse("admin:pledges_to_enter")
     table, counts = stage_table(rows, stage, extra, action=action)
@@ -1105,6 +1143,7 @@ def page_context(
         address=page_address(
             action, [("stage", "" if stage == DEFAULT_STAGE else stage)]
         ),
+        testing=testing,
     )
     for row in worklist.rows:
         row["decision_label"] = _stage_line(
@@ -1138,7 +1177,12 @@ def _render_page(request, campaign_id, rows, stage, extra, principal, notice):
         mutable=mutable,
         notice=notice,
         principal=principal,
-    )
+        testing=extra["scope"].mode == "testing",
+    ) | {
+        # The answers the page is drawn with, which its in-place reads send
+        # back (``drawn_answers``, #3151).
+        "answers_scope": drawn_answers.token(extra["scope"]),
+    }
     live = extra.get("live")
     if live is not None:
         # A review region's check: only the rows that changed, or nothing
@@ -1197,12 +1241,17 @@ def _decide(request, campaign_id, decision):
     try:
         service = runtime()
         principal = _principal(request, service.store)
+        # A page drawn with answers that no longer count (#3151) decides
+        # nothing.
+        drawn_answers.check(request, counted_now(campaign_id))
         decisions = PledgeDecisions(
             service.store,
             campaign_id,
             namer=lambda item_id: pledge_name(campaign_id, item_id),
         )
         return record(decisions, principal, decision)
+    except drawn_answers.AnswersChanged:
+        return drawn_answers.refusal()
     except EditRefusal as error:
         return _edit_refusal(error)
     except (PermissionError, ObjectDoesNotExist):

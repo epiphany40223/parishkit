@@ -40,6 +40,7 @@ from .financial import (
     FinancialQuery,
     family_answers,
     giving_proof,
+    select_financial,
     shape_result,
     share_cell,
 )
@@ -210,27 +211,15 @@ def read_hub_financial(campaign, family_duid, *, parish_name, scope=None):
     selection, unpaged and narrowed by the Family's DUID (its search also
     matches longer DUIDs and names, so only the Family's own row is kept),
     then the configurations the answers were given under, which word the
-    share methods. ``scope`` is the answers that count now: a Testing scope
-    is read by ``read_testing_financial``, since the report's selection
-    reads live answers only.
+    share methods. ``scope`` is the answers that count now (live ones when
+    None, #3151), which the selection reads.
     """
-    if scope is not None and scope.mode == "testing":
-        return read_testing_financial(
-            campaign, family_duid, scope, parish_name=parish_name
-        )
     proof = giving_proof(campaign)
     # The Family's own row whatever its status today (historical, #2324):
     # the hub is a lookup, not a population report.
     query = FinancialQuery(scope="historical", search=str(family_duid))
-    filters = query.sql_filters()
-    with connection.cursor() as cursor:
-        cursor.execute(
-            "SELECT stewardship_financial_report_v1(%s,%s::jsonb,NULL,NULL)::text",
-            [campaign.pk, json.dumps({"filters": filters, "proof": proof})],
-        )
-        value = cursor.fetchone()
-    result = json.loads(value[0]) if value and value[0] else {"unavailable": True}
-    if result.get("disabled") or result.get("unavailable"):
+    result = select_financial(campaign.pk, query, proof, scope=scope)
+    if result is None or result.get("disabled") or result.get("unavailable"):
         return HubFinancial(available=False)
     result["rows"] = [
         row for row in result["rows"] if row["family_duid"] == family_duid
@@ -248,114 +237,6 @@ def read_hub_financial(campaign, family_duid, *, parish_name, scope=None):
         configuration=campaign.active_configuration.values,
     )
     return financial_tab(result["rows"][0], result["metadata"])
-
-
-# The Family's latest response in one Testing rehearsal (#3151), with its
-# pledge as the report's selection words a row with no Edit in force: the
-# annual pledge as canonical text, the financial answers, the configuration
-# answered under, whether Staff entered it, and the rehearsal's first
-# submission. Takes %(campaign)s, %(duid)s, %(response_mode)s and %(epoch)s.
-TESTING_PLEDGE = """
-SELECT s.id::text, s.annual_pledge::numeric(24,2)::text,
-    s.answers->'financial', s.configuration_id::text, s.entered_by_id IS NOT NULL,
-    s.submitted_at, (SELECT min(f.submitted_at) FROM stewardship_submission f
-        WHERE f.family_id=s.family_id AND f.mode=s.mode
-            AND f.rehearsal_epoch_id=s.rehearsal_epoch_id)
-FROM stewardship_family_campaign i
-JOIN stewardship_submission s ON s.family_id=i.id AND s.campaign_id=i.campaign_id
-WHERE i.campaign_id=%(campaign)s AND i.family_duid=%(duid)s
-    AND s.mode=%(response_mode)s AND s.rehearsal_epoch_id=%(epoch)s
-ORDER BY s.family_version DESC
-LIMIT 1
-"""
-
-
-def read_testing_financial(campaign, family_duid, scope, *, parish_name):
-    """The Financial tab of a Testing rehearsal's answers (#3151).
-
-    Financial stewardship's selection (``stewardship_financial_report_v1``)
-    reads live answers only, so the hub reads the Family's latest Testing
-    response itself (``TESTING_PLEDGE``) and its ParishSoft pledges and
-    contributions for the comparison period as the Family form reads them
-    (``load_financial_inputs``, the same completeness rule), then words them
-    through the report's own ``shape_result``, so the tab reads as in
-    Production. A Testing pledge has no review yet, so no Edit is in force.
-    """
-    from parishkit.stewardship.responses.inputs import FormInputsUnavailable
-    from parishkit.stewardship.responses.source_inputs import load_financial_inputs
-    from parishkit.stewardship.source.snapshot_models import SourceCurrent
-
-    values = campaign.active_configuration.values
-    with connection.cursor() as cursor:
-        cursor.execute(
-            TESTING_PLEDGE,
-            {"campaign": campaign.pk, "duid": family_duid} | scope_values(scope),
-        )
-        found = cursor.fetchone()
-    # The latest response, as the report's effective one: without financial
-    # answers there is no pledge to show.
-    if found is None or found[2] is None:
-        return HubFinancial()
-    financial = found[2]
-    financial = json.loads(financial) if isinstance(financial, str) else financial
-    snapshot = SourceCurrent.objects.values_list("snapshot_id", flat=True).first()
-    if snapshot is None:
-        return HubFinancial(available=False)
-    try:
-        giving = load_financial_inputs(
-            snapshot, family_duid, configuration=values, campaign_id=campaign.pk
-        )
-    except FormInputsUnavailable:
-        return HubFinancial(available=False)
-    result = shape_result(
-        testing_pledge_result(found, financial, giving, values, family_duid),
-        campaign_id=campaign.pk,
-        parish_name=parish_name,
-        configuration=values,
-    )
-    return financial_tab(result["rows"][0], result["metadata"])
-
-
-def testing_pledge_result(found, financial, giving, values, family_duid):
-    """One Testing pledge as the report's selection would return it (#3151).
-
-    ``found`` is ``TESTING_PLEDGE``'s row, ``financial`` its decoded
-    financial answers, ``giving`` the Family's ``FinancialInputs`` (its
-    ParishSoft pledge and contribution totals, unavailable without a proven
-    giving read) and ``values`` the campaign configuration's values. The
-    row carries the keys ``shape_result`` reads, with no Edit in force.
-    """
-    pledge_id, annual, _answers, configuration_id, staff, submitted, first = found
-    row = {
-        "id": pledge_id,
-        "family_duid": family_duid,
-        "annual_pledge": annual,
-        "frequency": financial.get("frequency") or None,
-        "cannot_give": financial.get("cannot_give") is True,
-        "shares": financial.get("shares") or {},
-        "configuration_id": configuration_id,
-        "family_answer": None,
-        "edited": False,
-        "staff_entered": staff,
-        "submitted_at": submitted.isoformat(),
-        "first_submitted_at": first.isoformat(),
-        "pledge_total": giving.pledge.canonical,
-        "contribution_total": giving.contributions.canonical,
-    }
-    window = values.get("financial") or {}
-    through = giving.observation.through_date if giving.observation else None
-    return {
-        "rows": [row],
-        # One Family's row: the summary and the data's date are not shown,
-        # but the shaping reads their keys.
-        "summary": {"frequencies": {}, "shares": {}, "annual_total": annual},
-        "metadata": {
-            "comparison_start": window.get("comparison_start"),
-            "comparison_end": window.get("comparison_end"),
-            "source_as_of": submitted.isoformat(),
-            "giving_through": through.isoformat() if through else None,
-        },
-    }
 
 
 def frequency_words(label, installment=""):

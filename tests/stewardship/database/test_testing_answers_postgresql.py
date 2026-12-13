@@ -150,8 +150,9 @@ def test_staff_see_the_rehearsals_answers_until_go_live(request, auth_service, g
     census, other, timeline = reads(campaign_id, family, scope)
     assert census.family is not None and other.subject is not None
     assert timeline.summary.count == 1
-    # The Financial tab's Testing read (the campaign asks no financial
-    # questions, so the Family's Testing response has no pledge to show).
+    # The Financial tab's Testing read goes through the report's scoped
+    # selection, which a campaign without Financial stewardship (whose hub has
+    # no such tab) does not read, as in Production.
     campaign = Campaign.objects.select_related("active_configuration").get(
         pk=campaign_id
     )
@@ -160,7 +161,7 @@ def test_staff_see_the_rehearsals_answers_until_go_live(request, auth_service, g
         transaction.atomic(),
     ):
         financial = read_hub_financial(campaign, 1, parish_name="P", scope=scope)
-    assert financial == HubFinancial()
+    assert financial == HubFinancial(available=False)
     census, other, timeline = reads(campaign_id, family, ResponseScope(campaign_id))
     assert census.family is None and other.subject is None
     assert timeline.summary.count == 0

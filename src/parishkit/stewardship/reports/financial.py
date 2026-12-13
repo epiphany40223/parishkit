@@ -1,4 +1,8 @@
-"""Bounded Admin/Staff financial stewardship detail over effective live responses."""
+"""Bounded Admin/Staff financial stewardship detail over effective responses.
+
+The live responses, or, while the site is in Testing mode, the current
+rehearsal's (the answers that count now, #3151; ``select_financial``).
+"""
 
 import json
 import re
@@ -354,6 +358,36 @@ def in_offered_order(by_option, labels):
     )
 
 
+# The pledge selection and its answers-scoped twin (frozen migration 0234),
+# each taking the campaign, the filters with the giving proof, the twin's
+# answers scope, and the page with its size.
+SELECTION = "SELECT stewardship_financial_report_v1(%s,%s::jsonb,%s,%s)::text"
+SCOPED_SELECTION = (
+    "SELECT stewardship_financial_report_v2(%s,%s::jsonb,%s,%s::uuid,%s,%s)::text"
+)
+
+
+def select_financial(campaign_id, query, proof, *, scope=None, page=None, size=None):
+    """The pledge selection's decoded result, or None when it has none.
+
+    The one read of Financial stewardship, Pledges and the Family hub's
+    Financial tab. ``scope`` is the answers read (a ``ResponseScope``): live
+    ones when None or Production, through the same call as before #3151; a
+    Testing rehearsal's through the scoped twin. Without ``page`` every
+    matching pledge is read. The caller has checked who may read them.
+    """
+    values = [campaign_id, json.dumps({"filters": query.sql_filters(), "proof": proof})]
+    testing = scope is not None and scope.mode == "testing"
+    if testing:
+        values += [scope.response_mode, scope.rehearsal_epoch_id]
+    with connection.cursor() as cursor:
+        cursor.execute(
+            SCOPED_SELECTION if testing else SELECTION, [*values, page, size]
+        )
+        value = cursor.fetchone()
+    return json.loads(value[0]) if value and value[0] else None
+
+
 def financial_page(
     campaign_id,
     query,
@@ -363,8 +397,11 @@ def financial_page(
     parish_name,
     configuration,
     page_size,
+    scope=None,
 ):
     """Read one coherent page for Admin or Staff; leaders never reach this query.
+
+    ``scope`` is the answers read (live ones when None, #3151).
 
     A reader without the Family pledges designation (#3018) gets the summary
     of the whole chosen population only: no filter, and no rows.
@@ -378,22 +415,13 @@ def financial_page(
         type(proof) is not dict or set(proof) != {"snapshot", "configuration"}
     ):
         raise TypeError("Giving proof must name its snapshot and configuration.")
-    with connection.cursor() as cursor:
-        cursor.execute(
-            "SELECT stewardship_financial_report_v1(%s,%s::jsonb,%s,%s)::text",
-            [
-                campaign_id,
-                json.dumps({"filters": query.sql_filters(), "proof": proof}),
-                query.page,
-                # SQL pages with this exact size, so the caller's next-page
-                # arithmetic can never skip or repeat a Family.
-                page_size,
-            ],
-        )
-        value = cursor.fetchone()
-    if value is None or value[0] is None:
+    # SQL pages with this exact size, so the caller's next-page arithmetic can
+    # never skip or repeat a Family.
+    result = select_financial(
+        campaign_id, query, proof, scope=scope, page=query.page, size=page_size
+    )
+    if result is None:
         raise ReadUnavailable("Financial report inputs are unavailable.")
-    result = json.loads(value[0])
     if result.get("disabled"):
         raise PermissionError("Financial stewardship is not enabled for this campaign.")
     if result.get("unavailable"):

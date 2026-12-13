@@ -96,53 +96,6 @@ def test_a_ministry_state_with_no_stage_is_shown_without_one(caplog):
     assert any("hub_ministry_stage" in str(vars(item)) for item in caplog.records)
 
 
-def test_a_testing_pledge_is_worded_as_the_report_words_one(monkeypatch):
-    """A Testing pledge (#3151) is read outside the report's live-only
-    selection, then shaped by the report's own ``shape_result``: its amount
-    against ParishSoft's comparison-period pledges, its frequency with the
-    installment, and its one stage, To review, with no Edit in force."""
-    from datetime import UTC, date, datetime
-    from types import SimpleNamespace
-
-    from parishkit.stewardship.reports import financial
-    from parishkit.stewardship.reports.hub_streams import testing_pledge_result
-
-    monkeypatch.setattr(financial, "seen_configurations", lambda *args: {})
-    submitted = datetime(2026, 10, 4, 15, tzinfo=UTC)
-    found = ("p-1", "1200.00", None, "c-1", False, submitted, submitted)
-    answers = {"frequency": "monthly", "cannot_give": False, "shares": {}}
-    giving = SimpleNamespace(
-        pledge=MoneyAmount(100000),
-        contributions=MoneyAmount(90000),
-        observation=SimpleNamespace(through_date=date(2026, 9, 30)),
-    )
-    values = {
-        "financial": {k: METADATA[k] for k in ("comparison_start", "comparison_end")}
-    }
-    result = financial.shape_result(
-        testing_pledge_result(found, answers, giving, values, 1234),
-        campaign_id=CAMPAIGN.pk,
-        parish_name="Parish",
-        configuration=values | {"share_options": []},
-    )
-    tab = financial_tab(result["rows"][0], result["metadata"])
-    assert tab.pledge.addition.stage_label == "To review"
-    assert tab.pledge.addition.item is None
-    assert [(row.label, row.baseline, row.answer) for row in tab.pledge.rows[:2]] == [
-        ("Annual pledge (ParishSoft 2026)", "$1,000.00", "$1,200.00"),
-        ("Frequency", "", "Monthly ($100.00 each)"),
-    ]
-    assert tab.contributions.display == "$900.00"
-    assert tab.through == date(2026, 9, 30)
-    # Without a proven giving read the ParishSoft figures are unavailable.
-    unproven = SimpleNamespace(
-        pledge=MoneyAmount(None), contributions=MoneyAmount(None), observation=None
-    )
-    raw = testing_pledge_result(found, answers, unproven, values, 1234)
-    assert raw["rows"][0]["pledge_total"] is None
-    assert raw["metadata"]["giving_through"] is None
-
-
 def test_the_financial_tab_is_one_pledge_item():
     """The pledge's one stage, its amount against ParishSoft's, and the rest."""
     tab = financial_tab(shaped_pledge(), METADATA)

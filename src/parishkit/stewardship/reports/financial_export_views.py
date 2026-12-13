@@ -24,6 +24,7 @@ from .financial_exports import create_financial_export
 from .financial_views import _error, _principal
 from .privileged_exports import privileged_export
 from .read_admission import admit_report_read
+from .response_dashboard import counted_now
 
 
 @require_POST
@@ -39,6 +40,11 @@ def create(request, campaign_id):
         # An unknown campaign is a denial, never a filter problem with a link
         # back to a page that would only deny again.
         admit_report_read(campaign_id)
+        # The export's capture reads live answers, and a file of Testing
+        # answers would not say so yet, so none is made while they count
+        # (#3151); the page's buttons are unavailable then.
+        if counted_now(campaign_id).mode == "testing":
+            return _error(campaign_id, status=409, testing=True)
         parameters = request.POST.copy()
         parameters.pop("csrfmiddlewaretoken", None)
         # The browser's zone is posted unasked, so it is optional and

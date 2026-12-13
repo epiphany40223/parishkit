@@ -11508,11 +11508,10 @@ it never mixes the two, and it has no mode control.
   for them: the review services and several SQL guards accept live answers
   only until #3150 slice 2 (#3151's later slices), which first extends the
   go-live cleanup to every record a review can make.
-- **Financial stewardship tab.** Financial stewardship's selection reads
-  live answers only, so a Testing pledge is read from the Family's latest
-  Testing response and its ParishSoft pledges and contributions for the
-  comparison period as the Family form reads them, then worded by that
-  page's own shaping, so the tab reads as in Production, at To review.
+- **Financial stewardship tab.** A Testing pledge is read through
+  [Financial stewardship](../reports/spec.md#financial-stewardship-detail)'s
+  own answers-scoped selection, so the tab reads as in Production, at To
+  review.
 - **Additional tab.** A Testing response makes no Additional information
   item, so the response's own Additional information answer shows in the
   item's place, at To review.
