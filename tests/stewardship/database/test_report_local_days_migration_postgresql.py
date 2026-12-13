@@ -17,11 +17,15 @@ from pathlib import Path
 import pytest
 from django.db import DatabaseError, connection, transaction
 
+from .earlier_guards import put_back_0238
+
 pytestmark = pytest.mark.django_db(transaction=True)
 
 SCHEMA = Path(__file__).resolve().parents[3] / "src/parishkit/stewardship/schema"
 TEXT = (SCHEMA / "migrations/0064_report_local_days.sql").read_text(encoding="utf-8")
 CHECK = re.search(r"^DO \$check\$.*?^\$check\$;", TEXT, re.M | re.S)[0]
+# What 0238 (#3151) has replaced since, put back where the check reads it.
+SINCE = ("stewardship_information_report_v2",)
 
 
 def body(text, name):
@@ -119,6 +123,7 @@ def refused(change, message):
         transaction.atomic(),
     ):
         cursor.execute(old_ministry_capture())
+        put_back_0238(cursor, SINCE)
         cursor.execute(change)
         cursor.execute(CHECK)
 
@@ -127,6 +132,7 @@ def test_the_check_passes_on_an_installed_database():
     """Everything the file installs is there as declared."""
     with transaction.atomic(), connection.cursor() as cursor:
         cursor.execute(old_ministry_capture())
+        put_back_0238(cursor, SINCE)
         cursor.execute(CHECK)
         transaction.set_rollback(True)
 

@@ -26,6 +26,7 @@ from parishkit.stewardship.source.family_names import family_display_name
 from parishkit.stewardship.source.models import SourceCurrent
 from parishkit.stewardship.source.snapshot_names import snapshot_family_names
 
+from .earlier_guards import put_back_0238
 from .family_name_cases import BASE, DEFAULT, NAME_CASES, member, seed_name_cases
 from .task_logins import task_login
 
@@ -216,8 +217,11 @@ def test_0194_check_refuses_each_older_definition():
         "stewardship_information_report_v1": "migrations/0175_campaign_families.sql",
         "stewardship_information_report_v2": "migrations/0175_campaign_families.sql",
     }
+    # 0238 (#3151) has replaced this one since: its earlier body goes back.
+    since = ("stewardship_information_report_v2",)
     with connection.cursor() as cursor:
         with pytest.raises(Rollback), transaction.atomic():
+            put_back_0238(cursor, since)
             cursor.execute(acl)
             cursor.execute(check)
             raise Rollback
@@ -228,10 +232,12 @@ def test_0194_check_refuses_each_older_definition():
                 pytest.raises(DatabaseError, match="Migration 0194"),
                 transaction.atomic(),
             ):
+                put_back_0238(cursor, since)
                 cursor.execute(acl)
                 cursor.execute(old)
                 cursor.execute(check)
             with pytest.raises(Rollback), transaction.atomic():
+                put_back_0238(cursor, since)
                 cursor.execute(acl)
                 cursor.execute(old)
                 cursor.execute(new)

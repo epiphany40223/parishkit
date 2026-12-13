@@ -23,6 +23,7 @@ from parishkit.stewardship.responses.models import AdditionalInformationItem
 from parishkit.stewardship.source.models import SourceCurrent
 
 from ..sql_operators import bare_operators
+from .earlier_guards import put_back_0238
 from .test_financial_in_force_postgresql import Rollback, normalized
 from .test_financial_report_postgresql import _rewrite_payload
 from .test_weekly_observation_postgresql import respond
@@ -45,6 +46,8 @@ NAMES = {
         "did not replace the Additional information selections"
     ),
 }
+# What 0238 (#3151) has replaced since, put back where the check reads it.
+SINCE = ("stewardship_information_report_v2",)
 # The active column before and after, as normalized() reads them.
 OLD_ACTIVE = (
     "CASE WHEN p.canonical::jsonb ? 'campaign_families' AND "
@@ -77,6 +80,7 @@ def check():
 def test_the_check_passes_as_installed():
     """A fresh install has 0197's bodies, and each whole selection runs."""
     with pytest.raises(Rollback), transaction.atomic(), connection.cursor() as cursor:
+        put_back_0238(cursor, SINCE)
         cursor.execute(check())
         raise Rollback
 
@@ -90,6 +94,7 @@ def test_the_check_refuses_each_previous_body(name):
         transaction.atomic(),
         connection.cursor() as cursor,
     ):
+        put_back_0238(cursor, SINCE)
         cursor.execute(statement(PREVIOUS, name))
         cursor.execute(check())
 
@@ -104,6 +109,7 @@ def test_the_check_refuses_changed_grants(name):
         transaction.atomic(),
         connection.cursor() as cursor,
     ):
+        put_back_0238(cursor, SINCE)
         cursor.execute(recorded)
         cursor.execute(
             "SELECT format('REVOKE EXECUTE ON FUNCTION %%s FROM PUBLIC',"
@@ -134,6 +140,7 @@ def test_the_check_runs_the_selections_so_a_missing_column_fails(table, column):
         transaction.atomic(),
         connection.cursor() as cursor,
     ):
+        put_back_0238(cursor, SINCE)
         cursor.execute(f"ALTER TABLE {table} DROP COLUMN {column}")
         cursor.execute(check())
 

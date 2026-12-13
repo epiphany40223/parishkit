@@ -27,6 +27,7 @@ from parishkit.stewardship.reports.limitations import LimitationsQuery
 from parishkit.stewardship.responses.limitation_review import decide_limitations
 
 from ..test_financial_answers import OPTIONS
+from .earlier_guards import put_back_0238
 from .response_builders import (
     activate_response_service,
     answers_for,
@@ -168,17 +169,21 @@ def check_refuses(statement, message):
         connection.cursor() as cursor,
     ):
         cursor.execute("SET LOCAL check_function_bodies = false")
+        put_back_0238(cursor, (SCOPED_FINANCIAL, SCOPED_LIMITATIONS))
         cursor.execute(statement)
         cursor.execute(CHECK)
 
 
 def test_migration_0234_check_passes_and_refuses_broken_twins():
-    """0234's closing check passes on the installed schema and refuses a twin
+    """0234's closing check passes on the schema as it installed it (0238,
+    #3151, replaced both twins since) and refuses a twin
     that reads live answers only, as its original does, in the response or in
     the decisions, one made SECURITY DEFINER, one with other grants, and a
     missing one."""
     with transaction.atomic(), connection.cursor() as cursor:
+        put_back_0238(cursor, (SCOPED_FINANCIAL, SCOPED_LIMITATIONS))
         cursor.execute(CHECK)
+        transaction.set_rollback(True)
     for name in (SCOPED_FINANCIAL, SCOPED_LIMITATIONS):
         for alias in ("s", "es"):
             body = twin(name)

@@ -38,6 +38,7 @@ from parishkit.stewardship.runtime_grants import (
 from parishkit.stewardship.source.source_status import NAME_NOT_RECORDED
 
 from .campaign_builders import initialized
+from .earlier_guards import definition_before
 from .task_logins import task_login
 from .test_portal_identity_guards_postgresql import forge, refused
 from .test_users_upgrade_postgresql import active_users, identity, rules
@@ -704,7 +705,10 @@ def test_the_swap_check_refuses_each_old_definition(tmp_path, name):
 # way, after 0233.
 # 0235 (#3151) creates the two functions that say which answers may be
 # reviewed now (``OPEN_ANSWERS``) and replaces ten review guards, which
-# earlier files' reruns bring back older: handled the same way, last of all.
+# earlier files' reruns bring back older: handled the same way, after 0234.
+# 0238 (#3151) creates the scoped pledge and Additional information
+# selections (``SCOPED_STREAM_READS``) and replaces the live ones and the
+# guards of those streams: handled the same way, last of all.
 # The columns 0185 (#2202) adds, by table.
 SERIES_IN_FORCE_COLUMNS = (
     ("stewardship_daily_fact_set", "pledge_edits"),
@@ -1354,6 +1358,22 @@ SCOPED_PLEDGE_READS = (
 OPEN_ANSWERS = (
     "public.stewardship_answers_open_v1(uuid,uuid)",
     "public.stewardship_addition_rehearsal_v1(uuid,timestamptz)",
+)
+
+
+# 0238's three functions (#3151); see the note above CLOSURE_CREATED.
+SCOPED_STREAM_READS = (
+    "public.stewardship_pledge_review_states_v2(uuid,text,uuid,uuid)",
+    "public.stewardship_pledge_stages_v2(uuid,text,uuid,uuid)",
+    "public.stewardship_information_report_v3("
+    "uuid,jsonb,text,uuid,integer,uuid,integer)",
+)
+# The live selections 0238 made read through those and 0234's.
+WRAPPED_SELECTIONS = (
+    "stewardship_pledge_review_states_v1",
+    "stewardship_pledge_stages_v1",
+    "stewardship_limitations_report_v2",
+    "stewardship_information_report_v2",
 )
 
 
@@ -2847,9 +2867,14 @@ def swap_pending():
         cursor.execute(
             "DROP FUNCTION public.stewardship_review_record_retention_v1() CASCADE"
         )
-        # 0233's, 0234's and 0235's (#3151), which a full migration in the
-        # test creates again too; ``finally`` runs their files again last.
-        for function in (*SCOPED_MINISTRY_READS, *SCOPED_PLEDGE_READS, *OPEN_ANSWERS):
+        # 0233's, 0234's, 0235's and 0238's (#3151), which a full migration in
+        # the test creates again too; ``finally`` runs their files again last.
+        for function in (
+            *SCOPED_MINISTRY_READS,
+            *SCOPED_PLEDGE_READS,
+            *OPEN_ANSWERS,
+            *SCOPED_STREAM_READS,
+        ):
             cursor.execute(f"DROP FUNCTION {function}")
         for statement in (
             *before_bounce_report(),
@@ -2877,6 +2902,19 @@ def swap_pending():
         with transaction.atomic(), connection.cursor() as cursor:
             cursor.execute("RESET SESSION AUTHORIZATION")
             cursor.execute(SWAP[: SWAP.index("DO $check$")])
+            # A test that ran the full migration has 0238's live selections,
+            # which hold none of the phrases looked for below: their earlier
+            # bodies stand in until 0238 runs again last.
+            cursor.execute("SET LOCAL check_function_bodies = false")
+            for name in WRAPPED_SELECTIONS:
+                cursor.execute(
+                    "SELECT count(*) FROM pg_proc WHERE proname=%s "
+                    "AND pronamespace='public'::regnamespace",
+                    [name],
+                )
+                if cursor.fetchone()[0]:
+                    cursor.execute(definition_before("0238", name))
+            cursor.execute("SET LOCAL check_function_bodies = true")
             # A frozen file makes all its objects again, the tables with
             # their guard functions, so each runs at most once.
             installed = set()
@@ -3013,18 +3051,20 @@ def swap_pending():
                 ].__module__
             ]
             cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
-            # 0233, 0234 and 0235 (#3151), after everything their closing
-            # checks read is back, and the guards 0235 replaces.
+            # 0233, 0234, 0235 and 0238 (#3151), after everything their closing
+            # checks read is back, and the functions 0235 and 0238 replace.
             for function in (
                 *SCOPED_MINISTRY_READS,
                 *SCOPED_PLEDGE_READS,
                 *OPEN_ANSWERS,
+                *SCOPED_STREAM_READS,
             ):
                 cursor.execute(f"DROP FUNCTION IF EXISTS {function}")
             for key in (
                 ("stewardship_reports", "0063_testing_ministry_reads"),
                 ("stewardship_reports", "0064_testing_pledge_reads"),
                 ("stewardship_responses", "0034_testing_review_actions"),
+                ("stewardship_responses", "0035_testing_review_streams"),
             ):
                 module = sys.modules[loader.disk_migrations[key].__module__]
                 cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
