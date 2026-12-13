@@ -78,7 +78,12 @@ CREATE FUNCTION public.stewardship_pledge_review_states_v2(
     family_uuid uuid DEFAULT NULL)
 RETURNS TABLE(family_id uuid, family_duid bigint, submission_id uuid,
     sequence bigint, stage text, review_id uuid, in_force boolean)
-LANGUAGE sql STABLE SET search_path TO pg_catalog,public,pg_temp AS $$
+LANGUAGE sql STABLE
+-- JIT compilation costs a decision guard's one-Family read about 0.1 s
+-- here and saves nothing, as in the reports. search_path stays first so the
+-- proconfig order matches an ALTER FUNCTION ... SET jit TO off.
+SET search_path TO pg_catalog,public,pg_temp
+SET jit TO off AS $$
     WITH current AS (
         SELECT f.id AS family_id,f.family_duid,s.id AS submission_id
         FROM stewardship_family_campaign f
@@ -95,14 +100,6 @@ LANGUAGE sql STABLE SET search_path TO pg_catalog,public,pg_temp AS $$
             AND s.campaign_id=f.campaign_id
             AND s.answers OPERATOR(pg_catalog.?) 'financial'
         WHERE f.campaign_id=campaign_uuid AND (family_uuid IS NULL OR f.id=family_uuid)
-    ), latest AS (
-        SELECT DISTINCT ON (r.family_id) r.id,r.family_id,r.sequence,r.decision,
-            r.entered,r.answer,d.campaign_sequence
-        FROM current c
-        JOIN stewardship_pledge_review r ON r.family_id=c.family_id
-        JOIN stewardship_submission d ON d.id=r.submission_id
-            AND d.mode=answers_mode AND d.rehearsal_epoch_id IS NOT DISTINCT FROM answers_epoch
-        ORDER BY r.family_id,r.sequence DESC
     )
     SELECT c.family_id,c.family_duid::bigint,c.submission_id,
         -- A Family's decisions are numbered in one row of numbers, whatever
@@ -116,7 +113,18 @@ LANGUAGE sql STABLE SET search_path TO pg_catalog,public,pg_temp AS $$
             ELSE 'to_enter_by_hand' END,
         l.id,coalesce(k.in_force,false)
     FROM current c
-    LEFT JOIN latest l ON l.family_id=c.family_id
+    -- The Family's latest decision on this scope's answers, found per
+    -- Family through the decisions' (family, sequence) key. A DISTINCT ON
+    -- over every Family's decisions, joined to the scoped current response
+    -- (which the planner takes for one row), was rescanned once per Family:
+    -- quadratic in the campaign's Families (#3151).
+    LEFT JOIN LATERAL (SELECT r.id,r.sequence,r.decision,r.entered,r.answer,
+            d.campaign_sequence
+        FROM stewardship_pledge_review r
+        JOIN stewardship_submission d ON d.id=r.submission_id
+            AND d.mode=answers_mode AND d.rehearsal_epoch_id IS NOT DISTINCT FROM answers_epoch
+        WHERE r.family_id=c.family_id
+        ORDER BY r.sequence DESC LIMIT 1) l ON true
     LEFT JOIN LATERAL (SELECT NOT EXISTS(
             SELECT 1 FROM stewardship_submission x
             WHERE x.family_id=c.family_id AND x.campaign_id=campaign_uuid
@@ -172,7 +180,10 @@ RETURNS TABLE(family_id uuid, family_duid bigint, submission_id uuid,
     sequence bigint, stage text, base_stage text, review_id uuid,
     in_force boolean, check_outcome text, observed numeric, baseline numeric,
     next_baseline numeric, checks bigint)
-LANGUAGE sql STABLE SET search_path TO pg_catalog,public,pg_temp AS $$
+LANGUAGE sql STABLE
+-- No JIT, as in stewardship_pledge_review_states_v2 above.
+SET search_path TO pg_catalog,public,pg_temp
+SET jit TO off AS $$
     SELECT i.family_id,i.family_duid,i.submission_id,i.sequence,
         -- Strict phase order (#1890): a confirmed check (ParishSoft holds
         -- C) places only a marked pledge; on a To review or To enter by
@@ -2595,22 +2606,24 @@ END $$;
 DO $check$
 BEGIN
     -- The three scoped selections, once each, with their originals' owner,
-    -- grants, settings and rights.
+    -- grants, settings and rights; the two pledge ones also without JIT.
     IF (SELECT count(*) FROM (VALUES
             ('stewardship_pledge_review_states_v2','stewardship_pledge_review_states_v1',
-             'campaign_uuid uuid, answers_mode text, answers_epoch uuid, family_uuid uuid'),
+             'campaign_uuid uuid, answers_mode text, answers_epoch uuid, family_uuid uuid',
+             ARRAY['jit=off']),
             ('stewardship_pledge_stages_v2','stewardship_pledge_stages_v1',
-             'campaign_uuid uuid, answers_mode text, answers_epoch uuid, family_uuid uuid'),
+             'campaign_uuid uuid, answers_mode text, answers_epoch uuid, family_uuid uuid',
+             ARRAY['jit=off']),
             ('stewardship_information_report_v3','stewardship_information_report_v2',
              'campaign uuid, parameters jsonb, answers_mode text, answers_epoch uuid, '
-             'page_number integer, item_uuid uuid, page_size integer')
-        ) w(name,twin,arguments)
+             'page_number integer, item_uuid uuid, page_size integer','{}'::text[])
+        ) w(name,twin,arguments,added)
         JOIN pg_proc p ON p.proname=w.name
             AND p.pronamespace='public'::regnamespace
         JOIN pg_proc t ON t.proname=w.twin AND t.pronamespace='public'::regnamespace
         WHERE pg_get_function_identity_arguments(p.oid)=w.arguments
         HAVING bool_and(NOT p.prosecdef AND p.provolatile='s'
-            AND p.proconfig IS NOT DISTINCT FROM t.proconfig AND p.proowner=t.proowner
+            AND p.proconfig IS NOT DISTINCT FROM t.proconfig||w.added AND p.proowner=t.proowner
             AND p.proacl IS NOT DISTINCT FROM t.proacl
             AND p.prorettype=t.prorettype)) IS DISTINCT FROM 3
     THEN
@@ -2654,14 +2667,16 @@ BEGIN
         RAISE EXCEPTION 'Migration 0238: a review guard or selection is not installed as declared';
     END IF;
     -- The live selections read live answers through the scoped ones, a
-    -- check is of its own response's pledge, and a decision is numbered
-    -- after every other.
+    -- pledge's latest decision is found per Family, a check is of its own
+    -- response's pledge, and a decision is numbered after every other.
     IF (SELECT count(*) FROM pg_proc p WHERE p.pronamespace='public'::regnamespace
         AND CASE p.proname
             WHEN 'stewardship_pledge_review_states_v1' THEN p.prosrc ~
                 'stewardship_pledge_review_states_v2\(\s*campaign_uuid,''live'',NULL,family_uuid\)'
             WHEN 'stewardship_pledge_stages_v1' THEN p.prosrc ~
                 'stewardship_pledge_stages_v2\(\s*campaign_uuid,''live'',NULL,family_uuid\)'
+            WHEN 'stewardship_pledge_review_states_v2' THEN p.prosrc LIKE
+                '%WHERE r.family_id=c.family_id%ORDER BY r.sequence DESC LIMIT 1) l ON true%'
             WHEN 'stewardship_pledge_stages_v2' THEN p.prosrc ~
                 'stewardship_pledge_review_states_v2\(\s*campaign_uuid,answers_mode,answers_epoch,family_uuid\)'
             WHEN 'stewardship_financial_report_v2' THEN p.prosrc ~
@@ -2683,7 +2698,7 @@ BEGIN
                 '%Follow-up requires the submitted text%'
             WHEN 'stewardship_information_report_v2' THEN p.prosrc ~
                 'stewardship_information_report_v3\(\s*campaign,parameters,''live'',NULL,page_number,item_uuid,page_size\)'
-            ELSE false END)<>12
+            ELSE false END)<>13
     THEN
         RAISE EXCEPTION 'Migration 0238: a selection is not joined to its scope as declared';
     END IF;

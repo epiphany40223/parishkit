@@ -75,6 +75,7 @@ from ..test_financial_answers import OPTIONS
 from .auth_builders import signed_in, unguarded
 from .cleanup_builders import queued, run
 from .earlier_guards import definition_before, put_back_0238
+from .plan_work import analyze_all, nested_plans, rows_visited
 from .response_builders import (
     activate_response_service,
     answers_for,
@@ -978,11 +979,12 @@ def earlier_successor():
     return body[: found.start()] + live + body[found.end() :]
 
 
-@pytest.mark.parametrize("stale", [*REPLACED, *ADDED, "rights", "grants"])
+@pytest.mark.parametrize("stale", [*REPLACED, *ADDED, "rights", "grants", "jit"])
 def test_migration_0238_self_check_refuses_the_old_definitions(db, stale):
     """0238's DO block passes on the installed schema, and refuses each
     function as it was before, a missing new one, a definer selection that
-    lost its rights and one whose grants changed."""
+    lost its rights, one whose grants changed and a pledge selection that
+    runs with JIT."""
     acl = re.search(r"^SELECT set_config\(.*?, true\);", TEXT, re.M | re.S)[0]
     check = re.search(r"^DO \$check\$.*?\$check\$;", TEXT, re.M | re.S)[0]
     if stale in ADDED:
@@ -995,6 +997,8 @@ def test_migration_0238_self_check_refuses_the_old_definitions(db, stale):
         statement = {
             "rights": f"ALTER FUNCTION {REFRESH_ITEMS} SECURITY INVOKER",
             "grants": f"GRANT EXECUTE ON FUNCTION {REFRESH_ITEMS} TO PUBLIC",
+            "jit": "ALTER FUNCTION public.stewardship_pledge_stages_v2"
+            "(uuid,text,uuid,uuid) RESET jit",
         }[stale]
     with transaction.atomic(), connection.cursor() as cursor:
         cursor.execute("SET LOCAL check_function_bodies = false")
@@ -1078,3 +1082,80 @@ def test_live_selections_read_as_they_did_before_0238(response_service, google):
     assert now == before
     assert now["pledge_stages_v1(%(c)s)"][0]["stage"] == "entered_incorrectly"
     assert all(rows and rows != [None] for rows in now.values())
+
+
+# Families seeded for the pledge read's plan check below: enough that a scan
+# per Family costs a thousand times one Family's rows.
+SEEDED = 1000
+
+# Copies of one Family and its live response, each new Family with its own
+# effective response and, for three in five of them, one or two decisions.
+SEED = """
+INSERT INTO stewardship_family_campaign
+SELECT (jsonb_populate_record(f, jsonb_build_object(
+    'id', md5('family' || g)::uuid, 'family_duid', 900000 + g,
+    'correlation_id', gen_random_uuid(),
+    'effective_submission_id', md5('response' || g)::uuid,
+    'first_live_submission_id', md5('response' || g)::uuid))).*
+FROM stewardship_family_campaign f, generate_series(1, %(n)s) g
+WHERE f.id = %(family)s;
+INSERT INTO stewardship_submission
+SELECT (jsonb_populate_record(s, jsonb_build_object(
+    'id', md5('response' || g)::uuid, 'family_id', md5('family' || g)::uuid,
+    'baseline_id', gen_random_uuid(), 'correlation_id', gen_random_uuid(),
+    'campaign_sequence', 100000 + g, 'prior_submission_id', NULL))).*
+FROM stewardship_submission s, generate_series(1, %(n)s) g
+WHERE s.id = %(response)s;
+INSERT INTO stewardship_pledge_review (id, correlation_id, actor_id, family_id,
+    submission_id, sequence, request_key, action, decision, entered, answer,
+    marked_pledge_known, note)
+SELECT gen_random_uuid(), gen_random_uuid(), gen_random_uuid(),
+    md5('family' || g)::uuid, md5('response' || g)::uuid, k, gen_random_uuid(),
+    'accept', 'accepted', false,
+    stewardship_pledge_answer_v1(s.answers, s.annual_pledge), false, ''
+FROM stewardship_submission s, generate_series(1, %(n)s) g,
+    generate_series(1, 1 + g %% 2) k
+WHERE s.id = %(response)s AND g %% 5 < 3;
+"""
+
+
+def test_a_pledge_read_finds_each_familys_decision_by_itself(response_service, google):
+    """The pledge selection's rows grow with the campaign's Families, not
+    with their square (#3151, review of slice 3 part 2).
+
+    0238's first body found each Family's latest decision with a DISTINCT ON
+    over every Family's decisions. The planner took the scoped current
+    response for one row and rescanned that sorted set once per Family, so
+    every pledge read (the menu, Home, a refresh and each decision's guard)
+    slowed with the square of the Families. A rescan of sorted rows reads no
+    table, so neither rows read nor wall-clock time on a loaded host tells
+    the bodies apart; the rows each executed plan visits do. Over 1,000
+    Families the first body visits about a million; one lookup per Family
+    visits a few dozen each.
+    """
+    harness = response_service
+    financial_source(
+        harness, modules=MODULES, options=map(asdict, OPTIONS), selected=(4, 9)
+    )
+    harness = activate_response_service(harness)
+    sent = everything(harness)
+    with unguarded(), connection.cursor() as cursor:
+        cursor.execute(
+            SEED, {"n": SEEDED, "family": sent.family_id, "response": sent.pk}
+        )
+    analyze_all()
+    plans = nested_plans(
+        "SELECT count(*) FROM stewardship_pledge_review_states_v1(%s)",
+        [harness.campaign.pk],
+    )
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT count(*) FILTER (WHERE in_force) FROM "
+            "stewardship_pledge_review_states_v1(%s)",
+            [harness.campaign.pk],
+        )
+        (decided,) = cursor.fetchone()
+    # The seeded decisions are read: three in five Families have one.
+    assert decided == SEEDED * 3 // 5
+    visited = sum(rows_visited(plan) for plan in plans)
+    assert visited <= 50 * SEEDED, visited
