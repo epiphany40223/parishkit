@@ -1,5 +1,7 @@
 """Public parish chrome references only selected normalized media, never staging."""
 
+from contextvars import ContextVar
+
 from django.conf import settings
 from django.db import DatabaseError
 from django.db.models import Subquery
@@ -23,6 +25,12 @@ from .limiting import LimiterUnavailable
 # to 4 times as wide for a wordmark (#1062). The stored menu file is up to
 # twice this, so it stays sharp on a high-density screen.
 HEADER_LOGO = (256, 64)
+
+# The request's branding lookup (``parish_branding``'s values), lent by
+# ``DateFormatMiddleware`` for a page rendered without the request: an Admin
+# sign-in refusal (``web.security.login_denial``, #3153). Lazy, so a request
+# that draws no such page reads nothing for it.
+_request_branding = ContextVar("stewardship_request_branding", default=None)
 
 
 def header_logo_size(width, height):
@@ -143,6 +151,20 @@ def parish_branding(request):
         return {}
 
 
+def request_branding():
+    """The current request's parish name and logo, or ``{}`` without one.
+
+    For a page that renders without the request, so no context processor
+    runs (an Admin sign-in refusal, #3153). It is ``parish_branding``'s
+    lookup, whose configuration read is cached on the request, and it gives
+    ``{}`` outside a request, before setup has saved a parish, during a
+    restore review, or when the settings cannot be read, so such a page
+    still opens, unbranded.
+    """
+    lookup = _request_branding.get()
+    return {} if lookup is None else lookup()
+
+
 def date_format(request):
     """Feed ``<body data-date-format>`` so date-format-v1.js matches the server."""
     return {"date_format": dates.current()}
@@ -213,10 +235,11 @@ def active_date_format():
 
 
 class DateFormatMiddleware:
-    """Lend the request's parish date format to every server-side formatter.
+    """Lend the request's parish date format to every server-side formatter,
+    and its branding to a page drawn without the request (``request_branding``).
 
-    The resolver is lazy, so requests that never format a date (JSON, static
-    redirects) never read the configuration for it.
+    Both are lazy, so requests that never format a date or draw such a page
+    (JSON, static redirects) never read the configuration for them.
     """
 
     def __init__(self, get_response):
@@ -227,8 +250,13 @@ class DateFormatMiddleware:
             parish = display_parish(request)
             return None if parish is None else parish.date_format
 
+        def branding():
+            return parish_branding(request).get("parish_branding") or {}
+
         token = dates.use(resolve)
+        lent = _request_branding.set(branding)
         try:
             return self.get_response(request)
         finally:
+            _request_branding.reset(lent)
             dates.reset(token)
