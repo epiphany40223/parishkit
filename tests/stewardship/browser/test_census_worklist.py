@@ -836,8 +836,8 @@ def test_a_choice_on_a_page_drawn_before_go_live_loads_the_page_again(
 def test_testing_changes_are_listed_read_only(page, component_origin, axe_source):
     """#3151: a Testing rehearsal's changes are listed under the shared
     notice at the top of the table region, with no row action or box; the
-    export buttons and Update ParishSoft are unavailable, each described by
-    the line saying why. The page is accessible and fits a 320 px phone."""
+    export is offered as in Production, and Update ParishSoft is unavailable,
+    described by the line saying why. The page is accessible and fits a 320 px phone."""
     page.goto(component_origin + TESTING)
     region = page.locator("[data-table-region]")
     notice = region.locator("p.notice.notice-warning[data-testing-answers]")
@@ -846,13 +846,10 @@ def test_testing_changes_are_listed_read_only(page, component_origin, axe_source
     assert notice.bounding_box()["y"] < region.locator("table").bounding_box()["y"]
     assert region.locator("tbody tr").count() == 25
     assert page.locator("[data-row-action], [data-select-row]").count() == 0
-    reason = page.locator("#census-export-testing")
-    has_text(reason, "Testing answers can't be exported yet.")
     buttons = page.locator("#census-export-buttons button")
     assert buttons.count() == 3
     for button in buttons.all():
-        assert button.is_disabled()
-        assert button.get_attribute("aria-describedby") == "census-export-testing"
+        assert button.is_enabled()
     update = page.get_by_role("link", name="Update ParishSoft")
     has_attribute(update, "aria-disabled", "true")
     has_attribute(update, "aria-describedby", "publication-testing-reason")

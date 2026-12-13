@@ -3,8 +3,8 @@
 While the site is in Testing mode with an active rehearsal, the answers that
 count are that rehearsal's (``response_dashboard.counted_now``). Census
 changes lists the rehearsal's changes to Staff and Administrators under the
-shared Testing answers notice, with no row action, bulk action, Add, export
-or Update ParishSoft; its endpoints refuse a Testing change sent anyway.
+shared Testing answers notice, with no row action, bulk action, Add or
+Update ParishSoft; its endpoints refuse a Testing change sent anyway.
 Production reads what it read before (the earlier tests of the page,
 unedited). A page drawn with Testing answers refuses its in-place reads once
 go-live ends the rehearsal. Pages are read over HTTP as the restricted web
@@ -17,7 +17,6 @@ from uuid import uuid4
 
 import pytest
 from django.db import transaction
-from django.urls import reverse
 
 from parishkit.stewardship.audit.models import AuditEvent
 from parishkit.stewardship.deployment import ServiceRole
@@ -101,9 +100,9 @@ def test_census_changes_lists_the_rehearsals_changes_read_only(
     response_service, google
 ):
     """In Testing, the page lists the rehearsal's changes under the notice,
-    with no action, export or Update ParishSoft; a decision and a download
-    sent anyway are refused; the live scope reads none of them; and after
-    go-live a page drawn with them refuses its in-place reads."""
+    with no action or Update ParishSoft; a decision sent anyway is refused;
+    the live scope reads none of them; and after go-live a page drawn
+    with them refuses its in-place reads."""
     harness = response_service
     start(harness)
     submission = submit_live(harness)
@@ -126,8 +125,8 @@ def test_census_changes_lists_the_rehearsals_changes_read_only(
     assert response.status_code == 200
     assert b"data-testing-answers" in body and b"Requested" in body
     assert not [marker for marker in ACTIONS if marker in body]
-    # The export and Update ParishSoft are unavailable, each saying why.
-    assert NO_EXPORT in body and b'aria-describedby="census-export-testing"' in body
+    # Update ParishSoft is unavailable, saying why; the export is offered.
+    assert b"Export these changes" in body and NO_EXPORT not in body
     assert b'id="publication-testing-reason"' in body
     testing = DRAWN.search(body).group(1)
 
@@ -165,14 +164,6 @@ def test_census_changes_lists_the_rehearsals_changes_read_only(
     assert not CensusAddition.objects.exists()
     change.refresh_from_db()
     assert (change.decision, change.execution) == ("unreviewed", "pending")
-    # So does a download.
-    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
-        response, body = search(
-            admin,
-            reverse("admin:census_changes_export"),
-            {"format": "csv", "browser_timezone": "UTC"},
-        )
-    assert response.status_code == 409 and NO_EXPORT in body
 
     # Go-live deletes the rehearsal's records: the page drawn with them
     # refuses its in-place reads, and a new load draws Production.

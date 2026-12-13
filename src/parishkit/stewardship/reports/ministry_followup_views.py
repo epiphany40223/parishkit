@@ -194,9 +194,7 @@ def _linked_ministry(value, principal):
     return value
 
 
-def _error(
-    request, campaign_id, *, request_id=None, status=400, link=False, testing=False
-):
+def _error(request, campaign_id, *, request_id=None, status=400, link=False):
     """No private form/exception values or database-dependent context processors.
 
     ``link`` marks a refused address (a GET with a malformed or out-of-date
@@ -204,7 +202,6 @@ def _error(
     reloading that address would only repeat the error. The page names
     Ministry requests as the signed-in viewer knows it (#2393), from the
     principal admission left on ``request``, if any; it reads nothing.
-    ``testing`` words a refused download of Testing answers (#3151).
     """
     debug_swallowed("report request refused")
     response = HttpResponse(
@@ -215,7 +212,6 @@ def _error(
                 "request_id": request_id,
                 "status": status,
                 "link": link,
-                "testing": testing,
                 "page_name": _page_name(getattr(request, "principal", None)),
             },
         ),

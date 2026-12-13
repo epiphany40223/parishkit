@@ -66,10 +66,11 @@ from parishkit.stewardship.web.refusals import Refusal
 from parishkit.stewardship.web.responses import campaign_response
 from parishkit.stewardship.workflows.models import MinistryRequest
 
+from . import testing_files
 from .export_views import SAFE_FAILURES
 from .information_rendering import render_information
 from .ministries import reads_every_ministry
-from .ministry_contacts import current_ministry, request_contacts
+from .ministry_contacts import current_ministry, request_contacts, scoped
 from .ministry_documents import MinistryDocument, new_member_labels
 from .ministry_followup import EXPORT_PDF_LIMIT, STATES, FollowupQuery, followup_page
 from .ministry_followup_views import _error, _page_name, _principal
@@ -299,6 +300,7 @@ def queue_document(
     zone,
     roster=False,
     lean=False,
+    testing=False,
 ):
     """The file's one detached document: report details and one row a request.
 
@@ -308,6 +310,8 @@ def queue_document(
     roster-entry columns (Staff and Administrators; the rows then carry
     their Family keys, ``family_keys``). ``lean`` is a Ministry leader's
     file, whose report details leave out ``LEADER_LEAVES_OUT`` (#2406).
+    ``testing`` says the requests are a Testing rehearsal's, which every
+    file then says (``testing_files``, #3151).
     Every value is text or an aware time placed in ``zone``, so the CSV,
     XLSX and PDF writers render the same cells.
     """
@@ -385,10 +389,15 @@ def queue_document(
         (
             "Contacts",
             "Publication flags and contact values are from the ParishSoft data "
-            "as of the source time above. Ministry leaders receive the email "
-            "and phones of each Member who asked to join or leave their "
-            "Ministry, except a Member who cannot participate in any "
-            "Ministries, and otherwise only published values.",
+            "as of the source time above. "
+            + (
+                "In Testing, Ministry leaders receive only published values."
+                if testing
+                else "Ministry leaders receive the email "
+                "and phones of each Member who asked to join or leave their "
+                "Ministry, except a Member who cannot participate in any "
+                "Ministries, and otherwise only published values."
+            ),
         ),
         (
             "Addresses",
@@ -413,6 +422,7 @@ def queue_document(
             or any(row.get("latest") is False for row in rows)
             else ()
         ),
+        *testing_files.details(testing),
     )
     leaves_out = LEADER_LEAVES_OUT if lean else frozenset()
     return MinistryDocument(
@@ -424,6 +434,7 @@ def queue_document(
         TITLE,
         sheet_name="Ministry requests",
         format_note=FORMAT_LABEL not in leaves_out,
+        header_rows=testing_files.details(testing),
     )
 
 
@@ -469,13 +480,14 @@ def _choices(parameters):
     return replace(query, page=1), fmt, ZoneInfo(zone)
 
 
-def _audit(principal, campaign_id, outcome, count=0, ministries=()):
+def _audit(principal, campaign_id, outcome, count=0, ministries=(), **extra):
     """Retain the download's count and Ministry scope, never its values.
 
     ``ministries`` are the sorted Ministry DUIDs actually in the file, so
     the Admin log's Ministry filter finds the download, as it finds a
     Ministry export's result scope; ``ministry_operational`` says whether
-    its contacts were operational or publish-restricted.
+    its contacts were operational or publish-restricted. ``extra`` is a
+    Testing file's ``report_mode`` (``testing_files.audit_mode``).
     """
     with transaction.atomic():
         system = SystemConfiguration.objects.select_related(
@@ -493,16 +505,19 @@ def _audit(principal, campaign_id, outcome, count=0, ministries=()):
                 "count": count,
                 "ministry_duids": sorted(set(ministries)),
                 "ministry_operational": reads_every_ministry(principal),
+                **extra,
             },
         )
 
 
-def export_file_name(fmt, now):
+def export_file_name(fmt, now, *, testing=False):
     """The download's file name, stamped with the UTC instant ``now``."""
-    return f"stewardship-ministry-requests-{now.strftime('%Y%m%d-%H%M%SZ')}.{fmt}"
+    return testing_files.download_name(
+        "stewardship-ministry-requests", now.strftime("%Y%m%d-%H%M%SZ"), fmt, testing
+    )
 
 
-def export_body(campaign_id, query, principal, fmt, zone, progress):
+def export_body(campaign_id, query, principal, fmt, zone, progress, *, scope=None):
     """The queue's filtered requests as the chosen file's bytes, times in ``zone``.
 
     Runs inside the guarded read. ``query``, ``fmt`` and ``zone`` are what
@@ -511,17 +526,20 @@ def export_body(campaign_id, query, principal, fmt, zone, progress):
     selection is read, so a file that fails afterwards, a PDF above the
     limit included, is still audited with what it reached. The page's
     download renders through here, which ``pk-admin post`` saves with
-    ``--out``.
+    ``--out``. ``scope`` is the answers read (live ones when None); a Testing
+    rehearsal's file says so, and a Ministry leader's holds published
+    contact details only, as their page does (#3151).
     """
     # The queue's own selection with its default Member presence, so a
     # Member no longer in ParishSoft is left out of the file as from the
     # queue (#1217, Administrator, 2026-10-13).
     if isinstance(query, WorklistQuery):
-        result = read_rows(campaign_id, query, principal)
+        result = read_rows(campaign_id, query, principal, **scoped(scope))
         result["rows"] = chosen(result["rows"], query.stage)
     else:
         result = place(
-            followup_page(campaign_id, query, principal, whole=True), principal
+            followup_page(campaign_id, query, principal, whole=True, **scoped(scope)),
+            principal,
         )
     progress["count"] = count = len(result["rows"])
     # The Ministries the rows' contacts are read under (#1718).
@@ -531,7 +549,7 @@ def export_body(campaign_id, query, principal, fmt, zone, progress):
     # an exception, never as a broken download.
     if fmt == "pdf" and count > EXPORT_PDF_LIMIT:
         raise PdfTooLarge("Too many requests for one PDF.")
-    contacts = request_contacts(campaign_id, principal, result["rows"])
+    contacts = request_contacts(campaign_id, principal, result["rows"], **scoped(scope))
     # The roster-entry columns are Staff's and Administrators' (R39 finding
     # 2): one read each for the rows' Family DUIDs and names.
     roster = not is_leader(principal)
@@ -553,6 +571,7 @@ def export_body(campaign_id, query, principal, fmt, zone, progress):
         roster=roster,
         # A Ministry leader's file is the lean one (#2406).
         lean=not roster,
+        testing=testing_files.is_testing(scope),
     )
     output = io.BytesIO()
     # The PDF dates itself in the parish's date format, lent explicitly, as
@@ -579,7 +598,7 @@ def export(request, campaign_id):
             raise ValueError("The export takes the queue's form only.")
         query, fmt, zone = _choices(request.POST)
         admit_report_read(campaign_id)
-        finalized, progress = False, {}
+        finalized, progress, scope = False, {}, None
 
         def finish(completed):
             """Audit completion once, after releasing the read transaction."""
@@ -594,6 +613,7 @@ def export(request, campaign_id):
                     Outcome.SUCCEEDED if completed else Outcome.FAILED,
                     progress.get("count", 0),
                     progress.get("ministries", ()),
+                    **testing_files.audit_mode(scope),
                 )
             except (DatabaseError, StorageInvariantError) as error:
                 emit_failure(error, event=Event.REPORT_AUDIT_FAILED)
@@ -610,15 +630,19 @@ def export(request, campaign_id):
         def content():
             """Read, shape and render the file inside the guarded read.
 
-            A download of Testing answers is refused (#3151): while the
-            site is in Testing mode the queue lists the current rehearsal's
-            requests with its export unavailable, since the file would not
-            say they are Testing answers. Production reads as before.
+            The answers that count now (#3151) are chosen here, once, and a
+            download from a page drawn with other answers is refused before
+            anything is read.
             """
-            if counted_now(campaign_id).mode == "testing":
-                raise drawn_answers.TestingExport("Testing answers are not exported.")
+            nonlocal scope
+            scope = counted_now(campaign_id)
+            drawn_answers.check(request, scope)
             return iter(
-                (export_body(campaign_id, query, principal, fmt, zone, progress),)
+                (
+                    export_body(
+                        campaign_id, query, principal, fmt, zone, progress, scope=scope
+                    ),
+                )
             )
 
         response = campaign_response(
@@ -635,7 +659,9 @@ def export(request, campaign_id):
         handed_off = response.status_code == 200 and response.streaming
         if handed_off:
             for name, value in download_headers(
-                export_file_name(fmt, datetime.now(UTC)),
+                export_file_name(
+                    fmt, datetime.now(UTC), testing=testing_files.is_testing(scope)
+                ),
                 content_type=FORMATS[fmt],
             ).items():
                 response[name] = value
@@ -646,8 +672,8 @@ def export(request, campaign_id):
         return _error(request, campaign_id, status=503)
     except PdfTooLarge:
         return pdf_refusal(principal, landing=set(request.POST) <= LANDING_FIELDS)
-    except drawn_answers.TestingExport:
-        return _error(request, campaign_id, status=409, testing=True)
+    except drawn_answers.AnswersChanged:
+        return drawn_answers.refusal(export=True)
     except ValueError:
         return _error(request, campaign_id)
     finally:

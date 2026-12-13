@@ -407,16 +407,16 @@ def observe(principal, store, *, page=False):
             "counts": counts,
             # None: no limit to show (the PDF is offered).
             "pdf_limit": None,
-            "testing": False,
+            # Whose requests a leader's Step 1 file holds (#3151), or None.
+            "scope": None,
         }
         if page and campaign and is_leader_page(principal):
-            review["testing"] = counted_now(campaign.pk, config.mode).mode == "testing"
-            if not review["testing"]:
-                review["pdf_limit"] = leader_pdf_limit(campaign.pk, principal)
+            review["scope"] = scope = counted_now(campaign.pk, config.mode)
+            review["pdf_limit"] = leader_pdf_limit(campaign.pk, principal, scope=scope)
         return config, review, database_now()
 
 
-def leader_pdf_limit(campaign_id, principal):
+def leader_pdf_limit(campaign_id, principal, *, scope=None):
     """The PDF limit when a leader's Step 1 file would exceed it, else None.
 
     Step 1 is Review in bulk's own download at Every stage (#2405), so
@@ -430,12 +430,14 @@ def leader_pdf_limit(campaign_id, principal):
     the export's own refusal still answers a file that is too large; the
     read gets a savepoint inside the view's transaction, so only it is
     rolled back. A leader's scope is a few Ministries' requests, so one
-    whole read per load is cheap.
+    whole read per load is cheap. ``scope`` is the answers counted (live
+    ones when None, #3151).
     """
     from django.core.exceptions import ObjectDoesNotExist
 
     from parishkit.stewardship.campaigns.read_guards import ReadUnavailable
     from parishkit.stewardship.reports import ministry_followup_exports as exports
+    from parishkit.stewardship.reports.ministry_contacts import scoped
     from parishkit.stewardship.reports.ministry_worklist import (
         EVERY,
         WorklistQuery,
@@ -448,7 +450,9 @@ def leader_pdf_limit(campaign_id, principal):
     )
     try:
         with isolate():
-            result = read_rows(campaign_id, WorklistQuery(stage=EVERY), principal)
+            result = read_rows(
+                campaign_id, WorklistQuery(stage=EVERY), principal, **scoped(scope)
+            )
     except (DatabaseError, ValueError) as error:
         _record_failure(error)
         return None

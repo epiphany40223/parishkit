@@ -37,6 +37,7 @@ from parishkit.stewardship.web.content import bounded_text
 from parishkit.stewardship.web.contracts import filters
 from parishkit.stewardship.web.exports import csv_cell
 
+from . import testing_files
 from .information_rendering import xlsx_cell
 
 # The Show menu's choices: everything, or one of the two limitations.
@@ -381,7 +382,9 @@ def limitations_csv(result, zone):
     return buffer.getvalue().encode("utf-8")
 
 
-def report_information(members, families, zone, *, parish, campaign, as_of):
+def report_information(
+    members, families, zone, *, parish, campaign, as_of, testing=False
+):
     """The XLSX "Report information" rows: what the PDF's page frame states.
 
     The parish and campaign, the download time ``as_of`` in ``zone`` (a
@@ -398,10 +401,11 @@ def report_information(members, families, zone, *, parish, campaign, as_of):
         ("Members in this file", f"{len(members):,}"),
         ("Family rows in this file", f"{len(families):,}"),
         ("Privacy", PRIVACY),
+        *testing_files.details(testing),
     )
 
 
-def limitations_xlsx(result, zone, *, parish, campaign, as_of):
+def limitations_xlsx(result, zone, *, parish, campaign, as_of, testing=False):
     """A literal-text sheet each for Members and Families, then report information.
 
     ``parish`` and ``campaign`` are names and ``as_of`` the download time,
@@ -430,7 +434,13 @@ def limitations_xlsx(result, zone, *, parish, campaign, as_of):
         style_table(sheet, freeze_first_column=True, title=f"{TITLE}: {title}")
     information = book.create_sheet("Report information")
     rows = report_information(
-        members, families, zone, parish=parish, campaign=campaign, as_of=as_of
+        members,
+        families,
+        zone,
+        parish=parish,
+        campaign=campaign,
+        as_of=as_of,
+        testing=testing,
     )
     for row_number, values in enumerate(rows, start=1):
         for column, value in enumerate(values, start=1):
@@ -442,7 +452,7 @@ def limitations_xlsx(result, zone, *, parish, campaign, as_of):
     return output.getvalue()
 
 
-def limitations_pdf(result, zone, *, parish, campaign, as_of):
+def limitations_pdf(result, zone, *, parish, campaign, as_of, testing=False):
     """The Members table, then the Families table, as shared framed PDF tables.
 
     Each table is its CSV/XLSX headings over ``export_tables``' rows, so the
@@ -474,6 +484,7 @@ def limitations_pdf(result, zone, *, parish, campaign, as_of):
         stamp=f"Downloaded {dates.display_text(as_of.astimezone(zone))} ({zone.key})",
         details=(summary_line(result),),
         notice=PRIVACY,
+        note=testing_files.note(testing),
     )
     # The tables lay out in a frame two blank detail lines taller, so the
     # caption fits between the header rule and the table on every page.

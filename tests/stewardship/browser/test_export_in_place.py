@@ -33,7 +33,7 @@ from .review_work_components import LEADER_PATH
 from .sign_in_components import DENIED
 from .test_charts import assert_clean, watch
 from .timeline_components import ADMIN as TIMELINE
-from .waits import visible
+from .waits import has_count, has_text, visible
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "webkit"], indirect=True
@@ -450,6 +450,44 @@ def test_a_typed_refusal_is_said_in_place(page, component_origin):
         "That amount filter is not offered. Choose another amount."
     )
     assert button.get_attribute("aria-disabled") is None
+
+
+def test_an_export_names_the_answers_its_page_shows(page, component_origin):
+    """A page of Family answers sends the answers it was drawn with, so the
+    server never makes it a file of others (#3151); its refusal is said in
+    the row. A page with none sends no such name."""
+    sent = []
+
+    def refuse(route):
+        """The server's answer once Testing answers no longer count."""
+        sent.append(route.request.headers.get("x-parishkit-answers"))
+        route.fulfill(
+            status=409,
+            content_type="text/plain; charset=utf-8",
+            headers={"X-ParishKit-Answers": "changed"},
+            body="The answers shown on this page changed (Testing or Production), "
+            "so nothing was exported. Reload the page.\n",
+        )
+
+    page.goto(component_origin + PLEDGES)
+    form = page.locator("#table-export")
+    page.route("**" + form.get_attribute("action"), refuse)
+    button = _button(page, "Export this list", "Export CSV")
+    line = form.locator("[data-export-status]")
+    said = re.compile("so nothing was exported. Reload the page.")
+    page.evaluate("document.querySelector('meta[name=parishkit-answers]')?.remove()")
+    button.click()
+    has_text(line, said)
+    page.evaluate(
+        "document.head.insertAdjacentHTML('beforeend', "
+        '\'<meta name="parishkit-answers" content="drawn-with">\')'
+    )
+    has_count(page.locator("#table-export [aria-disabled=true]"), 0)
+    button.click()
+    has_count(page.locator("#table-export [aria-disabled=true]"), 0)
+    has_text(line, said)
+    assert sent == [None, "drawn-with"]
+    assert page.url.endswith(PLEDGES)
 
 
 def test_a_double_click_sends_one_export(page, component_origin):

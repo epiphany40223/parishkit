@@ -105,6 +105,7 @@ from parishkit.stewardship.web.tables import (
     table_parameters,
 )
 
+from . import testing_files
 from .export_services import admit_campaign
 from .export_views import SAFE_FAILURES
 from .financial import (
@@ -637,8 +638,12 @@ def pledges_csv(rows, zone):
     return buffer.getvalue().encode("utf-8")
 
 
-def pledges_xlsx(rows, zone):
-    """A workbook with one literal-text sheet of the list."""
+def pledges_xlsx(rows, zone, *, testing=False):
+    """A workbook with one literal-text sheet of the list.
+
+    Only a Testing rehearsal's has a "Report information" sheet, which says
+    so (#3151).
+    """
     # Imported here, like the other export writers, to keep web startup light.
     from .xlsx_design import table_workbook
 
@@ -647,10 +652,11 @@ def pledges_xlsx(rows, zone):
         export_rows(rows, zone),
         sheet_title="Pledges",
         freeze_first_column=True,
+        information=testing_files.details(testing),
     )
 
 
-def pledges_pdf(rows, zone, *, parish, campaign, as_of):
+def pledges_pdf(rows, zone, *, parish, campaign, as_of, testing=False):
     """The list as the shared framed zebra table (``pdf_design``).
 
     The table is ``HEADINGS`` over ``export_rows``, the CSV's and XLSX's
@@ -666,6 +672,7 @@ def pledges_pdf(rows, zone, *, parish, campaign, as_of):
         stamp=f"Downloaded {dates.display_text(as_of.astimezone(zone))} ({zone.key})",
         details=(f"{count:,} {'pledge' if count == 1 else 'pledges'} in this file.",),
         notice=PRIVACY,
+        note=testing_files.note(testing),
     )
     table = Table.weighted(HEADINGS, [PDF_WEIGHTS[name] for name in HEADINGS])
     lines = export_rows(
@@ -677,20 +684,25 @@ def pledges_pdf(rows, zone, *, parish, campaign, as_of):
     return output.getvalue()
 
 
-def export_file_name(fmt, now):
+def export_file_name(fmt, now, *, testing=False):
     """The download's file name, stamped with the UTC instant ``now``."""
-    return f"stewardship-pledges-{now.strftime('%Y%m%d-%H%M%SZ')}.{fmt}"
+    return testing_files.download_name(
+        "stewardship-pledges", now.strftime("%Y%m%d-%H%M%SZ"), fmt, testing
+    )
 
 
-def export_body(campaign_id, rows, fmt, zone):
+def export_body(campaign_id, rows, fmt, zone, *, testing=False):
     """The shown rows as the chosen file's bytes, times in ``zone``.
 
     The PDF names the parish and campaign in its page header and dates
-    itself in the parish's date format, lent explicitly.
+    itself in the parish's date format, lent explicitly. ``testing`` says
+    the rows are a Testing rehearsal's, which the file then says
+    (``testing_files``).
     """
-    if fmt != "pdf":
-        writer = pledges_xlsx if fmt == "xlsx" else pledges_csv
-        return writer(rows, zone)
+    if fmt == "csv":
+        return testing_files.marked_csv(pledges_csv(rows, zone), testing)
+    if fmt == "xlsx":
+        return pledges_xlsx(rows, zone, testing=testing)
     parish = (
         SystemConfiguration.objects.select_related("active_configuration__parish")
         .get()
@@ -706,19 +718,15 @@ def export_body(campaign_id, rows, fmt, zone):
             parish=parish.name,
             campaign=campaign.active_configuration.name,
             as_of=database_now(),
+            testing=testing,
         )
 
 
-def _error(*, status, testing=False):
-    """No private values, and a way back to the list.
-
-    ``testing`` words a refused download of Testing answers (#3151).
-    """
+def _error(*, status):
+    """No private values, and a way back to the list."""
     debug_swallowed("report request refused")
     response = HttpResponse(
-        render_to_string(
-            "stewardship/pledges-error.html", {"status": status, "testing": testing}
-        ),
+        render_to_string("stewardship/pledges-error.html", {"status": status}),
         status=status,
         headers={"Cache-Control": "no-store"},
     )
@@ -739,13 +747,16 @@ def _edit_refusal(error):
     return validation_response(fields, refusal=Refusal(error.message, EDIT_REFUSED))
 
 
-def _audit(action, principal, campaign_id, outcome, count=0, *, automatic=False):
+def _audit(
+    action, principal, campaign_id, outcome, count=0, *, automatic=False, **extra
+):
     """Retain access evidence as a count only.
 
     ``automatic`` marks a review region's check that brought changed rows in
-    (#2174), as a report's automatic view is marked (#1620).
+    (#2174), as a report's automatic view is marked (#1620). ``extra`` is a
+    Testing file's ``report_mode`` (``testing_files.audit_mode``).
     """
-    context = {"outcome": outcome, "count": count}
+    context = {"outcome": outcome, "count": count} | extra
     if automatic:
         context["automatic"] = True
     with transaction.atomic():
@@ -895,6 +906,7 @@ def _respond(request, campaign_id, *, export, parameters, private, render):
                     Outcome.SUCCEEDED if completed else Outcome.FAILED,
                     count,
                     automatic=live is not None,
+                    **testing_files.audit_mode(extra.get("scope") if export else None),
                 )
             except (DatabaseError, StorageInvariantError) as error:
                 emit_failure(error, event=Event.REPORT_AUDIT_FAILED)
@@ -914,11 +926,10 @@ def _respond(request, campaign_id, *, export, parameters, private, render):
             # The answers that count now (#3151), chosen once inside the read
             # guard, which waits for go-live. An in-place read of a page
             # drawn with other answers is refused before anything is read,
-            # and so is a download of Testing answers.
+            # and so is a download from one. A Testing rehearsal's file says
+            # it is one (``testing_files``).
             scope = counted_now(campaign_id)
             drawn_answers.check(request, scope)
-            if export and scope.mode == "testing":
-                raise drawn_answers.TestingExport("Testing answers are not exported.")
             extra["scope"] = scope
             rows, _metadata = pledge_rows(
                 campaign_id, principal, extra["search"], scope=scope
@@ -944,15 +955,17 @@ def _respond(request, campaign_id, *, export, parameters, private, render):
         handed_off = response.status_code == 200 and response.streaming
         if export and handed_off:
             for name, value in download_headers(
-                export_file_name(extra["format"], datetime.now(UTC)),
+                export_file_name(
+                    extra["format"],
+                    datetime.now(UTC),
+                    testing=testing_files.is_testing(extra["scope"]),
+                ),
                 content_type=FORMATS[extra["format"]],
             ).items():
                 response[name] = value
         return response
     except drawn_answers.AnswersChanged:
-        return drawn_answers.refusal()
-    except drawn_answers.TestingExport:
-        return _error(status=409, testing=True)
+        return drawn_answers.refusal(export=export)
     except (PermissionError, ObjectDoesNotExist):
         return denial()
     except (*SAFE_FAILURES, StorageInvariantError):
@@ -1315,7 +1328,11 @@ def export(request, campaign_id):
     def render(rows, stage, extra, principal):
         """The chosen file format, with times in the chosen timezone."""
         return export_body(
-            campaign_id, at_stage(rows, stage), extra["format"], extra["zone"]
+            campaign_id,
+            at_stage(rows, stage),
+            extra["format"],
+            extra["zone"],
+            testing=testing_files.is_testing(extra["scope"]),
         )
 
     if request.GET:

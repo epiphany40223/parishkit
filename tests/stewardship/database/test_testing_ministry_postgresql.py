@@ -4,10 +4,9 @@ While the site is in Testing mode with an active rehearsal, Ministry requests
 and each request's follow-up page list that rehearsal's requests to Staff,
 Administrators and, for their own Ministries, Ministry leaders, under the
 shared Testing answers notice, with By Ministry's counts and each Member's
-contacts but no row action, bulk action, Add or export; a follow-up save and a
-download sent anyway are refused. A Ministry leader sees only the contact
-details the Member publishes (a Testing request is no one's consent), and
-their My review work's download is unavailable. Production reads what it read
+contacts but no row action, bulk action or Add; a follow-up save sent anyway
+is refused. A Ministry leader sees only the contact details the Member
+publishes (a Testing request is no one's consent). Production reads what it read
 before (the earlier tests of the page, unedited, and the scoped selections'
 equality with their originals, ``test_testing_ministry_reads_postgresql.py``). While an
 earlier rehearsal's records wait for cleanup, Census changes and Ministry
@@ -225,7 +224,7 @@ def test_ministry_requests_list_the_rehearsals_requests_read_only(
     """In Testing, Staff and Administrators see the rehearsal's requests on
     Ministry requests and their follow-up pages, with By Ministry's counts
     and each Member's contacts, read-only; a leader sees only their own
-    Ministry's; a follow-up save and a download sent anyway are refused."""
+    Ministry's; a follow-up save sent anyway is refused."""
     harness, join, leave = rehearsed_requests(response_service)
     campaign_id = harness.campaign.pk
     scope = counted_now(campaign_id)
@@ -276,8 +275,7 @@ def test_ministry_requests_list_the_rehearsals_requests_read_only(
         assert response.status_code == 200 and b"data-testing-answers" in body
         assert str(join.pk).encode() in body and str(leave.pk).encode() in body
         assert not [marker for marker in ACTIONS if marker in body]
-        assert NO_EXPORT in body
-        assert b'aria-describedby="followup-export-testing"' in body
+        assert NO_EXPORT not in body and b"Export these requests" in body
         # By Ministry counts the join (and no leave), and the Member cell
         # lists the Member's own contact details.
         assert by_ministry(body)[:5] == ["Food", "pantry", "1", "0", "1"]
@@ -291,7 +289,7 @@ def test_ministry_requests_list_the_rehearsals_requests_read_only(
         assert b" disabled" in save and b"followup-locked" in save
         assert EMAIL.encode() in body and PHONE in body
         assert ADDRESS.encode() in body and UNPUBLISHED not in body
-        # A save and a download sent anyway are refused.
+        # A save sent anyway is refused.
         form = {
             "expected_version": str(join.version),
             "request_key": str(uuid4()),
@@ -320,12 +318,6 @@ def test_ministry_requests_list_the_rehearsals_requests_read_only(
         roster = reverse("admin:ministry_followup_roster", args=[join.pk])
         statuses.append(post(admin, roster, tick).status_code)
         assert statuses == [403] * 8
-        response, body = search(
-            admin,
-            reverse("admin:ministry_followup_export"),
-            {"format": "csv", "browser_timezone": "UTC", "stage": "all"},
-        )
-        assert response.status_code == 409 and NO_EXPORT in body
     assert not MinistryWorkflowRevision.objects.exists()
     assert not MinistryRosterEntry.objects.exists()
     join.refresh_from_db()
@@ -346,12 +338,11 @@ def test_ministry_requests_list_the_rehearsals_requests_read_only(
         assert EMAIL.encode() not in body and PHONE in body
         assert b"<dt>Email</dt><dd>Not published</dd>" in body
         assert body.count(UNPUBLISHED) == 1
-        # My review work's Step 1 is that refused download: unavailable,
-        # with the same line under it.
+        # My review work's Step 1 offers the same requests' file
+        # (test_testing_exports_postgresql.py reads it).
         response, body = get(browser, reverse("admin:index"))
         assert response.status_code == 200
-        assert step_one(body) == 2 and NO_EXPORT in body
-        assert b'id="leader-export-testing"' in body
+        assert step_one(body) == 0 and NO_EXPORT not in body
         leave_page = reverse("admin:ministry_followup_item", args=[leave.pk])
         assert get(browser, leave_page)[0].status_code == 403
         _, body = search(browser, route, {"stage": "all"})
