@@ -450,11 +450,23 @@ it redraws instead.
 
 These follow the rule today: the [response dashboard](#response-dashboard),
 the [Campaign Family directory](#response-filters), the Family hub
-([Timeline](#timeline)) and Home's Responses tiles
-([Home page](../admin-portal/spec.md#home-page)). The review worklists,
-Financial stewardship, report and Ministry leader emails and the campaign
-comparison still read live answers only, as their own sections say, until
-the later slices of #3151 bring them in.
+([Timeline](#timeline)), Home's Responses tiles
+([Home page](../admin-portal/spec.md#home-page)), and the
+[Census changes](#pending-census-changes) and Ministry requests worklists
+with each request's follow-up page, which list Testing items read-only
+([Testing answers on a worklist](../review-pipeline/spec.md#testing-answers-on-a-worklist)).
+The other review worklists (Pledges, Limitations, Additional information,
+Review one at a time), Financial stewardship, report and Ministry leader
+emails and the campaign comparison still read live answers only, as their
+own sections say, until the later slices of #3151 bring them in.
+
+The shared **Testing answers notice** (`components/testing-answers.html`)
+is one warning notice: "Testing answers: everything on this page comes
+from the campaign's current Testing rehearsal, and going live deletes it.
+Testing answers can't be reviewed yet." It sits above the hub's tabs and
+at the top of a worklist's table region, as page-load state. A request's
+follow-up page draws the same words in its own notice, the one its
+unavailable form's controls name.
 
 **Rejected:** writing Testing answers as live ones (go-live could no
 longer tell which to delete), and a Testing/Production switch on each
@@ -3280,8 +3292,13 @@ ParishSoft, by hand or by
 Family request) and the handling registry there that classifies each field,
 and derives each row's stage from its stored decision and execution
 ([existing state to stage](../review-pipeline/spec.md#existing-state-to-stage));
-it stores no stage of its own. Testing responses are excluded, as in the
-other reports. Pledges, share methods and Ministry rosters are not census
+it stores no stage of its own. It reads the
+[answers that count now](#answers-that-count-now): the live responses'
+changes, or, while the site is in Testing mode, the current rehearsal's,
+read-only, without the parish's additions (Add needs a live response)
+([Testing answers on a worklist](../review-pipeline/spec.md#testing-answers-on-a-worklist),
+[#3151](https://github.com/epiphany40223/parishkit/issues/3151)).
+Pledges, share methods and Ministry rosters are not census
 changes; the
 [data workflow](../data/spec.md#review-and-publication) says where they go.
 The page's shared parts (the Stage filter, the row icons and their selected

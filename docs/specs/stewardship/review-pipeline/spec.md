@@ -123,7 +123,10 @@ An item is **Submitted** when a Family's live response differs from what the
 Family form showed it: one item per atomic change (one census field, one
 Ministry join or leave, one Family's pledge answer, one Member's
 cannot-participate answer, one Additional information text). Testing
-responses never enter the pipeline. A later response from the same Family
+responses are not reviewed yet: while they count, some worklists list
+them read-only ([Testing answers on a worklist](#testing-answers-on-a-worklist),
+[#3151](https://github.com/epiphany40223/parishkit/issues/3151)), and no
+decision can be recorded on one. A later response from the same Family
 follows the resubmission rule: [the rule before the reviewed
 form](#resubmission-before-the-reviewed-form) until #1705's last slice
 deploys, and [the reviewed rule](#family-resubmission) after it. Staff entering a
@@ -2102,6 +2105,41 @@ ParishSoft status column. Ministry requests names Members, which that badge
 never names, so only its About says so (to a Ministry leader, without
 the comparison with the report pages, which a leader cannot open)
 ([#2331](https://github.com/epiphany40223/parishkit/issues/2331)).
+
+### Testing answers on a worklist
+
+A worklist lists the [answers that count now](../reports/spec.md#answers-that-count-now)
+([#3151](https://github.com/epiphany40223/parishkit/issues/3151)): while
+the site is in Testing mode with an active rehearsal, that rehearsal's
+items, to everyone who may open the page (a Ministry leader, their own
+Ministries' requests, as with live ones); otherwise the live ones, as
+before. Census changes and Ministry requests, with each request's
+follow-up page, do so today; Pledges, Limitations, Additional information,
+Review one at a time and Financial stewardship still list live answers
+only, until the next piece of #3151.
+
+Testing items are listed read-only until Testing answers can be reviewed
+(#3151's third slice, after go-live's cleanup covers every record a review
+makes):
+
+- The shared [Testing answers notice](../reports/spec.md#answers-that-count-now)
+  opens the table region (on a follow-up page, it sits above the request),
+  saying the items are Testing answers that going live deletes and can't
+  be reviewed yet.
+- No action is drawn: no row icon, selection, bulk bar or Add, as while
+  other campaign work holds the campaign ([conditional
+  fields](../ui-conventions/spec.md#conditional-fields)); a follow-up page's
+  form is drawn unavailable, described by the notice.
+- The export is unavailable, its buttons described by the line "Testing
+  answers can't be exported yet." under them: a file of Testing answers
+  would not say so yet. On Census changes, **Update ParishSoft** is
+  unavailable, described by "Unavailable in Testing.": Testing answers
+  are never written to ParishSoft.
+- Every endpoint refuses a Testing item sent anyway: each stream's
+  decision service and the follow-up save read live items only, and a
+  download is refused (409) while the page lists Testing answers.
+- The menu's badges and My review work still count live items: they count
+  work a person can do, and Testing items offer none yet.
 
 ### Individual actions
 

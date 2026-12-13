@@ -661,6 +661,7 @@ sections:
     "Additional information stream": [ADM-08, RPT-04]
     "Role views": [ADM-03, ADM-07]
     "Review worklist": [ADM-03, ADM-08]
+    "Testing answers on a worklist": [ADM-03, ADM-08]
     "Individual actions": [ADM-08, ADM-09]
     "Selected-state icons": [ADM-03]
     "Bulk actions": [ADM-03, ADM-09]
