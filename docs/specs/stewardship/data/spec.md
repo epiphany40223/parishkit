@@ -3005,8 +3005,15 @@ mail, and a new test or Send now is refused from then until go-live finishes
 or is stopped ([Send a test to me](../report-emails/spec.md#send-a-test-to-me)),
 so none is made after the inventory is sealed.
 
-A Ministry leader email belongs to no campaign and is not selected, as
-before: its record holds only how many requests each Ministry had, never who
-made them. An export made in Testing is not in the inventory:
+A Ministry leader email made in Testing is kept, as before. Its
+`LeaderEmailRequest` records its campaign and its mode, though its message
+names no campaign, so it could be told apart; it is kept because it holds
+only how many requests each Ministry had, never who made them, and because
+Sent mail and the user's timeline are the record of what was sent, where it
+is marked Testing. In Production the Users page's
+[Last emailed](../admin-portal/spec.md#email-ministry-leaders) does not count
+it.
+
+An export made in Testing is not in the inventory:
 its file and saved capture end with its download window
 ([point-in-time exports](../operations/spec.md#point-in-time-exports)).

@@ -10153,7 +10153,13 @@ emailed that address, and how that email has ended so far, in the words
 Outgoing mail uses for a delivery state ("Delivered", "Not sure it
 arrived" and the rest), "Cancelled: the mode or Testing recipient changed"
 when the mode or Testing recipient changed between Apply and the emails'
-preparation (nothing was sent), or "Never". A Ministry leader user with no Name is
+preparation (nothing was sent), or "Never". It counts only the emails sent
+in the site's current mode: in Testing, Testing ones; in Production,
+Production ones, so an email sent in Testing, which reached the Testing
+recipient alone, never looks as if the leader was emailed
+([#3151](https://github.com/epiphany40223/parishkit/issues/3151)). Going
+live deletes none of them: [Sent mail](#sent-mail) and the user's
+[timeline](#user-timeline) keep them, marked Testing. A Ministry leader user with no Name is
 listed under their email, so the table never hides them. The table follows the shared
 [Admin tables](../ui-conventions/spec.md#admin-tables): Name, Email, Last
 successful sign-in and Last emailed sort on the server, Name by default,
