@@ -112,7 +112,8 @@ def test_timeline_for_administrators_and_staff(
     assert "Submitted a response" in testing_lines
     assert "Invitation not sent" in testing_lines and "Signed in" in testing_lines
     assert b"Nothing recorded for this Family yet." not in body
-    assert b"Production timeline, not the Testing records" in body
+    # Its export holds the same records (#3151), so its tip names no mode.
+    assert b"Production timeline" not in body and b"Export this timeline" in body
     assert b"mode-testing" not in body and b'name="mode"' not in body
     # Testing mode: the code is shown with Open form, which works too (#205).
     family = FamilyCampaign.objects.get(pk=families[1])

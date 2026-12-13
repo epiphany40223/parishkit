@@ -229,11 +229,10 @@ def admit_filters(principal, query, refusal):
         raise role_denied(Capability.FINANCIAL_DETAIL)
 
 
-def _error(campaign_id, *, status, zone=False, testing=False):
+def _error(campaign_id, *, status, zone=False):
     """No private filter or exception values, and a way back to the report.
 
-    ``zone`` marks dates sent without the browser's time zone (#558), and
-    ``testing`` a refused export of Testing answers (#3151).
+    ``zone`` marks dates sent without the browser's time zone (#558).
     """
     debug_swallowed("report request refused")
     response = HttpResponse(
@@ -243,7 +242,6 @@ def _error(campaign_id, *, status, zone=False, testing=False):
                 "campaign_id": campaign_id,
                 "status": status,
                 "zone": zone,
-                "testing": testing,
             },
         ),
         status=status,

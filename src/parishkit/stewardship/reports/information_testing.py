@@ -15,9 +15,14 @@ the list, its stages and the request page draw the rows as they draw stored
 ones. No Testing request has a decision yet, so each is at version 0.
 """
 
+from datetime import datetime
+from uuid import UUID
+
 from django.core.exceptions import ObjectDoesNotExist
 from django.db import connection
 
+from parishkit.stewardship.accounts.sessions import database_now
+from parishkit.stewardship.campaigns.models import Campaign
 from parishkit.stewardship.campaigns.read_guards import ReadUnavailable
 from parishkit.stewardship.source.source_status import NAME_NOT_RECORDED
 
@@ -145,7 +150,8 @@ def testing_page(scope, query, *, item_id=None):
         rows = [row for row in rows if row["id"] == str(item_id)]
         if not rows:
             raise ObjectDoesNotExist("Information item is unavailable.")
-    surnames = {row["id"]: row["family_name"] for row in rows}
+    for row in rows:
+        row["surname"] = row["family_name"]
     result = {
         "metadata": {
             "source_id": source,
@@ -164,7 +170,7 @@ def testing_page(scope, query, *, item_id=None):
                 search in (text or "").lower()
                 for text in (
                     row["family_name"],
-                    surnames[row["id"]],
+                    row["surname"],
                     str(row["family_duid"]),
                     row["text"],
                 )
@@ -174,3 +180,79 @@ def testing_page(scope, query, *, item_id=None):
         row["disposition_label"] = DISPOSITIONS[row["disposition"]]
     result["total"] = len(result["rows"])
     return result
+
+
+# The export's sorts (``information.INFORMATION_SORTING``), each
+# ending with the request's id.
+SORTS = {
+    "newest": ("submitted_at", True),
+    "oldest": ("submitted_at", False),
+    "name": ("name", False),
+    "name_desc": ("name", True),
+    "duid": ("family_duid", False),
+    "duid_desc": ("family_duid", True),
+}
+
+
+def testing_document(scope, query):
+    """The rehearsal's requests ``query`` selects, as an export captures them.
+
+    The shape of the stored requests' capture
+    (``stewardship_information_report_v2``): plain JSON values, every row
+    with the surname its name leads with, since the file is named later
+    from the captured source (``name_families``). The export's filters and
+    sort choose the rows as they do there; the page posts no dates (#1888).
+    """
+    if query.start or query.end:
+        raise ValueError("Testing requests are exported without dates.")
+    result = testing_page(scope, query)
+    campaign = (
+        Campaign.objects.select_related("active_configuration")
+        .get(pk=scope.campaign_id)
+        .active_configuration
+    )
+    rows = [
+        row
+        for row in result["rows"]
+        if query.disposition in ("all", row["disposition"])
+        and query.needed in ("any", "yes" if row["follow_up_needed"] else "no")
+        and query.completed in ("any", "yes" if row["followed_up_at"] else "no")
+    ]
+    field, down = SORTS[query.sort]
+
+    def order(row):
+        """A row's sort value; a Family with no name sorts after the names."""
+        if field != "name":
+            return row[field]
+        missing = row["surname"] is None
+        names = (row["surname"] or "", row["family_name"] or "")
+        return (missing != down, *(name.lower() for name in names))
+
+    rows.sort(key=lambda row: row["id"])
+    rows.sort(key=order, reverse=down)
+
+    def plain(value):
+        """A row's value as JSON."""
+        if isinstance(value, datetime):
+            return value.isoformat()
+        return str(value) if isinstance(value, UUID) else value
+
+    return {
+        "metadata": {
+            "name": campaign.name,
+            "timezone": campaign.timezone,
+            "source_id": result["metadata"]["source_id"],
+            "source_generation": result["metadata"]["source_generation"],
+            "source_as_of": result["metadata"]["source_as_of"].isoformat(),
+            "observed_at": database_now().isoformat(),
+        },
+        "total": len(rows),
+        "rows": [
+            {
+                key: plain(value)
+                for key, value in (row | {"family_name": row["surname"]}).items()
+                if key not in ("surname", "disposition_label")
+            }
+            for row in rows
+        ],
+    }

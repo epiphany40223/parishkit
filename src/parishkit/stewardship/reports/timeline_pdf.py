@@ -31,6 +31,7 @@ from parishkit.stewardship.source.source_status import STATUS_HEADING
 from parishkit.stewardship.web import dates
 
 from . import pdf_design as design
+from . import testing_files
 from .pdf_design import (
     ACCENT,
     ACCENT_SOFT,
@@ -131,11 +132,14 @@ def kind_of(what):
 
 
 # Report details drawn somewhere other than a summary card: the frame (title,
-# parish and campaign, privacy line, request time and its zone), the heading
+# parish and campaign, privacy and Testing lines, request time and its
+# zone), the heading
 # and line under the title (the Family or its ParishSoft status; its DUID,
 # envelope number and a Testing capture's mode) and the timeline heading. The
 # Family code is a card of its own look (``code_card``).
-FRAME_FIELDS = frozenset({"Report", "Parish", "Campaign", "Privacy", "Requested at"})
+FRAME_FIELDS = frozenset(
+    {"Report", "Parish", "Campaign", "Privacy", "Requested at", testing_files.DETAIL}
+)
 IDENTITY_FIELDS = (
     "Family",
     STATUS_HEADING,

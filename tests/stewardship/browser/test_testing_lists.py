@@ -3,7 +3,8 @@
 While the site is in Testing mode, Pledges, Limitations, Additional
 information and a request's page, and Financial stewardship show the current
 rehearsal's answers read-only: the shared notice above them, no row action or
-box, and the export unavailable with its reason. Review one at a time says
+box, and the export as in Production (its file says Testing). Review one at
+a time says
 why none can be started, with no form. Each page is the real template over
 sample rows. In Chromium and WebKit, on a 320 px phone and a desktop.
 """
@@ -44,8 +45,8 @@ def assert_fits(page, notice, width):
 def test_testing_answers_are_listed_read_only(
     page, component_origin, axe_source, path, name, width
 ):
-    """The notice comes before the table, no row offers an action, and every
-    export button is unavailable, described by the line saying why."""
+    """The notice comes before the table, no row offers an action, and the
+    export is offered as in Production."""
     page.set_viewport_size({"width": width, "height": 900})
     page.goto(component_origin + path)
     notice = page.locator("p.notice.notice-warning[data-testing-answers]")
@@ -55,16 +56,10 @@ def test_testing_answers_are_listed_read_only(
     assert notice.bounding_box()["y"] < table.bounding_box()["y"]
     assert table.locator("tbody tr").count() > 0
     assert page.locator("[data-row-action], [data-select-row]").count() == 0
-    has_text(
-        page.locator(f"#{name}-export-testing"),
-        "Testing answers can't be exported yet.",
-    )
     buttons = page.locator(f"#{name}-export-buttons button[name=format]")
     assert buttons.count() == 3
     for button in buttons.all():
-        assert button.is_disabled()
-        described = button.get_attribute("aria-describedby").split()
-        assert f"{name}-export-testing" in described
+        assert button.is_enabled()
     assert_fits(page, notice, width)
     assert_accessible(page, axe_source)
 

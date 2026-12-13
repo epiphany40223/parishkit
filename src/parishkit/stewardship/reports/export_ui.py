@@ -42,6 +42,7 @@ from .export_services import (
 )
 from .export_views import SAFE_FAILURES, _body, _principal, download_with_grant
 from .models import CampaignDailyFactSet
+from .testing_files import ENDED, RehearsalEnded, made_in_testing
 from .workspace import ReportQuery
 
 
@@ -60,10 +61,12 @@ def _error(
     status=409,
     busy=False,
     bound=False,
+    ended=False,
 ):
     """Fixed-text recovery never reflects a submitted value or internal failure.
 
     ``bound`` explains a reused one-time form (``ExportRequestBound``).
+    ``ended`` is a Testing export whose rehearsal no longer counts (#3151).
     An ended export answers ``gone_page`` instead.
     """
     debug_swallowed("report request refused")
@@ -77,6 +80,7 @@ def _error(
                 "request_id": request_id,
                 "busy": busy,
                 "bound": bound,
+                "ended": ENDED if ended else "",
                 "temporary": status == 503,
             },
         ),
@@ -91,6 +95,7 @@ def _error(
         response,
         *(["busy"] if busy else []),
         *(["form_reused"] if bound else []),
+        *(["rehearsal_ended"] if ended else []),
     )
 
 
@@ -380,6 +385,8 @@ def detail(request, request_id):
                 else {}
             )
             context = testing | {
+                # Whose answers the file holds, said of a rehearsal's only.
+                "testing_export": made_in_testing(job.parameters),
                 "job": job,
                 "status": state,
                 "mutable": mutable,
@@ -418,6 +425,8 @@ def detail(request, request_id):
         )
     except ExportGone as error:
         return _gone(request, error.job)
+    except RehearsalEnded:
+        return _error(request, status=409, ended=True)
     except (PermissionError, ObjectDoesNotExist):
         return denial()
     except (*SAFE_FAILURES, StorageInvariantError):
@@ -467,6 +476,8 @@ def command(request, request_id, *, action):
             return _gone(request, ExportRequest.objects.get(pk=request_id))
         except (*SAFE_FAILURES, StorageInvariantError):
             return _error(request, request_id=request_id, status=503)
+    except RehearsalEnded:
+        return _error(request, status=409, ended=True)
     except (PermissionError, ObjectDoesNotExist):
         return denial()
     except (*SAFE_FAILURES, StorageInvariantError):

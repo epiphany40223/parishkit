@@ -22,6 +22,7 @@ from parishkit.stewardship.jobs.ownership import database_now
 from parishkit.stewardship.jobs.storage import enqueue, retry_failed
 from parishkit.stewardship.schema_primitives import timezone_names
 
+from . import testing_files
 from .export_models import (
     ExportCancellation,
     ExportDownloadGrant,
@@ -119,6 +120,10 @@ def authorize(store, user_id, *, request=None):
         and "administrator" not in principal.roles
     ):
         raise PermissionError("This export is unavailable.")
+    if isinstance(request, ExportRequest):
+        # An export of a Testing rehearsal's answers goes with the rehearsal
+        # (#3151): never status, retry or download once it no longer counts.
+        testing_files.admit(request)
     return principal
 
 
@@ -159,8 +164,12 @@ def audit(action, request, actor_id, *, outcome, count=None):
     if count is not None:
         context["count"] = count
     # Exact-generation requests share this helper but have no Ministry payload.
-    # A directory export names whose responses it holds (#933).
-    if isinstance(request, ExportRequest) and request.report in FAMILY_CODE_REPORTS:
+    # A directory export names whose responses it holds (#933), and any other
+    # says so only when it holds a Testing rehearsal's (#3151).
+    if isinstance(request, ExportRequest) and (
+        request.report in FAMILY_CODE_REPORTS
+        or testing_files.made_in_testing(request.parameters)
+    ):
         context["report_mode"] = directory_mode(request)
     if isinstance(request, ExportRequest) and request.report == "ministry":
         context.update(

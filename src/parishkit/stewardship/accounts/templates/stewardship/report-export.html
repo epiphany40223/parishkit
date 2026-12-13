@@ -75,7 +75,8 @@
 {# A campaign archive counts no population: its parameters carry no scope, so it has no Families counted row rather than a "today" that a closed campaign cannot mean (#2324). #}
 <dt>{% families_counted_label %}</dt><dd>{{ job.parameters.population_scope|scope_label }}</dd>
 {% endif %}
-<dt>{% translate "Requested at" %}</dt><dd><time datetime="{{ job.created_at|date:'c' }}" data-local-instant>{{ job.created_at|date:'c' }}</time></dd>
+{# A Testing rehearsal's file says so, as the file itself does (#3151). #}{% if testing_export and not job.timeline_snapshot_id %}<dt>{% translate "Mode" %}</dt><dd>{% translate "Testing rehearsal" %}</dd>
+{% endif %}<dt>{% translate "Requested at" %}</dt><dd><time datetime="{{ job.created_at|date:'c' }}" data-local-instant>{{ job.created_at|date:'c' }}</time></dd>
 <dt>{% translate "Export time zone" %}</dt><dd>{{ job.browser_timezone }}</dd></dl>
 <p class="help">{% translate "A retry uses exactly the same data and request time as the original. Refreshing this page does not extend your sign-in." %}</p>
 {% endblock %}

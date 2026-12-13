@@ -18,6 +18,8 @@ from .export_services import (
     authorize,
 )
 from .information import InformationQuery
+from .information_testing import testing_document
+from .testing_files import is_testing, marker, require_scope
 
 REPORT = "additional_information"
 
@@ -32,12 +34,18 @@ def create_information_export(
     format,
     browser_timezone,
     request_key,
+    scope=None,
 ):
     """Capture all matches once, as the page's export form does.
 
     The campaign-work transaction serializes allocation/capture with mutation and
     purge producers. Database capture is one coherent statement, not a paginated
     series which could mix concurrent edits. File rendering stays asynchronous.
+    ``scope`` is the answers captured: live ones when None, or the Testing
+    rehearsal the page showed (#3151), refused once it no longer counts. A
+    rehearsal's requests are derived from its answers here
+    (``information_testing``), so the web supplies that document and SQL
+    checks that every row is the rehearsal's.
     """
     if any(
         not isinstance(value, UUID) for value in (user_id, campaign_id, request_key)
@@ -53,7 +61,7 @@ def create_information_export(
     parameters = {
         "filters": InformationQuery.retained(query.form_values()).form_values(),
         "history": history,
-    }
+    } | marker(scope)
     if type(format) is not str or format not in {"csv", "xlsx", "pdf"}:
         raise ValueError("Unsupported information export format.")
     if type(browser_timezone) is not str or browser_timezone not in timezone_names():
@@ -67,6 +75,7 @@ def create_information_export(
 
     with export_transaction(campaign_id):
         admit()
+        require_scope(campaign_id, scope)
         previous = ExportRequest.objects.filter(
             requester_id=user_id, request_key=request_key
         ).first()
@@ -88,6 +97,7 @@ def create_information_export(
             actor_id=user_id,
             correlation_id=correlation_id,
             parameters=parameters,
+            document=testing_document(scope, query) if is_testing(scope) else {},
         )
         # The insert trigger, never client-supplied values, owns captured data.
         snapshot.refresh_from_db()

@@ -20,8 +20,7 @@ replaced #1570's Production records only (the Administrator's rule of
 refused like any unknown filter. Its in-place reads send the answers the
 page was drawn with, and one drawn with others than count now is refused
 (``web/drawn_answers.py``), so an open page never mixes the two. The
-export stays Production records (its SQL admits a Testing capture for
-Administrators only, migration 0144). The Family code is decrypted under
+export holds the same records as the page. The Family code is decrypted under
 the credential key-set lock inside the guard, as the directory page does.
 
 The timeline is a shared Admin table (``web/tables.py``)
@@ -899,14 +898,15 @@ def export(request, campaign_id, family_id):
     Administrators and Staff may export it (``_full``, #1799;
     ``create_timeline_export`` rechecks inside its lock). The form carries
     the format, the time zone and a one-time request key; anything else
-    (a ``mode`` included, since #1570) is refused, and the export is of
-    Production records, as the page shows outside Testing; in Testing the
-    export form says so (#3151). The file can hold the Family's live code.
+    (a ``mode`` included, since #1570) is refused, and the export is of the
+    records the page shows: the answers that count now (#3151). The file can
+    hold the Family's live code.
     """
     from uuid import UUID
 
     from parishkit.stewardship.web.dates import parish_zone, unasked_zone
 
+    from .directories import NoRehearsal
     from .export_services import ExportRequestBound
     from .export_ui import _redirect
     from .privileged_exports import privileged_export
@@ -929,6 +929,10 @@ def export(request, campaign_id, family_id):
         ):
             return private_response("Invalid timeline export.\n", status=400)
         admit_report_read(campaign_id)
+        # A post from a page drawn with other answers is refused, and the
+        # service checks the rehearsal again in its lock (#3151).
+        scope = counted_now(campaign_id)
+        drawn_answers.check(request, scope)
         # The file can hold the Family's live code: a privileged action
         # (#547), so an automation session's post needs --yes and records its
         # fresh-gate event and notice here, rolled back with a refused export
@@ -939,7 +943,8 @@ def export(request, campaign_id, family_id):
                 principal.identity,
                 campaign_id=campaign_id,
                 family_id=family_id,
-                mode="production",
+                mode=scope.mode,
+                rehearsal=scope.rehearsal_epoch_id,
                 format=parameters["format"],
                 browser_timezone=unasked_zone(parameters.get("browser_timezone"), None)
                 or parish_zone(),
@@ -950,6 +955,8 @@ def export(request, campaign_id, family_id):
         return private_response(
             "This export form was already used for a different export.\n", status=409
         )
+    except (drawn_answers.AnswersChanged, NoRehearsal):
+        return drawn_answers.refusal(export=True)
     except (PermissionError, ObjectDoesNotExist):
         return denial()
     except (*SAFE_FAILURES, StorageInvariantError):

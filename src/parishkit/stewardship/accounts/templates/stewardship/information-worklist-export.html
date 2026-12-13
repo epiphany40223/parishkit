@@ -8,14 +8,11 @@
   information_worklist.EXPORT_FILTERS), whose hidden fields follow every
   in-place Apply, sort or page change (data-table-sync). The tip says what
   the buttons cannot: To review and Ignored are both follow-up not needed in
-  the file, so either Stage exports both. While the list shows Testing
-  answers (worklist.testing, #3151) every button, and the history choice, is
-  unavailable, with the line under the row saying why (the export refuses
-  them too).
+  the file, so either Stage exports both. A file of Testing answers (#3151)
+  says so itself.
 {% endcomment %}<div class="export-pane">
 <form id="table-export" data-table-sync method="post" action="{% url 'admin:information_export' %}">{% csrf_token %}
 {% for key,value in export_fields.items %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
 <input type="hidden" name="request_key" value="{{ request_key }}">
-<label><input type="checkbox" name="history" value="yes"{% if worklist.testing or not mutable %} disabled{% endif %}{% if worklist.testing %} aria-describedby="information-export-testing"{% endif %}> {% translate "Include complete Staff workflow history" %}</label>
-{% translate "To review and Ignored are both recorded as follow-up not needed, so either Stage exports both." as tip %}{% if worklist.testing %}{% export_actions "csv" "xlsx" "pdf" name="information" label=_("Export complete results") tip=tip enabled=False describedby="information-export-testing" reserve=False %}{% else %}{% export_actions "csv" "xlsx" "pdf" name="information" label=_("Export complete results") enabled=mutable describedby=mutable|yesno:",information-locked" tip=tip %}{% endif %}</form>
-{% if worklist.testing %}{% include "stewardship/components/testing-export-reason.html" with reason_id="information-export-testing" %}{% endif %}</div>
+<label><input type="checkbox" name="history" value="yes"{% if not mutable %} disabled{% endif %}> {% translate "Include complete Staff workflow history" %}</label>
+{% translate "To review and Ignored are both recorded as follow-up not needed, so either Stage exports both." as tip %}{% export_actions "csv" "xlsx" "pdf" name="information" label=_("Export complete results") enabled=mutable describedby=mutable|yesno:",information-locked" tip=tip %}</form></div>

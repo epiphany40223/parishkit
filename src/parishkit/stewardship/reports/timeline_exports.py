@@ -11,11 +11,12 @@ a lifecycle change.
 
 The page builds its timeline in Python, not in a SQL report function, so the
 web supplies the captured document. SQL checks everything around it (frozen
-migrations 0063 and 0144): only the web, for a current Administrator or
-Staff member (#1799), an admitted campaign, the active configuration, a
-Family of that campaign, the document's closed shape and its event count.
-The Family code is never captured; the worker decrypts it into the file
-for a requester who may see codes.
+migrations 0063, 0144 and 0237): only the web, for a current Administrator
+or Staff member (#1799; a Testing rehearsal's records too, #3151), an
+admitted campaign, the active configuration, a Family of that campaign, the
+document's closed shape and its event count. The Family code is never
+captured; the worker decrypts it into the file for a requester who may see
+codes.
 """
 
 from uuid import UUID, uuid4
@@ -37,9 +38,9 @@ from .export_services import (
 )
 
 REPORT = "family_timeline"
-# Production only since #1570: the page no longer shows Testing records,
-# so its form does not export them.
-MODES = ("production",)
+# The page's records (#3151): the answers that count now. Production only
+# from #1570 until then.
+MODES = ("production", "testing")
 
 
 def capture(campaign_id, family, mode, epoch, *, current_mode, reader):
@@ -140,6 +141,7 @@ def create_timeline_export(
     format,
     browser_timezone,
     request_key,
+    rehearsal=None,
 ):
     """Capture one Family's timeline and queue its file, as the page's form does.
 
@@ -147,9 +149,13 @@ def create_timeline_export(
     on the page (#1774, #1799); the page's ``_full`` is the one rule. A
     request key already used for the same selection returns that export;
     for another selection it is ``ExportRequestBound`` (the page's 409).
+    ``mode`` "testing" captures the campaign's active rehearsal (#3151);
+    ``rehearsal`` names the one the page showed, and the export is refused
+    (``NoRehearsal``) when that is no longer the active one.
     """
     from parishkit.stewardship.campaigns.credential_models import FamilyCampaign
 
+    from .directories import NoRehearsal
     from .response_dashboard import rehearsal_epoch
 
     if any(
@@ -189,8 +195,8 @@ def create_timeline_export(
         # A Family of another campaign is refused like a missing one.
         family = FamilyCampaign.objects.get(pk=family_id, campaign_id=campaign_id)
         epoch = rehearsal_epoch(campaign_id) if mode == "testing" else None
-        if mode == "testing" and epoch is None:
-            raise PermissionError("The campaign has no Testing rehearsal to export.")
+        if mode == "testing" and (epoch is None or rehearsal not in (None, epoch)):
+            raise NoRehearsal("That Testing rehearsal is not active.")
         parameters = {
             "family_id": str(family.pk),
             "mode": mode,

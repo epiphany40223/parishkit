@@ -1,6 +1,0 @@
-{% load i18n %}{% comment %}
-  Why a review worklist's export is unavailable while it lists the current
-  Testing rehearsal's answers (#3151): the line under the export row that
-  its buttons name (aria-describedby ``reason_id``), as other unavailable
-  exports say why. Page-load state, like the Testing answers notice.
-{% endcomment %}<p class="help" id="{{ reason_id }}">{% translate "Testing answers can't be exported yet." %}</p>

@@ -291,6 +291,8 @@ def test_the_timeline_export_needs_no_zone(monkeypatch, zone, expected):
     monkeypatch.setattr(timeline_views, "_principal", Mock())
     monkeypatch.setattr(timeline_views, "_full", lambda principal: True)
     monkeypatch.setattr(timeline_views, "admit_report_read", Mock())
+    # The answers that count now are the live ones (#3151).
+    monkeypatch.setattr(timeline_views, "counted_now", ResponseScope)
     monkeypatch.setattr(
         timeline_exports,
         "create_timeline_export",

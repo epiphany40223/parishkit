@@ -61,10 +61,9 @@
 {% include "stewardship/table-navigator.html" with table=table label=navigator_label %}
 {% else %}<a href="{{ page_address }}" data-page-address hidden></a><p class="notice notice-info" id="financial-pledges-notice"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-info"/></svg><span class="notice-body">{% translate "Individual Family pledges are shown only to people designated to see them. Ask an Administrator." %}</span></p>{% endif %}
 </div>
-{% if pledges %}{% comment %}The export (#1679, ui-conventions "Downloaded files"): one row of small export buttons (export_actions), each posting its format, below the table, in the browser's time zone; its form's hidden filters follow each in-place Apply, sort or page (data-table-sync). On Testing answers (#3151) every button is unavailable, with the line under the row saying why.{% endcomment %}<div class="export-pane">
+{% if pledges %}{% comment %}The export (#1679, ui-conventions "Downloaded files"): one row of small export buttons (export_actions), each posting its format, below the table, in the browser's time zone; its form's hidden filters follow each in-place Apply, sort or page (data-table-sync). A file of Testing answers (#3151) says so itself.{% endcomment %}<div class="export-pane">
 <form id="table-export" data-table-sync method="post" action="{% url 'admin:financial_export' %}" data-pk-confirm="privileged">{% csrf_token %}
 {% for key,value in query_fields.items %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
 <input type="hidden" name="request_key" value="{{ request_key }}">
-{% if testing %}{% export_actions "csv" "xlsx" "pdf" name="financial" label=_("Export complete results") enabled=False describedby="financial-export-testing" reserve=False %}{% else %}{% export_actions "csv" "xlsx" "pdf" name="financial" label=_("Export complete results") enabled=mutable %}{% endif %}</form>
-{% if testing %}{% include "stewardship/components/testing-export-reason.html" with reason_id="financial-export-testing" %}{% endif %}</div>{% endif %}
+{% export_actions "csv" "xlsx" "pdf" name="financial" label=_("Export complete results") enabled=mutable %}</form></div>{% endif %}
 {% endblock %}

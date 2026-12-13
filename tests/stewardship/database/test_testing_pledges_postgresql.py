@@ -3,11 +3,11 @@ Review one at a time while Testing answers count (#3151).
 
 While the site is in Testing mode with an active rehearsal, each page lists
 that rehearsal's answers under the shared Testing answers notice, to the
-readers who may open it in Production, and offers no action or export; a
-decision, a start of a review or a download sent anyway is refused and
-records nothing. An earlier rehearsal's records, waiting for cleanup, are
-never read. Production reads what it read before (the earlier tests of each
-page, unedited, and the scoped selections' equality with their originals,
+readers who may open it in Production, and offers no action; a decision or a
+start of a review sent anyway is refused and records nothing. An earlier
+rehearsal's records, waiting for cleanup, are never read. Production reads
+what it read before (the earlier tests of each page, unedited, and the scoped
+selections' equality with their originals,
 ``test_testing_pledge_reads_postgresql.py``). A page drawn with Testing
 answers refuses its in-place reads once go-live ends the rehearsal. Pages are
 read over HTTP as the restricted web login.
@@ -292,28 +292,11 @@ def nothing_recorded():
     )
 
 
-def exports():
-    """Each page's export address with a well-formed form."""
-    stored = InformationQuery().form_values()
-    information = {
-        key: value
-        for key, value in stored.items()
-        if key not in ("start", "end", "zone")
-    }
-    key = {"format": "csv", "request_key": str(uuid4()), "browser_timezone": "UTC"}
-    return (
-        ("pledges_to_enter_export", {"format": "csv", "browser_timezone": "UTC"}),
-        ("limitations_export", {"format": "csv", "browser_timezone": "UTC"}),
-        ("information_export", information | key),
-        ("financial_export", FinancialQuery().form_values() | key),
-    )
-
-
 def test_the_pages_list_testing_answers_read_only(rehearsals, google):
     """An Administrator's pages in Testing: the notice, the rehearsal's rows,
-    no action, an unavailable export; every decision and download sent anyway
-    refused and nothing recorded; then go-live, after which a page drawn
-    before it refuses its in-place reads and a new load draws Production."""
+    no action; every decision sent anyway refused and nothing recorded; then
+    go-live, after which a page drawn before it refuses its in-place reads and
+    a new load draws Production."""
     found = rehearsals
     sent = answer(
         found.harness, "2,222.00", "Please call us", attend=False, serve=False
@@ -335,21 +318,21 @@ def test_the_pages_list_testing_answers_read_only(rehearsals, google):
             assert words in body and b"1,111.00" not in body, route
             assert b"Earlier words" not in body, route
             assert not [marker for marker in ACTIONS if marker in body], route
-            assert NO_EXPORT in body, route
+            assert NO_EXPORT not in body, route
             region = body[body.index(b"data-table-region") :]
             assert region.index(NOTICE) < region.index(b"<table"), route
             buttons = re.findall(rb'<button[^>]*name="format"[^>]*>', body)
             assert len(buttons) == 3, route
-            assert all(b" disabled" in button for button in buttons), route
+            assert not any(b" disabled" in button for button in buttons), route
             drawn[route] = DRAWN.search(body).group(1)
         # Financial stewardship: the figures, the table and the export.
         response, body = search(admin, FINANCIAL, {"scope": "historical"})
-        assert response.status_code == 200 and NOTICE in body and NO_EXPORT in body
+        assert response.status_code == 200 and NOTICE in body
         assert b"Current Testing pledges by Family" in body
         assert b"2,222" in body and b"1,111" not in body
         assert b"3,333" not in body
         buttons = re.findall(rb'<button[^>]*name="format"[^>]*>', body)
-        assert len(buttons) == 3 and all(b" disabled" in found for found in buttons)
+        assert len(buttons) == 3 and not any(b" disabled" in found for found in buttons)
         drawn[FINANCIAL] = DRAWN.search(body).group(1)
         # One Information request's page: its text, its Family's contact
         # details, no pointer to a decision.
@@ -395,9 +378,6 @@ def test_the_pages_list_testing_answers_read_only(rehearsals, google):
         for route, form in posts:
             response, _body = search(admin, route, form)
             assert response.status_code == 403, (route, form)
-        for name, form in exports():
-            response, body = search(admin, reverse(f"admin:{name}"), form)
-            assert response.status_code == 409 and NO_EXPORT in body, name
     assert nothing_recorded()
 
     # Go-live deletes the rehearsals: each page drawn with them refuses its
