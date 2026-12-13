@@ -55,6 +55,8 @@ from parishkit.stewardship.reports.pledge_review_views import pledge_rows
 from parishkit.stewardship.reports.response_dashboard import counted_now
 from parishkit.stewardship.reports.response_metrics import ResponseScope
 from parishkit.stewardship.reports.review_run_models import ReviewRun
+from parishkit.stewardship.reports.timeline_reviews import read_reviews
+from parishkit.stewardship.reports.timelines import scope_values
 from parishkit.stewardship.responses.limitation_review import (
     answer_id,
     decide_limitations,
@@ -824,6 +826,49 @@ def test_rehearsals_never_share_their_decisions(rehearsal):
     for table, rows in kept.items():
         assert rows_of(table, [row[0] for row in rows]) == rows
         assert len(now[table]) >= len(rows)
+
+
+def timeline_lines(found, subject):
+    """The hub Timeline's review lines in the rehearsal's scope whose
+    details start with ``subject``, as (What happened, Details), read as
+    the restricted web login."""
+    with (
+        task_login(ServiceRole.WEB, exact=True, reconnect=True),
+        transaction.atomic(),
+    ):
+        values = scope_values(found.scope, found.sent.family_id)
+        lines, _ = read_reviews(values, found.admin)
+    return [
+        (str(what), detail) for _at, what, detail in lines if detail.startswith(subject)
+    ]
+
+
+def test_the_timeline_words_a_decision_from_its_own_rehearsal(rehearsal):
+    """A limitation's Accept reads as the undo of a Handled only when the
+    newest earlier decision on its own rehearsal's answers is that Handled
+    (#3151, review of slice 3 part 2). An answer's decisions are numbered
+    across rehearsals, so the one numbered just before can be an earlier
+    rehearsal's: there an Accept, then Handled; a new rehearsal's first
+    Accept reads Accepted, and its own undo of Handled Back to review."""
+    found = rehearsal
+    act(found, "family", "accept", "to_handle")
+    act(found, "family", "handled", "handled")
+    end_rehearsal(found.harness, again=True)
+    found.scope = counted_now(found.campaign_id)
+    found.sent = answer(
+        found.harness, "2,222.00", "Please call us", attend=False, serve=False
+    )
+    assert stages(found)["family"] == "to_review"
+    act(found, "family", "accept", "to_handle")
+    attend = "Cannot attend Mass or prayer services for the Family; "
+    assert [what for what, _ in timeline_lines(found, attend)] == ["Accepted"]
+    act(found, "family", "handled", "handled")
+    act(found, "family", "back_to_review", "to_handle", note="Not yet")
+    assert [what for what, _ in timeline_lines(found, attend)] == [
+        "Accepted",
+        "Handled",
+        "Back to review",
+    ]
 
 
 def test_a_refresh_checks_testing_pledges_until_go_live(rehearsal):

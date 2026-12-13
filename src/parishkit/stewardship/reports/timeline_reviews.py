@@ -125,10 +125,14 @@ SHARE_SHORTS = "share_shorts"
 #
 # A Limitations ``accepted`` row is either an Accept at To review or the
 # undo of a Handled answer (#1840), which records Accepted again; ``d``
-# says it is the undo: the answer's previous row is a Handled still in
-# force when this row was written, that is, no response in the scope from
-# the one it was decided on up to this row's own answered the other way, the
-# rule of ``stewardship_limitation_in_force_v1`` bounded at this row.
+# says it is the undo: the answer's previous row in the scope is a Handled
+# still in force when this row was written, that is, no response in the
+# scope from the one it was decided on up to this row's own answered the
+# other way, the rule of ``stewardship_limitation_in_force_v1`` bounded at
+# this row. An answer's rows are numbered across scopes (#3151), so the
+# previous one in the scope is the newest earlier row on a response of
+# ``subs``, not the row numbered one before: that can be an earlier
+# rehearsal's.
 # Takes %(family)s, %(campaign)s, %(response_mode)s and %(epoch)s
 # (``timelines.scope_values``).
 _HISTORY = (
@@ -214,19 +218,17 @@ WITH subs AS (
         l.created_at, l.actor_id, l.submission_id, l.kind,
         nullif(l.member_key, ''), l.kind, l.decision, NULL, NULL,
         (l.decision='accepted' AND EXISTS(
-            SELECT 1 FROM stewardship_limitation_review p
-            JOIN stewardship_submission decided ON decided.id=p.submission_id
-            WHERE p.family_id=l.family_id AND p.kind=l.kind
-              AND p.member_key=l.member_key
-              AND p.expected_version=l.expected_version-1
-              AND p.decision='handled'
-              AND NOT EXISTS(SELECT 1 FROM stewardship_submission later
-                  WHERE later.family_id=decided.family_id
-                    AND later.campaign_id=decided.campaign_id
-                    AND later.mode=decided.mode
-                    AND later.rehearsal_epoch_id
-                        IS NOT DISTINCT FROM decided.rehearsal_epoch_id
-                    AND later.family_version>decided.family_version
+            SELECT 1 FROM (
+                SELECT p.kind, p.member_key, p.decision, decided.family_version
+                FROM stewardship_limitation_review p
+                JOIN subs decided ON decided.id=p.submission_id
+                WHERE p.family_id=l.family_id AND p.kind=l.kind
+                  AND p.member_key=l.member_key
+                  AND p.expected_version<l.expected_version
+                ORDER BY p.expected_version DESC LIMIT 1) p
+            WHERE p.decision='handled'
+              AND NOT EXISTS(SELECT 1 FROM subs later
+                  WHERE later.family_version>p.family_version
                     AND later.family_version<=subs.family_version
                     AND stewardship_limitation_stated_v1(
                         later.answers, p.kind, p.member_key)
