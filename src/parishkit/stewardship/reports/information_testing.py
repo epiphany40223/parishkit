@@ -219,6 +219,17 @@ def testing_document(scope, query, *, history):
     if query.start or query.end:
         raise ValueError("Testing requests are exported without dates.")
     parameters = {"filters": query.form_values(), "history": history}
+    # The texts first, then the stored requests: a Family whose next Testing
+    # response commits between the two reads is then in both, which the
+    # capture refuses (a retry reads it again), never in neither. Each read
+    # sees the data committed when it starts (READ COMMITTED).
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT snapshot_id FROM stewardship_source_current WHERE singleton"
+        )
+        source = cursor.fetchone()
+    source_id = None if source is None else str(source[0])
+    rows, surnames = matched(scope, query, source_id)
     with connection.cursor() as cursor:
         cursor.execute(
             "SELECT stewardship_information_report_v3"
@@ -234,7 +245,10 @@ def testing_document(scope, query, *, history):
     if value is None or value[0] is None:
         raise ReadUnavailable("Information report inputs are unavailable.")
     stored = json.loads(value[0])
-    rows, surnames = matched(scope, query, stored["metadata"]["source_id"])
+    if stored["metadata"]["source_id"] != source_id:
+        # New ParishSoft data was promoted between the reads: the two kinds
+        # would be named from different data.
+        raise ReadUnavailable("Information report inputs changed.")
     earlier = [
         {
             key: plain(value)

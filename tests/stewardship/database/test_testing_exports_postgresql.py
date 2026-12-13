@@ -1115,6 +1115,72 @@ def test_a_decision_on_a_testing_request_is_exported_as_a_live_ones_is(
     assert LIVE not in text and EARLIER not in text
 
 
+def test_a_response_between_the_reads_is_never_left_out(found, monkeypatch):
+    """A Testing export reads the texts sent before 0238 before the stored
+    requests. The Family's next response, committed between the two reads,
+    is then in both, which the capture refuses (the page says retry), never
+    in neither, which would leave its request out of the file unnoticed."""
+    from parishkit.stewardship.reports import information_testing
+
+    query = InformationQuery(disposition="all")
+    actor = user("admin@example.org").pk
+    configuration = SystemConfiguration.objects.get().active_configuration_id
+    original = information_testing.changes
+
+    def earlier_text():
+        """The Family's text from before 0238: no stored request."""
+        with unguarded():
+            AdditionalInformationItem.objects.filter(
+                submission__family_id=found.sent.family_id
+            ).delete()
+
+    def answered(before):
+        """Read the texts with the next response just before or after."""
+
+        def read(*args):
+            """``changes``, with the Family's next response around it."""
+            if before:
+                whole_answer(found.harness)
+            rows = original(*args)
+            if not before:
+                whole_answer(found.harness)
+            return rows
+
+        monkeypatch.setattr(information_testing, "changes", read)
+        document = information_testing.testing_document(
+            found.scope, query, history=False
+        )
+        monkeypatch.setattr(information_testing, "changes", original)
+        return document
+
+    earlier_text()
+    document = answered(before=True)
+    newest = AdditionalInformationItem.objects.get(
+        submission__family_id=found.sent.family_id
+    )
+    assert [(row["id"], row["text"]) for row in document["rows"]] == [
+        (str(newest.pk), WRITTEN)
+    ]
+
+    earlier_text()
+    document = answered(before=False)
+    assert [row["text"] for row in document["rows"]] == [WRITTEN, WRITTEN]
+    with web_login(), pytest.raises(DatabaseError), transaction.atomic():
+        InformationExportSnapshot.objects.create(
+            campaign_id=found.campaign_id,
+            configuration_id=configuration,
+            actor_id=actor,
+            correlation_id=uuid4(),
+            parameters={
+                "filters": query.form_values(),
+                "history": False,
+                "mode": "testing",
+                "epoch": str(found.scope.rehearsal_epoch_id),
+            },
+            document=document,
+        )
+
+
 def test_a_production_capture_is_what_it_was(found):
     """Beside the rehearsal, an export of live answers reads the live ones,
     with parameters and a document of the shape it always had."""
