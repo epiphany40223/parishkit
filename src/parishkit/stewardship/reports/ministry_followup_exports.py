@@ -53,7 +53,7 @@ from parishkit.stewardship.schema_primitives import timezone_names
 from parishkit.stewardship.source.snapshot_names import snapshot_family_names
 from parishkit.stewardship.source.source_status import NAME_NOT_RECORDED
 from parishkit.stewardship.storage import StorageInvariantError
-from parishkit.stewardship.web import dates
+from parishkit.stewardship.web import dates, drawn_answers
 from parishkit.stewardship.web.contracts import (
     ErrorCode,
     FieldError,
@@ -83,6 +83,7 @@ from .ministry_worklist import (
 )
 from .pdf_design import FORMAT_LABEL
 from .read_admission import admit_report_read
+from .response_dashboard import counted_now
 
 FORMATS = {
     "csv": "text/csv",
@@ -607,7 +608,15 @@ def export(request, campaign_id):
             admit_report_read(campaign_id)
 
         def content():
-            """Read, shape and render the file inside the guarded read."""
+            """Read, shape and render the file inside the guarded read.
+
+            A download of Testing answers is refused (#3151): while the
+            site is in Testing mode the queue lists the current rehearsal's
+            requests with its export unavailable, since the file would not
+            say they are Testing answers. Production reads as before.
+            """
+            if counted_now(campaign_id).mode == "testing":
+                raise drawn_answers.TestingExport("Testing answers are not exported.")
             return iter(
                 (export_body(campaign_id, query, principal, fmt, zone, progress),)
             )
@@ -637,6 +646,8 @@ def export(request, campaign_id):
         return _error(request, campaign_id, status=503)
     except PdfTooLarge:
         return pdf_refusal(principal, landing=set(request.POST) <= LANDING_FIELDS)
+    except drawn_answers.TestingExport:
+        return _error(request, campaign_id, status=409, testing=True)
     except ValueError:
         return _error(request, campaign_id)
     finally:

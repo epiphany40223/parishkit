@@ -27,6 +27,12 @@ the reader's scope; a Ministry the report cannot read (for example one
 removed from the campaign whose requests were all withdrawn) has no details,
 which the page and file say, rather than failing.
 
+Each reads live answers by default. While the site is in Testing mode,
+Ministry requests reads the current Testing rehearsal's requests (#3151) and
+passes that answers scope (``scope``) here, so their details come from the
+selections' scoped twins (``stewardship_ministry_report_v6`` and
+``stewardship_ministry_packet_v2``, frozen migration 0233).
+
 A request is read under its current Ministry (``current_ministry``): the one
 review's Edit carried forward (#1684), whose leaders now decide it, else the
 Family's. Both selections list an edited request with its details under that
@@ -62,6 +68,16 @@ from .ministries import MinistryQuery, ministry_page, within_principal
 EVERY_REQUEST = MinistryQuery(history="all", state="any")
 
 
+def scoped(scope):
+    """The keyword a read passes on for the answers scope ``scope``.
+
+    None for live answers (None, or a Production ``ResponseScope``), so a
+    Production read makes exactly the call it made before #3151; else the
+    Testing scope, which the read takes as ``scope``.
+    """
+    return {"scope": scope} if scope is not None and scope.mode == "testing" else {}
+
+
 def current_ministry(row):
     """The Ministry a follow-up row is decided and read under (#1718)."""
     return row.get("reviewed_ministry_duid") or row["ministry_duid"]
@@ -86,7 +102,25 @@ def _member_key(row):
     return ("proposed", row["proposed_id"])
 
 
-def packet_contacts(campaign_id, principal, ministries):
+# The packet projection for the reader, its scope derived in SQL from the
+# signed-in user (takes the campaign, the Ministries, the answers scope for
+# v2 only, then the user). ``packet`` is the call: live answers through
+# v1, or a Testing rehearsal's through its scoped twin v2 (0233, #3151).
+PACKET = (
+    "SELECT public.{packet}::text "
+    "FROM (SELECT public.stewardship_ministry_scope_v1(%s) AS scope) p"
+)
+_PACKET_ARGUMENTS = (
+    "%s, %s::bigint[], true, "
+    "coalesce(p.scope->'operational'='true'::jsonb,false), "
+    "ARRAY(SELECT m.value::bigint FROM jsonb_array_elements_text("
+    "coalesce(p.scope->'ministries','[]'::jsonb)) m(value))"
+)
+PACKET_V1 = f"stewardship_ministry_packet_v1({_PACKET_ARGUMENTS})"
+PACKET_V2 = f"stewardship_ministry_packet_v2({_PACKET_ARGUMENTS}, %s, %s::uuid)"
+
+
+def packet_contacts(campaign_id, principal, ministries, scope=None):
     """Leave requests' emails and phones, by request id and by Member.
 
     One read of the follow-up packet's projection for ``ministries`` (with
@@ -96,24 +130,29 @@ def packet_contacts(campaign_id, principal, ministries):
     (shown with the queue's history option) takes its Member's values from
     the second map, keyed by Ministry and Member: they are current
     ParishSoft data either way. Returns two empty maps when the packet is
-    unavailable.
+    unavailable. ``scope`` is the answers read (live ones when None); a
+    Testing rehearsal's is read through the packet's scoped twin (v2, #3151).
     """
+    # The twin takes the answers scope after v1's arguments.
+    if scope is not None and scope.mode == "testing":
+        packet, answers = PACKET_V2, (scope.response_mode, scope.rehearsal_epoch_id)
+    else:
+        packet, answers = PACKET_V1, ()
     with connection.cursor() as cursor:
         cursor.execute(
-            "SELECT public.stewardship_ministry_packet_v1(%s, %s::bigint[], true, "
-            "coalesce(p.scope->'operational'='true'::jsonb,false), "
-            "ARRAY(SELECT m.value::bigint FROM jsonb_array_elements_text("
-            "coalesce(p.scope->'ministries','[]'::jsonb)) m(value)))::text "
-            "FROM (SELECT public.stewardship_ministry_scope_v1(%s) AS scope) p",
-            [campaign_id, sorted(ministries), principal.identity],
+            PACKET.format(packet=packet),
+            [campaign_id, sorted(ministries), *answers, principal.identity],
         )
         value = cursor.fetchone()
     result = json.loads(value[0]) if value and value[0] else {}
     if result.get("disabled") or result.get("unavailable") or not result:
         return {}, {}
-    scope = result["authorization_scope"]
+    reader = result["authorization_scope"]
     if not within_principal(
-        principal, Capability.MINISTRY_REPORT, scope["operational"], scope["ministries"]
+        principal,
+        Capability.MINISTRY_REPORT,
+        reader["operational"],
+        reader["ministries"],
     ):
         raise PermissionError("Ministry contact access is unavailable.")
     by_id, by_member = {}, {}
@@ -125,7 +164,7 @@ def packet_contacts(campaign_id, principal, ministries):
     return by_id, by_member
 
 
-def row_contacts(campaign_id, principal, rows):
+def row_contacts(campaign_id, principal, rows, scope=None):
     """The email and phones of each follow-up row in ``rows``, by request id.
 
     Ministry requests' Member cell and Review one at a time's Ministry pages
@@ -141,12 +180,16 @@ def row_contacts(campaign_id, principal, rows):
     same Ministry, as a leave's request page does. Each value holds
     ``email_visibility``, ``emails``, ``phone_visibility`` and ``phones``;
     a row with none (a Ministry the reader does not lead in force, a Member
-    no longer in ParishSoft) is left out. No read without rows.
+    no longer in ParishSoft) is left out. No read without rows. ``scope``
+    is the answers the rows are from (live ones when None, #3151).
     """
     if not rows:
         return {}
     by_id, by_member = packet_contacts(
-        campaign_id, principal, {int(current_ministry(row)) for row in rows}
+        campaign_id,
+        principal,
+        {int(current_ministry(row)) for row in rows},
+        **scoped(scope),
     )
     found = {}
     for row in rows:
@@ -189,7 +232,7 @@ def member_contact(contacts):
     return chosen if contact_read(chosen) else None
 
 
-def request_contacts(campaign_id, principal, requests):
+def request_contacts(campaign_id, principal, requests, scope=None):
     """The contact details of each request in ``requests``, by request id.
 
     ``requests`` are follow-up rows (``id``, ``ministry_duid``, any
@@ -201,7 +244,8 @@ def request_contacts(campaign_id, principal, requests):
     for a join ``gender``, ``age`` and ``address_lines``, for a leave
     ``current_role``. A request with no readable details is left out. The
     report is read once per Ministry and kind present, and the packet once
-    for every leave request.
+    for every leave request. ``scope`` is the answers the requests are from
+    (live ones when None, #3151).
     """
     pairs = sorted({(current_ministry(row), row["action"]) for row in requests})
     wanted = {row["id"] for row in requests}
@@ -215,6 +259,7 @@ def request_contacts(campaign_id, principal, requests):
                 ministry_id=ministry,
                 action=action,
                 every=True,
+                **scoped(scope),
             )
         except PermissionError:
             # The report cannot read this Ministry (see the module note);
@@ -254,7 +299,9 @@ def request_contacts(campaign_id, principal, requests):
         if details["kind"] == "leave"
     }
     if leaving:
-        by_id, by_member = packet_contacts(campaign_id, principal, leaving)
+        by_id, by_member = packet_contacts(
+            campaign_id, principal, leaving, **scoped(scope)
+        )
         for request_id, details in found.items():
             if details["kind"] != "leave":
                 continue

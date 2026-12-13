@@ -40,7 +40,7 @@ from parishkit.stewardship.time_entry import (
     is_blank,
     parse_time,
 )
-from parishkit.stewardship.web import review_live
+from parishkit.stewardship.web import drawn_answers, review_live
 from parishkit.stewardship.web.contracts import (
     ErrorCode,
     FieldError,
@@ -98,7 +98,7 @@ from .ministries import (
     reads_every_ministry,
     unscoped,
 )
-from .ministry_contacts import current_ministry, request_contacts
+from .ministry_contacts import current_ministry, request_contacts, scoped
 from .ministry_followup import (
     CHANNELS,
     EXPORT_PDF_LIMIT,
@@ -131,6 +131,7 @@ from .report_paging import (
     remember_queue,
     with_queue,
 )
+from .response_dashboard import counted_now
 
 TEMPLATE = "stewardship/ministry-followup.html"
 # The queue page, the review worklist (#1684).
@@ -193,7 +194,9 @@ def _linked_ministry(value, principal):
     return value
 
 
-def _error(request, campaign_id, *, request_id=None, status=400, link=False):
+def _error(
+    request, campaign_id, *, request_id=None, status=400, link=False, testing=False
+):
     """No private form/exception values or database-dependent context processors.
 
     ``link`` marks a refused address (a GET with a malformed or out-of-date
@@ -201,6 +204,7 @@ def _error(request, campaign_id, *, request_id=None, status=400, link=False):
     reloading that address would only repeat the error. The page names
     Ministry requests as the signed-in viewer knows it (#2393), from the
     principal admission left on ``request``, if any; it reads nothing.
+    ``testing`` words a refused download of Testing answers (#3151).
     """
     debug_swallowed("report request refused")
     response = HttpResponse(
@@ -211,6 +215,7 @@ def _error(request, campaign_id, *, request_id=None, status=400, link=False):
                 "request_id": request_id,
                 "status": status,
                 "link": link,
+                "testing": testing,
                 "page_name": _page_name(getattr(request, "principal", None)),
             },
         ),
@@ -504,6 +509,10 @@ def _page_response(
             )
             query = FollowupQuery(state="any", history="all")
         admit_report_read(campaign_id)
+        # An in-place read of a page drawn with answers that no longer count
+        # (#3151) is refused before anything is read or audited; ``content``
+        # checks again inside the guard.
+        drawn_answers.check(request, counted_now(campaign_id))
         # The Leaders column (#1594), for Staff and Administrators on the
         # queue page: read here, before the guarded read-only response,
         # because its definer records its own audit event. A refused read
@@ -520,6 +529,9 @@ def _page_response(
         # The request's Ministry, or the Ministries whose Members' contacts
         # the worklist showed (#2398), once read, for the completion event.
         finalized, shown_ministry, shown_ministries, changed = False, None, None, 0
+        # The answers that count now (#3151), chosen once inside the read
+        # guard (``content``) and passed to every read of the page.
+        scope = None
 
         def finish(completed):
             """Read-only guards close before writing permanent access evidence."""
@@ -568,7 +580,9 @@ def _page_response(
             mutable = mutable_now()
             # The worklist reads an empty campaign as empty for Staff and
             # Administrators; its By Ministry read cross-checks that (#1133).
-            result = read_rows(campaign_id, query, principal, empty=True)
+            result = read_rows(
+                campaign_id, query, principal, empty=True, **scoped(scope)
+            )
             listed = worklist_context(
                 campaign_id,
                 query,
@@ -580,6 +594,7 @@ def _page_response(
                 live=live,
                 # Each Member's email and phones under their name (#2398).
                 contacts=True,
+                **scoped(scope),
             )
             if live is not None:
                 listed["worklist"], listed["table"], changed = review_live.narrow(
@@ -598,13 +613,20 @@ def _page_response(
                 every = result
                 if not plain_view(query):
                     every = read_rows(
-                        campaign_id, WorklistQuery(), principal, empty=True
+                        campaign_id,
+                        WorklistQuery(),
+                        principal,
+                        empty=True,
+                        **scoped(scope),
                     )
                 extra = roster_counts(every["rows"])
             context = dict(
                 listed,
-                **_overview(campaign_id, principal, coverage, extra),
+                **_overview(campaign_id, principal, coverage, extra, **scoped(scope)),
                 campaign_id=campaign_id,
+                # The answers the page is drawn with, which its in-place
+                # reads send back (``drawn_answers``, #3151).
+                answers_scope=drawn_answers.token(scope),
                 # A Ministry leader gets a short page help and no By
                 # Ministry (#2395).
                 leader=is_leader(principal),
@@ -628,16 +650,31 @@ def _page_response(
             )
 
         def content():
-            """All lazy SQL and rendering stay within the response-owned barrier."""
-            nonlocal shown_ministry
+            """All lazy SQL and rendering stay within the response-owned barrier.
+
+            The answers that count now (#3151) are chosen first, inside the
+            read guard (which waits for go-live): the current Testing
+            rehearsal's requests while the site is in Testing mode, the live
+            ones otherwise. An in-place read of a page drawn with other
+            answers is refused before anything is read (``drawn_answers``).
+            A Testing request's page is read-only: its form is drawn
+            unavailable, as while other campaign work holds the campaign,
+            with the shared notice saying why.
+            """
+            nonlocal shown_ministry, scope
+            scope = counted_now(campaign_id)
+            drawn_answers.check(request, scope)
             if request_id is None:
                 return queue_content()
-            result = followup_page(campaign_id, query, principal, request_id=request_id)
+            testing = scope.mode == "testing"
+            result = followup_page(
+                campaign_id, query, principal, request_id=request_id, **scoped(scope)
+            )
             # The roster tick (#528), for the request shown.
             marks = roster_marks(row["id"] for row in result["rows"])
             for row in result["rows"]:
                 mark(row, marks)
-            mutable = mutable_now()
+            mutable = mutable_now() and not testing
 
             def actionable(row):
                 """An open request whose Member ParishSoft still lists (#1217)."""
@@ -652,7 +689,9 @@ def _page_response(
             # through the same scoped SQL the Ministry lists used. An in-place
             # history page swaps only the history, so it skips them.
             contact = (
-                request_contacts(campaign_id, principal, [item]).get(item["id"])
+                request_contacts(campaign_id, principal, [item], **scoped(scope)).get(
+                    item["id"]
+                )
                 if not history_only
                 else None
             )
@@ -667,6 +706,7 @@ def _page_response(
                             queue_view.open_query(), page=number, size=str(SCAN_SIZE)
                         ),
                         principal,
+                        **scoped(scope),
                     )["rows"],
                     SCAN_SIZE,
                     request_id,
@@ -730,6 +770,10 @@ def _page_response(
                 campaign_id=campaign_id,
                 query=query,
                 mutable=mutable,
+                # A Testing request (#3151): the shared notice says why the
+                # form is unavailable.
+                testing=testing,
+                answers_scope=drawn_answers.token(scope),
                 item=item,
                 contact=contact,
                 queue_token=token,
@@ -790,6 +834,8 @@ def _page_response(
             # The refusal log's codes for this refusal (#1444).
             with_status_code(response, refusal.code)
         return response
+    except drawn_answers.AnswersChanged:
+        return drawn_answers.refusal()
     except (PermissionError, ObjectDoesNotExist):
         return denial()
     except (*SAFE_FAILURES, StorageInvariantError):
@@ -842,7 +888,7 @@ def count_links(principal, summary):
     }
 
 
-def _overview(campaign_id, principal, coverage, extra=None):
+def _overview(campaign_id, principal, coverage, extra=None, *, scope=None):
     """Ministry requests' parts below the worklist (#1133).
 
     By Ministry is every Ministry in the reader's scope, read once through
@@ -860,15 +906,16 @@ def _overview(campaign_id, principal, coverage, extra=None):
     Ministry leader, who has no roster rows.
 
     A Ministry leader's page has no By Ministry (#2395), so its counts are
-    not read at all.
+    not read at all. ``scope`` is the answers the worklist read, which By
+    Ministry counts too (#3151; live ones when None).
     """
     leader = is_leader(principal)
     summaries = (
         []
         if leader
-        else ministry_page(campaign_id, MinistryQuery(), principal, every=True)[
-            "summaries"
-        ]
+        else ministry_page(
+            campaign_id, MinistryQuery(), principal, every=True, **scoped(scope)
+        )["summaries"]
     )
     show_leaders = coverage is not None and reads_every_ministry(principal)
     for summary in summaries:

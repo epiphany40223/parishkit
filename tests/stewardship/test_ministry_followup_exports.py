@@ -39,6 +39,7 @@ from parishkit.stewardship.reports.ministry_followup_exports import (
 )
 from parishkit.stewardship.reports.ministry_worklist import WorklistQuery
 from parishkit.stewardship.reports.pdf_design import PdfFrame
+from parishkit.stewardship.reports.response_metrics import ResponseScope
 from parishkit.stewardship.web.tables import report_table
 
 from .test_ministry_table_columns import ministry_page
@@ -912,6 +913,7 @@ def test_a_pdf_above_the_limit_is_refused_before_contacts_are_read(monkeypatch):
     patch(ministry_followup_exports, "_principal", Mock())
     patch(ministry_followup_exports, "admit_report_read", Mock())
     patch(ministry_followup_exports, "_audit", Mock())
+    patch(ministry_followup_exports, "counted_now", ResponseScope)
     patch(ministry_followup_exports, "followup_page", lambda *a, **k: result(rows))
     patch(ministry_followup_exports, "place", lambda found, principal: found)
     patch(
@@ -955,6 +957,7 @@ def test_the_file_reads_the_queues_own_selection(monkeypatch):
     patch(ministry_followup_exports, "_principal", Mock())
     patch(ministry_followup_exports, "admit_report_read", Mock())
     patch(ministry_followup_exports, "_audit", Mock())
+    patch(ministry_followup_exports, "counted_now", ResponseScope)
     patch(ministry_followup_exports, "followup_page", selection)
     patch(
         ministry_followup_exports,

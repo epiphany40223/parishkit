@@ -78,7 +78,7 @@ from parishkit.stewardship.workflows.roster import eligible, mark, roster_marks
 
 from .information import parse_page
 from .ministries import NOT_IN_CAMPAIGN, outcome_label
-from .ministry_contacts import current_ministry, row_contacts
+from .ministry_contacts import current_ministry, row_contacts, scoped
 from .ministry_followup import (
     NOT_IN_SOURCE,
     PAGE_SIZE,
@@ -284,7 +284,7 @@ def for_reader(query, principal):
     return query
 
 
-def read_rows(campaign_id, query, principal, *, empty=False):
+def read_rows(campaign_id, query, principal, *, empty=False, scope=None):
     """Every request the view's filters select, each with its stage.
 
     One whole read of the follow-up selection (its scope and cross-check)
@@ -294,7 +294,8 @@ def read_rows(campaign_id, query, principal, *, empty=False):
     in the view's sort (``WORKLIST_SORTING``), so the table, its pages and its
     download list them alike. The rows include History's, the superseded
     and cancelled requests (#2180), in the reader's own scope, which the
-    selection derives in SQL for every reader.
+    selection derives in SQL for every reader. ``scope`` is the answers
+    read: live ones when None, else the answers that count now (#3151).
     """
     # Only Staff and Administrators may list the requests for Members no
     # longer in ParishSoft (#1217); a leader asking is a malformed form.
@@ -311,6 +312,7 @@ def read_rows(campaign_id, query, principal, *, empty=False):
             principal,
             whole=True,
             empty=empty,
+            **scoped(scope),
         )
         result["rows"] = [
             row
@@ -329,6 +331,7 @@ def read_rows(campaign_id, query, principal, *, empty=False):
         whole=True,
         empty=empty,
         every_member=True,
+        **scoped(scope),
     )
     result["rows"] = [
         row
@@ -640,7 +643,7 @@ def _asked_again(rows):
     """When the Family last asked again for, or undid, each decided request shown.
 
     Returns ``{request id: (asked, undone)}``, each the time of the latest
-    such live response after the decision in force, or None. Before the
+    such response after the decision in force, or None. Before the
     reviewed Family form, a response that repeats a decided request's
     action for the same Member and Ministry creates no request (#1684): it
     "asked again". A reviewed form (#1705) shows a decided request chosen
@@ -651,7 +654,8 @@ def _asked_again(rows):
     unticked, Family chose to continue). A request the parish added that
     Staff sent back to review (#2173) is read too, since an untick keeps it
     as well: after its latest revision, as it has no decision in force.
-    One statement, for the rows shown.
+    A later response counts in the request's own answers scope (live, or
+    its Testing rehearsal's, #3151). One statement, for the rows shown.
     """
     ids = [
         row["id"]
@@ -684,7 +688,8 @@ def _asked_again(rows):
             "THEN 'members' ELSE 'proposed_members' END AS name) g "
             "JOIN stewardship_submission s ON s.id=r.submission_id "
             "JOIN stewardship_submission later ON later.family_id=s.family_id "
-            "AND later.campaign_id=s.campaign_id AND later.mode='live' "
+            "AND later.campaign_id=s.campaign_id AND later.mode=s.mode "
+            "AND later.rehearsal_epoch_id IS NOT DISTINCT FROM s.rehearsal_epoch_id "
             "AND later.family_version>s.family_version "
             "WHERE r.id=ANY(%s::uuid[]) AND later.submitted_at>CASE WHEN "
             "r.state IN ('resolved','closed_no_response') THEN r.resolved_at "
@@ -1066,6 +1071,7 @@ def worklist_context(
     contacts=None,
     prefix=PREFIX,
     live=None,
+    scope=None,
 ):
     """The worklist and its table for one page of the view.
 
@@ -1081,7 +1087,9 @@ def worklist_context(
     apart where another page draws these rows (the Family hub's Member
     tabs, #2064). ``live`` is a review region's drawn items (#2174): only
     those are shown, still decorated against every row, as the page drew
-    them.
+    them. ``scope`` is the answers ``result`` read (live ones when None):
+    the current Testing rehearsal's requests (#3151) are listed read-only,
+    with no action, under the shared Testing answers notice.
     """
     leader = is_leader(principal)
     rows = result["rows"]
@@ -1091,9 +1099,10 @@ def worklist_context(
     number = min(query.page, last)
     start = (number - 1) * query.page_size
     page_rows = shown[start : start + query.page_size]
-    roles = reader_roles(principal) if mutable else frozenset()
+    testing = scope is not None and scope.mode == "testing"
+    roles = reader_roles(principal) if mutable and not testing else frozenset()
     if contacts is True:
-        contacts = row_contacts(campaign_id, principal, page_rows)
+        contacts = row_contacts(campaign_id, principal, page_rows, **scoped(scope))
     decorated = decorate(
         page_rows,
         result,
@@ -1143,6 +1152,7 @@ def worklist_context(
         # A roster tick records no note, so its dialog shows none.
         silent=SILENT,
         add_body=ADD_BODY,
+        testing=testing,
     )
     worklist.stage_choices = stage_choices(counts, leader)
     # Its review region reads the remembered view, so a redrawn row's links

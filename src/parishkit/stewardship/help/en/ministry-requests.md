@@ -10,6 +10,7 @@ covers:
   - src/parishkit/stewardship/accounts/templates/stewardship/ministry-worklist-edit.html
   - src/parishkit/stewardship/accounts/templates/stewardship/ministry-worklist-export.html
   - src/parishkit/stewardship/accounts/templates/stewardship/ministry-worklist-filters.html
+  - src/parishkit/stewardship/accounts/templates/stewardship/components/testing-export-reason.html
 ---
 
 When a Family asks to join or leave a Ministry, the request waits here until
@@ -93,6 +94,14 @@ by phone. It starts accepted, and the Family must have responded.
 
 If a name or a Ministry looks wrong or out of date, ask the parish office or a
 Staff person.
+
+## In Testing mode {#testing}
+
+While the site is in [Testing mode](help:glossary#testing-mode) and the
+campaign has a Testing rehearsal, the list and each request's page show that
+rehearsal's requests, and a notice says so. Going live deletes them. You
+can't decide, record or download Testing requests yet, so their rows have no
+action buttons and a request's form is greyed out.
 
 ## Related {#related}
 
