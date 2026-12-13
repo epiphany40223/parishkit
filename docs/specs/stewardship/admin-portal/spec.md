@@ -2197,6 +2197,13 @@ shows once and the heading reads "Step 1: Download the requests":
    buttons stay usable. A choice the menu greys out keeps its place, with its
    button unavailable and the menu's reason under it
    ([prerequisite gates](../ui-conventions/spec.md#prerequisite-gates)).
+   While the site is in Testing mode with a Testing rehearsal, Review one
+   at a time is unavailable in the same way and shows no count: "Testing
+   answers can't be reviewed one at a time yet." The step's line then
+   speaks of Review in bulk alone ("Review in bulk is enough for the whole
+   review: it shows every request and its details."), as About this page
+   does
+   ([#3151](https://github.com/epiphany40223/parishkit/issues/3151)).
    The step is a review region's item, so its counts update themselves
    while the page is open
    ([concurrency](../review-pipeline/spec.md#concurrency)).

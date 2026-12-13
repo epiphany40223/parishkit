@@ -314,7 +314,9 @@ def test_testing_requests_cannot_be_downloaded_from_step_one(
     page, component_origin, axe_source, width
 ):
     """In Testing both Step 1 buttons are unavailable, described by the
-    review worklists' line right under them (#3151); Step 2 stays usable."""
+    review worklists' line right under them (#3151). In Step 2 Review one at
+    a time is unavailable too, described by its reason, with no count, while
+    Review in bulk stays usable; both fit a 320 px phone."""
     page.set_viewport_size({"width": width, "height": 768})
     page.goto(component_origin + LEADER_TESTING_PATH)
     line = page.locator("#leader-export-testing")
@@ -323,7 +325,19 @@ def test_testing_requests_cannot_be_downloaded_from_step_one(
         button = page.get_by_role("button", name=name, exact=True)
         expect(button).to_be_disabled()
         expect(button).to_have_accessible_description(line.inner_text())
-    expect(page.locator("#leader-choice-bulk")).to_be_visible()
+    one = page.get_by_role("button", name="Review one at a time", exact=True)
+    expect(one).to_be_disabled()
+    expect(one).to_have_accessible_description(
+        "Testing answers can't be reviewed one at a time yet."
+    )
+    choices = page.locator("[data-leader-choice]")
+    expect(choices).to_have_count(2)
+    expect(page.locator(".leader-choice-count")).to_have_count(1)
+    expect(choices.nth(1)).to_contain_text("3 to review")
+    expect(choices.nth(1).get_by_role("link")).to_have_text("Review in bulk")
+    for choice in choices.all():
+        box = choice.bounding_box()
+        assert box["x"] >= 0 and box["x"] + box["width"] <= width
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.evaluate(axe_source)
     assert page.evaluate(AXE) == []

@@ -386,11 +386,13 @@ def observe(principal, store, *, page=False):
     Returns ``(configuration, review, now)``, or None while a restore is
     under review. ``review`` holds the current campaign (or None) and its
     counts (``read_counts``); there is nothing to count without a campaign.
-    ``page`` is the page's own load (not a live read of its counts), which
-    also reads, for a Ministry leader's Step 1 download, ``testing``:
-    whether the answers that count now are a Testing rehearsal's, which the
-    export refuses (#3151); and else ``pdf_limit``: whether its file is too
-    large for a PDF (``leader_pdf_limit``).
+    ``testing`` says whether the answers that count now are a Testing
+    rehearsal's (#3151), which Review one at a time can't review and a
+    leader's Step 1 download refuses; a live read of the counts has it too,
+    so it redraws a leader's choices as the page drew them. ``page`` is the
+    page's own load (not a live read), which also reads, for a Ministry
+    leader's download of live answers, ``pdf_limit``: whether its file is
+    too large for a PDF (``leader_pdf_limit``).
     """
     from parishkit.stewardship.campaigns.models import Campaign
     from parishkit.stewardship.campaigns.work_locks import read_transaction
@@ -418,12 +420,10 @@ def observe(principal, store, *, page=False):
             "counts": counts,
             # None: no limit to show (the PDF is offered).
             "pdf_limit": None,
-            "testing": False,
+            "testing": scope is not None and scope.mode == "testing",
         }
-        if page and campaign and is_leader_page(principal):
-            review["testing"] = scope.mode == "testing"
-            if not review["testing"]:
-                review["pdf_limit"] = leader_pdf_limit(campaign.pk, principal)
+        if page and campaign and is_leader_page(principal) and not review["testing"]:
+            review["pdf_limit"] = leader_pdf_limit(campaign.pk, principal)
         return config, review, database_now()
 
 
@@ -480,12 +480,20 @@ def wizard_cards(chrome, review):
     menu's reason instead while the menu greys it out. It always opens the
     start page: unfinished runs are never offered (R52 Part W). It has no
     count: the waiting set differs per stream, so a total would add unlike
-    things.
+    things. While Testing answers count (``review["testing"]``, #3151) it
+    can't be used, so the pane says why and has no link.
     """
     item = (chrome.get("entries") or {}).get("review_wizard")
     if item is None or not (review or {}).get("campaign"):
         return []
+    if item.url and review.get("testing"):
+        return [Card(item.label, None, NOT_ONE_AT_A_TIME)]
     return [Card(item.label, item.url, item.reason)]
+
+
+# Review one at a time's reason while Testing answers count (#3151): its
+# start page says the same and starts no run.
+NOT_ONE_AT_A_TIME = _("Testing answers can't be reviewed one at a time yet.")
 
 
 @dataclass(frozen=True, slots=True)
@@ -553,7 +561,9 @@ def leader_steps(chrome, review, principal):
     outside the campaign, whom ``my_ministries`` reads as no Ministries
     (#922). The count is the sum of ``my_ministries``' To review counts
     (``read_counts``' ``leader``), zero for a leader who leads no Ministry
-    here.
+    here. While Testing answers count (``review["testing"]``, #3151) Review
+    one at a time can't be used, so it is drawn as a greyed choice is, with
+    that reason and no number; Review in bulk then does the whole review.
     """
     from parishkit.stewardship.reports.ministry_worklist import EVERY
 
@@ -576,10 +586,13 @@ def leader_steps(chrome, review, principal):
             # Not in this leader's menu: named for the help, never drawn.
             cards.append(Card(page_label(name, principal), None))
             continue
-        # A greyed choice shows the menu's reason and no number, as a
-        # greyed link card does.
-        number = count if item.url else None
-        cards.append(Card(item.label, item.url, item.reason, number, _("to review")))
+        url, reason = item.url, item.reason
+        if name == "review_wizard" and url and (review or {}).get("testing"):
+            url, reason = None, NOT_ONE_AT_A_TIME
+        # A greyed choice shows its reason and no number, as a greyed link
+        # card does.
+        number = count if url else None
+        cards.append(Card(item.label, url, reason, number, _("to review")))
     # Both pages in the menu, and the leader leads some Ministry here (an
     # unread count, None, keeps the steps, which still open both pages).
     listed = all(name in entries for name in ("review_wizard", "ministry_report"))

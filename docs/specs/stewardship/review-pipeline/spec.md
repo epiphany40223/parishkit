@@ -2141,8 +2141,9 @@ and each Information request's page. Beside the live rules:
 - **Review one at a time** starts no run: its start page says "Testing
   answers can't be reviewed one at a time yet. The Review work lists show
   them." (a Ministry leader's, "Review them in bulk.") in place of the
-  form, and a start posted anyway is refused (409) and stores no run. A
-  run's pages read live items only, so they never show a Testing answer or
+  form, and a start posted anyway is refused (409) and stores no run. My
+  review work and Home don't offer it: its button is unavailable there,
+  with that reason and no count. A run's pages read live items only, so they never show a Testing answer or
   an action on one.
 
 **Reviewing them.** Staff rehearse their whole job on Testing answers, up
@@ -2894,7 +2895,10 @@ earlier unfinished runs in the campaign, and finished ones stay:
     portal's primary button **Review one at a time**, a link to the
     wizard's start page, whatever runs the reader has (R52 Part W: no
     Continue label). While the menu greys the wizard out, the pane shows
-    the menu's reason as muted text in the button's place, never a link.
+    the menu's reason as muted text in the button's place, never a link;
+    so it does, with "Testing answers can't be reviewed one at a time
+    yet.", while Testing answers count
+    ([Testing answers on a worklist](#testing-answers-on-a-worklist)).
   - In the middle, a thin vertical rule with a small muted "or" at its
     centre. It is decoration, hidden from screen readers, which read the
     pane and then the tables.
