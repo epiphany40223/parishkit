@@ -9,9 +9,12 @@ lists and fixes those problems.
 
 Nothing here is a new query of its own: each count calls the read its
 detail page (or Home) already uses, with that page's own default filters,
-so a count always matches the list its link opens. A role sees a section
-only when it holds the capability that section's detail page checks, so
-the summary never shows a count the viewer could not follow.
+so a count always matches the list its link opens. Census changes and roster
+changes count the answers those lists show now (``counted_now``, #3151): the
+current rehearsal's in Testing mode, when each block says they are not to be
+entered in ParishSoft. A role sees a section only when it holds the
+capability that section's detail page checks, so the summary never shows a
+count the viewer could not follow.
 
 The page updates itself (ui-conventions, "Pages that update themselves",
 #1586, #1859): its counts region polls the passive status fragment
@@ -248,7 +251,9 @@ def _census_changes(principal, campaign_id):
 
     The same rule as the menu's count (``census_changes.OPEN_STAGES``) and
     the same for every role (Administrator decision, 2026-10-18): the rows
-    waiting on a reviewer, never Ready to update or To enter by hand.
+    waiting on a reviewer, never Ready to update or To enter by hand. The
+    answers are those the page lists now, as the menu's count is of them:
+    in Testing mode the current rehearsal's (#3151; ``testing``).
     """
     from parishkit.stewardship.reports.census_changes import (
         EVERY_STAGE,
@@ -257,14 +262,20 @@ def _census_changes(principal, campaign_id):
         census_changes,
     )
     from parishkit.stewardship.reports.read_admission import admit_report_read
+    from parishkit.stewardship.reports.response_dashboard import counted_now
 
-    result = _guarded(
-        campaign_id,
-        lambda: census_changes(campaign_id, CensusQuery(stage=EVERY_STAGE), principal),
-        admit=admit_report_read,
-    )
+    def read():
+        """The rows of the answers that count now, with their scope."""
+        scope = counted_now(campaign_id)
+        query = CensusQuery(stage=EVERY_STAGE)
+        return scope, census_changes(campaign_id, query, principal, scope=scope)
+
+    scope, result = _guarded(campaign_id, read, admit=admit_report_read)
     stages = {stage.value for stage in OPEN_STAGES}
-    return {"count": sum(row["stage"] in stages for row in result["rows"])}
+    return {
+        "count": sum(row["stage"] in stages for row in result["rows"]),
+        "testing": scope.mode == "testing",
+    }
 
 
 def _roster_changes(principal, campaign_id):
@@ -273,23 +284,28 @@ def _roster_changes(principal, campaign_id):
     ``admin_context.roster_entry_count`` is the count Home's Next steps and
     My review work's Ministry card show, held equal to the Stage's rows by
     their database tests, so this block, those cards and the list agree.
-    Before go-live (a draft or scheduled campaign) no request is resolved
-    yet, so nothing is to enter and the read is skipped, as the menu skips
-    it. A count the read cannot give (None) sends the reader to the list,
-    which says why.
+    In Testing mode they all count the current rehearsal's requests (#3151;
+    ``testing``). Otherwise, before go-live (a draft or scheduled campaign),
+    no request is resolved yet, so nothing is to enter and the read is
+    skipped, as the menu skips it. A count the read cannot give (None) sends
+    the reader to the list, which says why.
     """
     from parishkit.stewardship.campaigns.models import Campaign
     from parishkit.stewardship.reports.read_admission import admit_report_read
+    from parishkit.stewardship.reports.response_dashboard import counted_now
 
     def read():
-        """The count, read with the campaign's state inside the guard."""
+        """The count and whose answers it is of, read inside the guard."""
         campaign = Campaign.objects.only("state").get(pk=campaign_id)
-        if campaign.state not in admin_context.ROSTER_STATES:
-            return 0
-        return admin_context.roster_entry_count(principal, campaign)
+        mode = counted_now(campaign_id).mode
+        if mode != "testing" and campaign.state not in admin_context.ROSTER_STATES:
+            return 0, mode
+        return admin_context.roster_entry_count(principal, campaign, mode), mode
 
-    count = _guarded(campaign_id, read, admit=admit_report_read)
-    return {"reason": ROSTER_UNCOUNTED} if count is None else {"count": count}
+    count, mode = _guarded(campaign_id, read, admit=admit_report_read)
+    if count is None:
+        return {"reason": ROSTER_UNCOUNTED}
+    return {"count": count, "testing": mode == "testing"}
 
 
 READS = {
@@ -308,9 +324,9 @@ def entry_count(rows, campaign):
     chrome's menu statement reads the same To enter by hand count for
     Ministry requests. Handing it the section's number (or None, when the
     read answered no number) lets that statement skip the selection, so it
-    runs once per page. A section that was not read (greyed out, failed,
-    hidden, or a campaign before go-live, where the chrome skips it anyway)
-    hands nothing, and the chrome reads for itself.
+    runs once per page. A section that was not read (greyed out, failed or
+    hidden) hands nothing, nor does a campaign before go-live, where the
+    chrome reads only a rehearsal's requests; it then reads for itself.
     """
     if getattr(campaign, "state", None) not in admin_context.ROSTER_STATES:
         return admin_context.UNREAD

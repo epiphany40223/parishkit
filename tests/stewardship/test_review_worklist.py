@@ -389,6 +389,19 @@ def test_testing_answers_are_listed_with_no_action_under_the_notice():
     assert "can't be reviewed yet" in region or "can&#x27;t be reviewed yet" in region
     for absent in ("data-row-action", "data-select-row", "data-bulk-action"):
         assert absent not in html, absent
+    # A stream whose Testing answers can be reviewed (Census changes) offers
+    # the actions live ones have, and its notice says what is held back.
+    live = made(shown=table.rows)
+    built = made(shown=table.rows, testing=True, testing_reviewed=True)
+    assert [row["icons"] for row in built.rows] == [row["icons"] for row in live.rows]
+    assert built.selectable and len(built.bulk) == len(live.bulk)
+    html = render_to_string(
+        "stewardship/components/review-worklist.html",
+        {"worklist": built, "table": table, "csrf_token": "x"},
+    )
+    notice = html.split("data-testing-answers")[1].split("</p>")[0]
+    assert "Nothing is written to ParishSoft." in notice
+    assert "be reviewed yet" not in notice
     # A stream's own line about them (Ministry requests' for a leader)
     # follows the notice, and only while the rows are Testing answers.
     line = {"testing_template": "stewardship/components/testing-contacts.html"}

@@ -133,6 +133,7 @@ def foreign_parent_fixture(row, scope):
 
 
 @pytest.mark.parametrize("scope", ["family", "mode", "epoch", "ordinary_history"])
+@pytest.mark.usefixtures("earlier_rule")
 def test_sql_rejects_review_state_from_unrelated_history(
     response_service, monkeypatch, scope
 ):
@@ -190,6 +191,7 @@ def duplicate_pending_fixture(harness, monkeypatch):
 
 
 @pytest.mark.parametrize("target", ["stale", "family", "closed_successor"])
+@pytest.mark.usefixtures("earlier_rule")
 def test_web_replacement_rejects_unrelated_or_stale_request(
     response_service, monkeypatch, target
 ):

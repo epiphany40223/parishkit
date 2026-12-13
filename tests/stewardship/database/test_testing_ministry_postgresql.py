@@ -1,17 +1,18 @@
-"""Ministry requests list Testing answers, read-only (#3151).
+"""Ministry requests list Testing answers (#3151).
 
 While the site is in Testing mode with an active rehearsal, Ministry requests
 and each request's follow-up page list that rehearsal's requests to Staff,
 Administrators and, for their own Ministries, Ministry leaders, under the
 shared Testing answers notice, with By Ministry's counts and each Member's
-contacts but no row action, bulk action or Add; a follow-up save sent anyway
-is refused. A Ministry leader sees only the contact details the Member
-publishes (a Testing request is no one's consent). Production reads what it read
-before (the earlier tests of the page, unedited, and the scoped selections'
-equality with their originals, ``test_testing_ministry_reads_postgresql.py``). While an
-earlier rehearsal's records wait for cleanup, Census changes and Ministry
-requests read only the active one's. Pages are read over HTTP as the
-restricted web login.
+contacts and the actions live ones have, and the export; deciding them is
+in ``test_testing_review_actions_postgresql.py``. A Ministry leader sees
+only the contact details the Member publishes (a Testing request is no
+one's consent). Production reads what it read before (the earlier tests of
+the page, unedited, and the scoped selections' equality with their
+originals, ``test_testing_ministry_reads_postgresql.py``). While an earlier
+rehearsal's records wait for cleanup, Census changes and Ministry requests
+read only the active one's. Pages are read over HTTP as the restricted web
+login.
 """
 
 import re
@@ -41,8 +42,6 @@ from parishkit.stewardship.reports.response_metrics import ResponseScope
 from parishkit.stewardship.responses.models import Submission
 from parishkit.stewardship.workflows.models import (
     MinistryRequest,
-    MinistryRosterEntry,
-    MinistryWorkflowRevision,
 )
 
 from ..census_factory import member
@@ -61,7 +60,6 @@ from .response_builders import (
 from .role_grants import web_login
 from .source_builders import promote
 from .task_logins import task_login
-from .test_export_views_postgresql import post
 from .test_information_followup_postgresql import search
 from .test_ministry_exports_postgresql import leader
 from .test_ministry_reports_postgresql import actor
@@ -71,9 +69,7 @@ from .test_testing_census_postgresql import (
     ACTIONS,
     DRAWN,
     NO_EXPORT,
-    bulk_form,
     census,
-    decide_form,
     in_place,
     web,
 )
@@ -218,13 +214,11 @@ def by_ministry(body):
     return re.sub(rb"\s+", b" ", re.sub(rb"<[^>]+>", b" ", row)).decode().split()
 
 
-def test_ministry_requests_list_the_rehearsals_requests_read_only(
-    response_service, google
-):
+def test_ministry_requests_list_the_rehearsals_requests(response_service, google):
     """In Testing, Staff and Administrators see the rehearsal's requests on
     Ministry requests and their follow-up pages, with By Ministry's counts
-    and each Member's contacts, read-only; a leader sees only their own
-    Ministry's; a follow-up save sent anyway is refused."""
+    and each Member's contacts, with their actions and the export; a leader
+    sees only their own Ministry's."""
     harness, join, leave = rehearsed_requests(response_service)
     campaign_id = harness.campaign.pk
     scope = counted_now(campaign_id)
@@ -267,61 +261,24 @@ def test_ministry_requests_list_the_rehearsals_requests_read_only(
 
     route = reverse("admin:ministry_report")
     detail = reverse("admin:ministry_followup_item", args=[join.pk])
-    update = reverse("admin:ministry_followup_update", args=[join.pk])
     admin, login_ = signed_in()
     assert login_.status_code == 302
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
         response, body = search(admin, route, {"stage": "all"})
         assert response.status_code == 200 and b"data-testing-answers" in body
         assert str(join.pk).encode() in body and str(leave.pk).encode() in body
-        assert not [marker for marker in ACTIONS if marker in body]
+        assert all(marker in body for marker in ACTIONS)
         assert NO_EXPORT not in body and b"Export these requests" in body
         # By Ministry counts the join (and no leave), and the Member cell
         # lists the Member's own contact details.
         assert by_ministry(body)[:5] == ["Food", "pantry", "1", "0", "1"]
         assert EMAIL.encode() in body and PHONE in body
         assert UNPUBLISHED not in body
-        # The request's page: read-only, the notice naming why.
+        # The request's page, under the notice.
         response, body = get(admin, detail)
         assert response.status_code == 200 and b"data-testing-answers" in body
-        assert b"<fieldset disabled><legend>Follow-up</legend>" in body
-        save = re.search(rb'<button[^>]*id="followup-save"[^>]*>', body).group()
-        assert b" disabled" in save and b"followup-locked" in save
         assert EMAIL.encode() in body and PHONE in body
         assert ADDRESS.encode() in body and UNPUBLISHED not in body
-        # A save sent anyway is refused.
-        form = {
-            "expected_version": str(join.version),
-            "request_key": str(uuid4()),
-            "state": "in_progress",
-            "outcome": "",
-            "notes": "Called",
-            "contact_channel": "",
-            "contact_date": "",
-            "contact_time": "",
-            "contact_zone": "UTC",
-            "contact_notes": "",
-        }
-        assert post(admin, update, form).status_code == 403
-        # So is every decision of the worklist, and the roster tick.
-        posts = [
-            decide_form(join, "accept"),
-            decide_form(join, "edit", value="4"),
-            decide_form(join, "ignore"),
-            decide_form(join, "entered_by_hand"),
-            decide_form(join, "back_to_review", note="Again"),
-            bulk_form(join, "accept"),
-            bulk_form(join, "ignore"),
-        ]
-        statuses = [search(admin, route, form)[0].status_code for form in posts]
-        tick = {"sequence": "0", "entered": "yes", "request_key": str(uuid4())}
-        roster = reverse("admin:ministry_followup_roster", args=[join.pk])
-        statuses.append(post(admin, roster, tick).status_code)
-        assert statuses == [403] * 8
-    assert not MinistryWorkflowRevision.objects.exists()
-    assert not MinistryRosterEntry.objects.exists()
-    join.refresh_from_db()
-    assert join.state == "new"
 
     # Food pantry's leader sees its Testing join, not Ministry 4's leave.
     browser, _head, _rule, _ = leader(harness, google)
@@ -329,7 +286,8 @@ def test_ministry_requests_list_the_rehearsals_requests_read_only(
         response, body = search(browser, route, {"stage": "all"})
         assert response.status_code == 200 and b"data-testing-answers" in body
         assert str(join.pk).encode() in body and str(leave.pk).encode() not in body
-        assert not [marker for marker in ACTIONS if marker in body]
+        # A leader decides it; only Staff add a request.
+        assert [marker in body for marker in ACTIONS] == [True, True, False]
         # Only what the Member publishes, with the line saying so once.
         assert EMAIL.encode() not in body and PHONE in body
         assert b"Not published" in body and body.count(UNPUBLISHED) == 1

@@ -113,10 +113,12 @@ def test_ci_explicitly_requires_postgresql_verification():
         "JOBS": "${{ inputs.jobs }}",
         "PRODUCT": "${{ inputs.product }}",
         "REF": "${{ github.ref }}",
-        # Shard jobs a ready pull request's empty own-diff selection left
-        # out (#2844), which only that applied selection may do.
+        # Shard jobs a ready pull request's applied selection left out
+        # (#2844), which only that selection may do, and only exactly those
+        # its partition count does not need.
         "SKIP_JOBS": "${{ needs.validate.outputs.database_skip_jobs }}",
         "SELECTION": "${{ needs.validate.outputs.database_selection }}",
+        "COUNT": "${{ needs.validate.outputs.database_count }}",
     }
     # The behavioral gate test also executes failure/cancelled/skipped results;
     # explanatory output is not part of the protection contract.
@@ -125,11 +127,17 @@ def test_ci_explicitly_requires_postgresql_verification():
     assert shards["timeout-minutes"] == 40
     assert shards["timeout-minutes"] >= quality_ci.SHARD_TIMEOUT // 60 + 5
     assert gate["timeout-minutes"] == 10
-    assert any(
-        "quality_ci job --index ${{ matrix.job }} --count " + str(count) + " "
-        in step.get("run", "")
+    # The full count, unless a pull request's applied selection planned
+    # fewer partitions (#2844), which its shard jobs then run.
+    measure = next(
+        step
         for step in shards["steps"]
+        if "quality_ci job --index ${{ matrix.job }} " in step.get("run", "")
     )
+    assert measure["env"]["COUNT"] == (
+        "${{ needs.validate.outputs.database_count || '" + str(count) + "' }}"
+    )
+    assert '--count "$COUNT" ' in measure["run"]
     download = next(
         step
         for step in gate["steps"]

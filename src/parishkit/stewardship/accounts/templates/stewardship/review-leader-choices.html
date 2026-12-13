@@ -8,12 +8,14 @@
   choice is its own control group, so the two large primary buttons side by side
   are deliberate: equal alternatives, one primary action each. With
   nothing To review the line says so instead, and both buttons stay
-  usable, since both pages still list the requests already decided. The
+  usable, since both pages still list the requests already decided. While
+  only Review in bulk can be used (Testing answers can't be reviewed one
+  at a time yet, #3151), the line speaks of it alone. The
   whole block is one item of the page's review region (#2174), redrawn in
   place when its token changes; the view's live read
   (authentication._review_counts) draws this same template. ``steps`` is
   review_work.leader_steps.
 {% endcomment %}<div class="leader-choices" data-live-item="{{ "choices"|live_key:"leader" }}" data-live-token="{{ steps|live_token }}">
-<p class="leader-step-help">{% if steps.count == 0 %}{% translate "Nothing is waiting for you to review right now. Either one still shows the requests already decided." %}{% else %}{% translate "Either one is enough for the whole review: both show the same requests and details." %}{% endif %}</p>
+<p class="leader-step-help">{% if steps.bulk.url and not steps.one.url %}{% if steps.count == 0 %}{% translate "Nothing is waiting for you to review right now. Review in bulk still shows the requests already decided." %}{% else %}{% translate "Review in bulk is enough for the whole review: it shows every request and its details." %}{% endif %}{% elif steps.count == 0 %}{% translate "Nothing is waiting for you to review right now. Either one still shows the requests already decided." %}{% else %}{% translate "Either one is enough for the whole review: both show the same requests and details." %}{% endif %}</p>
 <div class="leader-choice-row">{% translate "One Member per page, with Previous and Next." as one_line %}{% include "stewardship/review-leader-choice.html" with choice=steps.one key="one" line=one_line %}<div class="review-work-or leader-choice-or" aria-hidden="true">{% translate "or" %}</div>{% translate "Every request in one table." as bulk_line %}{% include "stewardship/review-leader-choice.html" with choice=steps.bulk key="bulk" line=bulk_line %}</div>
 </div>

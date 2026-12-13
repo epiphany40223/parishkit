@@ -12,7 +12,8 @@ designation, which has no Pledges panel at all (#3018).
 Ministries, one long-named, and 3 requests To review;
 ``LEADER_EMPTY_PATH`` the same with nothing To review,
 ``LEADER_LIMIT_PATH`` the same with a Step 1 file too large for a PDF,
-and
+``LEADER_TESTING_PATH`` the same in Testing, whose answers can't be
+reviewed one at a time yet (#3151), and
 ``LEADER_GREYED_PATH`` a campaign without Ministries, whose menu greys
 both of the leader's pages out. A leader's menu badge for Review in bulk is
 the cards' count, as on a real page. ``HOME_PATH`` is an Administrator's Home
@@ -37,6 +38,7 @@ PATH, LEADER_PATH, HOME_PATH = (
 LEADER_EMPTY_PATH = "/review-work-leader-empty"
 LEADER_GREYED_PATH = "/review-work-leader-greyed"
 LEADER_LIMIT_PATH = "/review-work-leader-limit"
+LEADER_TESTING_PATH = "/review-work-leader-testing"
 # The Staff page after someone else accepted one census change (#2174): its
 # To review card counts one fewer, what the page's check is answered with.
 LATER_PATH = "/review-work-later"
@@ -173,6 +175,7 @@ def components(context, admin):
         (LEADER_PATH, leader, {"leader": LEADER}, None, CAMPAIGN, None),
         (LEADER_EMPTY_PATH, leader, {"leader": LEADER_EMPTY}, None, CAMPAIGN, None),
         (LEADER_LIMIT_PATH, leader, {"leader": LEADER}, None, CAMPAIGN, 1000),
+        (LEADER_TESTING_PATH, leader, {"leader": LEADER}, None, CAMPAIGN, None),
         (LEADER_GREYED_PATH, leader, {"leader": None}, None, NO_MINISTRIES, None),
         (LATER_PATH, staff, COUNTS, later, CAMPAIGN, None),
     ):
@@ -193,6 +196,7 @@ def components(context, admin):
                         "campaign": campaign,
                         "counts": counts,
                         "pdf_limit": pdf_limit,
+                        "testing": path == LEADER_TESTING_PATH,
                     },
                 },
             ),

@@ -16,6 +16,8 @@ from parishkit.stewardship.storage import (
     UTCDateTimeField,
 )
 
+from .open_answers import additions_open
+
 
 def shown_shape(name):
     """The check that pairs ``reviewed_view`` with its ``shown_items`` (0143).
@@ -744,7 +746,8 @@ def open_additions():
     """The parish-added census changes still To enter by hand (#1710, #1840).
 
     Open means no later step yet, or a latest step that reopened it; an
-    entered or withdrawn one is not open.
+    entered or withdrawn one is not open, nor is one added in a Testing
+    rehearsal that ended (``_with_last_step``).
     """
     return _with_last_step().filter(_OPEN)
 
@@ -778,13 +781,19 @@ def standing_additions(family):
 
 
 def _with_last_step():
-    """Census additions annotated with their latest step's action (or None)."""
+    """Census additions annotated with their latest step's action (or None).
+
+    Only those that may be worked now: live ones, or the current Testing
+    rehearsal's (``open_answers.additions_open``, #3151).
+    """
     latest = (
         CensusAdditionResolution.objects.filter(addition=models.OuterRef("pk"))
         .order_by("-sequence")
         .values("action")[:1]
     )
-    return CensusAddition.objects.annotate(last_step=models.Subquery(latest))
+    return CensusAddition.objects.filter(additions_open()).annotate(
+        last_step=models.Subquery(latest)
+    )
 
 
 class SubmissionReceiptOccurrence(ImmutableRecord):

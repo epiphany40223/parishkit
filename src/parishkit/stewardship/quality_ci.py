@@ -518,6 +518,15 @@ def run_shard(
     """
     partition([], index, count)
     coverage = coverage and select is None
+    if select is not None:
+        planned = json.loads(Path(select).read_text(encoding="utf-8")).get("count")
+        if planned is not None and planned != count:
+            # A pull request's applied selection names the partition count
+            # its shard jobs were planned for (#2844); any other count would
+            # deal its tests to partitions no job runs.
+            raise ValueError(
+                f"The selection is planned for {planned} partitions, not {count}"
+            )
     scope = load_scope(root)
     digest = tree_digest(root)
     output = outside(root, output)

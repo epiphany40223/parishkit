@@ -32,6 +32,7 @@ from parishkit.stewardship.audit.schemas import Action, ActorKind, Outcome
 from parishkit.stewardship.audit.services import record_action
 from parishkit.stewardship.campaigns.models import Campaign
 from parishkit.stewardship.observability import Event, debug_swallowed, emit_failure
+from parishkit.stewardship.responses.open_answers import answers_open
 from parishkit.stewardship.responses.refresh_checks import check_states
 from parishkit.stewardship.storage import StaleRecordError, StorageInvariantError
 from parishkit.stewardship.time_entry import (
@@ -653,9 +654,8 @@ def _page_response(
             rehearsal's requests while the site is in Testing mode, the live
             ones otherwise. An in-place read of a page drawn with other
             answers is refused before anything is read (``drawn_answers``).
-            A Testing request's page is read-only: its form is drawn
-            unavailable, as while other campaign work holds the campaign,
-            with the shared notice saying why.
+            A Testing request's page works as a live one's does, under the
+            shared notice.
             """
             nonlocal shown_ministry, scope
             scope = counted_now(campaign_id)
@@ -670,7 +670,7 @@ def _page_response(
             marks = roster_marks(row["id"] for row in result["rows"])
             for row in result["rows"]:
                 mark(row, marks)
-            mutable = mutable_now() and not testing
+            mutable = mutable_now()
 
             def actionable(row):
                 """An open request whose Member ParishSoft still lists (#1217)."""
@@ -766,8 +766,7 @@ def _page_response(
                 campaign_id=campaign_id,
                 query=query,
                 mutable=mutable,
-                # A Testing request (#3151): the shared notice says why the
-                # form is unavailable.
+                # A Testing request (#3151): the shared notice says so.
                 testing=testing,
                 # A leader's Contact details say that a Testing request
                 # shows only published ones.
@@ -1111,11 +1110,15 @@ def _contact_values(parameters):
 
 
 def _in_campaign(campaign_id, identities):
-    """Bind the route's campaign before the owner rechecks scope and versions."""
+    """Bind the route's campaign before the owner rechecks scope and versions.
+
+    Each request must be one that may be reviewed now: live, or the current
+    Testing rehearsal's (``responses.open_answers``, #3151).
+    """
     found = MinistryRequest.objects.filter(
+        answers_open("submission__"),
         pk__in=identities,
         submission__campaign_id=campaign_id,
-        submission__mode="live",
     ).count()
     if found != len(identities):
         raise PermissionError("This Ministry request is unavailable.")
@@ -1171,9 +1174,9 @@ def _refused(request, campaign_id, request_id, refusal, store, principal):
     try:
         current = (
             MinistryRequest.objects.filter(
+                answers_open("submission__"),
                 pk=request_id,
                 submission__campaign_id=campaign_id,
-                submission__mode="live",
             )
             .annotate(
                 held=Coalesce(

@@ -1892,7 +1892,11 @@ per request and only when an entry's condition needs it, for a viewer whose
 menu has Ministries, Additional information or the directory. The other
 exception is the open counts on Census changes, Additional information,
 Ministry requests, Limitations and Pledges ([Menu groups](#menu-groups)): one query reads them all, only when the
-viewer's menu offers one of those entries as a link, once per request.
+viewer's menu offers one of those entries as a link, once per request. In
+Testing mode, with a rehearsal, Census changes and Ministry requests count
+the rehearsal's items, as their pages list them
+([Testing answers on a worklist](../review-pipeline/spec.md#testing-answers-on-a-worklist)),
+which takes one more small query, for its epoch.
 
 #### Home page
 
@@ -2109,7 +2113,8 @@ which lists exactly those rows), and for the others "To review: N", the
 rows its link opens by default; Ministry requests to enter by hand as
 "N to enter by hand" (Ministry requests at its Stage To enter by hand,
 `?stage=to_enter_by_hand`, counted with that Stage's own selection, only
-past go-live: a draft has no accepted request to enter); Additional
+past go-live, or in Testing mode for the rehearsal's requests: no other
+draft has an accepted request to enter); Additional
 information and Ministry requests as "To review: N". The to-enter card follows
 Ministry requests' menu entry, offered and greyed with its reason as that
 entry is ([roster entry](#roster-entry-on-ministry-requests)); when its
@@ -2191,6 +2196,13 @@ shows once and the heading reads "Step 1: Download the requests":
    buttons stay usable. A choice the menu greys out keeps its place, with its
    button unavailable and the menu's reason under it
    ([prerequisite gates](../ui-conventions/spec.md#prerequisite-gates)).
+   While the site is in Testing mode with a Testing rehearsal, Review one
+   at a time is unavailable in the same way and shows no count: "Testing
+   answers can't be reviewed one at a time yet." The step's line then
+   speaks of Review in bulk alone ("Review in bulk is enough for the whole
+   review: it shows every request and its details."), as About this page
+   does
+   ([#3151](https://github.com/epiphany40223/parishkit/issues/3151)).
    The step is a review region's item, so its counts update themselves
    while the page is open
    ([concurrency](../review-pipeline/spec.md#concurrency)).
@@ -10567,6 +10579,15 @@ Notes on the sections:
   deliverable email": a Family with a usable mailing address still gets a
   postal invitation, and many Families have no email by choice, so their
   number is not a list of errors.
+- **Census and roster changes in Testing.** Both count the
+  [answers that count now](../reports/spec.md#answers-that-count-now)
+  ([#3151](https://github.com/epiphany40223/parishkit/issues/3151)), the
+  ones their menu badges count and their links list: the current
+  rehearsal's while the site is in Testing mode with one, the live ones
+  otherwise. A Testing answer is never entered in ParishSoft, so while
+  they count, each of the two sections says instead of its Fix line that
+  they can be decided in the list to practise, but not entered in
+  ParishSoft.
 - **Roster changes** are section 5
   ([#2113](https://github.com/epiphany40223/parishkit/issues/2113)): the
   requests Ministry requests lists at To enter by hand, which is where the
@@ -10574,8 +10595,8 @@ Notes on the sections:
   Ministry requests at that Stage (`?stage=to_enter_by_hand`). The count is
   the same number as Home's and My review work's To enter by hand card and
   the Stage choice's count on the same data. Before go-live (a draft or
-  scheduled campaign) no request is resolved yet, so the section reads
-  zero without asking; for a campaign without Ministries it is greyed out
+  scheduled campaign) with no Testing rehearsal, no request is resolved
+  yet, so the section reads zero without asking; for a campaign without Ministries it is greyed out
   with Ministry requests' menu reason; when Ministry requests itself would
   not show its list, the section says so and sends the reader there.
 - **No new SQL.** Every count calls the function its detail page (or Home, before #1673)
@@ -11526,13 +11547,15 @@ it never mixes the two, and it has no mode control.
 - **Notice.** Above the tabs, only while the page shows Testing records, a
   warning notice (the shared notice) says: "Testing answers: everything on
   this page comes from the campaign's current Testing rehearsal, and going
-  live deletes it. Testing answers can't be reviewed yet." It is page-load
-  state, so it reserves no space and moves nothing.
-- **No row actions yet.** Testing rows show their values and stages but
-  offer no [row action](#hub-row-actions), and no stream worklist is read
-  for them: the review services and several SQL guards accept live answers
-  only until #3150 slice 2 (#3151's later slices), which first extends the
-  go-live cleanup to every record a review can make.
+  live deletes it, with every decision made on it. Nothing is written to
+  ParishSoft. Only the Family and Member tabs' answers can be reviewed
+  yet." It is page-load state, so it reserves no space and moves nothing.
+- **Row actions.** The Family and Member tabs' census changes and Ministry
+  requests offer the [row actions](#hub-row-actions) live ones do
+  ([Testing answers on a worklist](../review-pipeline/spec.md#testing-answers-on-a-worklist)).
+  The Financial stewardship and Additional tabs' Testing rows show their
+  values and stages but offer none yet, and no stream worklist is read for
+  them, until the next piece of #3151.
 - **Financial stewardship tab.** A Testing pledge is read through
   [Financial stewardship](../reports/spec.md#financial-stewardship-detail)'s
   own answers-scoped selection, so the tab reads as in Production, at To

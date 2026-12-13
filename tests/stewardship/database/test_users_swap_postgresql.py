@@ -702,6 +702,9 @@ def test_the_swap_check_refuses_each_old_definition(tmp_path, name):
 # 0234 (#3151) creates two more, the twins of the Financial stewardship and
 # Limitations selections (``SCOPED_PLEDGE_READS``), and is handled the same
 # way, after 0233.
+# 0235 (#3151) creates the two functions that say which answers may be
+# reviewed now (``OPEN_ANSWERS``) and replaces ten review guards, which
+# earlier files' reruns bring back older: handled the same way, last of all.
 # The columns 0185 (#2202) adds, by table.
 SERIES_IN_FORCE_COLUMNS = (
     ("stewardship_daily_fact_set", "pledge_edits"),
@@ -1344,6 +1347,13 @@ SCOPED_MINISTRY_READS = (
 SCOPED_PLEDGE_READS = (
     "public.stewardship_financial_report_v2(uuid,jsonb,text,uuid,integer,integer)",
     "public.stewardship_limitations_report_v3(uuid,jsonb,text,uuid)",
+)
+
+
+# 0235's two functions (#3151); see the note above CLOSURE_CREATED.
+OPEN_ANSWERS = (
+    "public.stewardship_answers_open_v1(uuid,uuid)",
+    "public.stewardship_addition_rehearsal_v1(uuid,timestamptz)",
 )
 
 
@@ -2856,9 +2866,9 @@ def swap_pending():
         cursor.execute(
             "DROP FUNCTION public.stewardship_review_record_retention_v1() CASCADE"
         )
-        # 0233's and 0234's (#3151), which a full migration in the test
-        # creates again too; ``finally`` runs their files again last.
-        for function in (*SCOPED_MINISTRY_READS, *SCOPED_PLEDGE_READS):
+        # 0233's, 0234's and 0235's (#3151), which a full migration in the
+        # test creates again too; ``finally`` runs their files again last.
+        for function in (*SCOPED_MINISTRY_READS, *SCOPED_PLEDGE_READS, *OPEN_ANSWERS):
             cursor.execute(f"DROP FUNCTION {function}")
         # 0236's and 0237's (#3151), for the same reason.
         for function in (*TESTING_REPORT_EMAILS, *TESTING_EXPORTS):
@@ -3025,14 +3035,20 @@ def swap_pending():
                 ].__module__
             ]
             cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
-            # 0233 and 0234 (#3151), after everything their closing checks
-            # read is back.
-            for function in (*SCOPED_MINISTRY_READS, *SCOPED_PLEDGE_READS):
+            # 0233, 0234 and 0235 (#3151), after everything their closing
+            # checks read is back, and the guards 0235 replaces.
+            for function in (
+                *SCOPED_MINISTRY_READS,
+                *SCOPED_PLEDGE_READS,
+                *OPEN_ANSWERS,
+            ):
                 cursor.execute(f"DROP FUNCTION IF EXISTS {function}")
-            for name in ("0063_testing_ministry_reads", "0064_testing_pledge_reads"):
-                module = sys.modules[
-                    loader.disk_migrations[("stewardship_reports", name)].__module__
-                ]
+            for key in (
+                ("stewardship_reports", "0063_testing_ministry_reads"),
+                ("stewardship_reports", "0064_testing_pledge_reads"),
+                ("stewardship_responses", "0034_testing_review_actions"),
+            ):
+                module = sys.modules[loader.disk_migrations[key].__module__]
                 cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
             # 0236 (#3151) after them: it calls 0233's selection, and 0232's
             # rerun put back the cleanup functions without its category.

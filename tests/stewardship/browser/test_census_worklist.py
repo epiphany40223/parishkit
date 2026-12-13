@@ -833,27 +833,35 @@ def test_a_choice_on_a_page_drawn_before_go_live_loads_the_page_again(
     assert wanted in sent[1][1]
 
 
-def test_testing_changes_are_listed_read_only(page, component_origin, axe_source):
+def test_testing_changes_are_reviewed_under_the_notice(
+    page, component_origin, axe_source
+):
     """#3151: a Testing rehearsal's changes are listed under the shared
-    notice at the top of the table region, with no row action or box; the
-    export is offered as in Production, and Update ParishSoft is unavailable,
-    described by the line saying why. The page is accessible and fits a 320 px phone."""
+    notice at the top of the table region, with the row actions, boxes and
+    bulk bar live ones have, and Update ParishSoft opens; the export is
+    offered as in Production. The page is accessible and fits a 320 px
+    phone."""
     page.goto(component_origin + TESTING)
     region = page.locator("[data-table-region]")
     notice = region.locator("p.notice.notice-warning[data-testing-answers]")
     visible(notice)
-    assert "going live deletes it" in notice.inner_text()
+    assert "Nothing is written to ParishSoft." in notice.inner_text()
+    assert "can't be reviewed" not in notice.inner_text()
     assert notice.bounding_box()["y"] < region.locator("table").bounding_box()["y"]
     assert region.locator("tbody tr").count() == 25
-    assert page.locator("[data-row-action], [data-select-row]").count() == 0
+    assert page.locator("[data-row-action]").count() > 25
+    assert page.locator("[data-select-row]").count() > 0
+    page.locator('[data-row-action="accept"]').first.click()
+    visible(page.locator("#census-decide-dialog"))
+    page.keyboard.press("Escape")
+    assert page.locator("#census-export-testing").count() == 0
     buttons = page.locator("#census-export-buttons button")
     assert buttons.count() == 3
     for button in buttons.all():
         assert button.is_enabled()
     update = page.get_by_role("link", name="Update ParishSoft")
-    has_attribute(update, "aria-disabled", "true")
-    has_attribute(update, "aria-describedby", "publication-testing-reason")
-    has_text(page.locator("#publication-testing-reason"), "Unavailable in Testing.")
+    assert update.get_attribute("aria-disabled") is None
+    assert update.get_attribute("href")
     assert_accessible(page, axe_source)
     page.set_viewport_size({"width": 320, "height": 640})
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")

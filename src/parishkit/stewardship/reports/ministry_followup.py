@@ -274,6 +274,23 @@ def _select(
     return None if value is None or value[0] is None else json.loads(value[0])
 
 
+def followup_counts(sql, scope):
+    """``sql``, a count over the follow-up selection, reading ``scope``.
+
+    The menu's and My review work's counts call the selection inside their
+    own statements, as ``_select`` does: v2 for live requests, unchanged; for
+    a Testing rehearsal's (#3151) its scoped twin, whose two arguments are
+    ``census_changes.answers_parameters``'.
+    """
+    if scope is None or scope.mode != "testing":
+        return sql
+    return sql.replace(
+        "stewardship_ministry_followup_v2(",
+        "stewardship_ministry_followup_v4(answers_mode => %(answers_mode)s, "
+        "answers_epoch => %(answers_epoch)s::uuid, ",
+    )
+
+
 def in_scope(principal, authorized, ministries):
     """Whether a selection result is authorized and within Python's own scope.
 
@@ -288,7 +305,7 @@ def in_scope(principal, authorized, ministries):
     )
 
 
-def my_ministries(campaign_id, principal):
+def my_ministries(campaign_id, principal, scope=None):
     """A Ministry leader's Home panel: join and leave requests To review per Ministry.
 
     Reads the same selection as the follow-up queue, with its default
@@ -303,7 +320,8 @@ def my_ministries(campaign_id, principal):
     whose Ministries are all outside the campaign leads none of them here
     (#922): the selection reads, but authorizes and names no Ministry, so
     the list is empty and My review work says plainly that nothing is
-    waiting (#2405).
+    waiting (#2405). ``scope`` is the answers counted (live ones when None):
+    in Testing mode the current rehearsal's, as the queue lists them (#3151).
     """
     if not can_follow_up(principal):
         return None
@@ -311,7 +329,11 @@ def my_ministries(campaign_id, principal):
     def total(**filters):
         """The open requests matching ``filters``, or None if unreadable."""
         result = _select(
-            campaign_id, replace(FollowupQuery(), **filters), principal, limit=0
+            campaign_id,
+            replace(FollowupQuery(), **filters),
+            principal,
+            limit=0,
+            scope=scope,
         )
         if result is None or result.get("disabled") or result.get("unavailable"):
             return None, None

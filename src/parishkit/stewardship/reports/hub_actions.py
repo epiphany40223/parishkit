@@ -36,6 +36,7 @@ from .limitation_worklist import answer_rows
 from .limitation_worklist import at_stage as limitations_at_stage
 from .limitation_worklist import worklist_page as limitations_page
 from .limitations import LimitationsQuery, limitations_report
+from .ministry_contacts import scoped
 from .ministry_followup import can_follow_up
 from .ministry_worklist import EVERY, WorklistQuery, read_rows, worklist_context
 from .pledge_review import reader_roles
@@ -61,18 +62,21 @@ def mutable(campaign_id):
     return True
 
 
-def census_worklist(campaign_id, family_id, principal, *, prefix, writable):
+def census_worklist(campaign_id, family_id, principal, *, prefix, writable, scope=None):
     """The census stream's worklist of one Family's changes, for its hub tabs.
 
     Read and decorated exactly as Census changes reads and decorates them
     (``census_changes`` and ``census_worklist.worklist_page``), every stage
     but History, unpaged. ``writable`` is ``mutable``'s answer: without it
-    no icon is drawn. None for a reader who may not see census changes.
+    no icon is drawn. ``scope`` is the answers the tab shows (live ones when
+    None, #3151). None for a reader who may not see census changes.
     """
     if not allows(principal, Capability.VIEW_CENSUS):
         return None
     query = CensusQuery(stage=EVERY_STAGE)
-    result = census_changes(campaign_id, query, principal, family=family_id)
+    result = census_changes(
+        campaign_id, query, principal, family=family_id, scope=scope
+    )
     worklist, _table = worklist_page(
         result,
         query,
@@ -133,13 +137,13 @@ def census_subject(subject, worklist):
     )
 
 
-def census_tab(campaign_id, family_id, census, chosen, principal):
+def census_tab(campaign_id, family_id, census, chosen, principal, scope=None):
     """``census`` (the page's ``HubCensus``) with the chosen tab's row actions.
 
     Only the chosen Family or Member tab is read (one census read narrowed
     to the Family), and only when that tab shows a change: a tab with no
     change, a tab whose Member has no census answers yet, and every other
-    tab read nothing more.
+    tab read nothing more. ``scope`` is the answers the tab shows.
     """
     subject = census.subject(chosen)
     if subject is None or subject.awaiting or not census.census:
@@ -154,6 +158,7 @@ def census_tab(campaign_id, family_id, census, chosen, principal):
         principal,
         prefix=f"hub-{subject.key}-census",
         writable=mutable(campaign_id),
+        scope=scope,
     )
     acted = census_subject(subject, worklist)
     if subject is census.family:
@@ -165,7 +170,15 @@ def census_tab(campaign_id, family_id, census, chosen, principal):
 
 
 def ministry_worklist(
-    campaign_id, principal, ids, *, prefix, writable, members="current", contacts=None
+    campaign_id,
+    principal,
+    ids,
+    *,
+    prefix,
+    writable,
+    members="current",
+    contacts=None,
+    scope=None,
 ):
     """The Ministry stream's worklist of the requests ``ids``, for a Member tab.
 
@@ -179,9 +192,10 @@ def ministry_worklist(
     reads with the choice it was started with (#2123). ``contacts`` True
     also reads each row's Member email and phones (``row["contact"]``), for
     Review one at a time's contact block (#2398); the hub shows none.
+    ``scope`` is the answers the tab shows (live ones when None, #3151).
     """
     query = WorklistQuery(stage=EVERY, size=str(max(PAGE_SIZES)), members=members)
-    result = read_rows(campaign_id, query, principal)
+    result = read_rows(campaign_id, query, principal, **scoped(scope))
     result = dict(result, rows=[row for row in result["rows"] if str(row["id"]) in ids])
     worklist = worklist_context(
         campaign_id,
@@ -193,18 +207,19 @@ def ministry_worklist(
         action=reverse("admin:ministry_report"),
         prefix=prefix,
         contacts=contacts,
+        **scoped(scope),
     )["worklist"]
     worklist.answer_page = False
     return worklist
 
 
-def ministry_tab(campaign_id, rows, key, principal):
+def ministry_tab(campaign_id, rows, key, principal, scope=None):
     """A Member tab's Ministry rows with their row actions, and the worklist.
 
     ``rows`` are ``hub_streams.read_member_ministry``'s and ``key`` the
     tab's key. Returns ``(rows, worklist)``; the worklist is None when the
     tab shows no request, or for a reader Ministry requests would refuse
-    (nothing more is read then).
+    (nothing more is read then). ``scope`` is the answers ``rows`` read.
     """
     ids = {row.item_id for row in rows if row.item_id}
     if not ids or not can_follow_up(principal):
@@ -215,6 +230,7 @@ def ministry_tab(campaign_id, rows, key, principal):
         ids,
         prefix=f"hub-{key}-ministry",
         writable=mutable(campaign_id),
+        scope=scope,
     )
     items = items_of(worklist)
     return tuple(attach(row, items) for row in rows), worklist

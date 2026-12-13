@@ -40,18 +40,26 @@ LEADER_HELP = (
 )
 
 
-def steps(actor=LEADER_ACTOR, counts=None, campaign=CAMPAIGN):
-    """``leader_steps`` for ``actor`` with its menu on ``campaign``."""
+def steps(actor=LEADER_ACTOR, counts=None, campaign=CAMPAIGN, testing=False):
+    """``leader_steps`` for ``actor`` with its menu on ``campaign``; with
+    ``testing``, the answers that count now are a Testing rehearsal's."""
     _configuration, admin_chrome = chrome(ADMIN, actor, {}, None, campaign)
-    review = {"campaign": campaign, "counts": {"leader": LEADER} | (counts or {})}
+    review = {
+        "campaign": campaign,
+        "counts": {"leader": LEADER} | (counts or {}),
+        "testing": testing,
+    }
     return review_work.leader_steps(admin_chrome, review, actor)
 
 
-def page(actor=LEADER_ACTOR, counts=None, campaign=CAMPAIGN, pdf_limit=None):
+def page(
+    actor=LEADER_ACTOR, counts=None, campaign=CAMPAIGN, pdf_limit=None, testing=False
+):
     """My review work as ``actor`` sees it, from its heading on.
 
     ``pdf_limit`` is the page load's ``review_work.leader_pdf_limit``: the
-    export's limit when Step 1's file would exceed it.
+    export's limit when Step 1's file would exceed it. ``testing``: the
+    answers that count now are a Testing rehearsal's.
     """
     configuration, admin_chrome = chrome(ADMIN, actor, {}, None, campaign)
     if counts is None:
@@ -67,6 +75,7 @@ def page(actor=LEADER_ACTOR, counts=None, campaign=CAMPAIGN, pdf_limit=None):
                 "campaign": campaign,
                 "counts": counts,
                 "pdf_limit": pdf_limit,
+                "testing": testing,
             },
         },
     )
@@ -323,6 +332,43 @@ def test_greyed_pages_make_the_buttons_unavailable_with_the_reason():
         f"{reason}</p>"
     ) in body
     assert "to review" not in text(body)
+
+
+@pytest.mark.parametrize("counts", [{"leader": LEADER}, {"leader": LEADER_EMPTY}])
+def test_testing_answers_leave_only_review_in_bulk(counts):
+    """Testing answers can't be reviewed one at a time yet (#3151), so that
+    choice is unavailable with that reason and no number, as a choice the
+    menu greys is, while Review in bulk keeps its link and count; the page's
+    words no longer say either one will do."""
+    found = steps(counts=counts, testing=True)
+    count = 3 if counts["leader"] is LEADER else 0
+    assert (found.one.url, found.one.count) == (None, None)
+    assert found.one.reason == "Testing answers can't be reviewed one at a time yet."
+    assert (found.bulk.url, found.bulk.count) == (
+        reverse("admin:ministry_report"),
+        count,
+    )
+    body = page(counts=counts, testing=True)
+    choices = re.findall(r'<section class="leader-choice".*?</section>', body, re.S)
+    assert [text(choice) for choice in choices] == [
+        "Review one at a time One Member per page, with Previous and Next. "
+        "Testing answers can't be reviewed one at a time yet.",
+        f"Review in bulk Every request in one table. {count} to review",
+    ]
+    assert 'disabled aria-describedby="leader-choice-one-reason"' in choices[0]
+    words = text(body)
+    assert "either one" not in words.lower()
+    assert (
+        "Review in bulk is enough for the whole review: it shows every request "
+        "and its details."
+        if count
+        else "Nothing is waiting for you to review right now. Review in bulk still "
+        "shows the requests already decided."
+    ) in words
+    assert "Review one at a time can't be used for Testing answers yet." in words
+    # A menu that greys both pages keeps its own reason on both.
+    greyed = steps(counts={"leader": None}, campaign=NO_MINISTRIES, testing=True)
+    assert greyed.one.reason == greyed.bulk.reason
 
 
 def test_a_file_too_large_for_a_pdf_leaves_only_xlsx():

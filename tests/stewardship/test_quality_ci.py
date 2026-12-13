@@ -143,12 +143,14 @@ def test_workflow_partition_count_matches_required_combiner():
         for index in range(1, count + 1)
         for part in ci.baseline_parts(index, count)
     ) == list(range(1, ci.BASELINE_PARTS + 1))
-    run = next(
-        step["run"]
-        for step in shard["steps"]
-        if "quality_ci job " in step.get("run", "")
+    step = next(
+        step for step in shard["steps"] if "quality_ci job " in step.get("run", "")
     )
-    assert f"--count {count} " in run
+    # A pull request's applied selection may plan fewer (#2844).
+    assert '--count "$COUNT" ' in step["run"]
+    assert step["env"]["COUNT"] == (
+        f"${{{{ needs.validate.outputs.database_count || '{count}' }}}}"
+    )
 
 
 def test_workflow_hands_validates_baseline_split_to_the_shards():
@@ -628,13 +630,13 @@ def test_split_baseline_names_each_parts_files_and_tests(parts):
 @pytest.mark.parametrize("grown", [-60, 0, 60, 120])
 def test_baseline_parts_weigh_files_of_slow_cases_by_their_size(grown):
     """Files of many slow cases count at their own rate (#3133), so by the
-    seconds CI measured on 2026-12-12 no part takes much more than its
+    seconds measured on 2026-12-12 no part takes much more than its
     share, also after the heaviest file grows or shrinks by dozens of cases;
     every test still runs in exactly one part."""
     stewardship = "tests/stewardship/test_"
     measured = {
         # file: (cases, measured seconds per case)
-        f"{stewardship}upgrade_script.py": (413 + grown, 1.45),
+        f"{stewardship}upgrade_script.py": (452 + grown, 1.4),
         f"{stewardship}ops_scripts.py": (156, 2.0),
         "tests/test_ci_affected.py": (379, 0.76),
         f"{stewardship}quality_paths.py": (242, 0.7),
@@ -645,7 +647,7 @@ def test_baseline_parts_weigh_files_of_slow_cases_by_their_size(grown):
         f"{path}::test_{n}" for path, (size, _) in measured.items() for n in range(size)
     ]
     nodes += [f"tests/test_{n % 1200}.py::test_{n}" for n in range(48000)]
-    shares = [baseline_partition(nodes, part, 4) for part in range(1, 5)]
+    shares = [baseline_partition(nodes, part, 3) for part in range(1, 4)]
     assert sorted(node for share in shares for node in share) == sorted(nodes)
     loads = [
         sum(measured.get(file_of(node), (0, 0.03))[1] for node in share)
@@ -668,9 +670,10 @@ def test_a_baseline_file_rate_yields_to_a_case_hint(monkeypatch):
 
 
 def test_every_baseline_file_rate_names_a_real_test_file():
-    """A stale ``BASELINE_FILE_CASE_SECONDS`` path (a renamed or split file)
-    would silently weigh that file as an ordinary one again (#3133). A rate
-    near the default would be noise, so each is at least twice it."""
+    """A stale ``BASELINE_FILE_CASE_SECONDS`` path (a renamed or deleted
+    file) would silently weigh that file as an ordinary one again (#3133).
+    A file split off under a new name is not caught here. A rate near the
+    default would be noise, so each is at least twice it."""
     for path, seconds in sharding.BASELINE_FILE_CASE_SECONDS.items():
         assert (ROOT / path).is_file(), path
         assert seconds >= 2 * sharding.BASELINE_DEFAULT_SECONDS, path
@@ -3277,6 +3280,8 @@ def test_selected_shard_skips_coverage_and_may_be_empty(
     summary = tmp_path / "summary.md"
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
     select = tmp_path / "selection.json"
+    # A pull request's applied selection names its partition count (#2844).
+    select.write_text(json.dumps({"count": 14}))
     run, output = selected_shard(
         repository, tmp_path, monkeypatch, index, nodes, subset, select=select
     )
@@ -3293,6 +3298,22 @@ def test_selected_shard_skips_coverage_and_may_be_empty(
     line = "the selection runs 3 of 20 and skips 17"
     assert line in capsys.readouterr().out
     assert line in summary.read_text()
+
+
+@pytest.mark.parametrize("planned", [5, 29, "14"])
+def test_a_selection_runs_only_at_its_planned_count(
+    repository, tmp_path, monkeypatch, planned
+):
+    """A selection planned for another partition count (#2844) is refused
+    before any child starts: its tests would land in partitions no job
+    runs."""
+    nodes = [f"tests/stewardship/database/test_a.py::test_{n}" for n in range(20)]
+    select = tmp_path / "selection.json"
+    select.write_text(json.dumps({"count": planned}))
+    with pytest.raises(ValueError, match="planned for"):
+        selected_shard(
+            repository, tmp_path, monkeypatch, 1, nodes, nodes[:3], select=select
+        )
 
 
 def test_affected_whole_group_shard_skips_coverage_only(

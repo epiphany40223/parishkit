@@ -1,10 +1,10 @@
-"""Census changes lists Testing answers, read-only (#3151).
+"""Census changes lists Testing answers (#3151).
 
 While the site is in Testing mode with an active rehearsal, the answers that
 count are that rehearsal's (``response_dashboard.counted_now``). Census
 changes lists the rehearsal's changes to Staff and Administrators under the
-shared Testing answers notice, with no row action, bulk action, Add or
-Update ParishSoft; its endpoints refuse a Testing change sent anyway.
+shared Testing answers notice, with the actions live ones have and the
+export; deciding them is in ``test_testing_review_actions_postgresql.py``.
 Production reads what it read before (the earlier tests of the page,
 unedited). A page drawn with Testing answers refuses its in-place reads once
 go-live ends the rehearsal. Pages are read over HTTP as the restricted web
@@ -23,12 +23,6 @@ from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.reports.census_changes import CensusQuery, census_changes
 from parishkit.stewardship.reports.response_dashboard import counted_now
 from parishkit.stewardship.reports.response_metrics import ResponseScope
-from parishkit.stewardship.responses.models import (
-    CensusAddition,
-    ProposalResolution,
-    ProposalReview,
-    ProposedChange,
-)
 
 from .auth_builders import signed_in
 from .campaign_builders import complete_empty_catchup
@@ -96,13 +90,10 @@ def census(harness, principal, scope):
     )["rows"]
 
 
-def test_census_changes_lists_the_rehearsals_changes_read_only(
-    response_service, google
-):
+def test_census_changes_lists_the_rehearsals_changes(response_service, google):
     """In Testing, the page lists the rehearsal's changes under the notice,
-    with no action or Update ParishSoft; a decision sent anyway is refused;
-    the live scope reads none of them; and after go-live a page drawn
-    with them refuses its in-place reads."""
+    with their actions and the export; the live scope reads none of them;
+    and after go-live a page drawn with them refuses its in-place reads."""
     harness = response_service
     start(harness)
     submission = submit_live(harness)
@@ -124,46 +115,10 @@ def test_census_changes_lists_the_rehearsals_changes_read_only(
         response, body = search(admin, CENSUS, {"stage": "all"})
     assert response.status_code == 200
     assert b"data-testing-answers" in body and b"Requested" in body
-    assert not [marker for marker in ACTIONS if marker in body]
-    # Update ParishSoft is unavailable, saying why; the export is offered.
+    assert all(marker in body for marker in ACTIONS)
+    # The export is offered.
     assert b"Export these changes" in body and NO_EXPORT not in body
-    assert b'id="publication-testing-reason"' in body
     testing = DRAWN.search(body).group(1)
-
-    # Every decision sent anyway is denied, as on an unknown change, and
-    # records nothing: the service reads live changes only. Add is refused
-    # too: it needs a Family's live response.
-    change = ProposedChange.objects.get(submission=submission, field="first_name")
-    posts = [
-        decide_form(change, "accept"),
-        decide_form(change, "edit", value="Other"),
-        decide_form(change, "ignore"),
-        decide_form(change, "entered_by_hand"),
-        decide_form(change, "back_to_review", note="Again"),
-        bulk_form(change, "accept"),
-        bulk_form(change, "ignore"),
-    ]
-    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
-        statuses = [search(admin, CENSUS, form)[0].status_code for form in posts]
-        added = {
-            "stage": "all",
-            "decide": "add",
-            "request_key": str(uuid4()),
-            "note": "",
-            "value_field": "nickname",
-            "value_family": "1",
-            "value_member": "3",
-            "value_nickname": "Bo",
-            "value_in_place_of": "",
-        }
-        response, body = search(admin, CENSUS, added)
-    assert statuses == [403] * 7
-    assert response.status_code == 400 and b"only for a Family that responded" in body
-    assert not ProposalReview.objects.exists()
-    assert not ProposalResolution.objects.exists()
-    assert not CensusAddition.objects.exists()
-    change.refresh_from_db()
-    assert (change.decision, change.execution) == ("unreviewed", "pending")
 
     # Go-live deletes the rehearsal's records: the page drawn with them
     # refuses its in-place reads, and a new load draws Production.
@@ -180,4 +135,4 @@ def test_census_changes_lists_the_rehearsals_changes_read_only(
         response, body = search(admin, CENSUS, {"stage": "all"})
     assert response.status_code == 200 and b"data-testing-answers" not in body
     assert DRAWN.search(body).group(1) != testing
-    assert b"publication-testing-reason" not in body and NO_EXPORT not in body
+    assert NO_EXPORT not in body

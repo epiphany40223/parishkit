@@ -8,6 +8,7 @@
   draws the same words (components/testing-answers-words.html) in its own.
   It is page-load state: an open page never changes scope
   (web/drawn_answers.py refuses its in-place reads instead), so the notice
-  never appears or disappears under the reader. It names why the page
-  offers no review action on these answers.
+  never appears or disappears under the reader. With `reviewed` it says the
+  answers are reviewed as live ones are; without it, why the page offers no
+  review action on them; `hub` is the Family hub, whose tabs do both.
 {% endcomment %}<p class="notice notice-warning" data-testing-answers><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><span class="notice-body">{% include "stewardship/components/testing-answers-words.html" %}</span></p>

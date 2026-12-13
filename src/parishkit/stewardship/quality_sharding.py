@@ -1,6 +1,7 @@
 """Deterministic, complete test partitions for isolated CI runners."""
 
 import hashlib
+import math
 from fractions import Fraction
 from pathlib import Path
 
@@ -490,6 +491,36 @@ def job_count(count, per_job=PARTITIONS_PER_JOB):
     return light + -(-(count - light) // per_job)
 
 
+# A ready pull request's applied database test selection (#2844) runs in as
+# few shard jobs as it needs: each ordinary partition is planned at about
+# this many estimated seconds (``estimated_seconds``), a little under a full
+# run's share. By the hints, map 48900509570's 8,967 tests take 28,309 s,
+# about 1,010 s an ordinary partition of 29, and those partitions take 910
+# to 1,720 s on a runner, against quality_ci.SHARD_TIMEOUT's 1,800 s. The
+# margin is for tests the selector cannot size: those main added since the
+# map (at most about 1% of the suite's seconds a day) and a new test file's
+# parametrized cases (quality_select.unknown_seconds counts each function
+# once).
+SELECTED_PARTITION_SECONDS = 900
+
+
+def selected_count(seconds, count, per_job=PARTITIONS_PER_JOB):
+    """The partition count for a selection of ``seconds`` estimated seconds.
+
+    A selection runs in as few CI jobs as it needs (#2844): the carriers,
+    which always run with the non-database baseline, take their
+    ``FIRST_SHARE`` of a ``SELECTED_PARTITION_SECONDS`` partition each, and
+    whole jobs of ``per_job`` ordinary partitions take the rest: at least
+    one such job, so a selection's tests the map does not know always have
+    an ordinary partition. Never more than ``count``, the full run's
+    partitions.
+    """
+    light = carriers(count)
+    rest = Fraction(seconds) / SELECTED_PARTITION_SECONDS - light * FIRST_SHARE
+    jobs = max(1, math.ceil(rest / per_job))
+    return min(count, light + per_job * jobs)
+
+
 def estimated_seconds(nodeid):
     """Estimate execution only; parameter changes remain independently assigned."""
     case = nodeid.rsplit("::", 1)[-1]
@@ -624,11 +655,14 @@ BASELINE_CASE_SECONDS = {
 # as those that run a real script (#3133): what the file's cases without a
 # hint above took on average. At the former 1/16 s each,
 # test_upgrade_script.py weighed 26 s and took 600, and its part took 84% of
-# its deadline. A rate, not a total, so a file's weight follows its size.
-# Fitted to 26 runs of 2026-12-08 to 2026-12-12 (full dispatches and pull
-# requests), each runner's speed divided out, for the files of 30 s or more
-# at twice the default or more; docs/guides/stewardship-test-efficiency.md
-# says how to measure again.
+# its deadline (1,518 of 1,800 s in #3130's run). A rate, not a total, so a
+# file's weight follows its size. Fitted to 26 runs of 2026-12-08 to
+# 2026-12-12 (full dispatches and pull requests), each runner's speed divided
+# out, for the files of 30 s or more at twice the default or more; the
+# upgrade script's rose with #3129 and fell when #3139 made its stand-ins
+# cheaper. A new file of slow cases, or one split off a file here, needs its
+# own entry.
+# docs/guides/stewardship-test-efficiency.md says how to measure again.
 BASELINE_FILE_CASE_SECONDS = {
     f"tests/{name}.py": Fraction(seconds)
     for name, seconds in {
@@ -646,7 +680,7 @@ BASELINE_FILE_CASE_SECONDS = {
         "stewardship/test_runtime_provisioning": "4.5",
         "stewardship/test_runtime_retarget": "5",
         "stewardship/test_source_cadence": "0.5",
-        "stewardship/test_upgrade_script": "1.5",
+        "stewardship/test_upgrade_script": "1.4",
         "test_ci_affected": "0.8",
     }.items()
 }
@@ -728,10 +762,9 @@ def baseline_partition(nodeids: list[str], index: int, count: int) -> list[str]:
     the database hints above would misweight the database tests, which the
     baseline collects and only skips. Heaviest file first, each goes to the
     least-loaded part, ties dealt by the stable file-name digest, whatever
-    order pytest collected them in. On 2026-12-12 the heaviest file,
-    test_upgrade_script.py, was about four fifths of a part, and the parts'
-    estimates ended equal to the second; a file heavier than a part's share
-    would have to be split.
+    order pytest collected them in. A file that outgrows an even share fills
+    its part alone, as test_upgrade_script.py briefly did (#3139); only
+    cheaper cases or splitting the file makes such a part shorter.
 
     Each BASELINE_AFFINITY group's files travel as one unit (#2801), named
     by its first file and weighed as the shared setup once plus its files'

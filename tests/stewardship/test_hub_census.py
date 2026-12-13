@@ -186,6 +186,7 @@ def test_testing_records_carry_a_notice_above_the_tabs(testing):
     if testing:
         notice = page.split("data-testing-answers")[1].split("</p>")[0]
         assert "Testing answers" in notice and "going live deletes" in notice
+        assert "Only the Family and Member tabs" in notice
         assert 'class="notice notice-warning"' in page.split("data-testing-answers")[0]
         assert page.index("data-testing-answers") < page.index('role="tablist"')
     panel = page.split('id="family-tabs-panel-family"')[1]

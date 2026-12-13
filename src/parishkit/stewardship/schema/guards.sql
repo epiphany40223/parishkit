@@ -6027,28 +6027,33 @@ BEGIN
     group_name := CASE WHEN NEW.entity_kind='member' THEN 'members' ELSE 'proposed_members' END;
     IF TG_OP='INSERT' AND NEW.parish_added THEN
         -- A request the parish added (#1684): a current Staff member or
-        -- Administrator, on the Family's latest live response in a campaign
-        -- that admits edits, for a Member that response lists and a Ministry
+        -- Administrator, on the Family's latest response among the live ones
+        -- or the open rehearsal's (#3151), in a campaign that admits edits, for a Member that response lists and a Ministry
         -- the campaign asks about, open and unworked (its Accept follows as
         -- a revision), with no current request for that Member and
         -- Ministry. It may name the same Member's ignored request it was
         -- added in place of.
-        IF current_user<>'pk_stewardship_web' OR response.mode<>'live'
+        IF current_user<>'pk_stewardship_web'
+           OR NOT public.stewardship_answers_open_v1(response.rehearsal_epoch_id,response.campaign_id)
            OR NOT coalesce((public.stewardship_ministry_scope_v1(NEW.actor_id)->'operational')
                ='true'::jsonb,false)
            OR NOT public.stewardship_export_admitted_v1(response.campaign_id,true)
            OR EXISTS (SELECT 1 FROM public.stewardship_submission newer
                WHERE newer.family_id=response.family_id AND newer.campaign_id=response.campaign_id
-                 AND newer.mode='live' AND newer.family_version>response.family_version)
-           OR NEW.entity_kind<>'member' OR NOT ((response.answers->'members') ? NEW.entity_key)
+                 AND newer.mode=response.mode
+                 AND newer.rehearsal_epoch_id IS NOT DISTINCT FROM response.rehearsal_epoch_id
+                 AND newer.family_version>response.family_version)
+           OR NEW.entity_kind<>'member' OR NOT ((response.answers->'members') OPERATOR(pg_catalog.?) NEW.entity_key)
            OR NOT EXISTS (SELECT 1 FROM public.stewardship_campaign c
                JOIN public.stewardship_campaign_configuration cc ON cc.id=c.active_configuration_id
                WHERE c.id=response.campaign_id
-                 AND cc.values->'ministry_duids' @> to_jsonb(NEW.ministry_duid))
+                 AND cc.values->'ministry_duids' OPERATOR(pg_catalog.@>) to_jsonb(NEW.ministry_duid))
            OR EXISTS (SELECT 1 FROM public.stewardship_ministry_request current_request
                JOIN public.stewardship_submission history ON history.id=current_request.submission_id
                WHERE history.family_id=response.family_id AND history.campaign_id=response.campaign_id
-                 AND history.mode='live' AND current_request.entity_kind=NEW.entity_kind
+                 AND history.mode=response.mode
+                 AND history.rehearsal_epoch_id IS NOT DISTINCT FROM response.rehearsal_epoch_id
+                 AND current_request.entity_kind=NEW.entity_kind
                  AND current_request.entity_key=NEW.entity_key
                  -- A request holds its Family's Ministry and its Edit's:
                  -- Back to review can return it to the first.
@@ -6066,7 +6071,8 @@ BEGIN
             SELECT r.* INTO replaced FROM public.stewardship_ministry_request r
                 JOIN public.stewardship_submission history ON history.id=r.submission_id
                 WHERE r.id=NEW.added_in_place_of_id AND history.family_id=response.family_id
-                  AND history.campaign_id=response.campaign_id AND history.mode='live';
+                  AND history.campaign_id=response.campaign_id AND history.mode=response.mode
+                  AND history.rehearsal_epoch_id IS NOT DISTINCT FROM response.rehearsal_epoch_id;
             IF replaced.id IS NULL OR replaced.entity_kind<>NEW.entity_kind
                OR replaced.entity_key<>NEW.entity_key
                OR NOT (replaced.state='closed_no_response'
@@ -6082,7 +6088,7 @@ BEGIN
                        WHERE id=response.baseline_id AND state='open')
            OR NEW.actor_id IS DISTINCT FROM response.family_id OR NEW.version<>1
            OR NOT coalesce(response.answers#>ARRAY['ministries',group_name,NEW.entity_key,NEW.action]
-                           @> to_jsonb(NEW.ministry_duid),false)
+                           OPERATOR(pg_catalog.@>) to_jsonb(NEW.ministry_duid),false)
            OR NEW.superseded_by_id IS NOT NULL OR NEW.outcome IS NOT NULL
            OR NEW.resolved_at IS NOT NULL OR NEW.resolution_source_id IS NOT NULL
            OR NEW.reviewed_ministry_duid IS NOT NULL OR NEW.added_in_place_of_id IS NOT NULL THEN
@@ -6182,7 +6188,7 @@ BEGIN
            OR NEW.reviewed_ministry_duid IS NOT NULL
            OR NOT public.stewardship_response_ministry_visible_v1(
                later.validation_source_id,later.configuration_id,later.campaign_id,NEW.ministry_duid)
-           OR (NEW.entity_kind='member' AND NOT ((later.answers->'members') ? NEW.entity_key))
+           OR (NEW.entity_kind='member' AND NOT ((later.answers->'members') OPERATOR(pg_catalog.?) NEW.entity_key))
            OR (NEW.entity_kind='proposed_member' AND NOT
                public.stewardship_ministry_proposed_scope_v1(later,NEW.entity_key)) THEN
             RAISE EXCEPTION 'Ministry replacement requires an informed new final response' USING ERRCODE='23514';
@@ -6194,8 +6200,8 @@ BEGIN
                   IS DISTINCT FROM ROW(NEW.entity_kind,NEW.entity_key,NEW.ministry_duid) THEN
                 RAISE EXCEPTION 'Ministry successor must have the exact new response identity' USING ERRCODE='23514';
             END IF;
-        ELSIF coalesce(later.answers#>ARRAY['ministries',group_name,NEW.entity_key,'join'] @> to_jsonb(NEW.ministry_duid),false)
-           OR coalesce(later.answers#>ARRAY['ministries',group_name,NEW.entity_key,'leave'] @> to_jsonb(NEW.ministry_duid),false) THEN
+        ELSIF coalesce(later.answers#>ARRAY['ministries',group_name,NEW.entity_key,'join'] OPERATOR(pg_catalog.@>) to_jsonb(NEW.ministry_duid),false)
+           OR coalesce(later.answers#>ARRAY['ministries',group_name,NEW.entity_key,'leave'] OPERATOR(pg_catalog.@>) to_jsonb(NEW.ministry_duid),false) THEN
             RAISE EXCEPTION 'Selected Ministry intent cannot be cancelled' USING ERRCODE='23514';
         END IF;
         -- A decided request the Family replaced or withdrew keeps no outcome
