@@ -519,6 +519,11 @@ def test_a_text_sent_before_0238_is_read_only_until_the_next_response(rehearsal)
         _, alone = get(found.browser, page)
         assert start_review(found.browser, stream="information")[0].status_code == 200
     assert reason in listed and b"data-row-action=" not in listed
+    # The reason is the line under the row's stage, once: not in the
+    # Family's clamped words, nor in their Show all bubble.
+    assert listed.count(reason) == 1
+    stage = listed.split(b'class="stage-cell"')[1].split(b"</td>")[0]
+    assert reason in stage
     assert reason in alone and b"Decide this request" not in alone
     assert not ReviewRun.objects.exists()
     panel = tab(found.browser, found.sent.family_id, "other")

@@ -11,9 +11,11 @@ a desktop.
 
 import pytest
 
+from parishkit.stewardship.reports.information_worklist import UNSTORED
+
 from .financial_components import TESTING as FINANCIAL
 from .information_components import TESTING as INFORMATION
-from .information_components import TESTING_ITEM
+from .information_components import TESTING_ITEM, TESTING_UNSTORED
 from .limitations_components import TESTING as LIMITATIONS
 from .pledges_components import TESTING as PLEDGES
 from .review_wizard_components import TESTING_PAGE_PATH, TESTING_START_PATH
@@ -111,5 +113,34 @@ def test_review_one_at_a_time_has_the_notice(
     visible(below)
     assert notice.bounding_box()["y"] < below.bounding_box()["y"]
     has_count(page.locator("[data-testing-contacts]"), 0 if start else 1)
+    assert_fits(page, notice, width)
+    assert_accessible(page, axe_source)
+
+
+def test_a_text_without_a_request_says_why_under_its_stage(
+    page, component_origin, axe_source, width
+):
+    """A Testing text sent before migration 0238 has no stored request, so
+    its row offers no action, and the line under its stage says why: whole,
+    on the row itself, outside the Family's two clamped lines (#3151, review
+    of slice 3 part 2), which a long text fills."""
+    page.set_viewport_size({"width": width, "height": 900})
+    page.goto(component_origin + TESTING_UNSTORED)
+    notice = page.locator("p.notice.notice-warning[data-testing-answers]")
+    visible(notice)
+    reason = page.locator(".stage-cell .help", has_text="This can't be decided")
+    has_count(reason, 1)
+    visible(reason)
+    assert reason.inner_text() == str(UNSTORED)
+    # Drawn whole, and not as part of the Family's words or their bubble.
+    assert reason.evaluate(
+        "e => !e.closest('.clamped') && e.scrollHeight <= e.clientHeight"
+    )
+    box = reason.bounding_box()
+    assert box["x"] >= 0 and box["x"] + box["width"] <= width
+    row = reason.locator("xpath=ancestor::tr[1]")
+    has_count(row.locator("[data-row-action], [data-select-row]"), 0)
+    clamped = " ".join(row.locator(".clamped").all_inner_texts())
+    assert "Please call us." in clamped and "This can't be decided" not in clamped
     assert_fits(page, notice, width)
     assert_accessible(page, axe_source)

@@ -19,7 +19,6 @@ from django.db import IntegrityError
 from django.urls import reverse
 from django.utils.datastructures import MultiValueDict
 from django.utils.html import format_html
-from django.utils.safestring import mark_safe
 from django.utils.text import Truncator
 from django.utils.translation import gettext_lazy as _
 
@@ -318,7 +317,8 @@ def worklist_rows(rows):
     reads: the id, version and name, its identity cells, and the Family's
     answer, shortened, as the link to the request's own page. A Testing
     text with no stored request (``information_testing``) offers no action,
-    and its answer says why.
+    and the line under its stage says why (``stage_note``): outside the
+    Family's clamped words, so it is never cut short or read as theirs.
     """
     found = []
     for row in rows:
@@ -332,13 +332,12 @@ def worklist_rows(rows):
                 "family": _family(row),
                 "family_duid": duid(row["family_duid"]),
                 "family_answer": format_html(
-                    '<a href="{}">{}</a>{}{}',
+                    '<a href="{}">{}</a>',
                     link,
                     Truncator(row["text"]).chars(EXCERPT),
-                    mark_safe("<br>") if unstored else "",
-                    UNSTORED if unstored else "",
                 ),
                 "withheld": tuple(Action) if unstored else (),
+                "stage_note": UNSTORED if unstored else "",
             }
         )
     return found
