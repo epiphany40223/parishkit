@@ -237,6 +237,7 @@ def components(context, admin):
             "testing_codes_administrator": True,
             "family_test_url": "/admin/test-send/",
             "open_form_refusal": Refusal("not_started", date(2027, 1, 5)),
+            "testing_codes_refusal": Refusal("not_started", date(2027, 1, 5)),
         },
         "/postal-directory": values | mailing,
         # The directory as first opened, with no filter applied: its Filters

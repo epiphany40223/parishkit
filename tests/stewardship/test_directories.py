@@ -591,17 +591,21 @@ def test_testing_notice_links_the_test_page_only_when_given(administrator):
 
 
 @pytest.mark.parametrize("administrator", [False, True])
+@pytest.mark.parametrize("reason", ["not_started", "dates_passed", "other"])
 def test_testing_notice_never_says_codes_work_while_open_form_is_refused(
-    administrator,
+    administrator, reason
 ):
-    """Before a Testing draft's start, and after its end, a Family's code is
-    refused as Open form is (#3142): the notice keeps its warning, and says
-    neither that codes work now nor how to try the form now."""
+    """Before a Testing draft's start, after its end, and during go-live
+    (OTHER, #3170), a Family's code is refused as Open form is (#3142): the
+    notice keeps its warning, and says neither that codes work now, nor how
+    to try the form now, nor that the scheduler is about to make a
+    rehearsal."""
     from datetime import date
     from uuid import UUID
 
     from parishkit.stewardship.accounts.assisted_entry import Refusal
 
+    refused = Refusal(reason, date(2027, 1, 5) if reason == "not_started" else None)
     html = render_to_string(
         "stewardship/directory.html",
         {
@@ -609,18 +613,22 @@ def test_testing_notice_never_says_codes_work_while_open_form_is_refused(
             "metadata": {"source_generation": 1},
             "total": 0,
             "testing_codes": True,
+            "testing_codes_refusal": refused,
             "testing_codes_administrator": administrator,
             "family_test_url": "/admin/test-send/" if administrator else None,
             "table": _table([]),
             "query": DirectoryQuery(),
             "show_codes": True,
-            "open_form_refusal": Refusal("not_started", date(2027, 1, 5)),
+            "open_form_refusal": refused,
         },
-    )
+    ).replace("&#x27;", "'")
     notice = html[html.index("data-testing-codes") :].split("</p>")[0]
     assert "give codes to Families before go-live." in notice
     assert "work now" not in html and "test invitation" not in notice
     assert "/admin/test-send/" not in html
+    assert "has not started yet" not in html and "within a few minutes" not in html
+    line = html[html.index("data-open-form-refusal") :].split("</p>")[0]
+    assert str(refused.sentence) in line
 
 
 def test_testing_notice_says_the_codes_wait_for_the_rehearsal():
@@ -638,7 +646,7 @@ def test_testing_notice_says_the_codes_wait_for_the_rehearsal():
             "metadata": {"source_generation": 1},
             "total": 0,
             "testing_codes": True,
-            "testing_codes_waiting": True,
+            "testing_codes_refusal": Refusal(NO_REHEARSAL),
             "testing_codes_administrator": True,
             "family_test_url": "/admin/test-send/",
             "table": _table([]),
@@ -660,24 +668,77 @@ def test_testing_notice_says_the_codes_wait_for_the_rehearsal():
     ) in reason
 
 
+@pytest.mark.parametrize("reason", [None, "no_rehearsal", "dates_passed", "other"])
+def test_export_status_notice_says_what_the_directory_says(reason):
+    """The export status page's Testing notice follows the directory's rule
+    (#3170): codes work now only while Open form would open; before the
+    rehearsal it says they don't work yet and what the rehearsal waits for
+    (it has no Open form line to say it, #3154); for a draft past its end
+    or during go-live (OTHER) it keeps only the warning."""
+    from types import SimpleNamespace
+    from uuid import UUID
+
+    from parishkit.stewardship.accounts.assisted_entry import Refusal
+
+    job = SimpleNamespace(
+        pk=UUID(int=20),
+        format="csv",
+        requester_id=UUID(int=21),
+        parameters={"population_scope": "current"},
+        fact_set=SimpleNamespace(source_generation=3, submission_watermark=4),
+        created_at=datetime(2026, 9, 29, 22, 0, tzinfo=UTC),
+        browser_timezone="UTC",
+        report="family_directory",
+    )
+    html = render_to_string(
+        "stewardship/report-export.html",
+        {
+            "job": job,
+            "status": {"state": "succeeded"},
+            "mutable": True,
+            "report_url": "/directory",
+            "testing_codes": True,
+            "testing_codes_refusal": reason and Refusal(reason),
+            "testing_codes_administrator": True,
+            "family_test_url": "/admin/test-send/",
+        },
+    ).replace("&#x27;", "'")
+    notice = html[html.index("data-testing-codes") :].split("</p>")[0]
+    warning = (
+        "Answers entered in Testing are deleted at go-live, so don't give codes "
+        "to Families before go-live."
+    )
+    assert warning in notice
+    assert ("These codes work now" in notice) is (reason is None)
+    assert ("/admin/test-send/" in notice) is (reason is None)
+    waiting = (
+        "This campaign's Testing rehearsal has not started yet, so these codes "
+        "don't work yet. The scheduler makes it within a few minutes when the "
+        "campaign's dates haven't passed and the parish data from ParishSoft is "
+        "up to date."
+    )
+    assert (waiting in notice) is (reason == "no_rehearsal")
+    if reason in {"dates_passed", "other"}:
+        assert notice.split('class="notice-body">')[1].strip() == warning + "</span>"
+
+
 @pytest.mark.parametrize(
-    "mode, refused, ready, expected",
+    "mode, refused, rehearsal, expected",
     [
-        ("production", None, None, None),
-        ("testing", None, True, None),
-        ("testing", None, False, "no_rehearsal"),
-        ("testing", None, None, "no_rehearsal"),
-        ("testing", "dates_passed", None, "dates_passed"),
+        ("production", None, "no_rehearsal", None),
+        ("testing", None, None, None),
+        ("testing", None, "no_rehearsal", "no_rehearsal"),
+        ("testing", None, "other", "other"),
+        ("testing", "dates_passed", "no_rehearsal", "dates_passed"),
     ],
 )
 def test_open_form_waits_for_the_testing_rehearsal(
-    monkeypatch, mode, refused, ready, expected
+    monkeypatch, mode, refused, rehearsal, expected
 ):
     """Open form's campaign rule also needs the rehearsal in Testing (#3154).
 
-    It reads the rehearsal only in Testing, only once the dates and state
-    admit Open form, and only when the page has not read it already; a
-    reason from the dates or state comes first.
+    It reads the rehearsal only in Testing and only once the dates and state
+    admit Open form; a reason from the dates or state comes first.
     """
     from types import SimpleNamespace
 
@@ -693,18 +754,58 @@ def test_open_form_waits_for_the_testing_rehearsal(
         lambda *_: refused and StaffEntryRefusal(refused),
     )
     monkeypatch.setattr(
-        assisted_entry, "rehearsal_ready", lambda pk: reads.append(pk) or False
+        assisted_entry,
+        "rehearsal_refusal",
+        lambda pk: (
+            reads.append(pk) or (rehearsal and assisted_entry.Refusal(rehearsal))
+        ),
     )
     campaign = SimpleNamespace(pk="campaign")
-    found = assisted_entry.campaign_refusal(
-        campaign, SimpleNamespace(mode=mode), rehearsal=ready
-    )
+    found = assisted_entry.campaign_refusal(campaign, SimpleNamespace(mode=mode))
     assert (found and found.reason) == expected
-    assert reads == (
-        ["campaign"] if mode == "testing" and not refused and ready is None else []
+    assert reads == (["campaign"] if mode == "testing" and not refused else [])
+
+
+@pytest.mark.parametrize(
+    "row, expected",
+    [
+        (None, "no_rehearsal"),
+        ((False, None), "no_rehearsal"),
+        ((False, "invalidated"), "no_rehearsal"),
+        ((False, "active"), None),
+        # Start go-live closed the gate: the scheduler makes no rehearsal
+        # until Stop or Cancel go-live, so the go-live words, not the
+        # wait's (#3170).
+        ((True, None), "other"),
+    ],
+)
+def test_the_rehearsal_rule_names_go_live_apart_from_the_wait(
+    monkeypatch, row, expected
+):
+    """The rehearsal's reason comes from one read of the credential state."""
+    from types import SimpleNamespace
+
+    from parishkit.stewardship.accounts import assisted_entry
+
+    reads = []
+
+    def values_list(*fields):
+        """The one read: the gate and the pointed-at rehearsal's state."""
+        reads.append(fields)
+        return SimpleNamespace(first=lambda: row)
+
+    monkeypatch.setattr(
+        assisted_entry.CampaignCredentialState,
+        "objects",
+        SimpleNamespace(filter=lambda **_: SimpleNamespace(values_list=values_list)),
     )
-    if found is not None and found.reason == "no_rehearsal":
-        assert found.sentence.startswith("Not available: this campaign's Testing")
+    found = assisted_entry.rehearsal_refusal("campaign")
+    assert (found and found.reason) == expected
+    assert reads == [("go_live_gate", "rehearsal_epoch__state")]
+    if expected == "no_rehearsal":
+        assert "within a few minutes" in found.sentence
+    if expected == "other":
+        assert found.sentence == "Not available for this campaign now."
 
 
 @pytest.mark.parametrize(

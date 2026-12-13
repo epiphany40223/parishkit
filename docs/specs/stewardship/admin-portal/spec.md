@@ -6770,7 +6770,10 @@ current, and
 the campaign's Family links, and the page says which is missing. Without
 the rehearsal it says "This campaign's Testing rehearsal has not started
 yet", and what it waits for; the Campaign Family directory and
-[Open form](../reports/spec.md#open-form) give the same reason then. Without the links it says "This campaign's
+[Open form](../reports/spec.md#open-form) give the same reason then. While
+go-live runs the scheduler makes no rehearsal, so the page says "Go-live is
+in progress, so no Family test can be sent." instead, and the directory and
+Open form give go-live's own words (#3170). Without the links it says "This campaign's
 Family links are not made yet, so no Family test can be sent. A full
 ParishSoft refresh makes them.", with a **Refresh from ParishSoft** link,
 and the unavailable Send gives the same reason
