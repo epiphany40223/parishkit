@@ -27,7 +27,8 @@
 --
 -- A review wizard run is a place in a list, not a decision, so its guard
 -- gains only the go-live check: starting one is refused while the gate is
--- closed, and its lock makes a Start go-live wait for a run being stored.
+-- closed, under row locks taken in the order every other writer takes them,
+-- the campaign and then its credentials.
 --
 -- Both new functions run with their caller's rights (the web and worker
 -- logins already read all four tables); none of the replaced guards is
@@ -1132,9 +1133,17 @@ BEGIN
     THEN RAISE EXCEPTION 'A started review run keeps its sequence'
         USING ERRCODE='23514'; END IF;
     -- A run started while go-live deletes the Testing records would be
-    -- left out of its inventory (#3151). The row lock waits for a Start
-    -- go-live under way, and makes one wait for this run.
+    -- left out of its inventory (#3151). The locks settle a race with Start
+    -- go-live: one under way is waited for, and this run is then refused;
+    -- one that starts beside this run waits for it, and is then refused if
+    -- it had already counted its inventory, without this run (it can be
+    -- started again). The campaign row is locked first, as a ParishSoft
+    -- refresh, campaign mail and Start go-live lock it before the
+    -- credentials row; without it this run's foreign key would lock the
+    -- campaign last, at commit, and the two could deadlock.
     IF TG_OP='INSERT' THEN
+        PERFORM 1 FROM public.stewardship_campaign c
+            WHERE c.id=NEW.campaign_id FOR KEY SHARE;
         SELECT k.go_live_gate INTO closed FROM public.stewardship_campaign_credentials k
             WHERE k.campaign_id=NEW.campaign_id FOR SHARE;
         IF closed THEN RAISE EXCEPTION 'A review run cannot start during go-live'
@@ -1186,10 +1195,12 @@ BEGIN
     THEN
         RAISE EXCEPTION 'Migration 0235: a review guard is not installed as declared';
     END IF;
-    -- A review run is not stored while go-live deletes the Testing records.
+    -- A review run is not stored while go-live deletes the Testing records,
+    -- and its guard locks the campaign before its credentials.
     IF NOT EXISTS (SELECT 1 FROM pg_proc p
         WHERE p.oid=to_regprocedure('public.stewardship_review_run_guard_v1()')
-          AND p.prosrc ~ 'go_live_gate INTO closed[^;]*FOR SHARE;')
+          AND p.prosrc ~ ('stewardship_campaign c\s+WHERE c\.id=NEW\.campaign_id FOR KEY SHARE;'
+              '\s+SELECT k\.go_live_gate INTO closed[^;]*FOR SHARE;'))
     THEN
         RAISE EXCEPTION 'Migration 0235: the review run guard is not installed as declared';
     END IF;

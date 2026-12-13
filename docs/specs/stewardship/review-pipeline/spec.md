@@ -2198,7 +2198,10 @@ to the write to ParishSoft (the Administrator's decision, 2026-12-12):
   decides nothing. Starting a review one at a time is also refused (409,
   "Going live is under way, so a review can't be started until it finishes
   or is stopped.") while the go-live gate is closed, and the run's SQL guard
-  refuses it, so no run is stored after the cleanup listed them.
+  refuses it, so no run is stored after the cleanup listed them. The guard
+  locks the campaign's row and then its credentials row, the order a
+  ParishSoft refresh, campaign mail and Start go-live take them in, so a
+  review started in Production never deadlocks with one of those.
 
 On every list:
 

@@ -9,13 +9,16 @@ answers (the gate closed), is refused by the services and by each SQL guard.
 A ParishSoft refresh checks and reconciles a Testing item only while its
 rehearsal is open, Update ParishSoft plans its accepted changes and writes
 nothing, and a whole rehearsal, from the form's submission through its review
-to go-live's cleanup, leaves nothing behind. Frozen migration 0235's closing
-check refuses each guard it replaced.
+to go-live's cleanup, leaves nothing behind. A review started beside a refresh
+or Start go-live waits for it, and neither is lost to a deadlock. Frozen
+migration 0235's closing check refuses each guard it replaced.
 """
 
 import re
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
+from queue import Queue
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -30,13 +33,17 @@ from parishkit.stewardship.accounts.policy_models import PortalUser
 from parishkit.stewardship.accounts.review_work import read_counts
 from parishkit.stewardship.audit.models import AuditEvent
 from parishkit.stewardship.campaigns.cleanup_catalog import any_testing_record_left
-from parishkit.stewardship.campaigns.credential_models import FamilyCampaign
+from parishkit.stewardship.campaigns.credential_models import (
+    CampaignCredentialState,
+    FamilyCampaign,
+)
 from parishkit.stewardship.campaigns.rehearsals import (
     invalidate_rehearsal,
     release_rehearsal_gate,
 )
 from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.deployment import ServiceRole
+from parishkit.stewardship.jobs.admission import require_source_refresh
 from parishkit.stewardship.pipeline import Stream
 from parishkit.stewardship.reports.census_publication import plan_view, waiting
 from parishkit.stewardship.reports.ministry_followup import my_ministries
@@ -70,9 +77,11 @@ from parishkit.stewardship.workflows.models import (
 )
 
 from ..census_factory import address
+from . import source_builders
 from .auth_builders import signed_in, unguarded
 from .cleanup_builders import queued, run
 from .credential_builders import rehearse
+from .lock_observer import wait_for_lock
 from .response_builders import (
     answers_for,
     load_form,
@@ -91,6 +100,7 @@ from .test_ministry_reports_postgresql import actor
 from .test_ministry_reports_postgresql import prepare as with_leaders
 from .test_publication_tasks_postgresql import World
 from .test_report_workspace_postgresql import read as get
+from .test_response_concurrency_postgresql import contender
 from .test_testing_census_postgresql import (
     CENSUS,
     bulk_form,
@@ -812,6 +822,79 @@ def test_the_menu_and_my_review_work_count_testing_items(response_service, googl
     assert [row["leave"] for row in live["ministries"]] == [0]
 
 
+def made_run(harness):
+    """A review run of one census subject, stored as the start view stores it."""
+    return ReviewRun.objects.create(
+        user=PortalUser.objects.first(),
+        campaign=harness.campaign,
+        stream="census",
+        sort="name",
+        subjects=[{"family": str(uuid4()), "items": [str(uuid4())]}],
+    )
+
+
+@pytest.fixture
+def competing():
+    """Start an act on a second connection and return its future once it
+    waits for a lock this test's own transaction holds."""
+    with ThreadPoolExecutor(max_workers=1) as executor:
+
+        def start_act(act):
+            """Run ``act`` in the thread, to its first lock wait."""
+            ready = Queue()
+            future = executor.submit(contender, ready, act)
+            wait_for_lock(ready.get(timeout=10))
+            return future
+
+        yield start_act
+
+
+def test_a_review_started_beside_a_refresh_waits_for_it(
+    response_service, google, monkeypatch, competing
+):
+    """A ParishSoft refresh's promotion locks the campaign and then its
+    credentials; a review started between the two takes them in that order
+    too, so it waits and both succeed (taken the other way round, PostgreSQL
+    aborted one of the two). The order is the same in Production."""
+    harness, *_ = rehearsed(response_service)
+    signed_in()
+    started = []
+
+    def admit(*args):
+        """The worker's own promotion admission, then a review starting."""
+        if args[0] == "promote" and not started:
+            require_source_refresh(campaign_id=harness.campaign.pk)
+            started.append(competing(lambda: made_run(harness)))
+        return True
+
+    monkeypatch.setattr(source_builders, "permit", admit)
+    refresh(harness, salutation="Dr.")
+    [review] = started
+    assert ReviewRun.objects.get() == review.result(timeout=30)
+
+
+def test_start_go_live_beside_a_started_review(response_service, google, competing):
+    """Start go-live waits for a review being stored. It had counted its
+    inventory without that review, so it is refused whole, the gate still
+    open; started again it deletes the review with everything else. The
+    other way round, the review waits and is refused."""
+    harness, *_ = rehearsed(response_service)
+    signed_in()
+    with transaction.atomic():
+        made_run(harness)
+        going = competing(lambda: queued(harness))
+    with pytest.raises(IntegrityError, match="Cleanup manifest does not match"):
+        going.result(timeout=30)
+    credentials = CampaignCredentialState.objects.filter(campaign=harness.campaign)
+    assert not credentials.get().go_live_gate and ReviewRun.objects.count() == 1
+    with transaction.atomic():
+        status = queued(harness)
+        review = competing(lambda: made_run(harness))
+    with pytest.raises(IntegrityError, match="cannot start during go-live"):
+        review.result(timeout=30)
+    assert run(status) and not ReviewRun.objects.exists()
+
+
 def test_no_review_run_starts_while_go_live_deletes(response_service, google):
     """Starting a review while the go-live gate is closed is refused (409) and
     stores no run, so the cleanup completes; the run's guard refuses it too."""
@@ -822,13 +905,7 @@ def test_no_review_run_starts_while_go_live_deletes(response_service, google):
     code, body = decide(browser, reverse("admin:review_wizard"), form)
     assert code == 409 and b"Going live is under way" in body
     with pytest.raises(IntegrityError, match="cannot start during go-live"):
-        ReviewRun.objects.create(
-            user=PortalUser.objects.first(),
-            campaign=harness.campaign,
-            stream="census",
-            sort="name",
-            subjects=[{"family": str(uuid4()), "items": [str(uuid4())]}],
-        )
+        made_run(harness)
     assert not ReviewRun.objects.exists()
     assert run(status)
 
@@ -954,10 +1031,22 @@ def definition(file, name):
     return "CREATE OR REPLACE FUNCTION" + text[text.index(" public.", start) : end]
 
 
-@pytest.mark.parametrize("stale", [*REPLACED, "missing", "definer"])
+def credentials_first():
+    """The review run guard without its campaign lock, which deadlocked."""
+    name = "stewardship_review_run_guard_v1"
+    text = definition("0235_testing_review_actions.sql", name)
+    found, count = re.subn(
+        r"\n +PERFORM 1 FROM public\.stewardship_campaign c\s[^;]*;", "", text
+    )
+    assert count == 1
+    return found
+
+
+@pytest.mark.parametrize("stale", [*REPLACED, "missing", "definer", "unordered"])
 def test_migration_0235_self_check_refuses_the_old_definitions(db, stale):
     """0235's DO block passes on the installed schema, and refuses each guard
-    as it was before, a missing rule and a guard whose rights changed."""
+    as it was before, a missing rule, a guard whose rights changed and a run
+    guard that locks the credentials before the campaign."""
     text = (MIGRATIONS / "0235_testing_review_actions.sql").read_text(encoding="utf-8")
     acl = re.search(r"^SELECT set_config\(.*?, true\);", text, re.M | re.S)[0]
     check = re.search(r"^DO \$check\$.*?\$check\$;", text, re.M | re.S)[0]
@@ -965,6 +1054,7 @@ def test_migration_0235_self_check_refuses_the_old_definitions(db, stale):
         "missing": "DROP FUNCTION stewardship_addition_rehearsal_v1(uuid,timestamptz)",
         "definer": "ALTER FUNCTION stewardship_proposal_review_guard_v1() "
         "SECURITY DEFINER",
+        "unordered": credentials_first(),
     }.get(stale) or definition(REPLACED[stale], stale)
     with transaction.atomic(), connection.cursor() as cursor:
         cursor.execute("SET LOCAL check_function_bodies = false")
