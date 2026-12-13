@@ -14,6 +14,11 @@ from parishkit.stewardship.audit.log_rows import ACTIVITY_TYPES
 from parishkit.stewardship.audit.schemas import Action, ContextKind, sanitize
 from parishkit.stewardship.campaigns import leader_changes
 
+# Loaded here, not inside ``_absorb`` while a test below has replaced
+# ``observability.emit_failure``: the broker would keep the replacement for
+# the rest of the run (#3166).
+from parishkit.stewardship.jobs import broker  # noqa: F401
+
 
 def test_nothing_is_recorded_without_the_pointers():
     """A login without the recorder grant (``None``) never reaches SQL."""
