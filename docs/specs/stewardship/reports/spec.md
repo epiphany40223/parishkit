@@ -441,10 +441,11 @@ tab panel fetched when first chosen, a periodic re-read, a row action's
 redraw and a review region's check. Once the answers that count are
 others (go-live ended the rehearsal, or a rehearsal started), the read is
 refused with 410 before anything is read or audited, rather than drawn
-beside the page's earlier records. A fetched tab panel or a redraw then
-loads the page again, in the current scope; a periodic re-read or a
-review check stops and asks for a reload, leaving the page as it was
-drawn. A page that redraws all of its answers together (the response
+beside the page's earlier records. A fetched tab panel, a redraw or a
+table's filter, sort or page choice then loads the page again, in the
+current scope (a filter chosen is applied by that load); a periodic
+re-read or a review check stops and asks for a reload, leaving the page
+as it was drawn. A page that redraws all of its answers together (the response
 dashboard, the directory) carries its Testing notice inside the region
 it redraws instead.
 

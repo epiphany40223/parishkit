@@ -51,7 +51,7 @@ from .census_components import (
 )
 from .test_bulk_bar import assert_accessible
 from .test_table_sorting import MARK, MARKED, fulfil_post_with, sort_heading
-from .waits import available, has_attribute, has_text, hidden, visible
+from .waits import available, has_attribute, has_count, has_text, hidden, visible
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "webkit"], indirect=True
@@ -784,6 +784,53 @@ def test_correcting_a_new_members_member_id(page, component_origin, axe_source):
     )
     assert focused == ["entered_by_hand", "true"]
     assert page.evaluate(MARKED) == "kept"
+
+
+@pytest.mark.parametrize("choice", ["filter", "page"])
+def test_a_choice_on_a_page_drawn_before_go_live_loads_the_page_again(
+    page, component_origin, choice
+):
+    """#3151: once go-live ends the rehearsal, the server refuses an in-place
+    read of a page drawn with its answers with 410 and a line of text
+    (``drawn_answers.refusal``). Applying a filter or choosing a page then
+    loads the page again with that choice, by the form's ordinary
+    submission, rather than showing the bare line in place of the portal."""
+    page.goto(component_origin + TESTING)
+    page.evaluate(MARK)
+    fresh = page.request.get(component_origin + "/census-changes").text()
+    sent = []
+
+    def answer(route):
+        """Refuse the script's read; draw Production for a page load."""
+        request = route.request
+        if request.method != "POST":
+            route.continue_()
+            return
+        fetched = request.headers.get("x-requested-with") == "fetch"
+        sent.append((fetched, request.post_data))
+        if fetched:
+            route.fulfill(
+                status=410,
+                content_type="text/plain; charset=utf-8",
+                headers={"X-ParishKit-Answers": "changed"},
+                body="The answers shown on this page changed. Reload the page.\n",
+            )
+        else:
+            route.fulfill(content_type="text/html; charset=utf-8", body=fresh)
+
+    page.route("**" + PATH, answer)
+    if choice == "filter":
+        page.locator("#census-stage").select_option("ignored")
+        page.get_by_role("button", name="Apply filters").click()
+    else:
+        page.locator("#table").get_by_role("button", name="Next").first.click()
+    has_count(page.locator("[data-testing-answers]"), 0)
+    visible(page.get_by_role("heading", level=1, name="Census changes"))
+    assert page.evaluate(MARKED) is None
+    assert "Reload the page" not in page.locator("body").inner_text()
+    assert [fetched for fetched, _ in sent] == [True, False]
+    wanted = "stage=ignored" if choice == "filter" else "page=2"
+    assert wanted in sent[1][1]
 
 
 def test_testing_changes_are_listed_read_only(page, component_origin, axe_source):

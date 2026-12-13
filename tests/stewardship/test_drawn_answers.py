@@ -47,8 +47,11 @@ def test_only_a_read_drawn_with_other_answers_is_refused(now):
 
 
 def test_the_refusal_is_final_and_says_to_reload():
-    """410, which ui-v1.js treats as final: no retry, a reload instead."""
+    """410, which ui-v1.js treats as final: no retry, a reload instead. It
+    carries the header that tells it from any other refusal, so the script
+    loads the page again rather than show the line as the page."""
     response = drawn_answers.refusal()
+    assert response[drawn_answers.HEADER] == "changed"
     assert response.status_code == 410
     assert b"Reload the page" in response.content
     assert response["Cache-Control"] == "no-store"

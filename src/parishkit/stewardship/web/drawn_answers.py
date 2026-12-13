@@ -14,10 +14,12 @@ Admin bases as ``<meta name="parishkit-answers">`` from the context's
 ``answers_scope``), and ``ui-v1.js`` sends that name with every in-place
 read (``HEADER``). The view compares it with the scope it reads now
 (``check``) and, when they differ, answers with ``refusal`` before
-reading anything: 410, which the page script already treats as final. A
-fetched tab panel or a row action's redraw then loads the page again, drawn
-in the current scope; a periodic re-read or a review check stops and asks
-for a reload. A full page load sends no name, so it is always drawn.
+reading anything: 410, which the page script already treats as final, with
+``HEADER`` on the answer to tell it from any other refusal. A fetched tab
+panel, a row action's redraw or a table's filter, sort or page choice then
+loads the page again, drawn in the current scope; a periodic re-read or a
+review check stops and asks for a reload. A full page load sends no name, so
+it is always drawn.
 """
 
 import hashlib
@@ -65,9 +67,15 @@ def check(request, scope):
 
 
 def refusal():
-    """The answer to a read whose page was drawn with other answers: 410."""
-    return private_response(
+    """The answer to a read whose page was drawn with other answers: 410.
+
+    ``HEADER`` marks it, so the page script loads the page again instead of
+    showing this line of text as the page.
+    """
+    response = private_response(
         "The answers shown on this page changed (Testing or Production). "
         "Reload the page.\n",
         status=410,
     )
+    response[HEADER] = "changed"
+    return response

@@ -52,6 +52,31 @@ def in_viewport(page, selector):
     )
 
 
+def test_a_save_refused_for_changed_answers_loads_the_page_and_sends_once(
+    page, component_origin
+):
+    """#3151: a save answered with the changed-answers refusal loads the
+    request's page again from its address; the save is never sent again."""
+    page.goto(component_origin + FOLLOWUP_ITEM)
+    page.evaluate(MARK)
+    page.route(
+        component_origin + FOLLOWUP_UPDATE,
+        lambda route: route.fulfill(
+            status=410,
+            content_type="text/plain; charset=utf-8",
+            headers={"X-ParishKit-Answers": "changed"},
+            body="The answers shown on this page changed. Reload the page.\n",
+        ),
+    )
+    posts = count_requests(page, "POST", "/record/")
+    page.get_by_label("Contact status").select_option("in_progress")
+    with page.expect_event("load"):
+        page.locator(FOLLOWUP_SAVE).click()
+    visible(page.locator(FOLLOWUP_SAVE))
+    assert page.evaluate(MARKED) is None
+    assert len(posts) == 1
+
+
 def test_followup_save_is_in_place(page, component_origin):
     """Save follow-up posts once, follows the redirect back to the request,
     and swaps the request panel: no reload, the reader's place kept, focus on

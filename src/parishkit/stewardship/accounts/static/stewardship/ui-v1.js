@@ -1870,9 +1870,10 @@
   // meta parishkit-answers; stewardship/web/drawn_answers.py, #3151). The head
   // is never swapped, so this stays the page load's: once the answers that
   // count change (go-live ends a Testing rehearsal), the server refuses
-  // the read (410) rather than mix the two on one page. A fetched tab panel
-  // or a redraw then loads the page again; a periodic read or a review
-  // check stops and asks for a reload.
+  // the read (410) rather than mix the two on one page, and its answer
+  // carries the same header. A fetched tab panel or a redraw (a filter, sort
+  // or page choice included) then loads the page again; a periodic read or a
+  // review check stops and asks for a reload.
   const ANSWERS_HEADER = "X-ParishKit-Answers";
   const inPlaceHeaders = (headers) => {
     const drawn = document.querySelector("meta[name=parishkit-answers]")?.content;
@@ -2179,6 +2180,16 @@
         && !response.redirected && !text.trim()) {
       region.removeAttribute("aria-busy");
       background.ok();
+      return;
+    }
+    // The answers this page was drawn with no longer count (inPlaceHeaders):
+    // the read was refused before anything was read, with a line of text, so
+    // the page loads again in the current answers. A reader's filter, sort
+    // or page choice loads it by the control's ordinary submission, so the
+    // choice is kept; a saving POST is never sent again.
+    if (response.headers.has(ANSWERS_HEADER)) {
+      region.removeAttribute("aria-busy");
+      leave(form ? () => window.location.reload() : fallback);
       return;
     }
     const parsed = new DOMParser().parseFromString(text, "text/html");
