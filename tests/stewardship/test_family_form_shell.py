@@ -39,6 +39,7 @@ def test_the_form_loads_the_family_layer_and_its_own_sheet_and_scripts():
         "/static/parishkit/fallback-light.css",
         "/static/parishkit/comfortable.css",
         "/static/stewardship/stewardship-accent.css",
+        "/static/stewardship/stewardship-brand.css",
         "/static/stewardship/stewardship-family.css",
         "/static/parishkit/toggletip.css",
         "/static/stewardship/stewardship-family-form.css",

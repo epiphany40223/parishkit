@@ -43,25 +43,19 @@ html { background: var(--surface-subtle); }
 
 /* ---- The parish's name and logo ---------------------------------------- */
 
-/* The logo's width and height attributes are its drawn size, within
-   16rem x 4rem (branding_context.header_logo_size), so the browser reserves
-   its box before the file arrives and nothing moves when it does (#638,
-   UI-R-011). On a narrow screen it takes at most half the width, keeping
-   its shape. */
-.brand { display: flex; align-items: center; gap: var(--s3); max-width: none; margin: 0; font-weight: 650; font-size: var(--text-lg); line-height: 1.3; color: var(--text); }
-.brand img { flex: none; max-width: min(16rem, 50vw); height: auto; }
-.brand img:not([width]) { max-height: 4rem; }
-.brand:has(img) { min-height: 4rem; }
+/* The parish's name and logo (.brand) are drawn by stewardship-brand.css,
+   which family-base.html links before this sheet and the Admin sign-in
+   card shares (#3153); only the long pages' header row is drawn here. */
 
-/* An uploaded image (the parish's logo, an image in its own content) was
-   drawn for light pages and emails: in the dark scheme a light plate behind
-   its transparent parts keeps a dark logo visible, as the Admin shell's
-   logo has (stewardship-admin.css). It adds no size. */
-.brand img, .fam-main img { background: light-dark(transparent, var(--text)); }
+/* An image in the parish's own content was drawn for light pages and
+   emails: in the dark scheme a light plate behind its transparent parts
+   keeps a dark image visible, as the parish's logo has
+   (stewardship-brand.css). It adds no size. */
+.fam-main img { background: light-dark(transparent, var(--text)); }
 /* Its light value, for a browser without light-dark() (UI-B-001,
-   test_browser_floor.py), as the Admin logo's plate has. */
+   test_browser_floor.py), as the logo's plate has. */
 @supports not (color: light-dark(#000, #fff)) {
-  .brand img, .fam-main img { background: transparent; }
+  .fam-main img { background: transparent; }
 }
 
 /* ---- Card pages: sign-in, refusals and status pages -------------------- */
@@ -74,7 +68,6 @@ html { background: var(--surface-subtle); }
   background: var(--surface);
   flex: none;
 }
-.fam-card .brand { flex-direction: column; gap: var(--s2); text-align: center; }
 .fam-card h1 { margin: var(--s5) 0 var(--s4); text-align: center; }
 .fam-card .fam-main > * + * { margin-top: var(--s4); }
 .fam-card .fam-main p { margin-bottom: 0; }

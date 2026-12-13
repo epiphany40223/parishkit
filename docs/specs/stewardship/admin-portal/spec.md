@@ -145,9 +145,10 @@ access with this account" page carries its own wording with the verified
 address, and the other refusal pages and the Family portal's pages are not
 about the address. The Admin login page does not show it
 either ([#2115](https://github.com/epiphany40223/parishkit/issues/2115)): it
-has only its heading, the Sign in with Google button and the Family campaign
-portal link, plus the ended-session notice when one applies and, in the
-local laptop environment, the test sign-in link steps. Rejected there: a
+has only the parish's logo and name (below), its heading, the Sign in with
+Google button and the Family campaign portal link, plus the ended-session
+notice when one applies and, in the local laptop environment, the test
+sign-in link steps. Rejected there: a
 collapsed "Having trouble signing in?" disclosure, which is still extra text
 when the refusal page already reaches anyone who fails to sign in. The
 guidance's wording is kept in one place in code
@@ -156,6 +157,23 @@ later leader email ([#1592](https://github.com/epiphany40223/parishkit/issues/15
 repeat it rather than restate it. The
 [leader sign-in guide](../../../guides/stewardship-leader-sign-in.md) is the
 same help for an Administrator to send to leaders.
+
+The sign-in page, its refusal pages, the local test sign-in and Open form's
+two pages, while no one is signed in, show the parish's logo and name at the
+top of their card, above the heading, as the Family sign-in card does
+([#3153](https://github.com/epiphany40223/parishkit/issues/3153)). They are
+the parish's public name and menu logo (with its tab icon, as on the
+sign-in page already), which every Family page already shows, from the
+same branding read the Admin menu and the Family pages make, cached for
+the request; nothing else about the parish, its campaign or its users
+appears before sign-in. Without a saved logo the name stands
+alone. Before setup has saved a parish, during a restore review, or when the
+settings cannot be read, the card is drawn without them, as before, and the
+page still opens. An outage refusal (`503`) reads nothing more, so it shows
+neither. The logo carries its drawn size in the page, so nothing moves while
+it loads ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)). A
+signed-in person's Open form pages have the menu, which already names the
+parish.
 
 Authentication itself is unchanged: Google is the only sign-in method.
 Rejected for v1 (default of #1593, which the Administrator may override

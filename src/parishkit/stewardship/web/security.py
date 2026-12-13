@@ -146,11 +146,22 @@ def login_denial(
     this response only, never into a URL, query string or cookie (#2116).
 
     ``branding`` is the parish name and logo for the header (#2597), the same
-    public values the Family sign-in page shows. The caller looks them up;
-    without them the header is neutral and nothing is read here.
+    public values the Family sign-in page shows. A Family caller looks them
+    up; without them the header is neutral and nothing is read here. An
+    Admin refusal's card names the parish too (#3153): its many callers have
+    no request, so it takes the request's own lookup
+    (``branding_context.request_branding``), which gives nothing when the
+    settings cannot be read. An outage (503) reads nothing more, so its card
+    is unbranded.
     """
     if kind not in DENIAL_KINDS:
         raise ValueError("Unsupported denial kind.")
+    if admin and branding is None and status != 503:
+        from parishkit.stewardship.accounts.branding_context import (
+            request_branding,
+        )
+
+        branding = request_branding()
     if kind == "no_access" and not (admin and account and csrf_token):
         raise ValueError("A no-access denial needs its verified account.")
     response = HttpResponse(
