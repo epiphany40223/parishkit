@@ -560,8 +560,12 @@ json() {
 # the first TIMES calls that begin with CALL, as Docker does when a one-off
 # is gone or on a network: a `rm` still removes the containers it finds.
 # FAKE_SLOW ("SECONDS CALL") makes each such call take that long.
+# FAKE_ONEOFF_NEW ("SECONDS CALL") is a one-off that cron creates just before
+# the full stop's first look, which lists it as created (#3132): it starts
+# just before the first later call that contains CALL, and lasts SECONDS.
 seconds() { cat "$FAKE_STATE/clock" 2>/dev/null || echo 0; }
 oneoff() {
+    [ ! -e "$FAKE_STATE/oneoff_removed" ] || return 1
     [ -n "${FAKE_ONEOFF-}" ] || [ "$(seconds)" -lt "$(
         cat "$FAKE_STATE/oneoff_ends" 2>/dev/null || echo "${FAKE_ONEOFF_ENDS:-0}")" ]
 }
@@ -588,6 +592,19 @@ fi
 if [ -n "${FAKE_ONEOFF_MID-}" ] && [[ "$*" == *" stop postgres valkey" ]] &&
     times mid "${FAKE_ONEOFF_MID% *}"; then
     echo $(($(seconds) + ${FAKE_ONEOFF_MID#* })) >"$FAKE_STATE/oneoff_ends"
+fi
+if [ -n "${FAKE_ONEOFF_NEW-}" ]; then
+    new=$FAKE_STATE/oneoff_new
+    if [ ! -e "$new" ]; then
+        [[ "$*" != "ps --all --filter "*"{{.ID}} {{.State}}"* ]] || {
+            echo created >"$new"
+            echo 99999 >"$FAKE_STATE/oneoff_ends"
+        }
+    elif [ "$(cat "$new")" = created ] && [[ "$*" == *"${FAKE_ONEOFF_NEW#* }"* ]]; then
+        echo running >"$new"
+        echo $(($(seconds) + ${FAKE_ONEOFF_NEW%% *})) >"$FAKE_STATE/oneoff_ends"
+    fi
+    FAKE_ONEOFF_STATE=$(cat "$new" 2>/dev/null)
 fi
 layout=$(cat "$FAKE_STATE/layout" 2>/dev/null || echo "${FAKE_LAYOUT_RUNNING-}")
 # run_host upper-cases the FAKE_* names it is given.
@@ -780,7 +797,21 @@ case "$*" in
         echo "id-caddy running caddy False"
         [ -e "$FAKE_STATE/web_removed" ] || echo "id-web exited web False"
         ! oneoff || echo "id-backup ${FAKE_ONEOFF_STATE:-running} backup-worker True" ;;
-    "rm id-"*) touch "$FAKE_STATE/postgres_removed" "$FAKE_STATE/web_removed" ;;
+    "stop --time 60")
+        echo "docker: 'docker stop' requires at least 1 argument" >&2
+        exit 1 ;;
+    "rm id-"*)
+        # As Docker does: it removes the others, and refuses one that runs.
+        touch "$FAKE_STATE/postgres_removed" "$FAKE_STATE/web_removed"
+        if [[ " $* " == *" id-backup "* ]] && oneoff; then
+            [ "${FAKE_ONEOFF_STATE:-running}" != running ] || {
+                echo "Error response from daemon: cannot remove container" \
+                    '"id-backup": container is running: stop the container' \
+                    "before removing or force remove" >&2
+                exit 1
+            }
+            touch "$FAKE_STATE/oneoff_removed"
+        fi ;;
     *" up --detach --wait postgres valkey")
         rm -f "$FAKE_STATE/postgres_removed"
         moved postgres
@@ -1350,8 +1381,9 @@ def run_host(
     # coreutils timeout is Linux-only here; the stand-in records each call in
     # `limited` and skips its options and runs the command, marked as
     # limited (FAKE_UNDER_TIMEOUT), unless the command contains
-    # FAKE_TIMEOUT: then it answers as an expired limit does, without
-    # running it. A one-off `docker compose run` that inherited the copy
+    # FAKE_TIMEOUT: then it answers as an expired limit does (with
+    # FAKE_TIMEOUT_STATUS, default 124), without running it. A one-off
+    # `docker compose run` that inherited the copy
     # lock's descriptors 8 or 9 is recorded in held-fds (#235).
     if not real_timeout:
         executable_stub(
@@ -1362,7 +1394,8 @@ def run_host(
             "{ [ -e /dev/fd/8 ] || [ -e /dev/fd/9 ]; }; "
             'then echo "$*" >>"$FAKE_STATE/held-fds"; fi; '
             'if [ -n "$FAKE_TIMEOUT" ] && [[ "$*" == *"$FAKE_TIMEOUT"* ]]; then '
-            'echo "timeout $*" >>"$FAKE_LOG"; exit 124; fi; '
+            'echo "timeout $*" >>"$FAKE_LOG"; '
+            'exit "${FAKE_TIMEOUT_STATUS:-124}"; fi; '
             "export FAKE_UNDER_TIMEOUT=1; "
             'while [[ $1 == -* ]]; do shift; done; shift; exec "$@"',
         )
@@ -5966,8 +5999,9 @@ def full_stops(tmp_path, *, mode="upgrade", resumed=False, status=0, done=None, 
     Either step 3's, for a moved PostgreSQL image, or with `resumed` the one
     that finishes an earlier run's, which left postgres down. Checks that no
     call ever named the one-off container, and that the full stop stopped
-    the stores `done` times. Only a leftover that never started is named,
-    since the full stop removes it. Returns the calls, the output and the log.
+    the stores `done` times. Only one that the full stop's first look takes
+    for finished is named, and only to remove it, never to stop it (#3132).
+    Returns the calls, the output and the log.
     """
     runs = {"down": "postgres", "web_down": 1} if resumed else {}
     calls, output, _ = run_host(
@@ -5977,9 +6011,14 @@ def full_stops(tmp_path, *, mode="upgrade", resumed=False, status=0, done=None, 
         **{"run_postgres": OLD_POSTGRES, **runs, **fake},
     )
     assert ("Finishing the full stop an earlier run began" in output) is resumed
-    leftover = fake.get("oneoff_state") == "created" and "race" in fake
+    leftover = (
+        (fake.get("oneoff_state") == "created" and "race" in fake)
+        or fake.get("oneoff_state") == "exited"
+        or "oneoff_new" in fake
+    )
     assert has_call(calls, "rm id-postgres id-valkey id-web id-backup") is leftover
-    assert has_call(calls, "id-backup") is leftover
+    named = [call for call in calls if "id-backup" in call]
+    assert bool(named) is leftover and all(" rm id-" in f" {c}" for c in named)
     if done is not None:
         assert len([call for call in calls if FULL_STOP in call]) == done
     log = next((tmp_path / "logs").glob(f"stewardship-{mode}-*.log")).read_text()
@@ -6126,6 +6165,82 @@ def test_a_one_off_that_changes_during_the_full_stop_is_tried_again(
     # What the first try removed is not named again.
     assert len([c for c in calls if c.startswith("rm id-")]) == 1
     assert SAME_IMAGES in output
+
+
+@pytest.mark.parametrize(
+    ("call", "resumed"),
+    [
+        (" stop postgres valkey", False),
+        (" stop postgres valkey", True),
+        ("stop --time 60 id-", False),
+        ("rm id-", False),
+    ],
+)
+def test_a_one_off_created_at_the_first_look_is_left_to_run(tmp_path, call, resumed):
+    """#3132: cron creates one at that instant, and it starts soon after.
+
+    It is never sent a `docker stop`. Docker refuses to remove it, the second
+    look says that it runs, and the full stop waits for it and is repeated.
+    """
+    calls, output, _ = full_stops(
+        tmp_path, resumed=resumed, oneoff_new=f"9 {call}", done=2
+    )
+    assert (
+        AGAIN.format(2) + "    | FAILED: removing the containers (exit 1):\n"
+        '    |     | Error response from daemon: cannot remove container "id-backup": '
+        "container is running: stop the container before removing or force remove\n"
+        "    | One-off containers of stewardship are still running "
+        "(backup-worker); postgres and valkey are stopped.\n"
+        "    waiting up to 120" + WAITING
+    ) in output
+    # The second try had nothing left to stop or to remove.
+    assert len([c for c in calls if c.startswith(("stop ", "rm "))]) == 2
+    assert len([call for call in calls if START_STORES in call]) == 1
+    assert SAME_IMAGES in output
+
+
+@pytest.mark.parametrize(
+    "fake",
+    [{"oneoff": 1, "oneoff_state": "exited"}, {"oneoff_new": "9 never"}],
+    ids=["finished", "never started"],
+)
+def test_a_one_off_that_does_not_run_is_removed_but_not_stopped(tmp_path, fake):
+    """One that finished long ago, or never started, costs nothing (#3132)."""
+    calls, output, _ = full_stops(tmp_path, done=1, **fake)
+    assert first(calls, "stop --time 60 id-postgres id-valkey id-web") < first(
+        calls, "rm id-postgres id-valkey id-web id-backup"
+    )
+    assert WAITING not in output and "one-off" not in output
+    assert SAME_IMAGES in output
+
+
+def test_a_finished_one_off_left_alone_is_removed_without_a_stop(tmp_path):
+    """The second try finds only that one: there is nothing to stop (#3132)."""
+    calls, output, _ = full_stops(
+        tmp_path, oneoff=1, oneoff_state="exited", race="1 rm id-", done=2
+    )
+    assert len([c for c in calls if c.startswith("stop ")]) == 1
+    assert [c for c in calls if c.startswith("rm ")][1:] == ["rm id-backup"]
+    assert SAME_IMAGES in output
+
+
+@pytest.mark.parametrize("expired", [124, 137])
+def test_an_expired_removal_is_not_tried_again_for_a_one_off(tmp_path, expired):
+    """A Docker that hangs is not asked again, whatever runs (#3132).
+
+    137 is a `docker rm` that ignored TERM and was killed.
+    """
+    calls, output, _ = full_stops(
+        tmp_path,
+        oneoff_new="9 stop --time 60 id-",
+        timeout="rm id-",
+        timeout_status=expired,
+        status=1,
+        done=1,
+    )
+    assert "TIMEOUT: removing the containers killed after" in output
+    assert len([call for call in calls if LOOK in call]) == 1
+    assert "One-off containers of" not in output and FIX_IT in output
 
 
 def test_the_third_try_of_the_full_stop_may_succeed(tmp_path):
