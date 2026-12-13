@@ -1,5 +1,9 @@
 """Only run database tests with the explicit disposable PostgreSQL profile."""
 
+import json
+import re
+from pathlib import Path
+
 import pytest
 from django.conf import settings
 
@@ -12,6 +16,33 @@ from .response_builders import (  # noqa: F401
 from .schema_leak_guard import SchemaGuard, schema_connection
 from .schema_leak_guard import failure as schema_leak_failure
 from .template_use import recording as template_recording
+
+BREAK_MARKER = re.compile(r"BREAK-3159-\d\d|break_3159_\d\d")
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_makereport(item, call):
+    """Record each failed phase with the deliberate breaks its text names.
+
+    Only on the branch of #3159's deliberate breaks: one JSON line per
+    failed phase, beside the partition's receipt and in the job log.
+    """
+    report = yield
+    if report.failed:
+        texts = [report.longreprtext, *(text for _, text in report.sections)]
+        line = json.dumps(
+            {
+                "test": item.nodeid,
+                "when": report.when,
+                "markers": sorted(set(BREAK_MARKER.findall("\n".join(texts)))),
+                "error": str(getattr(call.excinfo, "value", ""))[:300],
+            }
+        )
+        if evidence := item.config.getoption("--ci-evidence", default=None):
+            with Path(f"{evidence}.breaks").open("a", encoding="utf-8") as stream:
+                stream.write(f"{line}\n")
+        _say(item.config, f"BREAK_FAILURE {line}")
+    return report
 
 
 @pytest.fixture(params=["force_custom_plan", "force_generic_plan"])

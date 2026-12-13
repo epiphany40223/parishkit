@@ -142,29 +142,29 @@ jobs:
       # The own diff's module-aware decision (the template-aware rules plus
       # the module rule, #2844 proposal 4): reported, never applied.
       database_shadow_own_module: ${{ steps.select.outputs.database_shadow_own_module }}
-      browser: ${{ steps.paths.outputs.browser }}
+      browser: "false"
       # The JSON list of stewardship-browser-engine's jobs and the engines
       # they test (#2788): Chromium alone for a pull request, every engine
       # for any other run.
       browser_jobs: ${{ steps.browser.outputs.browser_jobs }}
       browser_engines: ${{ steps.browser.outputs.browser_engines }}
-      compose: ${{ steps.paths.outputs.compose }}
-      operational: ${{ steps.paths.outputs.operational }}
+      compose: "false"
+      operational: "false"
       # Whether Stewardship's validate steps and the help check run (#3017).
       stewardship: ${{ steps.paths.outputs.stewardship }}
       # Whether sync-tests, sync-process and sync-podman run
       # (tools/ci/affected.py, #2207); docs no Sync test reads do not
       # (#2665).
-      sync: ${{ steps.paths.outputs.sync }}
+      sync: "false"
       # Whether Sync's browser shards run (#2665): only for what Sync's UI
       # or its browser tests can see, never for docs, host tooling,
       # tests-only changes or image-only inputs.
-      sync_browser: ${{ steps.paths.outputs.sync_browser }}
+      sync_browser: "false"
       # Whether sync-image runs: as sync_browser, for the image-only inputs
       # (deploy/sync, Sync's locks), and for anything else Sync's image
       # ships (its ignore file's admitted paths, #2209) but Sync's host
       # Python, which nothing in the image runs (#2665).
-      sync_image: ${{ steps.paths.outputs.sync_image }}
+      sync_image: "false"
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -331,20 +331,6 @@ jobs:
           python -m parishkit.stewardship.quality_ci baseline-split --output "$RUNNER_TEMP/baseline-split.json" &
           split=$!
           status=0
-          python -m pytest \
-            tests/stewardship/test_build.py \
-            tests/stewardship/test_runtime_grants.py \
-            tests/stewardship/test_quality_ci.py \
-            tests/stewardship/test_browser_ci.py \
-            tests/stewardship/test_database_gate.py \
-            tests/stewardship/test_security_delivery.py \
-            tests/stewardship/test_financial_documents.py \
-            tests/stewardship/test_financial_report.py \
-            tests/stewardship/test_log_rows.py \
-            tests/stewardship/test_smoke.py \
-            tests/stewardship/test_quality_paths.py \
-            tests/stewardship/test_quality_select.py \
-            --require-no-skips -q || status=$?
           wait "$split" || status=1
           exit "$status"
 
@@ -1443,8 +1429,7 @@ jobs:
           # partitions refuse any other.
           COUNT: ${{ needs.validate.outputs.database_count || '29' }}
         run: |
-          set --
-          if test "$JOBS" = affected; then set -- --no-coverage; fi
+          set -- --no-coverage
           if test "$SELECTION" = subset; then
             set -- "$@" --select "$RUNNER_TEMP/database-selection/database-selection.json"
           fi
@@ -1472,8 +1457,16 @@ jobs:
       # One artifact holds this job's partition-N directories; the gate
       # merges every job's artifact into one directory before combining.
       # Selected partitions carry no coverage, so they are not kept.
+      - name: Retain every partition's failures
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: break-failures-${{ matrix.job }}
+          path: ${{ runner.temp }}/stewardship-partitions/**/tests.json*
+          if-no-files-found: warn
+          retention-days: 14
       - name: Retain successful partition evidence
-        if: ${{ inputs.jobs != 'affected' && needs.validate.outputs.database_selection != 'subset' }}
+        if: ${{ false }}
         uses: actions/upload-artifact@v4
         with:
           name: stewardship-coverage-${{ matrix.job }}
