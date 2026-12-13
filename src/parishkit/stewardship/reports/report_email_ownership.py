@@ -72,6 +72,22 @@ def report_held(campaign_id, scope, *, gated, catching_up):
     )
 
 
+def waits_for_start(scope):
+    """Whether scheduled report emails wait for a Testing draft's start.
+
+    A Testing report runs in the campaign's rehearsal, which once existed
+    only from the start, so the schedule sent nothing earlier. The rehearsal
+    now exists before the start, for trying the Family form (#3143), and
+    must not start the schedule with it. Only the schedule waits: a report
+    someone sends now, as a test is, goes at once, and Production's reports
+    may still send before the start (decision 9).
+    """
+    return (
+        scope.runtime.mode == "testing"
+        and scope.instant < scope.campaign.active_configuration.starts_at
+    )
+
+
 def report_scope(campaign_id):
     """The locked current scope and Testing epoch a report send runs in.
 
@@ -383,6 +399,8 @@ class ReportEmailProducer:
             scope, epoch = snapshot_report_scope(settings)
         except PermissionError:
             return ()
+        if waits_for_start(scope):
+            return ()
         if self._due(settings.campaign_id, scope, epoch) is None:
             return ()
         guard.check()
@@ -393,6 +411,8 @@ class ReportEmailProducer:
             try:
                 scope, epoch = report_scope(campaign_id)
             except PermissionError:
+                return ()
+            if waits_for_start(scope):
                 return ()
             definition = self._due(campaign_id, scope, epoch)
             if definition is None:

@@ -243,13 +243,20 @@ class CampaignFacts:
 
 
 def portal_admitted(facts: CampaignFacts, now: datetime) -> bool:
-    """Gate exactly by dates even when persisted start/close processing lags."""
+    """Gate exactly by dates even when persisted start/close processing lags.
+
+    Production admits the campaign within its dates. Testing admits the
+    current draft at any time before its end, so Staff can try the Family
+    form in the weeks before the start (#3143); go-live deletes the answers.
+    This opens the portal only: scheduled Testing mail still waits for the
+    start (``campaign_work_admitted`` and planning's own window).
+    """
     within = facts.interval.contains(now)
-    if not facts.current or facts.restore_required or not within:
+    if not facts.current or facts.restore_required:
         return False
     if facts.mode is Mode.TESTING:
-        return facts.state is State.DRAFT
-    return facts.state in {State.SCHEDULED, State.ACTIVE}
+        return facts.state is State.DRAFT and now < facts.interval.end
+    return within and facts.state in {State.SCHEDULED, State.ACTIVE}
 
 
 def staff_entry_admitted(facts: CampaignFacts, now: datetime) -> bool:
@@ -259,9 +266,10 @@ def staff_entry_admitted(facts: CampaignFacts, now: datetime) -> bool:
     end has passed, closed or not yet processed: Staff can always enter or
     replace a Family's response for the current campaign once it has begun,
     with no cutoff. In Testing it is exactly the portal's admission (the
-    current draft within its dates, #205), so Open form works there too. An
-    archived (or later) campaign stays refused, and so does a campaign that
-    has not started. Families' own codes and links never use this; only the
+    current draft until its end, #205 and #3143), so Open form works there
+    too. An archived (or later) campaign stays refused, and so does a
+    Production campaign that has not started. Families' own codes and links
+    never use this; only the
     hand-off's sign-in and the Family session it creates do
     (``family_authentication._scope``).
     """
@@ -337,7 +345,9 @@ def campaign_work_admitted(facts: CampaignFacts, now: datetime, kind: CampaignWo
             State.CLOSED,
             State.ARCHIVED,
         }
-    if not portal_admitted(facts, now):
+    # The portal opens a Testing draft before its start (#3143); ordinary
+    # work, a rehearsal's included, always waits for it.
+    if now < facts.interval.start or not portal_admitted(facts, now):
         return False
     if kind is CampaignWorkKind.REHEARSAL:
         return facts.mode is Mode.TESTING

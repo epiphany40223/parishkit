@@ -21,7 +21,8 @@ BEGIN
              AND NOT r.restore_review_required AND NOT population.go_live_gate
              AND NOT population.population_dirty AND population.rehearsal_epoch_id IS NULL
              AND population.source_generation=source.generation
-             AND public.stewardship_campaign_now_v1()>=p.starts_at
+             -- A Testing draft's rehearsal exists before its start too
+             -- (#3143): scheduled mail keeps its own start check.
              AND public.stewardship_campaign_now_v1()<p.ends_at
              AND NOT EXISTS (SELECT 1 FROM public.stewardship_campaign_work_gate
                  WHERE campaign_id=c.id AND state<>'released')

@@ -29,6 +29,24 @@ RETURNS text LANGUAGE sql IMMUTABLE SET search_path TO pg_catalog, public, pg_te
         WHEN 'report_email_recipients' THEN 'stewardship_report_email_recipient'
         WHEN 'report_email_snapshots' THEN 'stewardship_report_email_snapshot'
         WHEN 'report_email_fact_pins' THEN 'stewardship_fact_pin'
+        WHEN 'proposal_reviews' THEN 'stewardship_proposal_review'
+        WHEN 'proposal_resolutions' THEN 'stewardship_proposal_resolution'
+        WHEN 'added_member_links' THEN 'stewardship_added_member_link'
+        WHEN 'refresh_checks' THEN 'stewardship_refresh_check'
+        WHEN 'census_additions' THEN 'stewardship_census_addition'
+        WHEN 'census_addition_resolutions' THEN 'stewardship_census_addition_resolution'
+        WHEN 'ministry_revisions' THEN 'stewardship_ministry_revision'
+        WHEN 'ministry_roster_entries' THEN 'stewardship_ministry_roster_entry'
+        WHEN 'pledge_reviews' THEN 'stewardship_pledge_review'
+        WHEN 'pledge_refresh_checks' THEN 'stewardship_pledge_refresh_check'
+        WHEN 'pledge_open_checks' THEN 'stewardship_pledge_open_check'
+        WHEN 'limitation_reviews' THEN 'stewardship_limitation_review'
+        WHEN 'information_items' THEN 'stewardship_additional_information'
+        WHEN 'information_revisions' THEN 'stewardship_information_revision'
+        WHEN 'publication_plans' THEN 'stewardship_publication_plan'
+        WHEN 'publication_entities' THEN 'stewardship_publication_entity'
+        WHEN 'publication_fields' THEN 'stewardship_publication_field'
+        WHEN 'review_runs' THEN 'stewardship_review_run'
         ELSE NULL END
 $$;
 REVOKE ALL ON FUNCTION public.stewardship_cleanup_relation_v1(text) FROM PUBLIC;
@@ -154,10 +172,35 @@ BEGIN
             -- A report email's snapshot (#1786) goes after its recipients.
             WHEN 'report_email_snapshots' THEN NOT EXISTS (
                 SELECT 1 FROM public.stewardship_report_email_recipient WHERE snapshot_id=i.target_id)
+            -- A proposal and a Ministry request go after every review,
+            -- follow-up and ParishSoft plan record made from them (#3151).
             WHEN 'proposals' THEN NOT EXISTS (
                 SELECT 1 FROM public.stewardship_proposed_change WHERE superseded_by_id=i.target_id)
+                AND NOT EXISTS (SELECT 1 FROM public.stewardship_proposal_review WHERE proposal_id=i.target_id)
+                AND NOT EXISTS (SELECT 1 FROM public.stewardship_proposal_resolution WHERE proposal_id=i.target_id)
+                AND NOT EXISTS (SELECT 1 FROM public.stewardship_added_member_link WHERE proposal_id=i.target_id)
+                AND NOT EXISTS (SELECT 1 FROM public.stewardship_refresh_check WHERE proposal_id=i.target_id)
+                AND NOT EXISTS (SELECT 1 FROM public.stewardship_census_addition WHERE in_place_of_id=i.target_id)
+                AND NOT EXISTS (SELECT 1 FROM public.stewardship_publication_field WHERE proposal_id=i.target_id)
             WHEN 'ministry_requests' THEN NOT EXISTS (
                 SELECT 1 FROM public.stewardship_ministry_request WHERE superseded_by_id=i.target_id)
+                AND NOT EXISTS (SELECT 1 FROM public.stewardship_ministry_request WHERE added_in_place_of_id=i.target_id)
+                AND NOT EXISTS (SELECT 1 FROM public.stewardship_ministry_revision WHERE request_id=i.target_id)
+                AND NOT EXISTS (SELECT 1 FROM public.stewardship_ministry_roster_entry WHERE request_id=i.target_id)
+                AND NOT EXISTS (SELECT 1 FROM public.stewardship_refresh_check WHERE request_id=i.target_id)
+            WHEN 'pledge_reviews' THEN NOT EXISTS (
+                SELECT 1 FROM public.stewardship_pledge_refresh_check WHERE review_id=i.target_id)
+            WHEN 'census_additions' THEN NOT EXISTS (
+                SELECT 1 FROM public.stewardship_census_addition_resolution WHERE addition_id=i.target_id)
+            WHEN 'information_items' THEN NOT EXISTS (
+                SELECT 1 FROM public.stewardship_information_revision WHERE item_id=i.target_id)
+                AND NOT EXISTS (SELECT 1 FROM public.stewardship_additional_information WHERE replacement_id=i.target_id)
+            WHEN 'publication_entities' THEN NOT EXISTS (
+                SELECT 1 FROM public.stewardship_publication_field WHERE entity_id=i.target_id)
+                AND NOT EXISTS (SELECT 1 FROM public.stewardship_publication_outcome WHERE entity_id=i.target_id)
+            WHEN 'publication_plans' THEN NOT EXISTS (
+                SELECT 1 FROM public.stewardship_publication_entity WHERE plan_id=i.target_id)
+                AND NOT EXISTS (SELECT 1 FROM public.stewardship_publication_confirmation WHERE plan_id=i.target_id)
             WHEN 'outbox_renders' THEN NOT EXISTS (
                 SELECT 1 FROM public.stewardship_outbox_message WHERE render_id=i.target_id)
                 AND NOT EXISTS (SELECT 1 FROM public.stewardship_outbox_event WHERE render_id=i.target_id)
@@ -178,6 +221,10 @@ BEGIN
                 AND NOT EXISTS (SELECT 1 FROM public.stewardship_source_pin WHERE parent_kind='submission' AND parent_id=i.target_id)
                 AND NOT EXISTS (SELECT 1 FROM public.stewardship_submission WHERE prior_submission_id=i.target_id)
                 AND NOT EXISTS (SELECT 1 FROM public.stewardship_family_form_baseline WHERE prior_submission_id=i.target_id)
+                AND NOT EXISTS (SELECT 1 FROM public.stewardship_additional_information WHERE submission_id=i.target_id)
+                AND NOT EXISTS (SELECT 1 FROM public.stewardship_pledge_review WHERE submission_id=i.target_id)
+                AND NOT EXISTS (SELECT 1 FROM public.stewardship_pledge_open_check WHERE submission_id=i.target_id)
+                AND NOT EXISTS (SELECT 1 FROM public.stewardship_limitation_review WHERE submission_id=i.target_id)
             WHEN 'occurrences' THEN NOT EXISTS (
                 SELECT 1 FROM public.stewardship_occurrence_transition WHERE occurrence_id=i.target_id)
                 AND NOT EXISTS (SELECT 1 FROM public.stewardship_recovery_replacement

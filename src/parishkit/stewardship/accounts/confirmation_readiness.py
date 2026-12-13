@@ -6,6 +6,7 @@ from dataclasses import asdict, dataclass, replace
 from datetime import datetime
 from uuid import UUID
 
+from parishkit.stewardship.campaigns.cleanup_catalog import any_testing_record_left
 from parishkit.stewardship.campaigns.confirmation_models import ActivationImpactRevision
 from parishkit.stewardship.campaigns.credential_models import (
     FamilyAccessTokenGeneration,
@@ -124,6 +125,10 @@ def collect_readiness(request, service, campaign_id, transition_id, generation_i
         .exists()
     ):
         problems.append("other_campaign_live")
+    # Nothing made in Testing goes live (#3151): a Testing record made after
+    # cleanup finished refuses Production until a new go-live deletes it.
+    if any_testing_record_left(campaign_id):
+        problems.append("testing_records_left")
     receipts = _receipts(integration_records(document), problems)
     interval = scope.campaign.active_configuration
     target = "scheduled" if scope.instant < interval.starts_at else "active"

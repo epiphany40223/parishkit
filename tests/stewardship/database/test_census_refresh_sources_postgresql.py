@@ -28,6 +28,7 @@ from parishkit.stewardship.workflows.models import RefreshCheck
 from ..policy_factory import address as rule
 from ..source_samples import TODAY
 from .campaign_builders import change
+from .earlier_guards import put_back_delete_guards
 from .response_builders import (
     activate_response_service,
     answers_for,
@@ -442,8 +443,10 @@ def _own_bodies():
 def test_do_block_refuses_the_old_definitions(db):
     """The closing check passes as installed and raises once the guard is put
     back to 0132's body, its trigger is disabled, or the source function is
-    made SECURITY DEFINER. Each runs on 0137's own bodies, rolled back."""
+    made SECURITY DEFINER. Each runs on 0137's own bodies and the guard's
+    DELETE (0232, #3151, moved it), rolled back."""
     with transaction.atomic(), connection.cursor() as cursor:
+        put_back_delete_guards(cursor)
         for statement in _own_bodies():
             cursor.execute(statement)
         cursor.execute(_check())
@@ -466,6 +469,7 @@ def test_do_block_refuses_the_old_definitions(db):
             transaction.atomic(),
             connection.cursor() as cursor,
         ):
+            put_back_delete_guards(cursor)
             for own in _own_bodies():
                 cursor.execute(own)
             cursor.execute(statement)

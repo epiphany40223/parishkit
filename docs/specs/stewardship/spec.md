@@ -245,8 +245,9 @@ A campaign moves through `draft`, `scheduled`, `active` and `closed`. State
 transitions are explicit and audited, although entering `active` and `closed`
 is driven by the configured local dates once the campaign is live. The sole
 portal exception is a Testing rehearsal against the current `draft` campaign
-during that campaign's resolved date interval; it does not change lifecycle
-state or admit Production background work.
+until that campaign's end, before its start too
+([Testing use of real credentials](architecture/spec.md#testing-use-of-real-credentials));
+it does not change lifecycle state or admit Production background work.
 
 1. **Draft**: configuration is editable and Testing mode is mandatory. Creation
    must satisfy the complete

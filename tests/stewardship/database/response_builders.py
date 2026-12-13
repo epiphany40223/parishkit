@@ -49,6 +49,24 @@ def live_response_service(response_service):
     return activate_response_service(response_service)
 
 
+def schedule_production(campaign):
+    """Activate the draft before its start, so Production waits for the date."""
+    from parishkit.stewardship.campaigns.lifecycle import Action
+    from parishkit.stewardship.campaigns.rehearsals import (
+        cleanup_rehearsal,
+        invalidate_rehearsal,
+    )
+
+    from .campaign_builders import command
+
+    epoch = invalidate_rehearsal(campaign_id=campaign.pk, admit=lambda *args: True)
+    while cleanup_rehearsal(epoch):
+        pass
+    command(campaign, uuid4(), Action.ACTIVATE)
+    campaign.refresh_from_db()
+    assert campaign.state == "scheduled"
+
+
 def activate_response_service(harness):
     """Activate a prepared synthetic campaign through its actual lifecycle owner."""
     from parishkit.stewardship.campaigns.lifecycle import Action

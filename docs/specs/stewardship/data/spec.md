@@ -2930,7 +2930,9 @@ policies defined by operations (for exports,
 
 The two exceptions are:
 
-- test responses, Testing [Family engagement](#family-engagement) rows and
+- test responses, every record made from one
+  ([Testing records deleted at go-live](#testing-records-deleted-at-go-live)),
+  Testing [Family engagement](#family-engagement) rows and
   their sensitive audit payloads are deleted in bounded batches during the
   gated Production-transition cleanup phase; and
 - `testing_override` outbox rows and sensitive delivery audit payloads are
@@ -2953,3 +2955,47 @@ year; removal keeps a non-sensitive tombstone (see
 
 No foreign-key cascade may accidentally remove shared parish/integration
 configuration, another campaign, current Portal users, or backup metadata.
+
+### Testing records deleted at go-live
+
+In Testing, staff try the review pages on Testing answers
+([#3151](https://github.com/epiphany40223/parishkit/issues/3151)). Every
+record a review, follow-up or ParishSoft update could make from a Testing
+answer is therefore Testing detail, and the go-live cleanup inventories and
+deletes it with the answer it came from, so nothing made in Testing
+reaches Production. It is selected through what it was made from:
+
+- **From a Testing submission:** its census changes and Ministry requests
+  (as before), its pledge reviews and their refresh checks, its pledge
+  open checks, its Limitations reviews, and its Additional information item
+  with that item's follow-up history.
+- **From a Testing census change:** its reviews and resolutions, an added
+  Member's ParishSoft link, a refresh's checks, the fields of a ParishSoft
+  update plan that name it, and a parish-added change made in its place.
+- **From a Testing Ministry request:** its follow-up history, roster entries
+  and a refresh's checks, and a Ministry request added in its place.
+- **Records with no answer of their own:** a parish-added census change
+  (and its later steps) is Testing while its Family has no live submission,
+  because SQL admits a live one only beside a live submission; a ParishSoft
+  update plan made in Testing mode (it records the mode and is never
+  confirmed) goes with its entities and fields; and a review wizard run of
+  the campaign goes too, since only a Testing draft is ever cleaned up and a
+  draft has no live answer to start one on.
+
+A live record never hangs off a Testing one, so the selection never reaches
+a live, operational or other-campaign row. The cleanup deletes each record
+before what it was made from. These records are append-only: only the
+cleanup worker's checkpoint may delete one, and only a record its batch
+planned from this inventory; every other delete is refused as before.
+Python's inventory and SQL's (`stewardship_cleanup_inventory_v1`) are the
+same selection, compared exactly when the manifest is sealed. Cleanup
+completes only when SQL's selection is empty, and Confirm Production asks
+again whether a Testing answer or any record made from one is left
+([Go live page](../admin-portal/spec.md#go-live-page)), so one made after
+cleanup refuses Production until a new go-live deletes it.
+
+Report figures and report and Ministry leader emails count live answers only
+until #3151's reporting slice, which gives Testing figures a mode of their
+own and adds them here. An export made in Testing is not in the inventory:
+its file and saved capture end with its download window
+([point-in-time exports](../operations/spec.md#point-in-time-exports)).

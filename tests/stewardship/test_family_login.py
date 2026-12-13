@@ -106,8 +106,9 @@ def test_other_not_open_pages_keep_their_notice():
 
 
 def _lifecycle(monkeypatch, now, name="2055 Stewardship Renewal", state="active"):
-    """``unavailable_page`` for a stand-in campaign open in January 2055,
-    read at ``now``, with no parish content and no database."""
+    """``unavailable_page`` for a stand-in Production campaign open in
+    January 2055, read at ``now``, with no parish content and no database
+    (a Testing draft has no before-start page, #3143)."""
     definition = SimpleNamespace(
         name=name,
         configuration_id=1,
@@ -117,6 +118,7 @@ def _lifecycle(monkeypatch, now, name="2055 Stewardship Renewal", state="active"
     )
     campaign = SimpleNamespace(state=state, active_configuration=definition)
     configuration = SimpleNamespace(
+        mode="production",
         current_campaign=campaign,
         active_configuration=SimpleNamespace(parish=None),
     )

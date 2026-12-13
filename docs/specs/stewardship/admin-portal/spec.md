@@ -6620,7 +6620,10 @@ Going live is a dedicated workflow, not a toggle. It requires:
 - Testing email not paused
   ([Pause and resume in Testing](#pause-and-resume-in-testing)), so the
   campaign enters Production unpaused;
-- a cleanup inventory of all Testing submissions/workflows, sensitive test
+- a cleanup inventory of all Testing submissions/workflows, every record a
+  review, follow-up or ParishSoft update could make from them
+  ([Testing records deleted at go-live](../data/spec.md#testing-records-deleted-at-go-live)),
+  sensitive test
   audit payloads, Testing outbox detail, Testing
   [Family engagement](../data/spec.md#family-engagement) rows, and Testing
   ScheduleOccurrence/ScheduleFulfillment rows, with exact submission,
@@ -6772,11 +6775,13 @@ prepared with that Family's real code and link, which keep working
 after go-live
 ([Testing use of real credentials](../architecture/spec.md#testing-use-of-real-credentials)),
 carries the Testing banner and goes only to the
-Testing recipient. It needs the campaign's current rehearsal, which exists once
-the campaign dates include today and the source population is current, and
+Testing recipient. It works before the campaign starts too. It needs the
+campaign's current rehearsal, which the scheduler makes by itself within a few
+minutes while the campaign's end has not passed and the source population is
+current, and
 the campaign's Family links, and the page says which is missing. Without
 the rehearsal it says "This campaign's Testing rehearsal has not started
-yet", which starts by itself. Without the links it says "This campaign's
+yet", and what it waits for. Without the links it says "This campaign's
 Family links are not made yet, so no Family test can be sent. A full
 ParishSoft refresh makes them.", with a **Refresh from ParishSoft** link,
 and the unavailable Send gives the same reason
@@ -6785,7 +6790,8 @@ At most ten such sends are in progress per campaign. It creates and
 satisfies no scheduled occurrence or fulfillment, does not satisfy the
 readiness check,
 cannot be resent, and is deleted by Testing cleanup like all other Testing mail.
-It does not open the portal outside the campaign dates.
+Its code and link open the Family form, with the Testing banner, until the
+campaign's end.
 A stale confirmation is refused with a page that says nothing was sent. After a
 send, the page confirms how many tests were requested and refreshes their
 status while any is still on its way. A test waiting behind another Testing
@@ -6952,7 +6958,10 @@ outcome.
      ("The campaign becomes active at once and about 1,031 Family emails are
      sent." or "The campaign is scheduled to start Sat, Nov 7, 9:00 AM;
      nothing is sent until then."); the Family and Admin mail counts and
-     the Testing cleanup counts are in one
+     the Testing cleanup counts (the total and one count per kind of
+     record, the
+     [review records made from Testing answers](../data/spec.md#testing-records-deleted-at-go-live)
+     included) are in one
      [disclosure](../ui-conventions/spec.md#disclosures). Primary: **Check
      readiness and public web address**, which runs the DNS and origin
      check and shows its result in place, beside the button.
@@ -7104,7 +7113,16 @@ outcome.
      (another campaign is live, live mail is uncertain, an integration
      check is out of date): "Something needs attention before going live."
      with one line each and a link to the page that fixes it, as on Check.
-     No primary.
+     No primary. One of them is the final Testing check
+     ([#3151](https://github.com/epiphany40223/parishkit/issues/3151)):
+     the step and Confirm Production's final transaction, under the work
+     lock, ask again whether a Testing answer or any record made from one
+     ([Testing records deleted at go-live](../data/spec.md#testing-records-deleted-at-go-live))
+     is left. One made after cleanup finished
+     is the line "Testing records were made after the Testing data was
+     deleted. Stop go-live, then start it again, so they are deleted
+     too." with no link: the step's own Stop go-live is the way on, and a
+     new Start inventories and deletes them.
    - **Campaign closed** while waiting: "The campaign has ended, so it cannot
      go live." No primary; the line adds "Stop go-live, then review the
      campaign dates on Check." Prepare shows the same state if the campaign

@@ -358,6 +358,11 @@ every schedule review does
 ([#1464](https://github.com/epiphany40223/parishkit/issues/1464)). A
 one-time send may be before the campaign starts, during it or after it ends,
 until the campaign is archived (decision 9). Its slot key is its date.
+While the campaign is a Testing draft, a scheduled report email due before
+the campaign starts waits for the start
+(`report_email_ownership.waits_for_start`,
+[Testing use of real credentials](../architecture/spec.md#testing-use-of-real-credentials));
+a test send and **Send now** do not.
 
 ### Repeating sends
 

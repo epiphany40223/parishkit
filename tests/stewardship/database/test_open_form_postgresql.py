@@ -281,10 +281,9 @@ def test_open_form_opens_a_testing_session_before_go_live(response_service, goog
 def test_open_form_in_testing_needs_the_portal_to_admit_testing_sign_ins(
     response_service, google
 ):
-    """Outside the draft's dates, or without a rehearsal, nothing opens, even
-    with a hand-off made while it still could."""
-    from datetime import timedelta
-
+    """After the draft's end, or without a rehearsal, nothing opens, even with
+    a hand-off made while it still could. Before its start the form opens
+    (test_testing_before_start_postgresql.py)."""
     from .campaign_builders import campaign_clock
 
     harness = response_service
@@ -294,7 +293,7 @@ def test_open_form_in_testing_needs_the_portal_to_admit_testing_sign_ins(
     dates = harness.campaign.active_configuration
     _, secret = open_form(admin, family.pk)
     assert secret
-    with campaign_clock(dates.starts_at - timedelta(days=1)):
+    with campaign_clock(dates.ends_at):
         assert redeem(admin, secret).status_code == 403
     _, secret = open_form(admin, family.pk)
     assert secret
@@ -335,16 +334,15 @@ def refused_with(browser, family, sentence):
     assert event.auditcontext.context == {"outcome": "denied"}
 
 
-@pytest.mark.parametrize("service", ["response_service", "live_response_service"])
-def test_open_form_says_why_until_the_campaign_starts(service, request, google):
-    """#3142: before the start, in Testing and in Production alike, every page
-    and the POST give the campaign's start date; from the start on, each works.
+def test_open_form_says_why_until_the_campaign_starts(live_response_service, google):
+    """#3142: before the start in Production, every page and the POST give the
+    campaign's start date; from the start on, each works.
     """
     from datetime import timedelta
 
     from .campaign_builders import campaign_clock
 
-    harness = request.getfixturevalue(service)
+    harness = live_response_service
     family = FamilyCampaign.objects.get(campaign=harness.campaign, family_duid=1)
     admin, _ = signed_in()
     dates = harness.campaign.active_configuration
@@ -363,6 +361,24 @@ def test_open_form_says_why_until_the_campaign_starts(service, request, google):
         assert response.status_code == 200 and secret
 
 
+def test_open_form_is_offered_in_testing_before_the_start(response_service, google):
+    """#3143: a Testing draft offers Open form before its start, with no
+    reason on either page, and the POST makes a hand-off."""
+    from datetime import timedelta
+
+    from .campaign_builders import campaign_clock
+
+    harness = response_service
+    family = FamilyCampaign.objects.get(campaign=harness.campaign, family_duid=1)
+    admin, _ = signed_in()
+    starts = harness.campaign.active_configuration.starts_at
+    with campaign_clock(starts - timedelta(days=1)):
+        for body in pages(admin, family.pk):
+            assert REASON not in body and "data-open-form " in body
+        response, secret = open_form(admin, family.pk)
+    assert response.status_code == 200 and secret
+
+
 def test_open_form_says_a_testing_campaigns_dates_have_passed(response_service, google):
     """#3142: at a draft's end in Testing the reason is that its dates passed."""
     from .campaign_builders import campaign_clock
@@ -377,14 +393,14 @@ def test_open_form_says_a_testing_campaigns_dates_have_passed(response_service, 
         refused_with(admin, family.pk, PASSED)
 
 
-def test_a_familys_own_reason_comes_before_the_campaigns(response_service, google):
+def test_a_familys_own_reason_comes_before_the_campaigns(live_response_service, google):
     """#3142: a Family out of the campaign is told that, not a start date that
     would not help it, and the POST agrees with its Timeline."""
     from datetime import timedelta
 
     from .campaign_builders import campaign_clock
 
-    harness = response_service
+    harness = live_response_service
     family = FamilyCampaign.objects.get(campaign=harness.campaign, family_duid=1)
     admin, _ = signed_in()
     with unguarded():
@@ -401,7 +417,7 @@ def test_a_familys_own_reason_comes_before_the_campaigns(response_service, googl
 
 
 def test_a_user_who_may_not_open_forms_learns_no_reason(
-    response_service, google, monkeypatch
+    live_response_service, google, monkeypatch
 ):
     """#3142: before the start, a reader without Family codes sees no sentence
     on either page, and the POST gives the general words only."""
@@ -411,7 +427,7 @@ def test_a_user_who_may_not_open_forms_learns_no_reason(
 
     from .campaign_builders import campaign_clock
 
-    harness = response_service
+    harness = live_response_service
     family = FamilyCampaign.objects.get(campaign=harness.campaign, family_duid=1)
     admin, _ = signed_in()
     allows = policy.allows
