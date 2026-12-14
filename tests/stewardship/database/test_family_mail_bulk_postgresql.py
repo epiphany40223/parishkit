@@ -259,6 +259,42 @@ def test_bulk_send_delivers_each_family_exactly_once(families, monkeypatch, prod
     )
 
 
+def test_a_send_item_reads_its_dispatch_checks_once(families, monkeypatch):
+    """Each message's checks are read once per item until it writes (#3194).
+
+    An item runs disposition at its claim, effect, PREPARING progress,
+    submission and both guarded writes' admissions. The claim and progress
+    write only Task rows, so it reads once until its first guarded write and
+    once more before the "submitting" write, which follows the occurrence
+    and render writes. The message binding is read once in the commit half;
+    the outcome half (finish_submission and the completion) reads it twice,
+    outside any item.
+    """
+    harness, path = families
+    harness = activate_response_service(harness)
+    complete_empty_catchup(harness.campaign, uuid4())
+    monkeypatch.setattr(family_mail_delivery_tasks, "submit_family", Provider())
+    reads = {"disposition": 0, "message": 0}
+    for name, label in (
+        ("_scheduled_disposition", "disposition"),
+        ("_bound_message", "message"),
+    ):
+        original = getattr(family_mail_dispatch, name)
+
+        def counted(*args, original=original, label=label):
+            reads[label] += 1
+            return original(*args)
+
+        monkeypatch.setattr(family_mail_dispatch, name, counted)
+    with campaign_clock(due()):
+        plan()
+        prepare_all(harness)
+        send_all(harness, path)
+    messages = EXTRA + 1
+    assert set(OutboxMessage.objects.values_list("state", flat=True)) == {"delivered"}
+    assert reads == {"disposition": 2 * messages, "message": 3 * messages}
+
+
 def test_bulk_and_single_paths_finish_each_others_work(families, monkeypatch):
     """Bulk and per-task paths finish each other's work (#430, #2520).
 

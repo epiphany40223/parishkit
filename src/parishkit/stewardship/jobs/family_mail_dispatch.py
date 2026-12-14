@@ -1,6 +1,7 @@
 """Commit-before-send Family outbox transactions and truthful outcome settlement."""
 
 import logging
+from copy import copy
 from datetime import timedelta
 from typing import NamedTuple
 from uuid import UUID, uuid4
@@ -41,7 +42,7 @@ from parishkit.stewardship.family_delivery import (
 from parishkit.stewardship.source.snapshot_models import SourceCurrent
 from parishkit.stewardship.storage import StorageInvariantError
 
-from .admission import _scope
+from .admission import _scope, remembered_check
 from .delivery_states import DeliveryAction
 from .family_dispatch_grants import METADATA_FIELDS
 from .family_mail_results import settle_with_stats
@@ -459,6 +460,37 @@ def bound_dispatch(status):
         ).exists()
     ):
         raise PermissionError("Family dispatch Task binding differs.")
+    # The Task binding above changes with the item's own transitions, so it
+    # is checked on every call. A scheduled email's message and occurrence
+    # binding is read once per bulk item until the item writes what it
+    # reads (#3194), and each caller gets its own copy of the row, as from
+    # a fresh read. Other purposes are never remembered.
+    try:
+        row = remembered_check(
+            ("bound_dispatch", status.domain_request_id, status.root_id),
+            lambda: _bound_message(status),
+            DISPATCH_TABLES,
+        )
+    except _Unscheduled as other:
+        return _bound_unscheduled(other.row)
+    return copy(row)
+
+
+class _Unscheduled(Exception):
+    """A bound message that is not scheduled Family mail (not remembered)."""
+
+    def __init__(self, row):
+        """Carry the message row to the caller."""
+        super().__init__(row.purpose)
+        self.row = row
+
+
+def _bound_message(status):
+    """The scheduled email bound to a verified Task status, and its occurrence.
+
+    It reads only DISPATCH_TABLES, which a test pins. Any other purpose
+    raises _Unscheduled, which remembered_check never remembers.
+    """
     row = OutboxMessage.objects.only(*METADATA_FIELDS).get(
         pk=status.domain_request_id,
         task_id=status.root_id,
@@ -471,28 +503,8 @@ def bound_dispatch(status):
             "admin_report_test",
         ),
     )
-    # A report email (#1786); the digests' messages are all settled.
-    if row.purpose == "admin_report":
-        from .report_dispatch import bound_report
-
-        bound_report(row)
-        return row
-    # Send a test to me (#2036).
-    if row.purpose == "admin_report_test":
-        from .report_test_dispatch import bound_test_message
-
-        bound_test_message(row)
-        return row
-    if row.purpose == "receipt":
-        from .receipt_dispatch import bound_receipt
-
-        bound_receipt(row)
-        return row
-    if row.purpose == "family_test":
-        from .family_test_dispatch import bound_family_test
-
-        bound_family_test(row)
-        return row
+    if row.purpose not in {"initial", "reminder"}:
+        raise _Unscheduled(row)
     if not ScheduleOccurrence.objects.filter(
         pk=row.semantic_key,
         outbox_id=row.pk,
@@ -502,6 +514,29 @@ def bound_dispatch(status):
         target=f"family:{row.family_id}",
     ).exists():
         raise PermissionError("Family dispatch occurrence binding differs.")
+    return row
+
+
+def _bound_unscheduled(row):
+    """Bind a report, report test, receipt or Family test message."""
+    # A report email (#1786); the digests' messages are all settled.
+    if row.purpose == "admin_report":
+        from .report_dispatch import bound_report
+
+        bound_report(row)
+    # Send a test to me (#2036).
+    elif row.purpose == "admin_report_test":
+        from .report_test_dispatch import bound_test_message
+
+        bound_test_message(row)
+    elif row.purpose == "receipt":
+        from .receipt_dispatch import bound_receipt
+
+        bound_receipt(row)
+    else:
+        from .family_test_dispatch import bound_family_test
+
+        bound_family_test(row)
     return row
 
 
@@ -524,6 +559,57 @@ def disposition(message, *, check_recipient=False):
         from .family_test_dispatch import family_test_disposition
 
         return family_test_disposition(message)
+    # Read once per bulk item until the item writes what it reads (#3194);
+    # the key holds every message field the check reads.
+    return remembered_check(
+        ("disposition", *(getattr(message, name) for name in DISPOSITION_FIELDS)),
+        lambda: _scheduled_disposition(message),
+        DISPATCH_TABLES,
+    )
+
+
+# Every table _bound_message and _scheduled_disposition read, in any
+# branch, scheduled Family mail only (the report, receipt and test purposes
+# are never remembered: a bulk item sends only invitations and reminders).
+# A write to any of them in a bulk item makes both checks read again
+# (admission.remembered_check, #3194). A test pins that the checks read no
+# other table; a check that starts to read one must add it here.
+DISPATCH_TABLES = (
+    "stewardship_activation_catchup",
+    "stewardship_campaign",
+    "stewardship_campaign_configuration",
+    "stewardship_campaign_credentials",
+    "stewardship_campaign_work_gate",
+    "stewardship_family_send_stop",
+    "stewardship_outbox_message",
+    "stewardship_rehearsal_epoch",
+    "stewardship_restore_delivery_hold",
+    "stewardship_schedule_definition",
+    "stewardship_schedule_fulfillment",
+    "stewardship_schedule_occurrence",
+    "stewardship_source_current",
+    "stewardship_system_configuration",
+)
+
+# The message fields _scheduled_disposition reads (its remembered key).
+DISPOSITION_FIELDS = (
+    "pk",
+    "purpose",
+    "campaign_id",
+    "mode",
+    "credential_namespace",
+    "rehearsal_epoch_id",
+    "semantic_key",
+    "family_id",
+    "not_before",
+)
+
+
+def _scheduled_disposition(message):
+    """disposition() of a scheduled Family email (an invitation or reminder).
+
+    It reads only DISPATCH_TABLES, which a test pins.
+    """
     runtime = SystemConfiguration.objects.get()
     population = CampaignCredentialState.objects.filter(
         campaign_id=message.campaign_id

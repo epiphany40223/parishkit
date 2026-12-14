@@ -13,6 +13,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from uuid import UUID
 
+from django.db import connection
+
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 from parishkit.stewardship.campaigns.credential_models import (
     CampaignCredentialState,
@@ -56,7 +58,9 @@ def remembered_scopes():
     for the same arguments instead of reading again. A refusal is not
     remembered (it is raised again on the next call), and the context is
     entered per item, never across items or transactions. Only the bulk
-    send uses it; the per-task path is unchanged.
+    send uses it; the per-task path is unchanged. The Family dispatch
+    checks are remembered here too, but only until the item writes
+    (remembered_check, #3194).
     """
     token = _REMEMBERED.set({})
     try:
@@ -73,6 +77,60 @@ def remembered(key, read):
     if key not in memo:
         memo[key] = read()
     return memo[key]
+
+
+# Rows this transaction has inserted, updated or deleted so far in the
+# given tables. PostgreSQL counts every row write, including those made by
+# triggers and in savepoints rolled back since, and flushes these counters
+# only between transactions, so within one transaction they never go down:
+# a write to one of the tables always changes the sum. Row locks (FOR
+# UPDATE, FOR SHARE) are not writes. A table that does not exist fails the
+# cast, so a renamed table cannot silently drop out of the count.
+WRITES_SQL = """
+SELECT coalesce(sum(pg_stat_get_xact_tuples_inserted(t)
+  + pg_stat_get_xact_tuples_updated(t) + pg_stat_get_xact_tuples_deleted(t)), 0)
+FROM unnest(%s::regclass[]) AS t
+"""
+
+
+def _writes(tables):
+    """This transaction's row writes so far to ``tables``."""
+    with connection.cursor() as cursor:
+        cursor.execute(WRITES_SQL, [list(tables)])
+        return cursor.fetchone()[0]
+
+
+def remembered_check(key, read, tables):
+    """Return ``read()``, reused in one bulk item until it writes ``tables`` (#3194).
+
+    For the Family dispatch checks (family_mail_dispatch.bound_dispatch and
+    disposition), which one bulk send item runs about six times each inside
+    its one transaction. ``tables`` are every table ``read`` reads. Every
+    writer of those rows holds the work-order lock, as the item does, so
+    within the item only the item's own writes can change them. The
+    invariant: a remembered result is reused only while this transaction
+    has written no row to ``tables`` since it was read (_writes, counted by
+    PostgreSQL itself, so a write made by any code path or trigger counts).
+    After such a write the check reads again, so a change the item makes
+    (an occurrence planning skips, its own message) is seen by every later
+    check, while the item's Task transitions (claim, progress), which write
+    none of those tables, leave it remembered.
+
+    A refusal (an exception) is never remembered: the next call reads
+    again and raises again. Outside remembered_scopes() (the per-task path,
+    or any other caller) ``read()`` runs every time, as before. ``key`` must
+    name every input ``read`` takes from its caller.
+    """
+    memo = _REMEMBERED.get()
+    if memo is None:
+        return read()
+    mark = _writes(tables)
+    entry = memo.get(key)
+    if entry is not None and entry[0] == mark:
+        return entry[1]
+    value = read()
+    memo[key] = (mark, value)
+    return value
 
 
 def _scope(campaign_id, *, share=False, lock=True):
