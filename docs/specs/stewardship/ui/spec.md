@@ -74,7 +74,8 @@ decides by a page's base template:
     link, are warnings.
   - A refusal is a warning with `role="status"` when only waiting helps
     (sign-in is unavailable for now, too many attempts), and otherwise an
-    error with `role="alert"`, the levels of
+    error with `role="alert"`, the
+    [refusal levels](../ui-conventions/spec.md#accessibility-and-client-behavior) of
     [#3100](https://github.com/epiphany40223/parishkit/issues/3100). Open
     form's refusal is one page for every reason, so it is always the error
     and its level reveals none.
@@ -116,8 +117,9 @@ decides by a page's base template:
   ([UI-R-030](../../ui-conventions/spec.md#tables)). Their Background
   task's progress bar, and Refresh from ParishSoft's, follows
   [the product layer contract](../../ui-conventions/spec.md#the-product-layer-contract).
-  The refusal page is one family notice: a warning while the list is only
-  unavailable for now, an error for a bad address.
+  The refusal page is one family notice at its
+  [refusal levels](../ui-conventions/spec.md#accessibility-and-client-behavior): a warning while
+  the list is only unavailable for now, an error for a bad address.
 - **Ministries keeps its tabs.** On the converted base, Ministries
   ([#3072](https://github.com/epiphany40223/parishkit/issues/3072)) draws
   Catalog, Leaders and Leaders by Ministry with the family's
@@ -233,7 +235,12 @@ decides by a page's base template:
   the confirmation dialog's caution and the review answers draw the
   family's partial on both kinds of page, and on a classic page
   `classic-bridge.css` gives it the family's look
-  ([#3050](https://github.com/epiphany40223/parishkit/issues/3050)). A
+  ([#3050](https://github.com/epiphany40223/parishkit/issues/3050)). So
+  do every Admin error page's refusal notice
+  (`components/refusal-notice.html`) and a failed ParishSoft reload's
+  notice, which Integration settings shows: the bridge draws any family
+  notice, its icon beside its body, in a classic body as on a converted
+  page ([#3100](https://github.com/epiphany40223/parishkit/issues/3100)). A
   converted page's breadcrumbs are the family's. A partial that only
   converted pages draw may use the family's markup instead, and a
   converted group's own layout is in a page sheet of its own
@@ -294,7 +301,9 @@ decides by a page's base template:
   ([#3074](https://github.com/epiphany40223/parishkit/issues/3074)) every
   filter, icon, page, sort and download of
   [System logs](../admin-portal/spec.md#logs) works as before, and its
-  error page is one family danger notice:
+  error page is one family notice at its
+  [refusal levels](../ui-conventions/spec.md#accessibility-and-client-behavior) (an outage a
+  warning):
   - The filter form is a family panel, always open, not the folded Filters
     panel of the Reports pages: the Show choices on their own line, then
     the fields, with Filter by identifier a disclosure at its foot. The
@@ -319,8 +328,9 @@ decides by a page's base template:
   state choice, sort, page size, update and Retry of
   [Background work](../admin-portal/spec.md#background-indicators) and a
   task's page works as before, and the export cleanup's and the delivery
-  commands' error pages are one family danger notice each, with the ways on
-  below it:
+  commands' error pages are one family notice each, at its
+  [refusal levels](../ui-conventions/spec.md#accessibility-and-client-behavior), with the ways
+  on below it:
   - Each State cell is a family badge: the state's words, unchanged, beside
     an icon of its own, so no two states differ by colour alone
     ([UI-R-022](../../ui-conventions/spec.md#buttons-and-status)). Waiting
@@ -335,8 +345,15 @@ decides by a page's base template:
     ([UI-R-030](../../ui-conventions/spec.md#tables)). With no row, the line
     saying why keeps to the part of the box in sight, so it is read without
     scrolling.
-  - A task's status panel keeps its classic parts until every page that
-    draws it has converted.
+  - A task's status panel, which Background task, Refresh from ParishSoft
+    and Update ParishSoft draw, all converted, draws its notices as the
+    family's, at the levels its state's badge has
+    ([UI-R-022](../../ui-conventions/spec.md#buttons-and-status),
+    [#3100](https://github.com/epiphany40223/parishkit/issues/3100)): a
+    failed task's sentence is the error notice with the error icon, and a
+    task waiting to try again, trying again, or on a worker that stopped
+    responding is the warning notice with the warning icon. Its other
+    lines keep their classic parts.
 - **Help moves page by page**, apart from the base template; see
   [help](#help).
 - A page converts whole, in one pull request. A test lists the converted
@@ -427,12 +444,13 @@ this is the Family page's own shape.
   you still can't get in, …"), so it would not fit a missing page, a
   changed record or an outage. No other link, so the page needs no menu
   and no account.
-- **Its level** follows the refusal levels of
+- **Its level** follows the
+  [refusal levels](../ui-conventions/spec.md#accessibility-and-client-behavior) of
   [#3100](https://github.com/epiphany40223/parishkit/issues/3100)
   ([UI-R-022](../../ui-conventions/spec.md#buttons-and-status)): a
-  temporary outage (503) is a warning notice with `role="status"`; every
-  other refusal is an error notice with `role="alert"`. Neither has a
-  coloured side bar.
+  refusal only waiting clears (an outage, 503, or too many attempts, 429)
+  is a warning notice with `role="status"`; every other refusal is an
+  error notice with `role="alert"`. Neither has a coloured side bar.
 - **Family words for each closed error code.** The page never says "menu",
   "Administrator" or "mode": the Family portal has none of them. It shows
   only its own fixed text for the code: an Admin refusal's explanation,
