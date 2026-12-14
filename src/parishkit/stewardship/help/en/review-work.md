@@ -53,8 +53,11 @@ make it consistent. For example, write “St.” for “Street”.
 
 ## Families no longer in the campaign {#left}
 
-Their answers stay in the lists, because they still need a decision. So a
-list can count more than a report does.
+Their answers stay in the lists, because they still need a decision. Where a
+list names the Family, the name is marked
+[No longer in this campaign](help:glossary#left-campaign). So a list can count
+more than a report does, since a report page, at first, counts only the
+Families in this campaign today.
 
 ## Stages, in short {#stages}
 

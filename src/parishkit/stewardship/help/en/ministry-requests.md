@@ -17,8 +17,9 @@ someone decides it. Deciding changes neither ParishSoft nor the Family's
 answers. Staff enter roster changes in ParishSoft afterwards. Ministry
 leaders know this page as Review in bulk.
 
-The list includes requests from Families no longer in this campaign: their
-requests still need a decision.
+The list includes requests from Families
+[no longer in this campaign](help:glossary#left-campaign): their requests still
+need a decision.
 
 Times are in your computer's time zone.
 
@@ -107,9 +108,8 @@ hand.
 
 ## The list and By Ministry {#list roles=administrator,staff}
 
-Because it includes requests from Families no longer in this campaign, the
-list can count more than a report page, which by default counts only the
-Families in this campaign today.
+The list can count more than a report page;
+[here is why](help:questions#counts).
 
 **By Ministry**, above the list, counts the current requests of every Ministry
 you may follow up, whatever the filters show. Join requests and Leave requests

@@ -11,6 +11,14 @@ Each row is one Family's current pledge, with its
 [stage](help:glossary#stage). Accepted pledges are typed into ParishSoft by
 hand, because this portal can't change pledges there.
 
+The list includes Families
+[no longer in this campaign](help:glossary#left-campaign): their pledges
+still need a decision. So it can
+[count more than a report](help:questions#counts). Opening this page, each
+decision and each download are [recorded](help:questions#recorded).
+
+Times are in your computer's time zone.
+
 ## Decide a pledge {#decide}
 
 1. Leave **Stage** on **To review**.
@@ -20,8 +28,21 @@ hand, because this portal can't change pledges there.
    frequency or the [share methods](help:glossary#share-method).
 
 The Family's answer stays beside your value.
-[Using the review lists](help:review-lists) has notes, undoing and deciding
-several.
+[Using the review lists](help:review-lists) has notes, deciding several and
+[what a row shows](help:review-lists#row).
+
+## Undo {#undo}
+
+Choose the filled icon in the row again.
+
+- Undoing **Accept**, **Edit** or **Ignore** sends the pledge back to
+  **To review**.
+- Undoing **Entered by hand**, or a pledge shown Entered incorrectly or
+  Confirmed, sends it back to **To enter by hand**, with its decision kept. A
+  pledge ParishSoft already held goes back to **To review** instead.
+
+Undoing a mark or a confirmation needs a note that says why. Any other
+decision takes a note if you like.
 
 ## Enter pledges in ParishSoft {#enter}
 
@@ -42,15 +63,25 @@ you accepted. Correct it in ParishSoft. The next
 
 ## When the Family changes its pledge {#changed}
 
-The pledge goes back to **To review** with the new answer. A Family that
-sends the same pledge again keeps your decision.
+The pledge goes back to **To review** with the new answer. Your earlier
+decision stays on record, but no longer counts. A Family that sends the same
+pledge again keeps your decision.
+
+## What the Family sees {#family}
+
+A Family that signs in again sees the values you accepted, edited or added,
+and, for a change you ignored, ParishSoft's value where the form can show it,
+otherwise the Family's own answer. Edit a Family's answer only to make it
+consistent (for example “St.” for “Street”) or to make a correction the Family
+asked for.
 
 ## When a Family can't contribute {#cannot}
 
 Its answer is here, and on [Limitations](page:limitations_report) when the
 campaign has that list. Decide it here.
 
-If the Family asks you to change it, choose **Open form** beside its code on
+If the Family asks you to change it, choose **Open form** on the Family's
+[Timeline](help:timeline), or beside its code on
 [Campaign Family directory](page:family_directory).
 
 ## See the totals {#totals}
@@ -67,3 +98,10 @@ practise, but don't enter them in ParishSoft. Going live deletes the Testing
 pledges and every decision made on them.
 
 You can export them: the file's name and the file say Testing.
+
+## Related {#related}
+
+- [During the campaign: do the review work](help:during-the-campaign#review)
+- [Review work overview](help:review-work)
+- [Using the review lists](help:review-lists)
+- [Questions](help:questions)

@@ -45,6 +45,10 @@ Every review list works this way, such as
 2. Choose **Accept**, **Ignore** or another button above the table.
 3. Choose **Record**.
 
+The box in the table's heading ticks every row on the page that can be
+decided. The window that opens says how many items it records, and one note
+can cover them all.
+
 Ticks cover the page you are on. To tick rows, show 100 per page or fewer. A
 button waits until every ticked row offers it. If someone else changed one
 first, nothing is recorded.
@@ -63,6 +67,18 @@ A change being sent to ParishSoft can't be undone while the update runs. A
 greyed icon says why it can't be chosen: point at it, or hear it with a screen
 reader.
 
+## Read a row {#row}
+
+- Each name has its [DUID](help:glossary#duid) on the line under it. A
+  Member the Family added on its form shows
+  [New Member](help:glossary#new-member) there instead. A Family's own
+  answer, or a change to the whole Family, has no Member DUID.
+- A Family [no longer in this campaign](help:glossary#left-campaign) has that
+  mark after its name. Its answers still need a decision.
+- Submitted and last decision shows when the Family sent it, then the
+  [last decision](help:glossary#last-decision): who made it, when, and the
+  note they left.
+
 ## When someone else is working too {#others}
 
 A row that someone else changes updates by itself, usually within a minute.
@@ -73,3 +89,6 @@ It then says “Changed by someone else”.
 Choose an export button below the table. The file holds the items your
 filters show. [Additional information](help:additional-information#download)
 has one difference.
+
+Opening a list and each download are
+[recorded](help:questions#recorded).
