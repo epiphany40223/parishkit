@@ -2837,8 +2837,8 @@ first adds it.
 
 **Section (split out of the hub).** Today the hub's per-stream parts are
 tied to its tabs: `timeline_views.hub_reads` picks the read by the chosen
-tab, the panel templates carry the tab's heading, its link sentence and
-`hub_tab_url`, and `hub-census-panel.html` also draws the Member's
+tab, the panel templates carry the tab's heading, its link sentence
+(since removed, #3180) and `hub_tab_url`, and `hub-census-panel.html` also draws the Member's
 Ministry part. The split:
 
 - As built (#2123 slice 2), the hub's per-stream reads and row actions

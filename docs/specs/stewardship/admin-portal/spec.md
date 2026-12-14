@@ -11694,8 +11694,9 @@ methods when the Edit changed them
 ([#2177](https://github.com/epiphany40223/parishkit/issues/2177); before,
 an Edit could not change them). A Family whose
 current response has no financial answers says "This Family has not answered
-the financial questions yet." The pledge offers the row actions it has on
-Pledges ([hub row actions](#hub-row-actions)).
+the financial questions yet." For a reader who may act on Pledges, the
+pledge offers the row actions it has there
+([hub row actions](#hub-row-actions)).
 
 **Reads.** Only the Financial stewardship tab reads them: the proof's two statements
 (the current or pinned snapshot and its giving cursor), the selection and
