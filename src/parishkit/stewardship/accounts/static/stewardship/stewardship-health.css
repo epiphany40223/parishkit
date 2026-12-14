@@ -120,7 +120,6 @@
 .health-band div.notice-body > :last-child { margin-bottom: 0; }
 /* The status icon beside a problem's first line. */
 .notice > .level-icon { margin-top: .2rem; }
-.refused-counts .table-scroll { margin-bottom: 0; }
 
 /* ---- The actions ----------------------------------------------------------- */
 

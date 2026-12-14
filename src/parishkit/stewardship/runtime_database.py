@@ -383,6 +383,22 @@ def require_current_schema(*, users_swap_pending=False):
         raise ConfigError("Database migrations do not match this application image.")
 
 
+def require_backup_schema():
+    """Reject a schema a scheduled backup and the upgrade's off-site copy refuse.
+
+    The one rule both read (#3191), so the step-1 backup of a repeated
+    upgrade and that set's off-site copy can never disagree: the current
+    schema, or one whose only pending migrations are the users swap and what
+    depends on it (``require_current_schema(users_swap_pending=True)``). Once
+    the swap is applied, that closure holds every later migration that
+    depends on it, so a deploy that stopped partway through such a release's
+    migrations is admitted, and its repeat can back up, copy and finish.
+    A database ahead of the image, an inconsistent history or anything
+    pending outside the closure is still refused.
+    """
+    require_current_schema(users_swap_pending=True)
+
+
 def require_capacity(configuration):
     """Verify live server limits and retain separate non-download connection classes."""
     from django.db import connection
