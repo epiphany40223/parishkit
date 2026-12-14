@@ -165,6 +165,21 @@ def test_no_about_panel_is_drawn_from_a_nested_template():
     assert partial == []
 
 
+def test_only_the_help_panel_carries_data_help_topic():
+    """The shared panel's contract asks for one data-help-topic on a page,
+    the panel's own (tests/shared_ui/help_panel.py): a page's section hook
+    is data-help-section alone, so a page that gains its Help control
+    keeps the contract (#3196)."""
+    hooks = [
+        name
+        for name in ALL_ADMIN_TEMPLATES
+        if "data-help-topic=" in (TEMPLATES / name).read_text(encoding="utf-8")
+    ]
+    assert hooks == []
+    panel = (TEMPLATES / "help-panel.html").read_text(encoding="utf-8")
+    assert panel.count("data-help-topic") == 1
+
+
 # A classic page: one on admin-base.html, in any form, the dynamic
 # extends of error.html and availability.html included.
 CLASSIC_BASE = re.compile(r"\A{% extends [^%]*'stewardship/admin-base\.html")

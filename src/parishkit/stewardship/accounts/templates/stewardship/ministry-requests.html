@@ -1,10 +1,10 @@
 {% extends 'stewardship/admin-page.html' %}{% load i18n static stewardship %}
-{% comment %}Ministry requests, and a Ministry leader's Review in bulk (#1684, #2393): one page, the Ministry stream's review worklist. A converted page (#2767): the family look on admin-page.html, the worklist's layout in stewardship-review.css, and the shared worklist's decision toggles labelled (labelled=True). The heading is the base's; About this page and By Ministry share the row under it (.heading-row). The Help control joins the slot with its topic (H4 of #2420: ministry-requests, whose decide section data-help-topic and data-help-section name below); until then the About panel stays.{% endcomment %}
+{% comment %}Ministry requests, and a Ministry leader's Review in bulk (#1684, #2393): one page, the Ministry stream's review worklist. A converted page (#2767): the family look on admin-page.html, the worklist's layout in stewardship-review.css, and the shared worklist's decision toggles labelled (labelled=True). The heading is the base's; About this page and By Ministry share the row under it (.heading-row). The Help control joins the slot with its topic (H4 of #2420: ministry-requests, whose decide section data-help-section names below; only the help panel carries data-help-topic, the shared panel's contract); until then the About panel stays.{% endcomment %}
 {% block title %}{{ page_name }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-review.css' %}">{% endblock %}
 {% block heading %}{{ page_name }}{% endblock %}
 {% block content %}
-<div class="heading-row" data-help-topic="ministry-requests" data-help-section="decide">
+<div class="heading-row" data-help-section="decide">
 {% aboutpage "ministry-followup" %}{% comment %}A Ministry leader's help is short and says only what a leader does here (#2395); Staff and Administrators keep the full help below.{% endcomment %}{% if leader %}<p>{% translate "This page lists the requests Families made to join or leave the Ministries you lead. Stage chooses which ones show: To review, the first choice, lists the requests nobody has decided yet." %}</p>
 <p>{% translate "Decide a request with the buttons on its row:" %}</p>
 <ul><li>{% translate "Accept: the Member joins or leaves, as the Family asked. Staff then make the change in ParishSoft." %}</li>

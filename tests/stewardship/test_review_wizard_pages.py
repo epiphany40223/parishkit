@@ -156,7 +156,7 @@ def test_a_subject_no_longer_listed_names_no_one():
 def test_the_start_and_wizard_pages_name_their_help_topic_and_section():
     """The hooks H4's Help control will read (#2756; help topic
     review-one-at-a-time): the start panel, by reader, and a wizard page."""
-    hook = 'data-help-topic="review-one-at-a-time" data-help-section="{}"'
+    hook = 'data-help-section="{}"'
     assert hook.format("leader-start") in start_page(LEADER, only="ministry")
     assert hook.format("start") in start_page(STAFF)
     assert hook.format("pages") in run_page(1)

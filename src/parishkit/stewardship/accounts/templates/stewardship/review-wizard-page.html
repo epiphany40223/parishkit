@@ -30,7 +30,7 @@
   and fixed heights, stewardship-review.css). Its Help control, in the
   base's help slot (#3196), opens review-one-at-a-time at its pages
   section, which the topic's pages entry names (review_wizard_page#pages)
-  and data-help-topic and data-help-section mark here for a section's own
+  and data-help-section marks here for a section's own
   help link (H4 of #2420).
 {% endcomment %}
 {% block title %}{% if closed %}{% translate "Review one at a time" %}{% else %}{% blocktranslate trimmed with stream=stream.label progress=progress %}Review one at a time: {{ stream }}, {{ progress }}{% endblocktranslate %}{% endif %}{% endblock %}
@@ -41,7 +41,7 @@
 {% block data_line %}{% if not closed and listed and heading.member %}{% with h=heading %}{% include "stewardship/components/review-wizard-family.html" %}{% endwith %}{% endif %}{% endblock %}
 {% block content %}{% if closed %}
 <p data-review-closed>{% translate "This review is no longer open." %} <a href="{{ start_url }}">{% translate "Start a review" %}</a></p>
-{% else %}{% if testing %}{% include "stewardship/components/testing-answers.html" %}{% if leader %}{% include "stewardship/components/testing-contacts.html" %}{% endif %}{% endif %}<div class="review-wizard-page" data-review-page data-review-stream="{{ stream.key }}" data-help-topic="review-one-at-a-time" data-help-section="pages">
+{% else %}{% if testing %}{% include "stewardship/components/testing-answers.html" %}{% if leader %}{% include "stewardship/components/testing-contacts.html" %}{% endif %}{% endif %}<div class="review-wizard-page" data-review-page data-review-stream="{{ stream.key }}" data-help-section="pages">
 <div class="review-wizard-body">
 {% include "stewardship/components/review-wizard-nav.html" with where="top" focus_previous=focus.previous_top focus_next=focus.next_top %}
 <div id="review-section" class="review-wizard-section" data-in-place-region data-refresh-url="{{ here_url }}" data-review-section>{% include "stewardship/components/review-wizard-section.html" with labelled=True %}</div>

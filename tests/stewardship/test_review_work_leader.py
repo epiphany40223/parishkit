@@ -139,7 +139,7 @@ def test_a_leader_of_no_ministry_is_told_plainly_that_nothing_waits():
     assert str(found.bulk.label) == "Review in bulk"
     body = page(nobody, counts={"leader": None})
     assert (
-        '<p data-help-topic="start-page" data-help-section="leader-nothing">'
+        '<p data-help-section="leader-nothing">'
         "Nothing is waiting for you to review.</p>"
     ) in body
     assert "leader-step" not in body and "data-review-stream" not in body
@@ -159,7 +159,7 @@ def test_a_leader_whose_ministries_are_all_outside_the_campaign_is_told_too():
     assert found.one.url and found.bulk.url
     body = page(outside, counts=none_here)
     assert (
-        '<p data-help-topic="start-page" data-help-section="leader-nothing">'
+        '<p data-help-section="leader-nothing">'
         "Nothing is waiting for you to review.</p>"
     ) in body
     assert "leader-step" not in body and "data-review-stream" not in body
@@ -501,6 +501,6 @@ def test_a_pdf_too_large_from_step_one_is_refused_in_its_own_words(monkeypatch):
 def test_each_view_names_its_help_topic_and_section():
     """The hooks H4's Help control will read (#2756; help topic start-page):
     the leader's steps, the leader with nothing waiting, and Staff's panels."""
-    hook = 'data-help-topic="start-page" data-help-section="{}"'
+    hook = 'data-help-section="{}"'
     assert hook.format("leader") in page()
     assert hook.format("staff") in page(STAFF_ACTOR)

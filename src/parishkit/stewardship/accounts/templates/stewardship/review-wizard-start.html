@@ -29,15 +29,16 @@
     layout in stewardship-review.css; the stream filter templates, which
     the review worklists share, keep their markup (stewardship-parts.css).
     The Help control joins the slot with its topic (H4 of #2420); the
-    panel's data-help-topic and data-help-section name it
-    (review-one-at-a-time; start or leader-start). Until then the About panel stays.
+    panel's data-help-section names the section (review-one-at-a-time;
+    start or leader-start; only the help panel carries data-help-topic,
+    the shared panel's contract). Until then the About panel stays.
 {% endcomment %}
 {% block title %}{% translate "Review one at a time" %}{% endblock %}
 {% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-review.css' %}">{% endblock %}
 {% block heading %}{% translate "Review one at a time" %}{% endblock %}
 {% block content %}
 {% aboutpage "review-wizard" %}<p>{% if leader %}{% translate "Review the join and leave requests for the Ministries you lead, one Member at a time, with Previous and Next. Acting on a request is optional, and you can finish at any time." %}{% else %}{% translate "Review one Family or Member at a time, with Previous and Next. Each page shows what that Family or Member sent for the stream you choose, with the same actions as the Family's Timeline; acting is optional, and you can finish at any time. The Review work tables remain for deciding many items at once." %}{% endif %}</p>{% endaboutpage %}
-{% if testing %}{% include "stewardship/components/testing-answers.html" %}{% endif %}<section class="panel review-start" aria-labelledby="review-start-heading" data-help-topic="review-one-at-a-time" data-help-section="{% if leader %}leader-start{% else %}start{% endif %}">
+{% if testing %}{% include "stewardship/components/testing-answers.html" %}{% endif %}<section class="panel review-start" aria-labelledby="review-start-heading" data-help-section="{% if leader %}leader-start{% else %}start{% endif %}">
 <h2 id="review-start-heading">{% translate "Start a review" %}</h2>
 <form method="post" action="{{ start_url }}" id="review-wizard-start" data-review-start data-require-complete data-missing-hint="{% translate 'Choose a stream to start.' %}">{% csrf_token %}
 {% if single %}{% with only=streams.0 %}<input type="hidden" name="stream" value="{{ only.stream.key }}">{% if not leader %}<p>{% blocktranslate with stream=only.label %}Stream: {{ stream }}{% endblocktranslate %}</p>{% endif %}{% endwith %}
