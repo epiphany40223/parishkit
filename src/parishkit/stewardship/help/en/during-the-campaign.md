@@ -28,9 +28,14 @@ Once the campaign is live, look in a few times a week.
 
 [Response dashboard](page:response_dashboard) shows how many Families have
 answered, day by day. [Campaign Family directory](page:family_directory)
-lists each Family with its [Family code](help:glossary#family-code). When a
-Family phones, choose **Open form** beside its code to fill the form in for
-them.
+lists each Family. Administrators, and Staff designated to see pledges, also
+see each Family's [Family code](help:glossary#family-code) there. When a
+Family phones, they can choose **Open form** beside its code to fill the form
+in for them.
+
+A Family's name opens its [Timeline](help:timeline): everything about
+that Family. [Families and codes](help:families-and-codes) says which Families
+the reports count.
 
 ## Do the review work {#review}
 

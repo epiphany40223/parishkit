@@ -27,6 +27,21 @@ them up in [System logs](page:logs).
 Each decision on a review list is recorded too. See
 [Last decision](help:glossary#last-decision).
 
+## Why can a share pass 100%? {#over-100 roles=administrator,staff}
+
+On [Response dashboard](help:response-dashboard#tiles), each step's share is
+compared with the Families invited. A Family can follow its link or submit
+without a delivered invitation. For example, a Family that types the code
+from a postal letter can submit with no invitation email at all. So a step
+can count more Families than Invited does.
+
+## Why does a timeline show a sign-in the Family didn't make? {#scanner roles=administrator,staff}
+
+A [mail scanner](help:glossary#mail-scanner) may have checked the Family's
+personal link. It signs in and opens the form as the Family would. So a
+[Timeline](help:timeline)'s Last portal action counts only what a scanner
+can't do. On Response dashboard, Link followed includes these checks.
+
 ## What is a DUID, and what does New Member mean? {#duid}
 
 A [DUID](help:glossary#duid) is ParishSoft's ID number for a Family or a
