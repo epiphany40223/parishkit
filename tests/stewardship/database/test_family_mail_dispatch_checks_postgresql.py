@@ -168,6 +168,21 @@ def test_the_per_task_path_reads_every_time(invitation, reads):
     assert reads == {"disposition": 2, "message": 2}
 
 
+def test_without_write_counts_nothing_is_reused(invitation, reads):
+    """track_counts off: PostgreSQL counts no writes, so the checks cannot
+    tell whether the item wrote, and read every time (fail closed)."""
+    message = invitation
+    with work_transaction(), remembered_scopes():
+        # A superuser-only setting; the test login is the superuser.
+        with connection.cursor() as cursor:
+            cursor.execute("SET LOCAL track_counts = off")
+        assert admission._writes(DISPATCH_TABLES) is None
+        status = _task_status(message)
+        for count in (1, 2):
+            assert disposition(bound_dispatch(status)) is None
+            assert reads == {"disposition": count, "message": count}
+
+
 def test_the_remembered_checks_read_only_their_tables(invitation):
     """Each table the remembered checks read is in DISPATCH_TABLES.
 

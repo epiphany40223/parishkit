@@ -19,9 +19,13 @@ class Writes:
     def __init__(self):
         self.rows = {}
         self.asked = []
+        # False: PostgreSQL is not counting (track_counts off), so None.
+        self.counting = True
 
     def __call__(self, tables):
         self.asked.append(tuple(tables))
+        if not self.counting:
+            return None
         return sum(self.rows.get(table, 0) for table in tables)
 
     def write(self, table):
@@ -94,6 +98,21 @@ def test_a_refusal_is_never_remembered(writes):
         assert remembered_check("key", read, TABLES) == "ok"
         assert remembered_check("key", read, TABLES) == "ok"
     assert len(reads) == 3
+
+
+def test_without_a_write_count_nothing_is_reused(writes):
+    """track_counts off (no count): every call reads, and an earlier result
+    is dropped, since writes made meanwhile would not show (fails closed)."""
+    read, reads = reader(["a", "b", "c", "d"])
+    with remembered_scopes():
+        assert remembered_check("key", read, TABLES) == "a"
+        writes.counting = False
+        assert remembered_check("key", read, TABLES) == "b"
+        assert remembered_check("key", read, TABLES) == "c"
+        # Counting again, at the same count as when "a" was read: still read.
+        writes.counting = True
+        assert remembered_check("key", read, TABLES) == "d"
+    assert len(reads) == 4
 
 
 def test_each_key_and_each_item_is_read_on_its_own(writes):

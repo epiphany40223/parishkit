@@ -2132,20 +2132,32 @@ lease expiry.
   restore holds, send stops, source generation and unresolved outcomes) at
   its claim, its effect, its PREPARING progress, its submission and each
   of its guarded writes, about six times
-  ([#3194](https://github.com/epiphany40223/parishkit/issues/3194)). Every
-  writer of what these checks read holds the work-order lock, as the item
-  does, so inside the item only the item's own writes can change it. Each
-  check therefore reads once and reuses its result for the rest of the
-  item, but only while the item's transaction has written no row to any
-  table the checks read. The invariant: after such a write, counted by
-  PostgreSQL itself (so a write by any code or trigger counts), the next
-  check reads again, so a change the item makes, such as an occurrence
-  that planning skips or its own message, is seen by every check after it.
-  The item's claim and progress write only Task rows and their audit
-  records, which the checks do not read, so the result stays reused across
-  them; the Task binding itself is checked on every call. A test pins the
-  list of tables the checks read. Neither a refusal nor the binding of a
-  report, receipt or test message is ever reused, the per-task path reads
+  ([#3194](https://github.com/epiphany40223/parishkit/issues/3194)). No
+  other transaction can change what these checks read while the item
+  runs: most of those tables are covered by the item's own row locks or
+  by triggers that take or assert the work-order lock, which the item
+  holds. The source generation (`stewardship_source_current`) is the
+  exception: its single writer runs under the work-order lock by
+  convention only, which no SQL enforces, and the SQL dispatch guard,
+  which re-reads every condition on the item's guarded writes, is the
+  backstop. So inside the item only the item's own writes can change what
+  the checks read. Each check therefore reads once and reuses its result
+  for the rest of the item, but only while the item's transaction has
+  written no row to any table the checks read. The invariant: after such
+  a write, counted by PostgreSQL itself (so a write by any code or trigger
+  counts), the next check reads again, so a change the item makes, such as
+  an occurrence that planning skips or its own message, is seen by every
+  check after it. If PostgreSQL is not counting writes (`track_counts`
+  off), nothing is reused. The item's claim and progress write only Task
+  rows and their audit records, which the checks do not read, so the
+  result stays reused across them; the Task binding itself is checked on
+  every call. A test pins the list of tables the checks read. A raised
+  refusal (a held or refused check) is never reused. A returned reason
+  (such as the scope replaced, delivery paused, send stopped or campaign
+  closed) is reused like any result until the item's next write to those
+  tables, which is safe because every caller either stops on it or acts on
+  it by writing the message (cancelling or holding it). The binding of a
+  report, receipt or test message is never reused, the per-task path reads
   every time, and each guarded write's SQL guard still checks its own
   conditions.
 - **Planning.** The scheduler's Family sweep plans several Families per
