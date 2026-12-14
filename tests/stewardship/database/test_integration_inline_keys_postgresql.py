@@ -315,7 +315,9 @@ def test_failed_switch_is_an_error_and_finish_switching_recovers(
     page = browser.get(URL).content.decode()
     assert "switching to it did not finish" in page
     assert "ParishSoft refreshes are stopped" in page
-    assert "notice-error" in page and 'role="alert"' in page
+    # A family danger notice whose words are the alert (#3074).
+    assert '<div class="notice notice-danger">' in page
+    assert '<p class="notice-body" role="alert">' in page
     # Finish switching opens the page's review dialog (#1568), never a page.
     assert 'data-review-open="integration-review"' in page
     assert '<input type="hidden" name="action" value="finish">' in page

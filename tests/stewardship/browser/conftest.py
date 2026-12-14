@@ -163,6 +163,7 @@ from .integration_dialog_components import (
 from .integration_gate_components import (
     components as integration_gate_components,
 )
+from .integration_page_components import components as integration_page_components
 from .limitations_components import components as limitations_components
 from .live_status_components import POSTS as LIVE_STATUS_POSTS
 from .live_status_components import components as live_status_components
@@ -2370,6 +2371,7 @@ def component_responses():
     responses.update(stepper_components(context, admin))
     responses.update(refresh_schedule_components(context, admin, NOW))
     responses.update(integration_dialog_components(context, admin, NOW))
+    responses.update(integration_page_components(context, admin, NOW))
     responses.update(notice_components(context, admin, NOW))
     # The in-place form page's POST answers (#519, #562): refusals answer
     # with the page the view would render (400 with the summary in the
