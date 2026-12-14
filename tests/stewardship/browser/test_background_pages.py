@@ -162,6 +162,40 @@ def test_an_error_page_is_one_notice_with_its_message_as_the_alert(
     assert alert.count() == 1 and alert.inner_text().strip()
 
 
+# A task's notices at the levels its state's badge has (#3100, UI-R-022):
+# a failure is the danger notice with the error icon and role="alert"; a
+# task waiting to try again, or whose worker stopped responding, is the
+# warning notice with the warning icon, in the panel's own live region.
+TASK_NOTICES = {
+    "/background-task-failed": ("notice-danger", "error", "alert"),
+    "/background-task-waiting": ("notice-warning", "warning", None),
+    "/background-task-lost": ("notice-warning", "warning", None),
+}
+
+
+@pytest.mark.parametrize("width", [320, 1366])
+@pytest.mark.parametrize("path", sorted(TASK_NOTICES))
+def test_a_tasks_notice_is_at_its_states_level(page, component_origin, path, width):
+    """Every notice the status panel draws (a wait may say both why and
+    which attempt) has its level's class, icon and role, the icon beside
+    its words. The line live-status-v1.js adds when a poll fails is its
+    own, not the panel's."""
+    tone, icon, role = TASK_NOTICES[path]
+    open_page(page, component_origin, path, width=width)
+    styled(page)
+    notices = page.locator("#task-status [data-live-status] > .notice").all()
+    assert notices
+    for notice in notices:
+        assert tone in notice.get_attribute("class").split()
+        assert notice.get_attribute("role") == role
+        use = notice.locator(":scope > .icon use").get_attribute("href")
+        assert use.endswith(f"#i-{icon}")
+        mark = notice.locator(":scope > .icon").bounding_box()
+        body = notice.locator(":scope > .notice-body").bounding_box()
+        assert mark["x"] + mark["width"] <= body["x"]
+        assert body["y"] - 1 <= mark["y"] < body["y"] + body["height"]
+
+
 # Each state badge's words, icon (the sprite's name, or the spinner) and
 # whether the icon is drawn and the badge has a visible edge.
 BADGES = """() => [...document.querySelectorAll('.background-table .badge')]

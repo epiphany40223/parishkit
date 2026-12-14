@@ -1,15 +1,26 @@
 {% extends admin|yesno:'stewardship/admin-base.html,stewardship/base.html' %}{% load i18n stewardship %}
+{% comment %}
+  The portal's answer while it is not configured yet or a restore is being
+  reviewed (accounts/access_gate.status_page, always a 503). Its sentence
+  is the refusal, a warning at the level its status gives it (#3100): on
+  the Admin layout the shared family notice
+  (components/refusal-notice.html, which classic-bridge.css draws in its
+  classic body); the other layout loads no family layer, so there it is
+  the classic notice at the same level and role, as in error.html.
+{% endcomment %}
 {% block title %}{% translate "Portal unavailable" %}{% endblock %}
 {% block content %}<section class="flow panel">
   {% if setup %}
   <h1>{% translate "The system is not configured yet" %}</h1>{% include "stewardship/help-control.html" %}
-  <p>{% translate "The parish must complete setup before this portal is available." %}</p>
+  {% translate "The parish must complete setup before this portal is available." as reason %}
   {% else %}
   {# Staff and Ministry leaders during a restore review are told so (#537); #}
   {# Families keep the neutral wording. #}
   <h1>{% if admin %}{% translate "The site is being restored" %}{% else %}{% translate "The system is temporarily unavailable" %}{% endif %}</h1>{% include "stewardship/help-control.html" %}
-  <p>{% translate "The parish must finish its maintenance review before normal access resumes." %}</p>
+  {% translate "The parish must finish its maintenance review before normal access resumes." as reason %}
   {% endif %}
+  {% if admin %}{% include 'stewardship/components/refusal-notice.html' with message=reason %}
+  {% else %}{% with level=status|refusal_level %}<div class="notice{% if not level.temporary %} notice-error{% endif %}" role="{{ level.role }}"><p>{{ reason }}</p></div>{% endwith %}{% endif %}
   {% if admin %}
   <p><a href="/admin/login">{% translate "Try signing in again" %}</a></p>
   <form method="post" action="/admin/logout">{% csrf_token %}{% button type="submit" %}{% translate "Sign out" %}{% endbutton %}</form>

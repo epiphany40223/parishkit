@@ -1,4 +1,4 @@
-{% extends admin|yesno:'stewardship/admin-base.html,stewardship/base.html' %}{% load i18n %}
+{% extends admin|yesno:'stewardship/admin-base.html,stewardship/base.html' %}{% load i18n stewardship %}
 {% comment %}
   Browser rendering of a typed error response. Every message is a closed,
   server-owned string; nothing submitted or raised is ever shown here.
@@ -8,11 +8,17 @@
   page has no back or home link (home is empty): only signing in helps.
   On an Admin page the failed page's Help control follows the h1 (#3196):
   its topic still explains the page the person tried to reach.
+  The messages are one notice at the level the status gives it (#3100):
+  an Admin page's is the family notice (components/refusal-notice.html,
+  which classic-bridge.css draws in its classic body); the ungated base
+  loads only ui-v1.css, so there it is the classic notice at the same
+  level and role.
 {% endcomment %}
 {% block title %}{{ title }}{% endblock %}
 {% block content %}<section class="flow panel">
   <h1>{{ title }}</h1>{% include "stewardship/help-control.html" %}
-  <div class="notice notice-error" role="alert"><ul>{% for message in error_messages %}<li>{{ message }}</li>{% endfor %}</ul></div>
+  {% if admin %}{% include 'stewardship/components/refusal-notice.html' with sentences=error_messages %}
+  {% else %}{% with level=status|refusal_level %}<div class="notice{% if not level.temporary %} notice-error{% endif %}" role="{{ level.role }}"><ul>{% for message in error_messages %}<li>{{ message }}</li>{% endfor %}</ul></div>{% endwith %}{% endif %}
   <p>{{ guidance }}</p>
   {% if fix_link %}<p><a href="{{ fix_link }}">{{ fix_label }}</a></p>{% endif %}
   {% if sign_in %}<p><a href="{{ sign_in }}">{% translate "Sign in again" %}</a></p>{% endif %}

@@ -21,6 +21,7 @@ from parishkit.stewardship.web import (
     dates,
     design_tokens,
     presentation,
+    refusal_levels,
     review_live,
     stat_tiles,
 )
@@ -35,6 +36,9 @@ register = template.Library()
 register.filter("live_key", review_live.item_key)
 register.filter("live_token", review_live.item_token)
 register.filter("live_seen", review_live.seen_token)
+# A refusal's notice level from its HTTP status (#3100,
+# web/refusal_levels.py), which components/refusal-notice.html draws.
+register.filter("refusal_level", refusal_levels.refusal_level)
 for name in (
     "number",
     "duid",
