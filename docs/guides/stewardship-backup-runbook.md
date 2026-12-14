@@ -771,7 +771,12 @@ line whatever happens, and reports `busy` when the wait expires, which
 also records a `task_timed_out` entry (`lock_timeout`) with the limit and
 the time waited. The scripted upgrade also passes `--require-digest`, which
 adds `required_copy`: whether the database records a verified copy of that
-set in the current folder, whichever run made it. `smoke --send` from this
+set in the current folder, whichever run made it. With it the uploader
+admits the schema the upgrade's step-1 backup admits, not only the current
+one, so a repeated upgrade whose migrations stopped partway can copy its
+new set ([deployment runbook](stewardship-deployment-runbook.md#scripted-upgrade),
+*Migrations that stopped partway*). Mid-upgrade, a plain run still stays
+silent and a `--wait-lock` run alone still reports `schema`. `smoke --send` from this
 profile copies the newest local set only when its run row matches its
 name, under the same copy lock, as the uploader's own login. The login's password file is an
 ordinary runtime password, `credentials/database/backup-uploader` unless

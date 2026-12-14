@@ -940,6 +940,29 @@ roll back. Every step is timed, and the log is also kept on the host as
 `/var/log/stewardship-upgrade-TIMESTAMP.log`, with the backup's result
 appended to `/var/log/stewardship-backup.log`.
 
+**Migrations that stopped partway** (a migration refused, the host or
+PostgreSQL crashed, or the run was killed after `3. Retargeting`) leave part
+of the release's migrations applied and the maintenance page up. Repeating
+the run with the same digest finishes them: it finds `web` stopped, takes
+its step-1 backup of the half-migrated database, has the uploader copy that
+set off-site, applies the rest and only then starts the services. The
+backup and the uploader's step-1 copy (`--require-digest`) admit the same
+pending migrations, those that depend on the users swap, which every
+release's migrations since that swap do
+([operations specification](../specs/stewardship/operations/spec.md#users-upgrade-from-sign-in-rules),
+*Recovery in every state*). If the repeat instead ends with `The backup did
+not complete with its off-host copy; abandoning the upgrade`, the
+maintenance page stays up and nothing is started; read the backup and
+uploader lines above it (also in `stewardship-backup.log`). An uploader line
+`{"state": "schema"}`, or a backup refused (`ERROR: backup refused or
+incomplete`) although the first run's backup succeeded, means something
+pending is outside what they admit: restore the pre-upgrade backup with the
+previous release ([Rollback](#rollback)). Any other uploader state is the off-site
+copy's own failure, as in the
+[backup runbook](stewardship-backup-runbook.md#off-site-copies-to-google-drive):
+fix it and repeat. A migration that refused because of the data, which the
+run's own message says to restore for, fails the same way when repeated.
+
 Every Docker and Compose call of the host half has a time limit, far above
 what it takes on a slow host, so a call that hangs ends the run with a
 `TIMEOUT:` line in the log (what, the limit and the elapsed time) instead of

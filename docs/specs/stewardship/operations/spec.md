@@ -1682,8 +1682,17 @@ Administrator may override.
    it with the swap still pending, and after the swap. The `backup` command
    admits that state too, so a repeated deploy's step-1 backup runs
    and its set restores exactly that state (`restore-check` reports such a
-   set as `swap_pending`, below). Every other command and service
-   still requires the current schema. Offline Admin-access
+   set as `swap_pending`, below). The scripted upgrade's step-1 off-site
+   copy (`upload --require-digest`) admits exactly what that backup admits,
+   through the same rule
+   ([#3191](https://github.com/epiphany40223/parishkit/issues/3191)), so the
+   repeat can copy the set it just made. Once the swap is applied, its
+   dependents are every later migration that depends on it, so the same
+   rule lets a repeated deploy finish a release whose migrations stopped
+   partway; anything pending outside them is refused by both, and the
+   repeat abandons with the maintenance page up. The uploader's scheduled
+   and `--wait-lock` passes, request-mode backups and every other command
+   and service still require the current schema. Offline Admin-access
    recovery never depends on the conversion's grants: only `upgrade-users`
    requires them, and it refuses with an instruction to run
    `database-grants` when they are missing.
