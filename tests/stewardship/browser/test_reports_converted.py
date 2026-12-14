@@ -303,23 +303,14 @@ LINK_LOOK = """(node) => { const s = getComputedStyle(node);
           padding: s.padding, border: s.borderBottomWidth}; }"""
 
 
-@pytest.mark.parametrize(
-    ("path", "link"),
-    [
-        (ADMIN, "#family-tabs [role=tabpanel] tbody th[scope=row] a"),
-        (HUB_ACTIONS, "#family-tabs [role=tabpanel] a:text-is('Open Census changes')"),
-    ],
-)
-def test_a_link_inside_a_tab_panel_looks_like_a_link(
-    page, component_origin, path, link
-):
+def test_a_link_inside_a_tab_panel_looks_like_a_link(page, component_origin):
     """The family's tab look stays on the tab row: a link inside a panel
-    (the Timeline table's Mail message links, the Family tab's Open Census
-    changes) keeps the family's link look, its accent colour and underline
-    with no tab padding or underline border, so it reads as a link (WCAG
-    1.4.1, #2761)."""
-    problems = converted(page, component_origin, path, 1366)
-    anchor = page.locator(link).first
+    (the Timeline table's Mail message links; the hub's content tabs have
+    no link since #3180) keeps the family's link look, its accent colour
+    and underline with no tab padding or underline border, so it reads as a
+    link (WCAG 1.4.1, #2761)."""
+    problems = converted(page, component_origin, ADMIN, 1366)
+    anchor = page.locator("#family-tabs [role=tabpanel] tbody th[scope=row] a").first
     visible(anchor)
     look = anchor.evaluate(LINK_LOOK)
     assert look["colour"] == look["accent"]

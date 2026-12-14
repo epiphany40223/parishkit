@@ -148,7 +148,7 @@ def test_the_last_tab_stages_each_yes_and_the_current_item():
         "followed_up": False,
     }
     tab = other_tab(other(**item), members, ministry=True, information=True)
-    assert tab.item == ITEM and tab.ministry
+    assert tab.item == ITEM and tab.information
     assert [
         (row.label, row.answer, row.stage_label) for row in tab.subject.changed
     ] == [
@@ -173,7 +173,7 @@ def test_the_last_tab_stages_each_yes_and_the_current_item():
         ("Cannot attend Mass or prayer services", "Yes"),
         ("Additional information", "None given"),
     ]
-    assert tab.subject.changed[0].stage_label == "To review" and not tab.ministry
+    assert tab.subject.changed[0].stage_label == "To review"
     # Without Additional information, no such row at all.
     tab = other_tab(other(), members, ministry=False, information=False)
     assert [row.label for row in tab.subject.rows] == [
@@ -229,11 +229,15 @@ def render(tab, **options):
 
 def panel(page, key):
     """The chosen panel's own markup."""
-    return page.split(f'id="family-tabs-panel-{key}"')[1].split('role="tabpanel"')[0]
+    drawn = page.split(f'id="family-tabs-panel-{key}"')[1]
+    # The last panel runs on to the page's end: stop before the site
+    # footer's links.
+    return drawn.split('role="tabpanel"')[0].split('<footer class="site-footer"')[0]
 
 
 def test_the_financial_panel_draws_the_pledge():
-    """The pledge table with its one stage, the contributions line and the link."""
+    """The pledge table with its one stage and the contributions line; no
+    link sentence (#3180)."""
     page = render(
         "financial",
         sections=("financial",),
@@ -246,7 +250,7 @@ def test_the_financial_panel_draws_the_pledge():
     assert '<span class="cell-blank">(not read)</span>' in drawn
     assert "ParishSoft contributions for 2026: $900.00." in drawn
     assert "Giving data read through September 30, 2026." in drawn
-    assert 'href="/admin/reports/financial/"' in drawn
+    assert "<a " not in drawn and "not here" not in drawn
     assert (
         "Show unchanged" not in drawn and "The Financial stewardship tab shows" in page
     )
@@ -261,7 +265,8 @@ def test_the_financial_panel_draws_the_pledge():
 
 
 def test_the_last_panel_lists_items_then_unchanged():
-    """Items with chips, a closed Show unchanged and the handling links."""
+    """Items with chips and a closed Show unchanged; no link sentence or
+    handling links (#3180)."""
     members = shape(ANSWERS, NAMES, ROWS).members
     hub = other_tab(
         other(
@@ -280,9 +285,8 @@ def test_the_last_panel_lists_items_then_unchanged():
     assert 'id="hub-other-changed-caption"' in drawn
     assert "Line one<br>Line two" in drawn
     assert "Show unchanged (2 fields)" in drawn and "<details" in drawn
-    assert 'href="/admin/reports/limitations/"' in drawn
-    assert f'href="/admin/reports/information/{ITEM}/"' in drawn
-    # No response yet; no item links to the queue; no Ministry, no Limitations.
+    assert "<a " not in drawn and "own pages" not in drawn
+    # No response yet: it says so, and links nowhere.
     page = render(
         "other",
         sections=("other",),
@@ -290,13 +294,12 @@ def test_the_last_panel_lists_items_then_unchanged():
         information=True,
     )
     assert "has not submitted a response yet" in panel(page, "other")
-    assert 'href="/admin/reports/information/"' in panel(page, "other")
-    assert "/admin/reports/limitations/" not in panel(page, "other")
+    assert "<a " not in panel(page, "other")
     assert "and the Family's current Additional information" in page
 
 
 def test_without_additional_information_the_last_tab_never_mentions_it():
-    """A Ministry campaign without Additional information: no link, no words."""
+    """A Ministry campaign without Additional information: no words."""
     members = shape(ANSWERS, NAMES, ROWS).members
     hub = other_tab(other(), members, ministry=True, information=False)
     page = render("other", sections=("members", "other"), hub_other=hub)
@@ -324,9 +327,11 @@ def test_member_panels_add_ministry_joins_and_leaves():
     drawn = panel(page, "member-1")
     assert 'id="hub-member-1-changed-caption"' in drawn
     assert 'id="hub-member-1-ministry-caption"' in drawn
-    assert drawn.index("Open Census changes") < drawn.index("Adult Choir")
+    assert drawn.index("hub-member-1-changed-caption") < drawn.index("Adult Choir")
     assert '<span class="help">Stayed in the Ministry</span>' in drawn
-    assert 'href="/admin/reports/ministries/"' in drawn
+    # Neither part points at its stream page (#3180).
+    assert "Open Census changes" not in drawn and "Open Ministry requests" not in drawn
+    assert 'href="/admin/reports/ministries/"' not in drawn
     assert "Each Member tab also lists the Ministries" in page
     # A Ministry-only campaign: named Member tabs, no census part.
     ministry_only = shape(
