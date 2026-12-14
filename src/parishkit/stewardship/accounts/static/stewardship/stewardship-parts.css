@@ -675,6 +675,14 @@ fieldset.editor-mode > legend { float: left; margin: 0; padding: 0; font-size: v
 .page .notice:not(:has(> .notice-body), .notice-info, .notice-success, .notice-warning, .notice-danger) ul { padding-inline-start: var(--s5); }
 /* A notice's list body. */
 ul.notice-body { margin: 0; padding-inline-start: var(--s5); }
+/* A notice body of several paragraphs, a list or a form (an error page's
+   refusal and what to change, a failed reload's lines and its Run button,
+   #3100): a step apart, as classic-bridge.css sets them in a classic body.
+   A notice's title keeps the family's closer gap below it (.notice-title's
+   own margin, parishkit.css), so the block after a title is left alone.
+   :where() keeps the rule's weight at (0,1,1), so a page's own sheet may
+   still space its notices otherwise (the Mail pages, at (0,2,0)). */
+div.notice-body > :where(:not(.notice-title)) + * { margin-top: var(--s2); }
 
 /* The About panel's term lists. */
 .about-page-body dt { font-weight: 600; }

@@ -97,12 +97,11 @@ LINK = re.compile(r"<a\b.*?</a>", re.S)
 # About one line of visible introductory help.
 INTRO_WORDS = 15
 # Pages whose introduction keeps visible words, with the count each may
-# keep: two pages whose visible text is the error itself. denied.html is the
+# keep: a page whose visible text is the error itself. denied.html is the
 # Admin sign-in refusal (the Family refusal is family-denied.html, on the
-# Family base, #2633); availability.html is rendered by both portals and uses
-# the Admin layout when ``admin`` is set and the Family layout otherwise. Their
-# wording is kept as a reviewed exception. Lower or remove an
-# entry when its page is converted; never raise one or add a page.
+# Family base, #2633); its wording is kept as a reviewed exception.
+# (availability.html's sentence is now its refusal notice, #3100.) Lower or
+# remove an entry when its page is converted; never raise one or add a page.
 # denied.html renders one refusal kind per page ({% if kind == ... %}), so
 # it is counted per kind (``intro_words_by_kind``) and each kind keeps its
 # own count: a kind's text can never grow into another kind's allowance.
@@ -117,7 +116,6 @@ INTRO_ALLOWED = {
         "rate_limited": 0,
         "": 0,
     },
-    "availability.html": 21,
 }
 
 # Labels for internal identifiers and worker bookkeeping. No Admin page shows

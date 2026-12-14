@@ -266,6 +266,10 @@ CONVERTED_PARTS_GROUPS = {
         "parishsoft-unlisted-giving.html",
         # Slice 4: a Background task's state as a badge (#3074).
         "components/task-state-badge.html",
+        # A task's status region, drawn only by Background task, Refresh
+        # from ParishSoft and Update ParishSoft, and the fragment their
+        # polls read: its notices are the family's (#3100).
+        "background-task-status.html",
         # Slice 5: an integration's status lines, Off-site backups' setup
         # help, and the refresh schedule's editor and outlook, which only
         # its settings page draws, with the fragments its reads redraw
@@ -345,9 +349,20 @@ FRAGMENTS = {
 # System health tile's panel (system_health.Tile.panel, by the tile's key),
 # which system-health-tile.html and system-health-status.html include.
 NAMED_IN_PYTHON = re.compile(r"system-health-(backup-review|panel-[a-z-]+)\.html")
+# Templates on classic pages that draw a family notice with its icon,
+# which classic-bridge.css draws in a classic body as on a converted page
+# (its rule 5): an Admin error page's refusal, a ParishSoft refresh's
+# failed, late and held notices, which Integration settings shows, and the
+# setup wizard's step-not-available page, a prerequisite's warning (#3100).
+BRIDGED_PARTS = {
+    "components/refusal-notice.html",
+    "full-refresh-status.html",
+    "setup-unavailable.html",
+}
 # The templates that may name the family's icons (parishkit/icons.svg): the
-# shell's parts, the converted pages and the partials only they draw.
-ICON_USERS = SHELL_PARTS | set(CONVERTED) | CONVERTED_PARTS
+# shell's parts, the converted pages, the partials only they draw and the
+# bridged partials.
+ICON_USERS = SHELL_PARTS | set(CONVERTED) | CONVERTED_PARTS | BRIDGED_PARTS
 # The Admin bases' own Stewardship sheets: the bridge layers them under a
 # classic page too.
 BASE_SHEETS = {"stewardship-accent.css", "stewardship-admin.css"}

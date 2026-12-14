@@ -116,8 +116,10 @@ def test_financial_mobile_keyboard_and_accessibility(
     page.goto(component_origin + "/financial-error-400")
     assert page.get_by_role("alert").get_by_text("without commas", exact=False).count()
     assert page.get_by_role("link", name="Return to Financial stewardship").count()
+    # An outage is a warning, which only waiting clears (#3100).
     page.goto(component_origin + "/financial-error-503")
-    assert page.get_by_role("alert").get_by_text("retry later", exact=False).count()
+    assert page.get_by_role("status").get_by_text("retry later", exact=False).count()
+    assert page.locator("main .notice-warning", has_text="retry later").count() == 1
 
 
 def test_financial_filters_and_pages_post_privately(page, component_origin):

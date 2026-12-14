@@ -26,6 +26,7 @@ from parishkit.stewardship.web import design_tokens as tokens
 
 from .test_button_guard import TEMPLATES
 from .test_converted_pages import (
+    BRIDGED_PARTS,
     CONVERTED,
     CONVERTED_PARTS,
     CONVERTED_SHEETS,
@@ -282,11 +283,9 @@ def test_the_classic_tokens_take_the_familys_values(scheme):
         assert declared[name] == COLORS[scheme][family], name
     inside = block(f"{BLOCKS[scheme]} .classic-body")
     assert inside == {"warning-border": COLORS[scheme]["warning"]}
-    # The family's irreversible caution keeps the family's softer line there
-    # (UI-R-024, #3050).
-    caution = block(
-        f"{BLOCKS[scheme]} .classic-body .notice[data-irreversible-caution]"
-    )
+    # A family notice, the irreversible caution among them, keeps the
+    # family's softer line there (UI-R-024, #3050; #3100).
+    caution = block(f"{BLOCKS[scheme]} .classic-body .notice:has(> .notice-body)")
     assert caution == {"warning-border": COLORS[scheme]["warning-border"]}
     assert set(NAMES) & set(declared) == {"accent", "accent-soft", "focus", "selection"}
     assert "--accent-text" in ACCENT
@@ -365,6 +364,10 @@ def test_the_bridge_names_no_class_but_the_shared_ones():
         # The family's field, which classic templates still draw, reverted
         # on a classic body (#2772).
         "field",
+        # The family's notices classic pages share, drawn as on a converted
+        # page (rule 5: UI-R-024's caution, #3100's refusals and failures).
+        "notice-body",
+        "notice-danger",
     }
 
 
@@ -409,8 +412,12 @@ def test_the_shared_shell_names_no_classic_class():
         for path in TEMPLATES.rglob("*.html")
         # A converted page (#2756) stands on the family's base, not round a
         # classic body, so it may carry the family's classes, as may the
-        # partials only converted pages draw (#2759, #2766).
-        if str(path.relative_to(TEMPLATES)) not in NOT_CLASSIC | CONVERTED_PARTS
+        # partials only converted pages draw (#2759, #2766). The bridged
+        # templates' family notices (#3100) carry .notice-body, which the
+        # Stewardship sheet styles only inside .page-notices, outside any
+        # classic body; the bridge draws them in one (rule 5).
+        if str(path.relative_to(TEMPLATES))
+        not in NOT_CLASSIC | CONVERTED_PARTS | BRIDGED_PARTS
         for value in re.findall(r'class="([^"]*)"', path.read_text(encoding="utf-8"))
         for name in template_classes(value)
         if name in shell
@@ -889,11 +896,13 @@ def test_a_rule_that_outranks_the_guard_is_named():
     assert not outweighs_the_guard("#family-flow > h2")
 
 
-def test_the_irreversible_cautions_icon_keeps_the_familys_offset():
+def test_a_family_notices_icon_keeps_the_familys_offset():
     """ui-v1.css's unlayered .notice > :first-child takes the family's top
-    offset off the caution's icon on a classic page; the bridge gives back
-    the family's own value (UI-R-024, #3050). That the icon then sits as
-    it does on a converted page is browser/test_irreversible_caution.py's."""
+    offset off a family notice's icon on a classic page (the irreversible
+    caution's, an error page's refusal's); the bridge gives back the
+    family's own value (UI-R-024, #3050; #3100). That the icon then sits as
+    it does on a converted page is browser/test_irreversible_caution.py's
+    and browser/test_refusal_notices.py's."""
 
     def offset(css, selector):
         """The margin-top of ``css``'s one rule for ``selector``."""
@@ -904,5 +913,5 @@ def test_the_irreversible_cautions_icon_keeps_the_familys_offset():
         ]
         return value
 
-    caution = ".classic-body .notice[data-irreversible-caution] > svg"
-    assert offset(BRIDGE, caution) == offset(FAMILY, ".notice > .icon")
+    notice = ".classic-body .notice:has(> .notice-body) > svg"
+    assert offset(BRIDGE, notice) == offset(FAMILY, ".notice > .icon")

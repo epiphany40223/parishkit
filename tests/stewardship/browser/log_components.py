@@ -407,12 +407,14 @@ def components(context, admin):
     )
     # The three error states: a refused filter value, a refused query string
     # and an outage, which is also what a denied reader sees.
+    # Each with the status its view answers, which gives its notice's level
+    # (#3100): the outage's is a warning.
     errors = {
-        "400": (ErrorCode.INVALID, False),
-        "query": (ErrorCode.INVALID, True),
-        "503": (ErrorCode.UNAVAILABLE, False),
+        "400": (ErrorCode.INVALID, False, 400),
+        "query": (ErrorCode.INVALID, True, 400),
+        "503": (ErrorCode.UNAVAILABLE, False, 503),
     }
-    for name, (code, query_string) in errors.items():
+    for name, (code, query_string, status) in errors.items():
         result[f"/logs-error-{name}"] = (
             "text/html",
             render_to_string(
@@ -423,6 +425,7 @@ def components(context, admin):
                     "message": MESSAGES[code],
                     "invalid": code is ErrorCode.INVALID and not query_string,
                     "query_string": query_string,
+                    "status": status,
                 },
             ),
         )
@@ -432,7 +435,7 @@ def components(context, admin):
         "text/html",
         render_to_string(
             "stewardship/logs-error.html",
-            {"message": MESSAGES[ErrorCode.UNAVAILABLE]},
+            {"message": MESSAGES[ErrorCode.UNAVAILABLE], "status": 503},
         ),
     )
     # Any Admin page with the critical-events banner, whose System logs form
@@ -505,7 +508,12 @@ def components(context, admin):
             "stewardship/logs-error.html",
             context
             | {"admin_chrome": admin}
-            | {"message": ZONE_MESSAGE, "invalid": False, "query_string": False},
+            | {
+                "message": ZONE_MESSAGE,
+                "invalid": False,
+                "query_string": False,
+                "status": 400,
+            },
         ),
     )
     return result

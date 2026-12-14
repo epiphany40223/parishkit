@@ -108,6 +108,8 @@ def _error(code, status, *, query_string=False, message=None):
             "stewardship/logs-error.html",
             {
                 "message": message or MESSAGES[code],
+                # Its notice's level (#3100): an outage a warning.
+                "status": status,
                 "invalid": code is ErrorCode.INVALID
                 and not query_string
                 and message is None,

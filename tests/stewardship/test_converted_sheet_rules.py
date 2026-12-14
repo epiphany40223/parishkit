@@ -90,6 +90,13 @@ NARROWER_OVERRIDES = {
     "stewardship-campaign.css": {
         ".campaign-form fieldset.choice-group": ".page .choice-group",
     },
+    # A5m: the Mail pages keep their notices' lines closer than the shared
+    # step apart (#2766; the shared rule came with #3100).
+    "stewardship-mail.css": {
+        ".mail-page .notice-body > * + *": (
+            "div.notice-body > :where(:not(.notice-title)) + *"
+        ),
+    },
     # A5: the Reports pages (#2759, #2760).
     "stewardship-reports.css": {
         ".export-pane > form > .export-status": ".export-pane > form > p",
