@@ -337,15 +337,13 @@ class HubOther:
 
     ``subject`` is None before the Family's first live response. ``item``
     is the current Additional information item's id, None without one.
-    ``ministry`` says the campaign has Ministry stewardship, whose
-    Limitations page the panel links to, and ``information`` that it has
-    Additional information, whose page and words the panel shows only then.
-    ``actions`` are the worklists whose dialogs the tab's row actions open.
+    ``information`` says the campaign has Additional information, whose
+    words the panel shows only then. ``actions`` are the worklists whose
+    dialogs the tab's row actions open.
     """
 
     subject: Subject | None = None
     item: object = None
-    ministry: bool = False
     information: bool = False
     # The worklists whose row actions the tab's answers offer (Limitations'
     # and Additional information's, ``hub_actions.other_tab``, #2064).
@@ -367,7 +365,7 @@ def read_hub_other(
         cursor.execute(OTHER, {"family": family_id, "campaign": campaign_id})
         found = cursor.fetchone()
     if found is None:
-        return HubOther(ministry=ministry, information=information)
+        return HubOther(information=information)
     row = dict(zip(OTHER_COLUMNS, found, strict=True))
     row["service"] = json.loads(row["service"])
     return other_tab(
@@ -446,7 +444,7 @@ def other_tab(row, members, *, ministry, information, family_duid=None):
                 )
             )
     subject = Subject("other", str(_("Additional")), tuple(rows))
-    return HubOther(subject, row["item"], ministry, information)
+    return HubOther(subject, row["item"], information)
 
 
 def cannot_row(label, yes, item_id=""):

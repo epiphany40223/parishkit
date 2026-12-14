@@ -14,7 +14,7 @@ test_hub_census.py and the tab component in test_tabs.py.
 import pytest
 
 from .test_charts import assert_clean, watch
-from .test_hub_census import AXE, MARK, MARKED, tab
+from .test_hub_census import AXE, MARK, MARKED, assert_panel_layout, tab
 from .timeline_components import ADMIN, TAB
 from .waits import focused, has_attribute, visible
 
@@ -72,7 +72,8 @@ def test_the_last_tab_lists_items_and_hides_the_rest(page, component_origin):
         unchanged.get_by_role("row", name="Cannot participate in Ministries: Adams, Bo")
     )
     assert summary.bounding_box()["y"] == pytest.approx(before["y"], abs=0.5)
-    visible(panel.get_by_role("link", name="Open this Additional information request"))
+    # No sentence links the answers' own pages (#3180).
+    assert panel.get_by_role("link").count() == 0
     assert page.evaluate(MARKED) == "kept"
     assert_clean(page, errors)
 
@@ -90,7 +91,8 @@ def test_a_member_tab_lists_its_ministry_joins_and_leaves(page, component_origin
     ushers = table.get_by_role("row", name="Ushers")
     visible(ushers.locator(".stage-chip", has_text="Ignored"))
     visible(ushers.get_by_text("Stayed in the Ministry"))
-    visible(panel.get_by_role("link", name="Open Ministry requests"))
+    # No sentence links Census changes or Ministry requests (#3180).
+    assert panel.get_by_role("link").count() == 0
     # A Member with no request says so.
     tab(page, "Adams, Dee").click()
     moved = page.get_by_role("tabpanel", name="Adams, Dee")
@@ -102,15 +104,17 @@ def test_a_member_tab_lists_its_ministry_joins_and_leaves(page, component_origin
 def test_stream_panels_are_accessible_and_fit_a_phone(
     page, component_origin, axe_source, key
 ):
-    """A direct load opens the tab; axe finds nothing; no sideways page scroll."""
+    """A direct load opens the tab; axe finds nothing; the panel lays out
+    cleanly, with no sideways page scroll, at 1280, 390 and 320 px."""
     errors = watch(page)
     page.goto(component_origin + TAB[key])
     has_attribute(page.locator(f"#family-tabs-tab-{key}"), "aria-selected", "true")
-    details = page.locator(f"#family-tabs-panel-{key} details.hub-unchanged")
+    panel = page.locator(f"#family-tabs-panel-{key}")
+    visible(panel.locator(f"#hub-{key}-heading"))
+    details = panel.locator("details.hub-unchanged")
     if details.count():
         details.locator("summary").click()
     page.evaluate(axe_source)
     assert page.evaluate(AXE) == []
-    page.set_viewport_size({"width": 390, "height": 844})
-    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    assert_panel_layout(page, panel)
     assert_clean(page, errors)

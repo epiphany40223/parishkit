@@ -174,7 +174,8 @@ def render(tab, census):
 
 
 def test_the_family_panel_is_the_only_one_drawn():
-    """The chosen census tab's panel alone, with its tables and link."""
+    """The chosen census tab's panel alone, with its tables and no link
+    sentence (#3180)."""
     page = render("family", shape(ANSWERS, NAMES, ROWS))
     assert page.count("data-tab-loaded") == 1
     panel = page.split('id="family-tabs-panel-family"')[1]
@@ -184,7 +185,10 @@ def test_the_family_panel_is_the_only_one_drawn():
     assert "Reviewer's value</th>" not in panel
     assert '<span class="status-word">To review</span>' in panel
     assert "Show unchanged (2 fields)" in panel
-    assert 'href="/admin/reports/census/"' in panel
+    # The menu leads to Census changes; the panel no longer does (#3180).
+    region = panel.split('id="hub-family-content"')[1].split('role="tabpanel"')[0]
+    assert 'href="/admin/reports/census/"' not in region
+    assert "Open Census changes" not in region and "not here" not in region
     # The tabs are named, each Member by name; no Member DUID is an address.
     assert 'aria-controls="family-tabs-panel-member-5"' in page
     assert ">Adams, Requested</a>" in page and "tab=3" not in page
