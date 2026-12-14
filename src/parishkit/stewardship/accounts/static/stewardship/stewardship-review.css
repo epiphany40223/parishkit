@@ -163,12 +163,8 @@
 
 /* ---- A review worklist (components/review-worklist.html, #2767) ----------- */
 
-/* About this page and By Ministry share the row under the heading, each
-   opening a full-width row below it, About's first, so opening either one
-   moves only what follows that row, never the other control (UI-R-011).
-   The details draw no box (display: contents); placing a disclosure's
-   content needs ::details-content, so a browser without it gets them one
-   under the other. */
+/* By Ministry, a closed disclosure under the page header (#1653): opened,
+   it moves only what follows it (UI-R-011). */
 details.by-ministry { margin: 0 0 var(--s3); }
 details.by-ministry > summary { display: inline-flex; align-items: center; gap: var(--s2); min-height: 1.5rem; color: var(--accent-text); font-size: var(--text-md); font-weight: 600; list-style: none; cursor: pointer; }
 details.by-ministry > summary::-webkit-details-marker { display: none; }
@@ -185,15 +181,6 @@ details.by-ministry > section { margin: var(--s2) 0 var(--s3); }
 .leader-status.status-working { background: var(--accent-soft); color: var(--accent-text); }
 .leader-status.status-warning { background: var(--warning-soft); color: var(--warning); }
 .leader-status .level-icon { color: currentColor; }
-@supports selector(::details-content) {
-  .heading-row { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "about other" "about-body about-body" "other-body other-body"; align-items: baseline; column-gap: var(--s5); margin-bottom: var(--s2); }
-  .heading-row > details, .heading-row > details[open] { display: contents; }
-  .heading-row > details.about-page > summary { grid-area: about; }
-  .heading-row > details.about-page::details-content { grid-area: about-body; }
-  .heading-row > details:not(.about-page) > summary { grid-area: other; justify-self: start; }
-  .heading-row > details:not(.about-page)::details-content { grid-area: other-body; }
-  .heading-row > details::details-content { align-self: start; }
-}
 
 /* The filters: one compact row that wraps only when the window is too
    narrow, so at 1366 px the fields and Apply and Clear share a row and the

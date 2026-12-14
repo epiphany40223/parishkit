@@ -56,10 +56,11 @@ ITEMS = "/admin/reports/ministries/follow-up/"
 # checks and holds).
 EXTRA = 6
 JOIN_9 = f"{PAGE}?ministry=9&kind=join&stage=all"
-# One sentence of each page help (#2395): a Ministry leader's short one,
-# and Staff's full one.
-LEADER_HELP = "the Ministries you lead. Stage chooses which ones show"
-STAFF_HELP = "Live join and leave requests for the Ministries you may follow up"
+# The page's Help control, which opens its topic for every role, and has
+# no About panel beside it (#3196, batch 1); and Staff's data line, the
+# ParishSoft data date, which a leader's page leaves out (#2395).
+HELP = 'data-help-toggle="/admin/help/ministry-requests/"'
+DATA_DATE = "Names come from ParishSoft data as of"
 LEAVE_4 = f"{PAGE}?ministry=4&kind=leave&stage=all"
 
 
@@ -120,8 +121,8 @@ def signed_in_as(harness, google, email, roles):
 def test_a_leaders_page_has_no_by_ministry_and_its_addresses_filter_the_table(
     response_service, google
 ):
-    """A leader of Food pantry (9) gets a short page help and no By Ministry
-    (#2395); a count's address, which My review work's card and a passed-on
+    """A leader of Food pantry (9) gets the page's Help, no data date and no
+    By Ministry (#2395); a count's address, which My review work's card and a passed-on
     link still carry, opens the table with its filters shown and lists
     exactly the requests counted, resolved requests included in the join
     list; only closed filter values in scope may travel."""
@@ -131,7 +132,7 @@ def test_a_leaders_page_has_no_by_ministry_and_its_addresses_filter_the_table(
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
         body = page(browser, PAGE)
         assert 'id="by-ministry"' not in body and "remember-open-v1.js" not in body
-        assert LEADER_HELP in body and STAFF_HELP not in body
+        assert HELP in body and DATA_DATE not in body and "about-page" not in body
         # Ministry 4 is not this leader's.
         assert "ministry=4" not in body
         # The default view lists the open join.
@@ -172,7 +173,7 @@ def test_a_leader_of_several_ministries_gets_no_by_ministry(response_service, go
     join, leave = requests()
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
         body = page(browser, PAGE)
-        assert 'id="by-ministry"' not in body and LEADER_HELP in body
+        assert 'id="by-ministry"' not in body and HELP in body
         assert "Not in ParishSoft" not in body
         assert "ministry-packet" not in body
         choices = body.split('<select id="filter-ministry"', 1)[1].split("</select>")[0]
@@ -186,14 +187,14 @@ def test_a_leader_of_several_ministries_gets_no_by_ministry(response_service, go
 @pytest.mark.parametrize("role", ["staff", "administrator"])
 def test_staff_and_administrators_count_every_ministry(response_service, google, role):
     """Staff and Administrators follow up every Ministry, so each count that
-    is not zero links; they keep the full page help (#2395); the old queue
+    is not zero links; they get the page's Help and data date (#2395); the old queue
     address is gone, with no redirect."""
     harness = setup(response_service)
     browser, _, _, _ = leader(harness, google, roles=(role,))
     join, leave = requests()
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
         body = page(browser, PAGE)
-        assert STAFF_HELP in body and LEADER_HELP not in body
+        assert HELP in body and DATA_DATE in body and "about-page" not in body
         section = by_ministry(body)
         # Every link's accessible name names its Ministry.
         assert 'aria-label="1 join request for Food pantry"' in section

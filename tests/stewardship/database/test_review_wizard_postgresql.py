@@ -333,14 +333,16 @@ def test_a_leader_reviews_only_the_ministries_they_lead(response_service, google
         assert '<input type="hidden" name="stream" value="ministry">' in page
         assert 'id="review-stream-census"' not in page
         assert page.count("data-review-filters=") == 1
-        # One stream, so no "Stream:" line; the Sort is part of Advanced,
-        # and the help names the leader's work (#2397).
+        # One stream, so no "Stream:" line; the Sort is part of Advanced
+        # (#2397). Its help is the topic's leader section, which the Help
+        # control opens (#3196, batch 1), not an About panel.
         assert "Stream:" not in page
         assert (
             '<div class="field" data-show-when="mode=advanced">'
             '<label class="label" for="review-sort">'
         ) in page
-        assert "Review the join and leave requests for the Ministries you lead" in page
+        assert 'data-help-toggle="/admin/help/review-one-at-a-time/"' in page
+        assert "about-page" not in page
         # A stream the leader's menu does not offer is refused.
         assert start(browser)[0].status_code == 400
         response, _ = start(browser, stream="ministry")

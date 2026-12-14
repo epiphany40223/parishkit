@@ -1,6 +1,5 @@
 """Private report filters and capability scope without database startup."""
 
-import re
 from uuid import uuid4
 
 import pytest
@@ -179,22 +178,21 @@ def test_one_ministry_reads_as_one_line():
     ) in " ".join(section.split())
 
 
-# One sentence of each help, to tell them apart (#2395).
-LEADER_HELP = "the Ministries you lead. Stage chooses which ones show"
-STAFF_HELP = "Live join and leave requests for the Ministries you may follow up"
+# The ParishSoft data date, Staff's data line (#3196, batch 1).
+DATA_LINE = "Names come from ParishSoft data as of"
 
 
-def about(html):
-    """The About this page panel's text, tags and spacing dropped."""
-    start = html.index('<details class="about-page"')
-    panel = html[start : html.index("</details>", start)]
-    return " ".join(re.sub(r"<[^>]+>", " ", panel).split())
+def data_line(html):
+    """The page header's data line, as markup."""
+    return html.split('<p class="data-line">', 1)[1].split("</p>", 1)[0]
 
 
-def test_a_leader_gets_a_short_help_and_no_by_ministry():
-    """A Ministry leader's page (#2395): a short About this page, at most a
-    quarter of Staff's, and no By Ministry disclosure or its script. Staff
-    keep the full help and By Ministry."""
+def test_a_leader_gets_no_by_ministry_and_neither_gets_an_about_panel():
+    """A Ministry leader's page (#2395) has no By Ministry disclosure or its
+    script, and no ParishSoft data date. Its help, and Staff's, is the
+    ministry-requests topic, whose sections are kept to each role, so
+    neither page draws an About panel any more (#3196, batch 1). Staff keep
+    By Ministry and the data date, on the header's data line."""
     rows = [counts(9, "Choir", 1, 2, 3)]
     leader = render_report(
         [],
@@ -204,17 +202,38 @@ def test_a_leader_gets_a_short_help_and_no_by_ministry():
         campaign_marks=False,
     )
     staff = render_report([], summaries=rows)
-    short, full = about(leader), about(staff)
-    assert LEADER_HELP in short and STAFF_HELP not in short
-    for words in ("Accept:", "Edit:", "Ignore:", "Review one at a time"):
-        assert words in short, words
-    assert len(short.split()) * 4 <= len(full.split())
+    for html in (leader, staff):
+        assert "about-page" not in html and "heading-row" not in html
+        # The worklist itself is unchanged.
+        assert 'id="table-filters"' in html and "data-table-region" in html
     assert 'id="by-ministry"' not in leader and "by-ministry" not in leader
     assert "remember-open-v1.js" not in leader
-    # The worklist itself is unchanged.
-    assert 'id="table-filters"' in leader and "data-table-region" in leader
-    assert STAFF_HELP in full and LEADER_HELP not in full
+    assert data_line(leader) == ""
     assert 'id="by-ministry"' in staff and "remember-open-v1.js" in staff
+    assert DATA_LINE in data_line(staff) and "data-local-instant" in data_line(staff)
+
+
+def test_the_topic_keeps_staff_matters_from_a_leader():
+    """What the retired About panel told only Staff and Administrators
+    (#3196, batch 1) is kept to them in the ministry-requests topic: the
+    Removed mark (#1135), the Leaders column (#1594) and the Members filter
+    (#1217). A Ministry leader reads the short help (#2395): deciding,
+    reaching a Member and the request's own page."""
+    from parishkit.stewardship.help import rendering
+
+    staff = Principal(uuid4(), frozenset({"staff"}))
+    leader = Principal(uuid4(), frozenset({"ministry_leader"}), frozenset({9}))
+    full = rendering.topic_html("ministry-requests", staff)
+    short = rendering.topic_html("ministry-requests", leader)
+    staff_only = (
+        "Removed beside a Ministry",
+        "No user yet:",
+        "No longer in ParishSoft",
+    )
+    for words in staff_only:
+        assert words in full and words not in short, words
+    for words in ("Decide a request", "Reach a Member", "own page"):
+        assert words in full and words in short, words
 
 
 def test_a_leaders_page_skips_the_by_ministry_read(monkeypatch):

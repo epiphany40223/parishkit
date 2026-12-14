@@ -2882,12 +2882,15 @@ replaces the queue table, its Status and Outcome filters and its bulk
 outcomes; the request pages, the remembered view and
 Export these requests stay. From the top, the page shows:
 
-1. The heading, then the page help (About this page, holding the
-   ParishSoft data date; [a leader's](#a-ministry-leaders-view) is short)
-   and, for Staff and Administrators, By Ministry's control beside it, on
-   the line under the heading, whose own line holds the Help slot of a
+1. The heading, whose line holds the Help control of a
    [converted page](../ui/spec.md#which-pages-this-governs)
-   ([#2767](https://github.com/epiphany40223/parishkit/issues/2767)).
+   ([#2767](https://github.com/epiphany40223/parishkit/issues/2767)),
+   opening the `ministry-requests` help topic, and for Staff and
+   Administrators the data line, "Names come from ParishSoft data as of"
+   its date. The topic replaced the page's About this page
+   ([#3196](https://github.com/epiphany40223/parishkit/issues/3196)); its
+   sections for Staff and Administrators are kept from
+   [a leader](#a-ministry-leaders-view).
    (Roster
    changes to enter, once linked here, is this page's To enter by hand
    Stage since R39;
@@ -2899,14 +2902,11 @@ Export these requests stay. From the top, the page shows:
    filters in place and the table's height changes with them, so anything
    below the table would move under the pointer
    ([no layout shift](../ui-conventions/spec.md#no-layout-shift)). It is a
-   closed disclosure whose control sits after About this page, drawn like
-   it, so the worklist's first rows start on a
-   laptop's first screen
+   closed disclosure, the first thing under the page header, so the
+   worklist's first rows start on a laptop's first screen
    ([#1653](https://github.com/epiphany40223/parishkit/issues/1653)).
-   Opened, the counts take their own full-width row below the controls'
-   row (below About's help when that is open too) and move only what
-   follows them; opening either one never moves the other's control
-   ([no layout shift](../ui-conventions/spec.md#no-layout-shift)). Each
+   Opened, the counts show below its control and move only what follows
+   them ([no layout shift](../ui-conventions/spec.md#no-layout-shift)). Each
    browser remembers it open
    ([disclosures](../ui-conventions/spec.md#disclosures)). The notice shown
    while other campaign work locks edits follows By Ministry.
@@ -3284,8 +3284,10 @@ A Ministry leader, often an occasional user, sees the same page with two
 differences (Administrator decision, 2026-11-08,
 [#2395](https://github.com/epiphany40223/parishkit/issues/2395)):
 
-- **A short page help.** About this page holds a few plain sentences
-  about what a leader does here, in place of the long help Staff read: the
+- **A short page help.** The leader reads only the `ministry-requests`
+  topic's sections for leaders and for every role, about what a leader
+  does here, in place of the long help Staff read (an About this page
+  until [#3196](https://github.com/epiphany40223/parishkit/issues/3196)): the
   page lists requests to join or leave the Ministries they lead; a row's
   Accept, Edit or Ignore decides one, and Accept or Ignore can decide
   several ticked rows at once; a filled icon sends its request back to
@@ -3293,11 +3295,12 @@ differences (Administrator decision, 2026-11-08,
   phone numbers are under their name, and Not published means the Member
   hasn't agreed to share it ([#2398](https://github.com/epiphany40223/parishkit/issues/2398));
   each request's own page, opened from its Ministry link, records contact;
-  and Review one at a time does the same one request at a time. It leaves out the ParishSoft
-  data date and every rule a leader cannot act on ([page help](../ui-conventions/spec.md#page-help)).
+  and Review one at a time does the same one request at a time. It leaves out every rule
+  a leader cannot act on, and the page leaves out the ParishSoft data date
+  ([page help](../ui-conventions/spec.md#page-help)).
 - **No By Ministry.** The page neither draws By Ministry nor reads its
-  counts, so the heading's row holds only About this page. The Stage
-  filter and the table are unchanged.
+  counts, so the worklist follows the page header. The Stage filter and
+  the table are unchanged.
 
 Staff and Administrators keep the full help and By Ministry. Rejected:
 shortening the help for everyone now, since Staff use its detail.

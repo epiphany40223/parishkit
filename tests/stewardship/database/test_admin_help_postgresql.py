@@ -217,18 +217,12 @@ def test_the_panel_reads_a_topic_alone_and_renews_no_sign_in(auth_service, googl
 
 
 @pytest.mark.parametrize("role", ["administrator", "staff"])
-def test_home_has_a_help_control_only_without_an_about_panel(
-    auth_service, google, role
-):
-    """An Administrator's Home has no About panel, so it has its Help control
-    and the panel, opening its topic; Staff land on My review work, which
-    keeps its About panel until its batch retires it (#3196)."""
+def test_home_has_a_help_control_and_no_about_panel(auth_service, google, role):
+    """An Administrator's Home has no About panel, and Staff's My review work
+    lost its with batch 1 (#3196), so each has its Help control and the
+    panel, opening its topic."""
     browser = sign_in(auth_service, google, role)
     body = browser.get("/admin/", **HTML).content.decode()
-    if role == "administrator":
-        assert 'data-help-toggle="/admin/help/start-page/"' in body
-        assert help_panel.contract_problems(body) == []
-        assert "About this page" not in body
-    else:
-        assert "data-help-toggle" not in body and "data-help-panel" not in body
-        assert "About this page" in body
+    assert 'data-help-toggle="/admin/help/start-page/"' in body
+    assert help_panel.contract_problems(body) == []
+    assert "About this page" not in body

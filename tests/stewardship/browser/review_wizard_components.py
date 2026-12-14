@@ -33,6 +33,7 @@ from uuid import UUID
 from django.template.loader import render_to_string
 
 from parishkit.stewardship.accounts.policy import Principal
+from parishkit.stewardship.help import rendering
 from parishkit.stewardship.reports import review_wizard_views as views
 from parishkit.stewardship.reports.census_change_views import KIND_LABELS, ROUTE_LABELS
 from parishkit.stewardship.reports.census_changes import CensusQuery
@@ -70,6 +71,10 @@ TESTING_PAGE_PATH = "/review-wizard-testing-page"
 PAGE_PATHS = ("/review-wizard-1", "/review-wizard-2", "/review-wizard-3")
 GREYED_CARD_PATH = "/review-wizard-card-greyed"
 NO_CARD_PATH = "/review-wizard-card-none"
+# Batch 1 of #3196: the start page and Staff's My review work with the Help
+# control that replaced their About panels.
+HELP_START_PATH = "/page-help/review-wizard-start"
+HELP_HOME_PATH = "/page-help/my-review-work"
 # The menu's reason while it greys Review one at a time out.
 GREYED_REASON = "No stream is offered to you in this campaign."
 ACCEPTED_PATH = "/review-wizard-1-accepted"
@@ -491,6 +496,23 @@ def components(context, admin):
                     "admin_chrome": page_chrome | {"entries": entries},
                     "review": review,
                 },
+            ),
+        )
+    for path, template, topic, extra in (
+        (
+            HELP_START_PATH,
+            "review-wizard-start",
+            "review-one-at-a-time",
+            start_context(),
+        ),
+        (HELP_HOME_PATH, "my-review-work", "start-page", {"review": review}),
+    ):
+        helped = page_chrome | {"page_help": rendering.topic_url(topic)}
+        pages[path] = (
+            "text/html",
+            render_to_string(
+                f"stewardship/{template}.html",
+                base | {"admin_chrome": helped} | extra,
             ),
         )
     return pages

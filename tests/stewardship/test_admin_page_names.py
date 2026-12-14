@@ -521,11 +521,11 @@ RETIRED = (
 
 # Legitimate uses, as (path relative to the package, retired name), each
 # with the reason it is not a page name.
-# The review pipeline's worklist pages (#1684, #1685), whose help names the
-# decision Back to review.
+# The review pipeline's worklist pages (#1685), whose About panel names
+# the decision Back to review. Ministry requests' panel went with batch 1
+# of #3196, and its topic says it now.
 REVIEW_PIPELINE_PAGES = frozenset(
     {
-        "ministry-requests.html",
         # Additional information and Limitations (#1685).
         "information.html",
         "limitations-report.html",
@@ -545,7 +545,7 @@ ALLOWED = {
     # Approve or Ignore (#528), not a link back to a page.
     ("accounts/templates/stewardship/census-changes.html", "Back to "),
     # The review pipeline's decision Back to review (#1684), named in the
-    # help of Ministry requests and of its request pages.
+    # help of the worklists above.
     *(
         (f"accounts/templates/stewardship/{template}", "Back to ")
         for template in sorted(REVIEW_PIPELINE_PAGES)

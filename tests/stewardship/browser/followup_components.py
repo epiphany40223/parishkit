@@ -34,6 +34,7 @@ from django.urls import reverse
 
 from parishkit.stewardship.accounts.admin_navigation import page_label
 from parishkit.stewardship.accounts.policy import Principal
+from parishkit.stewardship.help import rendering
 from parishkit.stewardship.reports.leader_coverage import leader_status
 from parishkit.stewardship.reports.ministries import outcome_label
 from parishkit.stewardship.reports.ministry_followup import (
@@ -138,6 +139,12 @@ GATED_REQUESTS = "/ministry-requests-gated"
 # leader sees them: only published contact details, on the list and on one
 # request's page.
 TESTING, TESTING_ITEM = "/ministry-requests-testing", "/followup-item-testing"
+# Batch 1 of #3196: each page as above, drawn with its Help control.
+HELP_PAGES = {
+    REQUESTS: "/page-help/ministry-requests",
+    LEADER: "/page-help/ministry-requests-leader",
+    ITEM: "/page-help/followup-item",
+}
 # Ministry requests at To enter by hand (R39 finding 2, which folded Roster
 # changes to enter into it): an accepted join, one for a Member ParishSoft
 # lists as deceased and one a later response replaced; then the same view
@@ -260,7 +267,11 @@ def _worklist(
             dict(duid=9, name="Example <Ministry>", in_campaign=True),
             dict(duid=12, name="Another Ministry", in_campaign=True),
         ],
-        "metadata": dict(name="Sample campaign", timezone="UTC"),
+        "metadata": dict(
+            name="Sample campaign",
+            timezone="UTC",
+            source_as_of=datetime(2026, 9, 19, 15, 4, tzinfo=UTC),
+        ),
     }
     place(result, principal, marks=marks or {})
     return worklist_context(
@@ -967,6 +978,23 @@ def components(context, admin):
                     status=status,
                     page_name=page_label("ministry_report", STAFF),
                 ),
+            ),
+        )
+    # The same pages as the real chrome draws them, with the Help control
+    # that replaced their About panels (#3196, batch 1): Staff's and a
+    # leader's Ministry requests, and a request's page, whose Help opens the
+    # topic at its section.
+    for path, template, data, anchor in (
+        (REQUESTS, "ministry-requests.html", pages[REQUESTS], None),
+        (LEADER, "ministry-requests.html", pages[LEADER], None),
+        (ITEM, "ministry-followup.html", items[ITEM], "request"),
+    ):
+        address = rendering.topic_url("ministry-requests", anchor)
+        result[HELP_PAGES[path]] = (
+            "text/html",
+            render_to_string(
+                f"stewardship/{template}",
+                context | {"admin_chrome": admin | {"page_help": address}} | data,
             ),
         )
     return result

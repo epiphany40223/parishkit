@@ -1479,11 +1479,12 @@ the grid. First user: the
 [System health dashboard's tile grid](../admin-portal/spec.md#tile-grid)
 (Administrator, 2026-10-13, on
 [#1214](https://github.com/epiphany40223/parishkit/issues/1214)). A
-heading with more than one disclosure control beside it (Ministry
-requests' About this page and By Ministry,
-[#1653](https://github.com/epiphany40223/parishkit/issues/1653)) is such a
-row: the heading and the controls share it, and each opened content is a
-full-width band below it, in source order.
+heading with more than one disclosure control beside it is such a row: the
+heading and the controls share it, and each opened content is a full-width
+band below it, in source order. (Ministry requests' About this page and By
+Ministry were one, [#1653](https://github.com/epiphany40223/parishkit/issues/1653),
+until the About panel went,
+[#3196](https://github.com/epiphany40223/parishkit/issues/3196).)
 
 Named exception ([#3086](https://github.com/epiphany40223/parishkit/issues/3086)): the Family form's
 [session-ending warning](../parishioner-portal/spec.md#form-state-and-navigation).
@@ -1570,8 +1571,8 @@ Accept.
   cursor, so selection still looks possible.
 
 - **Remembered open, before the page shows.** A disclosure that starts
-  closed and that each browser remembers open (the About panel; Ministry
-  requests' By Ministry counts, #1653) stores only an "open" marker,
+  closed and that each browser remembers open (the About panel where a
+  page still has one; Ministry requests' By Ministry counts, #1653) stores only an "open" marker,
   removed when it is closed, and every storage access is guarded, so
   with storage refused it just starts closed. One whose opening moves
   the page's data (By Ministry, above the worklist) is opened while the

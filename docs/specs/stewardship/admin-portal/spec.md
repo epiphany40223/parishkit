@@ -2166,7 +2166,7 @@ simpler [My review work](../review-pipeline/spec.md#role-views) than Staff:
 simplicity first, in two large steps (Administrator, 2026-11-09,
 [#2405](https://github.com/epiphany40223/parishkit/issues/2405)). Staff
 keep the stream panels the role views describe, unchanged. Under the
-heading and About this page, each step is a panel whose heading starts
+heading, each step is a panel whose heading starts
 with a "Step 1" or "Step 2" badge, then the step's name, so the number
 shows once and the heading reads "Step 1: Download the requests":
 
@@ -2227,10 +2227,12 @@ deliberate, not two primary actions competing in one group
 sideways at 320 px and nothing moves on hover, focus or a click
 ([no layout shift](../ui-conventions/spec.md#no-layout-shift)); the
 colours and sizes are the theme's tokens, so dark mode follows. The page
-has no Family or stream words, since a leader reviews only Members, and
-its About this page is four short sentences: what the page is for, what
-Step 1's file holds, what each Step 2 choice shows, and that either one
-does the whole review. With no current campaign the page says so, as
+has no Family or stream words, since a leader reviews only Members. Its
+help is the `start-page` topic's leader section, which its Help control
+opens: what Step 1's file holds, and that either Step 2 choice does the
+whole review (it replaced the page's About this page,
+[#3196](https://github.com/epiphany40223/parishkit/issues/3196)). With no
+current campaign the page says so, as
 Staff's does. A leader who leads no Ministry in this campaign, whether
 none is assigned or all of theirs are outside it
 ([#922](https://github.com/epiphany40223/parishkit/issues/922)), gets no

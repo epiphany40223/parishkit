@@ -8,7 +8,7 @@ phase: during
 ---
 
 Move through the pages with Previous and Next. Deciding on a page is
-optional.
+optional, and you can finish at any time.
 
 ## Start a review {#start roles=administrator,staff}
 
@@ -58,8 +58,9 @@ finishing never loses one.
 
 ## The icons {#icons roles=administrator,staff}
 
-They are the same as on each list. [Decide one item](help:review-lists#decide)
-explains them.
+They are the same as on each list and on the Family's Timeline.
+[Decide one item](help:review-lists#decide) explains them. To decide many
+items at once, use the lists themselves.
 
 ## The icons {#leader-icons roles=ministry_leader}
 
@@ -74,3 +75,8 @@ They are the same as on Review in bulk.
   **Next**, or **Finish** on the last page.
 
 The pages are fixed when you start. Newer answers are in your next review.
+
+## Related {#related}
+
+- [During the campaign: do the review work](help:during-the-campaign#review)
+- [For Ministry leaders](help:for-ministry-leaders#find)

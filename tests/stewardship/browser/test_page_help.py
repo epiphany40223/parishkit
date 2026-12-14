@@ -17,6 +17,7 @@ from urllib.parse import urlsplit
 
 import pytest
 
+from .followup_components import HELP_PAGES, ITEM, LEADER, REQUESTS
 from .page_help_components import (
     CLASSIC,
     CONVERTED,
@@ -26,6 +27,7 @@ from .page_help_components import (
     TOPICS,
     answer,
 )
+from .review_wizard_components import HELP_HOME_PATH, HELP_START_PATH
 from .waits import eventually, focused, has_attribute, hidden, visible
 
 pytestmark = pytest.mark.parametrize(
@@ -33,6 +35,15 @@ pytestmark = pytest.mark.parametrize(
 )
 
 PAGES = [CONVERTED, CLASSIC]
+# The pages batch 1 of #3196 retired the About panels of: each page's
+# topic, its title and the section its Help opens at (None: the top).
+RETIRED = {
+    HELP_PAGES[REQUESTS]: ("ministry-requests", "Ministry requests", None),
+    HELP_PAGES[LEADER]: ("ministry-requests", "Ministry requests", None),
+    HELP_PAGES[ITEM]: ("ministry-requests", "Ministry requests", "request"),
+    HELP_START_PATH: ("review-one-at-a-time", "Review one at a time", None),
+    HELP_HOME_PATH: ("start-page", "Your start page", None),
+}
 # The heading's lines of a review wizard page, which never move (#2354).
 LINES = """() => ['h1', '.data-line', '.review-wizard-nav'].map((selector) => {
     const box = document.querySelector(selector).getBoundingClientRect();
@@ -240,3 +251,29 @@ def test_the_open_panel_fits_and_is_accessible(
         assert box["width"] < width / 2
     page.evaluate(axe_source)
     assert page.evaluate(AXE) == []
+
+
+@pytest.mark.parametrize("path", sorted(RETIRED))
+def test_a_retired_panels_page_has_help_and_no_panel(
+    page, component_origin, reads, path
+):
+    """Batch 1 of #3196: each page draws its Help control, opening its own
+    topic (at the page's section, where its entry names one), and no About
+    this page panel."""
+    page.set_viewport_size({"width": 1366, "height": 800})
+    slug, title, anchor = RETIRED[path]
+    page.goto(component_origin + path)
+    assert page.locator("details[data-about-page], .about-page").count() == 0
+    control = page.locator("[data-help-toggle]")
+    address = f"/admin/help/{slug}/" + (f"#help-{slug}-{anchor}" if anchor else "")
+    assert control.get_attribute("data-help-toggle") == address
+    control.click()
+    panel = page.get_by_role("complementary", name="Help")
+    visible(panel.get_by_role("heading", name=title, level=3))
+    if anchor:
+        focused(page.locator(f"#help-{slug}-{anchor}"))
+    else:
+        focused(page.locator("#help-panel-heading"))
+    page.keyboard.press("Escape")
+    hidden(panel)
+    focused(control)
