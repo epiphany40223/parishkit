@@ -29,6 +29,29 @@ AXE = """async () => (await axe.run(document, {
 # A mark outside every region, which only a full page load could lose.
 MARK = "document.querySelector('h1').dataset.mark = 'kept'"
 MARKED = "document.querySelector('h1').dataset.mark"
+# A hub panel's layout: its content region's shown children (dialogs and
+# other hidden parts have no boxes) stack without overlapping, inside the
+# region, and the site footer starts below the last of them. The link
+# sentence that used to end each panel is gone (#3180); this checks that
+# nothing leaned on it for its spacing.
+LAYOUT = """(panel) => {
+  const region = panel.querySelector('[data-in-place-region]');
+  const box = region.getBoundingClientRect();
+  const shown = [...region.children].filter((node) => node.getClientRects().length)
+    .map((node) => node.getBoundingClientRect());
+  const problems = [];
+  shown.forEach((part, i) => {
+    if (i && part.top < shown[i - 1].bottom - 0.5) problems.push(`overlap ${i}`);
+    if (part.left < box.left - 0.5 || part.right > box.right + 0.5) {
+      problems.push(`outside ${i}`);
+    }
+  });
+  const last = shown.at(-1);
+  if (!last || last.bottom > box.bottom + 0.5) problems.push('region bottom');
+  const footer = document.querySelector('.site-footer').getBoundingClientRect();
+  if (last && footer.top < last.bottom) problems.push('footer');
+  return problems;
+}"""
 
 
 def tab(page, name):
@@ -122,20 +145,34 @@ def test_member_tabs_are_named_and_show_marks_and_values(page, component_origin)
 def test_census_panels_are_accessible_and_fit_a_phone(
     page, component_origin, axe_source, key
 ):
-    """A direct load opens the tab; axe finds nothing; no sideways page scroll."""
+    """A direct load opens the tab; axe finds nothing; no link sentence
+    (#3180); the panel lays out cleanly, with no sideways page scroll, at
+    1280, 390 and 320 px."""
     errors = watch(page)
     page.goto(component_origin + TAB[key])
     has_attribute(page.locator(f"#family-tabs-tab-{key}"), "aria-selected", "true")
     panel = page.locator(f"#family-tabs-panel-{key}")
-    visible(panel.get_by_role("link", name="Open Census changes"))
+    visible(panel.locator(f"#hub-{key}-heading"))
+    assert panel.get_by_role("link").count() == 0
     details = panel.locator("details.hub-unchanged")
     if details.count():
         details.locator("summary").click()
     page.evaluate(axe_source)
     assert page.evaluate(AXE) == []
-    page.set_viewport_size({"width": 390, "height": 844})
-    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    assert_panel_layout(page, panel)
     assert_clean(page, errors)
+
+
+def assert_panel_layout(page, panel):
+    """At a desktop, a phone and the narrowest width Admin pages support
+    (320 px, Stewardship UX conventions), the panel's parts stack cleanly
+    and the page never scrolls sideways."""
+    for width in (1280, 390, 320):
+        page.set_viewport_size({"width": width, "height": 844})
+        assert panel.evaluate(LAYOUT) == [], width
+        assert page.evaluate(
+            "document.documentElement.scrollWidth <= window.innerWidth"
+        ), width
 
 
 def test_a_member_parishsoft_added_later_shows_a_joined_tab(

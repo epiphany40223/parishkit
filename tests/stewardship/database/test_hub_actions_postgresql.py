@@ -126,7 +126,8 @@ def test_no_icon_while_other_campaign_work_holds_the_campaign(
     panel = tab(browser, family_id, "family")
     assert "data-row-action" not in panel
     assert "hub-family-census-decide-dialog" not in panel
-    assert "reviewed on the Census changes page, not here." in panel
+    # Nor a sentence sending the reader to Census changes instead (#3180).
+    assert "Census changes page" not in panel
 
 
 def test_the_additional_tab_acts_through_limitations_and_its_queue(

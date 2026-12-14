@@ -11495,8 +11495,12 @@ holds a second comparison that could drift from the review worklist:
   streams.
 
 Each changed row offers the same row actions its stream's review page
-offers for that item ([hub row actions](#hub-row-actions), #2064), and each
-panel links to that page. Each slice specifies its tab's columns and reads
+offers for that item ([hub row actions](#hub-row-actions), #2064). No panel
+links to that page or says it lists every Family's items: the sentence and
+link that used to end each panel repeated what the tab already lists, so
+they were removed (Administrator, 2026-12-13,
+[#3180](https://github.com/epiphany40223/parishkit/issues/3180)); the menu
+opens each stream page. Each slice specifies its tab's columns and reads
 here before it is built, and adds a query-count test for its panel.
 
 ### Hub row actions
@@ -11552,8 +11556,8 @@ same icons, selected states, words and dialogs:
   with the page, so nothing moves on click
   ([no layout shift](../ui-conventions/spec.md#no-layout-shift)). There is
   no selection column, bulk bar or Add: those stay on the stream pages. The
-  panel's link sentence then says the reader can also act on the stream
-  page, which lists every Family's items.
+  tab adds no sentence pointing at the stream page
+  ([hub content tabs](#hub-content-tabs)).
 - **Reads.** Only the chosen tab reads its stream, and only when it shows an
   item and the reader may open the stream's page: the census tabs read
   Census changes' own reads narrowed to this Family (its changes, with
@@ -11700,8 +11704,8 @@ Member's tab shows the addition's stage once, above a table of **Field** and
 **Family's answer**. The Not seen in ParishSoft flag is shown once the
 census stream records it
 ([#1683](https://github.com/epiphany40223/parishkit/issues/1683)). Each
-panel links to [Census changes](../reports/spec.md#pending-census-changes), where
-the changes are reviewed too; each change offers its row actions there
+change offers the row actions it has on
+[Census changes](../reports/spec.md#pending-census-changes)
 ([hub row actions](#hub-row-actions)), in a last **Actions** column.
 
 **Reads.** When census is part of the campaign the page reads two
@@ -11756,9 +11760,8 @@ Member no longer current in ParishSoft. The table lists only the
 changes the Family asked for: the Ministries a Member stays in are not
 requests, so there is no Show unchanged list (each Ministry's roster is on
 the Ministry pages). A Member with no request says "No Ministry joins or
-leaves requested." The panel links to Ministry requests, where the requests
-are handled too; each request offers its row actions there
-([hub row actions](#hub-row-actions)).
+leaves requested." Each request offers the row actions it has on Ministry
+requests ([hub row actions](#hub-row-actions)).
 
 **Reads.** Only the chosen Member tab reads them, so they add nothing to the
 other tabs: one statement for the Member's requests, each with its latest
@@ -11824,8 +11827,8 @@ methods when the Edit changed them
 ([#2177](https://github.com/epiphany40223/parishkit/issues/2177); before,
 an Edit could not change them). A Family whose
 current response has no financial answers says "This Family has not answered
-the financial questions yet." The panel links to Financial stewardship, or
-to Pledges once the pledge offers its row actions
+the financial questions yet." For a reader who may act on Pledges, the
+pledge offers the row actions it has there
 ([hub row actions](#hub-row-actions)).
 
 **Reads.** Only the Financial stewardship tab reads them: the proof's two statements
@@ -11862,11 +11865,9 @@ read:
 
 The changed rows are one table (**Field**, **Baseline**, **Family's
 answer**, **Stage**), with the unchanged ones in a closed **Show unchanged**
-disclosure (**Field**, **Value**), as on the census tabs. The panel links to
-Limitations (with Ministry stewardship) and, with Additional information, to
-the Family's Additional information item, or its queue when the Family has
-no current item, where these answers are handled; each answer offers its
-page's row actions here too ([hub row actions](#hub-row-actions)). A
+disclosure (**Field**, **Value**), as on the census tabs. Each answer
+offers the row actions it has on Limitations or Additional information
+([hub row actions](#hub-row-actions)). A
 campaign without Additional information never mentions it on this tab. A
 Family with no response yet says so.
 
