@@ -716,6 +716,29 @@ requests (see [Applied own-diff selection](#applied-own-diff-selection)),
 and the nightly full run catches such a miss before any release ships it.
 A failing shard still checks every shadow decision for would-be misses.
 
+A second gap is test state one file leaves behind for another. Since
+[#3159](https://github.com/epiphany40223/parishkit/issues/3159) narrowed the
+path check (`path_refusals`, see
+[Applied empty own-diff selection](#applied-empty-own-diff-selection)), a
+changed database test module runs only itself and the database test files
+that import it. A change to it that leaves process or database state
+behind can break tests in other files: a fake a module captures when a
+test first imports it
+([#3166](https://github.com/epiphany40223/parishkit/issues/3166)), a
+catalog grant ([#2831](https://github.com/epiphany40223/parishkit/issues/2831)),
+a log handler or a thread. Those files are not selected, so the pull
+request merges green and only the next full run shows the failure. The
+Administrator accepted this gap on 2026-12-13, on these mitigations: every
+transactional test's data is flushed after it; `_schema_leak_guard`
+(`tests/stewardship/database/conftest.py`) fails the test that commits a
+schema or grant change, and that test is the changed one, which runs; and
+a pull request that changes shared patching, fixtures or grants in test
+code is labelled `ci: all-database`, which runs the whole group (see
+[Applied own-diff selection](#applied-own-diff-selection)). The second
+review of #3159 found that none of the four cross-file leaks of the ten
+weeks before it (#549, #2246, #2831 and #3166) came from a module this rule
+narrows.
+
 When the nightly full run (or any full run of `main`) fails a database
 test that the pull requests merged since the last green full run did not
 fail:
@@ -879,15 +902,16 @@ as before:
   (`quality_select.path_refusals`, which needs the database tests' closure,
   `quality_paths.database_modules`, to be known). It refuses:
   - a symlink, and a path that a symlink under `tests/` points at or into;
-  - test-tree Python (`tests/**.py`) that is deleted, that the database
-    tests load, or that is a helper (not named `test_*.py`) outside
+  - test-tree Python (`tests/**.py`) that is deleted, or that is a helper
+    (not named `test_*.py`) the database tests load or outside
     `tests/stewardship/browser/`;
-  - Python whose stem appears in the source of a module the database tests
-    load or of a test-tree helper, which is any `tests/**.py` file not
-    named `test_*.py` or `conftest.py`;
-  - any path whose file name appears in a string in one of those sources.
+  - Python whose stem one of the sources below names in an import or a
+    string, as a whole word;
+  - any path whose file name appears in a string in one of those sources;
+  - a test module (`test_*.py`) the database tests load, only when the
+    import graph cannot tell the whole story (see below).
 
-The last condition is there because the refined rules judge test-tree
+These refusals are there because the refined rules judge test-tree
 Python by import edges alone, and their named-file scan reads only paths
 the group rules send to the PostgreSQL group, and no test-tree Python. A
 file that a database test runs, loads or reads by path, or by a name the
@@ -904,27 +928,63 @@ names; and a database-tree symlink to a non-database test module.
 Helpers are what tests run by path, and a helper may load a module or read
 a file in turn, so the rule refuses every changed helper outside the
 browser tree and every path that the database tests' modules or any
-helper names. A name inside a longer one counts, which refuses more, never
-less. Strings count, but docstrings and comments do not: many test
-docstrings cite `docs/specs/.../spec.md`, which would otherwise refuse
-every specification change. A conftest is not read as a helper: pytest
-loads one only for the tests under it, and the database tests' conftests
-are in their closure. A browser-tree file that nothing names is let
-through, because only the browser job runs that tree.
+helper names. A conftest is not read as a helper: pytest loads one only for
+the tests under it, and the database tests' conftests are in their closure.
+A browser-tree file that nothing names is let through, because only the
+browser job runs that tree.
+
+The check was broader at first and kept most pull requests whole, so
+[#3159](https://github.com/epiphany40223/parishkit/issues/3159) narrowed
+it in three ways:
+
+- **A browser-tree helper's names count only once something else names that
+  helper** (`quality_select._namers`): a module the database tests load, a
+  helper outside the browser tree, or another browser-tree helper that
+  already counts. Browser page helpers import each other all the time, and
+  no database test reaches them. A browser-tree script that a database
+  test's fake runs by path still counts, and so does what it names.
+- **Only code names a file** (`quality_select._code_names`): an import, or a
+  string or bytes constant. Comments, docstrings and the names of functions
+  and variables do not count; many test docstrings cite
+  `docs/specs/.../spec.md`. A module's name counts only as a whole word, so
+  `test_report_email_editor_postgresql` does not name
+  `test_report_email_editor.py`. A file name still counts inside a longer
+  one.
+- **A test module the selection already runs is not refused for being
+  loaded** (`quality_select._importing_namer`). The selection runs every
+  database test file that imports a changed test module, even through
+  another, and the module itself if it is a database test file; the baseline
+  runs every other test module. It is still refused when a string, or the
+  import of a helper no database test loads, names it or a module that
+  imports it; when its importers cannot be traced; when shared test code (a
+  conftest or a builder, as for any other test module) imports it, even
+  through another; and when it is a browser test, which the selection
+  skips. The selection runs the whole group for shared test code importing
+  it too. A helper the database tests load still runs the whole group.
+  State a changed database test module leaves behind for other database
+  test files is not covered: see the
+  [second gap](#shadow-selection-on-pull-requests) of the own-diff decision.
+
+`tests/conftest.py` lists some test modules by path to steer collection, for
+example the container-only ones. A change to one of those still runs the
+whole group: the scan cannot tell that list from a path the conftest runs.
+
+Over the 37 pull requests that ran the database group from 2026-12-10 to
+2026-12-12, the applied selection with the broad check narrows 4 and saves
+about 595 runner-minutes; with the three changes it narrows 12 and saves
+about 1,650.
 
 The scan cannot see a path that the sources build only from pieces
 (`"test_" + name`, a directory and a glob, a directory in a variable). No
 text scan can; the next full run of `main` covers it.
 
-In the third report's window, 4 of the 6 qualifying runs still qualify.
-The two #3049 runs changed `tests/stewardship/browser/test_report_email_editor.py`,
-whose stem is part of four database test modules' text
-(`test_report_email_editor_postgresql`), so they now run every shard job.
-The second report's 3 changed `tests/shared_ui` helpers, which the rule
+In the third report's window, 4 of the 6 qualifying runs passed the broad
+check. The other two were #3049's, which qualifies again since #3159. The
+second report's 3 changed `tests/shared_ui` helpers, which the rule
 refuses.
 
-So every path of a qualifying diff is one that no module the database
-tests load and no test-tree helper names, and one of these:
+So every path of a qualifying diff is one that none of those sources names,
+and one of these:
 
 - a path the group rules leave out of the PostgreSQL group: Sync's own
   paths, and paths `quality_paths.needs` does not send to it, such as
