@@ -1297,7 +1297,16 @@ def test_live_reads_find_each_familys_response_by_itself(response_service, googl
     menu runs the Limitations read on every Admin page, so in Production
     each one slowed with the square of the campaign. Over 1,000 Families
     with two responses each the first bodies visit four to eight million
-    rows per read; one lookup per Family keeps each under 100,000.
+    rows per read; one lookup per Family keeps each within 200 rows per
+    Family, the 200,000 the test allows (the menu's read, the largest,
+    measured 93,698).
+
+    The test rewrites every response twice, once in the load's transaction
+    and once after it, to leave dead rows beside the live ones, as a
+    campaign's table has once its responses have changed. On a freshly
+    loaded table the planner's costs favour a hash join even for the first
+    bodies, so they stayed under the bound and the test would not catch
+    them; with the dead rows they take the per-response scan and fail it.
     """
     harness = response_service
     financial_source(
@@ -1306,12 +1315,8 @@ def test_live_reads_find_each_familys_response_by_itself(response_service, googl
     harness = activate_response_service(harness)
     sent = everything(harness)
     seeded = {"n": SEEDED, "family": sent.family_id, "response": sent.pk}
-    # Every response is then rewritten, once with the load and once after
-    # it, so the responses' table grows with dead rows beside the live ones
-    # (about 1,170 pages instead of 830), as a campaign's does once its
-    # responses have changed. On the freshly loaded table the planner's
-    # costs happened to favour a hash join even for the first bodies, and
-    # they read as linear.
+    # The two rewrites the docstring explains: the responses' table grows
+    # to about 1,170 pages instead of 830.
     rewrite = "UPDATE stewardship_submission SET mode = mode"
     with unguarded(), connection.cursor() as cursor:
         cursor.execute(SEED, seeded)
