@@ -836,17 +836,19 @@ def test_a_region_refusal_keeps_its_words(template, name, result, hook, words):
 
 
 @pytest.mark.parametrize(
-    "path",
+    ("path", "views"),
     [
-        "accounts/system_health_views.py",
-        "jobs/mail_queue_views.py",
-        "accounts/restore_review_views.py",
+        ("accounts/system_health_views.py", 1),
+        ("jobs/mail_queue_views.py", 1),
+        # The restore review and Held emails: two views, each sets it.
+        ("accounts/restore_review_views.py", 2),
     ],
 )
-def test_each_region_view_hands_its_refusal_its_status(path):
+def test_each_region_view_hands_its_refusal_its_status(path, views):
     """Each view puts the status it answers a refused step with into the
     step's result, so its region draws the level that status gives."""
     from parishkit import stewardship
 
     text = (Path(stewardship.__file__).parent / path).read_text(encoding="utf-8")
-    assert re.search(r'(result|step)\["status"\] = status', text), path
+    found = re.findall(r'(result|step)\["status"\] = status', text)
+    assert len(found) >= views, path

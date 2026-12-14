@@ -457,7 +457,7 @@ td > .live-changed:not([hidden]) + br { display: none; }
 /* A refusal ui-v1.js draws in place after a control (showRefusal, #3186):
    the family notice at its level, with the room after it the paragraph it
    replaced had, so what follows it sits where it did. */
-.page .notice[data-in-place-refusal] { margin: 0 0 var(--s3); }
+.page .notice[data-in-place-refusal] { margin-bottom: var(--s3); }
 /* A classic panel a partial draws without the family's header and body (a
    change's status, a held-email send's preview): the family body's room
    inside it, at one class's weight, so a group's own rule for its panel
