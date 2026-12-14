@@ -791,7 +791,7 @@ def test_last_emailed_leaves_out_testing_emails_in_production(testing):
     assert not emailed_since(["ann@example.org"], start)
     message = rows["ann@example.org"].outbox
     with web():
-        section = region(browser.get(USERS).content.decode())
+        section = region(browser.get(EMAILS_TAB).content.decode())
         sent = browser.get(reverse("admin:delivery", args=[message.pk]))
     assert "data-local-instant data-compact" not in section.split("<tbody>")[1]
     assert sent.status_code == 200 and "Testing" in sent.content.decode()
