@@ -491,19 +491,11 @@ def page_context(campaign, family_id, identity, timeline, as_of, **options):
         "other_tab": "other" in options.get("sections", ()),
         "information_tab": options.get("information", False),
         "ministry_tabs": options.get("ministry", False),
-        "census_url": reverse("admin:census_changes"),
         # The chosen tab's stream (``hub_reads``), None on every other tab.
         "hub_ministry": options.get("hub_ministry"),
         "hub_ministry_actions": options.get("hub_ministry_actions"),
         "hub_financial": options.get("hub_financial"),
         "hub_other": options.get("hub_other"),
-        # Where each stream is handled, linked from its panel.
-        "ministry_url": reverse("admin:ministry_report"),
-        "financial_url": reverse("admin:financial_report"),
-        # Where a pledge's row actions post, linked when the tab offers them.
-        "pledges_url": reverse("admin:pledges_to_enter"),
-        "limitations_url": reverse("admin:limitations_report"),
-        "information_url": reverse("admin:information_queue"),
         "table": table,
         "query": query,
         "kinds": KINDS,

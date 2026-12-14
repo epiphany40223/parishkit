@@ -2837,8 +2837,8 @@ first adds it.
 
 **Section (split out of the hub).** Today the hub's per-stream parts are
 tied to its tabs: `timeline_views.hub_reads` picks the read by the chosen
-tab, the panel templates carry the tab's heading, its link sentence and
-`hub_tab_url`, and `hub-census-panel.html` also draws the Member's
+tab, the panel templates carry the tab's heading, its link sentence
+(since removed, #3180) and `hub_tab_url`, and `hub-census-panel.html` also draws the Member's
 Ministry part. The split:
 
 - As built (#2123 slice 2), the hub's per-stream reads and row actions
@@ -2896,7 +2896,8 @@ Ministry part. The split:
   takes a `prefix`, which its ids carry. None of them draws the dialogs.
   They keep
   `hub-changed-table.html`, `hub-stage.html` and `hub-dialogs.html` as they
-  are. The hub panels keep their regions, headings, link sentences and
+  are. The hub panels keep their regions, headings, link sentences (since
+  removed, [#3180](https://github.com/epiphany40223/parishkit/issues/3180)) and
   dialogs (`hub-dialogs.html`) and include the sections, so the hub draws
   exactly what it drew before (every hub render the hub unit tests make is
   identical apart from the random request keys). The wizard page draws
