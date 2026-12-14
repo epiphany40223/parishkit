@@ -1558,6 +1558,28 @@
       if (height && line) line.style.minHeight = `${height}px`;
     });
   };
+  // A part of a region marked data-grow-only (a table's notices under its
+  // upper navigator: System logs' paging limit and other zone, Sent mail's
+  // bulk result; #3134) keeps at least the height it has now in the fresh
+  // copy, until the page loads again. A notice an in-place answer adds
+  // there appears below the control that asked for it; one an answer drops
+  // leaves its room, so what follows (the sort headings, the rows) doesn't
+  // rise under the pointer either (UI-R-011). Two things must hold, or
+  // nothing (or too little) is kept. The part is drawn, with the same id,
+  // in every answer, empty when it has nothing to say: a part drawn only
+  // with content has no fresh copy to hold. And no child's margin leaves
+  // it at its top or bottom edge: only its border box is measured, so a
+  // margin that collapses through an edge would be lost when the child goes
+  // (stewardship-parts.css sets the first and last shown child flush). It
+  // must be inside a swapped region, not the region itself or a
+  // data-table-sync part.
+  const holdGrowOnly = (region, fresh) => {
+    region.querySelectorAll("[data-grow-only][id]").forEach((node) => {
+      const copy = fresh.querySelector(`[data-grow-only]#${CSS.escape(node.id)}`);
+      const height = node.getBoundingClientRect().height;
+      if (copy && height) copy.style.minHeight = `${height}px`;
+    });
+  };
   // Swap one region for its fresh copy. Selections are restored on the copy
   // before it enters the document, so wireSelection's first update already
   // counts them and no change event fires for a tick the reader did not make.
@@ -1597,6 +1619,7 @@
       fresh.style.minHeight = empty ? "" : heldHeight(region);
     }
     holdNavigator(region, fresh);
+    holdGrowOnly(region, fresh);
     region.replaceWith(fresh);
     enhanceSwapped(fresh);
   };

@@ -324,6 +324,8 @@ decides by a page's base template:
     five slots. A long value wraps in its cell, and a table too wide for
     the page scrolls in its own box
     ([UI-R-030](../../ui-conventions/spec.md#tables)).
+  - Its table notices' place: [System logs](../admin-portal/spec.md#logs)
+    and [Admin tables](../ui-conventions/spec.md#admin-tables) (#3134).
 - **Background work tells its states by badge.** On the converted base
   ([#3074](https://github.com/epiphany40223/parishkit/issues/3074)) every
   state choice, sort, page size, update and Retry of
