@@ -6,9 +6,10 @@
  *
  * Each page wraps its content after the About panel in .users-page, and
  * every rule here is held to it, so nothing reaches another converted page.
- * On Users each table region (the users, the ParishSoft Ministry leaders
- * without a user, Email Ministry leaders) is a family panel, its heading in
- * the panel's header; each keeps its reserved lines (the delete reason, the
+ * On Users each tab's table region (the users, the ParishSoft Ministry
+ * leaders without a user, Email Ministry leaders) is a family panel, its
+ * heading in the panel's header, and .users-page wraps each tab's content
+ * instead (#3146); each keeps its reserved lines (the delete reason, the
  * never-signed-in count, the status lines above the regions), so a redraw
  * or a reason appearing moves nothing (UI-R-011). New and Edit user's form
  * is a family panel, its fields in the body and its buttons in the footer;
@@ -43,14 +44,8 @@
 
 /* ---- Users ----------------------------------------------------------------- */
 
-/* Each row of the users table is one line: a long email or Name is cut
-   short (stewardship-parts.css, .cell-ellipsis) and shown whole in its
-   title (#952, the recorded exception to "Table fit and row height"); a
-   narrow screen scrolls the table in its region. */
-.users-page .users-table :is(th, td) { white-space: nowrap; }
-/* Cut a little shorter than elsewhere, so the whole table, Actions
-   included, fits beside the sidebar at desktop widths. */
-.users-page .users-table .cell-ellipsis { max-width: 14rem; }
+/* Its three tables have no rule here: they are the shared table parts whole
+   (stewardship-parts.css, #3146). */
 /* The link to every leader, a step under the section's help line. */
 .users-page #leaders-all-link { margin: var(--s2) 0 0; font-size: var(--text-md); }
 /* The never-signed-in count wraps to two lines on a phone while the empty
@@ -70,9 +65,10 @@
 
 /* The fields, one after another in the panel's body. */
 .users-page .user-entry .panel-body > .field:last-child { margin-bottom: 0; }
-/* Edit's Email, which never changes: its label and the address. */
+/* Edit's Email, which never changes: its label and the address, whole, a
+   long one on two lines on a phone. */
 .users-page .user-entry .field-label { margin: 0; font-size: var(--text-md); font-weight: 600; }
-.users-page .user-entry .user-email { margin: 0; font-size: var(--text-md); }
+.users-page .user-entry .user-email { margin: 0; font-size: var(--text-md); overflow-wrap: anywhere; }
 .users-page .user-entry .field > .notice { margin-top: var(--s2); }
 /* New's Name help line says what the Email's lookup found (#952). It is one
    line high in every state, cut short with an ellipsis (whole in its title
@@ -140,13 +136,6 @@
 .users-page .automation-table code { white-space: nowrap; }
 .users-page .automation-table :is(th, td) { padding-inline: var(--s2); }
 .users-page .automation-table :is(th, td):first-child { padding-inline-start: var(--s4); }
-/* A long Administrator email or session label is cut short, whole in its
-   title and to screen readers, as on Users (#952), so a real address never
-   pushes Revoke out of view; the Administrator's " (you)" stays beside
-   it, on its line. The ended table's How it ended wraps between
-   words, never within one, so the table fits beside the sidebar too. */
-.users-page .automation-table tbody th { white-space: nowrap; }
-.users-page .automation-table .cell-ellipsis { display: inline-block; max-width: 10rem; vertical-align: top; }
 /* Approved over Expires: the heading's two sort controls sit one above
    the other, so each is a 24 px target (WCAG 2.5.8), as in the review
    work tables (stewardship-review.css). */

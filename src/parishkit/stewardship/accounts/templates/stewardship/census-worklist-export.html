@@ -4,7 +4,7 @@
   small export buttons (export_actions), each posting its format and the
   browser's time zone unasked. Its hidden filters follow every in-place Apply,
   sort or page change (data-table-sync), so it downloads the list the table
-  shows.
+  shows. A file of Testing answers (#3151) says so itself.
 {% endcomment %}<div class="export-pane">
 <form id="table-export" data-table-sync method="post" action="{% url 'admin:census_changes_export' %}">{% csrf_token %}
 {% for key,value in query_fields.items %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}

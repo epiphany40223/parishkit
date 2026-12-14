@@ -496,9 +496,15 @@ def test_daily_table_sorts_every_column_on_the_server():
             ReportQuery.parse(QueryDict(f"sort={token}"))
     context = daily_table(chart, presented, ReportQuery.parse(QueryDict("sort=-first")))
     assert len(context["columns"]) == len(presented["headings"])
+    # As in a campaign too long for one page of days: the few days here fit
+    # the table's smallest page, so it has no controls (#3147).
+    assert context["table"].fits and len(chart.days) <= 5
     html = render_to_string(
         "stewardship/table-navigator.html",
-        {"table": context["table"], "label": "Daily table pages"},
+        {
+            "table": replace(context["table"], count=60, pages=12),
+            "label": "Daily table pages",
+        },
     )
     assert '<input type="hidden" name="sort" value="-first">' in html
     # 5 rows by default, and 5 is the first rows-per-page choice (#1537).

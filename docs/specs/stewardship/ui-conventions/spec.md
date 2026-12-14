@@ -2800,9 +2800,10 @@ tests in `browser/test_tabs.py`. **Precedent.**
   browser fetches the page at that tab's address and swaps in only its
   panel ([in-place controls](#in-place-controls), `data-in-place-only`).
   A panel once drawn stays until the next load, so choosing its tab again
-  shows it with no request. When a panel cannot be fetched (no answer, or
-  a refusal), the page is reloaded at the tab's address, as an ordinary
-  load would draw it. Each panel is a region marked
+  shows it with no request, unless a change was applied since (below).
+  When a panel cannot be fetched (no answer, or a refusal), the page is
+  reloaded at the tab's address, as an ordinary load would draw it.
+  Each panel is a region marked
   `data-in-place-own`: a control inside a panel refreshes only the region it
   names, and another answer never empties a panel already drawn. While a
   save is in flight a tab is not switched, and the live region says "Still
@@ -2832,7 +2833,25 @@ tests in `browser/test_tabs.py`. **Precedent.**
   it does nothing. A tab that does not apply to this page is left out, not
   greyed ([conditional fields](#conditional-fields)).
 - **Counts.** A tab may show a count after its label (a number of items in
-  its panel), which is part of its accessible name.
+  its panel), which is part of its accessible name. Every answer the page
+  takes in place (an applied change, a sort, another tab's panel) brings the
+  counts of every tab up to date, whichever tab is shown, with nothing for
+  the page to do. A number that could not be read is left out, never shown
+  as 0 ([#3146](https://github.com/epiphany40223/parishkit/issues/3146)).
+- **After a change.** A change applied on one tab can make another tab's
+  panel out of date. The change redraws the shown panel's regions, and every
+  other panel already drawn is fetched again the next time its tab is
+  chosen, at the address it was last shown at: its table keeps its page,
+  size and sort, and a ticked row it still lists stays ticked. The shared
+  script does this for every page with tabs (#3146).
+- **Dialogs.** A dialog belongs to its tab and is never open on a tab that
+  is not shown, where it would hold the page unseen. While one is open,
+  Back and Forward leave the tab as it is; and a review whose tab the
+  reader left before it answered is dropped, having applied nothing
+  (#3146).
+- **Links to a tab.** A link to something on a tab names the tab in its
+  address (`?tab=<key>`); a fragment alone cannot open one, since the
+  panel it names is not drawn.
 - **Look.** The row is the family's
   [tabs](../../ui-conventions/spec.md#family-components). Every tab keeps
   one size and weight, so choosing one changes only colours. The chosen
@@ -4434,9 +4453,10 @@ code.** The severity icon set in `components/level-icon.html`, with the
 the tokens; the level colours are tokens too, and `test_design_tokens.py`
 holds the contrast test. The first dashboard pull request of
 [#1214](https://github.com/epiphany40223/parishkit/issues/1214) reworked
-the set to these rules. System logs' level icons keep their shapes; their
-warning and error marks are now cut out, so they take the status border
-colours, which are dark enough for that. **Precedent.** #601 (log level icons), #1214 (the
+the set to these rules. System logs' level icons keep their shapes, their
+warning and error marks cut out, in the family's colours
+([which pages this governs](../ui/spec.md#which-pages-this-governs)).
+**Precedent.** #601 (log level icons), #1214 (the
 [System health dashboard](../admin-portal/spec.md#health-dashboard), its
 first user).
 
@@ -5475,6 +5495,33 @@ to it, since the chart already shows the whole series (the Response
 dashboard's daily table,
 [#1537](https://github.com/epiphany40223/parishkit/issues/1537)).
 
+A table that fits one page has **no paging controls**
+([#3147](https://github.com/epiphany40223/parishkit/issues/3147)): where
+every row the table holds under its filters fits the smallest rows-per-page
+choice it offers (25; 5 for the daily table), the line above it says only
+"Showing 1–5 of 5" (or "No rows"), with no page number, no controls and no
+second line below. The shared navigator decides this for every table, from
+the table's whole row count; no page has a setting, a style or a template
+branch of its own for it.
+
+- The measure is the smallest choice, not the one in use: 30 rows at 50 a
+  page keep their controls, so the reader can go back to 25.
+- A table whose count stopped short ("more than 10,000"), or that has no
+  count, keeps its controls. So does one whose address asks for fewer rows a
+  page than it offers while not every row fits that size.
+- An address, a saved link or a filter form still carries the page and size,
+  so they still apply once the table is longer.
+- The line above a table is as tall with the controls as without them where
+  the controls fit beside the count, so an in-place change that takes a
+  table from long to short, or back, moves neither the headings nor the rows
+  ([no layout shift](#no-layout-shift)). In a narrower window the controls
+  wrap under the count; a table that becomes short in place then keeps the
+  taller line until the page is next loaded, and one that becomes long grows
+  it, below the filter or other control the reader just used.
+- When the paging control that had focus is gone after an in-place change,
+  focus goes to the table's own scroll region, or to the table's in-place
+  region where it has none, without scrolling.
+
 Column headings sort the table on the server. Each sortable heading is a
 control that sorts by that column; choosing the sorted column again reverses
 it, and times and counts sort newest or largest first on the first choice.
@@ -6470,6 +6517,12 @@ Administrator asked for one-line rows on #952). A long email or Name is cut
 off with "…"; the full value stays the cell's text, appears in a `title`
 tooltip, and is shown whole on the user's Edit page
 ([Users table](../admin-portal/spec.md#users-table), #952, #963).
+The shared `cell-ellipsis` class draws such a value, alike in every table
+that has one: it takes the room its table has, and is cut short only when
+the table runs out of room. A value of up to 10rem is never cut to make
+room for another column (18rem in a narrow window, where the table scrolls
+inside its box). No page sets a width of its own for it
+([#3146](https://github.com/epiphany40223/parishkit/issues/3146)).
 On Ministry requests a Member name once did the same, with the shared
 `cell-ellipsis` class
 ([Follow-up workflows](../admin-portal/spec.md#follow-up-workflows), #932);

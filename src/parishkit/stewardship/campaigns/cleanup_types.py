@@ -38,6 +38,41 @@ class CleanupCategory(StrEnum):
     REPORT_RECIPIENT = "report_email_recipients"
     REPORT_SNAPSHOT = "report_email_snapshots"
     REPORT_FACT_PIN = "report_email_fact_pins"
+    # What a review, follow-up or ParishSoft update could make from a Testing
+    # answer (#3151 slice 2), deleted before Production begins. Each hangs off
+    # a Testing submission, except where its comment says otherwise.
+    PROPOSAL_REVIEW = "proposal_reviews"
+    PROPOSAL_RESOLUTION = "proposal_resolutions"
+    ADDED_MEMBER_LINK = "added_member_links"
+    REFRESH_CHECK = "refresh_checks"
+    # A parish-added census change names its Family, not an answer: it is a
+    # Testing one while its Family has no live submission (SQL lets a live
+    # addition be made only beside a live submission).
+    CENSUS_ADDITION = "census_additions"
+    CENSUS_ADDITION_RESOLUTION = "census_addition_resolutions"
+    MINISTRY_REVISION = "ministry_revisions"
+    MINISTRY_ROSTER = "ministry_roster_entries"
+    PLEDGE_REVIEW = "pledge_reviews"
+    PLEDGE_REFRESH_CHECK = "pledge_refresh_checks"
+    PLEDGE_OPEN_CHECK = "pledge_open_checks"
+    LIMITATION_REVIEW = "limitation_reviews"
+    INFORMATION_ITEM = "information_items"
+    INFORMATION_REVISION = "information_revisions"
+    # A ParishSoft update plan made in Testing mode (its ``testing`` flag),
+    # with its entities and fields; a Testing plan is never confirmed.
+    PUBLICATION_PLAN = "publication_plans"
+    PUBLICATION_ENTITY = "publication_entities"
+    PUBLICATION_FIELD = "publication_fields"
+    # A review wizard run of the campaign: only a Testing draft is ever
+    # cleaned up, and a draft has no live answer to start a run on.
+    REVIEW_RUN = "review_runs"
+    # A report email test made in Testing (#3151 slice 4): it kept the email
+    # it drew, whose figures counted the rehearsal's answers.
+    REPORT_TEST = "report_email_tests"
+    # An export made from a rehearsal's answers (#3151 slice 4), by the
+    # marker in its parameters. Its attempts, receipts, download grants and
+    # capture go with it in SQL, its files before it (``cleanup_tasks``).
+    REPORT_EXPORT = "report_exports"
 
 
 # The rehearsal credentials' categories retired with their tables (#205). No

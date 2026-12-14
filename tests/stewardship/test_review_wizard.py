@@ -278,7 +278,9 @@ def test_a_pledges_run_leaves_out_cannot_contribute(monkeypatch):
         }
 
     rows = [row(1, False), row(2, True), row(3, False)]
-    monkeypatch.setattr(pledge_review_views, "pledge_rows", lambda *args: (rows, None))
+    monkeypatch.setattr(
+        pledge_review_views, "pledge_rows", lambda *args, **kwargs: (rows, None)
+    )
     for stage in ("waiting", "all"):
         items = review_streams._pledges("c", {"stage": stage}, None)
         assert [item.id for item in items] == ["pledge-1", "pledge-3"], stage

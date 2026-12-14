@@ -82,7 +82,7 @@ def test_get_filters_clear_in_place(page, component_origin):
     # Apply's own announcement first, so Clear's is not joined to it.
     has_text(
         page.get_by_role("status").filter(has_text="Showing"),
-        "Showing 1–1 of 1 · Page 1 of 1",
+        "Showing 1–1 of 1",
     )
     available(page)
     serve_cleared(page, component_origin)
@@ -102,7 +102,7 @@ def test_get_filters_clear_in_place(page, component_origin):
     unavailable(page)
     has_text(
         page.get_by_role("status").filter(has_text="Filters cleared."),
-        "Filters cleared. Showing 1–2 of 2 · Page 1 of 1",
+        "Filters cleared. Showing 1–2 of 2",
     )
     # Neither state ever moved the buttons.
     assert same_place(page.evaluate(BOXES), before)
@@ -176,7 +176,7 @@ def test_post_filters_clear_to_the_servers_defaults(page, component_origin):
     # Apply's own announcement first, so Clear's is not joined to it.
     has_text(
         page.get_by_role("status").filter(has_text="Showing"),
-        "Showing 1–1 of 1 · Page 1 of 1",
+        "Showing 1–1 of 1",
     )
     available(page)
     page.locator("#log-identifier-filters summary").click()

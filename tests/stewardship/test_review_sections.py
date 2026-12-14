@@ -408,14 +408,14 @@ def ministry_page(
     )
     asked = {}
 
-    def read(campaign_id, family_id, member):
+    def read(campaign_id, family_id, member, scope):
         """The Member tab's requests, noting whose were read."""
         asked["entity"] = member
         return requests
 
     monkeypatch.setattr(review_sections, "read_member_ministry", read)
 
-    def worklist(campaign_id, principal, ids, *, prefix, writable, members, contacts):
+    def worklist(campaign_id, principal, ids, *, prefix, members, contacts, **kwargs):
         """Ministry requests' worklist of the ``visible`` requests, each
         with its contact details, which the page always asks for (#2398)."""
         assert contacts is True
@@ -617,12 +617,12 @@ def test_a_limitations_member_page_draws_the_members_answer(monkeypatch):
     monkeypatch.setattr(
         review_sections,
         "read_hub_other",
-        lambda campaign_id, family_id, members, **kwargs: hub_streams.other_tab(
-            other_row, members, **kwargs
+        lambda campaign_id, family_id, members, *, scope, **kwargs: (
+            hub_streams.other_tab(other_row, members, **kwargs)
         ),
     )
 
-    def acted(campaign_id, family_duid, other, principal):
+    def acted(campaign_id, family_duid, other, principal, scope):
         """Each row given a Limitations row with no icons."""
         rows = tuple(
             replace(row, item={"id": row.item_id, "icons": [], "hub_row": row.item_id})

@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 import pytest
 
 from parishkit.stewardship.campaigns.cleanup_catalog import (
+    ANSWER_CATEGORIES,
     CleanupCategory,
     CleanupTarget,
     summarize_targets,
@@ -48,6 +49,42 @@ def test_manifest_rejects_duplicate_or_unordered_targets():
         with pytest.raises(ValueError, match="unique and canonically ordered"):
             summarize_targets(targets)
     assert summarize_targets([earlier_category, first, second]).total == 3
+
+
+def test_confirm_production_checks_every_category_but_these():
+    """A category left out of the final check is left out on purpose (#3151).
+
+    Confirm Production asks again only about Testing answers and the records
+    made from them. These others are Testing sign-ins, mail, schedule and
+    report work, which the go-live gate stops and cleanup's own completion
+    check found gone. A new category fails here until it is placed.
+    """
+    assert set(CleanupCategory) - ANSWER_CATEGORIES == {
+        # Forms opened, sign-ins and engagement.
+        CleanupCategory.BASELINE,
+        CleanupCategory.SESSION_DATA,
+        CleanupCategory.SESSION,
+        CleanupCategory.ENGAGEMENT,
+        CleanupCategory.PIN,
+        # Scheduled sends and their messages.
+        CleanupCategory.OCCURRENCE,
+        CleanupCategory.OCCURRENCE_EVENT,
+        CleanupCategory.FULFILLMENT,
+        CleanupCategory.RECOVERY_REPLACEMENT,
+        CleanupCategory.OUTBOX,
+        CleanupCategory.OUTBOX_EVENT,
+        CleanupCategory.OUTBOX_RENDER,
+        # Digests from before report emails, and report emails' fact pins.
+        CleanupCategory.DIGEST_RECIPIENT,
+        CleanupCategory.DIGEST_READY,
+        CleanupCategory.DIGEST_SNAPSHOT,
+        CleanupCategory.DIGEST_FACT_PIN,
+        CleanupCategory.WEEKLY_RECIPIENT,
+        CleanupCategory.WEEKLY_SNAPSHOT,
+        CleanupCategory.REPORT_FACT_PIN,
+        # An earlier, cancelled go-live's list.
+        CleanupCategory.PRIOR_INVENTORY,
+    }
 
 
 def test_empty_inventory_is_deterministic_and_not_a_nonempty_manifest():

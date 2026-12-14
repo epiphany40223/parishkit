@@ -13,7 +13,8 @@ stream only through this module:
 - its read: the table's own read and Stage selection, run at Every stage
   and then narrowed to the run's Stage (Waiting, Basic's set, by the same
   placements the Stage filter uses), giving one ``review_wizard.Item`` per
-  matching item with its subject (``subject_of``);
+  matching item with its subject (``subject_of``), of the answers that
+  count now (``scope``, live ones when None, #3151);
 - its audit: the stream page's own view event, with the count read.
 
 The streams are in the wizard's own order (``STREAMS``), which is not the
@@ -29,6 +30,7 @@ from django.utils.translation import gettext_lazy as _
 from parishkit.stewardship.pipeline import TERMS, Decision, Stage
 
 from .family_links import family_record_ids
+from .ministry_contacts import scoped
 from .review_wizard import FAMILY, WAITING, Item, waiting
 
 # Every stage, as each table's Stage filter names it.
@@ -80,7 +82,7 @@ def _int(value):
 # --------------------------------------------------------------- the reads
 
 
-def _census(campaign_id, values, principal):
+def _census(campaign_id, values, principal, *, scope=None):
     """Census changes' items: the table's read (``census_changes``) and filters.
 
     A household change is the Family's (``("family", "")``, as the hub keys
@@ -89,7 +91,7 @@ def _census(campaign_id, values, principal):
     from .census_changes import CensusQuery, census_changes
 
     query = CensusQuery.parse(_values(values | {"stage": _read_stage(values)}))
-    rows = census_changes(campaign_id, query, principal)["rows"]
+    rows = census_changes(campaign_id, query, principal, scope=scope)["rows"]
     ids = _record_ids(campaign_id, rows)
     items = []
     for row in rows:
@@ -113,7 +115,7 @@ def _census(campaign_id, values, principal):
     return _keep(items, values.get("stage", WAITING))
 
 
-def _ministry(campaign_id, values, principal):
+def _ministry(campaign_id, values, principal, *, scope=None):
     """Ministry requests' items: the leader-scoped follow-up read (``read_rows``).
 
     One Member per page: each request's Member, as its request row names it,
@@ -134,7 +136,7 @@ def _ministry(campaign_id, values, principal):
         WorklistQuery.parse(_values(values | {"stage": _read_stage(values)})),
         principal,
     )
-    rows = read_rows(campaign_id, query, principal)["rows"]
+    rows = read_rows(campaign_id, query, principal, **scoped(scope))["rows"]
     if stage != WAITING:
         rows = chosen(rows, query.stage)
     subjects = {
@@ -164,7 +166,7 @@ def _ministry(campaign_id, values, principal):
     return _keep(items, stage, leader=is_leader(principal))
 
 
-def _pledges(campaign_id, values, principal, *, defer=True):
+def _pledges(campaign_id, values, principal, *, defer=True, scope=None):
     """Pledges' items: one Family each (``pledge_rows``, ``at_stage``).
 
     With ``defer`` (the wizard offers Limitations to this reader), the
@@ -173,7 +175,7 @@ def _pledges(campaign_id, values, principal, *, defer=True):
     from .pledge_review_views import PledgeQuery, at_stage, pledge_rows
 
     query = PledgeQuery.parse(_values(values | {"stage": _read_stage(values)}))
-    rows, _metadata = pledge_rows(campaign_id, principal, query.search)
+    rows, _metadata = pledge_rows(campaign_id, principal, query.search, scope=scope)
     # A Family that answered Cannot contribute financially (``cannot_give``)
     # is reviewed in the Limitations run instead, which lists that answer
     # (``limitations.cannot_contribute``); the Pledges table keeps it (R52
@@ -197,12 +199,15 @@ def _pledges(campaign_id, values, principal, *, defer=True):
     return _keep(items, values.get("stage", WAITING))
 
 
-def _information(campaign_id, values, principal):
+def _information(campaign_id, values, principal, *, scope=None):
     """Additional information's items: one Family each (``requests``)."""
     from .information_worklist import WorklistQuery, requests
 
     query = WorklistQuery.parse(_values(values | {"stage": _read_stage(values)}))
-    _metadata, rows, _counts = requests(campaign_id, query)
+    _metadata, rows, _counts = requests(campaign_id, query, scope=scope)
+    # A Testing text with no stored request can't be decided, so it is no
+    # page (``information_testing``, #3151).
+    rows = [row for row in rows if not row.get("unstored")]
     ids = _record_ids(campaign_id, rows)
     items = [
         Item(
@@ -221,7 +226,7 @@ def _information(campaign_id, values, principal):
     return _keep(items, values.get("stage", WAITING))
 
 
-def _limitations(campaign_id, values, principal):
+def _limitations(campaign_id, values, principal, *, scope=None):
     """Limitations' items: the report's answers (``answer_rows``, ``at_stage``).
 
     Each answer is on the page it belongs to: a Family's own answers (Cannot
@@ -235,8 +240,8 @@ def _limitations(campaign_id, values, principal):
     query = WorklistQuery.parse(_values(values | {"stage": _read_stage(values)}))
     # The financial answer is read only for Pledges' readers (the report's
     # own ``cannot_contribute`` checks), as the Limitations table lists it.
-    result = limitations_report(campaign_id, query.limitations, principal)
-    rows, _counts = at_stage(answer_rows(result), query.stage)
+    result = limitations_report(campaign_id, query.limitations, principal, scope=scope)
+    rows, _counts = at_stage(answer_rows(result, scope=scope), query.stage)
     ids = _record_ids(campaign_id, rows)
     items = []
     for row in rows:
@@ -478,8 +483,8 @@ class ReviewStream:
     ``member`` streams (Ministry requests) one Member per page; the others
     one Family per page. ``closed`` are the Advanced filters besides Stage
     and search, each with its default, as the table's query class reads
-    them. ``read(campaign_id, values, principal)`` returns the matching
-    ``Item`` rows; ``principal(request, store, read_only=...)`` is the
+    them. ``read(campaign_id, values, principal, scope=...)`` returns the
+    matching ``Item`` rows; ``principal(request, store, read_only=...)`` is the
     stream page's own check; ``audit(principal, campaign_id, outcome,
     count, values)`` records the stream page's view event; ``context`` and
     ``stages`` draw the Advanced filters. ``search_help`` is Basic's help

@@ -1381,6 +1381,14 @@
     target.hash = id;
     return target.href;
   };
+  // Where focus goes when the paging control that had it went with the
+  // controls, because the fresh table fits one page (table-navigator.html,
+  // #3147): the table's own scroll region, which is named and focusable,
+  // else its in-place region. Null for a table that still has controls.
+  const unpagedTable = (region) => {
+    if (!region.querySelector(".table-nav") || region.querySelector(".table-nav-controls")) return null;
+    return region.querySelector(".table-scroll[tabindex]") || region;
+  };
   // Where focus goes after the swap. owner is the a[data-in-place] link or
   // form[data-in-place] that opted the control into the generic mechanism,
   // or null for a table control. The click and submit handlers decide it,
@@ -1396,7 +1404,9 @@
   // heading (by column) or the matching control of the same navigator. Previous and Next become plain text on the first
   // or last page, so each falls back to the other. Anything still missing,
   // or disabled, falls back to the region's first heading, else the region
-  // itself (refreshRegions).
+  // itself (refreshRegions). A paging control whose fresh table fits one
+  // page, and so has no controls (#3147), falls back to the table instead
+  // (unpagedTable).
   const focusAfter = (region, control, owner) => {
     if (!region.contains(control) || owner) {
       const keys = [owner?.dataset.inPlace, owner?.dataset.inPlaceFallback].filter(Boolean);
@@ -1425,7 +1435,8 @@
       : [".table-nav-form [type=submit]"];
     return (fresh) => {
       const nav = fresh.querySelectorAll(".table-nav")[index];
-      return choices.map((selector) => nav?.querySelector(selector)).find(Boolean);
+      return choices.map((selector) => nav?.querySelector(selector)).find(Boolean)
+        || unpagedTable(fresh);
     };
   };
   // What the live region says (owner as for focusAfter). A data-in-place
@@ -1470,7 +1481,8 @@
       const regions = [...document.querySelectorAll("[data-table-region][id]")];
       if (regions.length < 2) return tableCount(fresh);
       return regions.map((region) => {
-        const label = region.querySelector(".table-nav")?.getAttribute("aria-label");
+        const nav = region.querySelector(".table-nav");
+        const label = nav?.getAttribute("aria-label") || nav?.dataset.tableLabel;
         return label ? `${label}: ${tableCount(region)}` : tableCount(region);
       }).join(". ");
     }
@@ -1529,6 +1541,23 @@
       showPane(event.target);
     }
   });
+  // A table that becomes short enough for one page loses its paging controls
+  // (table-navigator.html, #3147). In a narrow window those wrapped under the
+  // count, so the line above the table would get shorter and pull the
+  // headings and rows up under the pointer: the fresh line keeps the old
+  // one's height until the next load. On one line both are the same height.
+  const holdNavigator = (region, fresh) => {
+    const tables = (root) => (root.matches("[data-table-region]") ? [root]
+      : [...root.querySelectorAll("[data-table-region][id]")]);
+    const copies = tables(fresh);
+    tables(region).forEach((table) => {
+      const copy = copies.find((other) => other.id === table.id);
+      if (!copy || copy.querySelector(".table-nav-controls")) return;
+      const height = table.querySelector(".table-nav")?.getBoundingClientRect().height;
+      const line = copy.querySelector(".table-nav");
+      if (height && line) line.style.minHeight = `${height}px`;
+    });
+  };
   // Swap one region for its fresh copy. Selections are restored on the copy
   // before it enters the document, so wireSelection's first update already
   // counts them and no change event fires for a tick the reader did not make.
@@ -1567,6 +1596,7 @@
     if (region.hasAttribute("data-keep-height")) {
       fresh.style.minHeight = empty ? "" : heldHeight(region);
     }
+    holdNavigator(region, fresh);
     region.replaceWith(fresh);
     enhanceSwapped(fresh);
   };
@@ -1642,7 +1672,20 @@
     });
     form.dispatchEvent(new Event("change"));
   };
+  // Each tab's label (components/tabs.html) with the answer's count: every
+  // answer taken in place draws the page's whole tab row, so the counts
+  // follow it whichever tab is shown (#3146). The tab keeps its element, and
+  // so its focus, its choice and its panel; an answer without the tab (another
+  // page) leaves it.
+  const syncTabCounts = (parsed) => {
+    document.querySelectorAll("[data-tabs] > [role=tablist] > [role=tab][id]").forEach((tab) => {
+      const fresh = parsed.getElementById(tab.id);
+      if (!fresh || fresh.textContent === tab.textContent) return;
+      tab.replaceChildren(...[...fresh.childNodes].map((node) => document.importNode(node, true)));
+    });
+  };
   const syncControls = (parsed) => {
+    syncTabCounts(parsed);
     document.querySelectorAll("[data-table-sync][id]").forEach((node) => {
       const fresh = parsed.getElementById(node.id);
       if (!fresh) return;
@@ -1865,6 +1908,21 @@
     refusalNotes.set(key, note);
     markRefused(key, note, text);
   };
+  // The headers every in-place read sends: X-Requested-With, and on a page
+  // that shows Family answers the answers it was drawn with (its head's
+  // meta parishkit-answers; stewardship/web/drawn_answers.py, #3151). The head
+  // is never swapped, so this stays the page load's: once the answers that
+  // count change (go-live ends a Testing rehearsal), the server refuses
+  // the read (410) rather than mix the two on one page, and its answer
+  // carries the same header. A fetched tab panel or a redraw (a filter, sort
+  // or page choice included) then loads the page again; a periodic read or a
+  // review check stops and asks for a reload. An export sends it too, so a
+  // page never downloads a file of other answers than it shows (409).
+  const ANSWERS_HEADER = "X-ParishKit-Answers";
+  const inPlaceHeaders = (headers) => {
+    const drawn = document.querySelector("meta[name=parishkit-answers]")?.content;
+    return {...headers, "X-Requested-With": "fetch", ...(drawn ? {[ANSWERS_HEADER]: drawn} : {})};
+  };
   // Load the page a control leads to and bring this page up to date from it.
   // Success: every region present in both pages is swapped (the one the
   // control changes and any other on the page, so they never disagree), the
@@ -2060,6 +2118,9 @@
     if (!anchor) return null;
     const held = {anchor: anchor.id, tag: node.tagName, href: node.getAttribute("href"),
       text: node.textContent};
+    // A paging control's table, for when a re-read takes the controls away
+    // (unpagedTable, #3147).
+    if (node.closest(".table-nav")) held.table = node.closest("[data-table-region][id]")?.id;
     held.index = heldMatches(anchor, held).indexOf(node);
     return held;
   };
@@ -2074,7 +2135,10 @@
     const anchor = held.id ? null : document.getElementById(held.anchor);
     const match = held.id ? document.getElementById(held.id)
       : anchor && heldMatches(anchor, held)[held.index];
-    match?.focus({preventScroll: true});
+    const table = !match && held.table ? document.getElementById(held.table) : null;
+    const place = match || (table && unpagedTable(table));
+    if (place && place === table) table.setAttribute("tabindex", "-1");
+    place?.focus({preventScroll: true});
   };
   // A control whose re-read can take seconds (a report's Families counted,
   // #2324) is marked data-busy-control and keeps the working spinner's space;
@@ -2133,7 +2197,7 @@
         ...init,
         signal: controller.signal,
         credentials: "same-origin",
-        headers: {...init.headers, "X-Requested-With": "fetch"},
+        headers: inPlaceHeaders(init.headers),
       });
       text = await response.text();
     } catch (error) {
@@ -2166,6 +2230,16 @@
         && !response.redirected && !text.trim()) {
       region.removeAttribute("aria-busy");
       background.ok();
+      return;
+    }
+    // The answers this page was drawn with no longer count (inPlaceHeaders):
+    // the read was refused before anything was read, with a line of text, so
+    // the page loads again in the current answers. A reader's filter, sort
+    // or page choice loads it by the control's ordinary submission, so the
+    // choice is kept; a saving POST is never sent again.
+    if (response.headers.has(ANSWERS_HEADER)) {
+      region.removeAttribute("aria-busy");
+      leave(form ? () => window.location.reload() : fallback);
       return;
     }
     const parsed = new DOMParser().parseFromString(text, "text/html");
@@ -2396,12 +2470,15 @@
         || (squeeze(swapped.textContent) ? swapped : document.querySelector("main h1") || swapped);
       target.setAttribute("tabindex", "-1");
     }
+    if (target === swapped && !target.hasAttribute("tabindex")) target.setAttribute("tabindex", "-1");
     target.focus({preventScroll: true});
     // Focus without scrolling kept the reader's place; if the control itself
     // is just outside the viewport, bring it into view, with no more than
     // its own scroll margin (a review card's decision brings its card's
-    // first line, #2945).
-    target.scrollIntoView({block: "nearest"});
+    // first line, #2945). A table that took focus from its paging controls
+    // is no control the reader looks for, and can be taller than the window,
+    // so the page stays where it is (#3147).
+    if (target !== unpagedTable(swapped)) target.scrollIntoView({block: "nearest"});
     // A form marked data-in-place-spoken (Load ParishSoft data's button,
     // #1404 PR 5) says nothing on success: the region it changes reads out
     // its own new state through its live-status announcer, or its outcome line
@@ -2631,11 +2708,12 @@
   // address and swapped in alone through refreshTable, so the request,
   // fallback, focus and announcement follow the in-place mechanism's rules;
   // a drawn panel stays until the next load, so choosing its tab again needs
-  // no request. The chosen tab is the address's bare ?tab=. Choosing a tab
-  // adds a history entry (a tab is navigation, not a view choice, whose
-  // address is replaced), and Back or Forward shows the tab the address
-  // names, quietly. Activation is manual (a click, Enter or Space), so
-  // arrowing past a tab never loads its panel.
+  // no request, unless a change was applied since (outdateTabs, below). Its
+  // label's count follows every answer (syncTabCounts). The chosen tab is the
+  // address's bare ?tab=. Choosing a tab adds a history entry (a tab is
+  // navigation, not a view choice, whose address is replaced), and Back or
+  // Forward shows the tab the address names, quietly. Activation is manual
+  // (a click, Enter or Space), so arrowing past a tab never loads its panel.
   const TAB_ROW = "[data-tabs] > [role=tablist]";
   const tabRowOf = (node) => node.closest(TAB_ROW);
   const tabsIn = (row) => [...row.querySelectorAll(":scope > [role=tab]")];
@@ -2664,6 +2742,22 @@
   // is and nothing is announced). An unavailable tab does nothing.
   // Each drawn tab panel's address when another tab was last chosen.
   const panelAddresses = new WeakMap();
+  // The address at the last press or key, so before any Back or Forward: a
+  // refused one (below) puts it back, so that the address, a reload and the
+  // shown tab agree.
+  let settledAddress = window.location.href;
+  for (const type of ["pointerdown", "keydown"]) {
+    document.addEventListener(type, () => { settledAddress = window.location.href; }, true);
+  }
+  // A change was applied on the page (redrawFrom, #3146): every drawn panel
+  // whose tab is not shown may list what the change altered, so it counts as
+  // not drawn, and choosing its tab fetches it again, at its own address.
+  // What it shows meanwhile stays until then, for swapRegion to keep the
+  // rows ticked in it.
+  const outdateTabs = () => {
+    document.querySelectorAll("[data-tabs] [role=tabpanel][hidden][data-tab-loaded]")
+      .forEach((panel) => panel.removeAttribute("data-tab-loaded"));
+  };
   const chooseTab = (tab, popped = false) => {
     const row = tabRowOf(tab);
     const panel = tabPanel(tab);
@@ -2682,9 +2776,16 @@
     // holds) still name what it shows, for a reload and for its own quiet
     // re-read (#2197).
     const shown = tabsIn(row).find((other) => other.getAttribute("aria-selected") === "true");
+    // Back or Forward never hides an open dialog with its tab: the dialog
+    // would stay modal, so nothing on the page could be used, and unseen
+    // (#3146).
+    if (shown && tabPanel(shown)?.querySelector("dialog[open]")) {
+      if (popped) window.history.pushState(null, "", settledAddress);
+      return;
+    }
     // Not on Back or Forward: the address is already the entry popped to.
     if (!popped && shown && tabPanel(shown)) panelAddresses.set(tabPanel(shown), window.location.href);
-    const address = new URL((panel.hasAttribute("data-tab-loaded") && panelAddresses.get(panel)) || tab.href);
+    const address = new URL(panelAddresses.get(panel) || tab.href);
     address.hash = "";
     if (!popped) window.history.pushState(null, "", address.href);
     showTab(row, tab);
@@ -3845,7 +3946,7 @@
     let refusal = "";
     try {
       const response = await fetchWithin(form.getAttribute("action") || "", {method: "POST",
-        body: new URLSearchParams(fields), headers: {"X-Requested-With": "fetch"}},
+        body: new URLSearchParams(fields), headers: inPlaceHeaders({})},
       EXPORT_START_MS);
       if (isDownload(response)) {
         await saveDownload(response);
@@ -4557,7 +4658,7 @@
     let response, text;
     try {
       response = await fetch(url, {credentials: "same-origin", cache: "no-store",
-        signal: controller.signal, headers: {...PASSIVE_READ, "X-Requested-With": "fetch"}});
+        signal: controller.signal, headers: inPlaceHeaders(PASSIVE_READ)});
       text = await response.text();
     } catch (error) {
       liveFailed(region, state);
@@ -6497,7 +6598,7 @@
   };
   const readPage = async (url, init) => {
     const response = await fetch(url, {...init, credentials: "same-origin",
-      headers: {...init?.headers, "X-Requested-With": "fetch"}});
+      headers: inPlaceHeaders(init?.headers)});
     return {response, text: await response.text()};
   };
   // Post one confirmed change (url, body) from the open dialog and follow its
@@ -6619,6 +6720,7 @@
       if (isRegion(copy)) swapRegion(other, copy);
     });
     syncControls(fresh);
+    outdateTabs();
     // A redrawn form takes its new saved values (and version) at once, so
     // its Review changes waits for the next real change (#1119).
     gateChanges();
@@ -7064,7 +7166,11 @@
   // context: {dialog, form, next, imported, outcome}: the dialog, the form
   // that opened its first step, the step nextStep read, the first step's
   // applied time and its status line's id.
+  // The reader may have chosen another tab while the answer was read (#3146):
+  // a dialog in a panel that is not shown would be modal and unseen, so the
+  // answer is dropped, as nothing was applied, and Review stays offered.
   const openReview = (dialog, form, opener, answer, refusal, step = null) => {
+    if (dialog.closest("[role=tabpanel][hidden]")) return;
     wireDialog(dialog);
     const apply = dialog.querySelector("form[data-review-apply]");
     apply.querySelectorAll("[data-review-carried]").forEach((node) => node.remove());

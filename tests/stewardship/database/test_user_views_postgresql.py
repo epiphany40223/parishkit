@@ -119,6 +119,11 @@ def test_the_table_lists_users_and_audits_only_a_count(converted):
     assert 'data-confirm-open="user-delete"' in row(body, "second@example.org")
     assert "delete yourself" in body
     assert "admin (Administrator)" not in admin
+    # New user comes before the sign-in activity link; the tab's label has
+    # the count of users, and an unknown tab shows this one (#3146).
+    assert body.index(">New user<") < body.index("See sign-in activity in System")
+    assert 'Users <span class="tabs-count">3</span></a>' in body
+    assert row(page(browser, USERS + "?tab=nonsense"), "staff@example.org")
     staff = row(body, "staff@example.org")
     assert '<td class="nowrap">Staff</td>' in staff and "Never" in staff
     # Rows come in Email order by default; Role sorts by level, Administrators
@@ -867,7 +872,8 @@ def test_the_review_dialog_gets_a_fragment_and_follows_the_change(converted):
         r'tabindex="-1" data-review-outcome></p>',
         body,
     )
-    # Users' leader import opens the same dialog, applying here in place.
+    # Users' leader import opens the same dialog, applying there in place.
+    body = page(browser, USERS + "?tab=leaders")
     assert 'data-review-open="leader-review"' in body
     leader = body[body.index('<dialog id="leader-review"') :]
     assert 'data-review-return=""' in leader

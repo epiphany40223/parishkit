@@ -31,6 +31,8 @@ from parishkit.stewardship.source.source_status import (
 )
 from parishkit.stewardship.web import dates
 
+from . import testing_files
+
 HEADINGS = ("When", "What happened", "Details")
 
 
@@ -50,8 +52,15 @@ class TimelineDocument:
         "Family",
         "Family code",
         "Campaign",
+        "Mode",
         "Counted at",
     )
+
+    @property
+    def header_rows(self):
+        """The rows above the CSV's table: a Testing rehearsal's says so
+        (#3151); a Production CSV is the table alone."""
+        return testing_files.details(testing_files.DETAIL in dict(self.metadata))
 
     @property
     def title_rows(self):
@@ -191,6 +200,7 @@ def timeline_document(
             "Privacy",
             "Sensitive parish information. Share only with authorized recipients.",
         ),
+        *testing_files.details(payload["mode"] == "testing"),
     )
     rows = tuple(
         (instant(event["at"]), event["what"], event["detail"]) for event in events

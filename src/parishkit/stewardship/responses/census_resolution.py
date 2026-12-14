@@ -68,6 +68,7 @@ from .models import (
     ProposedChange,
     standing_additions,
 )
+from .open_answers import same_answers
 from .refresh_checks import check_states, entered_incorrectly, replaced
 
 MAX_NOTE = 2000
@@ -124,13 +125,13 @@ def member_id(proposal, raw):
             correcting=correcting,
         )
     taken = ProposalResolution.objects.filter(
+        same_answers(submission, "proposal__submission__"),
         member_duid=value,
         action="entered",
         expected_version=F("proposal__version") - 1,
         proposal__execution="resolved_external",
         proposal__submission__family_id=submission.family_id,
         proposal__submission__campaign_id=submission.campaign_id,
-        proposal__submission__mode=submission.mode,
     ).exclude(proposal__entity_key=proposal.entity_key)
     if taken.exists():
         raise InvalidMemberId(

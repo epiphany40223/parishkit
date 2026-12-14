@@ -7,7 +7,9 @@ laid out, so the page is first drawn without the image, as on a slow
 connection. Releasing it must not move the page: the bottom edge of the
 header (the Family portal's) or of the sidebar's brand (an Admin page's, in
 the shell since #2662), the heading, a menu entry and the logo's own box (so
-the parish name beside it) stay where they were.
+the parish name beside it) stay where they were. The Admin sign-in card
+(#3153) draws the Family card's brand above its heading: its bottom edge
+stands for the header's.
 """
 
 import pytest
@@ -21,6 +23,7 @@ from .menu_components import (
     WIDE_LOGO,
     WIDE_PATH,
 )
+from .sign_in_components import NO_ACCESS_LOGO, SIGN_IN_LOGO, SIGN_IN_WORDMARK
 from .test_family_maintenance import AXE
 from .test_family_response import expect
 from .waits import eventually, styled
@@ -41,7 +44,7 @@ POSITIONS = (
   const logo = document.querySelector('"""
     + IMG
     + """').getBoundingClientRect();
-  const header = document.querySelector(".site-header, .sidebar-brand");
+  const header = document.querySelector(".site-header, .sidebar-brand, main .brand");
   return {
     header: header.getBoundingClientRect().bottom + window.scrollY,
     heading: top(document.querySelector("main h1")),
@@ -58,7 +61,14 @@ PAGES = {
     "family-denied": (DENIED_LOGO_PATH, LOGO),
     "admin-wide": (WIDE_PATH, WIDE_LOGO),
     "family-wide": (FAMILY_WIDE_PATH, WIDE_LOGO),
+    # The Admin sign-in card and a refusal on it (#3153): the Family card's
+    # brand, so the Family card's sizes.
+    "sign-in": (SIGN_IN_LOGO, LOGO),
+    "sign-in-wide": (SIGN_IN_WORDMARK, WIDE_LOGO),
+    "sign-in-refusal": (NO_ACCESS_LOGO, LOGO),
 }
+# The pages whose logo is the Admin menu's, in the sidebar.
+SHELL = {"admin", "admin-wide"}
 
 
 @pytest.mark.parametrize("page_name", list(PAGES))
@@ -83,7 +93,7 @@ def test_a_late_logo_does_not_shift_the_page(page, component_origin, page_name, 
     eventually(page, f"() => document.querySelector('{IMG}').naturalWidth > 0")
     after = page.evaluate(POSITIONS)
     assert after == before, (before, after)
-    admin = not page_name.startswith("family")
+    admin = page_name in SHELL
     assert (after["entry"] is not None) == (admin and width > 1000)
     _left, _top, drawn_width, drawn_height = after["logo"]
     if admin:

@@ -38,7 +38,13 @@ CONVERTED = CONVERTED_GROUPS["family"]
 
 SHEET = read(STATIC / "stewardship-family.css")
 FORM_SHEET = read(STATIC / "stewardship-family-form.css")
-SHEETS = {"stewardship-family.css": SHEET, "stewardship-family-form.css": FORM_SHEET}
+# The parish's name and logo, which the Admin sign-in card shares (#3153).
+BRAND_SHEET = read(STATIC / "stewardship-brand.css")
+SHEETS = {
+    "stewardship-brand.css": BRAND_SHEET,
+    "stewardship-family.css": SHEET,
+    "stewardship-family-form.css": FORM_SHEET,
+}
 # What the Family form loads (#2648): the old-browser check first, then the
 # helpers family-v1.js calls, the shared toggletip and the session timers.
 FORM_SCRIPTS = [
@@ -86,6 +92,7 @@ def test_the_base_links_the_family_layer_then_the_products():
         "/static/parishkit/fallback-light.css",
         "/static/parishkit/comfortable.css",
         "/static/stewardship/stewardship-accent.css",
+        "/static/stewardship/stewardship-brand.css",
         "/static/stewardship/stewardship-family.css",
     ]
     assert "<script" not in html and "<style" not in html

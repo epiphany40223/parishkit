@@ -430,14 +430,10 @@ DIGEST_LOOK = """() => {
   const probed = getComputedStyle(probe);
   const surface = [probed.backgroundColor, probed.color];
   probe.remove();
-  const label = document.querySelector('.table-nav label');
-  const range = document.createRange();
-  range.selectNodeContents(label.firstChild);
   return {
     slider: [slider.borderTopStyle, slider.maxWidth],
     tip: [getComputedStyle(tip).backgroundColor, getComputedStyle(tip).color],
     surface,
-    label: new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size,
   };
 }"""
 
@@ -447,12 +443,10 @@ def test_the_daily_reports_own_parts_take_the_family_look(
     page, component_origin, scheme
 ):
     """On the saved daily report (#2771) the date slider is a range, not a
-    text box; the chart's tip is the family's surface and text in either
-    scheme; and the table navigator's "Rows per page" stays on one line beside its
-    box."""
+    text box, and the chart's tip is the family's surface and text in either
+    scheme. (The table navigator's look is test_table_paging.py's.)"""
     open_page(page, component_origin, "/daily-digest", width=1366, scheme=scheme)
     page.locator("[data-digest-controls]").wait_for()
     look = page.evaluate(DIGEST_LOOK)
     assert look["slider"] == ["none", "none"]
     assert look["tip"] == look["surface"]
-    assert look["label"] == 1

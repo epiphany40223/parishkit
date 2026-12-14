@@ -160,6 +160,7 @@ def test_missing_derived_ministry_work_rolls_back_every_final_effect(
     assert not SourceSnapshotPin.objects.filter(parent_kind="submission").exists()
 
 
+@pytest.mark.usefixtures("earlier_rule")
 def test_omitted_supersession_cannot_leave_duplicate_actionable_history(
     response_service, monkeypatch
 ):

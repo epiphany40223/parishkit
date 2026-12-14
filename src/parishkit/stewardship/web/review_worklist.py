@@ -970,6 +970,12 @@ class Worklist:
     # its table's cells even when the reader may no longer decide in bulk
     # (a held campaign); None is the table's own choice (``selectable``).
     select_column: bool | None = None
+    # The rows are the current Testing rehearsal's answers (#3151): the
+    # table region opens with the shared Testing answers notice. They are
+    # reviewed as live ones are.
+    testing: bool = False
+    # The stream's own line about Testing answers, under that notice.
+    testing_template: str | None = None
 
     max_bulk = MAX_BULK
 
@@ -1083,6 +1089,7 @@ def build(
     address="",
     silent=frozenset(),
     add_body=ADD_BODY,
+    testing=False,
     **templates,
 ):
     """The ``worklist`` for one reader of one page of ``stream``'s rows.
@@ -1109,8 +1116,10 @@ def build(
     (``page_address``). ``silent`` names the actions whose decision records
     no note (a Ministry roster tick, R39 finding 2): their dialogs show no
     note, and the stream's service refuses one. ``templates`` takes the
-    stream's ``filters_template``, ``editor_template``, ``add_template`` and
-    ``export_template``.
+    stream's ``filters_template``, ``editor_template``, ``add_template``,
+    ``export_template`` and ``testing_template``. ``testing`` says the rows
+    are the current Testing rehearsal's answers (#3151), which the table
+    says; the stream's decisions work on them as on live ones.
     """
     stream = Stream(stream)
     columns = tuple(columns)
@@ -1136,6 +1145,7 @@ def build(
         bulk_too_many=len(decorated) > MAX_BULK,
         address=address,
         add_body=add_body,
+        testing=testing,
         **templates,
     )
 

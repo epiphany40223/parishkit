@@ -44,13 +44,14 @@ from .census_components import (
     RETURNED_NOTICE,
     STALE,
     STALE_NOTICE,
+    TESTING,
     UNDONE,
     UNDONE_NOTICE,
     WRONG,
 )
 from .test_bulk_bar import assert_accessible
 from .test_table_sorting import MARK, MARKED, fulfil_post_with, sort_heading
-from .waits import available, has_attribute, has_text, hidden, visible
+from .waits import available, has_attribute, has_count, has_text, hidden, visible
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "webkit"], indirect=True
@@ -783,3 +784,86 @@ def test_correcting_a_new_members_member_id(page, component_origin, axe_source):
     )
     assert focused == ["entered_by_hand", "true"]
     assert page.evaluate(MARKED) == "kept"
+
+
+@pytest.mark.parametrize("choice", ["filter", "page"])
+def test_a_choice_on_a_page_drawn_before_go_live_loads_the_page_again(
+    page, component_origin, choice
+):
+    """#3151: once go-live ends the rehearsal, the server refuses an in-place
+    read of a page drawn with its answers with 410 and a line of text
+    (``drawn_answers.refusal``). Applying a filter or choosing a page then
+    loads the page again with that choice, by the form's ordinary
+    submission, rather than showing the bare line in place of the portal."""
+    page.goto(component_origin + TESTING)
+    page.evaluate(MARK)
+    fresh = page.request.get(component_origin + "/census-changes").text()
+    sent = []
+
+    def answer(route):
+        """Refuse the script's read; draw Production for a page load."""
+        request = route.request
+        if request.method != "POST":
+            route.continue_()
+            return
+        fetched = request.headers.get("x-requested-with") == "fetch"
+        sent.append((fetched, request.post_data))
+        if fetched:
+            route.fulfill(
+                status=410,
+                content_type="text/plain; charset=utf-8",
+                headers={"X-ParishKit-Answers": "changed"},
+                body="The answers shown on this page changed. Reload the page.\n",
+            )
+        else:
+            route.fulfill(content_type="text/html; charset=utf-8", body=fresh)
+
+    page.route("**" + PATH, answer)
+    if choice == "filter":
+        page.locator("#census-stage").select_option("ignored")
+        page.get_by_role("button", name="Apply filters").click()
+    else:
+        page.locator("#table").get_by_role("button", name="Next").first.click()
+    has_count(page.locator("[data-testing-answers]"), 0)
+    visible(page.get_by_role("heading", level=1, name="Census changes"))
+    assert page.evaluate(MARKED) is None
+    assert "Reload the page" not in page.locator("body").inner_text()
+    assert [fetched for fetched, _ in sent] == [True, False]
+    wanted = "stage=ignored" if choice == "filter" else "page=2"
+    assert wanted in sent[1][1]
+
+
+def test_testing_changes_are_reviewed_under_the_notice(
+    page, component_origin, axe_source
+):
+    """#3151: a Testing rehearsal's changes are listed under the shared
+    notice at the top of the table region, with the row actions, boxes and
+    bulk bar live ones have, and Update ParishSoft opens; the export is
+    offered as in Production. The page is accessible and fits a 320 px
+    phone."""
+    page.goto(component_origin + TESTING)
+    region = page.locator("[data-table-region]")
+    notice = region.locator("p.notice.notice-warning[data-testing-answers]")
+    visible(notice)
+    assert "Nothing is written to ParishSoft." in notice.inner_text()
+    assert "can't be reviewed" not in notice.inner_text()
+    assert notice.bounding_box()["y"] < region.locator("table").bounding_box()["y"]
+    assert region.locator("tbody tr").count() == 25
+    assert page.locator("[data-row-action]").count() > 25
+    assert page.locator("[data-select-row]").count() > 0
+    page.locator('[data-row-action="accept"]').first.click()
+    visible(page.locator("#census-decide-dialog"))
+    page.keyboard.press("Escape")
+    assert page.locator("#census-export-testing").count() == 0
+    buttons = page.locator("#census-export-buttons button")
+    assert buttons.count() == 3
+    for button in buttons.all():
+        assert button.is_enabled()
+    update = page.get_by_role("link", name="Update ParishSoft")
+    assert update.get_attribute("aria-disabled") is None
+    assert update.get_attribute("href")
+    assert_accessible(page, axe_source)
+    page.set_viewport_size({"width": 320, "height": 640})
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    box = notice.bounding_box()
+    assert box["x"] >= 0 and box["x"] + box["width"] <= 320

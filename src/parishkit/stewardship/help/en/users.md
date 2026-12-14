@@ -22,6 +22,9 @@ A Staff user may also be given Family pledges: they then see each Family's
 pledge, its code and Open form, and the Pledges review work. Other Staff see
 campaign totals only. Administrators always have it; Ministry leaders can't.
 
+The page has three tabs, each with its count: Users, Leaders to add and
+Email leaders.
+
 ## Add or change a user {#change}
 
 1. Choose **New user**, or a user's Edit icon.
@@ -42,8 +45,8 @@ open sessions end on their next request. You can't delete your own user.
 
 ## Import Ministry leaders {#import}
 
-**ParishSoft Ministry leaders without a user** lists the people who lead one
-of this campaign's Ministries in ParishSoft but can't sign in yet.
+The Leaders to add tab lists the people who lead one of this campaign's
+Ministries in ParishSoft but can't sign in yet.
 
 Tick some and choose **Import selected**, or choose **Import all**. The review
 shows them as new Ministry leader users. Anyone who became a user meanwhile is
@@ -57,15 +60,22 @@ offers it again.
 
 ## Email Ministry leaders {#email}
 
-**Email Ministry leaders** sends each chosen Ministry leader user one email:
-that they can sign in, with which address, and how many requests are open in
+The Email leaders tab sends each chosen Ministry leader user one email: that they can sign in, with which address, and how many requests are open in
 each Ministry they lead. It names no parishioner. Tick leaders, choose **Email
 selected** and apply the review. Nothing is ever sent automatically.
 
+In [Testing mode](help:glossary#testing-mode) the counts are of the requests
+in the current Testing rehearsal, and every email goes only to the
+[Testing recipient](help:glossary#testing-recipient).
+
 **Last emailed** says when a leader was last emailed here and how that email
-has ended so far; [Sent mail](page:deliveries) lists these emails too. The
-line under the users table counts the Ministry leaders who have never signed
-in; their **Last successful sign-in** reads Never.
+has ended so far; [Sent mail](page:deliveries) lists these emails too. It
+counts only emails sent in the site's current mode: after you go live, a
+leader emailed only in Testing reads Never, because that email went to the
+Testing recipient.
+
+The line under the table on the Users tab counts the Ministry leaders who
+have never signed in; their **Last successful sign-in** reads Never.
 
 ## A user's timeline {#timeline}
 

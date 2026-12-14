@@ -118,6 +118,11 @@ class Section:
         return found
 
 
+def _epoch(scope):
+    """The Testing rehearsal whose answers are read, or None for live ones."""
+    return None if scope is None else scope.rehearsal_epoch_id
+
+
 def _uuids(ids):
     """The ids that are UUIDs (record ids), as UUIDs; the rest are skipped."""
     found = []
@@ -153,20 +158,37 @@ def follow(model, link, ids):
 
 
 def read_section(
-    stream, campaign, family, subject, principal, *, parish_name, filters=None
+    stream,
+    campaign,
+    family,
+    subject,
+    principal,
+    *,
+    parish_name,
+    filters=None,
+    scope=None,
 ):
     """The section of one wizard page: its stream's items for its subject.
 
     ``stream`` is the run's ``ReviewStream`` key, ``family`` the
     ``FamilyCampaign``, ``subject`` the run's stored subject (its
-    ``family``, ``kind``, ``key`` and ``items``) and ``filters`` the run's
-    stored filters. The stream page's own access was checked by the
-    caller; each read here is the stream's own, under ``principal``.
+    ``family``, ``kind``, ``key`` and ``items``), ``filters`` the run's
+    stored filters and ``scope`` the answers that count now (live ones when
+    None, #3151), which every read here is of. The stream page's own access
+    was checked by the caller; each read here is the stream's own, under
+    ``principal``.
     """
     stored = {str(item) for item in subject.get("items", ())}
     if subject["kind"] != FAMILY:
         return _member(
-            stream, campaign, family, subject, stored, principal, filters=filters or {}
+            stream,
+            campaign,
+            family,
+            subject,
+            stored,
+            principal,
+            filters=filters or {},
+            scope=scope,
         )
     reads = {
         "census": _census_family,
@@ -176,14 +198,16 @@ def read_section(
     }
     if stream not in reads:
         return Section()
-    return reads[stream](campaign, family, stored, principal, parish_name=parish_name)
+    return reads[stream](
+        campaign, family, stored, principal, parish_name=parish_name, scope=scope
+    )
 
 
-def _census_family(campaign, family, stored, principal, *, parish_name):
+def _census_family(campaign, family, stored, principal, *, parish_name, scope):
     """The Census changes Family page: the household changes that matched."""
     from parishkit.stewardship.responses.models import ProposedChange
 
-    census = read_hub_census(campaign.pk, family.pk, census=True)
+    census = read_hub_census(campaign.pk, family.pk, census=True, scope=scope)
     subject = census.family
     worklist = census_worklist(
         campaign.pk,
@@ -191,6 +215,7 @@ def _census_family(campaign, family, stored, principal, *, parish_name):
         principal,
         prefix="review-family-census",
         writable=mutable(campaign.pk),
+        scope=scope,
     )
     if subject is None or worklist is None:
         return Section(census=census)
@@ -214,7 +239,7 @@ def _census_family(campaign, family, stored, principal, *, parish_name):
     )
 
 
-def _pledge(campaign, family, principal, *, parish_name):
+def _pledge(campaign, family, principal, *, parish_name, scope=None):
     """The Family's pledge as Pledges lists it for this reader, or None.
 
     One pledge per Family: a pledge a resubmission replaced is shown by the
@@ -230,8 +255,11 @@ def _pledge(campaign, family, principal, *, parish_name):
     financial = financial_tab(
         campaign.pk,
         family.family_duid,
-        read_hub_financial(campaign, family.family_duid, parish_name=parish_name),
+        read_hub_financial(
+            campaign, family.family_duid, parish_name=parish_name, scope=scope
+        ),
         principal,
+        scope,
     )
     pledge = financial.pledge
     if pledge is None or pledge.addition is None or pledge.addition.item is None:
@@ -246,16 +274,18 @@ def _pledge_part(financial):
     return Part("pledge", "review-pledge", financial=financial), dialogs
 
 
-def _pledges(campaign, family, stored, principal, *, parish_name):
+def _pledges(campaign, family, stored, principal, *, parish_name, scope):
     """The Pledges page: the Family's pledge, live."""
-    financial = _pledge(campaign, family, principal, parish_name=parish_name)
+    financial = _pledge(
+        campaign, family, principal, parish_name=parish_name, scope=scope
+    )
     if financial is None or not stored:
         return Section()
     part, dialogs = _pledge_part(financial)
     return Section(listed=True, parts=(part,), dialogs=dialogs)
 
 
-def _answers(campaign, family, principal, *, information, wanted, members=None):
+def _answers(campaign, family, principal, *, information, wanted, scope, members=None):
     """The hub's Additional answers ``wanted`` keeps, with their actions.
 
     ``wanted(row, other)`` picks the rows of the page's stream from the
@@ -274,6 +304,7 @@ def _answers(campaign, family, principal, *, information, wanted, members=None):
         ministry=members is not None,
         information=information,
         family_duid=family.family_duid,
+        scope=scope,
     )
     if other.subject is None:
         return other, []
@@ -285,6 +316,7 @@ def _answers(campaign, family, principal, *, information, wanted, members=None):
         family.family_duid,
         replace(other, subject=replace(other.subject, rows=rows)),
         principal,
+        scope,
     )
     return other, [row for row in other.subject.rows if row.item]
 
@@ -302,7 +334,7 @@ def _answers_part(other, rows):
     return part, tuple(worklist for worklist in worklists if worklist.acting)
 
 
-def _information(campaign, family, stored, principal, *, parish_name):
+def _information(campaign, family, stored, principal, *, parish_name, scope):
     """The Additional information page: the Family's item, live."""
     from parishkit.stewardship.responses.models import AdditionalInformationItem
 
@@ -316,6 +348,7 @@ def _information(campaign, family, stored, principal, *, parish_name):
         wanted=lambda row, other: (
             other.item is not None and row.item_id == str(other.item)
         ),
+        scope=scope,
     )
     matched = [row for row in listed if row.item_id in keep]
     if not matched:
@@ -329,7 +362,7 @@ def _information(campaign, family, stored, principal, *, parish_name):
     )
 
 
-def _limitations_family(campaign, family, stored, principal, *, parish_name):
+def _limitations_family(campaign, family, stored, principal, *, parish_name, scope):
     """The Limitations Family page: the Family's own answers that matched.
 
     Cannot attend Mass or prayer services is drawn by the answers section;
@@ -337,13 +370,14 @@ def _limitations_family(campaign, family, stored, principal, *, parish_name):
     pledge section, only for a reader who may see pledges (it is decided on
     Pledges).
     """
-    own = answer_id(family.family_duid, FAMILY, "")
+    own = answer_id(family.family_duid, FAMILY, "", epoch=_epoch(scope))
     other, listed = _answers(
         campaign,
         family,
         principal,
         information=False,
         wanted=lambda row, other: row.item_id == own,
+        scope=scope,
     )
     parts, dialogs = [], ()
     matched = [row for row in listed if row.item_id in stored]
@@ -351,7 +385,9 @@ def _limitations_family(campaign, family, stored, principal, *, parish_name):
     if matched:
         part, dialogs = _answers_part(other, matched)
         parts.append(part)
-    financial = _pledge(campaign, family, principal, parish_name=parish_name)
+    financial = _pledge(
+        campaign, family, principal, parish_name=parish_name, scope=scope
+    )
     if financial is not None and financial.cannot_give:
         if any(item.startswith(PLEDGE_ITEM) for item in stored):
             part, more = _pledge_part(financial)
@@ -387,7 +423,7 @@ def _member_of(census, subject):
     return found or Subject("", "", entity=entity)
 
 
-def _member(stream, campaign, family, subject, stored, principal, *, filters):
+def _member(stream, campaign, family, subject, stored, principal, *, filters, scope):
     """A Member page's section: the Member's matched items of the stream.
 
     Census changes and Limitations have Member pages after their Family
@@ -395,7 +431,7 @@ def _member(stream, campaign, family, subject, stored, principal, *, filters):
     is made once and kept for the heading's Member name.
     """
     census = read_hub_census(
-        campaign.pk, family.pk, census="census" in _modules(campaign)
+        campaign.pk, family.pk, census="census" in _modules(campaign), scope=scope
     )
     member = _member_of(census, subject)
     reads = {
@@ -406,12 +442,21 @@ def _member(stream, campaign, family, subject, stored, principal, *, filters):
     if stream not in reads:
         return Section(census=census)
     found = reads[stream](
-        campaign, family, member, census, stored, principal, filters=filters
+        campaign,
+        family,
+        member,
+        census,
+        stored,
+        principal,
+        filters=filters,
+        scope=scope,
     )
     return replace(found, census=census)
 
 
-def _census_member(campaign, family, member, census, stored, principal, *, filters):
+def _census_member(
+    campaign, family, member, census, stored, principal, *, filters, scope
+):
     """A Census changes Member page: the Member's changes that matched.
 
     For a New Member the matched item is the addition itself: the page then
@@ -428,6 +473,7 @@ def _census_member(campaign, family, member, census, stored, principal, *, filte
         principal,
         prefix="review-member-census",
         writable=mutable(campaign.pk),
+        scope=scope,
     )
     if worklist is None:
         return Section()
@@ -450,7 +496,9 @@ def _census_member(campaign, family, member, census, stored, principal, *, filte
     )
 
 
-def _ministry_member(campaign, family, member, census, stored, principal, *, filters):
+def _ministry_member(
+    campaign, family, member, census, stored, principal, *, filters, scope
+):
     """A Ministry requests page: the Member's requests that matched, scoped.
 
     The rows are the hub Member tab's (``read_member_ministry``: every
@@ -470,7 +518,7 @@ def _ministry_member(campaign, family, member, census, stored, principal, *, fil
 
     from .ministry_worklist import is_leader
 
-    rows = read_member_ministry(campaign.pk, family.pk, member.entity)
+    rows = read_member_ministry(campaign.pk, family.pk, member.entity, scope)
     ids = {row.item_id for row in rows if row.item_id}
     if not ids:
         return Section()
@@ -483,6 +531,7 @@ def _ministry_member(campaign, family, member, census, stored, principal, *, fil
         writable=mutable(campaign.pk),
         members=members,
         contacts=True,
+        scope=scope,
     )
     items = items_of(worklist)
     listed = [attach(row, items) for row in rows if row.item_id in items]
@@ -512,7 +561,7 @@ def _ministry_member(campaign, family, member, census, stored, principal, *, fil
 
 
 def _limitations_member(
-    campaign, family, member, census, stored, principal, *, filters
+    campaign, family, member, census, stored, principal, *, filters, scope
 ):
     """A Limitations Member page: the Member's Cannot participate answer.
 
@@ -520,13 +569,14 @@ def _limitations_member(
     names, with Limitations' own row actions. A Member has one Limitations
     answer, so this page never has a filtered-out line.
     """
-    own = answer_id(family.family_duid, *member.entity)
+    own = answer_id(family.family_duid, *member.entity, epoch=_epoch(scope))
     other, listed = _answers(
         campaign,
         family,
         principal,
         information=False,
         wanted=lambda row, other: row.item_id == own,
+        scope=scope,
         members=census.members,
     )
     matched = [row for row in listed if row.item_id in stored]

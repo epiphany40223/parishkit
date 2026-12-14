@@ -30,6 +30,7 @@ from parishkit.stewardship.audit.schemas import Action, ActorKind, Outcome
 from parishkit.stewardship.audit.services import record_action
 from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.reports.export_services import admit_campaign
+from parishkit.stewardship.responses.open_answers import answers_open
 from parishkit.stewardship.storage import StaleRecordError
 
 from .models import MinistryRequest, MinistryRosterEntry
@@ -192,7 +193,7 @@ def set_roster_entered(store, actor_id, request_id, *, sequence, entered, reques
         target = (
             MinistryRequest.objects.select_for_update(of=("self",), no_key=True)
             .select_related("submission")
-            .get(pk=request_id, submission__mode="live")
+            .get(answers_open("submission__"), pk=request_id)
         )
         admit_campaign(target.submission.campaign_id, mutating=True)
         return _record(

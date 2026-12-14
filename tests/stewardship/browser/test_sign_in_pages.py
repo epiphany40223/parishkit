@@ -6,7 +6,10 @@ scroll (the UI conventions' "Product facts"), passes axe in light and dark
 (UI-A-002), and shows each notice with its icon beside its words (UI-R-022).
 With no one signed in the page column is one centred card with a full-width
 button; Open form's pages keep the menu and the ordinary column for a
-signed-in person. What each page does is checked where it was before:
+signed-in person. Once setup has saved a parish, the card's top is its logo
+and name (#3153), centred above the heading, the name the Family sign-in
+card's size; a late logo moves nothing
+(test_header_logo.py). What each page does is checked where it was before:
 test_components.py (the sign-in form), test_automation.py (the local link)
 and test_directories.py (the hand-off posting itself).
 """
@@ -14,9 +17,10 @@ and test_directories.py (the hand-off posting itself).
 import pytest
 
 from . import sign_in_components as pages
+from .menu_components import FAMILY_LOGO_PATH
 from .test_admin_notices import open_page
 from .test_components import axe_violations
-from .waits import styled, visible
+from .waits import eventually, styled, visible
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -28,24 +32,43 @@ INFO, WARNING, DANGER = (
     ("danger", "i-error"),
 )
 # Each state: its heading, and the tone and icon of each notice it shows.
-STATES = {
-    pages.PLAIN: (pages.SIGN_IN, []),
-    pages.ENDED: (pages.SIGN_IN, [INFO]),
-    pages.CANCELLED: (pages.SIGN_IN, [INFO]),
-    pages.FINISHING: (pages.SIGN_IN, [INFO, WARNING, WARNING]),
-    pages.LAPTOP: (pages.SIGN_IN, []),
-    pages.LAPTOP_GOOGLE: (pages.SIGN_IN, []),
-    pages.LOCAL_LINK: (pages.LOCAL, [WARNING]),
-    pages.HANDOFF_SIGNED_IN: (pages.HANDOFF, []),
-    pages.HANDOFF_SIGNED_OUT: (pages.HANDOFF, []),
-    pages.REFUSED_SIGNED_IN: (pages.REFUSED, [DANGER]),
-    pages.REFUSED_SIGNED_OUT: (pages.REFUSED, [DANGER]),
-    pages.PARISH_TEXT: ("Access unavailable", [DANGER]),
-} | {
-    path: (heading, [WARNING if kind in {"unavailable", "rate_limited"} else DANGER])
-    for kind, (path, heading) in pages.DENIED.items()
+STATES = (
+    {
+        pages.PLAIN: (pages.SIGN_IN, []),
+        pages.ENDED: (pages.SIGN_IN, [INFO]),
+        pages.CANCELLED: (pages.SIGN_IN, [INFO]),
+        pages.FINISHING: (pages.SIGN_IN, [INFO, WARNING, WARNING]),
+        pages.LAPTOP: (pages.SIGN_IN, []),
+        pages.LAPTOP_GOOGLE: (pages.SIGN_IN, []),
+        pages.LOCAL_LINK: (pages.LOCAL, [WARNING]),
+        pages.HANDOFF_SIGNED_IN: (pages.HANDOFF, []),
+        pages.HANDOFF_SIGNED_OUT: (pages.HANDOFF, []),
+        pages.REFUSED_SIGNED_IN: (pages.REFUSED, [DANGER]),
+        pages.REFUSED_SIGNED_OUT: (pages.REFUSED, [DANGER]),
+        pages.PARISH_TEXT: ("Access unavailable", [DANGER]),
+    }
+    | {
+        path: (
+            heading,
+            [WARNING if kind in {"unavailable", "rate_limited"} else DANGER],
+        )
+        for kind, (path, heading) in pages.DENIED.items()
+    }
+    | {
+        pages.SIGN_IN_LOGO: (pages.SIGN_IN, []),
+        pages.SIGN_IN_WORDMARK: (pages.SIGN_IN, []),
+        pages.SIGN_IN_NAME: (pages.SIGN_IN, []),
+        pages.NO_ACCESS_LOGO: ("No access with this account", [DANGER]),
+        pages.LOCAL_LOGO: (pages.LOCAL, [WARNING]),
+        pages.REFUSED_LOGO_SIGNED_OUT: (pages.REFUSED, [DANGER]),
+        pages.REFUSED_LOGO_SIGNED_IN: (pages.REFUSED, [DANGER]),
+    }
+)
+SIGNED_IN = {
+    pages.HANDOFF_SIGNED_IN,
+    pages.REFUSED_SIGNED_IN,
+    pages.REFUSED_LOGO_SIGNED_IN,
 }
-SIGNED_IN = {pages.HANDOFF_SIGNED_IN, pages.REFUSED_SIGNED_IN}
 
 # The page's own layout: whether a classic sheet is loaded, whether the page
 # scrolls sideways, every element whose right edge passes the page column's,
@@ -106,6 +129,36 @@ LAYOUT = """() => {
 }"""
 
 
+# The card's brand, if any: its words, whether it stands above the heading
+# as the column's first visible part, whether it and its logo are centred in
+# the column, the logo's drawn size and the size its attributes reserve, the
+# logo's dark-scheme plate, and whether the column's first part is the
+# brand.
+BRAND = """() => {
+  const column = document.querySelector('main .page');
+  const brand = column.querySelector('.brand');
+  if (!brand) return null;
+  const box = column.getBoundingClientRect();
+  const middle = (r) => r.left + r.width / 2;
+  const b = brand.getBoundingClientRect();
+  const heading = column.querySelector('.page-header h1').getBoundingClientRect();
+  const logo = brand.querySelector('img');
+  const l = logo && logo.getBoundingClientRect();
+  const first = [...column.children].find((el) => el.checkVisibility());
+  return {
+    words: brand.textContent.trim(),
+    above: b.bottom <= heading.top,
+    first: first === brand,
+    centred: Math.abs(middle(b) - middle(box)) < 1
+      && (!logo || Math.abs(middle(l) - middle(box)) < 1),
+    logo: logo && [Math.round(l.width), Math.round(l.height)],
+    reserved: logo && [logo.width, logo.height],
+    attributes: logo && [+logo.getAttribute('width'), +logo.getAttribute('height')],
+    plate: logo && getComputedStyle(logo).backgroundColor,
+  };
+}"""
+
+
 def hold(page):
     """Refuse the hand-off's script, so its page waits at its button."""
     page.route("**/open-form-v1.js", lambda route: route.abort())
@@ -153,3 +206,109 @@ def test_the_hand_offs_button_posts_it_when_the_script_cannot(
     page.wait_for_url(component_origin + "/family/")
     visible(page.get_by_role("heading", name="Family form"))
     assert posts == ["handoff=" + "A" * 43]
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("width", [320, 1366])
+@pytest.mark.parametrize("path", sorted(pages.BRANDED))
+def test_the_card_names_the_parish_at_its_top(
+    page, component_origin, path, width, scheme
+):
+    """#3153: once setup has saved a parish, the card's first part is its
+    logo and name, centred above the heading, as on the Family sign-in
+    card; the logo at its reserved size (at most half a phone's width,
+    keeping its shape), on a light plate in the dark scheme. A signed-in
+    person's page has the menu instead, and no card brand."""
+    open_page(page, component_origin, path, width=width, scheme=scheme)
+    styled(page)
+    heading, words = pages.BRANDED[path]
+    visible(page.get_by_role("heading", name=heading, level=1))
+    found = page.evaluate(BRAND)
+    if words is None:
+        assert found is None
+        return
+    if path == pages.SIGN_IN_NAME:
+        assert found == {
+            "words": words,
+            "above": True,
+            "first": True,
+            "centred": True,
+            "logo": None,
+            "reserved": None,
+            "attributes": None,
+            "plate": None,
+        }
+        return
+    # Wait for the file, so the drawn size is the logo's own.
+    eventually(page, "document.querySelector('main .brand img').naturalWidth > 0")
+    found = page.evaluate(BRAND)
+    assert found["words"] == words
+    assert found["above"] and found["first"] and found["centred"]
+    drawn_width, drawn_height = found["logo"]
+    attr_width, attr_height = found["attributes"]
+    assert found["reserved"] == found["logo"]
+    if width > 1000:
+        assert (drawn_width, drawn_height) == (attr_width, attr_height)
+    else:
+        assert drawn_width <= min(attr_width, width / 2)
+        assert drawn_width * attr_height == pytest.approx(
+            drawn_height * attr_width, abs=attr_width
+        )
+    transparent = "rgba(0, 0, 0, 0)"
+    assert (found["plate"] == transparent) is (scheme == "light")
+
+
+# The parish's name's drawn size on the page's card.
+NAME_SIZE = "() => getComputedStyle(document.querySelector('.brand')).fontSize"
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize(
+    "path",
+    [pages.SIGN_IN_LOGO, pages.SIGN_IN_NAME, pages.NO_ACCESS_LOGO, FAMILY_LOGO_PATH],
+)
+def test_the_parish_name_is_one_size_on_both_sign_in_cards(
+    page, component_origin, path, scheme
+):
+    """#3153, the Administrator's decision: the parish's name is 19 px on
+    the Admin sign-in card, with or without the logo, as on the Family
+    sign-in card, though the Admin card keeps the standard size: one shared
+    card rule in stewardship-brand.css sizes both."""
+    open_page(page, component_origin, path, width=390, scheme=scheme)
+    styled(page)
+    assert page.evaluate(NAME_SIZE) == "19px"
+
+
+# A long name's brand: whether the page scrolls sideways, whether the brand
+# stays inside the card, and how its words break.
+WRAP = """() => {
+  const root = document.documentElement;
+  const brand = document.querySelector('.brand');
+  const card = document.querySelector('main .page, .fam-frame');
+  return {
+    sideways: root.scrollWidth > root.clientWidth,
+    inside: brand.getBoundingClientRect().right
+      <= card.getBoundingClientRect().right + 0.5,
+    wrap: getComputedStyle(brand).overflowWrap,
+  };
+}"""
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("path", sorted(pages.LONG_NAMES))
+def test_a_long_unbroken_parish_name_wraps_inside_the_card(
+    page, component_origin, axe_source, path, scheme
+):
+    """#3153 review: a parish name with nowhere to break wraps inside the
+    Admin sign-in card at 320 px, with or without the logo, as it does on
+    the Family sign-in card (the shared .brand rule breaks it anywhere), so
+    the page never scrolls sideways; axe stays clean."""
+    problems = open_page(page, component_origin, path, width=320, scheme=scheme)
+    styled(page)
+    assert page.evaluate(WRAP) == {
+        "sideways": False,
+        "inside": True,
+        "wrap": "anywhere",
+    }
+    assert axe_violations(page, axe_source) == []
+    assert problems == []

@@ -639,7 +639,7 @@ def test_native_queue_detail_and_edit_without_assignment(response_service, googl
         # default order is the Member column's own A-Z order (UX
         # conventions, "Default row order", #2124), so the Member heading
         # alone is marked; oldest first is no longer offered.
-        assert b"Page 1 of 1" in body and body.count(b"aria-sort=") == 1
+        assert b"Showing 1\xe2\x80\x931 of 1" in body and body.count(b"aria-sort=") == 1
         assert b'aria-sort="ascending" data-sort-column="member"' in body
         assert b'<a class="sort-link"' not in body
         assert b'name="sort" value="name"' in body
@@ -651,7 +651,7 @@ def test_native_queue_detail_and_edit_without_assignment(response_service, googl
         assert b'aria-sort="ascending"' in body
         # A page past the end of the queue shows its last page.
         response, body = search(browser, route, {"stage": "all", "page": "9"})
-        assert response.status_code == 200 and b"Page 1 of 1" in body
+        assert response.status_code == 200 and b"Showing 1\xe2\x80\x931 of 1" in body
         assert body.count(b"ministries/follow-up/" + str(join.pk).encode()) == 1
         for invalid in (
             {"sort": "state"},

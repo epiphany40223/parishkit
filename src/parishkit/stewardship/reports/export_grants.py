@@ -89,6 +89,10 @@ def add_export_grants(tables, columns, *, role):
         columns.setdefault("stewardship_campaign_credentials", {}).setdefault(
             "SELECT", set()
         ).update({"campaign_id", "go_live_gate"})
+        # Whether a Testing export's rehearsal still counts (#3151).
+        columns.setdefault("stewardship_rehearsal_epoch", {}).setdefault(
+            "SELECT", set()
+        ).update({"id", "campaign_id", "state"})
         columns.setdefault("stewardship_campaign_work_gate", {}).setdefault(
             "SELECT", set()
         ).update({"campaign_id", "state"})

@@ -224,7 +224,7 @@ details.by-ministry > section { margin: var(--s2) 0 var(--s3); }
 /* The table region: the navigator, the selection bar and the table sit
    close; the table's box is a size container, so the rows stack as cards
    whenever it is narrower than 57rem (912 px), whatever the window. */
-.worklist-table > nav.table-nav:first-child { margin: 0 0 var(--s2); }
+.worklist-table > .table-nav:first-child { margin: 0 0 var(--s2); }
 .worklist-table .table-scroll { container: review-worklist / inline-size; margin: var(--s2) 0 var(--s3); }
 .worklist-table caption { padding-block: var(--s2); }
 

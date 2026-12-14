@@ -25,6 +25,10 @@ You start on [My review work](page:index), which has two steps:
 
 Both show the same requests, so either one is enough.
 
+While the parish is practising in
+[Testing mode](help:glossary#testing-mode), you see practice requests and can
+decide them. The download holds them and says Testing.
+
 ## Decide a request {#decide}
 
 Choose Accept, Edit or Ignore for each request. The steps are in

@@ -793,7 +793,9 @@ def test_native_page_filters_privately_and_denies_leaders(
         response, body = get(browser, f"{route}?share={CHECK}&sort=pledge&size=25")
         assert response.status_code == 200 and name in body
         assert f'<option value="{CHECK}" selected>'.encode() in body
-        assert b'<option value="25" selected>' in body
+        # The size goes on with the filters, though every row fits one page and
+        # so no size menu is drawn (#3147).
+        assert b'<input type="hidden" name="size" value="25">' in body
         assert b'aria-sort="ascending"' in body
         response, body = get(browser, f"{route}?amount=zero")
         assert response.status_code == 200 and name not in body
@@ -856,7 +858,7 @@ def test_native_page_filters_privately_and_denies_leaders(
         # A stale Next click past the end shows the last page (#203).
         _, body = search(browser, route, {"page": "9"})
         assert name in body and b"No matching pledges." not in body
-        assert b"Page 1 of 1" in body
+        assert b"Showing 1\xe2\x80\x931 of 1" in body
         # Headings sort through the selection's closed vocabulary, as POST
         # forms carrying the private filters; unknown tokens and sizes the
         # selection does not accept are refused.
@@ -864,7 +866,10 @@ def test_native_page_filters_privately_and_denies_leaders(
         assert b'aria-sort="descending"' in body and b'value="pledge"' in body
         assert b'value="Private"' in body and b"search=" not in body
         response, body = search(browser, route, {"sort": "pledge", "size": "100"})
-        assert response.status_code == 200 and b'<option value="100" selected>' in body
+        # One row fits one page, so no size menu is drawn (#3147); the size
+        # chosen is still carried by the filters.
+        assert response.status_code == 200
+        assert b'<input type="hidden" name="size" value="100">' in body
         # The Family DUID heading sorts too (#960).
         response, body = search(browser, route, {"sort": "duid_desc"})
         assert response.status_code == 200 and name in body

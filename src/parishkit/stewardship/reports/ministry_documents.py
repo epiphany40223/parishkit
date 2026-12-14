@@ -26,6 +26,9 @@ class MinistryDocument:
     # Whether the XLSX and PDF add the note on escaped characters; a
     # Ministry leader's Ministry requests file has none (#2406).
     format_note: bool = True
+    # (label, value) rows above the table in the CSV and the XLSX's sheet: a
+    # Testing rehearsal's file says so there (#3151), any other has none.
+    header_rows: tuple[tuple[str, str], ...] = ()
 
 
 def new_member_labels(items):

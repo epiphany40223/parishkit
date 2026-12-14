@@ -8,7 +8,8 @@
   {% comment %}
     The base of the Family portal and public pages, which work without
     JavaScript. Admin pages have their own base, admin-base.html, in the
-    shared shell (#2662).
+    shared shell (#2662). The header's brand is the shared
+    components/parish-brand.html, as on family-base.html (#3153).
   {% endcomment %}
   <script src="{% static 'stewardship/date-format-v1.js' %}" defer></script>
   <script src="{% static 'stewardship/ui-v1.js' %}" defer></script>
@@ -19,7 +20,7 @@
   <a class="skip-link" href="#main" tabindex="0">{% translate "Skip to content" %}</a>
   {% if local_environment %}<div class="local-environment" role="note" aria-label="{% translate 'Local environment' %}"><strong>{% translate "LOCAL" %}</strong> {% if local_real_parishsoft %}{% translate "This is the local laptop environment: real ParishSoft data, read only, and no real email." %}{% else %}{% translate "This is the local laptop environment: synthetic data, no real email and no real ParishSoft." %}{% endif %}</div>{% endif %}
   <header class="site-header">
-    {% block branding %}<p class="brand">{% if parish_branding.menu %}<img src="{{ parish_branding.menu }}" alt=""{% if parish_branding.menu_width %} width="{{ parish_branding.menu_width }}" height="{{ parish_branding.menu_height }}"{% endif %}> {% endif %}{% if parish_branding.name %}{{ parish_branding.name }}{% else %}{{ parish_name|default:_("Parish campaign") }}{% endif %}</p>{% endblock %}
+    {% block branding %}<p class="brand">{% include 'stewardship/components/parish-brand.html' %}</p>{% endblock %}
   </header>
   <main id="main" tabindex="-1">
     {% block banners %}{% endblock %}

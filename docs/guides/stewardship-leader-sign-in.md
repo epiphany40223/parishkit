@@ -15,7 +15,7 @@ Some people sign in to Google with an address the parish doesn't have, such as a
 
 1. In ParishSoft, add the address they sign in with to their Member record's email field, after the address that is already there, separated by a semicolon: for example `parish.address@example.org; their.gmail@gmail.com`. Use a semicolon, not a comma: ParishSoft separates several addresses only with `;`, and a field with a comma is treated as one invalid address that Stewardship never uses.
 2. Add the new address second, never first. The command-line sync tools (Google Groups and Constant Contact) use only the first address in the field, so putting the new one first would move the person's group and list memberships to it.
-3. Give the new address its own user on the Users page: each address is a separate user. For a Ministry leader, after the next full ParishSoft refresh the new address is listed as its own row in the table of ParishSoft Ministry leaders without a user, below the Users table, with the same Ministries as their other address: import it. A Staff or Administrator user is added by address with New user, as usual.
+3. Give the new address its own user on the Users page: each address is a separate user. For a Ministry leader, after the next full ParishSoft refresh the new address is listed as its own row on the Users page's Leaders to add tab, with the same Ministries as their other address: import it. A Staff or Administrator user is added by address with New user, as usual.
 
 Either Google account then signs in with the same access, once its address has a user.
 

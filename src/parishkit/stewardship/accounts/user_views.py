@@ -1,4 +1,4 @@
-"""The Users page (#952 slice 5): one table, New and Edit user, and Delete.
+"""The Users page (#952 slice 5): its tabs, New and Edit user, and Delete.
 
 Who may sign in to the Admin portal is the active configuration's list of
 users, each one email address with a Name and one role (admin-portal
@@ -7,7 +7,8 @@ Administrator-only (``Capability.MANAGE_USERS``) and checks that again after
 building its answer, so an Administrator demoted meanwhile is refused:
 
 - ``users`` (``/admin/users/``) lists the users in one table sorted on the
-  server, and is where a reviewed change is applied (``action=confirm``).
+  server, on the first of its tabs (``user_tabs``, #3146), and is where a
+  reviewed change is applied (``action=confirm``).
 - ``user_new`` and ``user_edit`` are one page: Email, Name and Role. Its
   Review answers with a fragment the shared review dialog shows (UX
   conventions, "Review dialog", #750): each changed value before and after,
@@ -19,10 +20,10 @@ building its answer, so an Administrator demoted meanwhile is refused:
 - ``user_name_suggestions`` answers the New page's Email field in place: is
   the address valid and new, and which ParishSoft Members list it.
 
-Below the users table, ``users`` also draws the ParishSoft Ministry leaders
-who have no user yet, and its Apply records their import
-(``leader_import_views``, #952 slice 6), and then the Email Ministry
-leaders table, whose review and Apply have their own route
+The second tab, Leaders to add, draws the ParishSoft Ministry leaders who
+have no user yet, whose import ``users``' Apply records
+(``leader_import_views``, #952 slice 6); the third, Email leaders, draws the
+Email Ministry leaders table, whose review and Apply have their own route
 (``leader_email_views``, #1592).
 
 Nothing here edits configuration directly. Every change is one
@@ -70,6 +71,8 @@ from parishkit.stewardship.web.refusals import (
     with_default_code,
 )
 from parishkit.stewardship.web.tables import paginate, table_parameters
+from parishkit.stewardship.web.tabs import PARAMETER as TAB
+from parishkit.stewardship.web.tabs import Tab, tab_set
 
 from . import admin_navigation
 from .admin_editing import (
@@ -121,10 +124,20 @@ from .user_rows import (
 from .users_schema import NAME_LIMIT, PLEDGES_ROLE
 
 SALT = "stewardship-users-preview-v1"
-# The users table's query-string prefix, so the ParishSoft Ministry leaders
-# table that follows it (#952 slice 6, ``leader_import_views.PREFIX``) keeps
-# its own place.
+# The users table's query-string prefix. Each other tab's table has its own
+# (``leader_import_views.PREFIX``, ``leader_email_views.PREFIX``).
 PREFIX = "users_"
+# The tab row's id, which names each panel (``<id>-panel-<key>``), and the
+# page's view: its tab and each tab's table's page, size and sort (#3146).
+TABS_ID = "user-tabs"
+VIEW_FIELDS = frozenset(
+    {
+        TAB,
+        *table_parameters(PREFIX),
+        *table_parameters(LEADER_PREFIX),
+        *table_parameters(EMAIL_PREFIX),
+    }
+)
 ERRORS = (
     ConfigError,
     DatabaseError,
@@ -368,14 +381,43 @@ def never_signed_in(rows):
     )
 
 
+def user_tabs(path, parameters, tables):
+    """The page's tabs (#3146): Users (the default), Leaders to add, Email leaders.
+
+    ``path`` is the page's own path and ``parameters`` its validated query;
+    no tab carries another's view. ``tables`` is each tab's table by key, or
+    None where there is none to show (the leaders could not be read, or
+    there is nothing to email), whose tab then has no count rather than 0.
+    """
+    return tab_set(
+        path,
+        parameters,
+        [
+            Tab(
+                key,
+                label,
+                template=template,
+                count=tables[key].count if tables[key] else None,
+            )
+            for key, label, template in (
+                ("users", _("Users"), "stewardship/users-users.html"),
+                ("leaders", _("Leaders to add"), "stewardship/users-leaders.html"),
+                ("emails", _("Email leaders"), "stewardship/users-emails.html"),
+            )
+        ],
+    )
+
+
 @require_http_methods(["GET", "HEAD", "POST"])
 def users(request):
-    """List the users, or apply a reviewed change (``action=confirm``).
+    """Draw the page's chosen tab, or apply a reviewed change (``action=confirm``).
 
-    The list is observed in one read-only snapshot and rendered after it, then
-    the reader's access is rechecked and the view audited with the rows
-    shown, never an address or role. The ParishSoft Ministry leaders table
-    below it is read through its definer, which audits itself
+    All three tabs' tables are read whichever tab is chosen, since each tab's
+    label carries its table's count (#3146). The users are observed in one
+    read-only snapshot and rendered after it, then the reader's access is
+    rechecked and the view audited with the number of rows the chosen tab
+    shows, never an address or role. The ParishSoft Ministry leaders are
+    read through their definer, which audits itself
     (``leader_import_views.leaders_context``). Apply records the signed
     review (a user change, or an import of leaders) as one configuration
     change and answers with its Change status page, which the review
@@ -411,12 +453,7 @@ def users(request):
             _recheck(request, service, actor)
             response["Cache-Control"] = "no-store"
             return response
-        paging = filters(
-            request.GET,
-            allowed=set(table_parameters(PREFIX))
-            | set(table_parameters(LEADER_PREFIX))
-            | set(table_parameters(EMAIL_PREFIX)),
-        )
+        paging = filters(request.GET, allowed=VIEW_FIELDS)
         with read_transaction():
             configuration, records = _users(service)
             rows = user_list(records, policy_identities(records))
@@ -425,25 +462,30 @@ def users(request):
             # The chrome presents this verified observation, never a newer one.
             request._stewardship_display_configuration = configuration
             # Each address's latest leader email, read in the same snapshot.
-            emails = emails_context(
-                rows, paging, _carried(paging, PREFIX, LEADER_PREFIX)
-            )
+            emails = emails_context(rows, paging, [(TAB, "emails")])
         table = paginate(
             table_rows(rows, saved, own),
             paging,
             prefix=PREFIX,
-            carry=_carried(paging, LEADER_PREFIX, EMAIL_PREFIX),
+            carry=[(TAB, "users")],
             sorting=USER_SORTING,
         )
-        leaders = leaders_context(
-            request, paging, _carried(paging, PREFIX, EMAIL_PREFIX)
-        )
+        leaders = leaders_context(request, paging, [(TAB, "leaders")])
+        drawn = {
+            "users": table,
+            "leaders": leaders["leaders"],
+            "emails": None if emails["emails_unavailable"] else emails["emails"],
+        }
+        tabs = user_tabs(request.path, paging, drawn)
+        shown = drawn[tabs.selected]
         response = render(
             request,
             "stewardship/users.html",
             leaders
             | emails
             | {
+                "tabs": tabs,
+                "tabs_id": TABS_ID,
                 "table": table,
                 "base_digest": configuration.active_configuration.digest,
                 "refresh_url": request.get_full_path(),
@@ -465,20 +507,16 @@ def users(request):
                 Action.USERS_VIEWED,
                 actor_kind=ActorKind.PORTAL_USER,
                 actor_id=current.identity,
-                context={"outcome": Outcome.SUCCEEDED, "count": len(table.rows)}
+                context={
+                    "outcome": Outcome.SUCCEEDED,
+                    "count": len(shown.rows) if shown else 0,
+                }
                 | ({"automatic": True} if automatic else {}),
             )
         response["Cache-Control"] = "no-store"
         return response
     except ERRORS as error:
         return error_response(error)
-
-
-def _carried(paging, *prefixes):
-    """The other tables' places (their prefixed page, size and sort) to keep."""
-    return [
-        (name, value) for name, value in paging.items() if name.startswith(prefixes)
-    ]
 
 
 def recorded_identities(email):

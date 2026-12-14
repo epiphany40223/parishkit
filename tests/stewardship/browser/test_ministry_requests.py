@@ -14,11 +14,13 @@ from .followup_components import (
     NO_CONTACTS,
     REQUESTS,
     SEARCHED,
+    TESTING,
+    TESTING_ITEM,
 )
 from .test_campaign_comparison import COLLISIONS
 from .test_charts import assert_clean, watch
 from .test_response_dashboard import FITTED
-from .waits import eventually, painted, visible
+from .waits import eventually, has_text, painted, visible
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -49,6 +51,41 @@ def test_ministry_requests_fit_the_window_and_pass_axe(
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.evaluate(axe_source)
         assert page.evaluate(AXE) == [], path
+
+
+@pytest.mark.parametrize("width", [320, 1280])
+def test_testing_requests_show_a_leader_only_published_details(
+    page, component_origin, axe_source, width
+):
+    """#3151: a Testing rehearsal's requests, as a Ministry leader sees and
+    decides them under the shared notice, with one line where the contact
+    details are saying unpublished ones aren't shown: under the list's
+    notice and in a request page's Contact details. Both pages fit a 320 px
+    phone and are accessible, and the export is offered as in Production."""
+    page.set_viewport_size({"width": width, "height": 900})
+    words = "Contact details the Member hasn't published aren't shown in Testing."
+    for path, within in ((TESTING, "#table"), (TESTING_ITEM, "#followup-contact")):
+        page.goto(component_origin + path)
+        notice = page.locator("[data-testing-answers]")
+        visible(notice)
+        line = page.locator("[data-testing-contacts]")
+        assert line.count() == 1
+        has_text(page.locator(f"{within} [data-testing-contacts]"), words)
+        assert "Not published" in page.locator(within).inner_text()
+        for shown in (notice, line):
+            box = shown.bounding_box()
+            assert box["x"] >= 0 and box["x"] + box["width"] <= width
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.evaluate(axe_source)
+        assert page.evaluate(AXE) == [], path
+    assert page.locator("#followup-save").is_enabled()
+    page.goto(component_origin + TESTING)
+    assert page.locator("[data-row-action]").count() > 0
+    # The export is offered as in Production (its file is marked Testing).
+    buttons = page.locator("#followup-export-buttons button")
+    assert buttons.count() == 3
+    for button in buttons.all():
+        assert button.is_enabled()
 
 
 # The first row's Member cell (#2398): the cell's box, the DUID line's and

@@ -20,7 +20,7 @@ from parishkit.stewardship.jobs.dispatch import Handler, RecoveryPlan
 from parishkit.stewardship.jobs.models import TaskRun, TaskRunEvent
 from parishkit.stewardship.jobs.ownership import database_now, lock_task_claim
 from parishkit.stewardship.jobs.queues import WorkQueue
-from parishkit.stewardship.jobs.storage import _status
+from parishkit.stewardship.jobs.storage import _status, change_run
 from parishkit.stewardship.storage import StorageInvariantError
 from parishkit.stewardship.web import dates
 
@@ -40,6 +40,7 @@ from .export_window import window
 from .models import CampaignDailyFactSet, CampaignFactPin
 from .participation import participation_csv
 from .participation_summary import ParticipationSummary
+from .testing_files import made_in_testing, unfinished_exports
 
 
 def bound_request(status):
@@ -155,6 +156,33 @@ def admit_export(action, status, *, store=None):
     return True
 
 
+def end_cancelled_exports(campaign_id, execution):
+    """End the cancelled Testing exports' waiting tasks; True once none is left.
+
+    The go-live cleanup's worker calls this (``execution`` is its own) before
+    it deletes the requests those tasks need, under the work lock and with
+    the go-live gate closed. Start go-live recorded each cancellation
+    (``export_services.cancel_testing_exports``), without which
+    ``admit_export`` refuses here. A running one is left to the worker that
+    renders it, which finds the cancellation at its next step and publishes
+    nothing; if that worker died, its lease ends and recovery cancels it.
+    """
+    ended = True
+    for run in unfinished_exports(campaign_id).order_by("pk"):
+        if run.state == "running":
+            ended = False
+            continue
+        change_run(
+            run_id=run.pk,
+            action="recovery_cancel" if run.state == "abandoned" else "safe_cancel",
+            expected_version=run.version,
+            actor_id=execution.claim.worker_id,
+            correlation_id=execution.correlation_id,
+            admit=admit_export,
+        )
+    return ended
+
+
 def _abort_render_worker():
     """Hard-stop the isolated solo worker before releasing a timed-out read guard.
 
@@ -239,6 +267,11 @@ def load_document(request, *, general=None, store=None):
         from .archive_exports import archive_document
 
         return archive_document(request)
+    if made_in_testing(request.parameters):
+        # A Testing rehearsal's dashboard, from the request's own capture.
+        from .testing_dashboard import load_testing_export
+
+        return load_testing_export(request)
     facts = CampaignDailyFactSet.objects.get(
         pk=request.fact_set_id, campaign_id=request.campaign_id, state="ready"
     )

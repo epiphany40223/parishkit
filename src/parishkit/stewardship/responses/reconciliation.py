@@ -22,6 +22,7 @@ from .inputs import (
 from .member_requests import REQUEST_FIELDS
 from .merge import KnownValue, MergeState, PriorChange, merge_value
 from .models import ProposedChange, Submission
+from .open_answers import answers_open
 
 # The executions reconciliation still acts on.
 OPEN_EXECUTIONS = ("pending", "conflict", "queued", "failed")
@@ -116,11 +117,17 @@ def _proposal_updates(corpus, campaign_id, *, record=True):
     A row is yielded only when ParishSoft's value for it changed, so an
     Administrator's accepted base at its old source reference (#528,
     ADM-09.03) is stale from then on (``resets_approval``).
+
+    A Testing answer is reconciled only while its rehearsal is the current
+    one and go-live is not deleting it (``open_answers``, #3151): Start
+    go-live begins a full refresh beside the cleanup, and a source pin it
+    added then would be missing from the cleanup's sealed inventory.
     """
     definitions = {field.name: field for field in (*MEMBER_FIELDS, *REQUEST_FIELDS)}
     household_definitions = {field.name: field for field in FAMILY_FIELDS}
     proposals = with_accepted_base(
         ProposedChange.objects.filter(
+            answers_open("submission__"),
             submission__campaign_id=campaign_id,
             execution__in=OPEN_EXECUTIONS,
         )

@@ -272,6 +272,39 @@ def test_a_replayed_sign_in_reads_as_unfinished(auth_service, google):
     assert '<a href="/admin/login">Try signing in again</a>' in body
 
 
+def test_the_sign_in_card_and_its_refusals_name_the_parish(auth_service, google):
+    """#3153: the sign-in page and its refusals show the same parish name
+    (and logo, when saved) at the top of the card, above the heading, from
+    the same branding read; a refusal, drawn without the request, takes the
+    request's own lookup. Nothing about the refused person is in it."""
+    import re
+    from html import escape
+
+    from parishkit.stewardship.accounts.configuration_installation import (
+        coherent_configuration,
+    )
+
+    def brand(body):
+        """The card's brand paragraphs, and whether the first is above h1."""
+        found = re.findall(r'<p class="brand">.*?</p>', body, re.S)
+        return found, bool(found) and body.index(found[0]) < body.index("<h1")
+
+    page = Client().get("/admin/login").content.decode()
+    google[0].update(email="outsider@example.net", sub="outsider-subject")
+    refused = signed_in()[1].content.decode()
+    client = Client(enforce_csrf_checks=True)
+    query = start(client)
+    data = {"code": "synthetic", "state": query["state"][0]}
+    client.get("/admin/oauth/callback", data)
+    unfinished = client.get("/admin/oauth/callback", data).content.decode()
+    assert "<h1>Sign-in didn't finish</h1>" in unfinished
+    name = coherent_configuration(auth_service.store).active_configuration.parish.name
+    (shown, above) = brand(page)
+    assert above and len(shown) == 1 and escape(name) in shown[0]
+    assert brand(refused) == brand(unfinished) == (shown, True)
+    assert "outsider" not in shown[0]
+
+
 def refusals():
     """Each named refusal's actor address, oldest first (#953)."""
     return [

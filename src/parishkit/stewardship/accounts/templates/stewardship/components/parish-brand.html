@@ -1,0 +1,12 @@
+{% comment %}
+  The parish's menu logo and name: the inside of every <p class="brand">,
+  drawn once here so the Family header, the Admin sign-in card (#3153) and
+  the ungated base (base.html) cannot drift apart. The logo carries the
+  drawn size header_logo_size gives it as its width and height, so the
+  browser reserves its box before the file arrives (#638, UI-R-011). Without
+  a saved name it names the parish from parish_name or parish.name (a page
+  rendered without the request), else "Parish campaign". Its look is
+  stewardship-brand.css (or ui-v1.css on base.html). It renders no
+  surrounding whitespace (no final newline here), so a caller can add its
+  own words inside the same <p> (family-base.html's brand_after).
+{% endcomment %}{% if parish_branding.menu %}<img src="{{ parish_branding.menu }}" alt=""{% if parish_branding.menu_width %} width="{{ parish_branding.menu_width }}" height="{{ parish_branding.menu_height }}"{% endif %}> {% endif %}{% if parish_branding.name %}{{ parish_branding.name }}{% else %}{% firstof parish_name parish.name _("Parish campaign") %}{% endif %}

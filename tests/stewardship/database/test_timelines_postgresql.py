@@ -5,9 +5,11 @@ Families, the corpus Family (DUID 1) signed in through its rehearsal
 credential. In Testing it opens the form, gets past the first step and
 submits before the invitations go out, so its invitation is skipped; the
 others are invited. After the real activation it signs in live, opens the
-form and signs out. The page shows Production records only (#1570); it is
-checked for Administrators and Staff (the full timeline and its filters;
-Staff without the export or the Mail message links, #1774), with
+form and signs out. The page shows the answers that count now (#3151):
+the rehearsal's records in Testing mode, Production ones after go-live,
+which deletes the rehearsal's; it is checked for Administrators and Staff
+(the full timeline and its filters; Staff without the export or the Mail
+message links, #1774), with
 ``no-store``, the denials and the audit.
 """
 
@@ -71,7 +73,7 @@ def as_web(client, path, **headers):
 def test_timeline_for_administrators_and_staff(
     request, auth_service, google, monkeypatch
 ):
-    """Production records only (#1570); the full view for Admins and Staff."""
+    """The records that count now (#3151); the full view for Admins and Staff."""
     harness, _epoch = request.getfixturevalue("funnel")
     families = dict(FamilyCampaign.objects.values_list("family_duid", "pk"))
     corpus, invited = (
@@ -103,10 +105,15 @@ def test_timeline_for_administrators_and_staff(
     assert b'role="tablist" aria-label="Family information"' in body
     assert name.encode() not in body.split(b"</title>")[0]
     assert b"<title>Timeline" in body and b"Family timeline" not in body
-    # Production only: every record so far is the Testing rehearsal's, and
-    # the Testing sign-in is left out with them. No mode control is drawn.
-    assert b"Not yet" in body and b"None sent yet" in body
-    assert b"Nothing recorded for this Family yet." in body
+    # Testing mode with a rehearsal (#3151): the page shows the rehearsal's
+    # records, with the notice above the tabs. No mode control is drawn.
+    assert b"data-testing-answers" in body
+    testing_lines = lines(body)
+    assert "Submitted a response" in testing_lines
+    assert "Invitation not sent" in testing_lines and "Signed in" in testing_lines
+    assert b"Nothing recorded for this Family yet." not in body
+    # Its export holds the same records (#3151), so its tip names no mode.
+    assert b"Production timeline" not in body and b"Export this timeline" in body
     assert b"mode-testing" not in body and b'name="mode"' not in body
     # Testing mode: the code is shown with Open form, which works too (#205).
     family = FamilyCampaign.objects.get(pk=families[1])
@@ -115,9 +122,9 @@ def test_timeline_for_administrators_and_staff(
     ).decode()
     assert f"<code>{code}</code>".encode() in body
     assert b"data-open-form" in body and b"Try the Family form" not in body
-    # The Testing invitation is not the Production last email either.
+    # The Testing invitation is the Family's last email while Testing counts.
     _, body = as_web(admin, invited)
-    assert b"None sent yet" in body
+    assert b"None sent yet" not in body and b"data-testing-answers" in body
     for invalid in (
         # The Testing view was removed (#1570): any mode is an unknown filter.
         "?mode=testing",
@@ -173,6 +180,8 @@ def test_timeline_for_administrators_and_staff(
     assert response.status_code == 200 and f"<code>{code}</code>".encode() not in body
     assert b"data-open-form" not in body
     assert b"Try the Family form" not in body
+    # Staff see the rehearsal's records too (#3151), as an Administrator.
+    assert b"data-testing-answers" in body and lines(body) == testing_lines
 
     # Production: after the real activation the corpus Family signs in live,
     # opens the form and signs out.
@@ -187,9 +196,12 @@ def test_timeline_for_administrators_and_staff(
     )
     _, body = as_web(admin, corpus)
     shown = lines(body)
-    # Two live sign-ins (the activation's own, as in the funnel test, and
-    # this one) and this one's sign-out; the Testing sign-in, form open and
-    # submission before activation are not among them.
+    # Production: no notice, and nothing from the rehearsal, which go-live
+    # deleted (#3151). Two live sign-ins (the activation's own, as in the
+    # funnel test, and this one) and this one's sign-out; the Testing
+    # sign-in, form open and submission before activation are not among
+    # them.
+    assert b"data-testing-answers" not in body
     assert shown.count("Signed in") == 2 and shown.count("Signed out") == 1
     assert "Opened the form" in shown
     assert "Submitted a response" not in shown and "Invitation not sent" not in shown

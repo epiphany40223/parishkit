@@ -40,6 +40,8 @@ UNDONE = "/limitations-report-undone"
 UNDONE_NOTICE = "The answer of Family DUID 2 sent back to review."
 # A Family's Cannot contribute financially answer, decided on Pledges.
 CONTRIBUTION = "/limitations-report-cannot-contribute"
+# The current Testing rehearsal's answers (#3151).
+TESTING = "/limitations-report-testing"
 PLEDGES_LINK = reverse("admin:pledges_to_enter") + "?stage=to_review"
 
 
@@ -106,15 +108,20 @@ def components(context, admin):
             ],
         }
 
-    def page(paging, notice=None, *, data=None, chosen=None, stage="all"):
+    def page(
+        paging, notice=None, *, data=None, chosen=None, stage="all", testing=False
+    ):
         """Render the worklist with the table sorted as ``paging`` says, from
-        ``data`` under the filters ``chosen`` at ``stage``."""
+        ``data`` under the filters ``chosen`` at ``stage``; ``testing`` says
+        they are a Testing rehearsal's (#3151)."""
         query = WorklistQuery(stage=stage, limitations=chosen or LimitationsQuery())
         shown, counts = at_stage(answer_rows(data or result()), stage)
         table = paginate(
             shown, paging, carry=list(query.form_values().items()), sorting=SORTING
         )
-        worklist, table = worklist_page(counts, query, table, PATH, mutable=True)
+        worklist, table = worklist_page(
+            counts, query, table, PATH, mutable=True, testing=testing
+        )
         return (
             "text/html",
             render_to_string(
@@ -170,6 +177,7 @@ def components(context, admin):
         HANDLED: page({}, data=result(handled=True)),
         UNDONE: page({}, UNDONE_NOTICE, data=result(accepted=True)),
         CONTRIBUTION: page({}, data=contribution, stage="to_review"),
+        TESTING: page({}, testing=True),
         # Nobody has a limitation yet, and a Stage with nothing at it: the
         # two empty states differ (#227).
         "/limitations-report-none": page({}, data=nobody),

@@ -40,3 +40,16 @@ together. To add every Staff decision, tick
 **Include complete Staff workflow history**.
 
 [Stages, in short](help:review-work#stages) explains the stages.
+
+## In Testing mode {#testing}
+
+While the site is in [Testing mode](help:glossary#testing-mode) and the
+campaign has a Testing rehearsal, the list shows that rehearsal's requests,
+and a notice above the table says so. Decide them as you would live ones, to
+practise. Going live deletes the Testing requests and every decision made on
+them.
+
+If a row says it can't be decided, send that Family's form again in Testing
+mode. The new request can be decided.
+
+You can export the list: the file's name and the file say Testing.

@@ -26,6 +26,9 @@ that, the file can't be downloaded.
 
 The file holds the data as it was when the export was requested.
 
+A file made from Testing answers says Testing. It can't be downloaded once its
+Testing rehearsal ends, and going live deletes it.
+
 ## If the file could not be made {#failed}
 
 Choose **Retry export**. A retry uses the same data and request time. If it

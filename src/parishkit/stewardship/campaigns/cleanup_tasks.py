@@ -1,9 +1,11 @@
 """Compiled general-worker owner for exact Production-transition cleanup."""
 
+from functools import partial
 from uuid import uuid4
 
 from django.db import DatabaseError, IntegrityError, connection
 
+from parishkit.config import ConfigError
 from parishkit.stewardship.jobs.admission import _scope
 from parishkit.stewardship.jobs.dispatch import Handler, RecoveryPlan
 from parishkit.stewardship.jobs.models import TaskRun
@@ -174,7 +176,68 @@ def _change(execution, request, action, *, reason=""):
     )
 
 
-def _execute(execution):
+class ExportsRunning(Exception):
+    """A worker is still rendering an export that Start go-live cancelled."""
+
+
+def _end_exports(execution):
+    """End the Testing exports Start go-live cancelled, before their records go.
+
+    An export's task needs its request, and its worker may still be writing
+    the file, so nothing is deleted until none is left. One being rendered
+    raises ``ExportsRunning`` and the cleanup is tried again later, like a
+    failed batch: rendering is limited to five minutes
+    (``read_guards.BACKGROUND_LIMITS``) and a dead worker's lease to one, so
+    the retries outlast it.
+    """
+    from parishkit.stewardship.reports.export_tasks import end_cancelled_exports
+
+    with execution.effect():
+        request = owned_request(task_status(lock_task_claim(execution.claim)))
+        if request.state == "cleanup_complete" or cancellation_requested(request):
+            return
+        ended = end_cancelled_exports(request.campaign_id, execution)
+    # After the commit, so the ones that were only waiting stay ended.
+    if not ended:
+        raise ExportsRunning("A cancelled Testing export is still being rendered.")
+
+
+def _remove_export_files(execution, root):
+    """Remove the files of exports made from Testing answers (#3151).
+
+    Before the first record is deleted, since a record names its file: an
+    interrupted cleanup does this again, and a file already gone is no
+    failure. The readers are drained first, as for an expired file
+    (``reports/export_cleanup.py``). ``_end_exports`` left no Testing export
+    in progress, and the closed gate admits no other, so no file comes back.
+    """
+    from parishkit.stewardship.reports.artifacts import remove_attempt_artifacts
+    from parishkit.stewardship.reports.export_models import ExportAttempt
+
+    from .read_guards import acquire_campaign_drain
+
+    with execution.effect():
+        request = owned_request(task_status(lock_task_claim(execution.claim)))
+        if request.state == "cleanup_complete" or cancellation_requested(request):
+            return
+        attempts = list(
+            ExportAttempt.objects.filter(
+                request__campaign_id=request.campaign_id,
+                request__parameters__mode="testing",
+                exportartifactcleanup__isnull=True,
+            ).values_list("pk", flat=True)
+        )
+        if not attempts:
+            return
+        if root is None:
+            raise ConfigError("Cleanup requires the reports storage.")
+        acquire_campaign_drain([request.campaign_id], wait_seconds=5)
+        execution.check()
+        for attempt in attempts:
+            remove_attempt_artifacts(root, request.campaign_id, attempt)
+
+
+def _execute(execution, *, root=None):
     """Execute only bounded local transactions; acknowledge durable completion last."""
     if connection.in_atomic_block or not execution.control.active:
         raise StorageInvariantError("Cleanup requires a maintained worker lifetime.")
@@ -191,6 +254,8 @@ def _execute(execution):
                     else Action.START
                 )
                 _change(execution, request, action)
+        _end_exports(execution)
+        _remove_export_files(execution, root)
         while True:
             with execution.effect():
                 request = owned_request(task_status(lock_task_claim(execution.claim)))
@@ -212,9 +277,17 @@ def _execute(execution):
         # Constraint denials are not transient database failures. Preserve their
         # original fencing failure; abandoned claims use ordinary recovery.
         raise
-    except DatabaseError:
-        # A failed batch rolled back. Only a still-current claim can journal a
-        # sanitized retry/failure; permission and lost-ownership errors propagate.
+    except (DatabaseError, ConfigError, ExportsRunning) as error:
+        # A failed batch rolled back, an export's file could not be removed (a
+        # ConfigError) or a cancelled export is still being rendered; nothing
+        # is deleted before either is settled. Only a still-current claim can
+        # journal a sanitized retry/failure; permission and lost-ownership
+        # errors propagate.
+        failure = "cleanup_database_failure"
+        if isinstance(error, ConfigError):
+            failure = "cleanup_file_failure"
+        elif isinstance(error, ExportsRunning):
+            failure = "cleanup_export_running"
         with execution.effect():
             task = lock_task_claim(execution.claim)
             request = owned_request(task_status(task))
@@ -242,7 +315,7 @@ def _execute(execution):
                 execution,
                 request,
                 Action.FAIL if exhausted else Action.RETRY_LATER,
-                reason="cleanup_exhausted" if exhausted else "cleanup_database_failure",
+                reason="cleanup_exhausted" if exhausted else failure,
             )
             execution.transition(
                 "permanent_failure" if exhausted else "retryable_failure",
@@ -262,8 +335,12 @@ def _execute(execution):
         )
 
 
-def cleanup_handler(*, scheduler=False):
-    """Scheduler has metadata recovery only, never an executable deletion port."""
+def cleanup_handler(root=None, *, scheduler=False):
+    """Scheduler has metadata recovery only, never an executable deletion port.
+
+    ``root`` is the worker's reports storage, whose Testing export files the
+    cleanup removes (``_remove_export_files``).
+    """
     if type(scheduler) is not bool:
         raise TypeError("Cleanup requires a compiled service role.")
 
@@ -274,7 +351,7 @@ def cleanup_handler(*, scheduler=False):
     return Handler(
         WorkQueue.GENERAL,
         admit_cleanup,
-        unavailable if scheduler else _execute,
+        unavailable if scheduler else partial(_execute, root=root),
         recover=recover_cleanup,
         scope=work_transaction,
     )

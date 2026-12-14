@@ -268,7 +268,7 @@ NOTICE_PAGES = {
     "information.html": "information.html",
     "ministries-by-ministry.html": "ministries.html",
     "ministries-leaders.html": "ministries.html",
-    "users.html": "users.html",
+    "users-leaders.html": "users.html",
 }
 
 
@@ -300,7 +300,7 @@ def test_the_pages_no_longer_ask_for_a_reload():
     from pathlib import Path
 
     templates = Path(information_views.__file__).parents[1] / "accounts/templates"
-    for name in ("information.html", "users.html"):
+    for name in ("information.html", "users-leaders.html"):
         text = (templates / "stewardship" / name).read_text()
         assert "Reload the page to see them" not in text
         assert "Reload the page to try again" not in text

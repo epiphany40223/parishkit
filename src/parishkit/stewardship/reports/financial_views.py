@@ -7,6 +7,10 @@ the summary of the whole chosen population and one notice in place of the
 rest, and a request that carries a filter is refused with the
 designation's role refusal: a narrowed summary (one Family's name, say)
 would be that Family's pledge.
+
+While the site is in Testing mode, every figure is of the current
+rehearsal's answers (the answers that count now, #3151), under the shared
+Testing answers notice, and an export holds them, marked Testing.
 """
 
 from urllib.parse import urlencode
@@ -31,6 +35,7 @@ from parishkit.stewardship.campaigns.domain import Money
 from parishkit.stewardship.campaigns.models import Campaign
 from parishkit.stewardship.observability import Event, debug_swallowed, emit_failure
 from parishkit.stewardship.storage import StorageInvariantError
+from parishkit.stewardship.web import drawn_answers
 from parishkit.stewardship.web.dates import UnknownZone
 from parishkit.stewardship.web.filter_errors import (
     FilterError,
@@ -60,6 +65,7 @@ from .financial import (
 from .participation import SCOPE_CHOICE_LABEL, SCOPE_LABELS
 from .read_admission import admit_report_read
 from .report_paging import carried_filters, clamp_query, pop_page_size
+from .response_dashboard import counted_now
 
 
 def summary_tiles(summary, narrowed=False):
@@ -232,7 +238,11 @@ def _error(campaign_id, *, status, zone=False):
     response = HttpResponse(
         render_to_string(
             "stewardship/financial-report-error.html",
-            {"campaign_id": campaign_id, "status": status, "zone": zone},
+            {
+                "campaign_id": campaign_id,
+                "status": status,
+                "zone": zone,
+            },
         ),
         status=status,
         headers={"Cache-Control": "no-store"},
@@ -283,6 +293,10 @@ def report(request, campaign_id):
         # Admit the campaign before judging the filters, so an unknown campaign
         # is denied rather than described as a filter problem with a dead link.
         admit_report_read(campaign_id)
+        # An in-place read of a page drawn with answers that no longer count
+        # (#3151) is refused before anything is read or audited; ``content``
+        # checks again inside the guard.
+        drawn_answers.check(request, counted_now(campaign_id))
         try:
             parameters = _parameters(request)
             size = pop_page_size(parameters, PAGE_SIZES, default=PAGE_SIZE)
@@ -339,6 +353,10 @@ def report(request, campaign_id):
         def content():
             """Only detached authorized data reaches the native report template."""
             nonlocal count, total, query
+            # The answers that count now (#3151), chosen once inside the read
+            # guard, which waits for go-live.
+            scope = counted_now(campaign_id)
+            drawn_answers.check(request, scope)
             campaign = Campaign.objects.select_related("active_configuration").get(
                 pk=campaign_id
             )
@@ -361,6 +379,7 @@ def report(request, campaign_id):
                     configuration=configuration,
                     # The same size drives the table's paging arithmetic.
                     page_size=size,
+                    scope=scope,
                 )
 
             result = read()
@@ -383,6 +402,11 @@ def report(request, campaign_id):
                 mutable = False
             context = result | {
                 "campaign_id": campaign_id,
+                # The current Testing rehearsal's pledges (#3151), and the
+                # answers the page is drawn with, which its in-place reads
+                # send back (``drawn_answers``).
+                "testing": scope.mode == "testing",
+                "answers_scope": drawn_answers.token(scope),
                 # The Family table, filters and export (#3018).
                 "pledges": detail(principal),
                 "query": query,
@@ -449,6 +473,8 @@ def report(request, campaign_id):
             # status is set before any byte is sent.
             refused(response)
         return response
+    except drawn_answers.AnswersChanged:
+        return drawn_answers.refusal()
     except (PermissionError, ObjectDoesNotExist):
         return denial()
     except (*SAFE_FAILURES, StorageInvariantError):

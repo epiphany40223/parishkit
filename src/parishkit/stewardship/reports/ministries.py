@@ -268,7 +268,14 @@ def within_principal(principal, capability, operational, ministries):
 
 
 def ministry_page(
-    campaign_id, query, principal, *, ministry_id=None, action="join", every=False
+    campaign_id,
+    query,
+    principal,
+    *,
+    ministry_id=None,
+    action="join",
+    every=False,
+    scope=None,
 ):
     """Read under the response guard using its freshly resolved actor, not a cookie.
 
@@ -282,6 +289,10 @@ def ministry_page(
     whole Ministry summary (By Ministry, #1133), or every request
     row of one Ministry and kind, which the follow-up request page and the
     queue's export read their contact details from (#1157).
+
+    ``scope`` is the answers read (a ``ResponseScope``): live ones by
+    default, through v4 as before; a Testing rehearsal's through its scoped
+    twin (v6, frozen migration 0233, #3151), in the same reader scope.
     """
     if not can_report(principal) or (
         ministry_id is not None
@@ -296,16 +307,24 @@ def ministry_page(
         raise PermissionError("Ministry report access is unavailable.")
     if action not in {"join", "leave"}:
         raise ValueError("Invalid Ministry action.")
+    testing = scope is not None and scope.mode == "testing"
     with connection.cursor() as cursor:
         cursor.execute(
-            "SELECT stewardship_ministry_report_v4("
-            "campaign_uuid => %s, filters => %s::jsonb, actor_uuid => %s, "
-            "ministry_id => %s, request_action => %s, "
+            (
+                "SELECT stewardship_ministry_report_v6("
+                "campaign_uuid => %s, filters => %s::jsonb, actor_uuid => %s, "
+                "answers_mode => %s, answers_epoch => %s, "
+                if testing
+                else "SELECT stewardship_ministry_report_v4("
+                "campaign_uuid => %s, filters => %s::jsonb, actor_uuid => %s, "
+            )
+            + "ministry_id => %s, request_action => %s, "
             "page_limit => %s, page_offset => %s)::text",
             [
                 campaign_id,
                 json.dumps(query.selection_filters()),
                 principal.identity,
+                *((scope.response_mode, scope.rehearsal_epoch_id) if testing else ()),
                 ministry_id,
                 action,
                 # A NULL limit selects every summary row.
@@ -321,7 +340,7 @@ def ministry_page(
         raise PermissionError("Ministry reporting is not enabled for this campaign.")
     if result.get("unavailable"):
         raise ReadUnavailable("Ministry report inputs are unavailable.")
-    scope = result["authorization_scope"]
+    reader = result["authorization_scope"]
     # Only an actor SQL itself treats as operational may read an unauthorized
     # (empty) summary: a campaign with no Ministries. Anyone else, including
     # a principal Python treats as Admin or Staff whom SQL does not (a drift
@@ -329,9 +348,12 @@ def ministry_page(
     # follow-up cross-check refuses (#389 L3).
     if (
         not result["authorized"]
-        and (ministry_id is not None or not scope["operational"])
+        and (ministry_id is not None or not reader["operational"])
     ) or not within_principal(
-        principal, Capability.MINISTRY_REPORT, scope["operational"], scope["ministries"]
+        principal,
+        Capability.MINISTRY_REPORT,
+        reader["operational"],
+        reader["ministries"],
     ):
         raise PermissionError("Ministry report access is unavailable.")
     if ministry_id is not None and not result["summaries"]:

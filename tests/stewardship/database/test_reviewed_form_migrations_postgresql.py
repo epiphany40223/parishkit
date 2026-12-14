@@ -2,7 +2,8 @@
 
 Each file ends with a DO block that refuses to commit unless its new
 bodies are installed. Run against the definitions they replace, each block
-refuses; the file then installs them and the block passes.
+refuses; the file then installs them and the block passes. The pledge
+functions 0238 (#3151) replaced since are put back first.
 """
 
 import re
@@ -10,6 +11,8 @@ from pathlib import Path
 
 import pytest
 from django.db import DatabaseError, connection, transaction
+
+from .earlier_guards import put_back_0238
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -60,6 +63,7 @@ def test_each_block_refuses_the_old_bodies_and_the_file_installs(path, replaced)
     """The block refuses each earlier body; the file installs the new ones."""
     for name, earlier in replaced:
         with transaction.atomic(), connection.cursor() as cursor:
+            put_back_0238(cursor)
             cursor.execute(statement(earlier, name))
             with (
                 pytest.raises(DatabaseError, match=f"{name} lacks the reviewed form"),
@@ -69,5 +73,7 @@ def test_each_block_refuses_the_old_bodies_and_the_file_installs(path, replaced)
             cursor.execute((MIGRATIONS / path).read_text(encoding="utf-8"))
             cursor.execute(check_block(path))
             transaction.set_rollback(True)
-    with connection.cursor() as cursor:
+    with transaction.atomic(), connection.cursor() as cursor:
+        put_back_0238(cursor)
         cursor.execute(check_block(path))
+        transaction.set_rollback(True)

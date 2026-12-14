@@ -248,8 +248,10 @@ fieldset.schedule-series:has(input[type=radio][aria-invalid="true"]) { border-co
 /* Every converted page with a paged or sortable table draws these: the
    Response dashboard (#2759), the review worklists (#2767) and the Mail
    pages (#2766). They keep the Reports sheet's look, which the Response
-   dashboard has on main. */
-.table-nav { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2) var(--s4); margin: var(--s3) 0; font-size: var(--text-sm); color: var(--text-muted); }
+   dashboard has on main. The line is as tall as its controls, so one with
+   only the count (a table that fits one page, #3147) is as tall as one
+   with controls and the table under it never moves (UI-R-011). */
+.table-nav { min-height: var(--control-h-sm); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2) var(--s4); margin: var(--s3) 0; font-size: var(--text-sm); color: var(--text-muted); }
 .table-nav .table-count { margin: 0; }
 .table-nav-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
 .table-nav-controls form { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin: 0; }
@@ -459,16 +461,17 @@ td > .live-changed:not([hidden]) + br { display: none; }
 .live-running .help { flex-basis: 100%; margin: 0; }
 
 /* ---- Disclosures: About this page, Show unchanged, a chart's Exact values,
-   the Backup encryption key page's steps and cautions (#3074) ------------- */
+   the Backup encryption key page's steps and cautions, System logs' Filter by
+   identifier (#3074) ----------------------------------------------------- */
 
 /* Home's All three parts (#3028) is a button disclosure (aria-expanded)
    with the same chevron; stewardship-overview.css draws the rest. */
 
 details.about-page { margin: 0 0 var(--s4); }
-details.about-page > summary, details.hub-unchanged > summary, details.chart-table > summary, details.backup-key-disclosure > summary { display: inline-flex; align-items: center; gap: var(--s2); min-height: 1.5rem; color: var(--accent-text); font-size: var(--text-md); font-weight: 600; list-style: none; cursor: pointer; }
-:is(details.about-page, details.hub-unchanged, details.chart-table, details.backup-key-disclosure) > summary::-webkit-details-marker { display: none; }
-:is(details.about-page, details.hub-unchanged, details.chart-table, details.backup-key-disclosure) > summary::before, .home-start-more::before { content: ""; flex: none; width: .4rem; height: .4rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); }
-:is(details.about-page, details.hub-unchanged, details.chart-table, details.backup-key-disclosure)[open] > summary::before, .home-start-more[aria-expanded="true"]::before { transform: rotate(45deg); }
+details.about-page > summary, details.hub-unchanged > summary, details.chart-table > summary, details.backup-key-disclosure > summary, details.log-more-filters > summary { display: inline-flex; align-items: center; gap: var(--s2); min-height: 1.5rem; color: var(--accent-text); font-size: var(--text-md); font-weight: 600; list-style: none; cursor: pointer; }
+:is(details.about-page, details.hub-unchanged, details.chart-table, details.backup-key-disclosure, details.log-more-filters) > summary::-webkit-details-marker { display: none; }
+:is(details.about-page, details.hub-unchanged, details.chart-table, details.backup-key-disclosure, details.log-more-filters) > summary::before, .home-start-more::before { content: ""; flex: none; width: .4rem; height: .4rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); }
+:is(details.about-page, details.hub-unchanged, details.chart-table, details.backup-key-disclosure, details.log-more-filters)[open] > summary::before, .home-start-more[aria-expanded="true"]::before { transform: rotate(45deg); }
 .about-page-body { margin-top: var(--s2); padding: var(--s3) var(--s4); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface-subtle); font-size: var(--text-md); }
 .about-page-body > :last-child { margin-bottom: 0; }
 details.hub-unchanged { margin: var(--s3) 0; }
@@ -555,6 +558,8 @@ body #vg-tooltip-element table tr td.key { color: var(--text-muted); }
 .export-pane > p, .export-pane > form > p { margin: var(--s1) 0; }
 .export-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin: var(--s2) 0; }
 .export-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+/* A refusal in the row's status line reads as an error. */
+.export-status.error { color: var(--danger); font-weight: 600; }
 
 /* ---- Dialogs: the family's .dialog ---------------------------------------- */
 
@@ -633,6 +638,18 @@ fieldset.editor-mode > legend { float: left; margin: 0; padding: 0; font-size: v
    time's start panel) keeps its own sheet's look (#2776 review). */
 .page section.panel[data-live-status="configuration"] { padding: var(--s4); }
 .page section.panel[data-live-status="configuration"] > h2 { margin: 0 0 var(--s2); font-size: var(--text-base); }
+/* A Background task's status panel (background-task-status.html), a classic
+   panel as the one above: its lines evenly spaced, the last one clear of the
+   hidden follow-up link after it, the stage boxes clear of the heading, a
+   notice as wide as the panel, and the spinner beside its words on a phone,
+   never alone on the line above them. The running line's help is as wide
+   too, so it keeps a line of its own below short words and long ones, and
+   the panel keeps its height as the words change (#3074). */
+[data-live-status="task"] > p { margin-bottom: 0; }
+[data-live-status="task"] > .stage-boxes { margin-top: var(--s3); }
+[data-live-status="task"] > .notice, [data-live-status="task"] > .live-running > .help { max-width: none; }
+[data-live-status="task"] > .live-running > strong { max-width: calc(100% - 1rem - var(--s2)); }
+[data-live-status="task"] > .live-running > br { display: none; }
 /* A change's outcome in words with the family's status colours, after the
    still-running line (above), and the step it leads to. */
 .live-done { color: var(--success); }
@@ -790,10 +807,18 @@ details[data-html-source][open] > summary { margin: 0 0 var(--s2); }
 /* ---- More shared partials, first drawn by the Users page (#3073) --------- */
 
 /* A value cut short on one line, whole in its title (the Users page's
-   tables and its leader reviews; the Ministries page draws it too, #952):
-   its row stays one line, and the whole value is still the cell's text
-   for screen readers and copying. */
-.cell-ellipsis { display: block; max-width: 18rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+   tables and its leader reviews, Ministries, Automation access, #952): its
+   row stays one line, and the whole value is still the cell's text for
+   screen readers and copying. It takes the room its table has (#3146): one
+   clamped line that may break anywhere asks for its whole width but can be
+   squeezed, so it is cut only when the table runs out of room. The hidden
+   copy of the title, which has no height, keeps a squeezed value from going
+   under its own width or 10rem, whichever is less, so a short one is never
+   cut to make room for another column; 18rem in a narrow window, where the
+   table scrolls in its box anyway. */
+.cell-ellipsis { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; line-clamp: 1; overflow: hidden; word-break: break-all; white-space: normal; }
+.cell-ellipsis::before { display: flow-root; height: 0; max-width: 18rem; overflow: hidden; visibility: hidden; content: attr(title); white-space: nowrap; }
+@media (min-width: 60rem) { .cell-ellipsis::before { max-width: 10rem; } }
 /* A list of names shown whole (Ministries led, #2342): each name one
    nowrap unit, so it wraps only between names; the minimum width keeps a
    squeezed table from wrapping it to one name a line. */

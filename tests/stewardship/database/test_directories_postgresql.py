@@ -151,7 +151,7 @@ def test_native_directory_code_filters_contacts_and_response(
         response, body = search(
             browser, route, {"exact_code": harness.code, "sort": "duid", "size": "50"}
         )
-        assert response.status_code == 200 and b"Page 1 of 1" in body
+        assert response.status_code == 200 and b"Showing 1\xe2\x80\x931 of 1" in body
         assert b'aria-sort="ascending"' in body and b'value="name"' in body
         assert f'value="{harness.code}"'.encode() in body
         assert b'href="?' not in body and b"exact_code=" not in body

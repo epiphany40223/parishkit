@@ -151,7 +151,7 @@ def test_past_sends_page_with_their_navigator(live_response_service, google):
         assert page.status_code == 200
         html = page.content.decode()
         assert f'id="{prefix[:-1]}-table"' in html
-        assert "Page 1 of 1" in html and 'aria-label="Past sends pages of' in html
+        assert "Showing 1–1 of 1" in html
         assert (
             f'data-refresh-url="/admin/mail/report-emails/?{prefix}page=4&amp;' in html
         )

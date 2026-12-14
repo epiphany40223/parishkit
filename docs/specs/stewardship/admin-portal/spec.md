@@ -145,9 +145,10 @@ access with this account" page carries its own wording with the verified
 address, and the other refusal pages and the Family portal's pages are not
 about the address. The Admin login page does not show it
 either ([#2115](https://github.com/epiphany40223/parishkit/issues/2115)): it
-has only its heading, the Sign in with Google button and the Family campaign
-portal link, plus the ended-session notice when one applies and, in the
-local laptop environment, the test sign-in link steps. Rejected there: a
+has only the parish's logo and name (below), its heading, the Sign in with
+Google button and the Family campaign portal link, plus the ended-session
+notice when one applies and, in the local laptop environment, the test
+sign-in link steps. Rejected there: a
 collapsed "Having trouble signing in?" disclosure, which is still extra text
 when the refusal page already reaches anyone who fails to sign in. The
 guidance's wording is kept in one place in code
@@ -156,6 +157,23 @@ later leader email ([#1592](https://github.com/epiphany40223/parishkit/issues/15
 repeat it rather than restate it. The
 [leader sign-in guide](../../../guides/stewardship-leader-sign-in.md) is the
 same help for an Administrator to send to leaders.
+
+The sign-in page, its refusal pages, the local test sign-in and Open form's
+two pages, while no one is signed in, show the parish's logo and name at the
+top of their card, above the heading, as the Family sign-in card does
+([#3153](https://github.com/epiphany40223/parishkit/issues/3153)). They are
+the parish's public name and menu logo (with its tab icon, as on the
+sign-in page already), which every Family page already shows, from the
+same branding read the Admin menu and the Family pages make, cached for
+the request; nothing else about the parish, its campaign or its users
+appears before sign-in. Without a saved logo the name stands
+alone. Before setup has saved a parish, during a restore review, or when the
+settings cannot be read, the card is drawn without them, as before, and the
+page still opens. An outage refusal (`503`) reads nothing more, so it shows
+neither. The logo carries its drawn size in the page, so nothing moves while
+it loads ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)). A
+signed-in person's Open form pages have the menu, which already names the
+parish.
 
 Authentication itself is unchanged: Google is the only sign-in method.
 Rejected for v1 (default of #1593, which the Administrator may override
@@ -1892,7 +1910,11 @@ per request and only when an entry's condition needs it, for a viewer whose
 menu has Ministries, Additional information or the directory. The other
 exception is the open counts on Census changes, Additional information,
 Ministry requests, Limitations and Pledges ([Menu groups](#menu-groups)): one query reads them all, only when the
-viewer's menu offers one of those entries as a link, once per request.
+viewer's menu offers one of those entries as a link, once per request. In
+Testing mode, with a rehearsal, they count the rehearsal's items, as their
+pages list them
+([Testing answers on a worklist](../review-pipeline/spec.md#testing-answers-on-a-worklist)),
+which takes one more small query, for its epoch.
 
 #### Home page
 
@@ -2058,10 +2080,15 @@ Campaign Families; the Campaign Families responded, as the count, "out of
 hours**: every Family with a submission in that rolling window, a
 resubmission too, so it is not the daily chart's first responses since
 local midnight, and its label says submitted
-([#2331](https://github.com/epiphany40223/parishkit/issues/2331); Testing
-responses while in Testing mode, as the tile's explanation then says).
-The second tile does not count Testing responses; while in Testing mode a
-line under the tiles says so. The Response dashboard keeps the choice
+([#2331](https://github.com/epiphany40223/parishkit/issues/2331)). The two
+response tiles count the
+[answers that count now](../reports/spec.md#answers-that-count-now)
+([#3151](https://github.com/epiphany40223/parishkit/issues/3151)): while
+the site is in Testing mode with an active rehearsal, that rehearsal's
+Testing responses, and each tile's explanation then says "Testing
+responses, while in Testing mode"; otherwise the live ones. (Campaign
+Families responded counted live responses only before #3151, with a line
+under the tiles saying so; that line is gone.) The Response dashboard keeps the choice
 between all Families and those who can use the Family form now; Home does
 not repeat it. The campaign panel's heading row links the Response
 dashboard, shown as the viewer's menu entry is.
@@ -2104,7 +2131,8 @@ which lists exactly those rows), and for the others "To review: N", the
 rows its link opens by default; Ministry requests to enter by hand as
 "N to enter by hand" (Ministry requests at its Stage To enter by hand,
 `?stage=to_enter_by_hand`, counted with that Stage's own selection, only
-past go-live: a draft has no accepted request to enter); Additional
+past go-live, or in Testing mode for the rehearsal's requests: no other
+draft has an accepted request to enter); Additional
 information and Ministry requests as "To review: N". The to-enter card follows
 Ministry requests' menu entry, offered and greyed with its reason as that
 entry is ([roster entry](#roster-entry-on-ministry-requests)); when its
@@ -2166,7 +2194,10 @@ shows once and the heading reads "Step 1: Download the requests":
    refused with the same fix and a way back to My review work. While the
    menu greys Review in bulk out, both buttons are unavailable, with the
    menu's reason right under them: no download can start, so the row
-   keeps no status line.
+   keeps no status line. While the site is in Testing mode with a Testing
+   rehearsal the file holds the rehearsal's requests and says so
+   ([Testing answers in an export](../reports/spec.md#testing-answers-in-an-export),
+   [#3151](https://github.com/epiphany40223/parishkit/issues/3151)).
 2. **Review the requests.** One line saying that either choice does the
    whole review, because both show the same requests and details, then
    the two choices, with a small "or" between them: **Review one at a
@@ -2316,7 +2347,7 @@ which the access gate shows; "setup stepper" pages are the wizard's;
 | `past_campaigns` | Past campaigns | Menu: Past campaigns | Administrator | (new, [#1018](https://github.com/epiphany40223/parishkit/issues/1018)) | `/admin/parish/past-campaigns/` | (same) | Imports the archive workbooks of past campaigns ([campaign history](../campaign-history/spec.md#past-campaigns-page)). Its Review (`review/`, the one upload route), Apply (`imports/`) and Remove (`removal/`, the table's confirmation dialog) are POST-only form actions: Review answers the review dialog's card (or its refusal), Apply and Remove a redirect to the page ([#750](https://github.com/epiphany40223/parishkit/issues/750)). |
 | `source_refresh` | Refresh from ParishSoft | Menu: Refresh from ParishSoft | Administrator | ParishSoft refresh | `/admin/parish/parishsoft-refresh/` | (same) |  |
 | `parishsoft_fixes` | Data to fix in ParishSoft | Menu: Data to fix in ParishSoft | Administrator, Staff | (new, #1011) | (none) | `/admin/parish/data-to-fix/` | New page ([Data to fix in ParishSoft](#data-to-fix-in-parishsoft), #1011); no parent page, so its trail is Home, Parish data, as for the other Parish data entries. |
-| `users` | Users | Menu: Users | Administrator | Portal users; Sign-in rules | `/admin/users` | `/admin/users/` | One table of users (#952), which replaces the planned split into Sign-in rules, Ministry assignments and Chairpersons (decision 13). |
+| `users` | Users | Menu: Users | Administrator | Portal users; Sign-in rules | `/admin/users` | `/admin/users/` | Three tabs: Users, Leaders to add and Email leaders (#3146). Its table of users (#952) replaces the planned split into Sign-in rules, Ministry assignments and Chairpersons (decision 13). |
 | `user_new` | New user | Users | Administrator | (new, #952) | (none) | `/admin/users/new/` | Its review applies through Users. |
 | `user_edit` | Edit user | Users | Administrator | (new, #952) | (none) | `/admin/users/<user>/edit/` | The New page filled in; `<user>` is the user's stable ID. |
 | `user_timeline` | Timeline | Users | Administrator | (new, [#1866](https://github.com/epiphany40223/parishkit/issues/1866)) | (none) | `/admin/users/<user>/timeline/` | One user's [Timeline](#user-timeline): sign-ins, Admin actions, role changes and emails; opened from each user's Email on Users, from Edit user, and from a user's address on Sent mail and the Mail message page (#1885); `<user>` is the user's stable ID. |
@@ -4192,7 +4223,7 @@ not shown then brings its table in when it is chosen again.
 
 The Administrator's open choices on #2418 were settled this way: the tabs
 sit on Ministries rather than on Users, because the subject is the
-campaign's Ministries and Users is already three tables long; they are for
+campaign's Ministries and Users already has three tables; they are for
 Administrators only, as the page is, since Staff see leader counts only on
 Ministry requests (#1594); and they cover only the current campaign's
 Ministries, the only ones the leaders definition covers. A download and a
@@ -6611,7 +6642,10 @@ Going live is a dedicated workflow, not a toggle. It requires:
 - Testing email not paused
   ([Pause and resume in Testing](#pause-and-resume-in-testing)), so the
   campaign enters Production unpaused;
-- a cleanup inventory of all Testing submissions/workflows, sensitive test
+- a cleanup inventory of all Testing submissions/workflows, every record a
+  review, follow-up or ParishSoft update could make from them
+  ([Testing records deleted at go-live](../data/spec.md#testing-records-deleted-at-go-live)),
+  sensitive test
   audit payloads, Testing outbox detail, Testing
   [Family engagement](../data/spec.md#family-engagement) rows, and Testing
   ScheduleOccurrence/ScheduleFulfillment rows, with exact submission,
@@ -6950,7 +6984,10 @@ outcome.
      ("The campaign becomes active at once and about 1,031 Family emails are
      sent." or "The campaign is scheduled to start Sat, Nov 7, 9:00 AM;
      nothing is sent until then."); the Family and Admin mail counts and
-     the Testing cleanup counts are in one
+     the Testing cleanup counts (the total and one count per kind of
+     record, the
+     [review records made from Testing answers](../data/spec.md#testing-records-deleted-at-go-live)
+     included) are in one
      [disclosure](../ui-conventions/spec.md#disclosures). Primary: **Check
      readiness and public web address**, which runs the DNS and origin
      check and shows its result in place, beside the button.
@@ -7102,7 +7139,16 @@ outcome.
      (another campaign is live, live mail is uncertain, an integration
      check is out of date): "Something needs attention before going live."
      with one line each and a link to the page that fixes it, as on Check.
-     No primary.
+     No primary. One of them is the final Testing check
+     ([#3151](https://github.com/epiphany40223/parishkit/issues/3151)):
+     the step and Confirm Production's final transaction, under the work
+     lock, ask again whether a Testing answer or any record made from one
+     ([Testing records deleted at go-live](../data/spec.md#testing-records-deleted-at-go-live))
+     is left. One made after cleanup finished
+     is the line "Testing records were made after the Testing data was
+     deleted. Stop go-live, then start it again, so they are deleted
+     too." with no link: the step's own Stop go-live is the way on, and a
+     new Start inventories and deletes them.
    - **Campaign closed** while waiting: "The campaign has ended, so it cannot
      go live." No primary; the line adds "Stop go-live, then review the
      campaign dates on Check." Prepare shows the same state if the campaign
@@ -8463,8 +8509,9 @@ line the first rows start on a laptop screen with the help closed
   ([family names link to the Timeline](../ui-conventions/spec.md#family-and-member-names),
   [#1570](https://github.com/epiphany40223/parishkit/issues/1570)), through
   the current campaign's record for the Family's DUID, read for the shown
-  page in one query. Every other Recipient (a Testing email, whose Family's
-  Testing records the Production-only Timeline does not show; a Family the
+  page in one query. Every other Recipient (a Testing email, not linked yet,
+  though the Timeline shows the current rehearsal's records in Testing mode
+  since [#3151](https://github.com/epiphany40223/parishkit/issues/3151); a Family the
   current campaign has no record of; a Family the latest ParishSoft data no
   longer has, for which the shared link draws only its badge, never a
   link; and an email to a person who is not a current user) redraws this
@@ -9439,8 +9486,28 @@ repeat: [Admin tables](../ui-conventions/spec.md#admin-tables),
 and [no layout shift](../ui-conventions/spec.md#no-layout-shift). Nothing on it
 autosaves.
 
-A small "See sign-in activity in System logs" link beside the page heading
-opens [sign-in activity](#sign-in-activity) on System logs, with only the
+The page has three [tabs](../ui-conventions/spec.md#tabs)
+([#3146](https://github.com/epiphany40223/parishkit/issues/3146)), since its
+three tables were one long page whose first screen showed only the first:
+
+| Tab | Address | What it shows |
+| --- | --- | --- |
+| **Users** (the default) | `?tab=users` | New user, the sign-in activity link and the [users table](#users-table) |
+| **Leaders to add** | `?tab=leaders` | [ParishSoft Ministry leaders without a user](#parishsoft-ministry-leaders-without-a-user) and their import |
+| **Email leaders** | `?tab=emails` | [Email Ministry leaders](#email-ministry-leaders) |
+
+Each tab's label carries how many rows its table has in all, such as
+"Leaders to add 17". The page reads all three tables whichever tab is shown,
+so the counts are always those of one read; the leaders' count is left out
+while the leaders cannot be read, and Email leaders' while there is nothing
+to email. An import, a deletion or an email sent brings the three counts up
+to date in place, and each table keeps its own page, size and sort. The view
+is audited (`users_viewed`) with the number of rows the shown tab drew.
+Rejected on #3146: three pages in the menu, sections that fold, and one long
+page with links down it.
+
+A small "See sign-in activity in System logs" link after New user opens
+[sign-in activity](#sign-in-activity) on System logs, with only the
 closed link filters in its address
 ([#953](https://github.com/epiphany40223/parishkit/issues/953)). The table
 rows have no sign-in activity control (Administrator, 2026-10-11, after
@@ -9459,9 +9526,11 @@ preview before it.
 
 ### Users table
 
-The page opens with **New user** above one table of users. Its columns are
-Email (the row header, the most relevant column), Name, Role, Last successful
-sign-in and the row actions. A designated Staff user's Role cell adds a small
+The Users tab opens with **New user**, then the
+[sign-in activity](#sign-in-activity) link, above one table of users. Its
+columns are Email (the row header, the most relevant column), Name, Role,
+Last successful sign-in and the row actions. A designated Staff user's Role
+cell adds a small
 **Family pledges** chip after the role; an Administrator's has none, since
 every Administrator holds it. Email, Name, Role and Last successful sign-in
 sort on the server; Role sorts by level (Administrator first on the first
@@ -9488,8 +9557,9 @@ sign in with a Google Account for their address and repeats the
 Administrator can pass it on (in the local laptop environment, only while
 it offers Google sign-in beside its test sign-in links).
 
-Each row is one line. An email or Name too long for its column is cut short
-with an ellipsis; the full value stays the cell's text for screen readers and
+Each row is one line. An email or Name is shown whole while the table has
+room for it, and is otherwise cut short with an ellipsis; the full value
+stays the cell's text for screen readers and
 copying, the cell's `title` attribute shows it whole as a hover tooltip, and
 the Edit page shows it whole. This is a recorded exception to
 [table fit and row height](../ui-conventions/spec.md#table-fit-and-row-height),
@@ -9879,7 +9949,7 @@ and review pages are removed (#922); what became of their records is in the
 
 ### ParishSoft Ministry leaders without a user
 
-Below the users table, a second table lists the people ParishSoft counts as
+The **Leaders to add** tab's table lists the people ParishSoft counts as
 Ministry leaders ([#922](https://github.com/epiphany40223/parishkit/issues/922),
 the leaders definition of PR #939) who have no user yet, with a way to import
 them (Administrator, 2026-10-10). A leader is listed once for each usable
@@ -9902,9 +9972,11 @@ menu's reason
 
 The columns, in the [shared order](../ui-conventions/spec.md#table-column-order),
 are the selection checkbox, Member (the Member's name, worded as the
-default Name the new user gets), Member DUID, Email, Ministries led and
-Role, which is always Ministry leader. Ministries led shows every Ministry
-the leader leads, by name in alphabetical order and comma-separated, with
+default Name the new user gets), Member DUID, Email and Ministries led.
+There is no Role column, since it said Ministry leader on every row; the
+line under the heading says that importing gives that role (#3146).
+Ministries led shows every Ministry the leader leads, by name in
+alphabetical order and comma-separated, with
 no ellipsis or clamp: a long list wraps onto as many lines as it needs, so
 the row grows taller, breaking only between names (a name never breaks
 inside itself), in a column wide enough that it never shrinks to one name a
@@ -9937,7 +10009,9 @@ review. Either way the dialog's title asks "Import 2 Ministry leaders?"
 Ministry leaders", the review says so, and closing it brings the lists up
 to date in place. **Apply** records one
 configuration change for the whole batch, with one audit entry naming the
-count and one audit row per new user, and both tables then refresh in place.
+count and one audit row per new user. The tab's table then refreshes in
+place, and the other tabs'
+[counts and tables](../ui-conventions/spec.md#tabs) follow.
 Import never changes an existing user, never grants more than Ministry
 leader, and so raises no security alert; the last-Administrator guard is
 unaffected. Each imported Name stays editable on that user's Edit page.
@@ -9963,15 +10037,15 @@ decision, 2026-12-02, adopting a design critique of PR #2547 in full).
    after its own sentence, "Next, you can review an email telling them how
    to sign in." While the server can already tell that no email could be
    sent, the review promises none and says why instead, and there is no
-   second step: "Mail is paused, so email them from Email Ministry leaders
+   second step: "Mail is paused, so email them from the Email leaders tab
    once it resumes." while [Pause and resume mail](#live-delivery-pause)
    holds the current campaign's Production mail; "The campaign is
    archived, so no email follows." or "There is no current campaign with
    Ministries, so no email follows." while the email section shows nothing
    to email. Apply then imports only.
 2. **Between the steps.** Once the import is applied the dialog stays
-   open. Behind it the tables are redrawn in place and the status line
-   above the leaders table, where the Administrator acted, says "3 leaders
+   open. Behind it the leaders table is redrawn in place, and the status line
+   above it, where the Administrator acted, says "3 leaders
    imported at 3:42 PM." ("1 leader imported at 3:42 PM."); the leaders
    table's form stays inert until the step finishes, so a second import
    cannot race it. The dialog's own reserved status line says "Imported.
@@ -10004,8 +10078,9 @@ decision, 2026-12-02, adopting a design critique of PR #2547 in full).
    the same dialog, for the same leaders and through the same server
    checks. It stays until the next change applied on the page (any
    review's or table action's Apply redraws the page and clears it) or the
-   page is reloaded: by then the Email Ministry leaders table is the place
-   to email them. The page never jumps to the email table at its foot.
+   page is reloaded: by then the Email leaders tab is the place to email
+   them. The whole flow stays on the Leaders to add tab; the page never
+   changes tab by itself.
    While the step is read again, the page's other reviews (Import selected,
    Email selected) and confirmations do nothing.
    When Send's answer was lost ("The server could not be reached. Reload
@@ -10055,7 +10130,8 @@ while no row is ticked, its reserved reason line under the buttons says
 "Select at least one leader to use Import selected."; with no row at all,
 both buttons are unavailable and the same line says there is nothing to
 import. If the leaders cannot be read, the section says so in place of the
-table and the users table above stays usable. It never asks for a reload:
+table, the tab's count is left out, and the other two tabs stay usable. It
+never asks for a reload:
 the section
 [brings the leaders in by itself](../ui-conventions/spec.md#pages-that-update-themselves)
 ([#1863](https://github.com/epiphany40223/parishkit/issues/1863)). Its
@@ -10114,8 +10190,8 @@ Administrator sees and confirms who gets access).
 Importing leaders sends nothing, and nothing else tells a Ministry leader
 that they can sign in, where, with which Google Account, or that requests
 are waiting for them
-([#1592](https://github.com/epiphany40223/parishkit/issues/1592)). Below the
-leaders table, a third section, **Email Ministry leaders**, lets an
+([#1592](https://github.com/epiphany40223/parishkit/issues/1592)). The
+**Email leaders** tab, headed **Email Ministry leaders**, lets an
 Administrator send each chosen Ministry leader user one email that says so.
 It is sent **by hand only** (Administrator decision, 2026-10-17, on #1592):
 only when an Administrator applies this section's review (which an applied
@@ -10132,7 +10208,13 @@ emailed that address, and how that email has ended so far, in the words
 Outgoing mail uses for a delivery state ("Delivered", "Not sure it
 arrived" and the rest), "Cancelled: the mode or Testing recipient changed"
 when the mode or Testing recipient changed between Apply and the emails'
-preparation (nothing was sent), or "Never". A Ministry leader user with no Name is
+preparation (nothing was sent), or "Never". It counts only the emails sent
+in the site's current mode: in Testing, Testing ones; in Production,
+Production ones, so an email sent in Testing, which reached the Testing
+recipient alone, never looks as if the leader was emailed
+([#3151](https://github.com/epiphany40223/parishkit/issues/3151)). Going
+live deletes none of them: [Sent mail](#sent-mail) and the user's
+[timeline](#user-timeline) keep them, marked Testing. A Ministry leader user with no Name is
 listed under their email, so the table never hides them. The table follows the shared
 [Admin tables](../ui-conventions/spec.md#admin-tables): Name, Email, Last
 successful sign-in and Last emailed sort on the server, Name by default,
@@ -10200,7 +10282,9 @@ signs in with, the one the email was sent to, followed by the shared
 [Google Account guidance](#login-and-denial-behavior)'s which-address line
 ([#1593](https://github.com/epiphany40223/parishkit/issues/1593)). It lists each of the leader's Ministries with its
 requests to join and to leave still To review, or "None to review", counted
-as the follow-up queue's To review counts them in the leader's scope, and
+as the follow-up queue's To review counts them in the leader's scope (in
+Testing, the current rehearsal's requests, as Ministry requests lists them
+then, [#3151](https://github.com/epiphany40223/parishkit/issues/3151)), and
 names that stage rather than calling them open
 ([#2331](https://github.com/epiphany40223/parishkit/issues/2331)), then links
 [Ministry requests](../reports/spec.md#ministry-change-summary), and it
@@ -10539,6 +10623,15 @@ Notes on the sections:
   deliverable email": a Family with a usable mailing address still gets a
   postal invitation, and many Families have no email by choice, so their
   number is not a list of errors.
+- **Census and roster changes in Testing.** Both count the
+  [answers that count now](../reports/spec.md#answers-that-count-now)
+  ([#3151](https://github.com/epiphany40223/parishkit/issues/3151)), the
+  ones their menu badges count and their links list: the current
+  rehearsal's while the site is in Testing mode with one, the live ones
+  otherwise. A Testing answer is never entered in ParishSoft, so while
+  they count, each of the two sections says instead of its Fix line that
+  they can be decided in the list to practise, but not entered in
+  ParishSoft.
 - **Roster changes** are section 5
   ([#2113](https://github.com/epiphany40223/parishkit/issues/2113)): the
   requests Ministry requests lists at To enter by hand, which is where the
@@ -10546,8 +10639,8 @@ Notes on the sections:
   Ministry requests at that Stage (`?stage=to_enter_by_hand`). The count is
   the same number as Home's and My review work's To enter by hand card and
   the Stage choice's count on the same data. Before go-live (a draft or
-  scheduled campaign) no request is resolved yet, so the section reads
-  zero without asking; for a campaign without Ministries it is greyed out
+  scheduled campaign) with no Testing rehearsal, no request is resolved
+  yet, so the section reads zero without asking; for a campaign without Ministries it is greyed out
   with Ministry requests' menu reason; when Ministry requests itself would
   not show its list, the section says so and sends the reader there.
 - **No new SQL.** Every count calls the function its detail page (or Home, before #1673)
@@ -10696,9 +10789,10 @@ Staff, and the leaders of the request's Ministry. A Ministry leader sees the
 requesting Member's own email and phones on a standing request, since asking
 is consent to be contacted (Administrator decision, 2026-10-17,
 [#1591](https://github.com/epiphany40223/parishkit/issues/1591)), except on
-any request of a Member whom the Family's latest response says cannot
-participate in any Ministries, and otherwise only the values the Member allows to be shared, with "Not
-published" for the others; Administrators and Staff see operational
+a Testing rehearsal's request and any request of a Member whom the Family's
+latest response says cannot participate in any Ministries, and otherwise
+only the values the Member allows to be shared, with "Not published" for
+the others; Administrators and Staff see operational
 contact. The exact rule is the
 [Ministry change summary's](../reports/spec.md#ministry-change-summary).
 A Member the Family added on the form says so, since the details
@@ -11381,8 +11475,11 @@ holds a second comparison that could drift from the review worklist:
 
 - one row per field, with the **Baseline** (the ParishSoft value the Family
   answered from, or nothing for data ParishSoft does not hold) beside the
-  **Family's answer** (its latest live response), and the **Reviewer's
-  value** when a reviewer edited or added one;
+  **Family's answer** (its latest response among the
+  [answers that count now](../reports/spec.md#answers-that-count-now): the
+  current rehearsal's in Testing mode, the live ones otherwise; see
+  [Testing answers in the hub](#testing-answers-in-the-hub)), and the
+  **Reviewer's value** when a reviewer edited or added one;
 - unchanged fields read as unchanged, and each changed field shows its
   change's **stage**, with the stage's word and chip exactly as the
   [pipeline vocabulary](../review-pipeline/spec.md#pipeline-vocabulary)
@@ -11478,6 +11575,42 @@ same icons, selected states, words and dialogs:
   included: the decision's POST records the stream page's own view, whose
   answer is discarded because the hub tab is refetched), and the tab's
   redraw that follows is one more hub view.
+
+### Testing answers in the hub
+
+While the site is in Testing mode and the campaign has an active
+rehearsal, the hub shows that rehearsal's records on every tab: the
+summary and the timeline lines, the Family and Member tabs (census fields
+and Ministry joins and leaves), the Financial stewardship tab and the
+Additional tab, for Staff as for Administrators
+([answers that count now](../reports/spec.md#answers-that-count-now);
+[#3150](https://github.com/epiphany40223/parishkit/issues/3150) slice 1,
+which replaced #1570's Production records only). In Production mode it
+shows live records, as before. The page reads one scope, chosen once per
+view and kept by its in-place reads (a tab panel, the Timeline table's
+re-read, a row action's redraw: one drawn with other answers is refused,
+[answers that count now](../reports/spec.md#answers-that-count-now)), so
+it never mixes the two, and it has no mode control.
+
+- **Notice.** Above the tabs, only while the page shows Testing records, a
+  warning notice (the shared notice) says: "Testing answers: everything on
+  this page comes from the campaign's current Testing rehearsal, and going
+  live deletes it, with every decision made on it. Nothing is written to
+  ParishSoft." It is page-load state, so it reserves no space and moves nothing.
+- **Row actions.** Every tab's Testing rows offer the [row
+  actions](#hub-row-actions) live ones do
+  ([Testing answers on a worklist](../review-pipeline/spec.md#testing-answers-on-a-worklist)).
+- **Financial stewardship tab.** A Testing pledge is read through
+  [Financial stewardship](../reports/spec.md#financial-stewardship-detail)'s
+  own answers-scoped selection, so the tab reads as in Production.
+- **Additional tab.** A Testing response from before frozen migration 0238
+  made no Additional information item, so its own answer shows in the item's
+  place, at To review, with no row action and, after its stage, the reason
+  ([Testing answers on a worklist](../review-pipeline/spec.md#testing-answers-on-a-worklist)).
+- **Empty states** are true in both modes: a Family with no response in the
+  mode shown has not submitted its answers yet.
+- **After go-live** the rehearsal's records are deleted, and the hub shows
+  nothing of them.
 
 ### Family and Member tabs
 
@@ -13915,18 +14048,21 @@ above already follows them.
 Only Admins access the combined log screen. It supports:
 
 - levels DEBUG, INFO, WARNING, ERROR, and CRITICAL with accessible, distinct
-  indicators: one matched, self-hosted icon set (a grey dot for DEBUG, a blue
-  "i", an amber warning triangle, a red cross and a dark red stop sign for
-  CRITICAL) whose shapes,
+  indicators: one matched, self-hosted icon set (a dot for DEBUG, an "i", a
+  warning triangle, a cross and a stop sign for CRITICAL) whose shapes,
   not only their colors, tell the levels apart. Audit records, which have no
-  level, have a purple clipboard icon of their own, also distinct in shape
-  ([#601](https://github.com/epiphany40223/parishkit/issues/601)). The filter
+  level, have a clipboard icon of their own, also distinct in shape
+  ([#601](https://github.com/epiphany40223/parishkit/issues/601)); the
+  [UI spec](../ui/spec.md#which-pages-this-governs) gives each its colour.
+  The filter
   bar's "Show" row is six checkboxes, the five levels and "Audit record", each
   icon beside its word. The table's second column, Level, after Time, shows
   the same icon alone, with its word as screen-reader text and a tooltip, so
-  the column stays narrow. CRITICAL rows are highlighted;
-- a compact filter bar: the six Show choices, type and date range fit in one
-  or two rows at desktop width, and the actor, correlation and campaign
+  the column stays narrow. CRITICAL rows are highlighted: a tint, and their
+  type in bold;
+- a compact filter bar: at desktop width the six Show choices take one row,
+  Activity, type, Search and Ministry the next, and the date range with the
+  two buttons a third; the actor, correlation, campaign and subject
   identifier filters are folded under "Filter by identifier" until one is
   used. The
   page's longer explanation is in its "About this page" panel;

@@ -9,6 +9,7 @@ from .review_work_components import (
     LEADER_GREYED_PATH,
     LEADER_LIMIT_PATH,
     LEADER_PATH,
+    LEADER_TESTING_PATH,
     PATH,
     UNDESIGNATED_PATH,
 )
@@ -303,6 +304,30 @@ def test_a_file_too_large_for_a_pdf_offers_only_xlsx(
     expect(
         page.get_by_role("button", name="Download spreadsheet (XLSX)", exact=True)
     ).to_be_enabled()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.evaluate(axe_source)
+    assert page.evaluate(AXE) == []
+
+
+@pytest.mark.parametrize("width", [320, 1366])
+def test_testing_answers_leave_every_step_usable(
+    page, component_origin, axe_source, width
+):
+    """In Testing (#3151) both Step 1 buttons stay usable: the file holds the
+    rehearsal's requests and says so. Both of Step 2's choices stay usable,
+    with their count; both fit a 320 px phone."""
+    page.set_viewport_size({"width": width, "height": 768})
+    page.goto(component_origin + LEADER_TESTING_PATH)
+    for name in ("Download spreadsheet (XLSX)", "Download PDF"):
+        expect(page.get_by_role("button", name=name, exact=True)).to_be_enabled()
+    choices = page.locator("[data-leader-choice]")
+    expect(choices).to_have_count(2)
+    names = ("Review one at a time", "Review in bulk")
+    for choice, name in zip(choices.all(), names, strict=True):
+        expect(choice).to_contain_text("3 to review")
+        expect(choice.get_by_role("link")).to_have_text(name)
+        box = choice.bounding_box()
+        assert box["x"] >= 0 and box["x"] + box["width"] <= width
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.evaluate(axe_source)
     assert page.evaluate(AXE) == []

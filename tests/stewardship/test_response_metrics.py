@@ -22,6 +22,7 @@ from parishkit.stewardship.reports.response_metrics import (
     ResponseScope,
     activity_series,
     bucket_start,
+    counted_scope,
     response_metrics,
     stage_counts,
 )
@@ -172,6 +173,22 @@ def test_scope_names_production_or_one_rehearsal():
         ResponseScope(campaign, "live")
     with pytest.raises(TypeError):
         ResponseScope(str(campaign))
+
+
+@pytest.mark.parametrize("site", ["production", "testing"])
+@pytest.mark.parametrize("rehearsal", [False, True])
+def test_the_answers_that_count_now_are_one_scope(site, rehearsal):
+    """The shared rule (#3151): in Testing mode with an active rehearsal, that
+    rehearsal's Testing answers; in every other case, the live ones with no
+    epoch. Never a mix: the scope is one mode and at most one epoch."""
+    campaign, epoch = uuid4(), uuid4()
+    scope = counted_scope(campaign, site, epoch if rehearsal else None)
+    if site == "testing" and rehearsal:
+        assert scope == ResponseScope(campaign, "testing", epoch)
+        assert scope.response_mode == "test" and scope.mail_mode == "testing"
+    else:
+        assert scope == ResponseScope(campaign)
+        assert scope.response_mode == "live" and scope.rehearsal_epoch_id is None
 
 
 def test_inputs_are_checked_before_any_database_read():

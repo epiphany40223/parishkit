@@ -19,10 +19,14 @@ from parishkit.stewardship.campaigns.production_models import (
     ProductionTransitionRequest,
 )
 from parishkit.stewardship.campaigns.production_storage import _status
-from parishkit.stewardship.campaigns.work_locks import work_transaction
+from parishkit.stewardship.campaigns.work_locks import (
+    lock_campaign_exports,
+    work_transaction,
+)
 from parishkit.stewardship.deployment import DeploymentProfile, _origin
 from parishkit.stewardship.observability import current_correlation
 from parishkit.stewardship.origin_check import check_public_origin
+from parishkit.stewardship.reports.export_services import cancel_testing_exports
 from parishkit.stewardship.storage import StaleRecordError, StorageInvariantError
 from parishkit.stewardship.web.refusals import load_preview, return_link
 
@@ -117,6 +121,9 @@ def start_cleanup(
     replay begins nothing more. The local seeding tool starts cleanup
     without one: its draft already has its links, and it confirms at once.
 
+    Exports still being made from Testing answers are cancelled in the same
+    transaction (``cancel_testing_exports``), so none holds go-live up.
+
     The preview's five-minute lifetime (``_load``) bounds how old its DNS
     and origin proof may be when the preview comes straight from
     ``verify_preview`` (the local seeding tool). The Go live page's Start
@@ -145,6 +152,9 @@ def start_cleanup(
     ):
         raise ValueError("Invalid go-live preview.")
     with work_transaction():
+        # No export of Testing answers is made between the inventory read
+        # below and the gate that stops them (#3151); before any row lock.
+        lock_campaign_exports(campaign_id)
         # Waiting for another operation's lock must not take a preview past
         # its lifetime (which, for Start go-live's re-signed preview, is not
         # its DNS proof: its Apply re-ran that check just before).
@@ -210,6 +220,9 @@ def start_cleanup(
                 and live.mode == "testing"
             )
 
+        # Before the gate closes, which refuses a cancellation: the exports
+        # still being made from Testing answers, which cleanup deletes (#3151).
+        cancel_testing_exports(campaign_id, actor.identity)
         status = begin_cleanup(
             campaign_id=campaign_id,
             request_key=UUID(binding["key"]),

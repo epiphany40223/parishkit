@@ -73,13 +73,13 @@ def form_presentation(form):
     )
     census = "census" in form.inputs.modules
     census_prior = census_submission(prior) if census else None
-    # A live form drawn as the reviewed form (#1705) draws each item from
+    # A form drawn as the reviewed form (#1705) draws each item from
     # the shown items its baseline recorded; every other form keeps the
     # Effective-value merge of the Family's own answers.
     reviewed = baseline.shown_items if baseline.reviewed_view else None
     census_shown = entries_of(reviewed, CENSUS) if census else []
     # The census fields drawn with a change the parish added (#2008), which
-    # the browser marks "Added by the parish"; never on a Testing form.
+    # the browser marks "Added by the parish".
     additions = census_additions(census_shown)
     added = frozenset(
         key

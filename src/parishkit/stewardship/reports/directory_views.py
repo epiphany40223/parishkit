@@ -258,12 +258,12 @@ def directory(request, campaign_id):
         shows_codes = codes(principal)
         if not shows_codes and parameters.get("exact_code"):
             raise role_denied(Capability.FAMILY_CODES)
-        # Whose responses are read follows the site's mode (#2324), for
-        # Administrators only (``shown_mode``): an old link's or form's mode
-        # is refused, as an unknown field is.
+        # Whose responses are read are the answers that count now (#2324,
+        # #3151, ``shown_mode``), for every reader: an old link's or form's
+        # mode is refused, as an unknown field is.
         if "mode" in parameters:
             raise ValueError("The directory's mode follows the site's mode.")
-        mode = shown_mode(campaign_id, principal)
+        mode = shown_mode(campaign_id)
         postal = mailing_option(parameters)
         # The selection pages 50 rows at a time, so that is the only size.
         pop_page_size(parameters, (PAGE_SIZE,), default=PAGE_SIZE)
@@ -275,7 +275,6 @@ def directory(request, campaign_id):
             refusal = error
             query = DirectoryQuery.parse({"sort": error.query.sort})
         query = query.in_mode(mode)
-        admit_mode(principal, query.mode)
         admit_report_read(campaign_id)
         _audit(
             principal,
@@ -318,7 +317,8 @@ def directory(request, campaign_id):
                 shows_codes and not codes(current)
             ):
                 raise PermissionError("Directory access changed.")
-            admit_mode(current, query.mode)
+            # The mode read before the guard still holds (#3151).
+            admit_mode(campaign_id, query.mode)
             admit_report_read(campaign_id)
 
         def content():

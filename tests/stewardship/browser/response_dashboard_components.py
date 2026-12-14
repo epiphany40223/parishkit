@@ -61,7 +61,10 @@ def components(context, admin):
     responses = {}
     with using("us_long"):
         for path, (value, testing) in pages.items():
-            shaped = page_context(query, value, testing=testing)
+            # An ended rehearsal's page could read nothing at all.
+            shaped = page_context(query, value, testing=testing, read=bool(value))
+            if value is None:
+                shaped |= {"participation_unavailable": True}
             responses[path] = (
                 "text/html",
                 render_to_string(

@@ -39,6 +39,7 @@ from parishkit.stewardship.web.review_worklist import NOT_SEEN
 
 from ..financial_factory import record
 from ..source_samples import TODAY
+from .earlier_guards import put_back_delete_guards
 from .response_builders import response_source
 from .source_builders import permit, promote, running_source_task
 from .task_logins import task_login
@@ -516,7 +517,7 @@ def test_the_mark_guard_refuses_a_known_mark_without_an_amount(
 def test_the_migration_check_refuses_the_old_pledge_review_guard(response_service):
     """0134's DO block refuses to commit while 0127's guard, which admits no
     mark amount, is installed, and passes over 0134's own guards (0135,
-    #1747, replaces both since)."""
+    #1747, replaces both since, and 0232, #3151, moves their DELETE)."""
     from pathlib import Path
 
     root = Path(__file__).resolve().parents[3] / "src/parishkit/stewardship/schema"
@@ -533,6 +534,7 @@ def test_the_migration_check_refuses_the_old_pledge_review_guard(response_servic
 
     block = new[new.index("DO $check$") :]
     with transaction.atomic(), connection.cursor() as cursor:
+        put_back_delete_guards(cursor)
         cursor.execute(guard(new, "stewardship_pledge_refresh_check_guard_v1"))
         cursor.execute(guard(old, "stewardship_pledge_review_guard_v1"))
         with pytest.raises(DatabaseError, match="mark's pledge"), transaction.atomic():

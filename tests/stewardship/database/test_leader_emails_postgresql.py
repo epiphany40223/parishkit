@@ -18,7 +18,9 @@ from uuid import uuid4
 
 import pytest
 from django.db import DatabaseError, IntegrityError, connection, transaction
+from django.urls import reverse
 
+from parishkit.stewardship.accounts.leader_email_views import emailed_since
 from parishkit.stewardship.accounts.leader_emails import (
     LeaderEmailsChanged,
     LeaderEmailsRefused,
@@ -28,6 +30,7 @@ from parishkit.stewardship.accounts.leader_emails import (
 )
 from parishkit.stewardship.accounts.policy_models import PortalUser
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
+from parishkit.stewardship.accounts.sessions import database_now
 from parishkit.stewardship.accounts.user_changes import plan_changes
 from parishkit.stewardship.audit.models import AuditContext, AuditEvent
 from parishkit.stewardship.campaigns.work_locks import work_transaction
@@ -71,6 +74,8 @@ pytestmark = pytest.mark.django_db(transaction=True)
 
 ORIGIN = "https://portal.example.org"
 EMAILS = "/admin/users/leader-emails/"
+# The Users page's Email leaders tab (#3146).
+EMAILS_TAB = USERS + "?tab=emails"
 # Ticking every leader the Testing and Production fixtures create.
 EVERYONE = {"email": ["ann@example.org", "both@example.org"]}
 # The Ministry leader users each deployment adds (the leader Members
@@ -741,7 +746,7 @@ def test_a_changed_testing_recipient_cancels_a_prepared_email(testing):
     assert LeaderEmailCohort.objects.count() == 1
     assert not OperationalLog.objects.filter(level="ERROR").exists()
     with web():
-        section = region(browser.get(USERS).content.decode())
+        section = region(browser.get(EMAILS_TAB).content.decode())
     assert section.count("Cancelled: the mode or Testing recipient changed") == 1
 
 
@@ -759,6 +764,50 @@ def test_a_mode_change_before_preparation_cancels_the_request(production):
     assert TaskRun.objects.get(pk=identifier).state == "cancelled"
     assert not LeaderEmailCohort.objects.exists()
     assert not OutboxMessage.objects.filter(purpose="leader_email").exists()
+
+
+def last_emailed(*addresses):
+    """Each address's Last emailed label, "" once a request that counts emailed it."""
+    rows = leader_rows(
+        [{"email": one, "name": one, "role": "ministry_leader"} for one in addresses]
+    )
+    return [
+        str(row["emailed_label"]) if row["last_emailed"] is None else "" for row in rows
+    ]
+
+
+def test_last_emailed_leaves_out_testing_emails_in_production(testing):
+    """A leader email sent in Testing went to the Testing recipient, so in
+    Production the leader reads Never, and an import's email step need not
+    warn of a resend; the email itself stays on Sent mail, marked Testing."""
+    store, browser = testing
+    start = database_now()
+    rows = prepared(store, ["ann@example.org"])
+    leaders = ("ann@example.org", "both@example.org")
+    assert last_emailed(*leaders) == ["", "Never"]
+    assert emailed_since(["ann@example.org"], start)
+    seed("UPDATE stewardship_system_configuration SET mode='production'")
+    assert last_emailed(*leaders) == ["Never", "Never"]
+    assert not emailed_since(["ann@example.org"], start)
+    message = rows["ann@example.org"].outbox
+    with web():
+        section = region(browser.get(EMAILS_TAB).content.decode())
+        sent = browser.get(reverse("admin:delivery", args=[message.pk]))
+    assert "data-local-instant data-compact" not in section.split("<tbody>")[1]
+    assert sent.status_code == 200 and "Testing" in sent.content.decode()
+
+
+def test_last_emailed_leaves_out_production_emails_in_testing(production):
+    """Last emailed counts the current mode's requests only, the other way too."""
+    _harness, _browser = production
+    recorded(["leader-9@example.org"])
+    assert last_emailed("leader-9@example.org") == [""]
+    seed(
+        "UPDATE stewardship_system_configuration SET mode='testing', "
+        "testing_recipient=%s",
+        "tester@example.org",
+    )
+    assert last_emailed("leader-9@example.org") == ["Never"]
 
 
 def test_pause_holds_a_prepared_email_until_resume(production):
@@ -1182,7 +1231,7 @@ def test_the_scheduler_sees_no_address(testing):
 
 
 def region(body):
-    """The Email Ministry leaders section of the Users page."""
+    """The Email Ministry leaders table of the Users page's Email leaders tab."""
     start = body.index('<section id="emails-table"')
     return body[start : body.index("</section>", start)]
 
@@ -1191,7 +1240,7 @@ def test_the_users_page_reviews_and_applies_the_emails(testing):
     """The section lists the leaders; Email selected reviews; Apply records once."""
     store, browser = testing
     with web():
-        response = browser.get(USERS)
+        response = browser.get(EMAILS_TAB)
     assert response.status_code == 200
     # The help names the page that lists these emails, Sent mail (#2102).
     assert "Sent mail lists these emails too." in response.content.decode()
@@ -1219,7 +1268,7 @@ def test_the_users_page_reviews_and_applies_the_emails(testing):
         "both@example.org",
     ]
     with web():
-        listed = region(browser.get(USERS).content.decode())
+        listed = region(browser.get(EMAILS_TAB).content.decode())
     assert "Still sending (queued)" in listed
     # A tampered review is refused.
     with web():

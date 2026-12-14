@@ -9,7 +9,8 @@ functions:
 
 - ``leader_rows`` adds each Ministry leader user's Last emailed outcome to
   the Users page's own user rows, from the recipient rows' addresses and
-  their outbox messages' states, never their content.
+  their outbox messages' states, never their content. It counts only the
+  requests made in the site's current mode (``counted_requests``).
 - ``read_facts`` reads every Ministry leader user's campaign Ministries and
   open request counts through the ``stewardship_leader_emails_v1`` definer,
   which answers only a live Administrator session, takes no address and
@@ -48,6 +49,7 @@ from parishkit.stewardship.jobs.models import TaskRun
 from parishkit.stewardship.observability import current_correlation
 from parishkit.stewardship.web.tables import Sorting
 
+from .runtime_models import SystemConfiguration
 from .user_changes import LOOKUP_REFUSED
 
 # The only role these emails go to (Administrator decision on #1592).
@@ -87,20 +89,32 @@ class LeaderEmailsChanged(Exception):
     """What Apply would record differs from what was reviewed; nothing is."""
 
 
+def counted_requests():
+    """The leader email requests made in the site's current mode (#3151).
+
+    Once the site is in Production, an email sent in Testing is not counted:
+    it went to the Testing recipient, so the leader was never emailed.
+    """
+    return LeaderEmailRequest.objects.filter(
+        mode__in=SystemConfiguration.objects.values("mode")
+    )
+
+
 def leader_rows(rows):
     """The Ministry leader users of the Users page's rows, with Last emailed.
 
     ``rows`` are ``user_reads.user_list``'s. Each result adds
-    ``last_emailed`` (when the latest request that emailed the address was
-    applied, or None) and ``emailed_label``: that email's delivery state in
-    Sent mail's words, "Still sending (queued)" while the request is not
-    prepared yet, ``SUPERSEDED`` when its preparation was cancelled because
-    the mode or Testing recipient changed, or "Never". Two queries: every
-    request's addresses, newest first (one row per Apply, so the table stays
-    small) and whether its preparation Task was cancelled, and the latest
-    requests' recipient rows with their messages' states. A leader user with
-    no Name (such as one converted from an older sign-in rule) is listed
-    under their email instead, so the table never hides them silently.
+    ``last_emailed`` (when the latest of ``counted_requests`` that emailed
+    the address was applied, or None) and ``emailed_label``: that email's
+    delivery state in Sent mail's words, "Still sending (queued)" while the
+    request is not prepared yet, ``SUPERSEDED`` when its preparation was
+    cancelled because the mode or Testing recipient changed, or "Never".
+    Two queries: those requests' addresses, newest first (one row per Apply,
+    so the table stays small) and whether its preparation Task was
+    cancelled, and the latest requests' recipient rows with their messages'
+    states. A leader user with no Name (such as one converted from an older
+    sign-in rule) is listed under their email instead, so the table never
+    hides them silently.
     """
     leaders = [
         row | {"name": row["name"] or row["email"]}
@@ -113,7 +127,8 @@ def leader_rows(rows):
         task_type=TASK_TYPE, domain_request_id=OuterRef("pk"), state="cancelled"
     )
     for request in (
-        LeaderEmailRequest.objects.annotate(cancelled=Exists(cancelled))
+        counted_requests()
+        .annotate(cancelled=Exists(cancelled))
         .order_by("-created_at", "-pk")
         .values("id", "created_at", "addresses", "cancelled")
     ):

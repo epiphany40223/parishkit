@@ -94,13 +94,15 @@ def funnel_metrics():
     )
 
 
-def page_context(query=None, funnel=..., *, testing=False, value=None):
+def page_context(query=None, funnel=..., *, testing=False, value=None, read=True):
     """The context the view gives the template, from synthetic values.
 
     ``funnel`` is the mode's metrics (None: the rehearsal ended while the
     page was read; by default the chart tests' metrics). ``testing`` is a
-    site in Testing mode with a rehearsal (#2324). A Production page also
-    carries the statistics, the daily chart and table, and the export.
+    site in Testing mode with a rehearsal (#2324), whose export form names
+    the rehearsal instead of a stored calculation (#3151). With ``read``
+    False the statistics and the daily chart could not be read: the funnel
+    alone, for the caller to say why.
     """
     query = query or ReportQuery()
     value = value or document()
@@ -116,6 +118,7 @@ def page_context(query=None, funnel=..., *, testing=False, value=None):
         "campaign": campaign,
         "query": query,
         "testing": testing,
+        "rehearsal": UUID(int=11) if testing else None,
         "metrics": None,
         "scope_choice_label": SCOPE_CHOICE_LABEL,
         "scope_labels": SCOPE_LABELS,
@@ -124,7 +127,7 @@ def page_context(query=None, funnel=..., *, testing=False, value=None):
     funnel = metrics() if funnel is ... else funnel
     if funnel is not None:
         context |= funnel_panels(funnel)
-    if testing:
+    if not read:
         return context
     presented = participation_table_context(chart)
     return context | {

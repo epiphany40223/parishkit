@@ -38,7 +38,6 @@ from .test_exact_export_liveness_postgresql import abandon, ordinary_current
 from .test_exact_export_recovery_postgresql import interrupt_build
 from .test_exact_exports_postgresql import request_exact, run_exact
 from .test_fact_tasks_postgresql import execute, pause_past_retry
-from .test_family_mail_preparation_postgresql import family_mail  # noqa: F401
 from .test_policy_postgresql import user
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -359,15 +358,15 @@ def due_now(root):
 
 
 def test_report_email_returning_while_report_facts_owns_its_generation(
-    family_mail,  # noqa: F811
-    monkeypatch,
+    live_response_service, monkeypatch
 ):
     """A real report email whose capture crashed mid-build waits out a
     retry; report_facts takes its generation over and is still building it
     when the email comes due again. The email's capture then waits (a
     retry that counts as an attempt) and leaves the generation with
     report_facts; once report_facts finishes, the email's next attempt
-    reuses that same ready generation."""
+    reuses that same ready generation. (In Production: a Testing email
+    builds no generation, #3151.)"""
     from parishkit.stewardship.accounts.reports_conversion import converted_values
     from parishkit.stewardship.reports import materialization
     from parishkit.stewardship.reports.report_email_models import (
@@ -384,7 +383,7 @@ def test_report_email_returning_while_report_facts_owns_its_generation(
         """Stop the calculation after its claim step, leaving the lease live."""
         raise RuntimeError("synthetic calculation interruption")
 
-    harness = family_mail
+    harness = live_response_service
     with campaign_clock(DAILY_INSTANT):
         values = converted_values(
             {

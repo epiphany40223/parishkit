@@ -8,6 +8,7 @@ reads are covered by ``database/test_hub_streams_postgresql.py``.
 """
 
 from datetime import timedelta
+from uuid import UUID
 
 from django.template.loader import render_to_string
 
@@ -178,6 +179,35 @@ def test_the_last_tab_stages_each_yes_and_the_current_item():
     assert [row.label for row in tab.subject.rows] == [
         "Cannot attend Mass or prayer services"
     ]
+
+
+EPOCH = UUID(int=7)
+
+
+def test_a_testing_response_shows_its_own_additional_information():
+    """A Testing response from before migration 0238 made no Additional
+    information item (#3151), so its own answer shows in the item's place, To
+    review, with no item id to act on; a live response's answer without an
+    item stays "None given", as before, and a Testing one without an answer
+    too."""
+    members = shape(ANSWERS, NAMES, ROWS).members
+    row = other(answer="Please call")
+    tab = other_tab(row, members, ministry=False, information=True, epoch=EPOCH)
+    (information,) = [
+        r
+        for r in tab.subject.changed
+        if r.label != "Cannot attend Mass or prayer services"
+    ]
+    assert (information.label, information.answer, information.stage_label) == (
+        "Additional information",
+        "Please call",
+        "To review",
+    )
+    assert tab.item is None and not information.item_id
+    live = other_tab(row, members, ministry=False, information=True)
+    assert live.subject.rows[-1].answer == "None given"
+    empty = other_tab(other(), members, ministry=False, information=True, epoch=EPOCH)
+    assert empty.subject.rows[-1].answer == "None given"
 
 
 def render(tab, **options):
@@ -356,7 +386,7 @@ def test_only_a_member_with_no_response_skips_the_ministry_read(monkeypatch):
     monkeypatch.setattr(
         timeline_views,
         "read_member_ministry",
-        lambda campaign_id, family_id, entity: calls.append(entity) or (),
+        lambda campaign_id, family_id, entity, scope=None: calls.append(entity) or (),
     )
     campaign = SimpleNamespace(
         pk=CAMPAIGN.pk,

@@ -23,6 +23,7 @@ from parishkit.stewardship.campaigns.credential_models import RehearsalEpoch
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.observability import Event
 from parishkit.stewardship.reports import workspace_views
+from parishkit.stewardship.reports.response_metrics import ResponseScope
 
 from ..policy_factory import address
 from .auth_builders import signed_in, unguarded
@@ -63,10 +64,10 @@ def test_dashboard_follows_the_site_mode_for_admin_and_staff(
     caplog,
 ):
     """The site's mode decides whose responses are shown (#2324): Testing
-    mode with a rehearsal shows it to an Administrator, Production mode (or
-    no rehearsal) the live responses; Staff always see the live responses,
-    since Testing stays for Administrators only (#477). A ``mode`` in the
-    address is refused, and every view is audited."""
+    mode with a rehearsal shows it, Production mode (or no rehearsal) the
+    live responses, to Staff as to an Administrator (#3151; Testing was for
+    Administrators only before, #477). A ``mode`` in the address is
+    refused, and every view is audited."""
     harness, epoch = funnel
     open_form(harness)
     respond(harness)
@@ -112,8 +113,10 @@ def test_dashboard_follows_the_site_mode_for_admin_and_staff(
         assert response.status_code == 200
         assert tiles(body) == [0, 1, 1, 1, 1]
         assert b"never counted in Production" in body
-        # The Production-only panels are left out, saying why.
-        assert b'id="production-only"' in body
+        # The rehearsal's statistics and chart are read too (#3151); the
+        # fixture's inputs give none, and nothing prepares them meanwhile.
+        assert b'id="production-unavailable"' in body
+        assert b"Reload the page to try again." in body
         assert b'aria-label="Population"' not in body
         # An old bookmark's activity grain still loads, and is ignored.
         response, body = get(admin, route + "?grain=day")
@@ -125,7 +128,8 @@ def test_dashboard_follows_the_site_mode_for_admin_and_staff(
         ).count()
         == 3
     )
-    # Staff never see the rehearsal (#477), in Testing mode too.
+    # Staff see the rehearsal in Testing mode too (#3151), as an
+    # Administrator does.
     store = auth_service.store
     staff = address("staff@example.org", roles=("staff",))
     assert (
@@ -142,9 +146,8 @@ def test_dashboard_follows_the_site_mode_for_admin_and_staff(
     assert login.status_code == 302
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
         response, body = get(browser, route)
-        assert response.status_code == 200 and tiles(body) == [0, 0, 0, 0, 0]
-        assert b"never counted in Production" not in body
-        assert b'id="production-unavailable"' in body
+        assert response.status_code == 200 and tiles(body) == [0, 1, 1, 1, 1]
+        assert b"never counted in Production" in body
         assert get(browser, route + "?mode=testing")[0].status_code == 400
     # With the rehearsal ended, Testing mode shows the live responses.
     RehearsalEpoch.objects.filter(pk=epoch).update(
@@ -156,6 +159,21 @@ def test_dashboard_follows_the_site_mode_for_admin_and_staff(
         assert tiles(body) == [0, 0, 0, 0, 0]
         assert b"never counted in Production" not in body
         assert b'id="production-unavailable"' in body
+        # A load that read Testing before its read guard and finds the
+        # rehearsal ended inside it (go-live holds the campaign's lock
+        # meanwhile) is the report-unavailable page, never the access
+        # refusal: a reload draws Production (#3151 review).
+        counted = workspace_views.counted_now
+        ended = ResponseScope(harness.campaign.pk, "testing", epoch)
+        monkeypatch.setattr(workspace_views, "counted_now", lambda campaign: ended)
+        caplog.clear()
+        response, body = get(admin, route)
+        assert response.status_code == 503
+        assert b"Access unavailable" not in body
+        assert not any(
+            record.msg == Event.REPORT_SHAPING_FAILED for record in caplog.records
+        )
+        monkeypatch.setattr(workspace_views, "counted_now", counted)
         # A fault while shaping the page is the report's 503, not a 400 about
         # the reader's options, and the view is audited as failed.
         monkeypatch.setattr(workspace_views, "funnel_panels", broken)

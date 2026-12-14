@@ -278,7 +278,7 @@ def test_filters_refused_at_their_field(auth_service, google):
         assert '<ul class="errorlist" id="log-filters_error"><li>Enter a whole' in body
         # The message is in the gate's hint row, which keeps its size.
         assert (
-            '<div class="log-filter-messages"><p class="help" id="log-filter-hint"'
+            '<div class="hint-row-messages"><p class="help" id="log-filter-hint"'
             ' data-complete-hint="reserve"></p><div class="field-error-line">'
             '<span class="field-error-size" aria-hidden="true">Enter a whole Through'
         ) in body

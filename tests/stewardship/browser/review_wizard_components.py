@@ -65,6 +65,8 @@ from .timeline_components import HOME_CHANGE
 START_PATH = "/review-wizard"
 LEADER_START_PATH = "/review-wizard-leader"
 SINGLE_START_PATH = "/review-wizard-single"
+TESTING_START_PATH = "/review-wizard-testing"
+TESTING_PAGE_PATH = "/review-wizard-testing-page"
 PAGE_PATHS = ("/review-wizard-1", "/review-wizard-2", "/review-wizard-3")
 GREYED_CARD_PATH = "/review-wizard-card-greyed"
 NO_CARD_PATH = "/review-wizard-card-none"
@@ -389,6 +391,22 @@ def components(context, admin):
             ),
         ),
     }
+    # While Testing answers count (#3151): the start page, and a run page as
+    # a Ministry leader sees it.
+    pages[TESTING_START_PATH] = (
+        "text/html",
+        render_to_string(
+            "stewardship/review-wizard-start.html",
+            base | start_context() | {"testing": True},
+        ),
+    )
+    pages[TESTING_PAGE_PATH] = (
+        "text/html",
+        render_to_string(
+            "stewardship/review-wizard-page.html",
+            base | page_context(1) | {"testing": True, "leader": True},
+        ),
+    )
     # A leader's start page has the leader's own menu.
     _configuration, leader_chrome = chrome(admin, LEADER, {})
     pages[LEADER_START_PATH] = (

@@ -43,23 +43,12 @@ from .money import MoneyAmount
 from .participation import ParticipationDay
 
 
-def _current_families(record, families):
-    """Use the protected generation's permanent source pin, including in READ ONLY.
+def eligible_families(source_id, families):
+    """The campaign Families ``source_id`` selects, by their record ids.
 
-    Both callers own this generation: construction holds its building lease/row
-    and verification holds its read lock. SQL forbids releasing a fact input
-    pin while that generation exists, so source compaction cannot remove these
-    memberships. A second FOR SHARE source lock would reject read-only guards.
+    ``families`` are the campaign's Family rows (``id``, ``family_duid``).
+    The caller protects the snapshot's memberships from compaction.
     """
-    source_id = record.source_id
-    if not SourceSnapshotPin.objects.filter(
-        snapshot_id=source_id,
-        parent_kind="facts",
-        parent_id=record.pk,
-        snapshot__state="promoted",
-        snapshot__compacted_at__isnull=True,
-    ).exists():
-        raise FactUnavailable("Fact population input protection is unavailable.")
     by_duid = {row["family_duid"]: row["id"] for row in families}
     selected = set()
     for key, canonical in (
@@ -91,6 +80,26 @@ def _current_families(record, families):
     return frozenset(selected)
 
 
+def _current_families(record, families):
+    """Use the protected generation's permanent source pin, including in READ ONLY.
+
+    Both callers own this generation: construction holds its building lease/row
+    and verification holds its read lock. SQL forbids releasing a fact input
+    pin while that generation exists, so source compaction cannot remove these
+    memberships. A second FOR SHARE source lock would reject read-only guards.
+    """
+    source_id = record.source_id
+    if not SourceSnapshotPin.objects.filter(
+        snapshot_id=source_id,
+        parent_kind="facts",
+        parent_id=record.pk,
+        snapshot__state="promoted",
+        snapshot__compacted_at__isnull=True,
+    ).exists():
+        raise FactUnavailable("Fact population input protection is unavailable.")
+    return eligible_families(source_id, families)
+
+
 def _load_calculation(record):
     """Detach only required input columns while the caller protects this generation.
 
@@ -102,8 +111,23 @@ def _load_calculation(record):
     generation recorded when it was created, so verification recalculates
     exactly what was built however later reviews change.
     """
-    inputs = fact_inputs(record)
-    edits = pledge_edits(record)
+    return calculation(
+        fact_inputs(record),
+        pledge_edits(record),
+        answers={"mode": "live"},
+        current=lambda families: _current_families(record, families),
+    )
+
+
+def calculation(inputs, edits, *, answers, current, start=None):
+    """The detached calculation of ``inputs``, whoever's responses it counts.
+
+    ``answers`` are the filters of the responses counted: the live ones for
+    a stored generation, a rehearsal's for a Testing report email, which
+    stores none (``testing_figures``, #3151). ``current`` reads the current
+    scope's Families from the campaign's Family rows, and ``start`` is the
+    first day when it isn't the campaign's.
+    """
     projection = CampaignConfiguration.objects.get(pk=inputs.timezone_configuration_id)
     source = SourceSnapshot.objects.only(
         "id", "organization_id", "state", "generation", "promoted_at"
@@ -125,10 +149,8 @@ def _load_calculation(record):
             "id", "family_duid", "first_eligible_at", "first_eligible_source_generation"
         )
     )
-    current = (
-        _current_families(record, families)
-        if inputs.population_scope == "current"
-        else frozenset()
+    selected = (
+        current(families) if inputs.population_scope == "current" else frozenset()
     )
     responses = tuple(
         LiveResponse(
@@ -145,13 +167,13 @@ def _load_calculation(record):
         )
         for family, sequence, instant, amount in Submission.objects.filter(
             campaign_id=inputs.campaign_id,
-            mode="live",
+            **answers,
             campaign_sequence__lte=inputs.submission_watermark,
         ).values_list("family_id", "campaign_sequence", "submitted_at", "annual_pledge")
     )
     return Calculation(
         inputs.population_scope,
-        projection.start_date,
+        projection.start_date if start is None else start,
         projection.end_date,
         inputs.through_date,
         projection.timezone,
@@ -167,7 +189,7 @@ def _load_calculation(record):
             )
             for row in families
         ),
-        current,
+        selected,
         responses,
     )
 
