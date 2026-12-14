@@ -334,7 +334,7 @@ def test_a_refused_login_is_told_apart_from_an_offline_database():
 def test_a_schema_mismatch_is_silent(uploader, monkeypatch):
     """Not on this image's schema (mid-upgrade): a quiet exit."""
 
-    def mismatch():
+    def mismatch(**options):
         raise uploader_commands.Quiet("schema")
 
     monkeypatch.setattr(uploader_commands, "_schema_current", mismatch)
@@ -342,6 +342,76 @@ def test_a_schema_mismatch_is_silent(uploader, monkeypatch):
     assert run_upload(uploader.configuration, require_digest=DIGEST) == {
         "state": "schema"
     }
+
+
+@pytest.mark.parametrize(
+    ("options", "upgrade"),
+    [
+        ({}, False),
+        ({"wait_seconds": 1}, False),
+        ({"require_digest": DIGEST}, True),
+        ({"require_digest": DIGEST, "wait_seconds": 1}, True),
+    ],
+    ids=["cron", "wait-lock", "require-digest", "both"],
+)
+def test_only_the_upgrades_copy_reads_the_backups_schema_rule(
+    uploader, monkeypatch, options, upgrade
+):
+    """Both schema checks use the backup's rule only for --require-digest (#3191)."""
+    seen = []
+
+    def check(*, upgrade=False):
+        uploader.calls.append("schema")
+        seen.append(upgrade)
+
+    monkeypatch.setattr(uploader_commands, "_schema_current", check)
+    uploader.pending = [("set", DIGEST, None)]
+    run_upload(uploader.configuration, **options)
+    # Once before the destination, once again under the interlock.
+    assert seen == [upgrade, upgrade]
+
+
+@pytest.mark.parametrize(
+    ("upgrade", "rule"),
+    [(False, "require_current_schema"), (True, "require_backup_schema")],
+)
+def test_the_schema_check_is_the_named_rule_and_a_refusal_is_quiet(
+    monkeypatch, upgrade, rule
+):
+    """The pass reads exactly one runtime_database rule; its refusal is ``schema``."""
+    from parishkit.stewardship import runtime_database
+
+    used = []
+
+    def refuse(name):
+        """A rule that records its use and refuses as a pending schema does."""
+
+        def check():
+            used.append(name)
+            raise ConfigError(
+                "Database migrations do not match this application image."
+            )
+
+        return check
+
+    for name in ("require_current_schema", "require_backup_schema"):
+        monkeypatch.setattr(runtime_database, name, refuse(name))
+    with pytest.raises(uploader_commands.Quiet) as stop:
+        uploader_commands._schema_current(upgrade=upgrade)
+    assert stop.value.state == "schema"
+    assert used == [rule]
+
+
+def test_the_backups_schema_rule_is_the_users_swap_relaxation(monkeypatch):
+    """The backup's rule is the current-schema check admitting the swap's closure."""
+    from parishkit.stewardship import runtime_database
+
+    calls = []
+    monkeypatch.setattr(
+        runtime_database, "require_current_schema", lambda **kw: calls.append(kw)
+    )
+    runtime_database.require_backup_schema()
+    assert calls == [{"users_swap_pending": True}]
 
 
 def test_a_future_named_copy_warns_on_a_pass_with_work_only(uploader, monkeypatch):

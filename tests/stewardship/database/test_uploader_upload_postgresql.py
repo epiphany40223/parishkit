@@ -11,16 +11,18 @@ the interlock are stand-ins (the interlock's use is recorded).
 
 import json
 import logging
+from contextlib import contextmanager
 from datetime import UTC, timedelta
 from types import SimpleNamespace
 
 import pytest
-from django.db import transaction
+from django.db import connection, transaction
 
 from parishkit.config import ConfigError
 from parishkit.stewardship import (
     backup_offsite,
     observability,
+    runtime_database,
     startup_interlock,
     uploader_boundaries,
     uploader_commands,
@@ -402,3 +404,92 @@ def test_smoke_send_copies_only_a_set_its_row_binds(uploader):
         pytest.raises(ConfigError, match="not bound"),
     ):
         _bound_newest(uploader.backups)
+
+
+@contextmanager
+def one_pending(*, in_closure):
+    """One leaf migration's record removed, as a deploy that stopped before it.
+
+    ``in_closure`` picks a leaf in the users swap's closure (the swap and
+    everything that depends on it: nearly every migration since the swap)
+    or one outside it. Only Django's record goes: the
+    schema objects stay, so every read the passes make still works. The
+    record is put back afterwards (a transactional test's flush leaves
+    ``django_migrations`` alone).
+    """
+    from django.db.migrations.loader import MigrationLoader
+
+    graph = MigrationLoader(connection).graph
+    closure = runtime_database.users_swap_closure(graph)
+    # A migration nothing depends on, in any app, so the history stays
+    # consistent (an app's leaf may still be another app's dependency).
+    key = next(
+        key
+        for key in sorted(graph.leaf_nodes())
+        if not graph.node_map[key].children and (key in closure) is in_closure
+    )
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "DELETE FROM django_migrations WHERE app=%s AND name=%s RETURNING applied",
+            list(key),
+        )
+        (applied,) = cursor.fetchone()
+    try:
+        yield
+    finally:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "INSERT INTO django_migrations (app, name, applied) "
+                "VALUES (%s, %s, %s)",
+                [*key, applied],
+            )
+
+
+@pytest.mark.parametrize("in_closure", [True, False], ids=["in", "outside"])
+def test_the_upgrades_copy_admits_exactly_what_its_backup_admits(
+    uploader, monkeypatch, capsys, in_closure
+):
+    """A repeated upgrade's step 1 on a half-applied chain (#3191).
+
+    The real schema checks, each as its own login: the scheduled backup and
+    the ``--require-digest`` copy both admit a pending migration in the
+    users swap's closure, and both refuse one outside it. The cron copy
+    still needs the current schema either way, so it stays silent.
+    """
+    from parishkit.stewardship.cli import main
+
+    from .test_backup_postgresql import FACTS, backup_login
+    from .test_users_swap_postgresql import backup_command
+
+    def run_backup(configuration, *, record, migrations, recipient):
+        """Record one run; the set itself is ``bound_set``'s below."""
+        with transaction.atomic():
+            started = database_now()
+        record(started_at=started, **FACTS)
+        return {
+            "database": {"plaintext_bytes": 1},
+            "files": {"plaintext_bytes": 1},
+            "recipient_fingerprint": FACTS["recipient_fingerprint"],
+        }
+
+    backup_command(monkeypatch, run_backup)
+    directory = bound_set(uploader, timedelta(minutes=10))
+    digest = backup_offsite._digest(directory)
+    with one_pending(in_closure=in_closure):
+        with backup_login():
+            code = main(["backup", "--config", "unused"])
+        out = capsys.readouterr().out
+        assert upload(uploader) is None
+        assert not BackupUpload.objects.exists()
+        copied = upload(uploader, require_digest=digest)
+    if in_closure:
+        assert code == 0 and json.loads(out)["backup_recorded"] is True
+        assert copied == {"state": "uploaded", "sets": 1, "required_copy": "uploaded"}
+        assert uploader.drive.sets() == [directory.name]
+        # backup_command stood the interlock in with its own null context.
+        assert uploader.uses == ["admit"]
+    else:
+        assert (code, out) == (2, "")
+        assert copied == {"state": "schema"}
+        assert uploader.drive.calls.count("upload") == 0
+        assert uploader.uses == []

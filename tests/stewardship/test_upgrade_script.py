@@ -482,6 +482,9 @@ def test_without_a_timeout_command_nothing_reaches_the_host(tmp_path):
 # service list the re-rendered Compose file has after a retarget;
 # FAKE_MIGRATE_FAIL makes the full migration fail (as the users swap does on
 # an unconverted configuration) and FAKE_USERS_FAIL the users conversion.
+# FAKE_MIGRATE_PARTWAY makes it stop partway through a release's chain
+# (#3191), kept in FAKE_STATE/chain_pending until a full migration succeeds;
+# every `up` is refused meanwhile, as for the swap below.
 # The digest retirement guard (#1834): FAKE_RETIREMENT is what the image's
 # `test -f` of the retirement file exits with (default 0, the file is
 # there), and FAKE_CONVERTED what the conversion query answers (default t).
@@ -873,7 +876,7 @@ case "$*" in
             mv "$stopped.new" "$stopped"
         fi ;;
     *" up --detach "*)
-        if [ -e "$FAKE_STATE/swap_pending" ]; then
+        if [ -e "$FAKE_STATE/swap_pending" ] || [ -e "$FAKE_STATE/chain_pending" ]; then
             echo "$*" >>"$FAKE_STATE/refused"
             exit 1
         fi
@@ -1070,6 +1073,11 @@ case "$*" in
         touch "$FAKE_STATE/swap_pending"
         echo "migrated to the base" ;;
     *" --rm -T migration")
+        if [ -n "${FAKE_MIGRATE_PARTWAY-}" ]; then
+            touch "$FAKE_STATE/chain_pending"
+            echo "Migration 0235 refused" >&2
+            exit 1
+        fi
         if [ -n "$FAKE_MIGRATE_FAIL" ]; then
             touch "$FAKE_STATE/swap_pending"
             echo "Migration 0052 refused" >&2
@@ -1093,7 +1101,7 @@ case "$*" in
             fi
             exit 1
         fi
-        rm -f "$FAKE_STATE/swap_pending"
+        rm -f "$FAKE_STATE/swap_pending" "$FAKE_STATE/chain_pending"
         echo "migrated" ;;
     *" upgrade-users "*"--operation-id "*)
         [ -z "$FAKE_USERS_FAIL" ] || { echo "upgrade refused" >&2; exit 1; }
@@ -4540,6 +4548,67 @@ def test_the_reused_backup_of_a_users_resume_is_the_one_copied(tmp_path):
     upload = calls[first(calls, " backup-uploader upload ")]
     assert upload.endswith("--require-digest " + "e" * 64)
     assert f"Upgraded to {TARGET} in" in output
+
+
+@pytest.mark.parametrize(
+    "answer", [None, '{"state": "schema"}'], ids=["copied", "schema refused"]
+)
+def test_a_repeat_finishes_a_migration_chain_that_stopped_partway(tmp_path, answer):
+    """A release's migrations stopped after the retarget; the repeat (#3191).
+
+    The first run leaves the maintenance page up with part of the chain
+    applied. The repeat finds web down, backs up on that schema and has the
+    uploader copy the new set (its --require-digest pass admits what the
+    backup admits), then migrates the rest; nothing starts before that.
+    Should the uploader still refuse the schema (a migration outside what
+    the backup admits), the repeat abandons with the page up and nothing
+    started, as before.
+    """
+    run_host(
+        tmp_path,
+        "upgrade",
+        noop="f",
+        status=1,
+        schema_change="1",
+        migrate_partway=True,
+        help=COPY_HELP,
+        routes="",
+    )
+    assert (tmp_path / "state" / "chain_pending").exists()
+    # The fake retarget rewrote the Compose file; give it the uploader back.
+    split_topology(tmp_path / "root")
+    calls, output, _ = run_host(
+        tmp_path,
+        "upgrade",
+        noop="f",
+        status=0 if answer is None else 1,
+        schema_change="1",
+        again=True,
+        help=COPY_HELP,
+        routes="",
+        **({} if answer is None else {"upload": answer}),
+    )
+    assert "web is not running: repeating a run" in output
+    assert "(same digest: re-running the upgrade)" in output
+    upload = first(calls, " backup-uploader upload ")
+    assert first(calls, "backup-worker") < upload
+    assert calls[upload].endswith("--require-digest " + STEP_1_DIGEST)
+    migrations = [
+        i for i, call in enumerate(calls) if call.endswith("--rm -T migration")
+    ]
+    assert not (tmp_path / "state" / "refused").exists()
+    if answer is None:
+        assert upload < migrations[0] < first(calls, " up --detach ")
+        assert not (tmp_path / "state" / "chain_pending").exists()
+        assert f"Upgraded to {TARGET} in" in output
+    else:
+        assert migrations == []
+        assert not any(" up --detach " in call for call in calls)
+        assert (
+            "did not complete with its off-host copy; abandoning the upgrade" in output
+        )
+        assert "caddy serves the maintenance page" in output
+        assert "restarting the background services" not in output
 
 
 @pytest.mark.parametrize(

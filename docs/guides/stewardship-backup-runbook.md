@@ -771,7 +771,12 @@ line whatever happens, and reports `busy` when the wait expires, which
 also records a `task_timed_out` entry (`lock_timeout`) with the limit and
 the time waited. The scripted upgrade also passes `--require-digest`, which
 adds `required_copy`: whether the database records a verified copy of that
-set in the current folder, whichever run made it. `smoke --send` from this
+set in the current folder, whichever run made it. With it the uploader
+admits the schema the upgrade's step-1 backup admits, not only the current
+one, so a repeated upgrade whose migrations stopped partway can copy its
+new set ([deployment runbook](stewardship-deployment-runbook.md#scripted-upgrade),
+*Migrations that stopped partway*). Mid-upgrade, a plain run still stays
+silent and a `--wait-lock` run alone still reports `schema`. `smoke --send` from this
 profile copies the newest local set only when its run row matches its
 name, under the same copy lock, as the uploader's own login. The login's password file is an
 ordinary runtime password, `credentials/database/backup-uploader` unless
@@ -1527,18 +1532,29 @@ for where its commands differ.
    (migrations the image has and the set lacks) and `unknown_to_image`
    (migrations the set has and the image lacks), and `use_image` names the
    image the set was taken under: re-install that release and restore with
-   it instead, never with this one. Exit 4
-   (`"swap_pending"`) means the set lacks only the users swap and what
-   depends on it (`not_in_backup` lists them): it was taken by a repeated
-   deploy of the users release between that upgrade's two migrations
-   ([Users upgrade](stewardship-deployment-runbook.md#users-upgrade-952)).
-   Restore it with this image; the restored database is in the same
-   swap-pending state, which every online service refuses, but
-   `recover-admin` and `upgrade-users` admit, so finish the users upgrade
-   on it (its step 4) before any service starts. A set
-   taken before the manifest recorded its migrations needs its decrypted
-   dump as well: also mount the output directory read-only
-   (`target=/out,readonly`) and add `--dump /out/database.pgdump`. Exit 2 is
+   it instead, never with this one. Exit 4 (`"swap_pending"`) means the set
+   lacks only migrations among the users swap and what depends on it
+   (`not_in_backup` lists them): it was taken by a repeated deploy whose
+   migrations had stopped partway, of the users release between that
+   upgrade's two migrations
+   ([Users upgrade](stewardship-deployment-runbook.md#users-upgrade-952)) or
+   of any later release (*Migrations that stopped partway* under the
+   deployment runbook's
+   [Scripted upgrade](stewardship-deployment-runbook.md#scripted-upgrade)).
+   Such a set is not the restore point for going back to the previous
+   release: that is the first run's step-1 set, whose manifest's `image`
+   names the previous release; check and restore that one instead. Restore
+   a `swap_pending` set only to stay on this release, and only with this
+   image; the restored database is in the same pending state, which every
+   online service refuses. For the users release, `recover-admin` and
+   `upgrade-users` admit it, so finish the users upgrade on it (its step 4)
+   before any service starts; for a later release, apply the rest of its
+   migrations and grants
+   ([upgrade step 4](stewardship-deployment-runbook.md#upgrade)) before any
+   service starts. A set taken before the manifest recorded its migrations
+   needs its decrypted dump as well: also mount the output directory
+   read-only (`target=/out,readonly`) and add `--dump /out/database.pgdump`.
+   Exit 2 is
    a refusal and says why. Keep the report with the restore notes.
 3. **Replacement host only: prepare it.** Never run `provision-runtime`
    here: it would generate new passwords that the restored roles and files
