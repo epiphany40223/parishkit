@@ -462,16 +462,17 @@ td > .live-changed:not([hidden]) + br { display: none; }
 
 /* ---- Disclosures: About this page, Show unchanged, a chart's Exact values,
    the Backup encryption key page's steps and cautions, System logs' Filter by
-   identifier (#3074) ----------------------------------------------------- */
+   identifier, Off-site backups' Google steps and the refresh schedule's Edit
+   as text (#3074) --------------------------------------------------------- */
 
 /* Home's All three parts (#3028) is a button disclosure (aria-expanded)
    with the same chevron; stewardship-overview.css draws the rest. */
 
 details.about-page { margin: 0 0 var(--s4); }
-details.about-page > summary, details.hub-unchanged > summary, details.chart-table > summary, details.backup-key-disclosure > summary, details.log-more-filters > summary { display: inline-flex; align-items: center; gap: var(--s2); min-height: 1.5rem; color: var(--accent-text); font-size: var(--text-md); font-weight: 600; list-style: none; cursor: pointer; }
-:is(details.about-page, details.hub-unchanged, details.chart-table, details.backup-key-disclosure, details.log-more-filters) > summary::-webkit-details-marker { display: none; }
-:is(details.about-page, details.hub-unchanged, details.chart-table, details.backup-key-disclosure, details.log-more-filters) > summary::before, .home-start-more::before { content: ""; flex: none; width: .4rem; height: .4rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); }
-:is(details.about-page, details.hub-unchanged, details.chart-table, details.backup-key-disclosure, details.log-more-filters)[open] > summary::before, .home-start-more[aria-expanded="true"]::before { transform: rotate(45deg); }
+details.about-page > summary, details.hub-unchanged > summary, details.chart-table > summary, details.backup-key-disclosure > summary, details.log-more-filters > summary, details.integration-disclosure > summary, details.schedule-text > summary { display: inline-flex; align-items: center; gap: var(--s2); min-height: 1.5rem; color: var(--accent-text); font-size: var(--text-md); font-weight: 600; list-style: none; cursor: pointer; }
+:is(details.about-page, details.hub-unchanged, details.chart-table, details.backup-key-disclosure, details.log-more-filters, details.integration-disclosure, details.schedule-text) > summary::-webkit-details-marker { display: none; }
+:is(details.about-page, details.hub-unchanged, details.chart-table, details.backup-key-disclosure, details.log-more-filters, details.integration-disclosure, details.schedule-text) > summary::before, .home-start-more::before { content: ""; flex: none; width: .4rem; height: .4rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); }
+:is(details.about-page, details.hub-unchanged, details.chart-table, details.backup-key-disclosure, details.log-more-filters, details.integration-disclosure, details.schedule-text)[open] > summary::before, .home-start-more[aria-expanded="true"]::before { transform: rotate(45deg); }
 .about-page-body { margin-top: var(--s2); padding: var(--s3) var(--s4); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface-subtle); font-size: var(--text-md); }
 .about-page-body > :last-child { margin-bottom: 0; }
 details.hub-unchanged { margin: var(--s3) 0; }
@@ -933,3 +934,20 @@ details[data-html-source][open] > summary { margin: 0 0 var(--s2); }
 .stage-boxes > .stage-uncertain { border-style: dashed; border-color: var(--text); }
 .stage-boxes > .stage-uncertain::before { content: "?"; color: var(--text); }
 .stage-boxes > .stage-waiting .stage-label { color: var(--text-muted); }
+
+/* ---- More shared partials, first drawn by an integration's settings (#3074) */
+
+/* A secret field and its Show/Hide (widgets/secret-input.html, SecretInput;
+   UX conventions, "Secret fields", #1475), which the setup wizard's
+   classic steps draw too: one row at a field's width. Both words share one
+   grid cell, the unused one invisible, so the button keeps the longer
+   word's width and pressing it moves nothing (UI-R-011). The field's
+   hidden name in the button and the status line keep to the row. The row
+   is 36rem wide at most, the family's text field width (.page inputs
+   above); ui-v1.css's classic twin is 40rem, its own text field width, so
+   each row matches the fields around it. */
+.secret-field { position: relative; display: flex; align-items: stretch; gap: var(--s2); max-width: 36rem; }
+.page .secret-field > input { flex: 1 1 auto; min-width: 0; max-width: none; }
+.secret-field > .secret-reveal { display: inline-grid; flex: none; place-content: center; margin: 0; }
+.secret-reveal > span { grid-area: 1 / 1; }
+.secret-reveal[data-shown="true"] > .secret-reveal-show, .secret-reveal:not([data-shown="true"]) > .secret-reveal-hide { visibility: hidden; }
