@@ -354,7 +354,7 @@ def test_complete_foundation_bootstrap_and_online_exclusion(
             )
         for phase in ("prepare", "import"):
             if phase == "import":
-                compose_run(file, project, "run", "--rm", "migration", timeout=90)
+                compose_run(file, project, "run", "--rm", "migration", timeout=240)
                 policy_command = (
                     "exec",
                     "-T",
@@ -372,7 +372,7 @@ def test_complete_foundation_bootstrap_and_online_exclusion(
                     file, project, *policy_command
                 ).stdout.strip()
                 assert first_policy.startswith("3|")
-                compose_run(file, project, "run", "--rm", "migration", timeout=90)
+                compose_run(file, project, "run", "--rm", "migration", timeout=240)
                 assert (
                     compose_run(file, project, *policy_command).stdout.strip()
                     == first_policy
@@ -432,7 +432,11 @@ def test_complete_foundation_bootstrap_and_online_exclusion(
         assert proposed["parish_name"] is None
         # No online process holds the interlock yet: this must be the configured
         # upgrade hold, not the later online/offline mutual-exclusion assertion.
-        held = compose_run(file, project, "run", "--rm", "migration", check=False)
+        # A shared runner can take over a minute just to create this one-off
+        # container (#3185); the limit bounds a hang, not the step's speed.
+        held = compose_run(
+            file, project, "run", "--rm", "migration", check=False, timeout=240
+        )
         assert held.returncode != 0
         assert "offline operation refused" in held.stderr
         compose_run(file, project, "up", "--detach", "web", "config-installer")
@@ -808,6 +812,8 @@ def test_complete_foundation_bootstrap_and_online_exclusion(
             from .runtime_health_checks import check_web_crash_recovery
 
             check_web_crash_recovery(file, project, compose_run)
-        denied = compose_run(file, project, "run", "--rm", "migration", check=False)
+        denied = compose_run(
+            file, project, "run", "--rm", "migration", check=False, timeout=240
+        )
         assert denied.returncode != 0
         assert "offline operation refused" in denied.stderr
