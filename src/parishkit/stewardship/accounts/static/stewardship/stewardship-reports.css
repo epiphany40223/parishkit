@@ -259,10 +259,11 @@ details.comparison-notes h3 { margin: var(--s4) 0 var(--s2); }
 /* A list of labels beside their values (the data notes, and a Family's
    Timeline summary below, which a user's Timeline draws too in its
    .timeline-summary panels, #3073): the labels in one column; stacked on
-   a phone. */
+   a phone. A value longer than its line (an email address, with larger
+   text on a phone) breaks rather than widen the page (#3135). */
 details.comparison-notes dl, #timeline-summary > dl, .timeline-summary dl { display: grid; grid-template-columns: minmax(6rem, max-content) minmax(0, 1fr); gap: var(--s2) var(--s6); margin: 0; font-size: var(--text-md); }
 details.comparison-notes dt, #timeline-summary dt, .timeline-summary dt { font-weight: 600; color: var(--text-muted); }
-details.comparison-notes dd, #timeline-summary dd, .timeline-summary dd { margin: 0; }
+details.comparison-notes dd, #timeline-summary dd, .timeline-summary dd { margin: 0; overflow-wrap: break-word; }
 @media (max-width: 40rem) {
   details.comparison-notes dl, #timeline-summary > dl, .timeline-summary dl { grid-template-columns: minmax(0, 1fr); gap: var(--s1); }
   details.comparison-notes dd, #timeline-summary dd, .timeline-summary dd { margin-bottom: var(--s2); }
