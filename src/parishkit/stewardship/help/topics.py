@@ -318,7 +318,7 @@ def _fields(values, places, problems):
     pages, anchors = [], {}
     for text in names("pages"):
         # A page's Help may open the topic at one of its ## headings
-        # (go_live_confirm#confirm); parse_topic checks that heading is there.
+        # (review_wizard_page#pages); parse_topic checks that heading is there.
         reference, _hash, anchor = text.partition("#")
         try:
             page = PageRef.parse(reference)
