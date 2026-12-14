@@ -776,7 +776,8 @@ def test_a_focused_invalid_field_shows_the_focus_ring_in_forced_colors(
     page, component_origin
 ):
     """In forced colors the invalid mark is an outline, which must not hide
-    the 3px keyboard focus ring of an invalid field."""
+    the keyboard focus ring of an invalid field: the family's 2px ring on
+    the converted page (UI-A-005, #3074)."""
     page.emulate_media(forced_colors="active")
     requests = answering(page, PRODUCTION)
     page.goto(component_origin + "/refresh-schedule")
@@ -790,7 +791,7 @@ def test_a_focused_invalid_field_shows_the_focus_ring_in_forced_colors(
     assert field.evaluate("node => getComputedStyle(node).outlineWidth") == "1px"
     field.focus()
     assert field.evaluate("node => node.matches(':focus-visible')")
-    assert field.evaluate("node => getComputedStyle(node).outlineWidth") == "3px"
+    assert field.evaluate("node => getComputedStyle(node).outlineWidth") == "2px"
 
 
 def type_quietly(page, name, value):
@@ -863,8 +864,9 @@ def test_a_pointer_beside_the_main_column_keeps_its_height_in_place(
     height = message.bounding_box()["height"]
     scroll_to(page, page.locator("#rules-2"), 300)
     sidebar = page.locator("#sidebar").bounding_box()
-    # The page's content (its classic body), inside the shell's page column.
-    main = page.locator("main .classic-body").bounding_box()
+    # The page's content: its settings form, inside the shell's page column,
+    # whose padding is right of it (converted, #3074).
+    main = page.locator("#integration-form").bounding_box()
     x = {
         "gap": (sidebar["x"] + sidebar["width"] + main["x"]) / 2,
         "right": main["x"] + main["width"] + 4,
@@ -983,7 +985,7 @@ def test_keyboard_remove_keeps_the_row_under_the_pointer(page, component_origin,
     page.set_viewport_size({"width": 480, "height": 900})
     requests = answering(page, PRODUCTION)
     page.goto(component_origin + "/refresh-schedule")
-    scroll_to(page, page.locator("#rules-3"), 500)
+    scroll_to(page, page.locator("#rules-3"), 300)
     # Rule 1 starts above the screen, so the page can scroll up by its height.
     assert top(page.locator("#rules-0")) < 0
     if where == "row":
@@ -1117,7 +1119,9 @@ def test_a_growing_time_reading_moves_no_rule_under_the_pointer(page, component_
     type_quietly(page, "rules-0-at", "8:10 in the evening")
     # A refusal shows once typing pauses, as the check is sent.
     page.wait_for_timeout(700)
-    assert reading.bounding_box()["height"] - height > 20
+    # It grows by at least a line: the converted page keeps two on a phone
+    # (#3074), and the refusal takes three.
+    assert reading.bounding_box()["height"] - height > 15
     assert abs(handle_top(watched) - before) <= 0.5
     recorded(page, requests, 1)
     from playwright.sync_api import expect

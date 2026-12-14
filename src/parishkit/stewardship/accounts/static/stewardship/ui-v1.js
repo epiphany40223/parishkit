@@ -1597,8 +1597,22 @@
       fresh.style.minHeight = empty ? "" : heldHeight(region);
     }
     holdNavigator(region, fresh);
+    // WebKit lays a size container (container-type, such as Background
+    // work's table box) out before it styles what is new inside it, so for
+    // that layout the region is shorter: once as the fresh copy goes in, and
+    // again as enhanceSwapped rewrites its times. A reader scrolled near the
+    // page's foot is pulled up by as much and stays there, though the page
+    // is as tall again a moment later (#3212; UI-R-011). The fresh copy
+    // holds the old height through those layouts, the last one forced here;
+    // its own height (above, or none) comes back before anything is drawn,
+    // and a copy that is really shorter then shortens the page in every
+    // engine.
+    const own = fresh.style.minHeight;
+    fresh.style.minHeight = `${region.getBoundingClientRect().height}px`;
     region.replaceWith(fresh);
     enhanceSwapped(fresh);
+    fresh.getBoundingClientRect();
+    fresh.style.minHeight = own;
   };
   // Controls and text outside the regions that follow a table's page, size,
   // sort or filters (or any in-place refresh) are marked data-table-sync

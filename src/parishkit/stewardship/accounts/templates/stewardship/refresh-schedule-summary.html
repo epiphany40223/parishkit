@@ -1,4 +1,9 @@
-{% load i18n %}{% if schedule.preview %}<p>{{ schedule.preview.summary }}</p>
-{% if schedule.preview.warning %}<p class="notice">{% translate "That is more than a quarter of each day of ParishSoft's time. It is allowed, but consider fewer refreshes." %}</p>{% endif %}
+{% load i18n static %}{% comment %}
+  The refresh schedule's cost and freshness (#632), drawn by its outlook and
+  by the live check that redraws it. On the converted ParishSoft settings
+  page (#3074) a schedule that takes over a quarter of the day is a family
+  warning notice.
+{% endcomment %}{% if schedule.preview %}<p>{{ schedule.preview.summary }}</p>
+{% if schedule.preview.warning %}<div class="notice notice-warning"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><p class="notice-body">{% translate "That is more than a quarter of each day of ParishSoft's time. It is allowed, but consider fewer refreshes." %}</p></div>{% endif %}
 <p>{{ schedule.preview.freshness }}</p>{% endif %}
 {% if schedule.nightly %}<p>{% blocktranslate with time=schedule.nightly %}The nightly full refresh is the earliest full time, {{ time }}. It runs even while Family emails are being sent.{% endblocktranslate %}</p>{% endif %}

@@ -71,6 +71,25 @@ def test_invalid_public_values_cannot_form_patch(target, values):
         form.public_settings()
 
 
+@pytest.mark.parametrize(
+    ("target", "name", "value"),
+    [
+        ("slack", "channel_id", "https://example.org/private"),
+        ("backup", "target", "https://docs.google.com/document/d/1AbCdEfGhIjKl"),
+        ("backup", "target", "https://drive.google.com/drive/u/0/my-drive"),
+    ],
+)
+def test_a_refused_field_keeps_room_for_its_words(target, name, value):
+    """The channel ID's and the folder link's reserved error lines keep room
+    for each refusal they say (error_sizes, file-size-field.html), so one
+    that wraps on a phone moves nothing below (#3074 review, UI-R-011)."""
+    form = IntegrationForm(target, {"base_digest": "a" * 64, name: value})
+    assert not form.is_valid()
+    field = form.fields[name]
+    assert field.template_name == "stewardship/file-size-field.html"
+    assert form.errors[name] and set(form.errors[name]) <= set(field.error_sizes)
+
+
 def test_unsupported_target_is_not_an_arbitrary_configuration_editor():
     """OAuth/bootstrap and backup have separate operational owners."""
     with pytest.raises(ValueError):
