@@ -328,5 +328,7 @@ def stream_page_links(html):
     """The links in ``html`` to a review stream's page or one of its items,
     whatever their words, so a reworded sentence still counts."""
     pages = tuple(reverse(name) for name in STREAM_PAGES)
-    hrefs = re.findall(r"<a\b[^>]*\bhref=[\"']([^\"']*)", html)
+    # (?<![\w-]) so a data-href (or any *-href) attribute is not read as
+    # the link's own href.
+    hrefs = re.findall(r"<a\b[^>]*(?<![\w-])href=[\"']([^\"']*)", html)
     return [href for href in hrefs if href.startswith(pages)]

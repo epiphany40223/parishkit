@@ -7,6 +7,8 @@ the worklist's own includes, posting to the stream's page.
 
 from html import unescape
 
+from django.urls import reverse
+
 from parishkit.stewardship.pipeline import Stage
 from parishkit.stewardship.reports.hub_actions import attach, census_subject
 from parishkit.stewardship.reports.hub_census import FieldRow
@@ -16,6 +18,7 @@ from .hub_samples import (
     ANSWERS,
     HOME_ID,
     NAMES,
+    STREAM_PAGES,
     census_worklist,
     family_tab,
     hub_rows,
@@ -250,3 +253,14 @@ def test_an_edits_share_methods_are_named_by_short_label():
         '<span title="Online giving"><span aria-hidden="true">Online</span>'
         '<span class="visually-hidden">Online giving</span></span>; Other: Bonds'
     )
+
+
+def test_the_stream_link_finder_finds_each_stream_page():
+    """stream_page_links finds a link to every stream page (with a query and
+    fragment) and ignores data-href, so the "no link" checks above can't pass
+    just because the finder stopped matching."""
+    for name in STREAM_PAGES:
+        page = reverse(name)
+        html = f'<p><a class="x" href="{page}?tab=a#b">Open</a></p>'
+        assert stream_page_links(html) == [f"{page}?tab=a#b"]
+        assert stream_page_links(f'<a data-href="{page}" href="/x/">x</a>') == []
