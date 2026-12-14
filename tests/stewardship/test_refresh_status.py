@@ -85,13 +85,16 @@ def test_banner_links_to_the_failed_task_not_the_background_list():
 
 
 def test_banner_omits_the_link_for_users_who_cannot_open_tasks():
-    """Staff see the failure notice but no link to a page they cannot open."""
+    """Staff see the failure notice but no link to a page they cannot open.
+    The notice is the family's error notice with the error icon (#3100), a
+    standing state that keeps role="status"."""
     task = uuid4()
     html = render_to_string(
         "stewardship/full-refresh-status.html",
         {"status": FullRefreshStatus(EARLY, LATE, False, task), "can_view_task": False},
     )
-    assert "notice-error" in html
+    assert '<div class="notice notice-danger" role="status">' in html
+    assert "icons.svg#i-error" in html and '<div class="notice-body">' in html
     assert f"/admin/system/background/{task}/" not in html
 
 
@@ -101,7 +104,7 @@ def test_banner_absent_without_a_failure():
         "stewardship/full-refresh-status.html",
         {"status": FullRefreshStatus(LATE, None, False)},
     )
-    assert "notice-error" not in html
+    assert "notice-error" not in html and "notice-danger" not in html
 
 
 NOW = datetime(2026, 9, 28, 16, 5, tzinfo=UTC)
@@ -227,7 +230,7 @@ def test_a_healthy_status_still_offers_the_run_button():
             "idle_action": True,
         },
     )
-    assert "notice-error" not in html
+    assert "notice-error" not in html and "notice-danger" not in html
     assert "Run a full refresh now" in html
 
 
@@ -301,7 +304,11 @@ def test_late_full_refresh_is_named_with_how_late(monkeypatch):
     assert status.out_of_date and status.overdue_at == due
     assert status.late_minutes == 125
     html = page(status)
-    assert "is 125 minutes late" in html and "notice-error" in html
+    assert "is 125 minutes late" in html
+    # The warning notice with the warning icon, as System health's
+    # source_late is a warning (#3100, UI-R-022).
+    assert '<div class="notice notice-warning" role="status">' in html
+    assert "icons.svg#i-warning" in html and "notice-error" not in html
 
 
 def late(monkeypatch, *, running=False, held=False, sending=True, due=None):
@@ -365,6 +372,7 @@ def test_a_held_refresh_reads_held_not_late(monkeypatch):
     html = page(status, can_refresh=True, refresh_key=KEY)
     assert "is held while Family emails are being sent" in html
     assert "minutes late" not in html and "notice-error" not in html
+    assert "notice-danger" not in html
 
 
 def test_no_data_yet_reads_like_the_digest():
@@ -394,7 +402,8 @@ def test_a_held_refresh_after_the_send_or_resume_point_reads_catching_up(
     html = page(status, can_refresh=True, refresh_key=KEY)
     assert "is catching up after a Family send." in html
     assert "at the latest" not in html and "being sent" not in html
-    assert "notice-error" not in html and "Run a full refresh now" not in html
+    assert "notice-error" not in html and "notice-danger" not in html
+    assert "Run a full refresh now" not in html
 
 
 def select_columns(sql):

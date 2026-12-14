@@ -180,6 +180,7 @@ from .public_pages_components import components as public_pages_components
 from .publication_components import POSTS as PUBLICATION_POSTS
 from .publication_components import components as publication_components
 from .refresh_schedule_components import components as refresh_schedule_components
+from .refusal_components import components as refusal_components
 from .reminder_workgroup_components import POSTS as WORKGROUP_POSTS
 from .reminder_workgroup_components import components as workgroup_components
 from .repeat_dates_components import repeat_dates_answer
@@ -1739,7 +1740,11 @@ def component_responses():
                 "lateness_minutes": 30,
             },
         ),
-        ("/availability", "availability", {"setup": True, "admin": True}),
+        (
+            "/availability",
+            "availability",
+            {"setup": True, "admin": True, "status": 503},
+        ),
         ("/family-maintenance", "family-maintenance", {"message": "Back by 3 PM."}),
         # What / and every rejected emailed link or code show after close (#1793).
         (
@@ -2293,6 +2298,7 @@ def component_responses():
     responses.update(security_components(context, admin))
     responses.update(not_found_components(context, admin))
     responses.update(family_error_components(context, admin))
+    responses.update(refusal_components(context, admin))
     responses.update(public_pages_components(context, admin))
     responses.update(go_live_components(context, admin))
     responses.update(pause_components(context, admin))

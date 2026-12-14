@@ -1,10 +1,9 @@
-{% extends 'stewardship/admin-base.html' %}{% load i18n %}
+{% extends 'stewardship/admin-base.html' %}{% load i18n %}{# The refusal is one family notice at its status's level (#3100). #}
 {% block title %}{% translate "Information request unavailable" %}{% endblock %}
 {% block content %}
 <h1>{% translate "Information request unavailable" %}</h1>
-{% if bound %}{% include 'stewardship/export-request-bound.html' %}
-{% elif status == 503 %}<p role="alert">{% translate "This information is temporarily unavailable. Please retry later." %}</p>
-{% else %}<p role="alert">{% translate "Check the filters and the choice you made. Undoing Handled, for example, needs a note saying why. Nothing was recorded." %}</p>{% endif %}
+{% if bound %}{% include 'stewardship/components/refusal-notice.html' with bound=True %}
+{% else %}{% if status == 503 %}{% translate "This information is temporarily unavailable. Please retry later." as message %}{% else %}{% translate "Check the filters and the choice you made. Undoing Handled, for example, needs a note saying why. Nothing was recorded." as message %}{% endif %}{% include 'stewardship/components/refusal-notice.html' with message=message %}{% endif %}
 {% if item_id %}<p><a href="{% url 'admin:information_item' item_id %}">{% translate "Reload this item" %}</a></p>{% endif %}
 <p><a href="{% url 'admin:information_queue' %}">{% translate "Return to Additional information" %}</a></p>
 {% endblock %}

@@ -117,7 +117,7 @@ class ReportPlan:
 
     The candidate sends are the one-time date, or the repeat rule's days
     between its bounds (``report_values.repeat_bounds``; ``last`` None
-    means until the campaign is archived). A candidate is a send unless its
+    means until the site is taken down). A candidate is a send unless its
     slot is in ``skipped``, its due instant falls in a pause interval
     (``pauses``, each ``(start, end)`` with ``end`` None while paused), or,
     for an every-day rule, its slot's civil day has no moments. ``offset``

@@ -395,7 +395,7 @@ until #145 removes them after the current campaign and its close-out:
   successor campaign only while every existing campaign is archived or purged.
 - The `purge_inconsistency` and `purge_cleanup_failed` operational incident
   kinds.
-- The report-email end option "Until the campaign is archived" (stored as
+- The report-email end option "Until the site is taken down" (stored as
   `until: archive`;
   [decision 9](report-emails/spec.md#administrator-decisions)), which in
   practice means no end date.
@@ -424,9 +424,8 @@ Some pieces stay on purpose:
   link digests include the campaign id, so nothing rewrites it.
 - The [archive workbook](campaign-history/spec.md): it is how a later
   installation gets its past campaigns.
-- The stored `until: archive` value stays as data; only the option's label
-  and the page text that echoes it change, with wording pending the
-  Administrator.
+- The stored `until: archive` value stays as data; its label is "Until the
+  site is taken down" (the Administrator's wording, 2026-12-14).
 - The pointer guard's successor check: once no campaign can be archived or
   purged, any existing campaign refuses a successor, so after D it is the
   database's one-campaign enforcement, despite its wording.

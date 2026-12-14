@@ -42,11 +42,13 @@ def status_page(request, *, kind, admin=False):
     """Only fixed messages and retry/logout controls cross an unavailable gate."""
     if kind not in {"setup", "maintenance"}:
         raise ValueError("Unknown portal availability state.")
+    # The page draws its notice at the level this status gives it (#3100).
+    status = 503
     response = render(
         request,
         "stewardship/availability.html",
-        {"setup": kind == "setup", "admin": admin},
-        status=503,
+        {"setup": kind == "setup", "admin": admin, "status": status},
+        status=status,
     )
     response.stewardship_safe_error = True
     response["Retry-After"] = "5"

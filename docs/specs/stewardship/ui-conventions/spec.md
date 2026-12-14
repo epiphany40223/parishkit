@@ -380,6 +380,57 @@ with the sign-in page as its one way on
 ([Family error pages](../ui/spec.md#family-error-pages)). Forms that
 can re-render with inline field errors still do so.
 
+**Refusal levels.** Every Admin error page, classic or converted, says
+what was refused in one family notice at the level its HTTP status gives
+it ([#3100](https://github.com/epiphany40223/parishkit/issues/3100)). The
+portal's page while it is not configured yet or a restore is reviewed
+(503) is one of them:
+
+- A refusal that only waiting clears (an outage, 503, or too many
+  attempts, 429) is the warning notice with the warning icon and
+  `role="status"`.
+- Every other refusal (a value to correct, a changed record, an export
+  form already used, a denial, a missing item) is the error notice with
+  the error icon and `role="alert"`.
+- The word, the icon's shape and the colour agree
+  ([UI-R-022](../../ui-conventions/spec.md#buttons-and-status)), and the
+  role agrees with the level, so a screen reader hears a temporary refusal
+  politely and a failure at once. The
+  [Family error pages](../ui/spec.md#family-error-pages) and the Admin
+  sign-in refusals take the same levels.
+- Three pages stand apart. Open form's refusal is one page for every
+  reason, so it is always the error and its level reveals none. An ended
+  export's page (410) is information, since nothing failed. The setup
+  wizard's page for a step that is not available yet is a
+  [prerequisite](#prerequisite-gates)'s warning, the warning notice with
+  the warning icon.
+- A status panel's notices take the same levels by what they say. A failed
+  Background task, and a failed full ParishSoft reload, is the error
+  notice with the error icon; a task that is waiting (to try again, or on
+  a worker that stopped responding) or is trying again is the warning
+  notice with the warning icon, the level its state's badge has. They were
+  neutral until this rule settled them (Administrator, 2026-12-13). A full
+  ParishSoft refresh past its due time takes System health's level for the
+  same fact: late is the warning notice with the warning icon; held during
+  a Family send, or catching up after one, is deliberate, so it is the
+  information notice with the information icon (System health's Working
+  summaries). Such a notice keeps its panel's own live region: a ParishSoft
+  refresh's notices, read again on every load and poll, stay
+  `role="status"`.
+- Refusals drawn in place or in a page region are not covered yet: ui-v1.js
+  draws every in-place refusal as the error notice with `role="alert"`, and
+  the "changed since you looked" (409) refusals of System health, Mail
+  queue and the restore review choose their notices by hand.
+  [#3186](https://github.com/epiphany40223/parishkit/issues/3186) brings
+  them under the same mapping and icons.
+- **Shared code.** `web/refusal_levels.py` holds the mapping and
+  `components/refusal-notice.html` draws it; `classic-bridge.css` draws
+  that notice in a classic body as on a converted page.
+  `tests/stewardship/test_refusal_levels.py` pins the mapping, every Admin
+  error page's answer at each status it gives, and the task and refresh
+  notices. It finds the Admin error pages by what the code draws at a 4xx
+  or 5xx status, not only by their file names.
+
 A form posted with a field it does not have, a field repeated, an unknown
 action, or a hidden or always-sent field left out is still refused (400, code
 `invalid`), but it is not treated as a wrong entry (#1401). The Admin portal
@@ -3669,8 +3720,10 @@ moves into the rule above when it lands.
 ### Page help
 
 **Rule.** Help is plain language for a mid-level IT administrator: a page
-leads with its data; explanation sits in the "About this page" panel and in
-field tips, with only short visible text. **Why.** Staff come to a page to do
+leads with its data; explanation sits in the page's help topic
+([UI-R-009](../../ui-conventions/spec.md#help-topics)), or in its "About
+this page" panel until the topic replaces it, and in field tips, with only
+short visible text. **Why.** Staff come to a page to do
 a task; long visible prose pushes the data below the fold and is skipped.
 **Shared code.** The `{% aboutpage %}` template tag, the field toggletip
 (`field-tip.html`) and every other "i" (`components/toggletip.html`), which
@@ -3680,7 +3733,11 @@ script ([#2728](https://github.com/epiphany40223/parishkit/issues/2728));
 `test_admin_help_guards.py`. **Precedent.** #227.
 
 A page keeps its "About this page" panel until a help topic replaces it
-([help](../ui/spec.md#help)).
+([help](../ui/spec.md#help)). The panels are being retired: no page gains
+one, and the rules below about the panel hold only for the pages that still
+have one
+([retiring About this page](../ui/spec.md#retiring-about-this-page),
+[#3196](https://github.com/epiphany40223/parishkit/issues/3196)).
 
 Admin pages put the page's data first and keep explanation one deliberate
 click away, without removing any of it. A page leads with its heading, its own
@@ -3715,7 +3772,9 @@ scrollbar's space, so a centred page never moves sideways); opened, the help
 appears on its own full-width line below. Only that open choice is
 stored in the browser, and closing the panel removes it; with nothing stored
 the panel starts closed and opens with a click or the keyboard. Help under a field is a short hint; longer
-field explanations belong in the About panel or a click-to-open field tip,
+field explanations belong in the page's help topic
+([UI-R-009](../../ui-conventions/spec.md#help-topics)), or its About panel
+until the topic replaces it, or in a click-to-open field tip,
 never in hover-only tooltips, which touch and keyboard users cannot reach.
 
 Admin pages are laid out for a laptop screen: compact headings, panels,
@@ -4244,7 +4303,9 @@ The portal and the emails share one visual style
   notice-error`) says something failed or was refused; an information
   notice (`notice notice-info`) is neutral, with nothing to beware of, such
   as confirming what the reader just did. Testing and sample notices are
-  warnings, as the email notice is. All three share one shape and the ink
+  warnings, as the email notice is. A refusal is a warning only when
+  waiting clears it ([refusal levels](#accessibility-and-client-behavior)).
+  All three share one shape and the ink
   text colour, and take the background and border tokens of a
   [status indicator](#status-indicators): the Warning and Error looks, and
   the Working look for information. A test checks their contrast in the

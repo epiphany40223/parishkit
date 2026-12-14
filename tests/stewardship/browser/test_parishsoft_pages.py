@@ -60,9 +60,16 @@ PAGES = {
 }
 REFUSALS = {"/source-form-error-400", "/source-form-error-503"}
 # The states that draw one family notice (with its tone, icon and body):
-# switched off (information), the Testing-mode check (warning) and each
-# refusal (error or warning).
-NOTICED = {publication.OFF, publication.TESTING} | REFUSALS
+# switched off (information), the Testing-mode check (warning), each
+# refusal (error or warning) and a check or update that failed, whose
+# status panel says so in the error notice (#3100).
+NOTICED = {
+    publication.OFF,
+    publication.TESTING,
+    publication.CHECK_FAILED,
+    publication.CHECK_UNCONFIRMED,
+    publication.STOPPED,
+} | REFUSALS
 # What only that state says, so a fixture that stops drawing its state
 # fails here rather than passing on a page without it.
 SAYS = {

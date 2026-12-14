@@ -133,7 +133,8 @@ def _cleanup_error(request, task_id, *, status):
     response = render(
         request,
         "stewardship/export-cleanup-error.html",
-        {"task_id": task_id, "conflict": status == 409},
+        # The status gives the notice its level (#3100).
+        {"task_id": task_id, "conflict": status == 409, "status": status},
         status=status,
     )
     # Only fixed text and the router's parsed UUID reach this typed error page.
