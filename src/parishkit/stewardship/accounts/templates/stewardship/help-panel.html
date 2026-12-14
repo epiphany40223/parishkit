@@ -15,7 +15,7 @@
     {% translate "Close help" as close_label %}{% button type="button" variant="secondary" class="icon-button" data-help-close aria-label=close_label %}<svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-close"/></svg>{% endbutton %}
   </div>
   <div class="help-panel-body" tabindex="0" role="group" aria-label="{% translate 'Help topic' %}" data-help-body>
-    <p class="help-panel-state" data-help-state="loading" hidden><span class="spinner" aria-hidden="true"></span>{% translate "Loading this topic…" %}</p>
+    <p class="help-panel-state" data-help-state="loading" hidden>{% include 'stewardship/components/spinner.html' %}{% translate "Loading this topic…" %}</p>
     <p class="help-panel-state" data-help-state="failed" hidden>{% translate "This topic could not be loaded." %} <a href="{{ page_help }}" data-help-full target="_blank" rel="noopener">{% translate "Open it in full page" %}<span class="visually-hidden"> {% translate "(new tab)" %}</span></a></p>
     <p class="help-panel-state" data-help-state="signed-out" hidden>{% translate "Your session ended. Sign in again in a new tab, then open Help again." %}</p>
     <div class="help-panel-topic" data-help-topic></div>
