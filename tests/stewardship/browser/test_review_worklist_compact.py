@@ -6,8 +6,8 @@ changes, Additional information, Pledges, Limitations and Ministry
 requests (where it started about 1,037 px down). Ministry requests' By
 Ministry counts are a closed disclosure under the page header, remembered
 open per browser (remember-open-v1.js) without moving the page after it
-shows; the page has no About panel beside it since its help topic took
-its place (#3196, batch 1). At phone widths the fields stack with no
+shows. No list has an About panel since their help topics took their
+place (#3196, batches 1 and 2). At phone widths the fields stack with no
 sideways scroll, and the dark scheme passes axe's contrast checks. In
 Chromium and WebKit.
 """
@@ -53,8 +53,8 @@ def no_sideways_scroll(page):
 
 
 def test_the_first_row_starts_on_a_laptop_screen(page, component_origin):
-    """At 1366×768, with the Testing banner and every About and By Ministry
-    disclosure closed, each worklist's filter fields share one row with
+    """At 1366×768, with the Testing banner and By Ministry closed, each
+    worklist's filter fields share one row with
     Apply filters and Clear filters, and its first row starts inside the
     window."""
     page.set_viewport_size({"width": 1366, "height": 768})

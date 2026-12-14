@@ -50,7 +50,13 @@ EMPTY_PAGES = {
 }
 # Pages whose About this page panel was retired for the Help control (#3196):
 # the Help control is checked in test_page_help.py, so there is no panel to count.
-NO_PANEL = {"/followup-item-new", "/followup-item-past-end"}
+# Batch 1's Follow-up request pages, then batch 2's review lists and
+# Information request pages.
+NO_PANEL = {"/followup-item-new", "/followup-item-past-end"} | {
+    path
+    for path in EMPTY_PAGES
+    if path.startswith(("/census-changes-", "/information-", "/limitations-report-"))
+}
 
 
 @pytest.mark.parametrize("path", sorted(EMPTY_PAGES))

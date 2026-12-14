@@ -237,28 +237,37 @@ def test_the_topic_keeps_staff_matters_from_a_leader():
 
 
 def test_the_topic_keeps_the_panels_required_words():
-    """The review-pipeline spec gives the Ministry page help a sentence "in
-    these words" (Families see reviewed changes, #1705): the topic carries
-    it exactly as the census and pledge worklists do, for Staff. Every
-    reader is told times are in their computer's time zone (#3196)."""
+    """The review-pipeline spec gives each census, Ministry and financial
+    worklist's page help a sentence "in these words" (Families see reviewed
+    changes, #1705): since their About panels went (#3196), their help
+    topics carry it, word for word, for Staff and Administrators. Every
+    reader of Ministry requests is told times are in their computer's time
+    zone (#3196)."""
     from html import unescape
     from pathlib import Path
 
     from parishkit.stewardship.help import rendering
 
-    census = (
-        Path(rendering.__file__).parents[1]
-        / "accounts/templates/stewardship/census-changes.html"
+    def plain(text):
+        """Text with its spaces folded and its curly double quotes straight."""
+        return " ".join(text.replace("“", '"').replace("”", '"').split())
+
+    spec = (
+        Path(__file__).parents[2] / "docs/specs/stewardship/review-pipeline/spec.md"
     ).read_text(encoding="utf-8")
-    start = census.index("A Family that signs in again")
-    required = census[start : census.index(" Edit a Family's answer", start)]
+    start = spec.index('in these words: "') + len('in these words: "')
+    required = plain(spec[start : spec.index('" The Ministry page help', start)])
+    assert required.startswith("A Family that signs in again")
     staff = Principal(uuid4(), frozenset({"staff"}))
+    administrator = Principal(uuid4(), frozenset({"administrator"}))
     leader = Principal(uuid4(), frozenset({"ministry_leader"}), frozenset({9}))
     full, short = (
-        " ".join(unescape(rendering.topic_html("ministry-requests", who)).split())
+        plain(unescape(rendering.topic_html("ministry-requests", who)))
         for who in (staff, leader)
     )
     assert required in full
+    for slug, who in (("census-changes", staff), ("pledges", administrator)):
+        assert required in plain(unescape(rendering.topic_html(slug, who))), slug
     zone = "Times are in your computer's time zone."
     assert zone in full and zone in short
 

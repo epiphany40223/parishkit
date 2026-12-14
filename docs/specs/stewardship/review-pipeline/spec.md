@@ -949,9 +949,9 @@ each item under the reviewed rule:
   (for example "St." for "Street") or to make a correction the Family asked
   for." The Ministry page help also says that a Family undoing a request
   the parish added, or one already Entered by hand, leaves it decided with
-  "Family unticked" or "Family chose to continue" on its row. Ministry
-  requests' page help is its help topic, `ministry-requests`, since its
-  About this page went
+  "Family unticked" or "Family chose to continue" on its row. Each of these
+  worklists' page help is its help topic (`census-changes`,
+  `ministry-requests` and `pledges`), since its About this page went
   ([#3196](https://github.com/epiphany40223/parishkit/issues/3196)). The Edit,
   Add and Ignore dialogs add one sentence: Edit (every stream) "The Family
   will see this value the next time it signs in."; Ministry Add "The Family
@@ -2104,7 +2104,8 @@ answers still need a decision. The report pages count only the Families in
 this campaign today by default
 ([population of report figures](../ui-conventions/spec.md#population-of-report-figures)),
 so a worklist can count more (Pledges more pledges than Financial
-stewardship). Each worklist's About says so, and on the Family-named
+stewardship). Each worklist's help topic says so (its About panel did until
+[#3196](https://github.com/epiphany40223/parishkit/issues/3196)), and on the Family-named
 worklists (Pledges, Limitations, Additional information, Census changes)
 such a Family's name carries the shared
 [No longer in this campaign](../ui-conventions/spec.md#members-and-families-no-longer-in-parishsoft)

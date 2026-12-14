@@ -3566,8 +3566,11 @@ admitted, so Staff working through a list Accept (in bulk if they like) and
 then mark Entered by hand (in bulk too). Until [#1890](https://github.com/epiphany40223/parishkit/issues/1890) Entered by hand
 on a To review row accepted and marked it in one step; such changes keep
 their history and are shown Accepted. Before #1683 these rows were *To do*
-and went straight to Entered in ParishSoft or Ignore; the page's help says
-that they are now To review. A To review, Ready or To enter by hand row whose
+and went straight to Entered in ParishSoft or Ignore; the page's About
+panel said that they are now To review, until its help topic replaced it
+and left that dated note out
+([#3196](https://github.com/epiphany40223/parishkit/issues/3196)). A To
+review, Ready or To enter by hand row whose
 value ParishSoft already holds says "ParishSoft already holds this value."
 under its stage and keeps its stage
 ([rule 1](../review-pipeline/spec.md#baseline-refresh-re-evaluation)). A
