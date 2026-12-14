@@ -1,0 +1,15 @@
+{% comment %}
+  One help topic as the Help panel reads it (#3196; UI-R-006, and the
+  panel's answer under "Family components" in the ParishKit UI
+  conventions): the topic's title as an h3 under the panel's own h2
+  heading, its audience and its summary, then its text as
+  help/rendering.py drew it for this reader, with its headings a level
+  lower (PANEL_LEVELS) and already sanitized. No script, style, form or
+  data-help-* attribute, and every id is the topic's own
+  (help-<topic>-<anchor>), so it may stand on any Admin page. A link to a
+  page is left as drawn: the full page greys out one the menu greys out
+  (help_links), which the panel does not do yet.
+{% endcomment %}<h3>{{ topic.title }}</h3>
+<p><span class="badge badge-neutral">{{ audience }}</span></p>
+<p>{{ topic.summary }}</p>
+{{ body }}

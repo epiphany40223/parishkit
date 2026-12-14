@@ -50,8 +50,11 @@
 /* One state shows at a time: loading, could not be loaded, signed out. */
 .help-panel-state { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin: 0; color: var(--text-muted); }
 
-.help-panel-topic :is(h2, h3, h4) { margin: var(--s6) 0 var(--s2); }
-.help-panel-topic > :is(h2, h3, h4):first-child { margin-top: 0; }
+.help-panel-topic :is(h2, h3, h4, h5) { margin: var(--s6) 0 var(--s2); }
+.help-panel-topic > :is(h2, h3, h4, h5):first-child { margin-top: 0; }
+/* A subsection under a topic's h4 sections, which the family sizes no
+   heading for. */
+.help-panel-topic h5 { font-size: var(--text-base); font-weight: 600; line-height: 1.25; }
 .help-panel-topic :is(ol, ul) { margin: 0 0 var(--s3); padding-inline-start: var(--s6); }
 .help-panel-topic li + li, .help-panel-topic li > :is(ol, ul) { margin-top: var(--s2); }
 .help-panel-topic pre { white-space: pre-wrap; }
