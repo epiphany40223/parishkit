@@ -58,6 +58,7 @@ from parishkit.stewardship.pipeline import (
 )
 from parishkit.stewardship.reports.export_services import admit_campaign
 from parishkit.stewardship.responses.models import Submission
+from parishkit.stewardship.responses.open_answers import answers_open, same_answers
 from parishkit.stewardship.storage import StaleRecordError
 from parishkit.stewardship.web.review_worklist import WORDS, StaleDecision
 
@@ -181,7 +182,10 @@ def _stale(target):
 
 
 def _later_revision(target):
-    """Whether a later live response of the Family replaced ``target``.
+    """Whether a later response of the Family replaced ``target``.
+
+    A live request by a live response, a Testing one by its own rehearsal's
+    (``open_answers.same_answers``).
 
     The worklist's order (``ministry_followup.sql``, ``revision``): the
     latest revision of a Member's request for a Ministry is the one from the
@@ -189,9 +193,9 @@ def _later_revision(target):
     """
     submission = target.submission
     return MinistryRequest.objects.filter(
+        same_answers(submission, "submission__"),
         submission__family_id=submission.family_id,
         submission__campaign_id=submission.campaign_id,
-        submission__mode="live",
         submission__family_version__gt=submission.family_version,
         entity_kind=target.entity_kind,
         entity_key=target.entity_key,
@@ -744,9 +748,9 @@ def _current_request(target, ministry, exclude=None):
     Family's new request, in History (#2173, #2180).
     """
     found = MinistryRequest.objects.filter(
+        same_answers(target.submission, "submission__"),
         submission__family_id=target.submission.family_id,
         submission__campaign_id=target.submission.campaign_id,
-        submission__mode="live",
         entity_kind=target.entity_kind,
         entity_key=target.entity_key,
     ).exclude(state__in=("cancelled", "superseded"))
@@ -794,8 +798,9 @@ def _member_key(fields):
 
 
 def _latest_response(campaign_id, member):
-    """The latest live response, of its Family, that lists Member ``member``.
+    """The latest response, of its Family, that lists Member ``member``.
 
+    Live ones, or the current Testing rehearsal's (``open_answers``, #3151).
     A request belongs to a Family's response, so Add needs one: the newest
     response of each Family is considered, and exactly one Family's must
     list the Member. None, or several (a Member listed by two Families),
@@ -803,8 +808,8 @@ def _latest_response(campaign_id, member):
     """
     listing = (
         Submission.objects.filter(
+            answers_open(),
             campaign_id=campaign_id,
-            mode="live",
             answers__members__has_key=member,
         )
         .order_by("family_id", "-family_version")
@@ -814,7 +819,9 @@ def _latest_response(campaign_id, member):
     for response in listing:
         newest = (
             Submission.objects.filter(
-                campaign_id=campaign_id, mode="live", family_id=response.family_id
+                same_answers(response),
+                campaign_id=campaign_id,
+                family_id=response.family_id,
             )
             .order_by("-family_version")
             .first()
@@ -846,10 +853,10 @@ def _replaced(response, member, value):
         raise ValueError("Invalid request to add in place of.") from None
     found = (
         MinistryRequest.objects.filter(
+            same_answers(response, "submission__"),
             pk=identity,
             submission__family_id=response.family_id,
             submission__campaign_id=response.campaign_id,
-            submission__mode="live",
             entity_kind="member",
             entity_key=member,
         )

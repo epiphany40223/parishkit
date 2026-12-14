@@ -303,6 +303,12 @@ HUB_PLEDGE = "/hub-pledge"
 HUB_PLEDGE_FRESH = "/hub-pledge-fresh"
 # The edited pledge with every amount at $99,999.99 (#2258).
 HUB_PLEDGE_WIDE = "/hub-pledge-wide"
+# The Family tab while the page shows a Testing rehearsal's records
+# (#3151): the notice above the tabs, and no row action.
+HUB_TESTING = "/hub-testing"
+# The answers every hub page is drawn with, named in its head, which its
+# in-place reads send back (web/drawn_answers.py, #3151).
+DRAWN = "0123456789abcdef"
 HOME_CHANGE = {
     "id": HOME_ID,
     "entity_kind": "family",
@@ -405,6 +411,10 @@ def components(context, admin):
         TIMELINE,
         {"full": True, "parameters": {"tab": "member-5"}, "census": JOINED},
     )
+    pages[HUB_TESTING] = (
+        TIMELINE,
+        {"full": True, "parameters": {"tab": "family"}, "testing": True},
+    )
     pages |= {
         path: (
             TIMELINE,
@@ -427,6 +437,7 @@ def components(context, admin):
                 "sections": HUB,
                 "census": CENSUS,
                 "ministry": True,
+                "answers_scope": DRAWN,
             } | options
             # The actor pages carry their viewer, whose role decides the
             # actor links (#2259); the others carry none, as before.

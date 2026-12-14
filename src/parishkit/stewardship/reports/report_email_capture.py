@@ -7,11 +7,15 @@ The report pipeline's ``inputs`` and ``capture`` phases (report-emails spec,
    slots, its capture instant, the as-of moment and report day derived from
    them (``report_email_inputs``), the promoted source (pinned to the
    preparation) and the submission watermark.
+   A Testing send counts its rehearsal's answers (#3151), so its watermark
+   is the last of theirs.
 2. ``begin_report_facts`` builds or reuses the exact fact generation those
    inputs name, when the report has a fact block and a report day: the
    current one (today's campaign Families, #2331) its snapshot pins, and,
    for the Compared with past campaigns block, a historical one at the same
-   inputs, since that block stays like for like with the archives.
+   inputs, since that block stays like for like with the archives. A
+   Testing send has none: its figures are calculated when they are read
+   and kept only in its snapshot (``testing_figures``).
 3. ``load_report_document`` reads everything the blocks draw, in one owned
    effect: the facts, the funnel at the as-of moment, the comparison
    section and the open requests.
@@ -50,7 +54,6 @@ from parishkit.stewardship.web.content import (
 )
 
 from .digest_comparison import section
-from .digest_funnel import digest_funnel
 from .documents import participation_document
 from .facts import FactUnavailable, begin_fact_set, fact_inputs
 from .models import CampaignDailyFactSet
@@ -58,7 +61,7 @@ from .recovery import recover_fact_set
 from .report_blocks.compiler import capture_report, compile_report, has_content
 from .report_document import OpenRequest, ReportDocument, report_subject
 from .report_email_cohort import frozen_cohort
-from .report_email_inputs import report_days, send_inputs
+from .report_email_inputs import report_days, report_start, send_inputs
 from .report_email_models import ReportEmailSnapshot
 from .report_email_ownership import (
     TASK_TYPE,
@@ -66,7 +69,9 @@ from .report_email_ownership import (
     checkpoint_preparation,
     current_preparation,
 )
+from .response_metrics import ResponseScope, response_metrics
 from .retention import pin_facts
+from .testing_figures import testing_participation
 
 # The other owners whose exact fact generation a report send may reuse.
 FACT_OWNERS = frozenset({TASK_TYPE, "daily_digest_prepare", "report_exact_export"})
@@ -80,12 +85,34 @@ PIN_KIND = "digest"
 COMPARISON_SCOPE = "historical"
 COMPARISON_BLOCK = "compared_with_past_campaigns"
 
-OBSERVE = """SELECT stewardship_campaign_now_v1(), c.snapshot_id,
+# One statement: the database clock, the promoted source, the last answer
+# counted (``answers``: the live ones, or a rehearsal's) and the pledge
+# review watermark.
+_OBSERVE = """SELECT stewardship_campaign_now_v1(), c.snapshot_id,
     coalesce((SELECT max(campaign_sequence) FROM stewardship_submission
-        WHERE campaign_id=%(campaign)s AND mode='live'),0),
+        WHERE campaign_id=%(campaign)s AND {answers}),0),
     public.stewardship_pledge_review_watermark_v1(%(campaign)s)
     FROM stewardship_source_current c JOIN stewardship_source_snapshot s
         ON s.id=c.snapshot_id AND s.state='promoted' AND s.compacted_at IS NULL"""
+_ANSWERS = {
+    "production": "mode='live'",
+    "testing": "mode='test' AND rehearsal_epoch_id=%(epoch)s",
+}
+
+
+def observe(scope):
+    """The instant, source and watermarks a send of ``scope`` records now, or None."""
+    with connection.cursor() as cursor:
+        cursor.execute(
+            _OBSERVE.format(answers=_ANSWERS[scope.mode]),
+            {"campaign": scope.campaign_id, "epoch": scope.rehearsal_epoch_id},
+        )
+        return cursor.fetchone()
+
+
+def answers_scope(row):
+    """Whose answers a preparation's send counts: its own mode and rehearsal's."""
+    return ResponseScope(row.campaign_id, row.mode, row.rehearsal_epoch_id)
 
 
 def _bound(claim, phase):
@@ -110,8 +137,8 @@ def record_inputs(claim):
 
     The capture instant is the database clock in this transaction, so the
     guard can check that it is this observation; the watermark is the last
-    live submission committed by then, and the review watermark the pledge
-    review rows by then (#2202).
+    live submission committed by then (in Testing, the rehearsal's last,
+    #3151), and the review watermark the pledge review rows by then (#2202).
     """
     row, scope = _bound(claim, "inputs")
     configuration = scope.campaign.active_configuration
@@ -121,8 +148,8 @@ def record_inputs(claim):
             [row.occurrence_id, row.mode],
         )
         covered = json.loads(cursor.fetchone()[0])
-        cursor.execute(OBSERVE, {"campaign": row.campaign_id})
-        observed = cursor.fetchone()
+    answers = answers_scope(row)
+    observed = observe(answers)
     if observed is None:
         raise FactUnavailable("Report inputs need a promoted ParishSoft source.")
     captured_at, source_id, watermark, reviews = observed
@@ -134,6 +161,7 @@ def record_inputs(claim):
         configuration,
         campaign_id=row.campaign_id,
         watermark=watermark,
+        scope=answers,
     )
 
     def admit(action, source):
@@ -189,10 +217,15 @@ def begin_report_facts(claim, *, comparison=False):
     ``comparison`` asks for the historical generation the Compared with
     past campaigns block reads instead of the one the snapshot pins; it is
     None too when the report has no such block. An incomplete generation
-    another live owner is building is left to it.
+    another live owner is building is left to it. A Testing send has none:
+    facts count live answers only (``testing_figures``, #3151).
     """
     row, _scope = _bound(claim, "capture")
-    if row.through_date is None or (comparison and not compares(row)):
+    if (
+        row.mode == "testing"
+        or row.through_date is None
+        or (comparison and not compares(row))
+    ):
         return None
     inputs = report_fact_inputs(row)[1 if comparison else 0]
 
@@ -220,16 +253,23 @@ def begin_report_facts(claim, *, comparison=False):
     return facts
 
 
-def open_requests(campaign_id, source_id, as_of):
+def open_requests(scope, source_id, as_of):
     """The requests to review or to handle at ``as_of``, oldest first.
 
     Ignored requests are left out and each carries its stage (frozen
-    function v2, #2331), as the Additional information page places it.
+    function v2, #2331), as the Additional information page places it. In
+    Testing, the rehearsal's requests (v3, #3151), read as that page reads
+    them: its stored requests, as v2 reads the live ones, and the texts
+    sent before migration 0238, which made none.
     """
+    testing = scope.mode == "testing"
     with connection.cursor() as cursor:
         cursor.execute(
-            "SELECT stewardship_report_email_requests_v2(%s,%s,%s)::text",
-            [campaign_id, source_id, as_of],
+            "SELECT stewardship_report_email_requests_v3(%s,%s,%s,%s)::text"
+            if testing
+            else "SELECT stewardship_report_email_requests_v2(%s,%s,%s)::text",
+            [scope.campaign_id, source_id, as_of]
+            + ([scope.rehearsal_epoch_id] if testing else []),
         )
         rows = json.loads(cursor.fetchone()[0])
     return tuple(
@@ -279,7 +319,9 @@ def load_report_document(claim, fact_set, comparison_set=None):
     Runs in one owned effect. ``fact_set`` is the ready generation from
     ``begin_report_facts`` (None without one); ``comparison_set`` the
     historical one its ``comparison`` call gave, which only the Compared
-    with past campaigns block reads (None without that block).
+    with past campaigns block reads (None without that block). A Testing
+    send has neither: its figures are calculated here, and that block,
+    which compares live answers with finished campaigns, is left out.
     """
     row, scope = _bound(claim, "capture")
     values = _values(row)
@@ -287,7 +329,20 @@ def load_report_document(claim, fact_set, comparison_set=None):
     projection = CampaignConfiguration.objects.get(pk=row.timezone_configuration_id)
     version = scope.runtime.active_configuration
     participation = None
-    if row.through_date is not None:
+    answers = answers_scope(row)
+    start = report_start(projection, answers, row.submission_watermark)
+    if row.through_date is not None and row.mode == "testing":
+        participation = testing_participation(
+            answers,
+            projection,
+            source_id=row.source_id,
+            watermark=row.submission_watermark,
+            start=start,
+            through=row.through_date,
+            parish_name=version.parish.name,
+            at=row.captured_at,
+        )
+    elif row.through_date is not None:
         facts = CampaignDailyFactSet.objects.get(pk=fact_set.pk, state="ready")
         if fact_inputs(facts) != fact_inputs(row):
             raise FactUnavailable("Report facts do not match their recorded inputs.")
@@ -305,6 +360,7 @@ def load_report_document(claim, fact_set, comparison_set=None):
         projection,
         campaign_id=row.campaign_id,
         watermark=row.submission_watermark,
+        scope=answers,
     )
     document = ReportDocument(
         send_id=row.pk,
@@ -314,14 +370,12 @@ def load_report_document(claim, fact_set, comparison_set=None):
         campaign_timezone=projection.timezone,
         mode=row.mode,
         # With or without facts: a recovery send names its range.
-        covered_dates=report_days(
-            values, row.covered_slots, inputs, projection.start_date
-        ),
+        covered_dates=report_days(values, row.covered_slots, inputs, start),
         participation=participation,
-        funnel=digest_funnel(row.campaign_id, row.mode, row.as_of)
+        funnel=response_metrics(answers, row.as_of)
         if "response_funnel" in keys
         else None,
-        information=open_requests(row.campaign_id, row.source_id, row.as_of)
+        information=open_requests(answers, row.source_id, row.as_of)
         if "additional_information" in keys
         else (),
         manual=occurrence.slot.startswith("manual:"),
@@ -436,12 +490,12 @@ def retain_snapshot(claim, document, compiled, fact_set):
         entry["block"] == "additional_information" for entry in values["blocks"]
     )
     if listed and document.information != open_requests(
-        row.campaign_id, row.source_id, row.as_of
+        answers_scope(row), row.source_id, row.as_of
     ):
         raise FactUnavailable("The open requests changed while the report was drawn.")
     configuration_id = scope.runtime.active_configuration_id
     recipients = frozen_cohort(values, configuration_id)
-    if (fact_set is None) != (row.through_date is None):
+    if (fact_set is None) != (row.through_date is None or row.mode == "testing"):
         raise FactUnavailable("Report snapshot requires its exact recorded facts.")
     snapshot = ReportEmailSnapshot.objects.create(
         id=uuid4(),

@@ -13,18 +13,21 @@ buttons below the table download the applied Stage and search as CSV, XLSX
 or PDF (review pipeline spec, "Manual handling reports").
 
 The pledges come from the Financial stewardship selection
-(``stewardship_financial_report_v1``, read whole, without the ParishSoft
+(``financial.select_financial``, read whole, without the ParishSoft
 comparison money, with each Family's own answer put back in place of the
 values in force, ``financial.family_answers``) and the stages from
 ``pledge_review.read_items``, in the same guarded read; filtering, sorting
 and paging happen in memory, as the other worklists' do. The view and each
 download are audited as a count only; a Ministry leader never reaches either
 (``Capability.FINANCIAL_DETAIL``).
+
+While the site is in Testing mode, the page lists the current rehearsal's
+pledges (the answers that count now, #3151), each To review, read-only under
+the shared Testing answers notice, and the download is refused.
 """
 
 import csv
 import io
-import json
 from collections import Counter
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
@@ -69,7 +72,7 @@ from parishkit.stewardship.source.source_status import (
     source_status_label,
 )
 from parishkit.stewardship.storage import StorageInvariantError
-from parishkit.stewardship.web import dates, review_live
+from parishkit.stewardship.web import dates, drawn_answers, review_live
 from parishkit.stewardship.web.content import bounded_text
 from parishkit.stewardship.web.contracts import (
     ErrorCode,
@@ -102,6 +105,7 @@ from parishkit.stewardship.web.tables import (
     table_parameters,
 )
 
+from . import testing_files
 from .export_services import admit_campaign
 from .export_views import SAFE_FAILURES
 from .financial import (
@@ -112,6 +116,7 @@ from .financial import (
     family_answers,
     in_offered_order,
     name_families,
+    select_financial,
     shape_result,
     share_cell,
     share_text,
@@ -131,6 +136,7 @@ from .pledge_review import (
     version_of,
 )
 from .read_admission import admit_report_read
+from .response_dashboard import counted_now
 
 FORMATS = {
     "csv": "text/csv",
@@ -254,9 +260,6 @@ HELD = ALREADY_HELD
 # holds something.
 NOTHING = "Nothing to enter: ParishSoft holds no pledge."
 EDIT_REFUSED = "Correct the value, then save it again."
-# The worklist's default filters, as the Financial stewardship selection
-# takes them: every Family's current pledge.
-SELECTION = "SELECT stewardship_financial_report_v1(%s,%s::jsonb,NULL,NULL)::text"
 
 
 def _text(value):
@@ -293,7 +296,7 @@ def _principal(request, store, *, read_only=False):
     return require(principal, Capability.FINANCIAL_DETAIL)
 
 
-def pledge_rows(campaign_id, principal, search=""):
+def pledge_rows(campaign_id, principal, search="", *, scope=None):
     """Every Family's current pledge with its item, stage and last decision.
 
     The Financial stewardship selection (no filter but ``search``, which
@@ -307,20 +310,15 @@ def pledge_rows(campaign_id, principal, search=""):
     an Edit's share methods are worded and offered from (#2177): the
     Family's own share methods as stored (``family_shares``), the
     campaign's current wording (``wording``) and its offered methods
-    (``options``).
+    (``options``). ``scope`` is the answers read: live ones when None, or a
+    Testing rehearsal's (#3151).
     """
     # Every pledge, whatever its Family's status today (historical, #2324):
     # Pledges is a worklist, not a population report.
     query = FinancialQuery(scope="historical", search=search)
-    with connection.cursor() as cursor:
-        cursor.execute(
-            SELECTION,
-            [campaign_id, json.dumps({"filters": query.sql_filters(), "proof": None})],
-        )
-        value = cursor.fetchone()
-    if value is None or value[0] is None:
+    result = select_financial(campaign_id, query, None, scope=scope)
+    if result is None:
         raise ReadUnavailable("Pledges are unavailable.")
-    result = json.loads(value[0])
     if result.get("disabled"):
         raise PermissionError("Financial stewardship is not enabled for this campaign.")
     if result.get("unavailable"):
@@ -349,7 +347,7 @@ def pledge_rows(campaign_id, principal, search=""):
     )
     options = share_options(configuration, campaign_id)
     name_families(result)
-    items = read_items(campaign_id)
+    items = read_items(campaign_id, scope=scope)
     checks = pledge_check_states(items.values())
     names = actor_names(item.review.actor_id for item in items.values() if item.review)
     rows = []
@@ -634,8 +632,12 @@ def pledges_csv(rows, zone):
     return buffer.getvalue().encode("utf-8")
 
 
-def pledges_xlsx(rows, zone):
-    """A workbook with one literal-text sheet of the list."""
+def pledges_xlsx(rows, zone, *, testing=False):
+    """A workbook with one literal-text sheet of the list.
+
+    Only a Testing rehearsal's has a "Report information" sheet, which says
+    so (#3151).
+    """
     # Imported here, like the other export writers, to keep web startup light.
     from .xlsx_design import table_workbook
 
@@ -644,10 +646,11 @@ def pledges_xlsx(rows, zone):
         export_rows(rows, zone),
         sheet_title="Pledges",
         freeze_first_column=True,
+        information=testing_files.details(testing),
     )
 
 
-def pledges_pdf(rows, zone, *, parish, campaign, as_of):
+def pledges_pdf(rows, zone, *, parish, campaign, as_of, testing=False):
     """The list as the shared framed zebra table (``pdf_design``).
 
     The table is ``HEADINGS`` over ``export_rows``, the CSV's and XLSX's
@@ -663,6 +666,7 @@ def pledges_pdf(rows, zone, *, parish, campaign, as_of):
         stamp=f"Downloaded {dates.display_text(as_of.astimezone(zone))} ({zone.key})",
         details=(f"{count:,} {'pledge' if count == 1 else 'pledges'} in this file.",),
         notice=PRIVACY,
+        note=testing_files.note(testing),
     )
     table = Table.weighted(HEADINGS, [PDF_WEIGHTS[name] for name in HEADINGS])
     lines = export_rows(
@@ -674,20 +678,25 @@ def pledges_pdf(rows, zone, *, parish, campaign, as_of):
     return output.getvalue()
 
 
-def export_file_name(fmt, now):
+def export_file_name(fmt, now, *, testing=False):
     """The download's file name, stamped with the UTC instant ``now``."""
-    return f"stewardship-pledges-{now.strftime('%Y%m%d-%H%M%SZ')}.{fmt}"
+    return testing_files.download_name(
+        "stewardship-pledges", now.strftime("%Y%m%d-%H%M%SZ"), fmt, testing
+    )
 
 
-def export_body(campaign_id, rows, fmt, zone):
+def export_body(campaign_id, rows, fmt, zone, *, testing=False):
     """The shown rows as the chosen file's bytes, times in ``zone``.
 
     The PDF names the parish and campaign in its page header and dates
-    itself in the parish's date format, lent explicitly.
+    itself in the parish's date format, lent explicitly. ``testing`` says
+    the rows are a Testing rehearsal's, which the file then says
+    (``testing_files``).
     """
-    if fmt != "pdf":
-        writer = pledges_xlsx if fmt == "xlsx" else pledges_csv
-        return writer(rows, zone)
+    if fmt == "csv":
+        return testing_files.marked_csv(pledges_csv(rows, zone), testing)
+    if fmt == "xlsx":
+        return pledges_xlsx(rows, zone, testing=testing)
     parish = (
         SystemConfiguration.objects.select_related("active_configuration__parish")
         .get()
@@ -703,6 +712,7 @@ def export_body(campaign_id, rows, fmt, zone):
             parish=parish.name,
             campaign=campaign.active_configuration.name,
             as_of=database_now(),
+            testing=testing,
         )
 
 
@@ -731,13 +741,16 @@ def _edit_refusal(error):
     return validation_response(fields, refusal=Refusal(error.message, EDIT_REFUSED))
 
 
-def _audit(action, principal, campaign_id, outcome, count=0, *, automatic=False):
+def _audit(
+    action, principal, campaign_id, outcome, count=0, *, automatic=False, **extra
+):
     """Retain access evidence as a count only.
 
     ``automatic`` marks a review region's check that brought changed rows in
-    (#2174), as a report's automatic view is marked (#1620).
+    (#2174), as a report's automatic view is marked (#1620). ``extra`` is a
+    Testing file's ``report_mode`` (``testing_files.audit_mode``).
     """
-    context = {"outcome": outcome, "count": count}
+    context = {"outcome": outcome, "count": count} | extra
     if automatic:
         context["automatic"] = True
     with transaction.atomic():
@@ -851,6 +864,10 @@ def _respond(request, campaign_id, *, export, parameters, private, render):
         service = runtime()
         principal = _principal(request, service.store)
         admit_report_read(campaign_id)
+        # An in-place read of a page drawn with answers that no longer count
+        # (#3151) is refused before anything is read or audited; ``content``
+        # checks again inside the guard.
+        drawn_answers.check(request, counted_now(campaign_id))
         try:
             # A review region's check (#2174) carries its drawn items alone:
             # every pledge at every stage, unpaged, kept to those items.
@@ -883,6 +900,7 @@ def _respond(request, campaign_id, *, export, parameters, private, render):
                     Outcome.SUCCEEDED if completed else Outcome.FAILED,
                     count,
                     automatic=live is not None,
+                    **testing_files.audit_mode(extra.get("scope") if export else None),
                 )
             except (DatabaseError, StorageInvariantError) as error:
                 emit_failure(error, event=Event.REPORT_AUDIT_FAILED)
@@ -899,7 +917,17 @@ def _respond(request, campaign_id, *, export, parameters, private, render):
         def content():
             """Only detached authorized data reaches the template or file."""
             nonlocal count
-            rows, _metadata = pledge_rows(campaign_id, principal, extra["search"])
+            # The answers that count now (#3151), chosen once inside the read
+            # guard, which waits for go-live. An in-place read of a page
+            # drawn with other answers is refused before anything is read,
+            # and so is a download from one. A Testing rehearsal's file says
+            # it is one (``testing_files``).
+            scope = counted_now(campaign_id)
+            drawn_answers.check(request, scope)
+            extra["scope"] = scope
+            rows, _metadata = pledge_rows(
+                campaign_id, principal, extra["search"], scope=scope
+            )
             rows = review_live.pick(rows, live)
             count = len(at_stage(rows, stage))
             page = render(rows, stage, extra, principal)
@@ -921,11 +949,17 @@ def _respond(request, campaign_id, *, export, parameters, private, render):
         handed_off = response.status_code == 200 and response.streaming
         if export and handed_off:
             for name, value in download_headers(
-                export_file_name(extra["format"], datetime.now(UTC)),
+                export_file_name(
+                    extra["format"],
+                    datetime.now(UTC),
+                    testing=testing_files.is_testing(extra["scope"]),
+                ),
                 content_type=FORMATS[extra["format"]],
             ).items():
                 response[name] = value
         return response
+    except drawn_answers.AnswersChanged:
+        return drawn_answers.refusal(export=export)
     except (PermissionError, ObjectDoesNotExist):
         return denial()
     except (*SAFE_FAILURES, StorageInvariantError):
@@ -1069,7 +1103,16 @@ def stage_table(rows, stage, extra, *, action):
 
 
 def page_context(
-    rows, stage, extra, roles, *, mutable, notice, prefix=PREFIX, principal=None
+    rows,
+    stage,
+    extra,
+    roles,
+    *,
+    mutable,
+    notice,
+    prefix=PREFIX,
+    principal=None,
+    testing=False,
 ):
     """The page's template context for the applied view.
 
@@ -1079,6 +1122,8 @@ def page_context(
     ``prefix`` keeps the element ids apart where another page draws these
     rows (the Family hub's Financial tab, #2064). ``principal`` is the
     reader, whose role decides whether an Entered by name links (#2259).
+    ``testing`` says the rows are the current Testing rehearsal's (#3151):
+    reviewed as live ones are, under the shared notice.
     """
     action = reverse("admin:pledges_to_enter")
     table, counts = stage_table(rows, stage, extra, action=action)
@@ -1105,6 +1150,7 @@ def page_context(
         address=page_address(
             action, [("stage", "" if stage == DEFAULT_STAGE else stage)]
         ),
+        testing=testing,
     )
     for row in worklist.rows:
         row["decision_label"] = _stage_line(
@@ -1138,7 +1184,12 @@ def _render_page(request, campaign_id, rows, stage, extra, principal, notice):
         mutable=mutable,
         notice=notice,
         principal=principal,
-    )
+        testing=extra["scope"].mode == "testing",
+    ) | {
+        # The answers the page is drawn with, which its in-place reads send
+        # back (``drawn_answers``, #3151).
+        "answers_scope": drawn_answers.token(extra["scope"]),
+    }
     live = extra.get("live")
     if live is not None:
         # A review region's check: only the rows that changed, or nothing
@@ -1197,12 +1248,17 @@ def _decide(request, campaign_id, decision):
     try:
         service = runtime()
         principal = _principal(request, service.store)
+        # A page drawn with answers that no longer count (#3151) decides
+        # nothing.
+        drawn_answers.check(request, counted_now(campaign_id))
         decisions = PledgeDecisions(
             service.store,
             campaign_id,
             namer=lambda item_id: pledge_name(campaign_id, item_id),
         )
         return record(decisions, principal, decision)
+    except drawn_answers.AnswersChanged:
+        return drawn_answers.refusal()
     except EditRefusal as error:
         return _edit_refusal(error)
     except (PermissionError, ObjectDoesNotExist):
@@ -1266,7 +1322,11 @@ def export(request, campaign_id):
     def render(rows, stage, extra, principal):
         """The chosen file format, with times in the chosen timezone."""
         return export_body(
-            campaign_id, at_stage(rows, stage), extra["format"], extra["zone"]
+            campaign_id,
+            at_stage(rows, stage),
+            extra["format"],
+            extra["zone"],
+            testing=testing_files.is_testing(extra["scope"]),
         )
 
     if request.GET:

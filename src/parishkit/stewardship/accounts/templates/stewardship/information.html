@@ -4,7 +4,7 @@
 {% block title %}{% if item %}{% translate "Information request" %}{% else %}{% translate "Additional information" %}{% endif %}{% endblock %}
 {% block heading %}{% if item %}{% translate "Information request" %}{% else %}{% translate "Additional information" %}{% endif %}{% endblock %}
 {% block content %}
-{% aboutpage "information-followup" %}<p>{% translate "Requests for more information that Families wrote on their forms, reviewed by Staff. Review each request first: Accept it when the parish will follow it up (it is then To handle), or Ignore it when nothing needs doing. Once you have followed an accepted request up, mark it Handled. Each Family's live responses are used, and Testing responses are excluded." %}</p>
+{% aboutpage "information-followup" %}<p>{% translate "Requests for more information that Families wrote on their forms, reviewed by Staff. Review each request first: Accept it when the parish will follow it up (it is then To handle), or Ignore it when nothing needs doing. Once you have followed an accepted request up, mark it Handled. Each Family's live responses are used. While the site is in Testing mode, the page shows the current Testing rehearsal's requests instead, under a notice: you decide them as you would live ones, an export says Testing, and going live deletes them with every decision made on them." %}</p>
 <p>{% translate "The list includes Families no longer in this campaign, marked No longer in this campaign beside their name: their answers still need a decision. So its counts can be higher than a report page's, which by default counts only the Families in this campaign today." %}</p>
 <p>{% translate "The Stage replaces the earlier Follow-up needed and Follow-up completed choices: To handle is a request whose follow-up is needed, and Handled one whose follow-up is completed. A request a Staff member saved as not needed with those choices is Ignored; a request no one has looked at yet is To review." %}</p>
 <p>{% translate "Stage, first among the filters, chooses which requests the table lists, with how many are at each stage; To review is shown first. History lists requests the Family later replaced with different text, or cleared. Staff decisions never change what the Family wrote." %}</p>
@@ -14,6 +14,7 @@
 <p>{% translate "Family names come from ParishSoft data as of" %} <time datetime="{{ metadata.source_as_of|date:'c' }}" data-local-instant>{{ metadata.source_as_of|date:'c' }}</time> ({% translate "data load" %} {{ metadata.source_generation|number }}). {% translate "Family DUID is the Family's ID number in ParishSoft, shown in its own column so you can copy it. Times use your computer's time zone." %}</p>{% endaboutpage %}
 {% if not mutable %}<p class="notice notice-warning" id="information-locked">{% translate "Other campaign work (a restore review, or a cleanup, purge or go-live step) is under way, so requests cannot be decided and new exports are unavailable until it finishes or is cancelled; going live can take days. You can still read the requests and their history." %}</p>{% endif %}
 {% if item %}
+{# A Testing rehearsal's request (#3151), decided as a live one is, except one from before migration 0238, which no stored request holds (``unstored``). #}{% if testing %}{% include "stewardship/components/testing-answers.html" %}{% endif %}
 <div id="information-item" data-in-place-region>
 {# The shared Family-name link (#1570): the name opens its Timeline; a Family the current ParishSoft data no longer has shows only the shared mark; one it marks inactive shows its name and the mark (ui-conventions, #1216). #}<h2>{% family_link item.family_id item.family_name active=item.active %} — {% translate "Family DUID" %} {{ item.family_duid|duid }}</h2>
 <p>{{ item.disposition_label }}; {% translate "submitted" %} <time datetime="{{ item.submitted_at|date:'c' }}" data-local-instant>{{ item.submitted_at|date:'c' }}</time></p>
@@ -29,7 +30,7 @@
 {% elif contacts.state == 'missing' %}<p>{% translate "This Family is not in the current ParishSoft data, so no contact details are available." %}</p>
 {% else %}{# The data was replaced while the page read it: the notice brings the details in by itself once newer data is in use (#1863). #}{% include "stewardship/components/part-status.html" with part_status=contacts.status %}{% endif %}</section>{% endif %}
 {% if item.followed_up_at %}<p>{% translate "Handled by" %} {% actor_link item.completed_by %} <time datetime="{{ item.followed_up_at|date:'c' }}" data-local-instant>{{ item.followed_up_at|date:'c' }}</time></p>{% endif %}
-<p>{% translate "Decide this request on the Additional information list, where its row offers the decisions its stage allows." %}</p>
+{% if unstored %}<p>{{ unstored }}</p>{% else %}<p>{% translate "Decide this request on the Additional information list, where its row offers the decisions its stage allows." %}</p>{% endif %}
 {# The history pages in place by itself (data-in-place-only) (#519). #}
 <div id="information-history" data-in-place-region>
 <h2>{% translate "History" %}</h2>

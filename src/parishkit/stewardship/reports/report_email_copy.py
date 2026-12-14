@@ -3,7 +3,8 @@
 The report-emails spec ("Saved copies") draws a send's saved copy page from
 its snapshot alone: each block's kept data through the block's saved copy
 renderer (``Block.copy``), and, for the Participation charts, the fact
-generation the snapshot pinned. Nothing here reads current figures, so the
+generation the snapshot pinned (a Testing send's days are in the snapshot
+itself, #3151). Nothing here reads current figures, so the
 page says what the email said however much later it is opened.
 
 ``copy_facts`` gathers what the page states about the send besides its
@@ -24,8 +25,10 @@ from parishkit.stewardship.web.dates import format_date
 from .report_blocks import REGISTRY
 from .report_blocks.registry import CopyFrame
 from .report_document import PREVIOUS_DAY_END, ReportDocument, send_path
-from .report_email_inputs import report_days, send_inputs
+from .report_email_capture import answers_scope
+from .report_email_inputs import report_days, report_start, send_inputs
 from .report_email_list import GROUP_LABELS, _how, version_user_names
+from .response_metrics import ResponseScope
 
 HOW_LABELS = {
     "scheduled": "Scheduled",
@@ -43,6 +46,8 @@ class CopyFacts:
     ``as_of`` (the capture moment) is shown in the browser's zone.
     ``covers`` names a recovery send's days ("October 4 through October 6,
     2026"), else "". ``recipients`` is ``recipients_by_kind``'s mapping.
+    ``counts_testing`` is whether the send recorded that it counted Testing
+    answers (``capture_report``); a Testing send made before #3151 did not.
     """
 
     title: str
@@ -53,6 +58,7 @@ class CopyFacts:
     covers: str
     mode: str
     recipients: dict
+    counts_testing: bool = False
 
     @property
     def as_of_line(self):
@@ -116,13 +122,16 @@ def copy_document(snapshot, preparation, projection, slot):
     send never moves its report day (#2298).
     """
     values = snapshot.values
+    answers = answers_scope(preparation)
+    watermark = preparation.submission_watermark
     inputs = send_inputs(
         values,
         preparation.covered_slots,
         preparation.captured_at,
         projection,
         campaign_id=preparation.campaign_id,
-        watermark=preparation.submission_watermark,
+        watermark=watermark,
+        scope=answers,
     )
     how = _how(slot)
     return ReportDocument(
@@ -133,7 +142,10 @@ def copy_document(snapshot, preparation, projection, slot):
         campaign_timezone=projection.timezone,
         mode=preparation.mode,
         covered_dates=report_days(
-            values, preparation.covered_slots, inputs, projection.start_date
+            values,
+            preparation.covered_slots,
+            inputs,
+            report_start(projection, answers, watermark),
         ),
         manual=how == "manual",
         recovery=how == "recovery" or len(preparation.covered_slots) > 1,
@@ -171,7 +183,17 @@ def copy_facts(snapshot, preparation, *, administrator):
             version_user_names(snapshot.configuration),
             administrator=administrator,
         ),
+        counts_testing=counted_testing(snapshot),
     )
+
+
+def counted_testing(snapshot):
+    """Whether the send recorded that it counted Testing answers (#3151).
+
+    Its listed requests are then its rehearsal's; a send made before #3151,
+    in either mode, listed live ones.
+    """
+    return any(entry.get("answers") == "testing" for entry in snapshot.blocks)
 
 
 def copy_blocks(snapshot, frame):
@@ -220,6 +242,35 @@ def copy_blocks(snapshot, frame):
     return drawn
 
 
+def request_families(scope, listed):
+    """The Family record of each ``listed`` request still kept, by its id.
+
+    A request is a stored one of ``scope``'s answers. A Testing text sent
+    before migration 0238 made none, so it is named by its response (#3151).
+    """
+    from parishkit.stewardship.responses.models import (
+        AdditionalInformationItem,
+        Submission,
+    )
+
+    found = {}
+    if scope.mode == "testing":
+        found = {
+            str(pk): family_id
+            for pk, family_id in Submission.objects.filter(
+                pk__in=listed, campaign_id=scope.campaign_id, **scope.answers
+            ).values_list("pk", "family_id")
+        }
+    return found | {
+        str(pk): family_id
+        for pk, family_id in AdditionalInformationItem.objects.filter(
+            pk__in=listed,
+            submission__campaign_id=scope.campaign_id,
+            **{f"submission__{key}": value for key, value in scope.answers.items()},
+        ).values_list("pk", "submission__family_id")
+    }
+
+
 def listed_requests(snapshot):
     """The request ids (text) the send's requests block listed, in its order."""
     return [
@@ -234,20 +285,19 @@ def copy_frame(snapshot, preparation, *, participation, linkable):
     """The ``CopyFrame`` of a send: its address, pinned facts and Family links.
 
     ``linkable`` says whether a Family's name may link its Timeline (only
-    for the current campaign, and never for a Testing send's rehearsal
-    Families). One read finds every listed request's Family record.
+    while that page shows the answers the send counted). One read finds
+    every listed request's Family record.
     """
-    from parishkit.stewardship.responses.models import AdditionalInformationItem
-
     listed = listed_requests(snapshot)
     requests = {}
     if listed and linkable:
-        requests = {
-            str(pk): family_id
-            for pk, family_id in AdditionalInformationItem.objects.filter(
-                pk__in=listed, submission__campaign_id=snapshot.campaign_id
-            ).values_list("pk", "submission__family_id")
-        }
+        # A send that did not count Testing answers listed live requests.
+        scope = (
+            answers_scope(preparation)
+            if counted_testing(snapshot)
+            else ResponseScope(snapshot.campaign_id)
+        )
+        requests = request_families(scope, listed)
     return CopyFrame(
         send_path=send_path(preparation.pk),
         participation=participation,

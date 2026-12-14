@@ -91,11 +91,10 @@
 .export-actions { margin: 0; }
 /* The status line after the row (ui-v1.js writes it) keeps two lines'
    room, three on a phone, so a message that wraps moves nothing (#757,
-   UI-R-011); a refusal reads as an error. */
+   UI-R-011). */
 .export-status { margin-top: var(--s2); }
 .export-status.reserve-lines-wrap { min-height: 2lh; }
 @media (max-width: 40rem) { .export-status.reserve-lines-wrap { min-height: 3lh; } }
-.export-status.error { color: var(--danger); font-weight: 600; }
 
 /* ---- Charts (chart.html; chart-v1.css draws the figure) ------------------ */
 

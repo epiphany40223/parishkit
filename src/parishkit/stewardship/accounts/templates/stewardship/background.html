@@ -1,24 +1,26 @@
-{% extends 'stewardship/admin-base.html' %}{% load i18n stewardship %}
+{% extends 'stewardship/admin-page.html' %}{% load i18n static stewardship %}{# A converted page (#3074): each state is the family's badge (components/task-state-badge.html), its own layout in stewardship-background.css. #}
 {% block title %}{% translate "Background work" %}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-background.css' %}">{% endblock %}
+{% block heading %}{% translate "Background work" %}{% endblock %}
 {% block content %}
-<h1>{% translate "Background work" %}</h1>
 {% aboutpage "background-work" %}<p>{% translate "Work the system does behind the scenes, such as ParishSoft refreshes, email preparation and report exports. Select a task to see what it is doing, or why it failed." %}</p>
 <p>{% translate "Most tasks start and finish on their own. A task waiting to try again hit a temporary problem, such as ParishSoft or the email provider not answering, and retries automatically. A task that stopped unexpectedly lost its background process, for example when the server restarted; the system recovers it on its own." %}</p>
 <p>{% translate "Last activity is the last time a running task reported that it was still working. The list updates itself every 30 seconds while this page is open, keeping the view you chose. Opening or watching this page does not extend your sign-in." %}</p>{% endaboutpage %}
+<div class="background-page">
 <p id="background-counts" data-table-sync>{% translate "Running:" %} {{ work.counts.active|number }} · {% translate "Waiting to start:" %} {{ work.counts.queued|number }} · {% translate "Waiting to try again:" %} {{ work.counts.retry_wait|number }} · {% translate "Stopped unexpectedly:" %} {{ work.counts.abandoned|number }}</p>
-<form id="table-filters" data-table-sync method="get" class="filter-bar">
-  <div><label for="task-state">{% translate "Task state" %}</label>
+<div class="panel"><div class="panel-body"><form id="table-filters" data-table-sync method="get" class="filter-bar">
+  <div class="background-state"><label for="task-state">{% translate "Task state" %}</label>
   <select id="task-state" name="state">
     {% for state in states %}<option value="{{ state }}"{% if state == selected_state %} selected{% endif %}>{% include "stewardship/task-state.html" %}</option>{% endfor %}
   </select></div>
   {% for name, value in table.view_fields %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
   {% include "stewardship/components/filter-actions.html" %}
-</form>
+</form></div></div>
 {% translate "Background task pages" as navigator_label %}
 <div id="{{ table.anchor }}" data-table-region>
 {% include "stewardship/table-navigator.html" with table=table label=navigator_label %}
-<div class="table-scroll" tabindex="0" role="region" aria-labelledby="background-table-caption">
-<table class="data-table">
+<div class="table-scroll background-scroll" tabindex="0" role="region" aria-labelledby="background-table-caption">
+<table class="data-table whole-words background-table">
   <caption id="background-table-caption">{% translate "Background tasks" %}</caption>
   <thead><tr>
     {% translate "Task" as heading %}{% sort_heading table "task" heading %}
@@ -31,17 +33,17 @@
   <tbody>
   {% for task in table.rows %}<tr>
     <th scope="row"><a href="{% url 'admin:background_task_page' task.id %}">{{ task.name }}</a>{% if task.refresh_label %} ({{ task.refresh_label }}){% endif %}</th>
-    <td>{% include "stewardship/task-state.html" with state=task.state %}</td>
-    <td>{{ task.phase_text }}</td>
-    <td>{% if task.progress.total %}{{ task.progress.display|out_of|keep_numbers }}<br><progress value="{{ task.progress.current }}" max="{{ task.progress.total }}" aria-label="{% translate 'Task progress' %}"></progress>{% else %}{% translate "Waiting for progress details." %}{% endif %}</td>
+    <td class="background-state-cell">{% include "stewardship/components/task-state-badge.html" with state=task.state %}</td>
+    <td class="background-phase">{{ task.phase_text }}</td>
+    <td class="background-progress">{% if task.progress.total %}{{ task.progress.display|out_of|keep_numbers }}<progress value="{{ task.progress.current }}" max="{{ task.progress.total }}" aria-label="{% translate 'Task progress' %}"></progress>{% else %}{% translate "Waiting for progress details." %}{% endif %}</td>
     <td class="nowrap">{% if task.heartbeat_at %}<time datetime="{{ task.heartbeat_at }}" data-local-instant data-compact>{{ task.heartbeat_at }}</time>{% else %}—{% endif %}</td>
     <td class="nowrap"><time datetime="{{ task.created_at }}" data-local-instant data-compact>{{ task.created_at }}</time></td>
-  </tr>{% empty %}<tr><td colspan="6">{% translate "No tasks match this view. Choose All in Task state to include finished tasks." %}</td></tr>{% endfor %}
+  </tr>{% empty %}<tr><td colspan="6"><span class="background-empty">{% translate "No tasks match this view. Choose All in Task state to include finished tasks." %}</span></td></tr>{% endfor %}
   </tbody>
 </table>
 </div>
-{% include "stewardship/table-navigator.html" with table=table label=navigator_label %}
+{% include "stewardship/table-navigator.html" with table=table label=navigator_label below=True %}
 </div>
 {# The page updates itself (#1586): every 30 seconds ui-v1.js re-reads the address shown (so its filters, sort, size and page) quietly in place through this hidden link, which names the table's region, and refreshes the table and counts. The page has no Refresh link. #}
 <a hidden data-in-place data-in-place-quiet data-reread-every="30000" href="{% url 'admin:background' %}#{{ table.anchor }}">{% translate "Check for updates" %}</a>
-{% endblock %}
+</div>{% endblock %}

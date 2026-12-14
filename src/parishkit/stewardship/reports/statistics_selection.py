@@ -213,8 +213,23 @@ LEFT JOIN selected_source s ON s.id=x.source_id
 """
 
 
-def capture_statistics(campaign_id):
+# The same capture of one Testing rehearsal's responses (#3151), named before
+# and after the campaign (``capture_statistics``), with the Edits in force on
+# them (0239's scoped definer, #3173), so the figures agree with Financial
+# stewardship's in Testing too. The epoch is named where the watermark, the
+# Edits and the latest responses read it, in that order.
+_LIVE = "r.mode='live'"
+_LIVE_EDITS = "stewardship_pledge_edits_in_force_v1(x.id)"
+TESTING_CAPTURE = CAPTURE.replace(
+    _LIVE, "r.mode='test' AND r.rehearsal_epoch_id=%s::uuid"
+).replace(_LIVE_EDITS, "stewardship_pledge_edits_in_force_v2(x.id,'test',%s::uuid)")
+
+
+def capture_statistics(campaign_id, scope=None):
     """Internal capture: the caller owns authorization and campaign read protection.
+
+    ``scope`` is the answers counted (a ``ResponseScope``): live ones when
+    None or Production, through the statement as it was before #3151.
 
     A future asynchronous digest owner must retain this exact document and its
     source pin transactionally with its occurrence. A detached Python object is
@@ -228,7 +243,11 @@ def capture_statistics(campaign_id):
     # the setting never outlives the caller's transaction.
     with transaction.atomic(savepoint=False), connection.cursor() as cursor:
         cursor.execute("SET LOCAL jit = off")
-        cursor.execute(CAPTURE, (campaign_id,))
+        if scope is not None and scope.mode == "testing":
+            epoch = scope.rehearsal_epoch_id
+            cursor.execute(TESTING_CAPTURE, (epoch, campaign_id, epoch, epoch))
+        else:
+            cursor.execute(CAPTURE, (campaign_id,))
         row = cursor.fetchone()
     if row is None:
         raise StatisticsUnavailable("Campaign statistics are unavailable.")

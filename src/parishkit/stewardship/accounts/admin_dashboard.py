@@ -110,36 +110,45 @@ def summary(actor, configuration, now):
             .first()
         )
         if allows(actor, Capability.CAMPAIGN_REPORT):
-            # Home's 24-hour Responses tile (#1673): Families with a response
-            # saved in the past 24 hours, in the mode the system is in now
-            # (Testing responses while testing). A filter on this statement, so
-            # it adds no query; the submission index on (family, mode,
-            # submitted_at) serves it.
-            responded = Submission.objects.filter(
+            from parishkit.stewardship.reports.response_dashboard import counted_now
+
+            # Home's Responses tiles count the answers that count now
+            # (#3151): the current rehearsal's Testing answers while the site
+            # is in Testing mode with one, the live ones otherwise, as every
+            # report page does. (One small epoch read, in Testing mode only.)
+            scope = counted_now(campaign.pk, configuration.mode)
+            answered = Submission.objects.filter(
                 family=OuterRef("pk"),
-                mode="test" if configuration.mode == "testing" else "live",
-                submitted_at__gte=now - timedelta(hours=24),
+                mode=scope.response_mode,
+                rehearsal_epoch_id=scope.rehearsal_epoch_id,
             )
             # Home's one response population (#1673) is the campaign
             # Families, the rule's ``portal_eligible`` rows: "eligible" and
             # "eligible_responded" (#2331). (The row's ``active`` column is
             # ParishSoft's active flag OR the rule, so it also holds Families
-            # the rule does not select.)
+            # the rule does not select.) The 24-hour tile counts Families
+            # with a response saved in the past 24 hours (#1673). Filters on
+            # this one statement, so they add no query; the submission index
+            # on (family, mode, submitted_at) serves both.
             counts = FamilyCampaign.objects.filter(campaign=campaign).aggregate(
-                recent=Count("id", filter=Q(Exists(responded))),
-                eligible=Count("id", filter=Q(portal_eligible=True)),
-                eligible_responded=Count(
+                recent=Count(
                     "id",
                     filter=Q(
-                        portal_eligible=True, first_live_submission_id__isnull=False
+                        Exists(
+                            answered.filter(submitted_at__gte=now - timedelta(hours=24))
+                        )
                     ),
+                ),
+                eligible=Count("id", filter=Q(portal_eligible=True)),
+                eligible_responded=Count(
+                    "id", filter=Q(portal_eligible=True) & Q(Exists(answered))
                 ),
             )
             result["families"] = counts
             result["family_tiles"] = family_tiles(
                 counts,
                 recent=counts["recent"],
-                testing=configuration.mode == "testing",
+                testing=scope.mode == "testing",
             )
         if (
             campaign.state == "draft"
@@ -291,10 +300,13 @@ def family_tiles(counts, *, recent=None, testing=False):
     One population, the campaign Families (the Families rule's
     ``eligible`` count, the Response dashboard's "In this campaign today",
     #2331): how many there are; how many of them have a response
-    (``eligible_responded``), not counting Testing, with its share bar;
-    and, when ``recent`` is given, the Families who responded in the past
-    24 hours (Testing responses while ``testing``, as its explanation says).
+    (``eligible_responded``), with its share bar; and, when ``recent`` is
+    given, the Families who responded in the past 24 hours. Both response
+    tiles count the answers that count now (#3151): the rehearsal's Testing
+    answers while ``testing``, as each tile's explanation then says.
     """
+    # The same words on both response tiles, so neither reads as live.
+    testing_note = (_("Testing responses, while in Testing mode"),) if testing else ()
     tiles = [
         tile("active", _("Campaign Families"), counts["eligible"]),
         tile(
@@ -309,6 +321,7 @@ def family_tiles(counts, *, recent=None, testing=False):
                         Percentage(counts["eligible_responded"], counts["eligible"])
                     ),
                 },
+                *testing_note,
             ),
             share=(counts["eligible_responded"], counts["eligible"]),
         ),
@@ -321,9 +334,7 @@ def family_tiles(counts, *, recent=None, testing=False):
                 # a resubmission too, so the label says submitted (#2331).
                 _("Families who submitted in the past 24 hours"),
                 recent,
-                details=(_("Testing responses, while in Testing mode"),)
-                if testing
-                else (),
+                details=testing_note,
             )
         )
     return tiles

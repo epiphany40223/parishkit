@@ -1,4 +1,8 @@
-"""Limitations report over effective live responses (#247, #970).
+"""Limitations report over effective responses (#247, #970).
+
+The live responses, or, while the site is in Testing mode, the current
+rehearsal's (the answers that count now, #3151), through the selection's
+scoped twin ``stewardship_limitations_report_v3`` (migration 0234).
 
 Lists Members who cannot participate in ministries, and Families who cannot
 attend Mass or prayer services. The report was "Talents and limitations"
@@ -33,6 +37,7 @@ from parishkit.stewardship.web.content import bounded_text
 from parishkit.stewardship.web.contracts import filters
 from parishkit.stewardship.web.exports import csv_cell
 
+from . import testing_files
 from .information_rendering import xlsx_cell
 
 # The Show menu's choices: everything, or one of the two limitations.
@@ -133,20 +138,27 @@ class LimitationsQuery:
         return {"search": self.search, "show": self.show}
 
 
-def limitations_report(campaign_id, query, principal, *, contributions=True):
+def limitations_report(
+    campaign_id, query, principal, *, contributions=True, scope=None
+):
     """Read and word the complete report for Admin or Staff.
 
     ``contributions`` adds the Families that cannot contribute financially
     (``contributions``, R39 finding 11), as the page and its downloads list
     them; a caller that needs only the summary passes False and pays
-    nothing for Pledges' read.
+    nothing for Pledges' read. ``scope`` is the answers read (live ones
+    when None, #3151).
     """
     if not allows(principal, Capability.CAMPAIGN_REPORT):
         raise PermissionError("The Limitations report is unavailable.")
+    call, answers = "stewardship_limitations_report_v2(%s,%s::jsonb)", ()
+    if scope is not None and scope.mode == "testing":
+        call = "stewardship_limitations_report_v3(%s,%s::jsonb,%s,%s::uuid)"
+        answers = (scope.response_mode, scope.rehearsal_epoch_id)
     with connection.cursor() as cursor:
         cursor.execute(
-            "SELECT stewardship_limitations_report_v2(%s,%s::jsonb)::text",
-            [campaign_id, json.dumps(query.form_values())],
+            f"SELECT {call}::text",
+            [campaign_id, json.dumps(query.form_values()), *answers],
         )
         value = cursor.fetchone()
     if value is None or value[0] is None:
@@ -160,7 +172,9 @@ def limitations_report(campaign_id, query, principal, *, contributions=True):
     name_rows(source, result["members"] + result["families"])
     result = shape_result(result)
     result["contributions"] = (
-        cannot_contribute(campaign_id, query, principal) if contributions else []
+        cannot_contribute(campaign_id, query, principal, scope=scope)
+        if contributions
+        else []
     )
     return result
 
@@ -177,7 +191,7 @@ def row_count(result):
     )
 
 
-def cannot_contribute(campaign_id, query, principal):
+def cannot_contribute(campaign_id, query, principal, *, scope=None):
     """The Families that cannot contribute financially, as Limitations rows.
 
     R39 finding 11: a Family's Cannot contribute financially answer (the
@@ -191,7 +205,8 @@ def cannot_contribute(campaign_id, query, principal):
     while the campaign has no financial module or its read is unavailable.
     A Pledges read that cannot be shaped (its stage disagreeing with its
     selection) leaves the rows out with a logged warning, so a Pledges
-    problem never takes Limitations down.
+    problem never takes Limitations down. ``scope`` is the answers read
+    (live ones when None, #3151).
     """
     from django.urls import reverse
 
@@ -200,7 +215,7 @@ def cannot_contribute(campaign_id, query, principal):
     if query.show != "any" or not allows(principal, Capability.FINANCIAL_DETAIL):
         return []
     try:
-        rows, _metadata = pledge_rows(campaign_id, principal, query.search)
+        rows, _metadata = pledge_rows(campaign_id, principal, query.search, scope=scope)
     except (PermissionError, ReadUnavailable):
         return []
     except ValueError as error:
@@ -367,7 +382,9 @@ def limitations_csv(result, zone):
     return buffer.getvalue().encode("utf-8")
 
 
-def report_information(members, families, zone, *, parish, campaign, as_of):
+def report_information(
+    members, families, zone, *, parish, campaign, as_of, testing=False
+):
     """The XLSX "Report information" rows: what the PDF's page frame states.
 
     The parish and campaign, the download time ``as_of`` in ``zone`` (a
@@ -384,10 +401,11 @@ def report_information(members, families, zone, *, parish, campaign, as_of):
         ("Members in this file", f"{len(members):,}"),
         ("Family rows in this file", f"{len(families):,}"),
         ("Privacy", PRIVACY),
+        *testing_files.details(testing),
     )
 
 
-def limitations_xlsx(result, zone, *, parish, campaign, as_of):
+def limitations_xlsx(result, zone, *, parish, campaign, as_of, testing=False):
     """A literal-text sheet each for Members and Families, then report information.
 
     ``parish`` and ``campaign`` are names and ``as_of`` the download time,
@@ -416,7 +434,13 @@ def limitations_xlsx(result, zone, *, parish, campaign, as_of):
         style_table(sheet, freeze_first_column=True, title=f"{TITLE}: {title}")
     information = book.create_sheet("Report information")
     rows = report_information(
-        members, families, zone, parish=parish, campaign=campaign, as_of=as_of
+        members,
+        families,
+        zone,
+        parish=parish,
+        campaign=campaign,
+        as_of=as_of,
+        testing=testing,
     )
     for row_number, values in enumerate(rows, start=1):
         for column, value in enumerate(values, start=1):
@@ -428,7 +452,7 @@ def limitations_xlsx(result, zone, *, parish, campaign, as_of):
     return output.getvalue()
 
 
-def limitations_pdf(result, zone, *, parish, campaign, as_of):
+def limitations_pdf(result, zone, *, parish, campaign, as_of, testing=False):
     """The Members table, then the Families table, as shared framed PDF tables.
 
     Each table is its CSV/XLSX headings over ``export_tables``' rows, so the
@@ -460,6 +484,7 @@ def limitations_pdf(result, zone, *, parish, campaign, as_of):
         stamp=f"Downloaded {dates.display_text(as_of.astimezone(zone))} ({zone.key})",
         details=(summary_line(result),),
         notice=PRIVACY,
+        note=testing_files.note(testing),
     )
     # The tables lay out in a frame two blank detail lines taller, so the
     # caption fits between the header rule and the table on every page.

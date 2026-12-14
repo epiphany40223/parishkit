@@ -314,7 +314,7 @@ def test_background_pagination_preserves_filtered_scope(auth_service, google):
     assert b'value="succeeded" selected' in response.content
     # Shared navigator and table styling; a windowed page shows a bounded total.
     assert b'class="table-nav"' in response.content
-    assert b'class="data-table"' in response.content
+    assert b'class="data-table whole-words background-table"' in response.content
     assert b"Showing 1\xe2\x80\x931 of 2" in response.content
     assert b"Page 1 of 2" in response.content
 
@@ -550,6 +550,9 @@ ROLE_WORDS = {
     "staff": "Staff",
     "ministry_leader": "Ministry leader",
 }
+# In Testing mode the menu's counts are of the current rehearsal's answers
+# (#3151), whose epoch is one small read.
+REHEARSAL_QUERIES = 1
 OPEN_COUNTS = {("administrator", True), ("staff", True)}
 DOWNLOADED = {("administrator", False), ("administrator", True), ("staff", True)}
 
@@ -647,6 +650,9 @@ def test_building_the_menu_adds_only_the_open_counts_query(
         # Home hands the chrome the instant it read in its own snapshot
         # (``_stewardship_display_now``), so its chrome reads no clock.
         before, now = before - 1, now - 1
-    assert counts == [now + BANNER_QUERIES.get(role, 0) + ACCOUNT_QUERIES], counts
+    rehearsal = REHEARSAL_QUERIES if draft else 0
+    assert counts == [
+        now + BANNER_QUERIES.get(role, 0) + ACCOUNT_QUERIES + rehearsal
+    ], counts
     allowed = ((role, draft) in OPEN_COUNTS) + ((role, draft) in DOWNLOADED)
     assert now <= before + allowed, counts

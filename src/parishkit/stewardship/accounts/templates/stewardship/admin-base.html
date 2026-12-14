@@ -49,12 +49,16 @@
   classic look is the only one inside .classic-body until the page
   converts.
 
+  The answers meta (context answers_scope) is admin-page.html's, for a
+  page that shows Family answers (web/drawn_answers.py, #3151).
+
   Blocks: title, head and content.
 {% endcomment %}<!doctype html>
 <html lang="en" class="admin-document js-required">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1">{% if answers_scope %}
+  <meta name="parishkit-answers" content="{{ answers_scope }}">{% endif %}
   <title>{% block title %}{% translate "Stewardship campaign" %}{% endblock %}</title>
   <script src="{% static 'stewardship/admin-gate-v1.js' %}"></script>
   <link rel="stylesheet" href="{% static 'stewardship/classic-bridge.css' %}">

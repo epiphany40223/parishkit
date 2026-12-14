@@ -27,7 +27,7 @@ ON_SCREEN = """() => {
     return box.top >= 0 && box.bottom <= window.innerHeight;
 }"""
 # What each filtered answer's navigator says, read after the message.
-COUNT = "Showing 1–1 of 1 · Page 1 of 1"
+COUNT = "Showing 1–1 of 1"
 DEBUG = UUID(int=100)
 # The filter form's visible fields as the page draws them: each field's
 # value, or whether a checkbox is ticked, and whether "Filter by identifier"

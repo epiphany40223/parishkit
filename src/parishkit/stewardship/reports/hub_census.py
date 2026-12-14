@@ -1,8 +1,11 @@
 """The Family hub's census tabs: the Family tab and one tab per Member (#1678).
 
 Slice 2 of the Family information hub (admin-portal spec, "Family and Member
-tabs"). For one Family it reads the latest live census response and the
-census change rows in force for it, and shapes one ``Subject`` per tab: the
+tabs"). For one Family it reads the latest census response among the
+answers that count now (``response_metrics.counted_scope``, #3151: the
+current rehearsal's Testing answers in Testing mode, the live ones
+otherwise) and the census change rows in force for it, and shapes one
+``Subject`` per tab: the
 Family, each existing Member, each current ParishSoft Member the response
 does not name (#2319), each Member ParishSoft no longer lists in the
 Family whose requests survive, and each Member the Family added. Each field
@@ -36,6 +39,7 @@ from parishkit.stewardship.source.source_status import (
 )
 
 from .census_changes import LABELS, display, family_answer
+from .response_metrics import ResponseScope
 
 # The request fields that survive a later response which no longer shows
 # the Member (``proposal_index``'s preserved rows).
@@ -112,13 +116,15 @@ MARKS = {
 
 # The change rows in force (``effective.proposal_index``): the census
 # response's own rows, for a Member's request fields the newest row of any
-# live response, the census response's first, and the changes a response
+# response of the scope (live, or one rehearsal's Testing answers, #3151),
+# the census response's first, and the changes a response
 # drawn as the reviewed form (#1705) showed and left as shown, which stay
 # on their earlier response (``effective._shown_still_answered``): an
 # Ignored one shown as the baseline whatever the answer, any other only
 # while the answer is the value shown. Report-only rows belong to other
-# streams. Takes %(family)s, %(campaign)s, %(submission)s (a UUID) and
-# %(terminal)s (``TERMINAL``, a list).
+# streams. Takes %(family)s, %(campaign)s, %(response_mode)s and %(epoch)s
+# (``scope_values``), %(submission)s (a UUID) and %(terminal)s
+# (``TERMINAL``, a list).
 PROPOSALS = """
 SELECT DISTINCT ON (p.entity_kind, p.entity_key, p.field)
     p.id::text, p.entity_kind, p.entity_key, p.field, p.baseline_available,
@@ -126,7 +132,8 @@ SELECT DISTINCT ON (p.entity_kind, p.entity_key, p.field)
     p.admin_value::text, p.handling, p.decision, p.execution
 FROM stewardship_proposed_change p
 JOIN stewardship_submission s ON s.id=p.submission_id
-WHERE s.family_id=%(family)s AND s.campaign_id=%(campaign)s AND s.mode='live'
+WHERE s.family_id=%(family)s AND s.campaign_id=%(campaign)s
+    AND s.mode=%(response_mode)s AND s.rehearsal_epoch_id IS NOT DISTINCT FROM %(epoch)s
     AND p.handling<>'report-only'
     AND (s.id=%(submission)s OR (p.entity_kind='member'
         AND p.field = ANY(%(terminal)s))
@@ -166,18 +173,19 @@ WHERE c.singleton AND p.canonical::jsonb->>'active'='true'
     AND p.canonical::jsonb->>'deceased' IS DISTINCT FROM 'true'
 """
 # ``CURRENT_MEMBERS`` as ``(DUID, first, last)`` rows by Member DUID, for a
-# Family with no live response.
+# Family with no response in the scope.
 ROSTER = f"""
 SELECT m.source_key, p.canonical::jsonb->>'firstName',
     p.canonical::jsonb->>'lastName'
 {CURRENT_MEMBERS}ORDER BY m.source_key::bigint
 """
-# The Family's latest live response, preferring the latest that carries
+# The Family's latest response in the scope (live, or one rehearsal's
+# Testing answers: never both, #3151), preferring the latest that carries
 # census answers (``effective.census_submission``: the household's
 # home_address key is present exactly when census was answered), with only
 # the census parts of its answers. The Member names come from the
-# ParishSoft records the Family answered from (each live response's
-# reviewed snapshot, the newest naming each Member), so a Member the
+# ParishSoft records the Family answered from (each response's reviewed
+# snapshot in the same scope, the newest naming each Member), so a Member the
 # Family no longer shows is still named. The last column is
 # ``CURRENT_MEMBERS`` as a JSON array of ``[DUID, first, last]`` by DUID,
 # read in the same statement so the page's statement count holds (#2319),
@@ -186,7 +194,7 @@ SELECT m.source_key, p.canonical::jsonb->>'firstName',
 # marked it Entered by hand (``census_changes``' latest mark, #1749), so the
 # roster Member it names is not shown a second time (#2321). The New Member
 # change read is the one ``PROPOSALS`` keeps: the response's own, else the
-# newest. Takes %(family)s and %(campaign)s.
+# newest. Takes %(family)s, %(campaign)s, %(response_mode)s and %(epoch)s.
 SUBMISSION = f"""
 SELECT s.id,
     jsonb_build_object('family', s.answers->'family',
@@ -203,7 +211,8 @@ SELECT s.id,
         JOIN stewardship_source_member sm ON sm.id=mm.payload_id
             AND sm.family_key=f.family_duid::text
         WHERE r.family_id=s.family_id AND r.campaign_id=s.campaign_id
-            AND r.mode='live'
+            AND r.mode=s.mode
+            AND r.rehearsal_epoch_id IS NOT DISTINCT FROM s.rehearsal_epoch_id
         ORDER BY mm.source_key, r.family_version DESC
      ) n),
     (SELECT coalesce(jsonb_agg(jsonb_build_array(m.source_key,
@@ -221,7 +230,9 @@ SELECT s.id,
             ORDER BY x.expected_version DESC LIMIT 1
         ) h
         WHERE r.family_id=s.family_id AND r.campaign_id=s.campaign_id
-            AND r.mode='live' AND p.entity_kind='proposed_member'
+            AND r.mode=s.mode
+            AND r.rehearsal_epoch_id IS NOT DISTINCT FROM s.rehearsal_epoch_id
+            AND p.entity_kind='proposed_member'
             AND p.field='new_member'
             AND p.execution NOT IN ('cancelled','superseded')
             AND jsonb_exists(s.answers->'proposed_members', p.entity_key)
@@ -230,7 +241,8 @@ SELECT s.id,
      WHERE e.action='entered' AND e.member_duid IS NOT NULL)
 FROM stewardship_submission s
 JOIN stewardship_family_campaign f ON f.id=s.family_id
-WHERE s.family_id=%(family)s AND s.campaign_id=%(campaign)s AND s.mode='live'
+WHERE s.family_id=%(family)s AND s.campaign_id=%(campaign)s
+    AND s.mode=%(response_mode)s AND s.rehearsal_epoch_id IS NOT DISTINCT FROM %(epoch)s
 ORDER BY (s.answers->'family'->'home_address') IS NOT NULL DESC,
     s.family_version DESC
 LIMIT 1
@@ -262,7 +274,8 @@ class FieldRow:
     no reviewer set one. ``placement`` is the change's ``Placement`` (None
     for a report-only one); ``changed`` is False for an unchanged field,
     whose one value is ``answer``. ``note`` is any words shown after the
-    stage chip (a decided Ministry request's outcome, ``hub_streams``).
+    stage chip (a decided Ministry request's outcome, or why a Testing text
+    from before migration 0238 offers no action, ``hub_streams``).
     ``item_id`` is the change's own id (its stream's worklist item) and
     ``item`` that item's row as its stream's review worklist decorates it
     (``hub_actions``, #2064): the icons and dialogs its stream page draws,
@@ -405,20 +418,33 @@ class HubCensus:
         )
 
 
-def read_hub_census(campaign_id, family_id, *, census):
+def scope_values(scope):
+    """The hub statements' mode parameters for ``scope`` (a ``ResponseScope``).
+
+    ``response_mode`` is how submissions spell the scope's mode ("live" or
+    "test") and ``epoch`` its rehearsal epoch (None for live answers), which
+    the statements compare with IS NOT DISTINCT FROM, so a read is of one
+    scope only (#3151).
+    """
+    return {"response_mode": scope.response_mode, "epoch": scope.rehearsal_epoch_id}
+
+
+def read_hub_census(campaign_id, family_id, *, census, scope=None):
     """Read one Family's census tabs, in one or two statements.
 
-    The caller holds the page's read guard and has checked the reader. The
-    first statement reads the latest live response with the Family's
-    current ParishSoft Members; with ``census`` and a response, a second
-    reads its changes in force. With no live response, the second reads
-    the current Members (``ROSTER``) for ``unsubmitted``'s tabs. The first
-    also carries the Member IDs staff gave the Family's added Members
-    (``SUBMISSION``'s last column, #2321). A response
-    that gives no Member tab (none with census answers) takes its current
-    Members from the first statement.
+    The caller holds the page's read guard and has checked the reader.
+    ``scope`` is the answers that count now (``counted_scope``; live ones
+    when None). The first statement reads the Family's latest response in
+    the scope with its current ParishSoft Members; with ``census`` and a
+    response, a second reads its changes in force. With no response in the
+    scope, the second reads the current Members (``ROSTER``) for
+    ``unsubmitted``'s tabs. The first also carries the Member IDs staff gave
+    the Family's added Members (``SUBMISSION``'s last column, #2321). A
+    response that gives no Member tab (none with census answers) takes its
+    current Members from the first statement.
     """
-    parameters = {"family": family_id, "campaign": campaign_id}
+    scope = scope or ResponseScope(campaign_id)
+    parameters = {"family": family_id, "campaign": campaign_id} | scope_values(scope)
     with connection.cursor() as cursor:
         cursor.execute(SUBMISSION, parameters)
         found = cursor.fetchone()
@@ -456,8 +482,9 @@ def unsubmitted(roster, *, family=None, census=True, responded=False):
 
     ``roster`` holds ``ROSTER``'s ``(DUID, first, last)`` rows. Each Member
     gets a tab of its own, in DUID order and named from ParishSoft, holding
-    no fields. It is marked No submission yet when the Family has no live
-    response (``responded`` False), else No census answers yet: the Family
+    no fields. It is marked No submission yet when the Family has no
+    response in the scope shown (``responded`` False), else No census
+    answers yet: the Family
     answered before census joined the campaign. ``family`` is the Family
     tab's subject, kept as the response gave it (None before any census
     answers).

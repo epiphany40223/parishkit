@@ -1,7 +1,9 @@
 """The Users page, New and Edit user, in real browsers (#952 slice 5).
 
-One table whose rows stay one line (a long address or Name is cut short with
-an ellipsis and shown whole in its title), sorted on the server in place;
+The Users tab (#3146; the tabs themselves are test_users_tabs.py's): one
+table whose rows stay one line (a long address or Name is cut short with an
+ellipsis only where the table has no room for it, and shown whole in its
+title), sorted on the server in place;
 Delete through the shared dialog, then an in-place redraw; New user's Email
 lookup filling the Name from ParishSoft without overwriting a typed one; the
 reader's own row without Delete and their own lower roles unavailable, with
@@ -21,7 +23,10 @@ from .user_components import (
     EDIT_ONLY,
     EDIT_OWN,
     EDIT_PLEDGES,
+    LEADERS_TAB,
+    LEADERS_WIDE,
     LIST,
+    LIST_ORDINARY,
     LIST_PENDING,
     LIST_PLEDGES,
     LONG_EMAIL,
@@ -30,14 +35,18 @@ from .user_components import (
     NEW,
     NEW_TAKEN,
     PENDING,
+    PLEDGES_EMAIL,
     SINGLE,
     SUGGESTED,
 )
-from .waits import eventually, has_attribute, hidden, visible
+from .waits import eventually, has_attribute, hidden, styled, visible
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
 )
+# Whether a .cell-ellipsis is cut short: its value needs more than its one
+# clamped line.
+CUT = "node => node.scrollHeight > node.clientHeight + 1"
 PAGES = (LIST, SINGLE, NEW, EDIT, EDIT_ONLY, EDIT_OWN, LIST_PLEDGES, EDIT_PLEDGES)
 # Whether the user form's Review is held unavailable.
 REVIEW_HELD = "document.querySelector('#user-entry-form button[type=submit]').disabled"
@@ -93,10 +102,7 @@ def test_rows_are_one_line_with_ellipsis_and_tooltips(page, component_origin):
     for value in (LONG_EMAIL, LONG_NAME):
         cell = page.locator(f'.cell-ellipsis[title="{value}"]')
         assert cell.text_content() == value
-        assert cell.evaluate("node => node.scrollWidth > node.clientWidth")
-        assert (
-            cell.evaluate("node => getComputedStyle(node).textOverflow") == "ellipsis"
-        )
+        assert cell.evaluate(CUT)
     # Edit is a link to the user's own page. The reader's own row has no
     # Delete even though another Administrator remains; the other one has.
     admin = rows(page).nth(1)
@@ -118,6 +124,47 @@ def test_rows_are_one_line_with_ellipsis_and_tooltips(page, component_origin):
     visible(page.get_by_role("link", name="See sign-in activity in System logs"))
     # Never signed in.
     assert "Never" in rows(page).nth(3).inner_text()
+
+
+@pytest.mark.parametrize("width", [320, 641, 760, 1366])
+def test_an_address_is_whole_where_the_table_has_room(page, component_origin, width):
+    """#3146: at laptop width an address the page once cut at a fixed 14rem
+    shows whole, beside the Names, with no scrolling; at every width each
+    row stays one line and the page never scrolls sideways."""
+    page.set_viewport_size({"width": width, "height": 900})
+    page.goto(component_origin + LIST_ORDINARY)
+    styled(page)
+    heights = rows(page).evaluate_all(
+        "rows => rows.map(row => row.getBoundingClientRect().height)"
+    )
+    assert max(heights) - min(heights) <= 1, heights
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    if width == 1366:
+        address = page.locator(f'.cell-ellipsis[title="{PLEDGES_EMAIL}"]')
+        assert address.evaluate("node => node.getBoundingClientRect().width") > 224
+        cells = page.locator("#users-table tbody .cell-ellipsis")
+        assert not any(cells.evaluate_all(f"cells => cells.map({CUT})"))
+        box = page.locator("#users-table .table-scroll")
+        assert box.evaluate("node => node.scrollWidth <= node.clientWidth")
+
+
+@pytest.mark.parametrize("width", [390, 960, 1280])
+def test_a_short_value_is_never_cut_for_another_column(page, component_origin, width):
+    """#3146: a leader of many Ministries has a list that would take every
+    spare pixel; each Member's name and ordinary address stay whole beside
+    it, and no short value holds more room than it needs while the table is
+    out of room."""
+    page.set_viewport_size({"width": width, "height": 900})
+    page.goto(component_origin + LEADERS_WIDE + LEADERS_TAB)
+    styled(page)
+    cells = page.locator("#leaders-table tbody .cell-ellipsis")
+    assert cells.count() == 4
+    assert not any(cells.evaluate_all(f"cells => cells.map({CUT})"))
+    if width < 1280:
+        widths = cells.evaluate_all(
+            "cells => cells.map(cell => cell.getBoundingClientRect().width)"
+        )
+        assert max(widths) < 192, widths
 
 
 def test_last_sign_in_uses_the_compact_parish_format(page, component_origin):
@@ -658,7 +705,7 @@ def test_a_designated_staff_users_role_has_a_family_pledges_chip(
     assert emails(page) == [
         LONG_EMAIL,
         "admin@example.org",
-        "pledges@example.org",
+        PLEDGES_EMAIL,
     ]
     chips = [
         row.get_by_text("Family pledges", exact=True).count()

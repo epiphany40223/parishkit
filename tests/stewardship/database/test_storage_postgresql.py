@@ -774,6 +774,80 @@ def test_all_concrete_immutable_records_have_enabled_guard(db):
             "stewardship_daily_digest_immutable_v1",
         ),
     }
+    # Review, follow-up and ParishSoft plan records (#3151 slice 2): only the
+    # go-live cleanup deletes one, through its checkpoint effect, and every
+    # other DELETE gets the guard's own refusal. By table: its category and
+    # that refusal.
+    review_retention_contracts = {
+        "stewardship_proposal_review": (
+            "proposal_reviews",
+            "Census change reviews are immutable",
+        ),
+        "stewardship_proposal_resolution": (
+            "proposal_resolutions",
+            "Census change resolutions are immutable",
+        ),
+        "stewardship_added_member_link": (
+            "added_member_links",
+            "Added Member links are immutable",
+        ),
+        "stewardship_refresh_check": ("refresh_checks", "Refresh checks are immutable"),
+        "stewardship_census_addition": (
+            "census_additions",
+            "Census additions are immutable",
+        ),
+        "stewardship_census_addition_resolution": (
+            "census_addition_resolutions",
+            "Census addition resolutions are immutable",
+        ),
+        "stewardship_ministry_revision": (
+            "ministry_revisions",
+            "Ministry follow-up history is immutable",
+        ),
+        "stewardship_ministry_roster_entry": (
+            "ministry_roster_entries",
+            "Roster entry history is immutable",
+        ),
+        "stewardship_pledge_review": ("pledge_reviews", "Pledge reviews are immutable"),
+        "stewardship_pledge_refresh_check": (
+            "pledge_refresh_checks",
+            "Pledge refresh checks are immutable",
+        ),
+        "stewardship_pledge_open_check": (
+            "pledge_open_checks",
+            "Pledge open checks are immutable",
+        ),
+        "stewardship_limitation_review": (
+            "limitation_reviews",
+            "Limitation reviews are immutable",
+        ),
+        "stewardship_information_revision": (
+            "information_revisions",
+            "Staff follow-up history is immutable",
+        ),
+        "stewardship_publication_plan": (
+            "publication_plans",
+            "Publication plans are immutable",
+        ),
+        "stewardship_publication_entity": (
+            "publication_entities",
+            "Publication plan entities are immutable",
+        ),
+        "stewardship_publication_field": (
+            "publication_fields",
+            "Publication plan fields are immutable",
+        ),
+    }
+    # A Testing export's records (#3151 slice 4) go with their request at
+    # go-live, and only then: each guard has that one escape.
+    export_guards = {
+        "stewardship_export_immutable_v1",
+        "stewardship_information_export_capture_v2",
+        "stewardship_directory_export_capture_v1",
+        "stewardship_financial_export_capture_v1",
+        "stewardship_timeline_export_capture_v1",
+        "stewardship_participation_export_capture_v1",
+    }
     cleanup_retention_contracts = {
         "stewardship_outbox_render": "outbox_renders",
         "stewardship_outbox_event": "outbox_events",
@@ -970,10 +1044,33 @@ def test_all_concrete_immutable_records_have_enabled_guard(db):
                 "stewardship_publication_outcome",
             }
             expected_type = 31 if table in conditional_insert_guards else 27
+            if table in review_retention_contracts:
+                # INSERT and UPDATE only (row, before, insert, update): its
+                # DELETE is the retention trigger checked below (#3151).
+                expected_type = 23
             assert row[:2] == (function, expected_type), table
             assert "USINGERRCODE='23514'" in "".join(row[2].split())
             if table in conditional_insert_guards:
                 assert "IFTG_OP<>'INSERT'THENRAISEEXCEPTION" in "".join(row[2].split())
+            if table in review_retention_contracts:
+                category, refusal = review_retention_contracts[table]
+                cursor.execute(
+                    "SELECT p.proname,t.tgtype,t.tgargs,pg_get_functiondef(p.oid) "
+                    "FROM pg_trigger t JOIN pg_proc p ON p.oid=t.tgfoid "
+                    "WHERE t.tgrelid=%s::regclass AND t.tgname=%s "
+                    "AND t.tgenabled='O' AND NOT t.tgisinternal",
+                    [table, f"{table}_retention"],
+                )
+                retention = cursor.fetchone()
+                assert retention is not None, table
+                assert retention[:2] == ("stewardship_review_record_retention_v1", 11)
+                assert bytes(retention[2]) == f"{category}\0{refusal}\0".encode()
+                assert (
+                    "BEGINIFpublic.stewardship_cleanup_effect_v1(TG_ARGV[0],OLD.id)"
+                    "THENRETURNOLD;ENDIF;RAISEEXCEPTION"
+                ) in "".join(retention[3].split())
+                # The guard still refuses every UPDATE with its own words.
+                assert refusal in row[2], table
             if function in {
                 "stewardship_daily_digest_immutable_v1",
                 "stewardship_weekly_immutable_v1",
@@ -1011,6 +1108,13 @@ def test_all_concrete_immutable_records_have_enabled_guard(db):
             elif table in time_retention_contracts:
                 compact = "".join(row[2].split())
                 assert time_retention_contracts[table] in compact, table
+                assert compact.count("RETURNOLD") == 1, table
+            elif function in export_guards:
+                compact = "".join(row[2].split())
+                assert (
+                    "IFTG_OP='DELETE'ANDstewardship_export_record_purged_v1("
+                    "TG_TABLE_NAME,to_jsonb(OLD))THENRETURNOLD;ENDIF;"
+                ) in compact, table
                 assert compact.count("RETURNOLD") == 1, table
             elif contract == "immutable":
                 assert "RETURN OLD" not in row[2]

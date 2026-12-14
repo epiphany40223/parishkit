@@ -4,11 +4,11 @@ Each Family's current pledge answer is one item ([review pipeline spec,
 "Financial stream"](docs/specs/stewardship/review-pipeline/spec.md)). Its
 history is ``PledgeReview`` (one immutable row per decision), and its stage
 is derived from its latest row and its latest refresh check by the SQL
-selection ``stewardship_pledge_stages_v1`` (frozen migration 0135,
-provisional number, over 0127's ``stewardship_pledge_review_states_v1``),
-which the page, the counts and the row guard all read, so none of them can
-disagree about whether a Family's new answer reopened its pledge or a
-refresh Confirmed it or found a Conflict.
+selection ``stewardship_pledge_stages_v2`` (frozen migration 0238, over its
+``stewardship_pledge_review_states_v2``), of live pledges or of one Testing
+rehearsal's (#3151), which the page, the counts and the row guard all read,
+so none of them can disagree about whether a Family's new answer reopened
+its pledge or a refresh Confirmed it or found a Conflict.
 
 - ``read_items`` reads that selection with each item's latest row;
   ``placement`` maps an item onto the pipeline (``financial_placement``),
@@ -61,16 +61,18 @@ from parishkit.stewardship.responses.financial_inputs import (
     financial_definition,
 )
 from parishkit.stewardship.responses.models import Submission
+from parishkit.stewardship.responses.open_answers import answers_open
 from parishkit.stewardship.web.review_worklist import WORDS, StaleDecision
 
 from .export_services import admit_campaign
 from .pledge_models import PledgeReview
 from .pledge_refresh import marked_pledge
+from .response_metrics import ResponseScope
 
 STATES = (
     "SELECT family_id, family_duid, submission_id, sequence, stage, base_stage, "
     "review_id, in_force, check_outcome, observed, checks "
-    "FROM stewardship_pledge_stages_v1(%s, %s)"
+    "FROM stewardship_pledge_stages_v2(%s, %s, %s, %s)"
 )
 # What each worklist action records: the stored action, and the decision
 # the row leaves in force (Entered by hand keeps the one it marks, and so
@@ -95,7 +97,8 @@ EDIT_MATCHED = "accepted: the value matched the Family's answer."
 class Item:
     """One Family's pledge item, as the shared selection reads it.
 
-    ``submission_id`` (the Family's current live response) is the item's id
+    ``submission_id`` (the Family's current live response, or its latest in
+    the current Testing rehearsal) is the item's id
     on the page and ``sequence`` its latest row's (0 with none); its version
     on the page is ``version_of(item)``. ``review`` is that latest row,
     ``in_force`` whether the Family's pledge answer is unchanged since it,
@@ -131,13 +134,19 @@ def version_of(item):
     return item.sequence + item.checks
 
 
-def read_items(campaign_id, family_id=None):
+def read_items(campaign_id, family_id=None, *, scope=None):
     """Every pledge item of the campaign (or one Family's), by submission id.
 
-    One statement for the selection and one for the items' latest rows.
+    ``scope`` is the answers read: live ones when None, or a Testing
+    rehearsal's (a ``ResponseScope``, #3151). One statement for the selection
+    and one for the items' latest rows.
     """
+    scope = scope or ResponseScope(campaign_id)
     with connection.cursor() as cursor:
-        cursor.execute(STATES, [campaign_id, family_id])
+        cursor.execute(
+            STATES,
+            [campaign_id, scope.response_mode, scope.rehearsal_epoch_id, family_id],
+        )
         found = cursor.fetchall()
     reviews = PledgeReview.objects.in_bulk([row[6] for row in found if row[6]])
     return {
@@ -417,7 +426,8 @@ class PledgeDecisions:
         All or none: an item someone else changed first (another decision,
         or the Family answering again) is a ``StaleDecision`` naming it, and
         nothing is recorded. A reader who may not see pledges, or an item of
-        another campaign, is a PermissionError; an action the item's stage
+        another campaign or whose answer may not be reviewed now
+        (``open_answers``, #3151), is a PermissionError; an action the item's stage
         does not offer, or a malformed field, is a ValueError (an Edit's
         correctable value an ``EditRefusal``).
         """
@@ -452,11 +462,18 @@ class PledgeDecisions:
         responses = {
             row.pk: row
             for row in Submission.objects.filter(
-                pk__in=ids, campaign_id=self.campaign_id, mode="live"
+                answers_open(), pk__in=ids, campaign_id=self.campaign_id
             )
         }
-        if len(responses) != len(ids):
+        # The chosen pledges are of one answers scope, as the page lists them:
+        # live ones, or one Testing rehearsal's.
+        epochs = {row.rehearsal_epoch_id for row in responses.values()}
+        if len(responses) != len(ids) or len(epochs) != 1:
             raise PermissionError("A pledge is unavailable.")
+        (epoch,) = epochs
+        scope = ResponseScope(
+            self.campaign_id, "testing" if epoch else "production", epoch
+        )
         keys = {
             item: bulk_key_for(decision.key, item) if decision.bulk else decision.key
             for item in ids
@@ -466,7 +483,7 @@ class PledgeDecisions:
         # A refresh may have Confirmed a pledge, found a Conflict or found
         # it Entered incorrectly (#1704, #1747); the selection places it as
         # the page and the guard do.
-        items = read_items(self.campaign_id)
+        items = read_items(self.campaign_id, scope=scope)
         roles = reader_roles(principal)
         matched = False
         for item_id, version in ids.items():

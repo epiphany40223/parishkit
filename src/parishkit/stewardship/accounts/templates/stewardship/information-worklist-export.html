@@ -8,7 +8,8 @@
   information_worklist.EXPORT_FILTERS), whose hidden fields follow every
   in-place Apply, sort or page change (data-table-sync). The tip says what
   the buttons cannot: To review and Ignored are both follow-up not needed in
-  the file, so either Stage exports both.
+  the file, so either Stage exports both. A file of Testing answers (#3151)
+  says so itself.
 {% endcomment %}<div class="export-pane">
 <form id="table-export" data-table-sync method="post" action="{% url 'admin:information_export' %}">{% csrf_token %}
 {% for key,value in export_fields.items %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}

@@ -10,6 +10,10 @@ to review or Handled, and the bulk bar's, post to the page itself with the
 page's filters and table choices (``review_worklist.read_decision``), so
 the answer is the same page, refreshed in place, with a notice naming the
 answer. ``limitation_worklist`` builds the rows and records the decisions.
+
+While the site is in Testing mode, the page lists the current rehearsal's
+answers (the answers that count now, #3151), read-only under the shared
+Testing answers notice; a decision or a download sent anyway is refused.
 """
 
 from datetime import UTC, datetime
@@ -40,7 +44,7 @@ from parishkit.stewardship.responses.census_review import KeyRebound
 from parishkit.stewardship.schema_primitives import timezone_names
 from parishkit.stewardship.source.snapshot_names import current_snapshot
 from parishkit.stewardship.storage import StorageInvariantError
-from parishkit.stewardship.web import dates, review_live
+from parishkit.stewardship.web import dates, drawn_answers, review_live
 from parishkit.stewardship.web.contracts import (
     ErrorCode,
     FieldError,
@@ -61,6 +65,7 @@ from parishkit.stewardship.web.review_worklist import (
 )
 from parishkit.stewardship.web.tables import paginate, table_parameters
 
+from . import testing_files
 from .export_services import admit_campaign
 from .export_views import SAFE_FAILURES
 from .family_links import link_families
@@ -83,6 +88,7 @@ from .limitations import (
 )
 from .limitations import at_stage as file_at_stage
 from .read_admission import admit_report_read
+from .response_dashboard import counted_now
 
 # The download's Stage values: the worklist's own choices.
 FILE_STAGES = frozenset({*(stage.value for stage in STAGES), EVERY_STAGE})
@@ -214,6 +220,10 @@ def _respond(request, campaign_id, *, export, render):
         service = runtime()
         principal = _principal(request, service.store, export=export)
         admit_report_read(campaign_id)
+        # An in-place read of a page drawn with answers that no longer count
+        # (#3151) is refused before a decision is recorded or anything is
+        # read or audited; ``content`` checks again inside the guard.
+        drawn_answers.check(request, counted_now(campaign_id))
         try:
             # A review region's check (#2174) carries its drawn items alone:
             # every answer at every stage, unpaged, kept to those items.
@@ -297,7 +307,9 @@ def _respond(request, campaign_id, *, export, render):
             # A check that found nothing changed showed nothing (#2174).
             if live is not None and completed and not count:
                 return
-            choices = audit_choices(query, snapshot)
+            choices = audit_choices(query, snapshot) | testing_files.audit_mode(
+                extra.get("scope") if export else None
+            )
             if live is not None:
                 # A check that brought changed answers in, or failed: an
                 # automatic view (#1620).
@@ -326,6 +338,11 @@ def _respond(request, campaign_id, *, export, render):
         def content():
             """Only detached authorized data reaches the template or file writer."""
             nonlocal count, snapshot
+            # The answers that count now (#3151), chosen once inside the read
+            # guard, which waits for go-live, and passed to the whole read.
+            scope = counted_now(campaign_id)
+            drawn_answers.check(request, scope)
+            extra["scope"] = scope
             # A campaign that no longer exists is refused (ObjectDoesNotExist).
             Campaign.objects.only("pk").get(pk=campaign_id)
             # The report's SQL reads the current snapshot itself, and this
@@ -333,7 +350,7 @@ def _respond(request, campaign_id, *, export, render):
             # statements, so the audit names the snapshot only when it was
             # the same before and after the report.
             before = current_snapshot()
-            result = limitations_report(campaign_id, query, principal)
+            result = limitations_report(campaign_id, query, principal, scope=scope)
             if current_snapshot() == before:
                 snapshot = before
             count = row_count(result)
@@ -356,11 +373,17 @@ def _respond(request, campaign_id, *, export, render):
         handed_off = response.status_code == 200 and response.streaming
         if export and handed_off:
             for name, value in download_headers(
-                export_file_name(extra["format"], datetime.now(UTC)),
+                export_file_name(
+                    extra["format"],
+                    datetime.now(UTC),
+                    testing=testing_files.is_testing(extra["scope"]),
+                ),
                 content_type=FORMATS[extra["format"]],
             ).items():
                 response[name] = value
         return response
+    except drawn_answers.AnswersChanged:
+        return drawn_answers.refusal(export=export)
     except (PermissionError, ObjectDoesNotExist):
         return denial()
     except (*SAFE_FAILURES, StorageInvariantError):
@@ -373,9 +396,11 @@ def _respond(request, campaign_id, *, export, render):
             finish(False)
 
 
-def export_file_name(fmt, now):
+def export_file_name(fmt, now, *, testing=False):
     """The download's file name, stamped with the UTC instant ``now``."""
-    return f"stewardship-limitations-{now.strftime('%Y%m%d-%H%M%SZ')}.{fmt}"
+    return testing_files.download_name(
+        "stewardship-limitations", now.strftime("%Y%m%d-%H%M%SZ"), fmt, testing
+    )
 
 
 def mark_left(campaign_id, result):
@@ -384,7 +409,7 @@ def mark_left(campaign_id, result):
     link_families(campaign_id, rows)
 
 
-def export_body(campaign_id, result, fmt, zone):
+def export_body(campaign_id, result, fmt, zone, *, testing=False):
     """The filtered report as the chosen file's bytes, times in ``zone``.
 
     The page's download renders through here, so its CSV, XLSX and PDF
@@ -394,11 +419,12 @@ def export_body(campaign_id, result, fmt, zone):
     parish's date format, lent explicitly, as the Census changes download
     does. The CSV is only the two tables, so it reads none of them. Every
     format marks the Families no longer in this campaign, as the page does
-    (#2331): one read for all the rows.
+    (#2331): one read for all the rows. ``testing`` says the answers are a
+    Testing rehearsal's, which the file then says (``testing_files``, #3151).
     """
     mark_left(campaign_id, result)
     if fmt == "csv":
-        return limitations_csv(result, zone)
+        return testing_files.marked_csv(limitations_csv(result, zone), testing)
     parish = (
         SystemConfiguration.objects.select_related("active_configuration__parish")
         .get()
@@ -412,6 +438,7 @@ def export_body(campaign_id, result, fmt, zone):
         campaign=campaign.active_configuration.name,
         # Truncated so Downloaded at keeps Created's second (#2453).
         as_of=dates.download_instant(database_now()),
+        testing=testing,
     )
     if fmt == "xlsx":
         return limitations_xlsx(result, zone, **context)
@@ -429,7 +456,8 @@ def report(request, campaign_id):
         worklist_query = extra["worklist"]
         live = extra["live"]
         shown, counts = at_stage(
-            review_live.pick(answer_rows(result), live), worklist_query.stage
+            review_live.pick(answer_rows(result, scope=extra["scope"]), live),
+            worklist_query.stage,
         )
         table = paginate(
             shown,
@@ -448,7 +476,12 @@ def report(request, campaign_id):
         except PermissionError:
             mutable = False
         worklist, table = worklist_page(
-            counts, worklist_query, table, action, mutable=mutable
+            counts,
+            worklist_query,
+            table,
+            action,
+            mutable=mutable,
+            testing=extra["scope"].mode == "testing",
         )
         if live is not None:
             # A review region's check: only the rows that changed, or
@@ -468,6 +501,9 @@ def report(request, campaign_id):
                 "query_fields": worklist_query.form_values(),
                 "notice": extra.get("notice"),
                 "mutable": mutable,
+                # The answers the page is drawn with, which its in-place
+                # reads send back (``drawn_answers``, #3151).
+                "answers_scope": drawn_answers.token(extra["scope"]),
             },
             request=request,
         ).encode()
@@ -491,6 +527,7 @@ def export(request, campaign_id):
             file_at_stage(result, extra["stage"]),
             extra["format"],
             extra["zone"],
+            testing=testing_files.is_testing(extra["scope"]),
         )
 
     return _respond(request, campaign_id, export=True, render=render)

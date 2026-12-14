@@ -40,6 +40,14 @@ work, before the campaign starts too, and go-live doesn't change the codes. But
 going live deletes the answers given in Testing. So don't give a code to a
 Family before go-live.
 
+A new Testing campaign needs a few minutes before its codes work. Until then
+the page says its Testing rehearsal has not started yet, and **Open form** is
+greyed with the reason. Reload the page a few minutes later.
+
+While go-live runs, the codes don't work and **Open form** is greyed with "Not
+available for this campaign now." Reloading doesn't change that: it lasts
+until an Administrator confirms Production, or stops or cancels go-live.
+
 ## See how mail reaches a Family {#reach}
 
 **Campaign mail can reach** says whether a Family gets campaign email, postal
@@ -64,11 +72,11 @@ No invitation delivered is about email, not the postal list.
 
 Tick **Include response columns** to add the dates that matter for the choice.
 
-## In Testing mode {#testing roles=administrator}
+## In Testing mode {#testing}
 
 While the site is in [Testing mode](help:glossary#testing-mode) and the
 campaign has a Testing rehearsal, **Response** and the response columns use
-only the rehearsal's answers.
+only the rehearsal's answers, for everyone who opens this page.
 
 ## Fix ParishSoft data {#check}
 

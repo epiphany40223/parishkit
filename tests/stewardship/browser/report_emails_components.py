@@ -8,7 +8,7 @@ times and results only, never report data.
 """
 
 import re
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 from urllib.parse import urlencode
 from uuid import UUID
@@ -25,18 +25,20 @@ from parishkit.stewardship.web.tables import paginate
 
 PAGE = "/report-emails"
 STAFF = "/report-emails-staff"
+LONG = "/report-emails-long"
 NOW = datetime(2054, 10, 20, 12, 0, tzinfo=UTC)
 WEEKLY, DAILY, BUSY, GONE = (UUID(int=index) for index in (101, 102, 103, 104))
 
 
 def _send(index, *, result="sent", kind="report", how="scheduled", count=None):
-    """One past send."""
+    """One past send, made ``index`` days before the newest."""
+    made = datetime(2054, 10, 19, 12, tzinfo=UTC) - timedelta(days=index)
     return {
         "id": UUID(int=900 + index),
         "kind": kind,
-        "made_at": datetime(2054, 10, 19 - index, 12, tzinfo=UTC),
+        "made_at": made,
         "how": how,
-        "as_of": datetime(2054, 10, 19 - index, 12, tzinfo=UTC),
+        "as_of": made,
         "recipients": 3,
         "result": result,
         "count": count,
@@ -148,13 +150,19 @@ def rows():
     ]
 
 
-def _page(context, admin, *, administrator, paging=None):
+def _page(context, admin, *, administrator, paging=None, url=None):
     """The page for an Administrator, or for Staff (no recipients or actions).
 
-    ``paging`` is a Past sends navigator's choice for the Weekly report
-    (``WEEKLY_50``'s), drawn as ``paged_sends`` draws it.
+    ``url`` is the address of a page whose Weekly report has 60 past sends,
+    too many for one page of them, so they have paging controls (#3147).
+    ``paging`` is their navigator's choice (``WEEKLY_50``'s), drawn as
+    ``paged_sends`` draws it.
     """
     shown = rows()
+    if url:
+        weekly = next(row for row in shown if row["id"] == str(WEEKLY))
+        weekly["sends"] = [_send(index) for index in range(60)]
+        weekly["past"] = _past(WEEKLY, weekly["sends"])
     if not administrator:
         for row in shown:
             row |= {"recipients": None, "actions": {}}
@@ -170,7 +178,7 @@ def _page(context, admin, *, administrator, paging=None):
             "admin_chrome": admin,
             "campaign": SimpleNamespace(pk=UUID(int=5)),
             "administrator": administrator,
-            "refresh_url": "/admin/mail/report-emails/"
+            "refresh_url": (url or "/admin/mail/report-emails/")
             + (f"?{urlencode(sorted(paging.items()))}" if paging else ""),
             "rows": shown,
             "deleted": [
@@ -200,12 +208,13 @@ WEEKLY_50 = {f"{sends_prefix(WEEKLY)}size": "50", f"{sends_prefix(WEEKLY)}page":
 
 def components(context, admin):
     """The Report emails page for an Administrator and for Staff, and the
-    Administrator's page with the Weekly report's Past sends at 50 a page."""
+    Administrator's page with many past sends, as it opens and at 50 a page."""
     return {
         PAGE: ("text/html", _page(context, admin, administrator=True)),
-        f"{PAGE}?{urlencode(sorted(WEEKLY_50.items()))}": (
+        LONG: ("text/html", _page(context, admin, administrator=True, url=LONG)),
+        f"{LONG}?{urlencode(sorted(WEEKLY_50.items()))}": (
             "text/html",
-            _page(context, admin, administrator=True, paging=WEEKLY_50),
+            _page(context, admin, administrator=True, paging=WEEKLY_50, url=LONG),
         ),
         STAFF: ("text/html", _page(context, admin, administrator=False)),
     }

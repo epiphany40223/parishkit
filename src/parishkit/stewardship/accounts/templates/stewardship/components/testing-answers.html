@@ -1,0 +1,13 @@
+{% load static %}{% comment %}
+  The shared Testing answers notice (#3151; reports spec, "Answers that
+  count now"): drawn wherever a page shows the current Testing rehearsal's
+  answers (the answers that count now while the site is in Testing mode),
+  on the Family hub above its tabs, at the top of a review worklist's table
+  region and on Review one at a time's pages. One warning notice in the family's notice markup, with no
+  CSS or JS of its own, so only converted pages draw it; a classic page
+  draws the same words (components/testing-answers-words.html) in its own.
+  It is page-load state: an open page never changes scope
+  (web/drawn_answers.py refuses its in-place reads instead), so the notice
+  never appears or disappears under the reader. The answers
+  are reviewed as live ones are.
+{% endcomment %}<p class="notice notice-warning" data-testing-answers><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><span class="notice-body">{% include "stewardship/components/testing-answers-words.html" %}</span></p>

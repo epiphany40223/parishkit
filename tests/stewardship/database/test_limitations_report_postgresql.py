@@ -203,7 +203,7 @@ def test_native_page_and_downloads(response_service, google, settings):
         # The shared table (#203): every column sorts on the server, and the
         # controls are POST forms, never links.
         response, body = search(browser, route, {"sort": "-duid", "size": "25"})
-        assert response.status_code == 200 and b"Page 1 of 1" in body
+        assert response.status_code == 200 and b"Showing 1\xe2\x80\x932 of 2" in body
         assert b'aria-sort="descending"' in body and b'<a class="sort-link"' not in body
         for invalid in ({"sort": "talents"}, {"size": "7"}, {"page": "x"}):
             assert search(browser, route, invalid)[0].status_code == 400

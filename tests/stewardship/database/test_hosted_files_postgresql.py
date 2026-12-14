@@ -599,13 +599,13 @@ def test_a_deletion_naming_a_file_in_use_deletes_nothing(auth_service, google, m
 
 def test_the_library_sorts_every_column_on_the_server(auth_service, google, media):
     """A heading's sort orders the whole library before paging; raw column
-    names are refused and the navigator shows the page count."""
+    names are refused and the navigator counts the files."""
     browser, _ = signed_in()
     uploaded(browser, "alpha.pdf", samples.pdf(), "zulu")
     uploaded(browser, "Bravo.pdf", samples.pdf(), "yankee")
     page = browser.get(LIBRARY, {"sort": "-name", "size": "25"}).content.decode()
     assert page.index("Bravo.pdf") < page.index("alpha.pdf")
-    assert 'aria-sort="descending"' in page and "Page 1 of 1" in page
+    assert 'aria-sort="descending"' in page and "Showing 1–2 of 2" in page
     default = browser.get(LIBRARY).content.decode()
     assert default.index("Bravo.pdf") < default.index("alpha.pdf")
     by_name = browser.get(LIBRARY, {"sort": "name"}).content.decode()

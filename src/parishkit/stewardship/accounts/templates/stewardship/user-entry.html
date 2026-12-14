@@ -60,7 +60,7 @@ are the shared partials', drawn by stewardship-parts.css.
 {{ form.email }}
 <div class="field-error-line" role="status"><ul class="errorlist" id="{{ form.email.auto_id }}_error" data-email-error{% if not form.email.errors %} hidden{% endif %}>{% for error in form.email.errors %}<li title="{{ error }}">{{ error }}</li>{% empty %}<li></li>{% endfor %}</ul></div>
 {% else %}<p class="field-label" id="user-email-label">{% translate "Email" %}</p>
-<p class="user-email" aria-labelledby="user-email-label"><span class="cell-ellipsis" title="{{ user.email }}">{{ user.email }}</span></p>
+<p class="user-email" aria-labelledby="user-email-label">{{ user.email }}</p>
 <p class="help">{% translate "To change the address, delete this user and add the new address as a new user." %}</p>
 {% if disabled_count %}<div class="notice notice-danger" id="user-disabled-identity"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg><p class="notice-body">{% blocktranslate count counter=disabled_count %}A recorded sign-in account for this address is disabled and can't sign in.{% plural %}{{ counter }} recorded sign-in accounts for this address are disabled and can't sign in.{% endblocktranslate %}</p></div>{% endif %}{% endif %}</div>
 <div class="field"><label for="{{ form.name.auto_id }}">{{ form.name.label }}</label>

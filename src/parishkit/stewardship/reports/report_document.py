@@ -70,8 +70,9 @@ class ReportDocument:
     none before the campaign's first day has ended) and, for a send as of
     when it is made, the current campaign day. ``participation`` is the
     pinned fact generation's document, None when the report has no fact
-    block or no campaign day has ended. ``funnel`` is counted at
-    ``as_of_at`` in Production only; ``comparison`` is the Compared with
+    block or no campaign day has ended (a Testing send's are its
+    rehearsal's, ``testing_figures``). ``funnel`` is counted at
+    ``as_of_at``; ``comparison`` is the Compared with
     past campaigns section, None when it is left out; ``information`` the
     open additional information requests, oldest first, each with its stage
     (#2331).
@@ -101,7 +102,6 @@ class ReportDocument:
             or type(self.as_of_at) is not datetime
             or self.as_of_at.utcoffset() is None
             or self.mode not in {"production", "testing"}
-            or (self.funnel is not None and self.mode != "production")
             or type(self.covered_dates) is not tuple
             or tuple(sorted(set(self.covered_dates))) != self.covered_dates
             or type(self.information) is not tuple

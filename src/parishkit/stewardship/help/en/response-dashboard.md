@@ -21,7 +21,7 @@ This page shows counts, never names. To list the Families behind a count, use
 
 ## Read the tiles {#tiles}
 
-In Production, the Population tiles count the campaign's Families and Active
+The Population tiles count the campaign's Families and Active
 Members, and its pledges when the campaign asks for them.
 
 The step tiles count the Families at each step, from Invited to Submitted.
@@ -46,8 +46,10 @@ the tiles and every row of the daily table. The buttons wait until a complete
 chart is ready. The file downloads on this page, and a line under the buttons
 explains a delay or a refusal.
 
-## In Testing mode {#testing roles=administrator}
+## In Testing mode {#testing}
 
 While the site is in [Testing mode](help:glossary#testing-mode) and the
-campaign has a Testing rehearsal, you see the rehearsal's responses. Staff
-still see the live ones. Only the step tiles show until Production.
+campaign has a Testing rehearsal, everyone sees the rehearsal's responses in
+every figure. A pledge a reviewer edited on Pledges counts at the reviewer's
+value, as on Financial stewardship. The daily chart is counted each time the
+page loads. An export's name and the file itself say Testing.

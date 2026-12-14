@@ -94,6 +94,19 @@ by phone. It starts accepted, and the Family must have responded.
 If a name or a Ministry looks wrong or out of date, ask the parish office or a
 Staff person.
 
+## In Testing mode {#testing}
+
+While the site is in [Testing mode](help:glossary#testing-mode) and the
+campaign has a Testing rehearsal, the list and each request's page show that
+rehearsal's requests, and a notice says so. Decide them as you would live
+ones, to practise. Going live deletes the Testing requests and every decision
+made on them.
+
+You can download them: the file's name and the file say Testing.
+
+On Testing requests and in their file, a Ministry leader sees only the
+contact details the Member has published in ParishSoft.
+
 ## Related {#related}
 
 - [Review one at a time](page:review_wizard) does the same work, one at a time.

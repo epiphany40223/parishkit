@@ -2,8 +2,10 @@
 
 The section both digests drew alike (#477): one row per stage with a share
 bar of the email invites sent, no caption and no chart (#1370). Counting
-lives in ``digest_funnel``; this module only draws what the compiling
-worker counted.
+lives in ``response_metrics``; this module only draws what the compiling
+worker counted. A Testing report email counts its rehearsal's answers
+(#3151); only a Testing document without a funnel, a digest's or a report
+email's made before that, has the note in its place.
 """
 
 from ..digest_funnel import TESTING_NOTE, funnel_text, stage_rows
@@ -18,7 +20,7 @@ def funnel_html(document):
     on one row, unlike the campaign totals (#1564). Each row has
     the stage (with its note), a bar of its share of email invites sent, and
     its count and share. The figures the dashboard reports beside the funnel
-    are left out (#1532). A Testing digest says where the funnel is.
+    are left out (#1532). A Testing document without one says where it is.
     """
     if document.funnel is None:
         if document.mode == "testing":
@@ -44,10 +46,10 @@ def funnel_html(document):
 
 
 def draw(document, frame, options):
-    """The funnel, or a Testing send's note; nothing when neither applies.
+    """The funnel, or the Testing note; nothing when neither applies.
 
-    Only a Production document carries a funnel; a document with no funnel
-    outside Testing (an older caller without a mode) draws nothing.
+    A document with no funnel outside Testing (an older caller without a
+    mode) draws nothing.
     """
     if document.funnel is not None:
         text = funnel_text(document.funnel)
@@ -57,7 +59,7 @@ def draw(document, frame, options):
 
 
 def capture(document, options):
-    """Each stage's count and share, or that a Testing send has none."""
+    """Each stage's count and share, or that a Testing document has none."""
     if document.funnel is None:
         return {"testing": document.mode == "testing", "stages": []}
     return {

@@ -274,6 +274,11 @@ BEGIN
            TG_RELID,to_jsonb(OLD),to_jsonb(NEW)) THEN
         RETURN NEW;
     END IF;
+    -- A Testing export's capture goes with its request at go-live
+    -- (stewardship_testing_export_purge_v1, 0237); nothing else deletes one.
+    IF TG_OP='DELETE' AND stewardship_export_record_purged_v1(TG_TABLE_NAME,to_jsonb(OLD)) THEN
+        RETURN OLD;
+    END IF;
     IF TG_OP<>'INSERT' THEN
         RAISE EXCEPTION 'Directory export snapshots are immutable' USING ERRCODE='23514';
     END IF;

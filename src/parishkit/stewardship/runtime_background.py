@@ -462,7 +462,9 @@ def configure_background(configuration, *, stop, heartbeat, queues=None):
             ),
             CAMPAIGN_BOUNDARY: boundary_handler(),
             ACTIVATION_CATCHUP: catchup_handler(),
-            PRODUCTION_CLEANUP: production_cleanup_handler(),
+            PRODUCTION_CLEANUP: production_cleanup_handler(
+                configuration.paths["reports"]
+            ),
             TOKEN_PREPARATION: token_handler(public=rings["token_public"]),
             TOKEN_CLEANUP: token_handler(cleanup=True),
             BRANDING_CLEANUP: cleanup_handler(configuration.paths["media"]),

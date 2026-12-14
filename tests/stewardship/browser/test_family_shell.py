@@ -47,6 +47,7 @@ SHEETS = [
     "parishkit/fallback-light.css",
     "parishkit/comfortable.css",
     "stewardship/stewardship-accent.css",
+    "stewardship/stewardship-brand.css",
     "stewardship/stewardship-family.css",
 ]
 LOADED_SHEETS = """() => [...document.styleSheets].map(

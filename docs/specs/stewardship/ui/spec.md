@@ -57,7 +57,14 @@ decides by a page's base template:
   menu without a signed-in person
   ([the bare shell](../../ui-conventions/spec.md#the-shell)). The page
   column is then one centred card on the subtle surface, as a short
-  [Family page](#shells) is, with its button as wide as the card. The
+  [Family page](#shells) is, with the parish's logo and name at its top
+  when the parish is known
+  ([admin portal](../admin-portal/spec.md#login-and-denial-behavior),
+  [#3153](https://github.com/epiphany40223/parishkit/issues/3153)), drawn
+  by the Family header's own include and rules
+  (`stewardship/components/parish-brand.html` and `stewardship-brand.css`),
+  the name 19 px as on the Family sign-in card (an
+  [exception](#exceptions)), and with its button as wide as the card. The
   site footer ends the card. Open form's two pages keep the menu and the
   ordinary page column for a signed-in person.
   - What the page has to say is a notice with an icon
@@ -282,6 +289,54 @@ decides by a page's base template:
     status icon beside its sentence, from the same icon set as the tile's
     row. A problem already handled (a refused change accepted once) is
     drawn as a warning, whatever its level, and isn't counted in the row.
+- **System logs keeps its filters open and tells its levels by shape.** On
+  the converted base
+  ([#3074](https://github.com/epiphany40223/parishkit/issues/3074)) every
+  filter, icon, page, sort and download of
+  [System logs](../admin-portal/spec.md#logs) works as before, and its
+  error page is one family danger notice:
+  - The filter form is a family panel, always open, not the folded Filters
+    panel of the Reports pages: the Show choices on their own line, then
+    the fields, with Filter by identifier a disclosure at its foot. The
+    gate's hint and a refusal share one row, which keeps the lines its
+    hints take at each width, so neither moves what follows
+    ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)).
+  - The level icons take the family's tokens: Debug muted, Information the
+    accent, Warning the warning colour, Error and Critical the danger
+    colour, and Audit record, which is no level, the page's text colour (it
+    was purple). Their shapes tell them apart, with the word beside each
+    Show choice and in each row's tip and hidden text
+    ([UI-R-022](../../ui-conventions/spec.md#buttons-and-status)).
+  - A Critical row keeps its danger tint and loses its start bar, as the
+    family draws no side bar. Its type is bold instead, which also shows in
+    forced colours and in print, where the tint may not.
+  - The Related column's icons are the family's icon buttons, in the same
+    five slots. A long value wraps in its cell, and a table too wide for
+    the page scrolls in its own box
+    ([UI-R-030](../../ui-conventions/spec.md#tables)).
+- **Background work tells its states by badge.** On the converted base
+  ([#3074](https://github.com/epiphany40223/parishkit/issues/3074)) every
+  state choice, sort, page size, update and Retry of
+  [Background work](../admin-portal/spec.md#background-indicators) and a
+  task's page works as before, and the export cleanup's and the delivery
+  commands' error pages are one family danger notice each, with the ways on
+  below it:
+  - Each State cell is a family badge: the state's words, unchanged, beside
+    an icon of its own, so no two states differ by colour alone
+    ([UI-R-022](../../ui-conventions/spec.md#buttons-and-status)). Waiting
+    to start and Cancelled are neutral, Running the accent, Waiting to try
+    again and Stopped unexpectedly the warning colour, Finished
+    successfully the success colour, and Failed the danger colour. Running
+    draws the working spinner in the list, but a still icon in a task's
+    history, whose rows are over.
+  - Both tables fit their box in a window 1280 px wide or more. A long name
+    wraps in its cell and a long state in its badge, and a narrower window
+    or larger text scrolls the table in its own box
+    ([UI-R-030](../../ui-conventions/spec.md#tables)). With no row, the line
+    saying why keeps to the part of the box in sight, so it is read without
+    scrolling.
+  - A task's status panel keeps its classic parts until every page that
+    draws it has converted.
 - **Help moves page by page**, apart from the base template; see
   [help](#help).
 - A page converts whole, in one pull request. A test lists the converted
@@ -854,6 +909,7 @@ it has a row here.
 | [UI-R-005](../../ui-conventions/spec.md#pages-and-navigation) | A share method's short label in a table carries its full label as a bare `title`, which is also its accessible name | A toggletip on every chip would add a control per method for little gain | Existing exception, 2026-10-25 ([#2198](https://github.com/epiphany40223/parishkit/issues/2198)), in [short labels](../ui-conventions/spec.md#short-labels-in-tables) |
 | [UI-R-017](../../ui-conventions/spec.md#controls-and-saving) | A multi-line secret (the service-account key) is a visible text area ([secret fields](../ui-conventions/spec.md#secret-fields)) | Browsers cannot mask a text area in a standard way | Existing exception, kept 2026-12-03 ([#2599](https://github.com/epiphany40223/parishkit/issues/2599)) |
 | [Family components](../../ui-conventions/spec.md#family-components) (Notices: at most one action) | The Admin shell's critical-problems notice (`#critical-events`) keeps two buttons, View these events in System logs and Acknowledge, each problem's link to its System health tile, and its help line; its general System health link shows only when a listed problem links no tile of its own ([admin portal](../admin-portal/spec.md#navigation-and-home)) | Both buttons act on the same list of events, and each is needed where the Administrator first sees it | Approved, 2026-12-05 ([#2678](https://github.com/epiphany40223/parishkit/pull/2678), [#2663](https://github.com/epiphany40223/parishkit/issues/2663)) |
+| [Tokens](../../ui-conventions/spec.md#tokens) (type sizes from tokens only), [UI-V-004](../../ui-conventions/spec.md#density) (Admin pages keep the standard size) | The parish's name on a sign-in card is 19 px on both the Family and the Admin card, one literal size in `stewardship-brand.css`: the comfortable size's `--text-lg`, which the Admin card's standard size has no token for | The parish's name reads the same on both sign-in cards | Approved, 2026-12-13 ([#3153](https://github.com/epiphany40223/parishkit/issues/3153)) |
 | [UI-R-014](../../ui-conventions/spec.md#controls-and-saving) | The hidden Advanced panel of an editor with [Basic and Advanced modes](../ui-conventions/spec.md#basic-and-advanced-modes) is still sent | Its fields carry the configuration the server validates | Existing exception, kept 2026-12-03 ([#2599](https://github.com/epiphany40223/parishkit/issues/2599)) |
 
 ### Labelled decisions

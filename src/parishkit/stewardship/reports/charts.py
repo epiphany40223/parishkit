@@ -19,7 +19,7 @@ from typing import NamedTuple
 from parishkit.stewardship.web.dates import format_date
 from parishkit.stewardship.web.design_tokens import CHART_COLORS
 
-from . import pdf_design
+from . import pdf_design, testing_files
 from .participation import ParticipationDocument
 
 _RENDER_LOCK = RLock()
@@ -156,6 +156,7 @@ def pdf_frame(document, section=None):
         eyebrow=f"{document.parish_name} · {document.campaign_name}",
         details=(families_counted_line(document.population_scope),)
         + ((section,) if section else ()),
+        note=testing_files.note(document.testing),
     )
 
 

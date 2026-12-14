@@ -39,6 +39,7 @@ from parishkit.stewardship.web.review_worklist import StaleDecision, WorklistDec
 
 from ..sql_operators import bare_operators
 from ..test_financial_answers import CHECK, OTHER
+from .earlier_guards import put_back_0238
 from .task_logins import task_login
 from .test_pledge_review_postgresql import Actor, admin, decide, pledged, state
 
@@ -446,8 +447,10 @@ def check():
 
 
 def test_the_check_passes_as_installed():
-    """A fresh install has the column, the check and both bodies."""
+    """A fresh install has the column, the check and both bodies (the pledge
+    functions 0238, #3151, replaced put back)."""
     with pytest.raises(Rollback), transaction.atomic(), connection.cursor() as cursor:
+        put_back_0238(cursor)
         cursor.execute(check())
         raise Rollback
 
@@ -460,6 +463,7 @@ def test_the_check_refuses_each_previous_body(name):
         transaction.atomic(),
         connection.cursor() as cursor,
     ):
+        put_back_0238(cursor)
         cursor.execute(previous(name))
         cursor.execute(check())
 
@@ -473,6 +477,7 @@ def test_the_check_refuses_changed_grants():
         transaction.atomic(),
         connection.cursor() as cursor,
     ):
+        put_back_0238(cursor)
         cursor.execute(recorded)
         cursor.execute(
             "GRANT EXECUTE ON FUNCTION "

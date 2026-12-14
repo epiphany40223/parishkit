@@ -60,6 +60,8 @@ NAME = "stewardship_submission_effects_v1"
 EARLIER = SCHEMA / "migrations/0160_resubmission_phase_order.sql"
 DERIVED = "stewardship_response_derived_guard_v1"
 DERIVED_EARLIER = SCHEMA / "migrations/0163_edit_replacement.sql"
+# The newest definition of both, which a test that changed one puts back.
+INSTALLED = SCHEMA / "migrations/0238_testing_review_streams.sql"
 # The file's three added clauses in the submission check, each from its
 # comment to its end: the answers check's two (left as shown, edited) and
 # the earlier changes check's.
@@ -728,7 +730,7 @@ def test_the_earlier_check_refuses_an_unchanged_submit(response_service):
             again(harness)
     finally:
         with connection.cursor() as cursor:
-            cursor.execute(body(NAME, FROZEN))
+            cursor.execute(body(NAME, INSTALLED))
     assert changes("nickname") == []
 
 
@@ -753,7 +755,7 @@ def test_the_second_clause_admits_the_ignored_change_left_beside_it(
             again(harness)
     finally:
         with connection.cursor() as cursor:
-            cursor.execute(body(NAME, FROZEN))
+            cursor.execute(body(NAME, INSTALLED))
 
 
 def test_the_added_value_with_no_parish_item_is_a_change(response_service):
@@ -784,7 +786,7 @@ def test_the_earlier_derived_guard_refuses_an_edit_back(response_service):
             again(harness, set_nickname(parishsoft))
     finally:
         with connection.cursor() as cursor:
-            cursor.execute(body(DERIVED, FROZEN))
+            cursor.execute(body(DERIVED, INSTALLED))
     assert changes("nickname") == []
 
 

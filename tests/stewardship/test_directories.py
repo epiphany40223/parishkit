@@ -591,16 +591,53 @@ def test_testing_notice_links_the_test_page_only_when_given(administrator):
 
 
 @pytest.mark.parametrize("administrator", [False, True])
+@pytest.mark.parametrize("reason", ["not_started", "dates_passed", "other"])
 def test_testing_notice_never_says_codes_work_while_open_form_is_refused(
-    administrator,
+    administrator, reason
 ):
-    """Before a Testing draft's start, and after its end, a Family's code is
-    refused as Open form is (#3142): the notice keeps its warning, and says
-    neither that codes work now nor how to try the form now."""
+    """Before a Testing draft's start, after its end, and during go-live
+    (OTHER, #3170), a Family's code is refused as Open form is (#3142): the
+    notice keeps its warning, and says neither that codes work now, nor how
+    to try the form now, nor that the scheduler is about to make a
+    rehearsal."""
     from datetime import date
     from uuid import UUID
 
     from parishkit.stewardship.accounts.assisted_entry import Refusal
+
+    refused = Refusal(reason, date(2027, 1, 5) if reason == "not_started" else None)
+    html = render_to_string(
+        "stewardship/directory.html",
+        {
+            "campaign_id": UUID(int=80),
+            "metadata": {"source_generation": 1},
+            "total": 0,
+            "testing_codes": True,
+            "testing_codes_refusal": refused,
+            "testing_codes_administrator": administrator,
+            "family_test_url": "/admin/test-send/" if administrator else None,
+            "table": _table([]),
+            "query": DirectoryQuery(),
+            "show_codes": True,
+            "open_form_refusal": refused,
+        },
+    ).replace("&#x27;", "'")
+    notice = html[html.index("data-testing-codes") :].split("</p>")[0]
+    assert "give codes to Families before go-live." in notice
+    assert "work now" not in html and "test invitation" not in notice
+    assert "/admin/test-send/" not in html
+    assert "has not started yet" not in html and "within a few minutes" not in html
+    line = html[html.index("data-open-form-refusal") :].split("</p>")[0]
+    assert str(refused.sentence) in line
+
+
+def test_testing_notice_says_the_codes_wait_for_the_rehearsal():
+    """Before the campaign has its Testing rehearsal (#3154), the notice says
+    the codes don't work yet, in the chosen-Family test page's words, and
+    Open form's line says what the rehearsal waits for."""
+    from uuid import UUID
+
+    from parishkit.stewardship.accounts.assisted_entry import NO_REHEARSAL, Refusal
 
     html = render_to_string(
         "stewardship/directory.html",
@@ -609,18 +646,166 @@ def test_testing_notice_never_says_codes_work_while_open_form_is_refused(
             "metadata": {"source_generation": 1},
             "total": 0,
             "testing_codes": True,
-            "testing_codes_administrator": administrator,
-            "family_test_url": "/admin/test-send/" if administrator else None,
+            "testing_codes_refusal": Refusal(NO_REHEARSAL),
+            "testing_codes_administrator": True,
+            "family_test_url": "/admin/test-send/",
             "table": _table([]),
             "query": DirectoryQuery(),
             "show_codes": True,
-            "open_form_refusal": Refusal("not_started", date(2027, 1, 5)),
+            "open_form_refusal": Refusal(NO_REHEARSAL),
         },
-    )
+    ).replace("&#x27;", "'")
     notice = html[html.index("data-testing-codes") :].split("</p>")[0]
-    assert "give codes to Families before go-live." in notice
-    assert "work now" not in html and "test invitation" not in notice
-    assert "/admin/test-send/" not in html
+    assert (
+        "This campaign's Testing rehearsal has not started yet, so these codes "
+        "don't work yet. Answers entered in Testing are deleted at go-live"
+    ) in notice
+    assert "work now" not in html and "/admin/test-send/" not in html
+    reason = html[html.index("data-open-form-refusal") :].split("</p>")[0]
+    assert (
+        "Not available: this campaign's Testing rehearsal has not started yet. "
+        "The scheduler makes it within a few minutes"
+    ) in reason
+
+
+@pytest.mark.parametrize("reason", [None, "no_rehearsal", "dates_passed", "other"])
+def test_export_status_notice_says_what_the_directory_says(reason):
+    """The export status page's Testing notice follows the directory's rule
+    (#3170): codes work now only while Open form would open; before the
+    rehearsal it says they don't work yet and what the rehearsal waits for
+    (it has no Open form line to say it, #3154); for a draft past its end
+    or during go-live (OTHER) it keeps only the warning."""
+    from types import SimpleNamespace
+    from uuid import UUID
+
+    from parishkit.stewardship.accounts.assisted_entry import Refusal
+
+    job = SimpleNamespace(
+        pk=UUID(int=20),
+        format="csv",
+        requester_id=UUID(int=21),
+        parameters={"population_scope": "current"},
+        fact_set=SimpleNamespace(source_generation=3, submission_watermark=4),
+        created_at=datetime(2026, 9, 29, 22, 0, tzinfo=UTC),
+        browser_timezone="UTC",
+        report="family_directory",
+    )
+    html = render_to_string(
+        "stewardship/report-export.html",
+        {
+            "job": job,
+            "status": {"state": "succeeded"},
+            "mutable": True,
+            "report_url": "/directory",
+            "testing_codes": True,
+            "testing_codes_refusal": reason and Refusal(reason),
+            "testing_codes_administrator": True,
+            "family_test_url": "/admin/test-send/",
+        },
+    ).replace("&#x27;", "'")
+    notice = html[html.index("data-testing-codes") :].split("</p>")[0]
+    warning = (
+        "Answers entered in Testing are deleted at go-live, so don't give codes "
+        "to Families before go-live."
+    )
+    assert warning in notice
+    assert ("These codes work now" in notice) is (reason is None)
+    assert ("/admin/test-send/" in notice) is (reason is None)
+    waiting = (
+        "This campaign's Testing rehearsal has not started yet, so these codes "
+        "don't work yet. The scheduler makes it within a few minutes when the "
+        "campaign's dates haven't passed and the parish data from ParishSoft is "
+        "up to date."
+    )
+    assert (waiting in notice) is (reason == "no_rehearsal")
+    if reason in {"dates_passed", "other"}:
+        assert notice.split('class="notice-body">')[1].strip() == warning + "</span>"
+
+
+@pytest.mark.parametrize(
+    "mode, refused, rehearsal, expected",
+    [
+        ("production", None, "no_rehearsal", None),
+        ("testing", None, None, None),
+        ("testing", None, "no_rehearsal", "no_rehearsal"),
+        ("testing", None, "other", "other"),
+        ("testing", "dates_passed", "no_rehearsal", "dates_passed"),
+    ],
+)
+def test_open_form_waits_for_the_testing_rehearsal(
+    monkeypatch, mode, refused, rehearsal, expected
+):
+    """Open form's campaign rule also needs the rehearsal in Testing (#3154).
+
+    It reads the rehearsal only in Testing and only once the dates and state
+    admit Open form; a reason from the dates or state comes first.
+    """
+    from types import SimpleNamespace
+
+    from parishkit.stewardship.accounts import assisted_entry
+    from parishkit.stewardship.campaigns.lifecycle import StaffEntryRefusal
+
+    reads = []
+    monkeypatch.setattr(assisted_entry, "campaign_facts", lambda *_: None)
+    monkeypatch.setattr(assisted_entry, "_now", lambda: None)
+    monkeypatch.setattr(
+        assisted_entry,
+        "staff_entry_refusal",
+        lambda *_: refused and StaffEntryRefusal(refused),
+    )
+    monkeypatch.setattr(
+        assisted_entry,
+        "rehearsal_refusal",
+        lambda pk: (
+            reads.append(pk) or (rehearsal and assisted_entry.Refusal(rehearsal))
+        ),
+    )
+    campaign = SimpleNamespace(pk="campaign")
+    found = assisted_entry.campaign_refusal(campaign, SimpleNamespace(mode=mode))
+    assert (found and found.reason) == expected
+    assert reads == (["campaign"] if mode == "testing" and not refused else [])
+
+
+@pytest.mark.parametrize(
+    "row, expected",
+    [
+        (None, "no_rehearsal"),
+        ((False, None), "no_rehearsal"),
+        ((False, "invalidated"), "no_rehearsal"),
+        ((False, "active"), None),
+        # Start go-live closed the gate: the scheduler makes no rehearsal
+        # until Stop or Cancel go-live, so the go-live words, not the
+        # wait's (#3170).
+        ((True, None), "other"),
+    ],
+)
+def test_the_rehearsal_rule_names_go_live_apart_from_the_wait(
+    monkeypatch, row, expected
+):
+    """The rehearsal's reason comes from one read of the credential state."""
+    from types import SimpleNamespace
+
+    from parishkit.stewardship.accounts import assisted_entry
+
+    reads = []
+
+    def values_list(*fields):
+        """The one read: the gate and the pointed-at rehearsal's state."""
+        reads.append(fields)
+        return SimpleNamespace(first=lambda: row)
+
+    monkeypatch.setattr(
+        assisted_entry.CampaignCredentialState,
+        "objects",
+        SimpleNamespace(filter=lambda **_: SimpleNamespace(values_list=values_list)),
+    )
+    found = assisted_entry.rehearsal_refusal("campaign")
+    assert (found and found.reason) == expected
+    assert reads == [("go_live_gate", "rehearsal_epoch__state")]
+    if expected == "no_rehearsal":
+        assert "within a few minutes" in found.sentence
+    if expected == "other":
+        assert found.sentence == "Not available for this campaign now."
 
 
 @pytest.mark.parametrize(
@@ -692,7 +877,7 @@ def test_count_line_names_the_families_it_counts(response, population):
 def test_directory_headings_and_pages_post_private_filters():
     """Family and DUID headings sort through the installed selection's closed
     vocabulary; every control is a POST form, so the private search never
-    reaches a URL, and the page shows "Page N of M"."""
+    reaches a URL, and the page shows how many Families it lists."""
     from uuid import UUID
 
     from parishkit.stewardship.reports.report_paging import pop_page_size
@@ -710,7 +895,7 @@ def test_directory_headings_and_pages_post_private_filters():
             "csrf_token": "token",
         },
     )
-    assert 'aria-sort="ascending"' in html and "Page 1 of 1" in html
+    assert 'aria-sort="ascending"' in html and "Showing 1–1 of 1" in html
     assert '<input type="hidden" name="sort" value="name_desc">' in html
     assert '<input type="hidden" name="sort" value="duid">' in html
     assert "private" not in "".join(
@@ -929,15 +1114,15 @@ def test_directory_tags_a_current_response_staff_entered():
     assert html.index("(entered by Staff)") < html.index(">Own<")
 
 
-def test_testing_mode_follows_the_site_and_is_audited():
+def test_testing_mode_follows_the_site_and_is_audited(monkeypatch):
     """The directory's mode follows the site's (#2324): no link preset or
     page address carries it, the query still holds and audits it (the
-    export form and the command line send it), and Testing stays for
-    Administrators only (#933), whatever the site's mode.
+    export form and the command line send it), and a Testing read is
+    admitted only while the site shows Testing answers, for every reader
+    (#3151; Administrators only before, #933).
     """
-    from types import SimpleNamespace
-
-    from parishkit.stewardship.reports.directories import admit_mode
+    from parishkit.stewardship.reports import response_dashboard
+    from parishkit.stewardship.reports.directories import NoRehearsal, admit_mode
     from parishkit.stewardship.reports.directory_views import (
         LINK_PRESETS,
         page_address,
@@ -958,39 +1143,50 @@ def test_testing_mode_follows_the_site_and_is_audited():
     route = reverse("admin:family_directory")
     assert page_address(route, query, postal=False) == route + "?response=submitted"
     assert page_address(route, DirectoryQuery(mode="testing"), postal=False) == route
-    administrator = SimpleNamespace(roles=frozenset({"administrator"}))
-    staff = SimpleNamespace(roles=frozenset({"staff"}))
-    admit_mode(administrator, "testing")
-    admit_mode(staff, "production")
-    with pytest.raises(PermissionError):
-        admit_mode(staff, "testing")
+    campaign = uuid4()
+    monkeypatch.setattr(response_dashboard, "shown_mode", lambda campaign: "testing")
+    admit_mode(campaign, "testing")
+    admit_mode(campaign, "production")
+    # Once the site no longer shows Testing answers (it left Testing mode,
+    # or the rehearsal ended), a Testing read is refused; Production never.
+    # The refusal is NoRehearsal, the page's "no rehearsal" answer, never an
+    # access refusal: the reader may still open the page (#3151 review).
+    monkeypatch.setattr(response_dashboard, "shown_mode", lambda campaign: "production")
+    admit_mode(campaign, "production")
+    with pytest.raises(NoRehearsal) as refused:
+        admit_mode(campaign, "testing")
+    assert not isinstance(refused.value, PermissionError)
 
 
 @pytest.mark.parametrize("site", ["production", "testing"])
 @pytest.mark.parametrize("rehearsal", [False, True])
-def test_shown_mode_is_testing_only_for_an_administrator_in_testing_mode(
+def test_shown_mode_is_testing_in_testing_mode_with_a_rehearsal(
     monkeypatch, site, rehearsal
 ):
-    """Whose responses the pages show (#2324): the site's mode decides, but
-    Testing rehearsal responses stay for Administrators only (#477, #933),
-    so Staff always see the live responses, as they did before."""
-    from types import SimpleNamespace
+    """Whose responses the pages show (#2324, #3151): the answers that count
+    now, the same for every reader: the rehearsal's in Testing mode with an
+    active rehearsal, Production otherwise. The rehearsal is read only in
+    Testing mode."""
     from uuid import UUID
 
     from parishkit.stewardship.reports import response_dashboard
 
+    reads = []
     monkeypatch.setattr(response_dashboard, "site_mode", lambda: site)
     monkeypatch.setattr(
         response_dashboard,
         "rehearsal_epoch",
-        lambda campaign_id: UUID(int=7) if rehearsal else None,
+        lambda campaign_id: (
+            reads.append(campaign_id) or (UUID(int=7) if rehearsal else None)
+        ),
     )
-    administrator = SimpleNamespace(roles=frozenset({"administrator"}))
-    staff = SimpleNamespace(roles=frozenset({"staff"}))
     testing = site == "testing" and rehearsal
-    shown = response_dashboard.shown_mode(UUID(int=1), administrator)
+    shown = response_dashboard.shown_mode(UUID(int=1))
     assert shown == ("testing" if testing else "production")
-    assert response_dashboard.shown_mode(UUID(int=1), staff) == "production"
+    scope = response_dashboard.counted_now(UUID(int=1))
+    assert scope.rehearsal_epoch_id == (UUID(int=7) if testing else None)
+    assert scope.response_mode == ("test" if testing else "live")
+    assert bool(reads) is (site == "testing")
 
 
 def test_testing_selection_pins_the_active_rehearsal(monkeypatch):
@@ -1083,21 +1279,27 @@ def test_testing_view_is_labelled_and_leaves_out_production_responses(testing):
 
 @pytest.mark.parametrize("mode", [None, "production", "testing"])
 def test_directory_exports_audit_and_admit_their_mode(monkeypatch, mode):
-    """Each directory export's audit names its mode; Testing is Admin only.
+    """Each directory export's audit names its mode; any mode downloads.
 
     Captures from before the Testing switch have no ``mode`` and are
-    Production (#933). A Staff requester (or one who stopped being an
-    Administrator) can no longer download a Testing export.
+    Production (#933). A Testing file is the page's view, so a Staff
+    requester downloads it as an Administrator does, while its rehearsal
+    still counts (#3151).
     """
     from types import SimpleNamespace
 
     from parishkit.stewardship.audit.schemas import Action
-    from parishkit.stewardship.reports import export_services
+    from parishkit.stewardship.reports import export_services, response_dashboard
     from parishkit.stewardship.reports.export_models import ExportRequest
+    from parishkit.stewardship.reports.testing_files import RehearsalEnded
 
     parameters = {"filters": {}, "postal": False, "exact": False, "family_id": None}
+    epoch = uuid4()
     if mode is not None:
         parameters["mode"] = mode
+    if mode == "testing":
+        parameters["epoch"] = str(epoch)
+    monkeypatch.setattr(response_dashboard, "rehearsal_epoch", lambda campaign: epoch)
     requester = uuid4()
     request = ExportRequest(
         campaign_id=uuid4(),
@@ -1121,7 +1323,7 @@ def test_directory_exports_audit_and_admit_their_mode(monkeypatch, mode):
     ]
     assert sanitize(ContextKind.ACTION, {"report_mode": shown})
     monkeypatch.setattr(export_services, "allows", lambda principal, need: True)
-    for roles, admitted in (({"administrator"}, True), ({"staff"}, shown != "testing")):
+    for roles, admitted in (({"administrator"}, True), ({"staff"}, True)):
         principal = SimpleNamespace(identity=requester, roles=frozenset(roles))
         monkeypatch.setattr(
             export_services,
@@ -1133,6 +1335,13 @@ def test_directory_exports_audit_and_admit_their_mode(monkeypatch, mode):
         else:
             with pytest.raises(PermissionError):
                 export_services.authorize(None, requester, request=request)
+    # Go-live, or a new rehearsal, ends the file with its answers.
+    monkeypatch.setattr(response_dashboard, "rehearsal_epoch", lambda campaign: None)
+    if mode == "testing":
+        with pytest.raises(RehearsalEnded):
+            export_services.authorize(None, requester, request=request)
+    else:
+        assert export_services.authorize(None, requester, request=request)
 
 
 @pytest.mark.parametrize(
@@ -1142,11 +1351,15 @@ def test_directory_exports_audit_and_admit_their_mode(monkeypatch, mode):
         ("family_directory", "production", "family_directory.csv"),
         ("family_directory", "testing", "family_directory-testing.csv"),
         ("postal_outreach", "testing", "postal_outreach-testing.csv"),
-        ("ministry", "testing", "ministry.csv"),
+        ("financial", "testing", "financial-testing.csv"),
+        ("family_timeline", "testing", "family_timeline-testing.csv"),
+        ("family_timeline", "production", "family_timeline.csv"),
+        ("participation", "testing", "participation-testing.csv"),
+        ("additional_information", None, "additional_information.csv"),
     ],
 )
 def test_a_testing_export_says_so_in_its_file_name(report, mode, name):
-    """A CSV has no report details, so its name carries the mode (#933)."""
+    """Every Testing export's name carries the mode (#933, #3151)."""
     from parishkit.stewardship.reports.export_models import ExportRequest
     from parishkit.stewardship.reports.export_views import file_name
 

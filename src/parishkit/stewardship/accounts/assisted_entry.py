@@ -57,7 +57,10 @@ from parishkit.stewardship.audit.models import AuditEvent
 from parishkit.stewardship.audit.schemas import Action, ActorKind, Outcome
 from parishkit.stewardship.audit.services import record_action
 from parishkit.stewardship.campaigns.credential_keys import key_set_lock
-from parishkit.stewardship.campaigns.credential_models import FamilyCampaign
+from parishkit.stewardship.campaigns.credential_models import (
+    CampaignCredentialState,
+    FamilyCampaign,
+)
 from parishkit.stewardship.campaigns.family_identity import code_context
 from parishkit.stewardship.campaigns.lifecycle import (
     StaffEntryRefusal,
@@ -150,6 +153,10 @@ def may_open(principal):
     )
 
 
+# A Testing campaign that its dates and state admit, but whose rehearsal the
+# scheduler has not made yet (#3154): the hand-off's sign-in needs it.
+NO_REHEARSAL = "no_rehearsal"
+
 # Why Open form is unavailable, in the words every page that offers it uses
 # (reports spec, "Open form"). The first two are a Family's own reasons; the
 # rest are the campaign's.
@@ -172,6 +179,12 @@ REASONS = {
     StaffEntryRefusal.DATES_PASSED: _(
         "Not available: this Testing campaign's dates have passed."
     ),
+    # The chosen-Family test page's words for the same wait (#3154).
+    NO_REHEARSAL: _(
+        "Not available: this campaign's Testing rehearsal has not started yet. "
+        "The scheduler makes it within a few minutes when the campaign's dates "
+        "haven't passed and the parish data from ParishSoft is up to date."
+    ),
     StaffEntryRefusal.OTHER: _("Not available for this campaign now."),
 }
 
@@ -193,17 +206,41 @@ class Refusal:
         )
 
 
+def rehearsal_refusal(campaign_id):
+    """Why the campaign's Testing rehearsal refuses Open form now, or None.
+
+    The rehearsal a Testing sign-in is bound to, read as the hand-off's
+    second step reads it (``family_authentication._scope``): the credential
+    state's pointer to an active rehearsal, with the go-live gate open. The
+    scheduler makes the rehearsal; until then every Testing code, link and
+    Open form is refused (#3154). Start go-live closes the gate and clears
+    the pointer, and the scheduler makes no rehearsal until Stop or Cancel
+    go-live opens it again, so that window gets the go-live words (OTHER),
+    not the wait's (#3170).
+    """
+    gate, state = CampaignCredentialState.objects.filter(
+        campaign_id=campaign_id
+    ).values_list("go_live_gate", "rehearsal_epoch__state").first() or (False, None)
+    if gate:
+        return Refusal(StaffEntryRefusal.OTHER)
+    return None if state == "active" else Refusal(NO_REHEARSAL)
+
+
 def campaign_refusal(campaign, system):
     """Why ``campaign`` refuses Open form now, or None while it admits it.
 
     From the same facts, clock and admission as the hand-off's second step
     (``family_authentication._scope``), so a page never offers a button that
-    step refuses for the campaign's dates or state (#3142). ``system`` is the
-    ``SystemConfiguration`` row.
+    step refuses for the campaign's dates or state (#3142), or, in Testing
+    mode, for its rehearsal (#3154). ``system`` is the
+    ``SystemConfiguration`` row. The rehearsal is read only in Testing and
+    only once the dates and state admit Open form; a page that needs this
+    answer twice (the directory's Testing notice too) passes it on rather
+    than asking again (#3170).
     """
     reason = staff_entry_refusal(campaign_facts(campaign, system), _now())
     if reason is None:
-        return None
+        return rehearsal_refusal(campaign.pk) if system.mode == "testing" else None
     if reason is StaffEntryRefusal.NOT_STARTED:
         return Refusal(reason, campaign.active_configuration.start_date)
     return Refusal(reason)

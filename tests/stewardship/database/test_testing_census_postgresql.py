@@ -1,0 +1,138 @@
+"""Census changes lists Testing answers (#3151).
+
+While the site is in Testing mode with an active rehearsal, the answers that
+count are that rehearsal's (``response_dashboard.counted_now``). Census
+changes lists the rehearsal's changes to Staff and Administrators under the
+shared Testing answers notice, with the actions live ones have and the
+export; deciding them is in ``test_testing_review_actions_postgresql.py``.
+Production reads what it read before (the earlier tests of the page,
+unedited). A page drawn with Testing answers refuses its in-place reads once
+go-live ends the rehearsal. Pages are read over HTTP as the restricted web
+login. Ministry requests, and two rehearsals' records at once, are in
+``test_testing_ministry_postgresql.py``.
+"""
+
+import re
+from uuid import uuid4
+
+import pytest
+from django.db import transaction
+
+from parishkit.stewardship.audit.models import AuditEvent
+from parishkit.stewardship.deployment import ServiceRole
+from parishkit.stewardship.reports.census_changes import CensusQuery, census_changes
+from parishkit.stewardship.reports.response_dashboard import counted_now
+from parishkit.stewardship.reports.response_metrics import ResponseScope
+
+from .auth_builders import signed_in
+from .campaign_builders import complete_empty_catchup
+from .response_builders import activate_response_service, start, submit_live
+from .task_logins import task_login
+from .test_information_followup_postgresql import search
+from .test_ministry_reports_postgresql import actor
+
+pytestmark = pytest.mark.django_db(transaction=True)
+
+CENSUS = "/admin/reports/census/"
+# The answers a page was drawn with, from its head (``drawn_answers``).
+DRAWN = re.compile(rb'<meta name="parishkit-answers" content="([^"]+)">')
+# What a worklist draws for any action: a row icon, the bulk bar, Add.
+ACTIONS = (b"data-row-action=", b"data-bulk-action", b'name="decide" value="add"')
+NO_EXPORT = b"t be exported yet."
+
+
+def in_place(token, **headers):
+    """An in-place read's headers, as ui-v1.js sends them, by WSGI name."""
+    return {
+        "HTTP_X_REQUESTED_WITH": "fetch",
+        "HTTP_X_PARISHKIT_ANSWERS": token.decode(),
+        **headers,
+    }
+
+
+def decide_form(item, action, **fields):
+    """A row icon's decision on ``item`` (a change or a request)."""
+    return {
+        "stage": "all",
+        "decide": action,
+        "item": str(item.pk),
+        "version": str(item.version),
+        "request_key": str(uuid4()),
+        "note": "",
+    } | fields
+
+
+def bulk_form(item, action):
+    """The bulk bar's decision on ``item`` alone."""
+    return {
+        "stage": "all",
+        "bulk": action,
+        "bulk_key": str(uuid4()),
+        "bulk_note": "",
+        "item": [f"{item.pk}:{item.version}"],
+    }
+
+
+def web(read):
+    """Run ``read`` as the restricted web login, in one transaction."""
+    with (
+        task_login(ServiceRole.WEB, exact=True, reconnect=True),
+        transaction.atomic(),
+    ):
+        return read()
+
+
+def census(harness, principal, scope):
+    """Census changes' rows of ``scope``, every stage and History."""
+    query = CensusQuery.parse({"status": "all", "history": "yes"})
+    return web(
+        lambda: census_changes(harness.campaign.pk, query, principal, scope=scope)
+    )["rows"]
+
+
+def test_census_changes_lists_the_rehearsals_changes(response_service, google):
+    """In Testing, the page lists the rehearsal's changes under the notice,
+    with their actions and the export; the live scope reads none of them;
+    and after go-live a page drawn with them refuses its in-place reads."""
+    harness = response_service
+    start(harness)
+    submission = submit_live(harness)
+    campaign_id = harness.campaign.pk
+    scope = counted_now(campaign_id)
+    assert scope == ResponseScope(campaign_id, "testing", submission.rehearsal_epoch_id)
+    admin, login_ = signed_in()
+    assert login_.status_code == 302
+    principal = actor(harness, ("administrator",), ())
+
+    # One scope per read: the rehearsal's changes, and none of them live.
+    assert {row["label"] for row in census(harness, principal, scope)} == {
+        "First name",
+        "Home address",
+    }
+    assert census(harness, principal, ResponseScope(campaign_id)) == []
+
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        response, body = search(admin, CENSUS, {"stage": "all"})
+    assert response.status_code == 200
+    assert b"data-testing-answers" in body and b"Requested" in body
+    assert all(marker in body for marker in ACTIONS)
+    # The export is offered.
+    assert b"Export these changes" in body and NO_EXPORT not in body
+    testing = DRAWN.search(body).group(1)
+
+    # Go-live deletes the rehearsal's records: the page drawn with them
+    # refuses its in-place reads, and a new load draws Production.
+    harness = activate_response_service(harness)
+    complete_empty_catchup(harness.campaign, uuid4())
+    assert counted_now(campaign_id) == ResponseScope(campaign_id)
+    viewed = AuditEvent.objects.filter(event_type="census_changes_viewed")
+    before = viewed.count()
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        response, body = search(admin, CENSUS, {"stage": "all"}, **in_place(testing))
+        assert response.status_code == 410 and b"Reload the page" in body
+        # Refused before anything is read or audited.
+        assert viewed.count() == before
+        response, body = search(admin, CENSUS, {"stage": "all"})
+    assert response.status_code == 200 and b"data-testing-answers" not in body
+    assert DRAWN.search(body).group(1) != testing
+    assert NO_EXPORT not in body

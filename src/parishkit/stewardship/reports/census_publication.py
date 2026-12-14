@@ -66,6 +66,7 @@ from parishkit.stewardship.web.tables import Sorting
 
 from .census_changes import census_rows
 from .export_services import admit_campaign
+from .response_dashboard import counted_now
 
 # The executions the review pipeline places an accepted Automatic change at
 # Ready to update (pipeline.census_placement): pending, or failed by an
@@ -641,7 +642,11 @@ def plan_view(plan):
     fields = list(
         PublicationField.objects.filter(entity__plan=plan).select_related("entity")
     )
-    changes = {row["id"]: row for row in census_rows(plan.campaign_id)}
+    # In Testing mode the plan's changes are the current rehearsal's (#3151).
+    changes = {
+        row["id"]: row
+        for row in census_rows(plan.campaign_id, scope=counted_now(plan.campaign_id))
+    }
     accepted = _accepted([field.proposal_id for field in fields])
     run = latest_run(plan)
     results = _results(plan, run=run)

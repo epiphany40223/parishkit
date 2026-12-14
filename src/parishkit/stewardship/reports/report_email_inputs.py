@@ -61,7 +61,8 @@ def recorded_inputs(values, covered, captured_at, start, end, zone):
     slot's day (for a manual send, the day before the capture); as of when
     the email is made, it is the capture's own day. Either is held at the
     campaign's last day ``end`` (its report end, ``send_inputs``) and is
-    None before its first. A report as of the end
+    None before its first (``start``; in Testing, ``report_start``). A
+    report as of the end
     of the previous day counts every figure at the end of that day (never
     after the capture); one as of when it is made, at the capture instant.
     """
@@ -81,7 +82,33 @@ def recorded_inputs(values, covered, captured_at, start, end, zone):
     return RecordedInputs(report_day, base > end, as_of, report_day if facts else None)
 
 
-def send_inputs(values, covered, captured_at, projection, *, campaign_id, watermark):
+def report_start(projection, scope, watermark):
+    """The first day a report email's figures may report (#3151).
+
+    The campaign's first day; in Testing, the day of the rehearsal's first
+    answer at or under ``watermark`` when that is earlier, because a Testing
+    draft takes answers before its start (#3143) and staff test the reports
+    then. ``scope`` is the send's ``ResponseScope``. The preparation's guard
+    computes the same day in SQL (frozen migration 0236).
+    """
+    from django.db.models import Min
+
+    from parishkit.stewardship.responses.models import Submission
+
+    if scope is None or scope.mode == "production":
+        return projection.start_date
+    rows = Submission.objects.filter(campaign_id=scope.campaign_id, **scope.answers)
+    if watermark is not None:
+        rows = rows.filter(campaign_sequence__lte=watermark)
+    first = rows.aggregate(first=Min("submitted_at"))["first"]
+    if first is None:
+        return projection.start_date
+    return min(projection.start_date, _local_date(first, projection.timezone))
+
+
+def send_inputs(
+    values, covered, captured_at, projection, *, campaign_id, watermark, scope=None
+):
     """``recorded_inputs`` with the report day held at the report end (#2298).
 
     ``projection`` is the campaign configuration the send reads (its dates
@@ -91,17 +118,26 @@ def send_inputs(values, covered, captured_at, projection, *, campaign_id, waterm
     send after a response Staff entered after the close reports that day,
     and recomputing a sent report's inputs later gives the same day. The
     preparation's guard computes the same end in SQL (frozen migration
-    0192).
+    0192). ``scope`` is whose answers the report counts (a ``ResponseScope``;
+    None: the live ones), which a Testing send's days follow
+    (``report_start``, #3151).
     """
     from .inputs import newest_response, report_end
 
     end = report_end(
         projection.end_date,
-        newest_response(campaign_id, watermark),
+        newest_response(
+            campaign_id, watermark, answers=None if scope is None else scope.answers
+        ),
         projection.timezone,
     )
     return recorded_inputs(
-        values, covered, captured_at, projection.start_date, end, projection.timezone
+        values,
+        covered,
+        captured_at,
+        report_start(projection, scope, watermark),
+        end,
+        projection.timezone,
     )
 
 

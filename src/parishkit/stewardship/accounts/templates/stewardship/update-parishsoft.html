@@ -71,7 +71,7 @@ as they were on the classic base.
 <td>{{ row.will_write }}</td>
 <td>{{ row.outcome_label }}</td></tr>
 {% empty %}<tr><td colspan="8">{% translate "This check found no Ready to update changes to write. Accept changes on Census changes, then check ParishSoft again." %}</td></tr>{% endfor %}</tbody></table></div>
-{% include "stewardship/table-navigator.html" with table=table label=pages_label %}
+{% include "stewardship/table-navigator.html" with table=table label=pages_label below=True %}
 </div>
 {% if view.others %}<p>{% blocktranslate count others=view.others with count_text=view.others|number trimmed %}{{ count_text }} other change for these Members is not accepted and stays as it is in ParishSoft.{% plural %}{{ count_text }} other changes for these Members are not accepted and stay as they are in ParishSoft.{% endblocktranslate %}</p>{% endif %}
 {% endif %}

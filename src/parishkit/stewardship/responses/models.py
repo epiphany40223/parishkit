@@ -16,6 +16,8 @@ from parishkit.stewardship.storage import (
     UTCDateTimeField,
 )
 
+from .open_answers import additions_open
+
 
 def shown_shape(name):
     """The check that pairs ``reviewed_view`` with its ``shown_items`` (0143).
@@ -324,7 +326,11 @@ class ProposedChange(MutableRecord):
 
 
 class AdditionalInformationItem(MutableRecord):
-    """Live follow-up text with explicit correction/withdrawal rather than deletion."""
+    """Follow-up text with explicit correction/withdrawal rather than deletion.
+
+    A live response's, or a Testing one's among its own rehearsal's, which
+    go-live deletes (#3151).
+    """
 
     submission = models.OneToOneField(Submission, on_delete=models.PROTECT)
     text = models.TextField()
@@ -442,14 +448,15 @@ class LimitationReview(ImmutableRecord):
     """One review decision on a cannot-participate or cannot-attend answer (#1685).
 
     Nothing is stored when a Family submits: the answer is the Family's live
-    response, as the Limitations report reads it. Each Accept, Ignore,
+    response, as the Limitations report reads it (or, in Testing, its latest
+    in the current rehearsal, #3151). Each Accept, Ignore,
     Handled or Back to review (``none``) is one immutable row naming the
     answer (``kind`` and, for a Member, ``member_key``: the key the
     response's service answers use), the effective live response it was
     decided on, and ``expected_version``, the number of decisions recorded
     for the answer before it. A decision stays in force while every later
-    live response gives the same answer
-    (schema/migrations/0126_information_limitation_review.sql).
+    response of the same mode and rehearsal gives the same answer
+    (schema/migrations/0238_testing_review_streams.sql).
     """
 
     family = models.ForeignKey(
@@ -744,7 +751,8 @@ def open_additions():
     """The parish-added census changes still To enter by hand (#1710, #1840).
 
     Open means no later step yet, or a latest step that reopened it; an
-    entered or withdrawn one is not open.
+    entered or withdrawn one is not open, nor is one added in a Testing
+    rehearsal that ended (``_with_last_step``).
     """
     return _with_last_step().filter(_OPEN)
 
@@ -778,13 +786,19 @@ def standing_additions(family):
 
 
 def _with_last_step():
-    """Census additions annotated with their latest step's action (or None)."""
+    """Census additions annotated with their latest step's action (or None).
+
+    Only those that may be worked now: live ones, or the current Testing
+    rehearsal's (``open_answers.additions_open``, #3151).
+    """
     latest = (
         CensusAdditionResolution.objects.filter(addition=models.OuterRef("pk"))
         .order_by("-sequence")
         .values("action")[:1]
     )
-    return CensusAddition.objects.annotate(last_step=models.Subquery(latest))
+    return CensusAddition.objects.filter(additions_open()).annotate(
+        last_step=models.Subquery(latest)
+    )
 
 
 class SubmissionReceiptOccurrence(ImmutableRecord):

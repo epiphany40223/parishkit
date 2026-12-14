@@ -242,30 +242,35 @@ def unread_statistics(campaign_id):
     )
 
 
-def capture(campaign_id, scope):
+def capture(campaign_id, population, *, scope=None):
     """Read the page's Summary now, in the caller's transaction (``create_export``).
 
-    The same reads as the page's Production view, for ``scope``, the
-    exported chart's population: the statistics from their one-statement
-    input capture, and the Production funnel at the database's current
+    The same reads as the page's, for ``population``, the exported chart's
+    Families counted, and the answers ``scope`` names (live ones when None,
+    a Testing rehearsal's otherwise, #3151): the statistics from their one-statement
+    input capture, and the funnel of the same answers at the database's current
     instant, counted over the same Families (``scoped_metrics``). The page
     offers no export while the statistics cannot be read; a request made as
     they became unreadable still captures the funnel, over every Family of
     the campaign as the page then shows it, with every Population figure
     unknown and the page's reason, never zero.
     """
+    from .ministry_contacts import scoped
     from .response_dashboard import read_metrics, scoped_metrics
     from .statistics import StatisticsUnavailable, calculate_statistics
     from .statistics_selection import capture_statistics
 
     try:
-        statistics = calculate_statistics(capture_statistics(campaign_id))
+        statistics = calculate_statistics(
+            capture_statistics(campaign_id, **scoped(scope))
+        )
     except StatisticsUnavailable:
         statistics = unread_statistics(campaign_id)
     metrics = scoped_metrics(
-        read_metrics(campaign_id, "production"), statistics.duids.get(scope)
+        read_metrics(campaign_id, "production" if scope is None else scope.mode),
+        statistics.duids.get(population),
     )
-    return summary_document(statistics, metrics, scope)
+    return summary_document(statistics, metrics, population)
 
 
 @dataclass(frozen=True)

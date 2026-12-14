@@ -44,6 +44,11 @@ OLDER, NEWER = ITEM + "?page=2", ITEM + "?page=1"
 REPLACED = "/information-item-replaced"
 CONTACTS_WAITING = "/information-contacts-waiting"
 CONTACTS_READY = "/information-contacts-ready"
+# The current Testing rehearsal's requests and one of their pages (#3151).
+TESTING, TESTING_ITEM = "/information-testing", "/information-item-testing"
+# The same, its first row a text sent before migration 0238, which has no
+# stored request and so no action (#3151).
+TESTING_UNSTORED = "/information-testing-unstored"
 ROWS = 30
 # The selection's filters with none applied, over every request.
 EVERY_REQUEST = InformationQuery(disposition="all")
@@ -88,10 +93,11 @@ CONTACTS = {
 }
 
 
-def placed(index, when, *, accepted=(), ignored=(), handled=()):
+def placed(index, when, *, accepted=(), ignored=(), handled=(), unstored=()):
     """One request as the worklist reads it: To review unless a decision
     (``accepted``, ``ignored`` or ``handled`` holds its index) moved it, one
-    version on."""
+    version on. An ``unstored`` index is a Testing text with no stored
+    request, long enough that the Family's words fill their clamped lines."""
     decided = index in accepted or index in ignored or index in handled
     row = {
         "id": str(UUID(int=200 + index)),
@@ -109,6 +115,8 @@ def placed(index, when, *, accepted=(), ignored=(), handled=()):
         "decided_at": when if decided else None,
         "note": "Will call <soon>" if decided else "",
     }
+    if index in unstored:
+        row |= {"version": 0, "unstored": True, "text": "Please call us. " * 30}
     row["placement"] = information_placement(
         disposition="current_actionable",
         follow_up_needed=row["follow_up_needed"],
@@ -137,12 +145,14 @@ def components(context, admin):
         rows=ROWS,
         mutable=True,
         information=EVERY_REQUEST,
+        testing=False,
         **changes,
     ):
         """Render the worklist with the table paged and sorted as ``paging``
         says, the Stage filter at ``stage`` and the selection's filters at
         ``information``, ``notice`` above the table and ``changes``
-        (``placed``'s) applied, for a Staff reader."""
+        (``placed``'s) applied, for a Staff reader; ``testing`` says they are
+        a Testing rehearsal's (#3151)."""
         query = WorklistQuery(stage=stage, information=information)
         found = [placed(index, when, **changes) for index in range(rows)]
         counts = {}
@@ -160,7 +170,9 @@ def components(context, admin):
             carry=list(page_fields(query.form_values()).items()),
             sorting=SORTING,
         )
-        worklist, table = worklist_page(counts, query, table, PATH, mutable=mutable)
+        worklist, table = worklist_page(
+            counts, query, table, PATH, mutable=mutable, testing=testing
+        )
         return (
             "information",
             {
@@ -243,6 +255,9 @@ def components(context, admin):
         # What Apply returns for Stage To handle, one request there.
         "/information-to-handle": page(size, stage="to_handle", accepted={0}),
         "/information-queue-gated": page(size, mutable=False),
+        TESTING: page(size, testing=True),
+        TESTING_UNSTORED: page(size, testing=True, unstored={0}),
+        TESTING_ITEM: ("information", request | {"history": [], "testing": True}),
         # No requests at all, and none at the stage chosen.
         "/information-none": page(size, rows=0),
         "/information-none-stage": page(size, rows=0, stage="to_review"),

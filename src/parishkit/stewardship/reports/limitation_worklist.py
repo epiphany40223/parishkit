@@ -68,8 +68,9 @@ SELECT CASE WHEN v IS NULL OR v ? 'unavailable' THEN NULL ELSE (
             || coalesce(v->'families', '[]'::jsonb)) a
         GROUP BY 1, 2
     ) g) END
-FROM stewardship_limitations_report_v2(
-    %(campaign)s, %(limitation_filters)s::jsonb) v
+FROM stewardship_limitations_report_v3(
+    %(campaign)s, %(limitation_filters)s::jsonb,
+    %(answers_mode)s, %(answers_epoch)s::uuid) v
 """
 
 
@@ -177,21 +178,24 @@ class WorklistQuery:
         return {"stage": self.stage, **self.limitations.form_values()}
 
 
-def answer_rows(result):
+def answer_rows(result, *, scope=None):
     """One row per answer, Members' first, each with its worklist item id.
+
+    ``scope`` is the answers ``result`` read (live ones when None): a Testing
+    answer's id names its rehearsal, so its decision never lands on a live
+    one (#3151).
 
     The Families' Cannot contribute financially answers (R39 finding 11)
     follow, each with an id of its own that no Limitations decision takes
     (its Pledges item), since it is decided on Pledges.
     """
     rows = []
+    epoch = None if scope is None else scope.rehearsal_epoch_id
     for row in result["members"] + result["families"]:
-        rows.append(
-            row
-            | {
-                "id": answer_id(row["family_duid"], row["kind"], row["member_key"]),
-            }
+        item = answer_id(
+            row["family_duid"], row["kind"], row["member_key"], epoch=epoch
         )
+        rows.append(row | {"id": item})
     for row in result.get("contributions", []):
         rows.append(row | {"id": f"pledge-{row['pledge_item']}"})
     return rows
@@ -300,7 +304,9 @@ def worklist_rows(rows):
     return found
 
 
-def worklist_page(counts, query, table, action, *, mutable, prefix="limitations"):
+def worklist_page(
+    counts, query, table, action, *, mutable, prefix="limitations", testing=False
+):
     """The page's ``worklist`` and its table, from the placed answers.
 
     ``table`` is the placed rows' page (``paginate``); its rows become the
@@ -308,6 +314,8 @@ def worklist_page(counts, query, table, action, *, mutable, prefix="limitations"
     the campaign: the reader is then offered no action at all, as the
     service would refuse them. ``prefix`` keeps the element ids apart where
     another page draws these rows (the Family hub's Additional tab, #2064).
+    ``testing`` says the rows are the current Testing rehearsal's (#3151):
+    reviewed as live ones are, under the shared notice.
     """
     rows = worklist_rows(table.rows)
     table = replace(table, rows=rows, method="post", action=action)
@@ -338,6 +346,7 @@ def worklist_page(counts, query, table, action, *, mutable, prefix="limitations"
             action,
             [("stage", "" if query.stage == Stage.TO_REVIEW.value else query.stage)],
         ),
+        testing=testing,
     )
     return worklist, table
 

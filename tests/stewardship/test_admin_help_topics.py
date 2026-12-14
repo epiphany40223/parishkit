@@ -423,7 +423,11 @@ def test_a_leader_of_no_ministry_is_drawn_no_link_they_may_not_open(every):
     none = rendering.topic_html("for-ministry-leaders", LEADS_NOTHING)
     assert 'href="/admin/help/ministry-requests/#' in leads
     assert "Review in bulk</a>" in leads and "Review one at a time</a>" in leads
-    assert re.findall(r'href="([^"]*)"', none) == ["/admin/"]
+    # Their start page and a glossary term, which everyone may open.
+    assert re.findall(r'href="([^"]*)"', none) == [
+        "/admin/",
+        "/admin/help/glossary/#help-glossary-testing-mode",
+    ]
     assert re.sub(r"<[^>]*>", "", none) == re.sub(r"<[^>]*>", "", leads)
 
 
@@ -794,9 +798,9 @@ PAGE_TEMPLATES = TEMPLATES | {
 # whose controls are their lists' (#2744).
 PAGE_TEMPLATES |= {
     "hosted_file_delete": "hosted-files.html",
-    "user_delete": "users.html",
-    "user_leader_import": "users.html",
-    "user_leader_emails": "users.html",
+    "user_delete": "users-users.html",
+    "user_leader_import": "users-leaders.html",
+    "user_leader_emails": "users-emails.html",
 }
 # The template of an integration page that is not integration-settings.html.
 PAGE_REF_TEMPLATES = {"integration_settings/backup_key": "backup-key.html"}
@@ -820,7 +824,14 @@ MODULE_TEMPLATES |= {
     ),
     # The import's review, whose second step offers the email (Not now, then
     # Email them now), and the email's review.
-    "users": ("user-leader-step.html", "user-leader-emails.html"),
+    "users": (
+        # Its three tabs (#3146).
+        "users-users.html",
+        "users-leaders.html",
+        "users-emails.html",
+        "user-leader-step.html",
+        "user-leader-emails.html",
+    ),
 }
 # What a page that shares its template with others is known to be, so that
 # the branches drawn only for another are left out.

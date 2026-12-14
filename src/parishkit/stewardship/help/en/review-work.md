@@ -8,8 +8,9 @@ phase: during
 ---
 
 Families' answers wait in five lists until someone decides them. Deciding
-does not change ParishSoft. Answers given in
-[Testing mode](help:glossary#testing-mode) are not listed.
+does not change ParishSoft. While the site is in
+[Testing mode](help:glossary#testing-mode), the lists show Testing answers,
+which you can decide to practise.
 
 ## The five lists {#lists}
 

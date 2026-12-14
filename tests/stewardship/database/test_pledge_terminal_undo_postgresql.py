@@ -35,6 +35,7 @@ from parishkit.stewardship.reports.pledge_review import (
 )
 from parishkit.stewardship.web.review_worklist import StaleDecision, WorklistDecision
 
+from .earlier_guards import put_back_0238
 from .task_logins import task_login
 from .test_ministry_exports_postgresql import leader
 from .test_pledge_refresh_postgresql import ANSWER, accepted, checks, refresh, row
@@ -345,8 +346,11 @@ def test_the_old_guard_refuses_the_undo_and_the_files_check_refuses_it(
         ):
             cursor.execute(block)
         transaction.set_rollback(True)
-    with connection.cursor() as cursor:
+    # As installed, with the functions 0238 (#3151) replaced put back.
+    with transaction.atomic(), connection.cursor() as cursor:
+        put_back_0238(cursor)
         cursor.execute(block)
+        transaction.set_rollback(True)
 
 
 def test_the_state_check_keeps_only_an_accepted_decision_on_back_to_review(

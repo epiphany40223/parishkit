@@ -1,6 +1,8 @@
 """The Users page (#952 slice 5), rendered from the real templates and helpers.
 
-The browser checks need no database:
+Each Users page is served with its three tabs (#3146): the path itself shows
+Users, and ``LEADERS_TAB`` and ``EMAILS_TAB`` after it the other two
+(``_pages``). The browser checks need no database:
 
 - ``LIST``: four users, read by admin@example.org (``READER``), whose own
   row has no Delete. The Administrator signed in with one recorded
@@ -17,18 +19,18 @@ The browser checks need no database:
 - ``PENDING``: a change's status page still applying, for the follow-up's
   refused status read; ``LIST_PENDING`` is ``LIST`` whose Delete posts to
   ``DELETE_PENDING``, which redirects there.
-- ``LIST``'s second table lists ``LEADERS``, three ParishSoft Ministry
+- ``LIST``'s Leaders to add tab lists ``LEADERS``, three ParishSoft Ministry
   leaders without a user (#952 slice 6), and counts two with no email. Its
   Import selected and Import all post to ``IMPORT``, which answers with the
   Import Ministry leaders review fragment of two of them with one skipped,
   for the review dialog (#750), with one more hidden field (``extra``)
   besides its preview. Its Apply posts to ``APPLY``, which
-  redirects to the Applied status page, after which both tables are
+  redirects to the Applied status page, after which the table is
   redrawn from ``LIST``'s refresh address. ``LIST_CONFIRM`` is the same
   page whose import posts to ``IMPORT_CONFIRM``, which answers as Import
   selected does when every ticked leader is imported: a confirmation
   (#1356) for one leader.
-- ``LIST``'s third table, Email Ministry leaders (#1592), lists
+- ``LIST``'s Email leaders tab, Email Ministry leaders (#1592), lists
   ``EMAIL_ROWS``: one leader never emailed, one emailed and delivered. Its
   Email selected posts to ``EMAILS``, which answers with the
   review of two leaders' emails in Testing with one skipped; the dialog's
@@ -117,11 +119,13 @@ from parishkit.stewardship.accounts.user_reads import USER_SORTING, user_list
 from parishkit.stewardship.accounts.user_views import (
     OWN_DELETE,
     PREFIX,
+    TABS_ID,
     UserForm,
     _entry_context,
     never_signed_in,
     review_lines,
     table_rows,
+    user_tabs,
 )
 from parishkit.stewardship.jobs.leader_email_content import (
     LeaderEmailFacts,
@@ -133,6 +137,9 @@ from parishkit.stewardship.web.tables import paginate
 
 from ..policy_factory import user
 
+# What opens a Users page's second and third tab (#3146).
+LEADERS_TAB = "?tab=leaders"
+EMAILS_TAB = "?tab=emails"
 LIST = "/users"
 SINGLE = "/users-single"
 DELETED = "/users-one-deleted"
@@ -167,6 +174,8 @@ EDIT_ONLY = "/user-edit-only"
 EDIT_OWN = "/user-edit-own"
 # The Family pledges designation (#3018).
 LIST_PLEDGES = "/users-pledges"
+# Users with no address or Name too long for the table at laptop width (#3146).
+LIST_ORDINARY = "/users-ordinary"
 EDIT_PLEDGES = "/user-edit-pledges"
 PLEDGES_REVIEW = "/user-edit-pledges/review"
 # The signed-in Administrator the pages are drawn for.
@@ -214,7 +223,9 @@ ADMIN = user("admin@example.org", "administrator", "Admin, Ada")
 SECOND = user("second@example.org", "administrator", "Second, Sal")
 STAFF = user(LONG_EMAIL, "staff", LONG_NAME)
 LEADER = user("leader@example.org", "ministry_leader", "Leader, Lee")
-DESIGNATED = user("pledges@example.org", "staff", "Pledges, Pat")
+# Wider than the 14rem the Users page once cut an address at (#3146).
+PLEDGES_EMAIL = "pat.pledges@stewardship.example.org"
+DESIGNATED = user(PLEDGES_EMAIL, "staff", "Pledges, Pat")
 DESIGNATED["values"]["pledges"] = True
 MOMENT = datetime(2026, 9, 19, 15, 4, tzinfo=UTC)
 
@@ -337,9 +348,11 @@ class Request:
 
 
 def _list(
+    path,
     values,
     records,
     *,
+    tab="users",
     sort="email",
     refresh=LIST,
     delete=DELETE,
@@ -349,37 +362,48 @@ def _list(
     emails_unavailable=None,
     leaders_status=None,
 ):
-    """The Users page for ``records``, sorted by ``sort``, with ``leaders`` and
-    the Email Ministry leaders rows ``emails``; ``leaders_status`` instead
-    says the leaders could not be read (#1863)."""
+    """The Users page at ``path`` for ``records``, sorted by ``sort``, with
+    ``leaders`` and the Email Ministry leaders rows ``emails``, drawn at
+    ``tab``; ``leaders_status`` instead says the leaders could not be read
+    (#1863)."""
     rows = user_list(records, IDENTITIES)
     email_table = paginate(
         emails,
         {f"{EMAIL_PREFIX}sort": "name"},
         prefix=EMAIL_PREFIX,
+        carry=[("tab", "emails")],
         sorting=EMAIL_SORTING,
     )
     leader_table = paginate(
         leaders,
         {f"{LEADER_PREFIX}sort": "name"},
         prefix=LEADER_PREFIX,
+        carry=[("tab", "leaders")],
         sorting=LEADER_SORTING,
     )
     table = paginate(
         table_rows(rows, saved_users(records), READER),
         {f"{PREFIX}sort": sort},
         prefix=PREFIX,
+        carry=[("tab", "users")],
         sorting=USER_SORTING,
     )
+    drawn = {
+        "users": table,
+        "leaders": None if leaders_status else leader_table,
+        "emails": None if emails_unavailable else email_table,
+    }
     return (
         "text/html",
         render_to_string(
             "stewardship/users.html",
             values
             | {
+                "tabs": user_tabs(path, {"tab": tab}, drawn),
+                "tabs_id": TABS_ID,
                 "table": table,
                 "base_digest": "a" * 64,
-                "refresh_url": refresh,
+                "refresh_url": refresh if tab == "users" else f"{refresh}?tab={tab}",
                 "new_url": NEW,
                 "delete_url": delete,
                 "delete_reason": OWN_DELETE,
@@ -403,6 +427,17 @@ def _list(
             ),
         ),
     )
+
+
+def _pages(path, values, records, **choices):
+    """The Users page at ``path`` with each of its tabs, by address: the path
+    itself draws the default, Users, as does that tab's own address."""
+    tabs = {"": "users", "?tab=users": "users"}
+    tabs |= {LEADERS_TAB: "leaders", EMAILS_TAB: "emails"}
+    return {
+        path + view: _list(path, values, records, tab=tab, **choices)
+        for view, tab in tabs.items()
+    }
 
 
 def _entry(
@@ -652,15 +687,19 @@ def components(context, admin):
         values | {"receipt": {"request_id": uuid4(), "state": "validating"}},
     )
     responses = {
-        LIST: _list(values, records, refresh=DELETED),
+        **_pages(LIST, values, records, refresh=DELETED),
         # A heading keeps the table's page size and starts at page 1.
-        f"{LIST}?users_size=50&users_sort=-role": _list(values, records, sort="-role"),
-        f"{LIST}?users_size=50&users_sort=email": _list(values, records),
-        DELETED: _list(values, [ADMIN, SECOND, STAFF], refresh=DELETED),
-        SINGLE: _list(values, [ADMIN], refresh=SINGLE, leaders=[], emails=[]),
-        LIST_EMAILS: _list(values, records, refresh=EMAILED),
-        EMAILED: _list(values, records, refresh=EMAILED, emails=QUEUED_ROWS),
-        EMAILS_UNAVAILABLE: _list(values, records, emails_unavailable=NO_CAMPAIGN),
+        f"{LIST}?tab=users&users_size=50&users_sort=-role": _list(
+            LIST, values, records, sort="-role"
+        ),
+        f"{LIST}?tab=users&users_size=50&users_sort=email": _list(
+            LIST, values, records
+        ),
+        **_pages(DELETED, values, [ADMIN, SECOND, STAFF], refresh=DELETED),
+        **_pages(SINGLE, values, [ADMIN], refresh=SINGLE, leaders=[], emails=[]),
+        **_pages(LIST_EMAILS, values, records, refresh=EMAILED),
+        **_pages(EMAILED, values, records, refresh=EMAILED, emails=QUEUED_ROWS),
+        **_pages(EMAILS_UNAVAILABLE, values, records, emails_unavailable=NO_CAMPAIGN),
         NEW: _entry(values, records),
         NEW_TAKEN: _entry(values, records, names_url=NAMES_TAKEN),
         EDIT: _entry(values, records, record=LEADER, post=EDIT_REVIEW),
@@ -677,59 +716,85 @@ def components(context, admin):
         ),
         EDIT_ONLY: _entry(values, [ADMIN, STAFF], record=ADMIN, post=EDIT_ONLY),
         EDIT_OWN: _entry(values, records, record=ADMIN, post=EDIT_OWN),
-        LIST_PLEDGES: _list(
-            values, [ADMIN, DESIGNATED, STAFF], refresh=LIST_PLEDGES, emails=[]
+        **_pages(
+            LIST_PLEDGES,
+            values,
+            [ADMIN, DESIGNATED, STAFF],
+            refresh=LIST_PLEDGES,
+            emails=[],
+        ),
+        **_pages(
+            LIST_ORDINARY, values, [ADMIN, DESIGNATED, LEADER], refresh=LIST_ORDINARY
         ),
         EDIT_PLEDGES: _entry(
             values, [*records, DESIGNATED], record=DESIGNATED, post=PLEDGES_REVIEW
         ),
         APPLIED: ("text/html", status),
         PENDING: ("text/html", pending),
-        LIST_PENDING: _list(values, records, delete=DELETE_PENDING),
-        LIST_CONFIRM: _list(values, records, import_url=IMPORT_CONFIRM),
-        LIST_FOLLOW: _list(values, records, import_url=IMPORT_FOLLOW, refresh=FOLLOWED),
-        FOLLOWED: _list(
+        **_pages(LIST_PENDING, values, records, delete=DELETE_PENDING),
+        **_pages(LIST_CONFIRM, values, records, import_url=IMPORT_CONFIRM),
+        **_pages(
+            LIST_FOLLOW, values, records, import_url=IMPORT_FOLLOW, refresh=FOLLOWED
+        ),
+        **_pages(
+            FOLLOWED,
             values,
             records,
             refresh=FOLLOWED_EMAILED,
             leaders=LEADERS[1:],
             emails=IMPORTED_ROWS,
         ),
-        LIST_FOLLOW_ALL: _list(
-            values, records, import_url=IMPORT_FOLLOW_ALL, refresh=FOLLOWED_ALL
+        **_pages(
+            LIST_FOLLOW_ALL,
+            values,
+            records,
+            import_url=IMPORT_FOLLOW_ALL,
+            refresh=FOLLOWED_ALL,
         ),
-        FOLLOWED_ALL: _list(
+        **_pages(
+            FOLLOWED_ALL,
             values,
             records,
             refresh=FOLLOWED_EMAILED,
             leaders=[],
             emails=IMPORTED_ROWS,
         ),
-        LIST_FOLLOW_GONE: _list(
-            values, records, import_url=IMPORT_FOLLOW, refresh=FOLLOWED_GONE
+        **_pages(
+            LIST_FOLLOW_GONE,
+            values,
+            records,
+            import_url=IMPORT_FOLLOW,
+            refresh=FOLLOWED_GONE,
         ),
-        FOLLOWED_GONE: _list(
+        **_pages(
+            FOLLOWED_GONE,
             values,
             records,
             refresh=FOLLOWED_GONE,
             leaders=LEADERS[1:],
             emails_unavailable=NO_CAMPAIGN,
         ),
-        LIST_PAUSED: _list(values, records, import_url=IMPORT_PAUSED),
-        LIST_STEP_REFUSED: _list(
-            values, records, import_url=IMPORT_STEP_REFUSED, refresh=FOLLOWED
+        **_pages(LIST_PAUSED, values, records, import_url=IMPORT_PAUSED),
+        **_pages(
+            LIST_STEP_REFUSED,
+            values,
+            records,
+            import_url=IMPORT_STEP_REFUSED,
+            refresh=FOLLOWED,
         ),
-        FOLLOWED_EMAILED: _list(
+        **_pages(
+            FOLLOWED_EMAILED,
             values,
             records,
             refresh=FOLLOWED_EMAILED,
             leaders=LEADERS[1:],
             emails=IMPORTED_EMAILED_ROWS,
         ),
-        LEADERS_WIDE: _list(
-            values, records, refresh=LEADERS_WIDE, leaders=WIDE_LEADERS
+        **_pages(
+            LEADERS_WIDE, values, records, refresh=LEADERS_WIDE, leaders=WIDE_LEADERS
         ),
-        LEADERS_UNREAD: _list(
+        **_pages(
+            LEADERS_UNREAD,
             values,
             records,
             refresh=LEADERS_UNREAD,

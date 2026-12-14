@@ -11,7 +11,7 @@ from .waits import eventually, hidden, recorded, visible
 
 # A classic Admin page (admin-base.html, ui-v1.css) for the checks of
 # ui-v1.css's own components; Home is a converted page since #2757.
-CLASSIC_PAGE = "/logs"
+CLASSIC_PAGE = "/setup-check-failed"
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True

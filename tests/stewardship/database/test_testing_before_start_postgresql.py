@@ -27,6 +27,7 @@ from django.test import Client
 from django.urls import reverse
 
 from parishkit.stewardship.accounts.family_authentication import FamilyRuntime
+from parishkit.stewardship.accounts.policy_models import PortalUser
 from parishkit.stewardship.campaigns.credential_models import (
     CampaignCredentialState,
     FamilyAccessToken,
@@ -47,6 +48,8 @@ from parishkit.stewardship.family_delivery import FamilyDeliveryStatus as Status
 from parishkit.stewardship.jobs.family_mail_dispatch import finish_submission
 from parishkit.stewardship.jobs.family_mail_models import FamilyMailPreparation
 from parishkit.stewardship.jobs.outbox_models import OutboxMessage
+from parishkit.stewardship.reports.directories import DirectoryQuery
+from parishkit.stewardship.reports.directory_exports import create_directory_export
 from parishkit.stewardship.reports.report_email_models import ReportEmailPreparation
 from parishkit.stewardship.responses.models import (
     Submission,
@@ -309,11 +312,13 @@ def test_an_upgraded_site_opens_the_form_after_one_scheduler_pass(
     harness, browser, path, _ = early_test
     upgrade()
     assert not RehearsalEpoch.objects.exists()
-    _, secret = open_form(
+    # Open form refuses before it stores a hand-off, and says why (#3154).
+    refused, secret = open_form(
         browser,
         FamilyCampaign.objects.get(campaign=harness.campaign, family_duid=1).pk,
     )
-    assert secret and redeem(browser, secret).status_code == 403
+    assert refused.status_code == 403 and secret is None
+    assert b"Testing rehearsal has not started yet" in refused.content
     page = as_web(Client().get, "/")
     assert b"The Testing campaign is being prepared" in page.content
     page = review(browser, path, [1])
@@ -472,6 +477,110 @@ def test_a_draft_past_its_end_is_still_refused(early, monkeypatch):
     assert FamilySession.objects.count() == sessions
 
 
+def directory_text(browser):
+    """The Campaign Family directory as the web login serves it, as text."""
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        page, body = read_page(browser, reverse("admin:family_directory"))
+    assert page.status_code == 200
+    return html.unescape(body.decode())
+
+
+def directory_export(harness, google):
+    """A Campaign Family directory export by the signed-in Administrator."""
+    actor = PortalUser.objects.get(google_subject=google[0]["sub"]).pk
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        return create_directory_export(
+            harness.service.store,
+            actor,
+            campaign_id=harness.campaign.pk,
+            query=DirectoryQuery(),
+            postal=False,
+            format="csv",
+            browser_timezone="UTC",
+            request_key=uuid4(),
+            mac=harness.rings.mac,
+        ).pk
+
+
+def export_notice(browser, request_id):
+    """The export status page's Testing notice, as the web login serves it."""
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        page, body = read_page(
+            browser, reverse("admin:report_export", args=[request_id])
+        )
+    assert page.status_code == 200
+    text = html.unescape(body.decode())
+    return text[text.index("data-testing-codes") :].split("</p>")[0]
+
+
+def test_the_directory_and_open_form_wait_for_the_rehearsal(early, google, monkeypatch):
+    """#3154: until the scheduler makes the rehearsal, the directory says the
+    codes don't work yet, in the chosen-Family test page's words, and Open
+    form is refused before any hand-off with the same reason the page gives;
+    the export status page says so too, with what the rehearsal waits for.
+    Once it exists, the directory says the codes work now and Open form
+    opens the form. The directory reads the rehearsal once (#3170)."""
+    from parishkit.stewardship.accounts import assisted_entry
+
+    harness, (admin, _) = early, signed_in()
+    family = FamilyCampaign.objects.get(campaign=harness.campaign, family_duid=1)
+    waiting_words = (
+        "This campaign's Testing rehearsal has not started yet, so these codes "
+        "don't work yet."
+    )
+    reason = (
+        "Not available: this campaign's Testing rehearsal has not started yet. "
+        "The scheduler makes it within a few minutes"
+    )
+    reads = []
+    real = assisted_entry.rehearsal_refusal
+    monkeypatch.setattr(
+        assisted_entry,
+        "rehearsal_refusal",
+        lambda campaign_id: reads.append(campaign_id) or real(campaign_id),
+    )
+
+    text = directory_text(admin)
+    assert reads == [harness.campaign.pk]
+    assert waiting_words in text and reason in text
+    assert "These codes work now" not in text
+    notice = export_notice(admin, directory_export(harness, google))
+    assert waiting_words in notice
+    assert "The scheduler makes it within a few minutes" in notice
+    assert "These codes work now" not in notice
+    refused, secret = open_form(admin, family.pk)
+    assert refused.status_code == 403 and secret is None
+    assert reason in html.unescape(refused.content.decode())
+
+    scheduler_passes(harness, monkeypatch, passes=1)
+    assert rehearsal(harness.campaign) is not None
+    text = directory_text(admin)
+    assert "These codes work now, in Testing" in text
+    assert "has not started yet" not in text
+    response, secret = open_form(admin, family.pk)
+    assert response.status_code == 200 and secret
+    assert redeem(admin, secret).status_code == 302
+
+
+def test_a_draft_past_its_end_says_so_on_the_export_page(early, google, monkeypatch):
+    """#3170: nothing ends a draft's rehearsal at its end, yet its codes no
+    longer open the form, so the export status page, as the directory does,
+    keeps only the warning instead of saying the codes work now."""
+    harness, (admin, _) = early, signed_in()
+    scheduler_passes(harness, monkeypatch, passes=1)
+    assert rehearsal(harness.campaign) is not None
+    request_id = directory_export(harness, google)
+    assert "These codes work now" in export_notice(admin, request_id)
+    with campaign_clock(harness.campaign.active_configuration.ends_at):
+        assert rehearsal(harness.campaign) is not None
+        notice = export_notice(admin, request_id)
+        text = directory_text(admin)
+    assert "Not available: this Testing campaign's dates have passed." in text
+    assert "give codes to Families before go-live." in notice
+    assert "These codes work now" not in notice and "test invitation" not in notice
+    assert "has not started yet" not in notice
+
+
 def sql_login(harness, family, *, token=None):
     """Call the Family's own SQL sign-in directly, past Python's admission."""
     from parishkit.stewardship.accounts.family_authentication import _mint_session
@@ -521,8 +630,14 @@ def test_production_before_its_start_still_refuses_everyone(
         link = family_link(harness.rings, family)
         assert as_web(Client().get, "/access/" + link).status_code == 403
         admin, _ = signed_in()
-        _, secret = open_form(admin, family.pk)
+        refused, secret = open_form(admin, family.pk)
         assert secret is None or redeem(admin, secret).status_code == 403
+        # Production's reason is its start, never the Testing rehearsal (#3154).
+        assert b"Not available until the campaign starts on" in refused.content
+        assert b"Testing rehearsal" not in refused.content
+        text = directory_text(admin)
+        assert "Not available until the campaign starts on" in text
+        assert "data-testing-codes" not in text and "has not started yet" not in text
         assert_sql_refuses(harness, family)
         assert not FamilySession.objects.exists()
         scheduler_passes(harness, monkeypatch)
@@ -598,10 +713,12 @@ def test_the_form_guards_follow_the_mode_before_the_start(
             assert submit(harness, form, answers).submission.mode == "test"
 
 
-def test_go_live_and_its_stop_work_with_an_early_rehearsal(early, monkeypatch):
+def test_go_live_and_its_stop_work_with_an_early_rehearsal(early, google, monkeypatch):
     """Start go-live ends the early sessions and cleanup deletes the early
     answers and rehearsal; after Stop the next scheduler pass makes a fresh
-    rehearsal and the form opens again. Codes and links stay."""
+    rehearsal and the form opens again. Codes and links stay. While go-live
+    runs, the pages give go-live's words, never a rehearsal "within a few
+    minutes" that the scheduler won't make (#3170)."""
     from parishkit.stewardship.campaigns.cleanup_requests import request_cancellation
     from parishkit.stewardship.campaigns.production_models import (
         ProductionTransitionRequest,
@@ -612,12 +729,24 @@ def test_go_live_and_its_stop_work_with_an_early_rehearsal(early, monkeypatch):
     harness, before = early, credentials()
     scheduler_passes(harness, monkeypatch)
     first = rehearsal(harness.campaign)
+    (admin, _), request_id = signed_in(), directory_export(harness, google)
     row = answer(by_code(harness))
     open_session = by_link(harness)
     receipt_recipients(row)
 
     cleanup = queued(harness)
     assert rehearsal(harness.campaign) is None
+    go_live = "Not available for this campaign now."
+    text = directory_text(admin)
+    assert go_live in text and "within a few minutes" not in text
+    assert "has not started yet" not in text and "These codes work now" not in text
+    notice = export_notice(admin, request_id)
+    assert "within a few minutes" not in notice and "has not started yet" not in notice
+    assert "These codes work now" not in notice
+    family = FamilyCampaign.objects.get(campaign=harness.campaign, family_duid=1)
+    refused, secret = open_form(admin, family.pk)
+    assert refused.status_code == 403 and secret is None
+    assert go_live in html.unescape(refused.content.decode())
     assert RehearsalEpoch.objects.get(pk=first).state != "active"
     assert as_web(open_session.client.get, "/family/").status_code == 302
     assert as_web(Client().post, "/", {"code": harness.code}).status_code == 403

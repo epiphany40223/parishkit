@@ -14,7 +14,8 @@ BEGIN
     END IF;
     PERFORM pg_advisory_xact_lock(736220,1);
     SELECT * INTO item FROM stewardship_additional_information WHERE id=NEW.item_id FOR UPDATE;
-    SELECT campaign_id INTO campaign FROM stewardship_submission WHERE id=item.submission_id AND mode='live';
+    SELECT campaign_id INTO campaign FROM stewardship_submission WHERE id=item.submission_id
+        AND public.stewardship_answers_open_v1(rehearsal_epoch_id,campaign_id);
     -- Every revision states its review decision (#1685); a CHECK ties it to
     -- the follow-up flags.
     IF item.id IS NULL OR campaign IS NULL

@@ -59,7 +59,7 @@ WORKER = f"debug-{UUID(int=100)}"
 def test_icons_are_named_and_aligned(page, component_origin, width):
     """Each icon has a matching name and tooltip and an inline icon; a row's
     icons sit in a grid three across (related, actor, subject) and two down
-    (campaign, task), each the height of one row-action button (#2280), and
+    (campaign, task), each a family icon button (#2280, #3074), and
     each kind keeps its slot down the column, so an absent icon leaves a gap
     rather than moving the others. The page never scrolls sideways."""
     page.set_viewport_size({"width": width, "height": 900})
@@ -74,14 +74,14 @@ def test_icons_are_named_and_aligned(page, component_origin, width):
         "campaign",
         "task",
     ]
-    # Two lines of same-size icons, the row-action buttons' 44 px height:
+    # Two lines of same-size icons, the family icon button's 32 px:
     # campaign and task under related and actor.
     assert {icon["top"] for icon in full[:3]} == {full[0]["top"]}
-    assert full[3]["top"] == full[4]["top"] == full[0]["top"] + 48
+    assert full[3]["top"] == full[4]["top"] == full[0]["top"] + 36
     assert [icon["left"] for icon in full[3:]] == [icon["left"] for icon in full[:2]]
-    assert {(icon["width"], icon["height"]) for icon in full} == {(36, 44)}
+    assert {(icon["width"], icon["height"]) for icon in full} == {(32, 32)}
     boxes = page.evaluate(BOXES, AUDIT)
-    assert boxes["slots"] == 92 and boxes["scroll"]
+    assert boxes["slots"] == 68 and boxes["scroll"]
     # The operational entry shows related and actor in the same slots as
     # the full row, its other slots empty.
     worker = page.evaluate(ICONS, WORKER)
@@ -105,10 +105,10 @@ def test_the_icons_never_set_the_row_height(page, component_origin):
     records with a campaign or a task."""
     page.set_viewport_size({"width": 1280, "height": 900})
     page.goto(component_origin + "/logs")
-    assert page.evaluate(BOXES, AUDIT)["slots"] == 92
+    assert page.evaluate(BOXES, AUDIT)["slots"] == 68
     for entry in (LOGIN, WORKER):
         boxes = page.evaluate(BOXES, entry)
-        assert boxes["slots"] == 44
+        assert boxes["slots"] == 32
         assert boxes["slots"] <= boxes["tallest"], (entry, boxes)
 
 

@@ -11,7 +11,7 @@ from parishkit.stewardship.campaigns.work_locks import export_transaction
 from parishkit.stewardship.jobs.storage import enqueue
 from parishkit.stewardship.schema_primitives import timezone_names
 
-from .directories import DirectoryQuery, admit_mode, selection_parameters
+from .directories import DirectoryQuery, selection_parameters
 from .export_models import DirectoryExportSnapshot, ExportRequest
 from .export_services import (
     FAMILY_CODE_REPORTS,
@@ -25,17 +25,17 @@ from .export_services import (
 REPORTS = FAMILY_CODE_REPORTS
 
 
-def admit_directory(store, user_id, campaign_id, *, mode="production"):
+def admit_directory(store, user_id, campaign_id):
     """The directory export's admission: the codes capability and campaign gates.
 
-    The service's own check, inside its export lock. ``mode`` is the
-    selection's: Testing rehearsal responses are for Administrators only, as
-    on the page (#933).
+    The service's own check, inside its export lock. A Testing selection
+    needs no role of its own: it is the page's view, for every reader the
+    export admits (#3151; Administrators only before, #933). Its rehearsal
+    must still be the campaign's active one (``selection_parameters``).
     """
     principal = authorize(store, user_id)
     if not allows(principal, Capability.FAMILY_CODES):
         raise PermissionError("This export is unavailable.")
-    admit_mode(principal, mode)
     admit_campaign(campaign_id, mutating=True)
     return True
 
@@ -76,11 +76,9 @@ def create_directory_export(
     ):
         raise ValueError("Directory export requires typed filters and kind.")
 
-    mode = query.mode
-
     def admit(*args):
         """Owning work and enqueue both check current requester and campaign gates."""
-        return admit_directory(store, user_id, campaign_id, mode=mode)
+        return admit_directory(store, user_id, campaign_id)
 
     with export_transaction(campaign_id):
         admit()

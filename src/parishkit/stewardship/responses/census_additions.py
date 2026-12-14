@@ -31,6 +31,7 @@ which step may follow which, and pairs each row with its audit event
 from uuid import UUID
 
 from django.db import connection
+from django.db.models import Exists, OuterRef
 
 from parishkit.stewardship.audit.schemas import Action, ActorKind, Outcome
 from parishkit.stewardship.audit.services import record_action
@@ -62,8 +63,10 @@ from .models import (
     CensusAddition,
     CensusAdditionResolution,
     ProposedChange,
+    Submission,
     open_additions,
 )
+from .open_answers import additions_open, answers_open
 
 # What an Add may be for: the fields the worklist's Edit takes a value for,
 # a Member's first, then the Family's addresses (SQL lists the same).
@@ -188,12 +191,22 @@ def _value(add, campaign):
 
 
 def _family(campaign_id, family_duid):
-    """The campaign's Family with that DUID, which must have responded."""
-    family = (
-        FamilyCampaign.objects.filter(campaign_id=campaign_id, family_duid=family_duid)
-        .exclude(first_live_submission_id=None)
-        .first()
-    )
+    """The campaign's Family with that DUID, which must have responded.
+
+    Its response is a live one, or one of the current Testing rehearsal
+    (``open_answers``, #3151).
+    """
+    family = FamilyCampaign.objects.filter(
+        Exists(
+            Submission.objects.filter(
+                answers_open(),
+                family=OuterRef("pk"),
+                campaign_id=campaign_id,
+            )
+        ),
+        campaign_id=campaign_id,
+        family_duid=family_duid,
+    ).first()
     if family is None:
         raise AddRefusal(
             "add_no_response",
@@ -256,8 +269,8 @@ def _open_change(family, entity_kind, entity_key, field, *, besides=None):
     )
     asked = (
         ProposedChange.objects.filter(
+            answers_open("submission__"),
             submission__family=family,
-            submission__mode="live",
             entity_kind=entity_kind,
             entity_key=entity_key,
             field=field,
@@ -294,9 +307,9 @@ def _in_place_of(family, text):
         raise ValueError("Invalid change to add in place of.") from None
     found = (
         ProposedChange.objects.filter(
+            answers_open("submission__"),
             pk=identity,
             submission__family=family,
-            submission__mode="live",
             decision="ignored",
             handling__in=("api", "manual"),
             execution__in=("pending", "conflict", "failed"),
@@ -508,7 +521,9 @@ def resolve_census_additions(
         admit_campaign(campaign_id, mutating=True)
         additions = list(
             CensusAddition.objects.filter(
-                pk__in=list(versions), family__campaign_id=campaign_id
+                additions_open(),
+                pk__in=list(versions),
+                family__campaign_id=campaign_id,
             ).order_by("pk")
         )
         if len(additions) != len(versions):

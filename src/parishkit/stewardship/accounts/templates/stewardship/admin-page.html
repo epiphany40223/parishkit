@@ -34,6 +34,22 @@
   family look is stewardship-stepper.css, linked only while the stepper
   shows, as admin-base.html links stepper-v1.css.
 
+  A page that shows Family answers names the answers it is drawn with
+  (context answers_scope, web/drawn_answers.py, #3151) in a head meta,
+  which ui-v1.js sends with every in-place read, so a read after the
+  answers that count changed is refused rather than mixed in.
+
+  With no one signed in there is no menu (the bare shell): the page column
+  is the card of the sign-in, its refusals and Open form's two pages
+  (stewardship-sign-in.css), and once setup has saved a parish its logo and
+  name stand at the card's top, above the heading, as on the Family sign-in
+  card (#3153). That is the Family header's .brand: the same include
+  (components/parish-brand.html) and the same sheet
+  (stewardship-brand.css) as family-base.html, from the public values
+  the branding context processor reads, or, for a refusal drawn without the
+  request, that login_denial looked up. Only the name and logo: nothing
+  else of the parish shows before sign-in.
+
   Blocks: title, head, heading and heading_attrs (the h1's text and any
   attributes of its own), data_line and data_line_attrs, help_control (the
   place of the page's Help control, on its heading's line), banners,
@@ -42,7 +58,8 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1">{% if answers_scope %}
+  <meta name="parishkit-answers" content="{{ answers_scope }}">{% endif %}
   <title>{% block title %}{% translate "Stewardship campaign" %}{% endblock %}</title>
   <script src="{% static 'parishkit/theme.js' %}"></script>
   <script src="{% static 'stewardship/admin-gate-v1.js' %}"></script>
@@ -62,6 +79,7 @@
   <script src="{% static 'parishkit/shell.js' %}" defer></script>
   <script src="{% static 'parishkit/toggletip.js' %}" defer></script>
   {% if parish_branding.favicon %}<link rel="icon" type="image/png" href="{{ parish_branding.favicon }}">{% endif %}
+  {% if not admin_chrome and parish_branding.name %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-brand.css' %}">{% endif %}
   {% block head %}{% endblock %}
 </head>
 <body data-date-format="{{ date_format|default:'us_long' }}">
@@ -78,6 +96,7 @@
         <div class="page">
           {% if admin_chrome %}{% include 'stewardship/admin-notices.html' %}{% include 'stewardship/admin-session.html' %}{% endif %}
           {% block banners %}{% endblock %}
+          {% if not admin_chrome and parish_branding.name %}<p class="brand">{% include 'stewardship/components/parish-brand.html' %}</p>{% endif %}
           {% if admin_chrome %}{% include 'stewardship/admin-breadcrumbs.html' with crumbs_class="breadcrumb" %}{% include 'stewardship/campaign-stepper.html' %}{% include 'stewardship/admin-flow-steps.html' %}{% endif %}
           <div class="page-header page-header-help">
             <h1{% block heading_attrs %}{% endblock %}>{% block heading %}{% endblock %}</h1>

@@ -251,7 +251,7 @@ MEMBER_DUID_PAGES = {
     "review-wizard-page.html",
     "source-form.html",
     "user-leader-import.html",
-    "users.html",
+    "users-leaders.html",
 }
 # A printed value and its filters.
 PRINTED = re.compile(r"\{\{\s*([\w.]+)\s*((?:\|[^}]*)?)\}\}")

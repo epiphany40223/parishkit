@@ -144,7 +144,7 @@ def test_admin_roster_sorts_every_column_on_the_server(family_service, google):
     for token in ("name", "-name", "duid", "-activity", "section", "-heartbeat"):
         assert len(sessions(token)) == 2
     page = browser.get(ADMIN, {"sort": "-started", "size": 25}).content
-    assert b'aria-sort="descending"' in page and b"Page 1 of 1" in page
+    assert b'aria-sort="descending"' in page
     assert b"Showing 1\xe2\x80\x932 of 2" in page
     first = browser.get(ADMIN, {"format": "json", "sort": "started", "size": 1})
     assert first.json()["has_next"]

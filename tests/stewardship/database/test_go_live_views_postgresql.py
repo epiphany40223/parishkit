@@ -90,7 +90,8 @@ def test_web_preview_is_passive_current_and_never_starts_deletion(campaign_test)
         sorted_page = browser.get(families_path + "?sort=-name")
         assert sorted_page.status_code == 200
         assert b'aria-sort="descending"' in sorted_page.content
-        assert b"Page 1 of 1" in sorted_page.content
+        # Its rows fit one page, so there are no paging controls (#3147).
+        assert b"table-nav-controls" not in sorted_page.content
         assert b"sort=name" in sorted_page.content
         for token in ("family_duid", "name;", "-id"):
             assert browser.get(families_path + f"?sort={token}").status_code == 400

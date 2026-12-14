@@ -48,3 +48,13 @@ the other way, its row goes. If it gives the answer again, the row is back at
 **To review**.
 
 [Stages, in short](help:review-work#stages) explains the stages.
+
+## In Testing mode {#testing}
+
+While the site is in [Testing mode](help:glossary#testing-mode) and the
+campaign has a Testing rehearsal, the list shows that rehearsal's answers,
+and a notice above the table says so. Decide them as you would live ones, to
+practise. Going live deletes the Testing answers and every decision made on
+them.
+
+You can export them: the file's name and the file say Testing.

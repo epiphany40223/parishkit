@@ -76,6 +76,7 @@ from .inputs import MEMBER_FIELDS, MemberSourceUnavailable, member_field_value
 from .member_requests import REQUEST_FIELDS
 from .merge import KnownValue
 from .models import ProposalResolution, ProposedChange
+from .open_answers import answers_open, same_answers
 from .reconciliation import _release_unused_source
 
 # The census executions a refresh check is for: final in the census guard.
@@ -272,9 +273,9 @@ def replaced(proposal):
     """
     submission = proposal.submission
     return ProposedChange.objects.filter(
+        same_answers(submission, "submission__"),
         submission__family_id=submission.family_id,
         submission__campaign_id=submission.campaign_id,
-        submission__mode=submission.mode,
         submission__family_version__gt=submission.family_version,
         entity_kind=proposal.entity_kind,
         entity_key=proposal.entity_key,
@@ -554,7 +555,9 @@ def _census_checks(snapshot, corpus, campaign_id, full, start):
 
     Not for a change a later response of the Family replaced (``replaced``).
 
-    For every live census change Entered by hand or Updated in ParishSoft of
+    For every live census change, and every one of the current Testing
+    rehearsal while go-live is not deleting it (``open_answers``, #3151),
+    Entered by hand or Updated in ParishSoft of
     a confirmable Member field, the Family's email opt-out or home address,
     or a New Member (``CHECKED``), for which the data gives evidence
     (``census_source``). The value recorded at the mark
@@ -564,8 +567,8 @@ def _census_checks(snapshot, corpus, campaign_id, full, start):
     """
     rows = ProposedChange.objects.filter(
         CHECKED,
+        answers_open("submission__"),
         submission__campaign_id=campaign_id,
-        submission__mode="live",
         execution__in=FINAL_EXECUTIONS,
     ).annotate(
         family_duid=F("submission__family__family_duid"),
@@ -579,8 +582,8 @@ def _census_checks(snapshot, corpus, campaign_id, full, start):
             ((family, kind, key, field), version)
             for family, kind, key, field, version in ProposedChange.objects.filter(
                 CHECKED,
+                answers_open("submission__"),
                 submission__campaign_id=campaign_id,
-                submission__mode="live",
             )
             .values_list("submission__family_id", "entity_kind", "entity_key", "field")
             .annotate(latest=Max("submission__family_version"))
@@ -773,7 +776,8 @@ def _roster_date(campaign_id, snapshot_id):
 def _ministry_checks(snapshot, corpus, campaign_id, full, start, evidence):
     """Yield the Ministry checks this promotion owes, unsaved.
 
-    For every live request a person resolved or closed (one a refresh
+    For every live request, and every one of the current Testing rehearsal
+    (``open_answers``, #3151), a person resolved or closed (one a refresh
     resolved before #1890 is Confirmed already). An accepted request is
     judged by the Ministry carried forward (the Edit's, else the Family's)
     and is Confirmed when the roster shows it once it is ticked Entered by
@@ -790,8 +794,8 @@ def _ministry_checks(snapshot, corpus, campaign_id, full, start, evidence):
     """
     rows = list(
         MinistryRequest.objects.filter(
+            answers_open("submission__"),
             submission__campaign_id=campaign_id,
-            submission__mode="live",
             entity_kind="member",
             state__in=("resolved", "closed_no_response"),
             resolution_source__isnull=True,

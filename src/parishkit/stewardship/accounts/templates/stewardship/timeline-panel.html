@@ -29,7 +29,7 @@
 {% empty %}<tr><td colspan="3" class="empty">{% if filtered_out %}{% translate "No lines match these filters. Choose All in Kind and clear From and Through to see every line." %}{% else %}{% translate "Nothing recorded for this Family yet. Emails, sign-ins, submissions and review actions appear here as they happen." %}{% endif %}</td></tr>{% endfor %}</tbody></table></div>
 </div>
 </div></section>{% endif %}
-{# The export (#1679, ui-conventions "Downloaded files"): one row of small export buttons below the table, with no zone choice (the file's times are in the browser's zone). The Timeline is Production only, so the form posts no mode. #}
+{# The export (#1679, ui-conventions "Downloaded files"): one row of small export buttons below the table, with no zone choice (the file's times are in the browser's zone). The file holds the records the page shows, so the form posts no mode; a file of Testing records (#3151) says so itself. #}
 {% if export %}<div class="export-pane">
 <form id="timeline-export" method="post" action="{{ export.url }}" data-pk-confirm="privileged">{% csrf_token %}
 <input type="hidden" name="request_key" value="{{ export.request_key }}">

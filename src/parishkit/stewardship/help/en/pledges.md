@@ -57,3 +57,13 @@ If the Family asks you to change it, choose **Open form** beside its code on
 
 [Financial stewardship](page:financial_report) has the totals and charts.
 [Stages, in short](help:review-work#stages) explains the stages.
+
+## In Testing mode {#testing}
+
+While the site is in [Testing mode](help:glossary#testing-mode) and the
+campaign has a Testing rehearsal, the list shows that rehearsal's pledges,
+and a notice above the table says so. Decide them as you would live ones, to
+practise, but don't enter them in ParishSoft. Going live deletes the Testing
+pledges and every decision made on them.
+
+You can export them: the file's name and the file say Testing.

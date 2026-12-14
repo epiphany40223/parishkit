@@ -97,9 +97,12 @@ def capture_report(document, entries):
     ``entries`` are the report's stored blocks (``{block, version,
     options}``). Data is None for a block with nothing to show, which draws
     its empty statement. Capture runs in the date format the source pinned,
-    as drawing does, so formatted values agree.
+    as drawing does, so formatted values agree. A Testing document's entries
+    also say ``answers: testing``: they counted the rehearsal's answers,
+    which no send made before #3151 did, so its saved copy can say so.
     """
     blocks = report_blocks([entry["block"] for entry in entries])
+    counted = {"answers": "testing"} if document.mode == "testing" else {}
     with dates.using(document.date_format):
         return [
             {
@@ -111,6 +114,7 @@ def capture_report(document, entries):
                     else None
                 ),
             }
+            | counted
             for block, entry in zip(blocks, entries, strict=True)
         ]
 

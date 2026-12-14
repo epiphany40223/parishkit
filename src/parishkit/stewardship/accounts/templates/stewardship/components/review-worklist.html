@@ -22,7 +22,10 @@
     #1950): it shows there while the filters are held and no notice has
     words; a notice always wins the line (Apply filters still names the
     hint in aria-describedby);
-  - the table region: the selection bar (the bulk buttons, which wait
+  - the table region: while it lists the current Testing rehearsal's
+    answers (w.testing, #3151), the shared Testing answers notice first
+    (components/testing-answers.html) with the stream's own line about
+    Testing answers under it, if it has one (w.testing_template); then the selection bar (the bulk buttons, which wait
     until every ticked row offers their action, data-confirm-kind; Add, for
     readers allowed to add there), the table in the shared column order and
     each row's action icons, and each Edit's value editor;
@@ -64,7 +67,7 @@
 </form>
 <div id="{{ w.prefix }}-notice" class="action-status worklist-notice" tabindex="-1" data-table-sync>{% if w.address %}<a href="{{ w.address }}" data-page-address hidden></a>{% endif %}{% if notice %}<p data-confirm-announce{% if notice.saved %} data-pk-outcome="saved"{% endif %}>{{ notice }}</p>{% endif %}</div>
 <div id="{{ table.anchor }}" class="worklist-table" data-table-region data-live-items="{% if w.live_address %}{{ w.live_address }}{% else %}{{ w.action }}{% endif %}" data-live-view="{{ w.prefix }}-decide" data-live-columns="{{ w.live_columns }}">
-{% include "stewardship/table-navigator.html" with table=table label=w.pages_label %}
+{% if w.testing %}{% include "stewardship/components/testing-answers.html" %}{% if w.testing_template %}{% include w.testing_template %}{% endif %}{% endif %}{% include "stewardship/table-navigator.html" with table=table label=w.pages_label %}
 {% if w.selectable %}<div data-select-table data-missing-hint="{% blocktranslate with items=w.items %}Tick {{ items }} on this page to decide them together.{% endblocktranslate %}" data-kind-hint="{% blocktranslate with items=w.items %}Not every ticked row offers that action. Tick {{ items }} at the same stage, or use each row's own icons.{% endblocktranslate %}">{% endif %}
 {% if w.selectable or w.add %}<div class="bulk-bar">
 {% if w.add %}{% translate "Add" as add_label %}{% button type="button" variant="secondary" name="decide" value="add" data-confirm-open=w.add_dialog data-confirm-with=w.add_post data-title-one=add_label data-done-one="" %}{% translate "Add" %}{% endbutton %}
@@ -83,7 +86,7 @@
 <td class="table-actions review-actions" data-label="{% translate 'Actions' %}">{% include "stewardship/components/review-worklist-actions.html" %}</td></tr>
 {% empty %}<tr><td colspan="{{ w.span }}">{% if w.stage == "all" %}{% translate "Nothing to review yet. Items are listed here as Families' answers report them." %}{% elif w.stage == "to_review_conflict" %}{% translate "Nothing is at these stages. Choose another Stage above to see more." %}{% else %}{% translate "Nothing is at this stage. Choose another Stage above to see more." %}{% endif %}</td></tr>{% endfor %}</tbody></table></div>
 {% if w.selectable %}</div>{% endif %}
-{% include "stewardship/table-navigator.html" with table=table label=w.pages_label %}
+{% include "stewardship/table-navigator.html" with table=table label=w.pages_label below=True %}
 {% include "stewardship/components/review-worklist-row-forms.html" with rows=table.rows view_fields=table.view_fields answer_page=w.answer_page %}
 {% include "stewardship/components/review-worklist-row-posts.html" with rows=table.rows view_fields=table.view_fields %}
 </div>

@@ -41,6 +41,7 @@ def revisit(harness):
 
 @pytest.mark.parametrize("census", [True, False])
 @pytest.mark.parametrize("restricted", [False, True])
+@pytest.mark.usefixtures("earlier_rule")
 def test_ministry_complete_submission_and_same_intent_revisit(
     response_service, census, restricted
 ):
@@ -211,6 +212,7 @@ def test_resolved_proposed_member_omission_preserves_ministry_intent(response_se
     assert ProposedChange.objects.get().execution == "resolved_external"
 
 
+@pytest.mark.usefixtures("earlier_rule")
 def test_testing_module_toggle_preserves_last_census_response(response_service):
     """Intervening Ministry-only answers cannot erase or reset census decisions."""
     harness = response_service

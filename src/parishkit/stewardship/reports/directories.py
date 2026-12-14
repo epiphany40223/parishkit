@@ -92,9 +92,9 @@ CHECK_FLAGS = (
     ("envelope_zero", "Envelope number 0"),
 )
 # Whose responses the directory reads (#933): Production, or the campaign's
-# active Testing rehearsal, which only Administrators may read, as on the
-# Response dashboard. The page follows the site's mode
-# (``response_dashboard.shown_mode``, #2324).
+# active Testing rehearsal, as on the Response dashboard. The page follows
+# the answers that count now (``response_dashboard.shown_mode``, #2324,
+# #3151), for every reader who may open it.
 MODES = {"production": "Production", "testing": "Testing rehearsal"}
 
 
@@ -102,15 +102,30 @@ class NoRehearsal(ValueError):
     """Testing responses were asked for, but the campaign has no active rehearsal."""
 
 
-def admit_mode(principal, mode):
-    """Testing responses are shown to Administrators only (#933).
+def admit_mode(campaign_id, mode):
+    """Admit a read of ``mode``'s responses: Testing only while they count.
 
-    Staff asking for them get the role refusal (#1924), not sign-in wording.
+    Testing answers are read by everyone who may open the page, as
+    Production ones are (the Administrator's rule of 2026-12-12, #3151,
+    replacing #933's Administrators only). The Response dashboard and the
+    directory recheck the mode they read before their read guard inside it:
+    a Testing read is refused once the site no longer shows Testing answers
+    (it left Testing mode, or the rehearsal ended). Production is always
+    admitted. (A Testing export needs no recheck: its selection pins the
+    active rehearsal, ``selection_parameters``.)
+
+    The refusal is ``NoRehearsal``, never an access refusal: the reader may
+    still open the page, which a load once go-live finishes draws in
+    Production. The guard waits for go-live's campaign lock, so a load
+    during go-live meets it (the directory answers its 409 page, the
+    dashboard the report-unavailable page).
     """
-    from parishkit.stewardship.accounts.role_refusal import require_role
+    # Imported here, keeping the dashboard view module out of the many
+    # modules that import this one.
+    from .response_dashboard import shown_mode
 
-    if mode == "testing":
-        require_role(principal, "administrator")
+    if mode == "testing" and shown_mode(campaign_id) != "testing":
+        raise NoRehearsal("Testing responses are not shown now.")
 
 
 # A row the Response filter lists although the Family has left the campaign
@@ -228,8 +243,8 @@ class DirectoryQuery:
     responses: str = "no"
     # Whose responses the Response filter, the response columns and their
     # orders read (#933): "production" (live responses) or "testing" (the
-    # campaign's active rehearsal; Administrators only, checked by callers
-    # with ``admit_mode``). The page sets it from the site's mode
+    # campaign's active rehearsal, while its answers count, checked by
+    # callers with ``admit_mode``). The page sets it from the site's mode
     # (``shown_mode``) and never accepts it (#2324); the export form and
     # the command line still carry it. Every other column reads the same
     # data in both.
@@ -352,7 +367,12 @@ class DirectoryQuery:
         }
 
 
-def testing_codes_context(campaign_id, principal):
+# ``testing_codes_context``'s ``refused`` before anyone asked Open form's rule;
+# None already means the rule admits Open form.
+_UNREAD = object()
+
+
+def testing_codes_context(campaign_id, principal, *, refused=_UNREAD):
     """Template context for the Testing-mode note about live Family codes.
 
     In Testing mode a code from the directory opens a Testing session, whose
@@ -361,7 +381,17 @@ def testing_codes_context(campaign_id, principal):
     chosen-Family test send. That page is Administrator only (CONFIGURE), so
     Staff get no link (#591) and the note asks them to have an Administrator
     send one instead.
+
+    A code opens the form only when Open form would, so the note follows
+    Open form's one rule (``assisted_entry.campaign_refusal``), given as
+    ``testing_codes_refusal``: while it refuses, the note keeps only the
+    warning (#3142), and before the campaign has its rehearsal it says the
+    codes don't work yet (#3154). The directory and the export status page
+    therefore say the same thing (#3170). ``refused`` is that rule's answer
+    when the page has already asked it for Open form, so the rehearsal is
+    read once per page; otherwise it is asked here.
     """
+    from parishkit.stewardship.accounts.assisted_entry import campaign_refusal
     from parishkit.stewardship.accounts.campaign_family_test import (
         chosen_family_test_url,
     )
@@ -372,15 +402,17 @@ def testing_codes_context(campaign_id, principal):
     runtime = SystemConfiguration.objects.first()
     if runtime is None or runtime.mode != "testing":
         return {"testing_codes": False, "family_test_url": None}
+    campaign = Campaign.objects.filter(pk=campaign_id).first()
+    if refused is _UNREAD:
+        refused = campaign_refusal(campaign, runtime)
     administrator = allows(principal, Capability.CONFIGURE)
-    url = None
-    if administrator:
-        campaign = Campaign.objects.filter(pk=campaign_id).first()
-        url = chosen_family_test_url(runtime, campaign)
     return {
         "testing_codes": True,
+        "testing_codes_refusal": refused,
         "testing_codes_administrator": administrator,
-        "family_test_url": url,
+        "family_test_url": (
+            chosen_family_test_url(runtime, campaign) if administrator else None
+        ),
     }
 
 

@@ -40,11 +40,11 @@ Production mail; ``testing`` reads one rehearsal epoch: its responses and
 engagement, its messages, and the occurrences and skips that fell within the
 epoch's lifetime (occurrences carry no epoch). The statements read only
 tables and columns both the restricted web login (the Response dashboard,
-lists and timeline) and the background worker (a Production daily digest's
-funnel, ``digest_funnel``) read (``runtime_grants``; tested for both logins
-in ``test_background_grants_postgresql``), and take no lock: callers run them
-in a read-only transaction after admitting the campaign report as the other
-reports do.
+lists and timeline) and the background worker (a report email's funnel,
+``report_email_capture``) read (``runtime_grants``; tested for both logins
+in ``test_background_grants_postgresql``), and take no lock: callers run
+them in a read-only transaction after admitting the campaign report as the
+other reports do.
 """
 
 from dataclasses import dataclass
@@ -185,9 +185,41 @@ class ResponseScope:
         return MODES[self.mode][0]
 
     @property
+    def answers(self):
+        """The filters that read exactly this scope's responses (#3151).
+
+        Production's is the one filter its readers have always used; a
+        Testing scope's names its rehearsal too, since an earlier
+        rehearsal's responses may still wait for their deletion.
+        """
+        if self.mode == "production":
+            return {"mode": "live"}
+        return {"mode": "test", "rehearsal_epoch_id": self.rehearsal_epoch_id}
+
+    @property
     def mail_mode(self):
         """How outbox messages and occurrences spell the mode."""
         return MODES[self.mode][1]
+
+
+def counted_scope(campaign_id, site_mode, epoch):
+    """The answers that count now (#3151): one ``ResponseScope``, chosen once.
+
+    ``site_mode`` is the site's mode ("testing" or "production") and
+    ``epoch`` the campaign's active rehearsal epoch (None without one). In
+    Testing mode with an active rehearsal, the answers that count are that
+    rehearsal's Testing answers; in every other case, the live ones. The
+    Administrator's rule (2026-12-12): in Testing, staff test the whole
+    system on Testing answers, and only effects seen outside it are held
+    back. Every page that shows answers reads through this one scope, so a
+    page never mixes Testing and live answers, and none offers a mode
+    choice of its own (#2324). Testing answers are never written as live
+    ones: go-live could no longer tell which to delete. The database read
+    is ``response_dashboard.counted_now``.
+    """
+    if site_mode == "testing" and epoch is not None:
+        return ResponseScope(campaign_id, "testing", epoch)
+    return ResponseScope(campaign_id)
 
 
 @dataclass(frozen=True)

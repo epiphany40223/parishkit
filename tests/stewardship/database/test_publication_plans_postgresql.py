@@ -50,6 +50,7 @@ from parishkit.stewardship.source.models import (
     SourceSnapshot,
 )
 
+from .earlier_guards import put_back_delete_guards
 from .source_builders import running_source_task
 from .task_logins import task_login
 from .test_census_resolution_postgresql import prepared
@@ -454,7 +455,8 @@ def test_do_block_refuses_a_missing_guard(ready):
     text = FROZEN.read_text(encoding="utf-8")
     check = text[text.index("DO $check$") :]
     # 0114 (#1547) replaced 0087's confirmation guard; each rolled-back
-    # transaction below first puts 0087's own body back.
+    # transaction below first puts 0087's own body back, and the guards'
+    # DELETE (0232, #3151, moved it).
     start = text.index(
         "CREATE FUNCTION public.stewardship_publication_confirmation_guard_v1("
     )
@@ -462,6 +464,7 @@ def test_do_block_refuses_a_missing_guard(ready):
         "CREATE FUNCTION", "CREATE OR REPLACE FUNCTION", 1
     )
     with transaction.atomic(), connection.cursor() as cursor:
+        put_back_delete_guards(cursor)
         cursor.execute(own)
         cursor.execute(check)  # installed as declared
         transaction.set_rollback(True)
@@ -478,6 +481,7 @@ def test_do_block_refuses_a_missing_guard(ready):
             transaction.atomic(),
             connection.cursor() as cursor,
         ):
+            put_back_delete_guards(cursor)
             cursor.execute(own)
             cursor.execute(statement)
             cursor.execute(check)

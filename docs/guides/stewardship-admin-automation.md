@@ -1711,22 +1711,24 @@ and prints `{"removed": N}`; delete `--out` files yourself.
 
 ## Portal users
 
-The Portal users pages are read as pages
-([pages and forms](#pages-and-forms-pages-get-post-and-help)); they show
-people, so only to a file and from a full-scope session:
-`pk-admin get users --out FILE` (the users and the ParishSoft Ministry
-leaders without a user) and `pk-admin get user_timeline user_id=ID --out
-FILE`, with the Timeline's filters as more `NAME=VALUE` items (`kind`,
-`start`, `end` and `zone`). Import Ministry leaders and Email Ministry leaders are the
-Users page's `leader-import` (with `--submit scope=selected` or
-`scope=all`) and `leader-emails` forms, each followed by its review's
-Apply. Email Ministry leaders' Apply needs `--yes`, since it queues email
-to real people that cannot be recalled: read its review first. Import
-Ministry leaders' Apply needs none. The `users list`, `users timeline`, `users import-leaders` and
-`users email-leaders` commands are retired (#2780); so is `users
-preview-upgrade`, since every deployment past initial setup holds users
-and the operator's `pk-stewardship upgrade-users --preview` keeps that
-preview ([users upgrade](../specs/stewardship/operations/spec.md#users-upgrade-from-sign-in-rules)).
+The Portal users pages are read as pages ([pages and
+forms](#pages-and-forms-pages-get-post-and-help)); they show people, so
+only to a file and from a full-scope session: `pk-admin get users --out
+FILE` (the users; with `tab=leaders` the ParishSoft Ministry leaders
+without a user, and with `tab=emails` the Ministry leaders to email, the
+page's other tabs) and `pk-admin get user_timeline user_id=ID --out FILE`,
+with the Timeline's filters as more `NAME=VALUE` items (`kind`, `start`,
+`end` and `zone`). Import Ministry leaders and Email Ministry leaders are
+the Users page's `leader-import` (on `tab=leaders`, with `--submit
+scope=selected` or `scope=all`) and `leader-emails` (on `tab=emails`)
+forms, each followed by its review's Apply. Email Ministry leaders' Apply
+needs `--yes`, since it queues email to real people that cannot be
+recalled: read its review first. Import Ministry leaders' Apply needs none.
+The `users list`, `users timeline`, `users import-leaders` and `users
+email-leaders` commands are retired (#2780); so is `users preview-upgrade`,
+since every deployment past initial setup holds users and the operator's
+`pk-stewardship upgrade-users --preview` keeps that preview ([users
+upgrade](../specs/stewardship/operations/spec.md#users-upgrade-from-sign-in-rules)).
 
 New user and Edit user are their pages' forms: `get user_new` (or `get
 user_edit user_id=ID`) to a file, `post --from` it `--form

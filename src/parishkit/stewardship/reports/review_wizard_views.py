@@ -26,6 +26,14 @@ Every request re-checks the stream page's own access (its ``_principal``),
 so a role change mid-run takes effect on the next page; a run's start and
 each page are audited as that stream page's view, with the count read.
 
+A run is of the answers that count now (``counted_now``, #3151): live ones,
+or, while the site is in Testing mode, the current rehearsal's, when both
+pages say so in the shared Testing answers notice. A page reads its items
+among the answers that count when it is drawn, so a run left open when those
+change (a new rehearsal, go-live) lists nothing and offers no action, and the
+page's in-place redraw is refused (``drawn_answers``). No run starts while
+going live deletes the Testing answers.
+
 A page's section is the Family hub's section for its stream, read live
 through the stream's own scoped read (``review_sections``): only the run's
 matched items the read still lists for this reader are shown, and the
@@ -52,10 +60,12 @@ from parishkit.stewardship.accounts.role_refusal import signed_out
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 from parishkit.stewardship.accounts.sessions import authenticated_admin
 from parishkit.stewardship.audit.schemas import Outcome
+from parishkit.stewardship.campaigns.credential_models import CampaignCredentialState
 from parishkit.stewardship.campaigns.models import Campaign
 from parishkit.stewardship.observability import Event, emit_failure
 from parishkit.stewardship.pipeline import Stage
 from parishkit.stewardship.storage import StorageInvariantError
+from parishkit.stewardship.web import drawn_answers
 from parishkit.stewardship.web.contracts import (
     ErrorCode,
     FieldError,
@@ -70,6 +80,7 @@ from parishkit.stewardship.web.tabs import PARAMETER as TAB
 from .export_views import SAFE_FAILURES
 from .ministries import unscoped
 from .read_admission import admit_report_read
+from .response_dashboard import counted_now
 from .review_run_models import ReviewRun
 from .review_streams import BY_KEY, EVERY, STREAMS
 from .review_wizard import FAMILY, SORTS, WAITING, TooManyPages, progress, sequence
@@ -80,6 +91,10 @@ PAGE_TEMPLATE = "stewardship/review-wizard-page.html"
 NOTHING = "Nothing matches these filters."
 TOO_MANY = (
     "This selection has more than 5,000 pages. Narrow the filters, then start again."
+)
+GOING_LIVE = (
+    "Going live is under way, so a review can't be started until it finishes "
+    "or is stopped."
 )
 # Which navigation control a move came from, so the page it opens puts focus
 # on the same control (the address's ``from``, a closed word).
@@ -233,6 +248,8 @@ def _start_context(principal, campaign_id, offered, *, chosen=None, mode="basic"
         "sorts": SORTS,
         "sort": sort,
         "start_url": start_url(),
+        # Whether a run started now reviews Testing answers (#3151).
+        "testing": counted_now(campaign_id).mode == "testing",
     }
 
 
@@ -291,7 +308,10 @@ def _start_run(request, campaign_id, store, offered):
     (unfinished runs are never offered again, R52 Part W; an open tab on
     one says it is no longer open). A selection with nothing in it, or with
     more than 5,000 pages, draws the start page again with its words and
-    starts nothing, leaving the earlier runs as they are.
+    starts nothing, leaving the earlier runs as they are. So does a start
+    while the go-live gate is closed (409): go-live's cleanup has listed the
+    runs it deletes, and one added now would stop it (#3151; the run's own
+    guard refuses it too, and settles a race).
     """
     stream, mode, sort, values, stored = parse_start(request.POST, offered)
     principal = stream.principal(request, store)
@@ -305,7 +325,9 @@ def _start_run(request, campaign_id, store, offered):
         linked = {offer.key for offer, item in offered if item.url}
         options["defer"] = stream.defers_to in linked
     with transaction.atomic():
-        items = stream.read(campaign_id, values, principal, **options)
+        # The answers that count now (#3151), which the run's items are of.
+        scope = counted_now(campaign_id)
+        items = stream.read(campaign_id, values, principal, scope=scope, **options)
         count = len(items)
         try:
             subjects = sequence(items, grouped=stream.grouped, sort=sort)
@@ -313,6 +335,10 @@ def _start_run(request, campaign_id, store, offered):
             subjects, note, status = None, TOO_MANY, 400
         if subjects == []:
             note = NOTHING
+        if CampaignCredentialState.objects.filter(
+            campaign_id=campaign_id, go_live_gate=True
+        ).exists():
+            subjects, note, status = None, GOING_LIVE, 409
         if subjects:
             ReviewRun.objects.filter(
                 user_id=principal.identity, campaign_id=campaign_id, finished_at=None
@@ -423,7 +449,7 @@ def envelope_shown(facts):
     return (facts.envelope or None) if facts else None
 
 
-def heading(family, subject, census, *, census_on):
+def heading(family, subject, census, *, census_on, scope=None):
     """The page's header: the Family's line and, on a Member page, the Member's.
 
     "Family: *name* (DUID *n*, envelope *e*)", the envelope only when the
@@ -431,7 +457,7 @@ def heading(family, subject, census, *, census_on):
     "Member: *name* (DUID *n*)" (R52 Part W). ``family`` is the subject's
     ``FamilyCampaign`` and ``census`` the hub's census read
     (``hub_census.read_hub_census``) the section made, or None (then it is
-    read here, with census answers when ``census_on``). A Member is named
+    read here, with census answers when ``census_on``, in ``scope``). A Member is named
     as the Family hub's tab names them, a New Member with the hub's badge
     and no DUID; ``tab`` is that Member's hub tab key, for the Member's
     link, or None when the hub has no tab for them. Drawn only while the
@@ -456,7 +482,9 @@ def heading(family, subject, census, *, census_on):
     if subject["kind"] == FAMILY:
         return words
     entity = (subject["kind"], str(subject["key"]))
-    hub = census or read_hub_census(family.campaign_id, family.pk, census=census_on)
+    hub = census or read_hub_census(
+        family.campaign_id, family.pk, census=census_on, scope=scope
+    )
     member = next((m for m in hub.members if tuple(m.entity) == entity), None)
     words["member"] = {
         "name": member.label if member else _("This Member"),
@@ -471,7 +499,9 @@ def _page_context(request, run, position, came_from, principal, campaign_id):
     """A run page's context: the heading, the progress, the rows and the section.
 
     The section is read live through the stream's scoped read
-    (``review_sections.read_section``); the subject's header (names, DUIDs
+    (``review_sections.read_section``) among the answers that count now; an
+    in-place redraw of a page drawn with other answers is refused
+    (``drawn_answers``, #3151). The subject's header (names, DUIDs
     and hub links) is drawn only while it lists one of the subject's items.
     The page has no footer links (R52 Part W).
     """
@@ -480,8 +510,15 @@ def _page_context(request, run, position, came_from, principal, campaign_id):
     from parishkit.stewardship.responses.financial import FREQUENCIES
 
     from .financial import FREQUENCY_LABELS
+    from .ministry_worklist import is_leader
     from .review_sections import read_section
 
+    # One read gives the site's mode and the parish's name.
+    configuration = SystemConfiguration.objects.select_related(
+        "active_configuration__parish"
+    ).get()
+    scope = counted_now(campaign_id, configuration.mode)
+    drawn_answers.check(request, scope)
     stream = BY_KEY[run.stream]
     campaign = Campaign.objects.select_related("active_configuration").get(
         pk=campaign_id
@@ -497,9 +534,6 @@ def _page_context(request, run, position, came_from, principal, campaign_id):
     ).first()
     section = None
     if family is not None:
-        configuration = SystemConfiguration.objects.select_related(
-            "active_configuration__parish"
-        ).get()
         section = read_section(
             stream.key,
             campaign,
@@ -508,6 +542,7 @@ def _page_context(request, run, position, came_from, principal, campaign_id):
             principal,
             parish_name=configuration.active_configuration.parish.name,
             filters=run.filters,
+            scope=scope,
         )
     listed = bool(section and section.listed)
     timeline = None
@@ -517,7 +552,9 @@ def _page_context(request, run, position, came_from, principal, campaign_id):
         timeline = timeline_url(subject["family"])
     here = page_url(run.pk, position)
     header = (
-        heading(family, subject, section.census, census_on="census" in modules)
+        heading(
+            family, subject, section.census, census_on="census" in modules, scope=scope
+        )
         if listed
         else None
     )
@@ -534,6 +571,11 @@ def _page_context(request, run, position, came_from, principal, campaign_id):
         "heading": header,
         "member_url": member_url,
         "section": section,
+        # A Testing rehearsal's answers (#3151), and the name of the answers
+        # the page is drawn with, which its in-place reads send back.
+        "testing": scope.mode == "testing",
+        "answers_scope": drawn_answers.token(scope),
+        "leader": is_leader(principal),
         "progress": words,
         # The last crumb names the stream and progress, as the browser title
         # does; its parent crumb already says Review one at a time.
@@ -663,6 +705,8 @@ def page(request, campaign_id, position):
             template=PAGE_TEMPLATE,
             on_close=finish,
         )
+    except drawn_answers.AnswersChanged:
+        return drawn_answers.refusal()
     except IntegrityError:
         # The run's guard refused the change (a position outside the run).
         return _invalid()

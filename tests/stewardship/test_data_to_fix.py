@@ -250,23 +250,39 @@ class _Campaigns:
 
 
 @pytest.mark.parametrize(
-    ("state", "count", "expected"),
+    ("state", "mode", "count", "expected"),
     [
-        ("active", 3, {"count": 3}),
-        ("closed", 0, {"count": 0}),
-        ("active", None, {"reason": data_to_fix_views.ROSTER_UNCOUNTED}),
+        ("active", "production", 3, {"count": 3, "testing": False}),
+        ("closed", "production", 0, {"count": 0, "testing": False}),
+        (
+            "active",
+            "production",
+            None,
+            {"reason": data_to_fix_views.ROSTER_UNCOUNTED},
+        ),
         # Before go-live nothing is resolved: zero, and the read is skipped.
-        ("draft", AssertionError("must not be read"), {"count": 0}),
+        (
+            "draft",
+            "production",
+            AssertionError("must not be read"),
+            {"count": 0, "testing": False},
+        ),
+        # Unless a Testing rehearsal's requests count (#3151).
+        ("draft", "testing", 2, {"count": 2, "testing": True}),
     ],
 )
-def test_the_roster_count_is_the_menus_own_read(monkeypatch, state, count, expected):
-    """The section answers ``admin_context.roster_entry_count``'s number."""
+def test_the_roster_count_is_the_menus_own_read(
+    monkeypatch, state, mode, count, expected
+):
+    """The section answers ``admin_context.roster_entry_count``'s number, of
+    the answers that count now."""
     from parishkit.stewardship.accounts import admin_context
     from parishkit.stewardship.campaigns.models import Campaign
+    from parishkit.stewardship.reports import response_dashboard
 
-    def entry_count(principal, current):
+    def entry_count(principal, current, asked):
         """The menu's count, or the failure it stands for."""
-        assert principal is STAFF and current.pk == CAMPAIGN
+        assert principal is STAFF and current.pk == CAMPAIGN and asked == mode
         if isinstance(count, Exception):
             raise count
         return count
@@ -276,6 +292,9 @@ def test_the_roster_count_is_the_menus_own_read(monkeypatch, state, count, expec
     )
     monkeypatch.setattr(Campaign, "objects", _Campaigns(state))
     monkeypatch.setattr(admin_context, "roster_entry_count", entry_count)
+    monkeypatch.setattr(
+        response_dashboard, "counted_now", lambda pk: SimpleNamespace(mode=mode)
+    )
     assert data_to_fix_views._roster_changes(STAFF, CAMPAIGN) == expected
 
 
@@ -354,6 +373,19 @@ def test_counts_and_unavailable_sections_are_worded():
     assert 'aria-disabled="true"' in html and "Open Campaign Family directory" in html
     assert 'id="data-to-fix-open-unreachable_families-tip"' in html
     assert "Nothing to fix right now." not in html
+
+
+def test_testing_answers_are_not_to_be_entered_in_parishsoft():
+    """While a section counts a Testing rehearsal's answers (#3151), its Fix
+    line says instead that they are not to be entered in ParishSoft."""
+    keys = ("census_changes", "roster_changes")
+    html = render([_row(key, count=2, testing=True) for key in keys])
+    assert html.count("Testing answers are counted here:") == 2
+    assert html.count("enter them in ParishSoft.") == 2
+    assert "Fix: enter each change" not in html
+    live = render([_row(key, count=2, testing=False) for key in keys])
+    assert live.count("Fix: enter each change") == 2
+    assert "Testing answers" not in live
 
 
 def test_staff_never_read_about_refused_addresses():

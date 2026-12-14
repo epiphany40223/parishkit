@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 
 from openpyxl import Workbook
 
+from . import testing_files
 from .information_rendering import MONEY_FORMAT, excel_amount, xlsx_cell
 from .participation import participation_columns, participation_table
 from .participation_summary import COLUMNS as SUMMARY_COLUMNS
@@ -142,6 +143,7 @@ def participation_xlsx(document, output):
                 "Large amounts",
                 "Amounts exceeding Excel's 15-digit precision are exact text.",
             ),
+            *testing_files.details(document.testing),
         ),
         1,
     ):

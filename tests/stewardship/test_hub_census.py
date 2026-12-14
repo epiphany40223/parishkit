@@ -8,7 +8,9 @@ chosen one with ``hub-census-panel.html``. The database read is covered by
 
 import json
 from datetime import timedelta
+from uuid import UUID
 
+import pytest
 from django.template.loader import render_to_string
 
 from parishkit.stewardship.pipeline import Placement, Stage
@@ -155,7 +157,7 @@ def test_entered_incorrectly_takes_the_error_look():
     assert 'class="stage-chip"' in chip and "Last update failed" in chip
 
 
-def render(tab, census):
+def render(tab, census, **options):
     """The hub page with ``tab`` chosen, as the view renders it."""
     with using("us_long"):
         context = page_context(
@@ -169,12 +171,33 @@ def render(tab, census):
             parameters={"tab": tab},
             sections=("family", "members"),
             census=census,
+            **options,
         )
         return render_to_string("stewardship/timeline.html", context)
 
 
+@pytest.mark.parametrize("testing", [False, True])
+def test_testing_records_carry_a_notice_above_the_tabs(testing):
+    """While the page shows Testing records (#3151), one shared warning
+    notice above the tabs says they are Testing answers that going live
+    deletes; Production pages draw none. (These rows have no worklist, so
+    they offer no action.)"""
+    page = render("family", shape(ANSWERS, NAMES, ROWS), testing=testing)
+    assert ("data-testing-answers" in page) is testing
+    if testing:
+        notice = page.split("data-testing-answers")[1].split("</p>")[0]
+        assert "Testing answers" in notice and "going live deletes" in notice
+        assert "with every decision made on it" in notice
+        assert "reviewed yet" not in page
+        assert 'class="notice notice-warning"' in page.split("data-testing-answers")[0]
+        assert page.index("data-testing-answers") < page.index('role="tablist"')
+    panel = page.split('id="family-tabs-panel-family"')[1]
+    assert "table-actions" not in panel
+
+
 def test_the_family_panel_is_the_only_one_drawn():
-    """The chosen census tab's panel alone, with its tables and link."""
+    """The chosen census tab's panel alone, with its tables and no link
+    sentence (#3180)."""
     page = render("family", shape(ANSWERS, NAMES, ROWS))
     assert page.count("data-tab-loaded") == 1
     panel = page.split('id="family-tabs-panel-family"')[1]
@@ -184,7 +207,10 @@ def test_the_family_panel_is_the_only_one_drawn():
     assert "Reviewer's value</th>" not in panel
     assert '<span class="status-word">To review</span>' in panel
     assert "Show unchanged (2 fields)" in panel
-    assert 'href="/admin/reports/census/"' in panel
+    # The menu leads to Census changes; the panel no longer does (#3180).
+    region = panel.split('id="hub-family-content"')[1].split('role="tabpanel"')[0]
+    assert 'href="/admin/reports/census/"' not in region
+    assert "Open Census changes" not in region and "not here" not in region
     # The tabs are named, each Member by name; no Member DUID is an address.
     assert 'aria-controls="family-tabs-panel-member-5"' in page
     assert ">Adams, Requested</a>" in page and "tab=3" not in page
@@ -405,7 +431,8 @@ def test_with_no_response_the_roster_tabs_are_unchanged(monkeypatch):
             return iter([("3", "Anne", "Adams"), ("5", "Bo", "Adams")])
 
     monkeypatch.setattr(hub_census.connection, "cursor", lambda: Cursor(None))
-    census = hub_census.read_hub_census("c", "f", census=True)
+    campaign = UUID(int=3)
+    census = hub_census.read_hub_census(campaign, "f", census=True)
     assert statements == [hub_census.SUBMISSION, hub_census.ROSTER]
     assert [(item.key, item.mark) for item in census.members] == [
         ("member-1", "unsubmitted"),
@@ -417,7 +444,7 @@ def test_with_no_response_the_roster_tabs_are_unchanged(monkeypatch):
     found = ("s", json.dumps(early), "{}", json.dumps([["3", "Anne", "Adams"]]), "{}")
     statements.clear()
     monkeypatch.setattr(hub_census.connection, "cursor", lambda: Cursor(found))
-    census = hub_census.read_hub_census("c", "f", census=True)
+    census = hub_census.read_hub_census(campaign, "f", census=True)
     assert len(statements) == 2
     assert [(item.key, item.mark) for item in census.members] == [
         ("member-1", "unanswered")

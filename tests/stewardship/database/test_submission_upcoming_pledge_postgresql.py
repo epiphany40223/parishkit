@@ -28,6 +28,7 @@ from parishkit.stewardship.responses import submission as submit_module
 from parishkit.stewardship.responses.models import Submission
 
 from ..test_financial_answers import CHECK, OPTIONS
+from .earlier_guards import put_back_0238
 from .response_builders import activate_response_service, answers_for, load_form
 from .role_grants import web_login
 from .task_logins import task_login
@@ -343,12 +344,16 @@ def test_the_migration_check_refuses_the_earlier_selection(response_service):
         ),
     ):
         with transaction.atomic(), connection.cursor() as cursor:
+            put_back_0238(cursor)
             cursor.execute(statement)
             with pytest.raises(DatabaseError, match=words), transaction.atomic():
                 cursor.execute(block)
             transaction.set_rollback(True)
-    with connection.cursor() as cursor:
+    # As installed, with the functions 0238 (#3151) replaced put back.
+    with transaction.atomic(), connection.cursor() as cursor:
+        put_back_0238(cursor)
         cursor.execute(block)
+        transaction.set_rollback(True)
 
 
 def test_a_source_row_the_selection_cannot_read_records_none(

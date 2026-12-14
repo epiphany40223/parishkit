@@ -1,0 +1,9 @@
+{% load i18n %}{% comment %}
+  Why a Ministry leader sees fewer contact details on a Testing rehearsal's
+  requests than on live ones (#3151; reports spec, "Ministry change
+  summary"): one line where the leader looks for them, under the
+  Testing answers notice of Review in bulk and Review one at a time, and in
+  a request page's Contact details.
+  The scoped SQL (frozen migration 0233) applies the rule; Staff and
+  Administrators, whom it does not restrict, never get the line.
+{% endcomment %}<p class="help" data-testing-contacts>{% translate "Contact details the Member hasn't published aren't shown in Testing." %}</p>

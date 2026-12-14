@@ -51,7 +51,7 @@ def test_the_leaders_tabs_open_in_place(page, component_origin):
     assert page.evaluate(ROW_TOP) == top
     # A leader who is not a user links to the import table on Users.
     link = leaders.get_by_role("link", name="Not a user: import on Users")
-    assert link.get_attribute("href") == "/admin/users/#leaders-table"
+    assert link.get_attribute("href") == "/admin/users/?tab=leaders"
     visible(leaders.get_by_text("None in ParishSoft"))
     # A leader with no usable email is named, with no address and no link.
     visible(leaders.get_by_text("No usable email in ParishSoft", exact=True))
@@ -73,7 +73,7 @@ def test_the_leaders_tabs_open_in_place(page, component_origin):
     # There, too, a leader who is not a user is named without a link and
     # their "not a user" links to the import table.
     link = coverage.get_by_role("link", name="Not a user: import on Users").first
-    assert link.get_attribute("href") == "/admin/users/#leaders-table"
+    assert link.get_attribute("href") == "/admin/users/?tab=leaders"
     assert coverage.get_by_role("link", name="Garcia-Lopez, Anastasia").count() == 0
     visible(coverage.get_by_text("No leader is a user").first)
     assert page.evaluate(MARKED) == "kept"

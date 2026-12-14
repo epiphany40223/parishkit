@@ -37,6 +37,7 @@ from parishkit.stewardship.web.content import bounded_text
 
 from .census_review import KeyRebound, bulk_key_for
 from .models import AdditionalInformationItem, AdditionalInformationRevision
+from .open_answers import answers_open
 
 # The worklist's decisions on a request: what each records (follow-up
 # needed, followed up, review decision) and the stages it is offered at
@@ -268,8 +269,9 @@ def decide_information(
     ``versions`` maps each request's id to the version its row showed;
     ``request_key`` is the row's key, or for ``bulk`` the page's bulk key,
     from which each request's own key is derived, so a repeated post
-    records nothing more. Every request must be a live one of
-    ``campaign_id``; they are locked in primary-key order in one work
+    records nothing more. Every request must be one of ``campaign_id`` whose
+    answer may be reviewed now (``open_answers``: live, or the current
+    Testing rehearsal's, #3151); they are locked in primary-key order in one work
     transaction and each is recorded as its own icon would record it. A
     request someone changed first raises ``StaleItem``, a rebound key
     ``KeyRebound``; nothing is saved then. Returns the revisions.
@@ -298,9 +300,9 @@ def decide_information(
             AdditionalInformationItem.objects.select_for_update(of=("self",))
             .select_related("submission")
             .filter(
+                answers_open("submission__"),
                 pk__in=list(versions),
                 submission__campaign_id=campaign_id,
-                submission__mode="live",
             )
             .order_by("pk")
         )

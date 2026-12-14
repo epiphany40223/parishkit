@@ -4597,7 +4597,7 @@ BEGIN
     END IF;
     -- Child guards validate rows that exist. This parent guard also detects a
     -- missing derivation owner, including replacement/withdrawal with no new row.
-    IF NEW.answers->'family' ? 'home_address' THEN
+    IF NEW.answers->'family' OPERATOR(pg_catalog.?) 'home_address' THEN
         FOR answer IN
             SELECT 'family' AS entity, family.family_duid::text AS identity,
                    field.key AS field, field.value AS value
@@ -4876,7 +4876,7 @@ BEGIN
             END IF;
             -- Source removal is not withdrawal of independent terminal work.
             IF prior.entity_kind='member' AND prior.field IN ('moved_household','deceased_status','death_date') THEN
-                IF NOT (NEW.answers->'members' ? prior.entity_key) THEN CONTINUE; END IF;
+                IF NOT (NEW.answers->'members' OPERATOR(pg_catalog.?) prior.entity_key) THEN CONTINUE; END IF;
                 IF prior.field='death_date'
                    AND coalesce(NEW.answers#>ARRAY['members',prior.entity_key,'death_date'],'null'::jsonb)='null'::jsonb
                    AND (SELECT proposal.execution FROM public.stewardship_proposed_change proposal
@@ -4894,17 +4894,24 @@ BEGIN
             RAISE EXCEPTION 'New census response must reconcile earlier census work' USING ERRCODE='23514';
         END LOOP;
     END IF;
-    IF NEW.mode='live' THEN
+    -- Additional information, among the answers this response belongs to:
+    -- live ones, or its own Testing rehearsal's (#3151).
+    BEGIN
         SELECT answers->>'additional_information' INTO latest_text
-        FROM public.stewardship_submission WHERE family_id=NEW.family_id AND mode='live'
+        FROM public.stewardship_submission WHERE family_id=NEW.family_id AND mode=NEW.mode
+          AND rehearsal_epoch_id IS NOT DISTINCT FROM NEW.rehearsal_epoch_id
         ORDER BY family_version DESC LIMIT 1;
         IF (SELECT count(*) FROM public.stewardship_additional_information item
             JOIN public.stewardship_submission response ON response.id=item.submission_id
-            WHERE response.family_id=NEW.family_id AND item.disposition='current_actionable')
+            WHERE response.family_id=NEW.family_id AND item.disposition='current_actionable'
+              AND response.mode=NEW.mode
+              AND response.rehearsal_epoch_id IS NOT DISTINCT FROM NEW.rehearsal_epoch_id)
             <> (CASE WHEN latest_text='' THEN 0 ELSE 1 END)
            OR EXISTS (SELECT 1 FROM public.stewardship_additional_information item
                JOIN public.stewardship_submission response ON response.id=item.submission_id
                WHERE response.family_id=NEW.family_id AND item.disposition='current_actionable'
+                 AND response.mode=NEW.mode
+                 AND response.rehearsal_epoch_id IS NOT DISTINCT FROM NEW.rehearsal_epoch_id
                  AND item.text IS DISTINCT FROM latest_text)
            OR (NEW.answers->>'additional_information'<>''
                AND NEW.answers->>'additional_information' IS DISTINCT FROM (
@@ -4912,10 +4919,22 @@ BEGIN
                    WHERE id=NEW.prior_submission_id)
                AND NOT EXISTS (SELECT 1 FROM public.stewardship_additional_information
                    WHERE submission_id=NEW.id)) THEN
-            RAISE EXCEPTION 'Live response requires atomic follow-up derivation' USING ERRCODE='23514';
+            RAISE EXCEPTION 'Response requires atomic follow-up derivation' USING ERRCODE='23514';
         END IF;
         SELECT answers->>'additional_information' INTO prior_text
         FROM public.stewardship_submission WHERE id=NEW.prior_submission_id;
+        -- A Testing response from before migration 0238 made no request:
+        -- while its Family's rehearsal has none, its text reads as none, so
+        -- the Family's next response makes the request
+        -- (responses/followup.py derives the same).
+        IF NEW.mode='test' AND NOT EXISTS (
+            SELECT 1 FROM public.stewardship_additional_information item
+            JOIN public.stewardship_submission history ON history.id=item.submission_id
+            WHERE history.family_id=NEW.family_id AND history.mode=NEW.mode
+              AND history.rehearsal_epoch_id IS NOT DISTINCT FROM NEW.rehearsal_epoch_id
+              AND history.family_version<NEW.family_version) THEN
+            prior_text := '';
+        END IF;
         IF NEW.answers->>'additional_information'=coalesce(prior_text,'') THEN
             IF EXISTS (SELECT 1 FROM public.stewardship_additional_information WHERE submission_id=NEW.id) THEN
                 RAISE EXCEPTION 'Repeated text must preserve existing follow-up history' USING ERRCODE='23514';
@@ -4927,7 +4946,8 @@ BEGIN
             FROM public.stewardship_additional_information item
             JOIN public.stewardship_submission history ON history.id=item.submission_id
             JOIN public.stewardship_submission previous ON previous.id=NEW.prior_submission_id
-            WHERE history.family_id=NEW.family_id AND history.mode='live'
+            WHERE history.family_id=NEW.family_id AND history.mode=NEW.mode
+              AND history.rehearsal_epoch_id IS NOT DISTINCT FROM NEW.rehearsal_epoch_id
               AND history.family_version<=previous.family_version
             ORDER BY history.family_version DESC LIMIT 1;
             SELECT id INTO replacement_id FROM public.stewardship_additional_information WHERE submission_id=NEW.id;
@@ -4938,7 +4958,7 @@ BEGIN
                 RAISE EXCEPTION 'Follow-up replacement requires exact linked history' USING ERRCODE='23514';
             END IF;
         END IF;
-    END IF;
+    END;
     RETURN NULL;
 END;
 $$;
@@ -5014,8 +5034,8 @@ BEGIN
                 'prefix','first_name','middle_name','last_name','suffix','nickname','maiden_name',
                 'birth_date','gender','email','home_phone','mobile_phone','work_phone','marital_status','language',
                 'moved_household','deceased_status','death_date')
-               AND (response.answers->'members') ? NEW.entity_key
-               AND (response.answers#>ARRAY['members',NEW.entity_key]) ? NEW.field THEN
+               AND (response.answers->'members') OPERATOR(pg_catalog.?) NEW.entity_key
+               AND (response.answers#>ARRAY['members',NEW.entity_key]) OPERATOR(pg_catalog.?) NEW.field THEN
                 expected_submitted := response.answers#>ARRAY['members',NEW.entity_key,NEW.field];
                 IF NEW.field='death_date' AND expected_submitted='null'::jsonb THEN
                     RAISE EXCEPTION 'Omitted terminal date cannot request source clearing' USING ERRCODE='23514';
@@ -5032,7 +5052,7 @@ BEGIN
                 source_field := public.stewardship_response_field_source_v1(
                     response.validation_source_id,response.family_id,NEW.entity_key,NEW.field);
             ELSIF NEW.entity_kind='proposed_member' AND NEW.field='new_member'
-                  AND (response.answers->'proposed_members') ? NEW.entity_key THEN
+                  AND (response.answers->'proposed_members') OPERATOR(pg_catalog.?) NEW.entity_key THEN
                 expected_submitted := response.answers#>ARRAY['proposed_members',NEW.entity_key];
                 expected_handling := 'manual';
                 source_field := jsonb_build_object('available',false,'value',NULL);
@@ -5579,9 +5599,9 @@ BEGIN
             END IF;
         END IF;
     ELSIF TG_TABLE_NAME='stewardship_additional_information' THEN
-        IF response.mode <> 'live' OR NEW.text IS DISTINCT FROM response.answers->>'additional_information'
+        IF NEW.text IS DISTINCT FROM response.answers->>'additional_information'
             OR length(NEW.text)>5000 OR btrim(NEW.text)='' THEN
-            RAISE EXCEPTION 'Follow-up requires live submitted text' USING ERRCODE='23514';
+            RAISE EXCEPTION 'Follow-up requires the submitted text' USING ERRCODE='23514';
         END IF;
         IF TG_OP='UPDATE' AND (
             (to_jsonb(NEW)-ARRAY['disposition','replacement_id','follow_up_needed','followed_up_at','version','updated_at'])
@@ -5687,7 +5707,8 @@ BEGIN
             JOIN public.stewardship_submission later ON later.id=successor.submission_id
             JOIN public.stewardship_submission earlier ON earlier.id=NEW.submission_id
             WHERE successor.id=actual.replacement_id AND later.family_id=earlier.family_id
-              AND later.mode='live' AND earlier.mode='live'
+              AND later.mode=earlier.mode
+              AND later.rehearsal_epoch_id IS NOT DISTINCT FROM earlier.rehearsal_epoch_id
               AND later.family_version>earlier.family_version
         ) THEN
             RAISE EXCEPTION 'Follow-up replacement has incompatible provenance' USING ERRCODE='23514';
@@ -5695,8 +5716,10 @@ BEGIN
         IF actual.disposition='current_actionable' AND (
             SELECT count(*) FROM public.stewardship_additional_information item
             JOIN public.stewardship_submission response ON response.id=item.submission_id
-            WHERE item.disposition='current_actionable' AND response.family_id=(
-                SELECT family_id FROM public.stewardship_submission WHERE id=NEW.submission_id)
+            JOIN public.stewardship_submission own ON own.id=NEW.submission_id
+            WHERE item.disposition='current_actionable' AND response.family_id=own.family_id
+              AND response.mode=own.mode
+              AND response.rehearsal_epoch_id IS NOT DISTINCT FROM own.rehearsal_epoch_id
         ) <> 1 THEN
             RAISE EXCEPTION 'Family has multiple actionable follow-up items' USING ERRCODE='23514';
         END IF;
@@ -6027,28 +6050,33 @@ BEGIN
     group_name := CASE WHEN NEW.entity_kind='member' THEN 'members' ELSE 'proposed_members' END;
     IF TG_OP='INSERT' AND NEW.parish_added THEN
         -- A request the parish added (#1684): a current Staff member or
-        -- Administrator, on the Family's latest live response in a campaign
-        -- that admits edits, for a Member that response lists and a Ministry
+        -- Administrator, on the Family's latest response among the live ones
+        -- or the open rehearsal's (#3151), in a campaign that admits edits, for a Member that response lists and a Ministry
         -- the campaign asks about, open and unworked (its Accept follows as
         -- a revision), with no current request for that Member and
         -- Ministry. It may name the same Member's ignored request it was
         -- added in place of.
-        IF current_user<>'pk_stewardship_web' OR response.mode<>'live'
+        IF current_user<>'pk_stewardship_web'
+           OR NOT public.stewardship_answers_open_v1(response.rehearsal_epoch_id,response.campaign_id)
            OR NOT coalesce((public.stewardship_ministry_scope_v1(NEW.actor_id)->'operational')
                ='true'::jsonb,false)
            OR NOT public.stewardship_export_admitted_v1(response.campaign_id,true)
            OR EXISTS (SELECT 1 FROM public.stewardship_submission newer
                WHERE newer.family_id=response.family_id AND newer.campaign_id=response.campaign_id
-                 AND newer.mode='live' AND newer.family_version>response.family_version)
-           OR NEW.entity_kind<>'member' OR NOT ((response.answers->'members') ? NEW.entity_key)
+                 AND newer.mode=response.mode
+                 AND newer.rehearsal_epoch_id IS NOT DISTINCT FROM response.rehearsal_epoch_id
+                 AND newer.family_version>response.family_version)
+           OR NEW.entity_kind<>'member' OR NOT ((response.answers->'members') OPERATOR(pg_catalog.?) NEW.entity_key)
            OR NOT EXISTS (SELECT 1 FROM public.stewardship_campaign c
                JOIN public.stewardship_campaign_configuration cc ON cc.id=c.active_configuration_id
                WHERE c.id=response.campaign_id
-                 AND cc.values->'ministry_duids' @> to_jsonb(NEW.ministry_duid))
+                 AND cc.values->'ministry_duids' OPERATOR(pg_catalog.@>) to_jsonb(NEW.ministry_duid))
            OR EXISTS (SELECT 1 FROM public.stewardship_ministry_request current_request
                JOIN public.stewardship_submission history ON history.id=current_request.submission_id
                WHERE history.family_id=response.family_id AND history.campaign_id=response.campaign_id
-                 AND history.mode='live' AND current_request.entity_kind=NEW.entity_kind
+                 AND history.mode=response.mode
+                 AND history.rehearsal_epoch_id IS NOT DISTINCT FROM response.rehearsal_epoch_id
+                 AND current_request.entity_kind=NEW.entity_kind
                  AND current_request.entity_key=NEW.entity_key
                  -- A request holds its Family's Ministry and its Edit's:
                  -- Back to review can return it to the first.
@@ -6066,7 +6094,8 @@ BEGIN
             SELECT r.* INTO replaced FROM public.stewardship_ministry_request r
                 JOIN public.stewardship_submission history ON history.id=r.submission_id
                 WHERE r.id=NEW.added_in_place_of_id AND history.family_id=response.family_id
-                  AND history.campaign_id=response.campaign_id AND history.mode='live';
+                  AND history.campaign_id=response.campaign_id AND history.mode=response.mode
+                  AND history.rehearsal_epoch_id IS NOT DISTINCT FROM response.rehearsal_epoch_id;
             IF replaced.id IS NULL OR replaced.entity_kind<>NEW.entity_kind
                OR replaced.entity_key<>NEW.entity_key
                OR NOT (replaced.state='closed_no_response'
@@ -6082,7 +6111,7 @@ BEGIN
                        WHERE id=response.baseline_id AND state='open')
            OR NEW.actor_id IS DISTINCT FROM response.family_id OR NEW.version<>1
            OR NOT coalesce(response.answers#>ARRAY['ministries',group_name,NEW.entity_key,NEW.action]
-                           @> to_jsonb(NEW.ministry_duid),false)
+                           OPERATOR(pg_catalog.@>) to_jsonb(NEW.ministry_duid),false)
            OR NEW.superseded_by_id IS NOT NULL OR NEW.outcome IS NOT NULL
            OR NEW.resolved_at IS NOT NULL OR NEW.resolution_source_id IS NOT NULL
            OR NEW.reviewed_ministry_duid IS NOT NULL OR NEW.added_in_place_of_id IS NOT NULL THEN
@@ -6182,7 +6211,7 @@ BEGIN
            OR NEW.reviewed_ministry_duid IS NOT NULL
            OR NOT public.stewardship_response_ministry_visible_v1(
                later.validation_source_id,later.configuration_id,later.campaign_id,NEW.ministry_duid)
-           OR (NEW.entity_kind='member' AND NOT ((later.answers->'members') ? NEW.entity_key))
+           OR (NEW.entity_kind='member' AND NOT ((later.answers->'members') OPERATOR(pg_catalog.?) NEW.entity_key))
            OR (NEW.entity_kind='proposed_member' AND NOT
                public.stewardship_ministry_proposed_scope_v1(later,NEW.entity_key)) THEN
             RAISE EXCEPTION 'Ministry replacement requires an informed new final response' USING ERRCODE='23514';
@@ -6194,8 +6223,8 @@ BEGIN
                   IS DISTINCT FROM ROW(NEW.entity_kind,NEW.entity_key,NEW.ministry_duid) THEN
                 RAISE EXCEPTION 'Ministry successor must have the exact new response identity' USING ERRCODE='23514';
             END IF;
-        ELSIF coalesce(later.answers#>ARRAY['ministries',group_name,NEW.entity_key,'join'] @> to_jsonb(NEW.ministry_duid),false)
-           OR coalesce(later.answers#>ARRAY['ministries',group_name,NEW.entity_key,'leave'] @> to_jsonb(NEW.ministry_duid),false) THEN
+        ELSIF coalesce(later.answers#>ARRAY['ministries',group_name,NEW.entity_key,'join'] OPERATOR(pg_catalog.@>) to_jsonb(NEW.ministry_duid),false)
+           OR coalesce(later.answers#>ARRAY['ministries',group_name,NEW.entity_key,'leave'] OPERATOR(pg_catalog.@>) to_jsonb(NEW.ministry_duid),false) THEN
             RAISE EXCEPTION 'Selected Ministry intent cannot be cancelled' USING ERRCODE='23514';
         END IF;
         -- A decided request the Family replaced or withdrew keeps no outcome

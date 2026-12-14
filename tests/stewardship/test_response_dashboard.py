@@ -249,31 +249,40 @@ def test_population_tiles_follow_families_counted():
     )
 
 
-def test_testing_view_shows_the_rehearsal_stages_only():
-    """The Summary's Families by stage row shows the rehearsal; the
-    Population row, the Families counted choice and the Production panels
-    are left out with one line saying why (#1537, #2324)."""
+def test_testing_view_shows_the_rehearsal_in_every_figure():
+    """A rehearsal's page has every part a Production one has, under its
+    notice (#3151): both tile rows, the Families counted choice, the daily
+    chart and the export, whose form names the rehearsal and the population
+    it showed, since no calculation is stored for one."""
     page = render(testing=True)
     assert "never counted in Production" in page
-    assert 'aria-label="Families by stage"' in page and "data-chart=" not in page
-    assert 'aria-label="Population"' not in page
-    assert re.findall(r'data-stat="(\w+)"', page) == SUMMARY_KEYS[5:]
-    assert "Data as of" not in page and "participation-scope" not in page
-    reason = (
-        '<p id="production-only">Population statistics, daily participation and '
-        "the export count Production responses only, so they are shown once "
-        "this site is in Production mode.</p>"
-    )
-    assert reason in page
-    for gone in ("participation-chart", "export-format", "Choose Production"):
-        assert gone not in page
-    # A rehearsal that ended while the page was read: nothing to show.
+    assert 'aria-label="Families by stage"' in page and "data-chart=" in page
+    assert 'aria-label="Population"' in page and "Data as of" in page
+    assert re.findall(r'data-stat="(\w+)"', page) == SUMMARY_KEYS
+    assert 'id="participation-scope"' in page and "production-only" not in page
+    form = page[page.index('<form id="participation-download"') :].split("</form>")[0]
+    assert f'name="rehearsal" value="{UUID(int=11)}"' in form
+    assert 'name="scope" value="current"' in form and "fact_set_id" not in form
+    live = render()
+    assert 'name="fact_set_id"' in live and 'name="rehearsal"' not in live
+    assert "never counted in Production" not in live
+    # A rehearsal that ended while the page was read: no stage to show.
     empty = render(None, None, testing=True)
-    assert "no Testing responses to show." in empty and reason in empty
-    assert "stat-tile" not in empty and "data-chart=" not in empty
+    assert "no Testing responses to show." in empty
     assert "never counted in Production" not in empty
-    # Production never says it.
-    assert 'id="production-only"' not in render()
+
+
+def test_a_testing_page_without_figures_asks_for_a_reload():
+    """Nothing calculates a rehearsal's figures in the background, so a page
+    that could not read them never says they appear by themselves (#3151)."""
+    with using("us_long"):
+        page = render_to_string(
+            "stewardship/response-dashboard.html",
+            page_context(testing=True, read=False)
+            | {"participation_unavailable": True, "participation_cause": "facts"},
+        )
+    assert "Reload the page to try again." in page
+    assert "by themselves" not in page and "data-live-status" not in page
 
 
 def test_page_draws_no_funnel_chart():
@@ -324,10 +333,9 @@ def test_unreadable_statistics_leave_the_stages_and_say_so():
     themselves: the slow figures status sits after the line, which never
     tells the reader to reload (#1586)."""
     context = (
-        page_context(testing=True)
+        page_context(read=False)
         | {
             "query": ReportQuery(),
-            "testing": False,
             "participation_unavailable": True,
         }
         | figures_status("dashboard", "historical", None, False, retry=True)
