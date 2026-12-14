@@ -113,7 +113,7 @@ def calendar_sends(previous, campaign, summary, now, names=None):
 
 
 # Report email sends are listed up to this long after the campaign's last
-# day: a report may repeat until the campaign is archived, an open end.
+# day: a report may repeat until the site is taken down, an open end.
 REPORT_HORIZON = timedelta(days=62)
 # Every send a report made is listed (``report_sends`` keeps a page's worth
 # by default); a report sends at most daily, so this bounds nothing real.
