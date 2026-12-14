@@ -38,7 +38,12 @@ ICONS = {"warning": "i-warning", "danger": "i-error"}
 NOTICE = """(selector) => {
   const notices = [...document.querySelectorAll(selector)]
     .filter((n) => n.checkVisibility());
-  if (notices.length !== 1) return {count: notices.length};
+  // Not one: name each notice found, so a failure says which they were.
+  const named = (n) => n.className + ': '
+    + n.textContent.trim().replace(/\\s+/g, ' ').slice(0, 80);
+  if (notices.length !== 1) {
+    return {count: notices.length, found: notices.map(named)};
+  }
   const notice = notices[0];
   const icon = notice.querySelector(':scope > svg.icon');
   const body = notice.querySelector(':scope > .notice-body');
@@ -166,13 +171,15 @@ def test_a_late_refresh_is_the_warning_notice_on_the_converted_settings_page(
         page, component_origin, INTEGRATION_LATE, width=width, scheme=scheme
     )
     styled(page)
-    # The page's key status line is a notice too (A8 slice 5), so read the
-    # refresh block's warning by its level.
-    notice = read(page, "main .notice-warning")
+    # The signed-in page's Testing mode banner is a warning notice too, in
+    # the page-wide notices (data-admin-chrome) at the top of main, so read
+    # the page's own warning: the refresh block's, outside that region.
+    own = "main .notice-warning:not([data-admin-chrome], [data-admin-chrome] *)"
+    notice = read(page, own)
     assert notice["classes"].split()[:2] == ["notice", "notice-warning"]
     assert (notice["role"], notice["icon"]) == ("status", "i-warning")
     assert notice["beside"], notice
-    late = page.locator("main .notice-warning")
+    late = page.locator(own)
     assert "is 120 minutes late." in late.inner_text()
     visible(late.get_by_role("button", name="Run a full refresh now"))
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
