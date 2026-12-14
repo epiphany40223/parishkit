@@ -6,7 +6,7 @@ binds to that same root and rechecks the current campaign, revision and
 Testing epoch, and an obsolete preparation may only cancel itself. Unlike a
 digest, a campaign has up to 20 report emails, so a preparation names its
 definition, and a report may send before its campaign starts and after it
-closes, until it is archived.
+closes, until the site is taken down (stored as `until: archive`).
 
 Nothing allocates a preparation until the conversion compiles the producer
 into the scheduler and admits ``report`` schedules.
@@ -56,7 +56,7 @@ def report_held(campaign_id, scope, *, gated, catching_up):
 
     The Python copy of ``stewardship_report_email_scope_v1``: unlike the
     digests' planning window, a report may send before its campaign starts
-    and after it closes, until it is archived (decision 9), so only the
+    and after it closes, until the site is taken down (decision 9), so only the
     lifecycle state, the restore review, the work gate and Production's
     activation catch-up hold it; the go-live gate and the Testing epoch are
     checked with the credentials (``_planning_epoch``). ``gated`` and

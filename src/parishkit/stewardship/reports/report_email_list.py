@@ -113,7 +113,7 @@ UNTIL_LABELS = {
     "campaign_end": _("until the campaign's last day"),
     "day_after_campaign_end": _("until the day after it ends"),
     "first_send_after_campaign_end": _("until the first send after it ends"),
-    "archive": _("until the campaign is archived"),
+    "archive": _("until the site is taken down"),
 }
 
 

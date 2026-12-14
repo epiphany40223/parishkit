@@ -74,7 +74,7 @@ Administrator's sign-off. Each is referred to below by its number.
 7. **Send now, tests and previews** never move any "since last sent" point.
    Made moot by decision 14: no block keeps one.
 8. **Pause.** A paused report does not catch up when resumed.
-9. **When reports may send.** Any time until the campaign is archived.
+9. **When reports may send.** Any time until the site is taken down.
    Saving a report whose one-time send is after the campaign ends, or whose
    repeating schedule extends past the campaign's end, asks for
    confirmation first.
@@ -357,7 +357,7 @@ is refused at the field; Apply rechecks it against the database clock as
 every schedule review does
 ([#1464](https://github.com/epiphany40223/parishkit/issues/1464)). A
 one-time send may be before the campaign starts, during it or after it ends,
-until the campaign is archived (decision 9). Its slot key is its date.
+until the site is taken down (decision 9). Its slot key is its date.
 While the campaign is a Testing draft, a scheduled report email due before
 the campaign starts waits for the start
 (`report_email_ownership.waits_for_start`,
@@ -379,7 +379,7 @@ with bounds that may follow the campaign's dates:
 - **Until:** the campaign's last day, the day after the campaign's last day
   (the default), the first send after the campaign's last day (for a weekly
   rule, the next chosen weekday after it, one to seven days later), a chosen
-  date, or until the campaign is archived.
+  date, or until the site is taken down.
 
 A bound that follows the campaign's dates moves with them, so changing the
 campaign's dates re-plans the report's sends as it re-plans today's digests
@@ -513,7 +513,7 @@ pauses around one delivery never send it twice.
 
 ### Sends after the campaign ends
 
-Reports may send until the campaign is archived (decision 9). Saving a
+Reports may send until the site is taken down (decision 9). Saving a
 report asks for confirmation first, in the review dialog, when its one-time
 send is after the campaign's last day, or when its repeat rule has any send
 after the campaign's last day that is still ahead (once every such send has
@@ -1169,7 +1169,7 @@ editors on Dates and mail schedules are removed when its editor ships ([delivery
 The page starts with its [page help](../ui-conventions/spec.md#page-help)
 About panel: what a report email is, that each is made of blocks, who can
 receive one, that times are this computer's, that sends continue after the
-campaign ends until it is archived, and that the campaign's other
+campaign ends until the site is taken down, and that the campaign's other
 automatic mail (Family mail, receipts, alerts) is elsewhere.
 
 ### Report list
