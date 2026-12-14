@@ -512,11 +512,16 @@ pages need neither help form.
 - **No page has both forms.** An Admin page, classic or converted, keeps its
   "About this page" panel, under
   [page help](../ui-conventions/spec.md#page-help), until its help topic
-  replaces it. On a converted page the heading's line holds the Help
+  replaces it, in the pull request that gives the page its Help control
+  ([retiring About this page](#retiring-about-this-page)). On a converted
+  page the heading's line holds the Help
   slot, so the panel is the first thing under the page header (only a
   refused form's error summary may come between) instead of sitting
   beside the heading
   ([#2420](https://github.com/epiphany40223/parishkit/issues/2420)).
+- **Five groups** of topics
+  ([UI-R-009](../../ui-conventions/spec.md#help-topics)), as
+  [help topic groups](#help-topic-groups) maps them onto the campaign.
 - **Two audiences, two voices** (Administrator, 2026-12-02,
   [#2420](https://github.com/epiphany40223/parishkit/issues/2420)):
 
@@ -531,38 +536,123 @@ pages need neither help form.
 - **Role-filtered:** a person sees only the topics whose pages they may
   open.
 
+### Help topic groups
+
+Stewardship's topics follow the five groups of
+[UI-R-009](../../ui-conventions/spec.md#help-topics), with the campaign's
+phases as its stages of work and its three Admin roles as its roles
+([#3196](https://github.com/epiphany40223/parishkit/issues/3196)):
+
+| Group | `group` | Topics | Rules |
+|---|---|---|---|
+| Introduction | `intro` | How Stewardship works (`getting-started`), concept topics such as how an answer reaches ParishSoft (`review-work`), and the glossary | `phase: any` |
+| The campaign year | `phase` | Before, During and After the campaign, each a guide; and topics for a task that spans pages, such as using the review lists (`review-lists`) | `phase` is `before`, `during` or `after`. Each phase has one guide, the topic with `steps`, which ends with a `## Common problems {#problems}` section |
+| By role | `role` | For Administrators, For Staff, For Ministry leaders | One topic for each role. The role it is for is the one of its `roles` with the fewest rights; `phase: any` |
+| Questions | `faq` | Questions (church staff and Ministry leaders) and Questions for IT staff | `phase: any`. Each `##` heading is a question that ends in `?` |
+| Page help | `page` | Every topic of one or more Admin pages | `pages` names at least one page |
+
+- **`group` is a required front matter field,** one of `intro`, `phase`,
+  `role`, `faq` and `page`. A topic has a non-empty `pages` exactly when
+  its group is `page` (as in
+  [UI-R-009](../../ui-conventions/spec.md#help-topics)); a topic of any
+  group may still link a page in its text. The help centre places topics by their group and phase, not by a
+  fixed list of topic names in its code; the glossary stays the topic
+  named `glossary`.
+- **A page's section.** A `pages` entry may end in the anchor of one of
+  the topic's `##` headings, such as `go_live_confirm#confirm`, for a topic
+  of several pages: that page's Help opens the topic there. Without one,
+  the page's Help opens the topic at its top.
+- **A question** is a `##` heading that ends in `?`, with its anchor,
+  perhaps kept to some roles as any section may be. Its answer is at most
+  two short paragraphs, about 60 words, and links (`help:`) at
+  least one topic section that says more. It never restates that section.
+- **Voices.** Each topic keeps one audience and its voice (above), so
+  there are two question topics, one for each audience. The introduction,
+  the guides and the role topics are written for church staff and
+  Ministry leaders, and send IT work to IT topics through Ask IT callouts.
+- **Diagrams** wait for the decision on
+  [#3016](https://github.com/epiphany40223/parishkit/issues/3016). Until
+  then a topic holds no image, and a flow is a numbered list.
+
+**Cross-links**, as [UI-R-009](../../ui-conventions/spec.md#help-topics)
+asks, for Stewardship's topics:
+
+- A page topic ends with `## Related {#related}`, which links at least one
+  topic of the first three groups other than the glossary. That is usually
+  the step of its phase's guide; a topic of `phase: any` links an
+  introduction or role topic.
+- In the rules below, a topic links a page topic when it has a `help:`
+  link to it, or a `page:` link to one of its pages.
+- The topics of the first three groups together link every page topic.
+- How Stewardship works links each guide and each role topic.
+- Each role topic links each guide its role reads. For Staff
+  links every page topic that Staff read, and For Ministry leaders every
+  page topic that Ministry leaders read; For Administrators links the
+  guides and the first IT topics, System health, Integrations and Users.
+- A guide's Common problems section links at least one question or page
+  topic section.
+- A link counts for a rule only for the readers who may follow it.
+- `test_admin_help_topics.py` checks these rules once groups 1 to 4 are
+  written. The pull request help check
+  ([keeping help accurate](#keeping-help-accurate)) is unchanged: a topic
+  of the first four groups names no page, so it covers only its `covers`
+  and `specs`.
+
 ### The help centre
 
 `/admin/help/` (**Help** in the sidebar's foot) and a page for each topic,
 `/admin/help/<topic>/`
 ([#2614](https://github.com/epiphany40223/parishkit/issues/2614)), both
 [converted pages](#which-pages-this-governs) from the start, laid out as
-the approved [help-centre mockup](prototypes/admin-help-centre.html):
+the approved [help-centre mockup](prototypes/admin-help-centre.html). The
+mockup predates the [topic groups](#help-topic-groups): By role and
+Questions use the same family components as the parts it shows.
 
-- **In order:** search, Getting started, Topics, For Ministry leaders and
-  Glossary. A Ministry leader's own guide comes before Topics. A part with
-  nothing for the reader's role is left out.
-- **Getting started** links the overview, then shows Before, During and After
+- **In order:** search, Getting started (the introduction and the campaign
+  year), By role, Questions, Page help and Glossary: the groups' order,
+  except that the glossary, an introduction topic, comes last as a
+  reference part of its own
+  ([UI-R-009](../../ui-conventions/spec.md#help-topics)). A
+  line of links under the page heading jumps to each part. A part with
+  nothing for the reader's role is left out, and so is its link.
+- **Getting started** lists the introduction's topics other than the
+  glossary, How Stewardship works first, then shows Before, During and After
   the campaign, each listing the sections of its guide. A step may have a line
   about it, and one with an Ask IT callout is marked **IT staff** when the
-  callout links an IT topic, or **Ask IT**. The campaign's phase
+  callout links an IT topic, or **Ask IT**. Each phase ends with a link to
+  its guide's Common problems. The help centre makes a step of every
+  headed section of a guide (`_guide` in `help/centre.py`), so it must
+  leave Common problems out of the steps, or it shows twice. The campaign's phase
   is marked **You are here** from its state: draft or scheduled is before,
   active is during, closed or archived is after. Any other state (a purge,
   even one Home still counts as closed), or no current campaign, marks none.
-- **Topics** are under their audience, with its label, then under the menu
+- **By role** lists the role topics the reader sees, the reader's own role
+  first, each with its sections as steps, as the Ministry leaders' guide
+  was shown before the groups. A Ministry leader sees only For Ministry
+  leaders.
+- **Questions** lists each question the reader sees, under its audience's
+  label, linking its answer.
+- **Page help** (called Topics before the groups) lists the page topics
+  under their audience, with its label, then under the menu
   group of the first of their pages the reader may open. A topic's own page
   has its audience's label, or **For Administrators** when it is a staff topic
   that only Administrators read.
 - **The audience filter** (Everyone, Staff and Ministry leaders, IT staff) is
-  beside the Topics heading for a reader with topics for both audiences. It
-  chooses among the topics the page already shows this reader, works with the
-  search, and is kept only for the page. The topics' panels keep their height
+  beside the search for a reader with items of both audiences. It chooses
+  among the questions and page topics the page already shows this reader;
+  the guides and role topics, written for church staff and Ministry
+  leaders, stay. It works with the
+  search, and is kept only for the page. The parts keep their height
   and width, so nothing moves.
 - **Glossary** terms say which of the reader's topics use them.
+- **A topic's own page** ends with **Linked from**: the topics this reader
+  sees that link to it, by group. The help panel leaves it out (as in
+  [UI-R-009](../../ui-conventions/spec.md#help-topics)).
 - **Search** runs in the browser on what the page already shows this reader.
   Every word typed, or its singular or plural, must start a word of an item's
   title, summary or text, of a heading over it, or of its guide's summary or
-  introduction. The page keeps its height while a search is on, so nothing
+  introduction; a question is an item. The page keeps its height while a
+  search is on, so nothing
   moves under the pointer, and a status line whose place is kept says how many
   match. A glossary term's link to a term the search hides ends the search.
 - **A topic's link to a page** is greyed out, with the menu's reason, while
@@ -651,6 +741,87 @@ emails at the next mail window", so:
   catch, such as a number or limit quoted in help that lives in
   configuration, add a guard for that kind rather than relying on the audit
   again.
+
+### Retiring About this page
+
+The Admin portal's "About this page" panels go, page by page, once each
+page's topic says what its panel says (Administrator, 2026-12-14,
+[#3196](https://github.com/epiphany40223/parishkit/issues/3196);
+[UI-R-005](../../ui-conventions/spec.md#pages-and-navigation)). The Help
+control and panel on Admin pages come first (part of
+[#2420](https://github.com/epiphany40223/parishkit/issues/2420), on the
+shared panel of
+[#2616](https://github.com/epiphany40223/parishkit/issues/2616)).
+
+- **In batches,** each a pull request of related pages with the
+  Administrator's look on a local deployment, Staff and Ministry leader
+  pages first. #3196 keeps the batch order.
+- **For each page,** in its batch's pull request:
+  1. Compare the panel with the page's topic, and with the topics that
+     topic links.
+  2. Put into a topic everything in the panel that is still true and that
+     a reader needs: the page's topic, or a question, a guide or the
+     glossary when other pages say it too.
+  3. Leave out what is out of date, such as how the page worked before a
+     change, and what only repeats what the page shows.
+  4. Keep on the page what is data, such as a ParishSoft data date, the
+     campaign's dates or the names a placeholder may use: as the page's
+     data line, a help line or a toggletip
+     ([UI-R-005](../../ui-conventions/spec.md#pages-and-navigation)). A
+     caution stays beside its control, as
+     [page help](../ui-conventions/spec.md#page-help) asks.
+  5. Give the page its Help control and delete its panel.
+  6. Update the page's lines in its feature spec that point at the panel,
+     such as the [Admin portal spec](../admin-portal/spec.md)'s "its About
+     this page explains …" lines, to name the page's topic instead.
+- **A ledger.** The pull request's description lists each point
+  of each panel it removes, and the topic section it moved to or why it
+  was left out. The independent review checks the ledger against the
+  panels.
+- **No new panel.** A test lists the templates that still draw a panel. It
+  fails for any other template that draws one, and the list may only
+  shrink. The pull request that adds it also rewords the messages in
+  `test_admin_help_guards.py` that tell an author to move text into an
+  About panel (`{% aboutpage %}`), so they name the page's help topic or a
+  field tip instead.
+- **The setup wizard and the restore review** stand outside the page
+  registry and before the help centre's sign-in, so neither has a page
+  topic. The help check lists the setup wizard's templates as no topic's
+  ([keeping help accurate](#keeping-help-accurate)). The restore review
+  (`restore-review.html`) is not in that list: the check counts it as
+  covered by Held emails, whose view module also draws it, though the
+  held-emails topic does not describe it. The Administrator decided on
+  2026-12-14 that both get topics and a Help control: a "Set up
+  Stewardship" topic with a section per step, and a "Restore review"
+  section in Held emails, written for the IT voice. The Help control opens
+  the topic during setup and restore, since topics hold no parish data.
+  Both keep their panels until their batch, which goes last.
+
+### Decisions of 2026-12-14
+
+The Administrator approved the whole help proposal on 2026-12-14
+([#3196](https://github.com/epiphany40223/parishkit/issues/3196)), with the
+recommended answer to each question:
+
+- The setup wizard and the restore review get topics and a Help control,
+  readable during setup and restore (above).
+- The audience filter sits beside the search and filters the Questions and
+  Page help parts; the guides and role topics stay.
+- The help centre's parts are named Getting started, By role, Questions,
+  Page help and Glossary.
+- "Linked from" shows on a topic's own page.
+- Each concept topic (practising in Testing mode, how campaign mail works,
+  Families, codes and links) is written with the first batch that links to
+  it, not all up front.
+- Every rule once marked proposed in this section and in
+  [UI-R-009](../../ui-conventions/spec.md#help-topics) stands.
+- **Then the panel's code goes,** in one pull request after the last
+  panel: the `aboutpage` template tag and its test, the script in
+  `ui-v1.js` that remembers an open panel (the keys it left in browsers are
+  not cleared: they are small and nothing reads them), the panel's rules in
+  `ui-v1.css`, `stewardship-parts.css` and `stewardship-review.css`, the
+  panel's guards and browser checks, and the panel's rules in this spec
+  and in the [Stewardship UX conventions](../ui-conventions/spec.md#page-help).
 
 ## Size of Family pages
 
@@ -770,7 +941,7 @@ code that closes it ships:
 | Field errors with an icon, in the error colour, that name the field | One general message in ordinary text | [#2598](https://github.com/epiphany40223/parishkit/issues/2598) brings the look and the words to today's form first |
 | The wrong-code page keeps the parish's logo and name | It says "Parish campaign", with no logo | [#2597](https://github.com/epiphany40223/parishkit/issues/2597) |
 | The Admin shell and heading line | A two-row header and grouped menu | The foundation is [#2615](https://github.com/epiphany40223/parishkit/issues/2615); pages convert after it |
-| The Help control and panel; no About panel | An About panel on most pages | The panel ships in shared code ([#2616](https://github.com/epiphany40223/parishkit/issues/2616)); [help](#help) moves page by page |
+| The Help control and panel; no About panel | An About panel on most pages | The panel ships in shared code ([#2616](https://github.com/epiphany40223/parishkit/issues/2616)); [help](#help) moves page by page ([retiring About this page](#retiring-about-this-page)) |
 | The toggletip in the family's look: its info icon and colours | The shared script and markup on every page ([#2728](https://github.com/epiphany40223/parishkit/issues/2728)), with an "i" in an accent ring: Stewardship's serif one on classic pages, one from family tokens on converted pages | A classic page does not load the shared `toggletip.css`; a converted page links it, and Stewardship's sheets keep the "i" over it until the family's look comes ([#2420](https://github.com/epiphany40223/parishkit/issues/2420)) |
 | The help centre and its audience filter | None | [#2614](https://github.com/epiphany40223/parishkit/issues/2614); its topics describe today's pages, so their words differ from the sample text |
 | Accept, Edit and Ignore as labelled buttons | Icon buttons | They change as each worklist converts |
@@ -839,7 +1010,7 @@ the ParishKit rule.
 |---|---|---|---|
 | [JavaScript requirement](../ui-conventions/spec.md#javascript-requirement) | UI-R-001 | Nothing | All of it, on Admin pages |
 | [Navigation rules](../ui-conventions/spec.md#navigation-rules), [unavailable menu pages](../ui-conventions/spec.md#unavailable-menu-pages), [not-found pages](../ui-conventions/spec.md#not-found-pages) | UI-R-002, UI-R-003, UI-R-013 | Nothing | The numbered navigation rules, and what each refusal page says |
-| [Page help](../ui-conventions/spec.md#page-help) | UI-R-005, UI-R-006 | About panels and their guards, as [help](#help) topics replace them; the toggletip's look (its behaviour and markup are the [shared toggletip](../../ui-conventions/spec.md#family-components)'s on every page, [#2728](https://github.com/epiphany40223/parishkit/issues/2728)) | Data first, visible cautions, Filters panels, the first-data target, field rows, the one-help-line detail, a floating note that moves nothing |
+| [Page help](../ui-conventions/spec.md#page-help) | UI-R-005, UI-R-006, UI-R-009 | About panels and their guards, as [help](#help) topics replace them ([retiring About this page](#retiring-about-this-page)); the toggletip's look (its behaviour and markup are the [shared toggletip](../../ui-conventions/spec.md#family-components)'s on every page, [#2728](https://github.com/epiphany40223/parishkit/issues/2728)) | Data first, visible cautions, Filters panels, the first-data target, field rows, the one-help-line detail, a floating note that moves nothing |
 | [In-place controls](../ui-conventions/spec.md#in-place-controls), [no layout shift](../ui-conventions/spec.md#no-layout-shift), [pages that update themselves](../ui-conventions/spec.md#pages-that-update-themselves) | UI-R-010, UI-R-011, UI-R-012 | Nothing | Their detail, with the [exceptions](#exceptions) |
 | [Prerequisite gates](../ui-conventions/spec.md#prerequisite-gates), [conditional fields](../ui-conventions/spec.md#conditional-fields), [field errors](../ui-conventions/spec.md#field-errors-and-live-checks) | UI-R-013, UI-R-014, UI-R-015 | The error style, for the family's | Their behaviour; [exceptions](#exceptions) |
 | [Review, Apply and Change status](../ui-conventions/spec.md#review-apply-and-change-status), [review dialog](../ui-conventions/spec.md#review-dialog) | UI-R-016 leaves this to the product | Nothing | Both sections |

@@ -3720,8 +3720,10 @@ moves into the rule above when it lands.
 ### Page help
 
 **Rule.** Help is plain language for a mid-level IT administrator: a page
-leads with its data; explanation sits in the "About this page" panel and in
-field tips, with only short visible text. **Why.** Staff come to a page to do
+leads with its data; explanation sits in the page's help topic
+([UI-R-009](../../ui-conventions/spec.md#help-topics)), or in its "About
+this page" panel until the topic replaces it, and in field tips, with only
+short visible text. **Why.** Staff come to a page to do
 a task; long visible prose pushes the data below the fold and is skipped.
 **Shared code.** The `{% aboutpage %}` template tag, the field toggletip
 (`field-tip.html`) and every other "i" (`components/toggletip.html`), which
@@ -3731,7 +3733,11 @@ script ([#2728](https://github.com/epiphany40223/parishkit/issues/2728));
 `test_admin_help_guards.py`. **Precedent.** #227.
 
 A page keeps its "About this page" panel until a help topic replaces it
-([help](../ui/spec.md#help)).
+([help](../ui/spec.md#help)). The panels are being retired: no page gains
+one, and the rules below about the panel hold only for the pages that still
+have one
+([retiring About this page](../ui/spec.md#retiring-about-this-page),
+[#3196](https://github.com/epiphany40223/parishkit/issues/3196)).
 
 Admin pages put the page's data first and keep explanation one deliberate
 click away, without removing any of it. A page leads with its heading, its own
@@ -3766,7 +3772,9 @@ scrollbar's space, so a centred page never moves sideways); opened, the help
 appears on its own full-width line below. Only that open choice is
 stored in the browser, and closing the panel removes it; with nothing stored
 the panel starts closed and opens with a click or the keyboard. Help under a field is a short hint; longer
-field explanations belong in the About panel or a click-to-open field tip,
+field explanations belong in the page's help topic
+([UI-R-009](../../ui-conventions/spec.md#help-topics)), or its About panel
+until the topic replaces it, or in a click-to-open field tip,
 never in hover-only tooltips, which touch and keyboard users cannot reach.
 
 Admin pages are laid out for a laptop screen: compact headings, panels,
