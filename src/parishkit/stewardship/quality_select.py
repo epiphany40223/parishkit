@@ -153,9 +153,10 @@ reads only paths in the PostgreSQL group and no test-tree Python file, so
 a helper a database test runs by path (a subprocess script, say), or a
 file it reads that the group rules leave out, looks unreachable to them.
 ``carriers_only`` therefore refuses every changed path that the database
-tests' modules or a test-tree helper name, test-tree helpers outside the
-browser tree, the database tests' own modules, deleted test-tree Python
-and symlinks (``path_refusals``). A quoted or unprintable path keeps
+tests' modules or a test-tree helper name in code, test-tree helpers
+outside the browser tree or that the database tests load, test modules
+they load by a name or path the import graph does not record, deleted
+test-tree Python and symlinks (``path_refusals``). A quoted or unprintable path keeps
 every job too. Any doubt, error or other decision runs every job, and
 pushes and dispatches never apply it: full runs and release evidence
 still run every test.
@@ -889,10 +890,14 @@ def _refined(path, reach):
     found = reach(path)
     if found is None:
         return None, f"cannot trace which test modules import {path}"
-    shared = sorted(item for item in found if _shared(item))
-    if shared:
-        return None, f"{path} is imported by shared test code {shared[0]}"
+    if shared := _first_shared(found):
+        return None, f"{path} is imported by shared test code {shared}"
     return {item for item in found if _matches(item, DATABASE_TEST_FILES)}, None
+
+
+def _first_shared(importers):
+    """The first shared test code (``_shared``) among ``importers``, or None."""
+    return next((item for item in sorted(importers) if _shared(item)), None)
 
 
 def _data_file(path):
@@ -1435,6 +1440,13 @@ def select(
             dependents = importers(path)
             if dependents is None:
                 return None, f"cannot trace which test modules import {path}"
+            # As _refined does for any other test module: a conftest or a
+            # shared builder importing it feeds tests coverage cannot name
+            # (#3159 reviews). An untraceable one (deleted) is left to
+            # importers and the path check.
+            users = reach(path) if reach is not None else None
+            if users and (shared := _first_shared(users)):
+                return None, f"{path} is imported by shared test code {shared}"
             changed |= {path, *dependents}
         elif reach is not None and _test_code(path):
             dependents, reason = _refined(path, reach)
@@ -3974,7 +3986,7 @@ def decide_shadow(root, directory, count, tool=None, own=False, base_ref=None):
         base, pair, mine, on_base, prefix = own_pass()
         if mine is not None:
             listed = [path for path in mine if path]
-            refused = path_refusals(root, listed, database)
+            refused = path_refusals(root, listed, database, reach)
     except Exception as error:
         # Shadow only: a bug here must never cost the map-commit decision
         # its outputs, report and artifact, which main() writes afterwards.
@@ -4395,27 +4407,34 @@ def empty_selection(selection):
     )
 
 
-def _literals(text):
-    """A Python source's string constants, joined by NULs, docstrings left out.
+def _code_names(text):
+    """What a Python source's code may load or read by name: two strings.
 
-    Code names a file other than a module in a string (a path, a file name,
-    a glob); a docstring, a bare string statement or a comment names one
-    only in prose, as ``docs/specs/.../spec.md`` does in many test
-    docstrings. A NUL never occurs in a path, so no name spans two strings.
+    The first joins its imports' names by NULs (each module and each name
+    taken from one), the second its string and bytes constants. Code names
+    a file in one of these only: a module in an import or in a string
+    (``import_module("test_x")``), any file in a string (a path, a file
+    name, a glob). A comment, a docstring or another bare string statement
+    names one only in prose, as ``docs/specs/.../spec.md`` does in many test
+    docstrings, and a function or variable may share a module's name; none
+    of these count (#3159). A NUL never occurs in a path, so no name spans
+    two entries.
     """
     tree = ast.parse(text)
-    prose = {
-        id(node.value)
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)
-    }
-    return "\0".join(
-        node.value
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Constant)
-        and isinstance(node.value, str)
-        and id(node) not in prose
-    )
+    imports, strings, prose = [], [], set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            imports.append(getattr(node, "module", None) or "")
+            imports.extend(alias.name for alias in node.names)
+        elif isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant):
+            # ast.walk visits a statement before the constant it holds.
+            prose.add(id(node.value))
+        elif isinstance(node, ast.Constant) and id(node) not in prose:
+            if isinstance(node.value, bytes):
+                strings.append(node.value.decode("latin-1"))
+            elif isinstance(node.value, str):
+                strings.append(node.value)
+    return "\0".join(imports), "\0".join(strings)
 
 
 def _link_targets(root):
@@ -4440,7 +4459,101 @@ def _link_targets(root):
     return found
 
 
-def path_refusals(root, paths, closure):
+def _namer(sources, path, followed=frozenset()):
+    """The first of ``sources`` that names ``path``, or None.
+
+    ``sources`` maps each file to its imports and its strings
+    (``_code_names``). Python is named by its stem as a whole word in
+    either (``test_x`` does not name ``test_x_postgresql``), any file by its
+    file name anywhere in a string. An import in a ``followed`` source does
+    not count: the import graph follows it.
+    """
+    pure = PurePosixPath(path)
+    # The word search is slow, so a plain search comes first.
+    stem = pure.stem if pure.suffix == ".py" else None
+    word = re.compile(rf"(?<!\w){re.escape(pure.stem)}(?!\w)")
+    for item, (imports, strings) in sources.items():
+        if item == path:
+            continue
+        texts = (strings,) if item in followed else (strings, imports)
+        if stem and any(stem in text and word.search(text) for text in texts):
+            return item
+        if pure.name in strings:
+            return item
+    return None
+
+
+def _namers(root, loads):
+    """The test-tree files whose naming a path counts, as ``_namer``'s sources.
+
+    Those are the modules the database tests load (``loads``) and the
+    test-tree helpers: any ``tests/**.py`` file not named ``test_*.py`` or
+    ``conftest.py`` (pytest loads a conftest only for the tests under it,
+    and the database tests' conftests are in ``loads``). A browser-tree
+    helper counts only once one of the others names it, or another such
+    browser-tree helper does: only the browser job runs the rest of that
+    tree (#3159). Raises as reading or parsing a file does.
+    """
+
+    def read(names):
+        """Each file's ``_code_names``, by its repository path."""
+        return {
+            name: _code_names((root / name).read_text(encoding="utf-8"))
+            for name in names
+        }
+
+    helpers = {
+        item.relative_to(root).as_posix()
+        for item in _python_files(root / "tests")
+        if not item.name.startswith("test_") and item.name != "conftest.py"
+    }
+    browser = {name for name in helpers - loads if name.startswith(BROWSER_TREE)}
+    sources = read(sorted((loads | helpers) - browser))
+    fresh = sources
+    while fresh:
+        # A helper only a newly counted one names counts in the next round.
+        named = {name for name in browser if _namer(fresh, name)}
+        browser -= named
+        fresh = read(sorted(named))
+        sources = {**sources, **fresh}
+    return sources
+
+
+def _importing_namer(sources, path, loads, reach):
+    """Why a test module the database tests load is refused, or None (#3159).
+
+    The selection runs every database test file that imports a changed test
+    module, even through another, and the module itself if it is a database
+    test file; the baseline runs every other test module. So an import by a
+    module the database tests load (``loads``) needs nothing more. The
+    module is refused when:
+
+    - the group rules leave it out of the PostgreSQL group, as a browser
+      test, so the selection skips it;
+    - a string, or the import of a helper outside ``loads``, names it;
+    - one of those names a module that imports it, which may load both by a
+      name the import graph does not record;
+    - its importers (``reach``) cannot be traced;
+    - shared test code (``_shared``: a conftest or a builder) imports it,
+      which feeds tests coverage cannot name, as ``select`` and
+      ``_refined`` judge it.
+    """
+    if "postgresql" not in needs(path, frozenset(), loads):
+        return "which the database tests load"
+    if (namer := _namer(sources, path, loads)) is not None:
+        return f"which {namer} names"
+    users = reach(path)
+    if users is None:
+        return "whose importers cannot be traced"
+    if shared := _first_shared(users):
+        return f"which shared test code {shared} imports"
+    for user in sorted(users):
+        if (namer := _namer(sources, user, loads)) is not None:
+            return f"which {user} imports, which {namer} names"
+    return None
+
+
+def path_refusals(root, paths, closure, reach):
     """The own-diff paths ``carriers_only`` refuses, each with why, or None.
 
     The refined rules judge test-tree Python by import edges alone, and
@@ -4460,17 +4573,17 @@ def path_refusals(root, paths, closure):
       database tests' closure holds (``closure()``, which is
       ``quality_paths.database_modules``), or that is a helper outside the
       browser tree (any file not named ``test_*.py``: helpers are what
-      tests run by path);
-    - it is Python whose stem appears in the source of a closure module or
-      a test-tree helper (an import, a module name, a path);
-    - its file name appears in a string of such a source (``_literals``).
+      tests run by path). A test module in the closure is refused only
+      when ``_importing_namer`` says why: the selection already runs it
+      and the database tests importing it (``reach``, as for ``select``);
+    - it is Python whose stem is a word of an import or a string in the
+      source of a closure module or a test-tree helper (``_namer``);
+    - its file name appears in a string of such a source.
 
-    A test-tree helper is any ``tests/**.py`` file not named ``test_*.py``
-    or ``conftest.py``: pytest loads a conftest only for the tests under
-    it, and the database tests' conftests are in their closure. A stem or
-    name matched inside a longer one refuses more, never less. A path the
-    sources only build from pieces (``"test_" + name``, a directory and a
-    glob) is not seen.
+    ``_namers`` lists those sources: not a browser-tree helper that none of
+    the others names. Comments, docstrings and the names of functions and
+    variables never count (``_code_names``). A path the sources only build
+    from pieces (``"test_" + name``, a directory and a glob) is not seen.
 
     Returns each refused path with why, in diff order; None, which refuses
     them all, when the closure is unknown or a source cannot be read or
@@ -4483,16 +4596,7 @@ def path_refusals(root, paths, closure):
     if loads is None:
         return None
     try:
-        helpers = {
-            item.relative_to(root).as_posix()
-            for item in _python_files(root / "tests")
-            if not item.name.startswith("test_") and item.name != "conftest.py"
-        }
-        texts = {
-            item: (root / item).read_text(encoding="utf-8")
-            for item in sorted(loads | helpers)
-        }
-        strings = {item: _literals(text) for item, text in texts.items()}
+        sources = _namers(root, loads)
         links = _link_targets(root)
     except (OSError, SyntaxError, UnicodeDecodeError, ValueError):
         return None
@@ -4500,12 +4604,6 @@ def path_refusals(root, paths, closure):
     for path in judged:
         pure = PurePosixPath(path)
         test_code = _matches(path, TEST_CODE)
-        namer = None
-        if pure.suffix == ".py":
-            namer = next((item for item in texts if pure.stem in texts[item]), None)
-        namer = namer or next(
-            (item for item in strings if pure.name in strings[item]), None
-        )
         if (root / path).is_symlink() or any(
             path == link or path.startswith(f"{link}/") for link in links
         ):
@@ -4513,14 +4611,18 @@ def path_refusals(root, paths, closure):
         elif test_code and not (root / path).is_file():
             refused.append(f"{path}, a deleted test-tree file")
         elif test_code and path in loads:
-            refused.append(f"{path}, which the database tests load")
+            why = "which the database tests load"
+            if pure.name.startswith("test_"):
+                why = _importing_namer(sources, path, loads, reach)
+            if why is not None:
+                refused.append(f"{path}, {why}")
         elif (
             test_code
             and not pure.name.startswith("test_")
             and not path.startswith(BROWSER_TREE)
         ):
             refused.append(f"{path}, a test-tree helper (tests may run it by path)")
-        elif namer is not None:
+        elif (namer := _namer(sources, path)) is not None:
             refused.append(f"{path}, which {namer} names")
     return refused
 
