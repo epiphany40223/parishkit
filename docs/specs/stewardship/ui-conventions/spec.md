@@ -3679,6 +3679,10 @@ a task; long visible prose pushes the data below the fold and is skipped.
 draw the markup of the family's shared
 [toggletip](../../ui-conventions/spec.md#family-components) and run its
 script ([#2728](https://github.com/epiphany40223/parishkit/issues/2728));
+the page's Help control and the help panel (`help-control.html`,
+`help-panel.html` and the `page_help` tag), which draw the family's shared
+[help panel](../../ui-conventions/spec.md#family-components)
+([#3196](https://github.com/epiphany40223/parishkit/issues/3196));
 `test_admin_help_guards.py`. **Precedent.** #227.
 
 A page keeps its "About this page" panel until a help topic replaces it

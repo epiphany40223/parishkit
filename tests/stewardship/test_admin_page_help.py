@@ -1,23 +1,34 @@
-"""The help panel's read of a topic (#3196), without a database.
+"""An Admin page's Help control and the help panel (#3196), without a database.
 
-A topic's address answers the shared panel's read with the topic alone
-(``help_views.help_topic``), held to the shared component's contract
+The control's address comes from the page registry and the topics, by role
+(``help.control``); the bases draw the control and the shared panel only on
+a page whose template draws no "About this page" panel (the ``page_help``
+tag), since no page has both forms; and a topic's address answers the
+panel's read with the topic alone (``help_views.help_topic``). The markup
+and the answer are held to the shared component's contracts
 (``tests/shared_ui/help_panel.py``). ``database/test_admin_help_postgresql``
-reads it through the portal.
+reads them through the portal.
 """
 
 import json
+import re
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from uuid import UUID
 
 import pytest
+from django.template import engines
+from django.template.loader import get_template
 from django.test import RequestFactory
 from shared_ui import help_panel
 
 from parishkit.stewardship.accounts import help_views
 from parishkit.stewardship.accounts.policy import Principal
 from parishkit.stewardship.accounts.role_refusal import signed_out
-from parishkit.stewardship.help import access, rendering, topics
+from parishkit.stewardship.accounts.templatetags.stewardship import draws_about_panel
+from parishkit.stewardship.help import access, control, rendering, topics
+
+from .test_admin_help_guards import ADMIN_TEMPLATES, TEMPLATES
 
 ADMINISTRATOR = Principal(UUID(int=1), frozenset({"administrator"}))
 STAFF = Principal(UUID(int=2), frozenset({"staff"}), pledges=True)
@@ -28,6 +39,212 @@ LEADER = Principal(UUID(int=3), frozenset({"ministry_leader"}), frozenset({7}))
 LEADS_NOTHING = Principal(UUID(int=4), frozenset({"ministry_leader"}))
 EVERYONE = [ADMINISTRATOR, STAFF, UNDESIGNATED, LEADER, LEADS_NOTHING]
 PANEL_READ = {"HTTP_X_PARISHKIT_READ": "passive", "HTTP_X_PARISHKIT_REGION": "help"}
+
+
+def match(key, namespace="admin", **kwargs):
+    """A resolved request for the page ``key``, as the chrome reads it."""
+    return SimpleNamespace(url_name=key, namespace=namespace, kwargs=kwargs)
+
+
+def match_of(page):
+    """The resolved request for a topic's ``PageRef``."""
+    return match(page.key, **({"target": page.argument} if page.argument else {}))
+
+
+# --- The control's address -------------------------------------------------
+
+
+@pytest.mark.parametrize("actor", EVERYONE, ids=lambda actor: str(actor.identity))
+def test_each_page_opens_its_own_topic_for_those_who_read_it(actor):
+    """From the registry and the topics: the topic that names the page, at
+    the page's section when its entry names one, and only for a reader of
+    that topic (help is role-filtered)."""
+    every = topics.load_topics()
+    for page, (slug, anchor) in topics.page_topics().items():
+        address = control.page_help(actor, match_of(page))
+        if not access.sees(actor, every[slug]):
+            assert address is None, page
+            continue
+        role = next(iter(actor.roles))
+        if anchor and role not in every[slug].anchors[anchor]:
+            anchor = None
+        assert address == rendering.topic_url(slug, anchor), page
+
+
+def test_the_addresses_are_the_topics_own():
+    """A few by hand, so the loop above is not merely its own mirror."""
+    assert control.page_help(ADMINISTRATOR, match("index")) == "/admin/help/start-page/"
+    assert control.page_help(ADMINISTRATOR, match("users")) == "/admin/help/users/"
+    assert (
+        control.page_help(STAFF, match("review_wizard_page"))
+        == "/admin/help/review-one-at-a-time/#help-review-one-at-a-time-pages"
+    )
+    parishsoft = match("integration_settings", target="parishsoft")
+    assert control.page_help(ADMINISTRATOR, parishsoft) == (
+        "/admin/help/connect-parishsoft/"
+    )
+    # Role-filtered: Staff do not read Users, and Pledges needs the
+    # designation; a leader of no Ministry reads no Ministry requests.
+    assert control.page_help(STAFF, match("users")) is None
+    assert control.page_help(STAFF, match("pledges_to_enter")) is not None
+    assert control.page_help(UNDESIGNATED, match("pledges_to_enter")) is None
+    assert control.page_help(LEADER, match("ministry_report")) is not None
+    assert control.page_help(LEADS_NOTHING, match("ministry_report")) is None
+
+
+@pytest.mark.parametrize(
+    "resolved",
+    [
+        None,
+        match("users", namespace="family"),
+        match("no_such_page"),
+        # The help's own pages are no topic's.
+        match("help"),
+        match("help_topic", topic="users"),
+        # A page one pattern serves several of, with an argument it lacks.
+        match("integration_settings", target="fax"),
+        match("integration_settings"),
+    ],
+)
+def test_a_request_that_is_no_topics_page_has_no_control(resolved):
+    assert control.page_help(ADMINISTRATOR, resolved) is None
+
+
+def test_a_section_the_reader_may_not_read_opens_the_topic_at_its_top(
+    tmp_path, monkeypatch
+):
+    """A page's section kept to some roles: the others open the top."""
+    (tmp_path / "users.md").write_text(
+        "---\ntitle: Users\naudience: staff\nsummary: Who may sign in.\n"
+        "pages: [users#add]\nroles: [administrator, staff]\nphase: any\n---\n"
+        "Start.\n\n## Add {#add roles=administrator}\n\nText.\n",
+        encoding="utf-8",
+    )
+    found, problems = topics.read_topics(tmp_path)
+    assert problems == []
+    mapped = {page: ("users", "add") for page in found["users"].pages}
+    monkeypatch.setattr(control, "load_topics", lambda: found)
+    monkeypatch.setattr(control, "page_topics", lambda: mapped)
+    # Users is an Administrator's page, so the stand-in Staff reader of this
+    # made-up topic may open it only by the access rule's own say.
+    monkeypatch.setattr(control, "sees", lambda principal, topic: True)
+    assert control.page_help(ADMINISTRATOR, match("users")) == (
+        "/admin/help/users/#help-users-add"
+    )
+    assert control.page_help(STAFF, match("users")) == "/admin/help/users/"
+
+
+# --- Which pages draw it ----------------------------------------------------
+
+
+ABOUT_PANEL = re.compile(r"{%\s*aboutpage\b")
+
+
+@pytest.mark.parametrize("name", ADMIN_TEMPLATES)
+def test_the_about_panel_is_found_wherever_a_page_draws_it(name):
+    """``draws_about_panel`` reads a page's compiled nodes, in every branch:
+    it finds each panel the template's text holds, and no other."""
+    page = get_template(f"stewardship/{name}").template
+    text = (TEMPLATES / name).read_text(encoding="utf-8")
+    assert draws_about_panel(page) == bool(ABOUT_PANEL.search(text)), name
+
+
+CLASSIC_BASE = "{% extends 'stewardship/admin-base.html' %}"
+HELP_CONTROL = '</h1>{% include "stewardship/help-control.html" %}'
+
+
+def test_every_classic_page_without_a_panel_draws_its_control_by_its_heading():
+    """A converted page's control comes from its base's help slot; a classic
+    page draws it itself, directly after its h1, once it has no About
+    panel. The setup wizard's pages are outside the page registry, so have
+    no topic until their batch (#3196)."""
+    missing, both = [], []
+    for name in ADMIN_TEMPLATES:
+        text = (TEMPLATES / name).read_text(encoding="utf-8")
+        if not text.startswith(CLASSIC_BASE) or name.startswith("setup"):
+            continue
+        if ABOUT_PANEL.search(text):
+            if "help-control.html" in text:
+                both.append(name)
+        elif text.count(HELP_CONTROL) != 1:
+            missing.append(name)
+    assert missing == [] and both == []
+
+
+def chrome(address="/admin/help/users/"):
+    """The least of a signed-in chrome that draws the shell and the help."""
+    now = datetime(2054, 10, 1, tzinfo=UTC)
+    return dict.fromkeys(("server_now", "idle_deadline", "absolute_deadline"), now) | {
+        "home_url": "/admin/",
+        "sections": [],
+        "help_url": "/admin/help/",
+        "account": {"name": "Lee, Morgan", "role": "Administrator"},
+        "page_help": address,
+    }
+
+
+def drawn(base, content, admin_chrome):
+    """A page on ``base`` with ``content``, as the template engine draws it."""
+    source = (
+        f"{{% extends 'stewardship/{base}' %}}{{% load stewardship %}}"
+        f"{{% block heading %}}Users{{% endblock %}}{{% block content %}}{content}"
+        "{% endblock %}"
+    )
+    context = {"admin_chrome": admin_chrome} if admin_chrome else {}
+    return engines["django"].from_string(source).render(context)
+
+
+CLASSIC_HEADING = '<h1>Users</h1>{% include "stewardship/help-control.html" %}'
+
+
+@pytest.mark.parametrize(
+    "base,content",
+    [("admin-page.html", "<p>Data.</p>"), ("admin-base.html", CLASSIC_HEADING)],
+    ids=["converted", "classic"],
+)
+def test_a_page_with_a_topic_draws_the_control_and_the_shared_panel(base, content):
+    """The family's markup (contract_problems) and its two shared files."""
+    html = drawn(base, content, chrome())
+    assert help_panel.contract_problems(html) == []
+    assert html.count('data-help-toggle="/admin/help/users/"') == 1
+    assert 'data-help-base="/admin/help/"' in html
+    assert html.count('<a href="/admin/help/users/" data-help-full') == 2
+    assert html.count("/static/parishkit/help.js") == 1
+    if base == "admin-page.html":
+        assert html.count("/static/parishkit/help.css") == 1
+        # On the heading's line, in the help slot.
+        slot = html.split('<div class="help-slot">', 1)[1].split("</div>", 1)[0]
+        assert "data-help-toggle" in slot
+    else:
+        # The bridge layers help.css; the panel stands outside the body.
+        assert "/static/parishkit/help.css" not in html
+        body = html.split('<div class="classic-body">', 1)[1]
+        assert "data-help-toggle" in body.split("</h1>", 1)[1][:600]
+    # The panel stands outside the shell, after it.
+    assert html.index('class="shell') < html.index("data-help-panel")
+
+
+@pytest.mark.parametrize(
+    "base,content",
+    [
+        ("admin-page.html", "<p>Data.</p>"),
+        ("admin-base.html", CLASSIC_HEADING),
+    ],
+    ids=["converted", "classic"],
+)
+@pytest.mark.parametrize("why", ["about-panel", "no-topic", "signed-out"])
+def test_a_page_with_an_about_panel_or_no_topic_draws_neither(base, content, why):
+    """No page has both forms (Stewardship UI spec, "Help"): a page that
+    still draws its About panel keeps it alone until its batch retires it.
+    Nor is either drawn without a topic the reader reads, or signed out."""
+    admin_chrome = chrome(None if why == "no-topic" else "/admin/help/users/")
+    if why == "about-panel":
+        content += '{% aboutpage "users" %}<p>About.</p>{% endaboutpage %}'
+    html = drawn(base, content, None if why == "signed-out" else admin_chrome)
+    for marker in ("data-help-toggle", "data-help-panel", "parishkit/help."):
+        assert marker not in html
+    if why == "about-panel":
+        assert "About this page" in html
 
 
 # --- The panel's read of a topic -----------------------------------------------

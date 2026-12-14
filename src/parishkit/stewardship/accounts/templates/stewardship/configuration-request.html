@@ -2,7 +2,7 @@
 {% block title %}{% translate "Change status" %}{% endblock %}
 {% block head %}<script src="{% static 'stewardship/live-status-v1.js' %}" defer></script>{% endblock %}
 {% block content %}
-<h1>{% translate "Change status" %}</h1>
+<h1>{% translate "Change status" %}</h1>{% include "stewardship/help-control.html" %}
 {# live-status-v1.js updates this region by itself while the change is pending; the page has no Refresh link (#1586). #}
 <div id="change-status" data-in-place-region>{% include 'stewardship/configuration-request-status.html' %}</div>
 {% comment %}

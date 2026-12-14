@@ -1,7 +1,8 @@
 """The shared Help panel (#2616, UI-R-006) in Stewardship's browser engines.
 
-The checks are the shared component's own (``tests/shared_ui``); no
-Stewardship page loads it yet.
+The checks are the shared component's own (``tests/shared_ui``), on its own
+page; Stewardship's Admin pages draw it (#3196), as test_admin_page_help.py
+in this folder checks on them.
 """
 
 import pytest

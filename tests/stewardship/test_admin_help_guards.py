@@ -377,7 +377,8 @@ def test_the_converted_base_opens_content_under_the_heading():
     # not pinned here.
     between = ATTRIBUTES_HOOK.sub("", between)
     assert " ".join(between.split()) == (
-        '<div class="help-slot">{% block help_control %}{% endblock %}</div> '
+        '<div class="help-slot">{% block help_control %}'
+        "{% include 'stewardship/help-control.html' %}{% endblock %}</div> "
         '<p class="data-line">'
         "{% block data_line %}{% endblock %}</p> </div> "
         "{% include 'stewardship/components/errors.html' %}"

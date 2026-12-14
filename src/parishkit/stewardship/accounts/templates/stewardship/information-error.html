@@ -1,7 +1,7 @@
 {% extends 'stewardship/admin-base.html' %}{% load i18n %}
 {% block title %}{% translate "Information request unavailable" %}{% endblock %}
 {% block content %}
-<h1>{% translate "Information request unavailable" %}</h1>
+<h1>{% translate "Information request unavailable" %}</h1>{% include "stewardship/help-control.html" %}
 {% if bound %}{% include 'stewardship/export-request-bound.html' %}
 {% elif status == 503 %}<p role="alert">{% translate "This information is temporarily unavailable. Please retry later." %}</p>
 {% else %}<p role="alert">{% translate "Check the filters and the choice you made. Undoing Handled, for example, needs a note saying why. Nothing was recorded." %}</p>{% endif %}

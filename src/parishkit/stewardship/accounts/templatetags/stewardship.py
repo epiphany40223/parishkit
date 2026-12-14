@@ -578,6 +578,35 @@ class AboutPageNode(template.Node):
         )
 
 
+def draws_about_panel(page):
+    """Whether the template ``page`` draws an "About this page" panel.
+
+    Read from its compiled nodes, so a panel in any branch counts. Every
+    panel is in a page's own template, never in a partial it includes
+    (test_admin_help_guards.py).
+    """
+    return bool(page.nodelist.get_nodes_by_type(AboutPageNode))
+
+
+@register.simple_tag(takes_context=True)
+def page_help(context):
+    """The address the page's Help control opens, or "" for none (#3196).
+
+    The chrome gives it (``help.control.page_help``: the page registry, the
+    topics and the reader's role). A page whose template still draws an
+    "About this page" panel gets neither the control nor the help panel
+    until its panel is retired, since no page has both forms (Stewardship
+    UI spec, "Help"; "Retiring About this page"). The Admin bases set it as
+    ``page_help`` before the page's blocks, which draw the control
+    (``help-control.html``) and the panel (``help-panel.html``) from it.
+    """
+    address = (context.get("admin_chrome") or {}).get("page_help")
+    page = context.template
+    if not address or page is None or draws_about_panel(page):
+        return ""
+    return address
+
+
 # Query fields that order, page or place the results rather than filter them:
 # a report's sort, its page number and the browser's time zone.
 # The family directory's ``mode`` (Production or Testing rehearsal) is a

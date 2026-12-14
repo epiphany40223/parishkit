@@ -1,0 +1,26 @@
+{% load i18n static stewardship %}{% comment %}
+  The help panel (#3196; UI-R-006): the family's markup, word for word as
+  "Family components" in the ParishKit UI conventions draws it, run by the
+  shared parishkit/help.js and drawn by parishkit/help.css; Stewardship
+  keeps no copy of either. The Admin bases draw it outside the shell, and
+  outside the classic body on a classic page, only on a page with a Help
+  control (help-control.html), so focus given back always has the control
+  to go to. Its base is the help centre's address, under which every
+  topic's lies; the panel reads a topic there with the region header the
+  topic's view answers with the topic alone (help_views.help_topic).
+{% endcomment %}{% url 'admin:help' as help_centre %}<aside class="help-panel" id="help-panel" aria-labelledby="help-panel-heading" data-help-panel data-help-base="{{ help_centre }}" hidden>
+  <div class="help-panel-top">
+    <h2 id="help-panel-heading" tabindex="-1" data-help-heading>{% translate "Help" %}</h2>
+    {% translate "Close help" as close_label %}{% button type="button" variant="secondary" class="icon-button" data-help-close aria-label=close_label %}<svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-close"/></svg>{% endbutton %}
+  </div>
+  <div class="help-panel-body" tabindex="0" role="group" aria-label="{% translate 'Help topic' %}" data-help-body>
+    <p class="help-panel-state" data-help-state="loading" hidden><span class="spinner" aria-hidden="true"></span>{% translate "Loading this topic…" %}</p>
+    <p class="help-panel-state" data-help-state="failed" hidden>{% translate "This topic could not be loaded." %} <a href="{{ page_help }}" data-help-full target="_blank" rel="noopener">{% translate "Open it in full page" %}<span class="visually-hidden"> {% translate "(new tab)" %}</span></a></p>
+    <p class="help-panel-state" data-help-state="signed-out" hidden>{% translate "Your session ended. Sign in again in a new tab, then open Help again." %}</p>
+    <div class="help-panel-topic" data-help-topic></div>
+  </div>
+  <div class="help-panel-foot">
+    <a href="{{ help_centre }}">{% translate "All help topics" %}</a>
+    <a href="{{ page_help }}" data-help-full target="_blank" rel="noopener">{% translate "Open in full page" %}<span class="visually-hidden"> {% translate "(new tab)" %}</span></a>
+  </div>
+</aside>

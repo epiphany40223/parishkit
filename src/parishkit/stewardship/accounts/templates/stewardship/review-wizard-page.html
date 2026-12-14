@@ -27,10 +27,11 @@
 
   A converted page (#2756): the base's page header draws the heading and
   the second line (heading_attrs and data_line_attrs give them their hooks
-  and fixed heights, stewardship-review.css). The Help control joins the
-  slot with its topic (H4 of #2420); data-help-topic and
-  data-help-section name it, review-one-at-a-time and pages. Until then the page has no help of
-  its own, as before.
+  and fixed heights, stewardship-review.css). Its Help control, in the
+  base's help slot (#3196), opens review-one-at-a-time at its pages
+  section, which the topic's pages entry names (review_wizard_page#pages)
+  and data-help-topic and data-help-section mark here for a section's own
+  help link (H4 of #2420).
 {% endcomment %}
 {% block title %}{% if closed %}{% translate "Review one at a time" %}{% else %}{% blocktranslate trimmed with stream=stream.label progress=progress %}Review one at a time: {{ stream }}, {{ progress }}{% endblocktranslate %}{% endif %}{% endblock %}
 {% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-review.css' %}">{% endblock %}

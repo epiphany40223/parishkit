@@ -2,7 +2,7 @@
 {% block title %}{% translate "Latest-data export" %}{% endblock %}
 {% block head %}<script src="{% static 'stewardship/live-status-v1.js' %}" defer></script>{% endblock %}
 {% block content %}
-<h1>{% translate "Latest-data export" %}</h1>
+<h1>{% translate "Latest-data export" %}</h1>{% include "stewardship/help-control.html" %}
 {# Retry export and Cancel export post in place (form[data-in-place], #519), as on the report export's page: the view redirects back here, the panel is swapped in, and focus falls back to the panel once the button is gone; the page has no Refresh link (#1586). A refusal (the fixed error page, no panel) is shown whole. #}
 <div id="export-status" data-in-place-region><section class="panel export-live" aria-live="polite" data-live-status="exact" data-export-state="{{ status.state }}"{% if not status.export_id and status.state != 'failed' and status.state != 'abandoned' %} data-live-pending data-live-running{% endif %}>
 {% if status.export_id %}

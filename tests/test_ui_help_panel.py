@@ -300,8 +300,10 @@ def test_each_break_of_the_answers_contract_is_named(status, headers, body, prob
     assert any(problem in each for each in found), found
 
 
-def test_stewardship_does_not_load_it_yet():
-    """Its pages keep their About panels until they adopt this one."""
+def test_stewardship_loads_it_from_its_admin_bases_alone():
+    """Stewardship's Admin pages use this panel (#3196) and keep no copy: only
+    its two bases (and the classic bridge, for the sheet) load the shared
+    files, and only its two partials draw the panel and its Help control."""
     root = Path(stewardship.__file__).parent
     files = [
         path
@@ -309,6 +311,13 @@ def test_stewardship_does_not_load_it_yet():
         if path.suffix in (".html", ".css", ".js", ".py") and path.is_file()
     ]
     assert len(files) > 500
-    for name in ("parishkit/help.", "data-help-panel", "data-help-toggle"):
-        stale = [p.name for p in files if name in p.read_text(encoding="utf-8")]
-        assert stale == [], name
+    # The partials name the shared files only in their comments.
+    bases = ["admin-base.html", "admin-page.html", "classic-bridge.css"]
+    users = {
+        "parishkit/help.": [*bases, "help-control.html", "help-panel.html"],
+        "data-help-panel": ["help-panel.html"],
+        "data-help-toggle": ["help-control.html"],
+    }
+    for name, expected in users.items():
+        found = [p.name for p in files if name in p.read_text(encoding="utf-8")]
+        assert sorted(found) == expected, name

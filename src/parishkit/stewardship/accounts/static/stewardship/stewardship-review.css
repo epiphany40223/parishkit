@@ -126,6 +126,10 @@
 .review-wizard-heading, [data-review-family] { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .page-header-help > .review-wizard-heading { height: 1.3em; padding-top: 0; line-height: 1.3em; overflow-wrap: normal; }
 .page-header-help > .data-line[data-review-family] { display: block; height: 1.5em; line-height: 1.5em; }
+/* The Help control (#3196) is a little taller than the heading's fixed line:
+   it takes no height of its own, standing into the row gap under it, so the
+   line and the rows under it sit where they do without it. */
+.page-header-help:has(> [data-review-heading]) > .help-slot { height: 0; }
 :is(.review-wizard-heading, [data-review-family]) .status-badge { line-height: 1.2; vertical-align: .1em; }
 /* The navigation rows: the progress line (fixed height, so a longer one
    never moves the buttons) and a slim bar, then Previous, Finish and Next
