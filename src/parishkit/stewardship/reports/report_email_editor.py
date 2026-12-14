@@ -151,7 +151,7 @@ UNTIL_CHOICES = (
     ("campaign_end", _("The campaign's last day")),
     ("day_after_campaign_end", _("The day after the campaign's last day")),
     ("first_send_after_campaign_end", _("The first send after the campaign ends")),
-    ("archive", _("Until the campaign is archived")),
+    ("archive", _("Until the site is taken down")),
     ("date", _("A date")),
 )
 GROUP_NAMES = {"administrators": _("All Administrators"), "staff": _("All Staff")}

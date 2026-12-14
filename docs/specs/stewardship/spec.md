@@ -395,7 +395,7 @@ until #145 removes them after the current campaign and its close-out:
   successor campaign only while every existing campaign is archived or purged.
 - The `purge_inconsistency` and `purge_cleanup_failed` operational incident
   kinds.
-- The report-email end option "Until the campaign is archived" (stored as
+- The report-email end option "Until the site is taken down" (stored as
   `until: archive`;
   [decision 9](report-emails/spec.md#administrator-decisions)), which in
   practice means no end date.
