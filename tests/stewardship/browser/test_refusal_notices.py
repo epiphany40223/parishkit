@@ -166,7 +166,9 @@ def test_a_late_refresh_is_the_warning_notice_on_the_converted_settings_page(
         page, component_origin, INTEGRATION_LATE, width=width, scheme=scheme
     )
     styled(page)
-    notice = read(page, "main .notice")
+    # The page's key status line is a notice too (A8 slice 5), so read the
+    # refresh block's warning by its level.
+    notice = read(page, "main .notice-warning")
     assert notice["classes"].split()[:2] == ["notice", "notice-warning"]
     assert (notice["role"], notice["icon"]) == ("status", "i-warning")
     assert notice["beside"], notice
