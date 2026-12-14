@@ -59,10 +59,11 @@ def test_home_states_data_age_in_local_time(page, component_origin):
 def test_late_refresh_notice_carries_the_run_button(page, component_origin):
     """The late notice names the refresh and offers the run right beside it."""
     page.goto(component_origin + "/integration-settings-late")
-    notice = page.locator(".notice-error").filter(has_text="minutes late")
+    # The warning notice (#3100): late is waiting, not a failure.
+    notice = page.locator(".notice-warning").filter(has_text="minutes late")
     visible(notice)
     assert "is 120 minutes late" in notice.inner_text()
-    (due,) = local_times(page, ".notice-error")
+    (due,) = local_times(page, ".notice-warning")
     assert "3:00 AM" in due  # 10:00 UTC (two hours before 12:00), Pacific
     button = notice.get_by_role("button", name="Run a full refresh now")
     visible(button)

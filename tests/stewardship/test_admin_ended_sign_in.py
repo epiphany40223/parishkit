@@ -119,7 +119,8 @@ def test_a_form_post_shows_one_sign_in_link_and_no_dead_ends():
     response = through(request)
     assert response.status_code == 403
     section = _section(response)
-    assert section.count("href=") == 1
+    # One link; the notice's icon (#3100) is a sprite <use href>, not one.
+    assert section.count("<a href=") == 1
     assert 'href="/admin/login?next=%2Fadmin%2Ffiles">Sign in</a>' in section
     assert ">Sign in again</a>" not in section
     assert "Return to the previous page" not in section
@@ -137,7 +138,8 @@ def test_a_form_post_without_a_safe_referer_signs_in_to_home(referer):
     response = through(request)
     assert response.status_code == 403
     section = _section(response)
-    assert section.count("href=") == 1
+    # One link; the notice's icon (#3100) is a sprite <use href>, not one.
+    assert section.count("<a href=") == 1
     assert 'href="/admin/login">Sign in</a>' in section
 
 

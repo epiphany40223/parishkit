@@ -2318,12 +2318,13 @@ def test_a_failed_refresh_stays_in_the_tile_while_parishsoft_is_not_answering():
     assert not model.failed_listed
     assert "ParishSoft has not answered since" in failing
     assert failing.count("did not finish") == 1
-    assert 'class="notice notice-error" role="status"' in failing
+    # A failed reload is the family's error notice (#3100).
+    assert 'class="notice notice-danger" role="status"' in failing
     assert f"/admin/system/background/{task}/" in failing
     model, failed = details(Connection("working", NOW))
     assert model.failed_listed
     assert failed.count("did not finish") == 1
-    assert 'class="notice notice-error" role="status"' not in failed
+    assert 'class="notice notice-danger" role="status"' not in failed
     assert f"/admin/system/background/{task}/" in failed
 
 
@@ -3153,17 +3154,21 @@ def test_a_listed_refresh_problem_shows_once_and_keeps_its_link():
     notices out but keeps "See what went wrong". Without them both notices
     stay, each once with Run a full refresh now."""
     listed = refresh_block(failed_listed=True, problems_listed=True)
-    assert "notice-error" not in listed
+    assert "notice-error" not in listed and "notice-danger" not in listed
     assert "did not finish" not in listed and "minutes late" not in listed
     assert "See what went wrong" in listed
     assert "Run a full refresh now" not in listed
     # Only the failure listed (the late refresh is not): the late notice
     # keeps the button, and the failure's plain line adds none.
     failed = refresh_block(failed_listed=True)
-    assert failed.count("notice-error") == 1 and "minutes late" in failed
+    assert failed.count("notice-warning") == 1 and "minutes late" in failed
+    assert "notice-danger" not in failed and "notice-error" not in failed
     assert failed.count("Run a full refresh now") == 1
     plain = refresh_block()
-    assert plain.count("notice-error") == 2 and "did not finish" in plain
+    # The late notice, the family warning notice, and the failed reload's
+    # family error notice (#3100).
+    assert plain.count("notice-warning") == 1 and "did not finish" in plain
+    assert plain.count("notice-danger") == 1 and "notice-error" not in plain
     assert plain.count("Run a full refresh now") == 1
 
 
