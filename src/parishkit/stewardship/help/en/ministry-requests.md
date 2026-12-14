@@ -14,7 +14,7 @@ covers:
 
 When a Family asks to join or leave a Ministry, the request waits here until
 someone decides it. Deciding changes neither ParishSoft nor the Family's
-answers. Staff enter accepted changes in ParishSoft afterwards. Ministry
+answers. Staff enter roster changes in ParishSoft afterwards. Ministry
 leaders know this page as Review in bulk.
 
 The list includes requests from Families no longer in this campaign: their
