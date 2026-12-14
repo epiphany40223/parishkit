@@ -369,23 +369,72 @@ The earlier multi-campaign designs are retired: Copy campaign (cloning a
 campaign into a successor draft), archive and unarchive, Return to Testing
 after archive, successor drafts, historical-campaign reporting and campaign
 purge. Only Copy campaign reached the portal, as a greyed-out control the
-server refused, and #145 removed it. The others were never built as a
-portal page or command, and the close-out wizard
+server refused, and #145 removed it. No portal page or command offers the
+others, and the close-out wizard
 ([#527](https://github.com/epiphany40223/parishkit/issues/527)) no longer needs
-an in-place next campaign. Some code paths remain until #145 removes them
-after the current campaign and its close-out:
+an in-place next campaign. Parts of them were built, though, and remain
+until #145 removes them after the current campaign and its close-out:
 
-- The database still admits the `archived`, `purging`, `purge_cleanup_failed`
-  and `purged` states, and its campaign transition guard still names archive,
-  unarchive and Return to Testing. Nothing creates those states. #145's
-  forward migration (PR D) narrows them.
-- Python lifecycle actions and branches for those states (#145 PR C, then
-  PR D) stay while the database admits the states.
+- The `campaign_known_state` check still admits the `archived`, `purging`,
+  `purge_cleanup_failed` and `purged` states; nothing creates them. The
+  campaign transition guard (`stewardship_campaign_transition_v1`) still admits
+  archive and unarchive. Return to Testing after archive lives in the runtime
+  transition guard (`stewardship_runtime_transition_v1`), whose restore-release
+  check also names the purging states.
+- Working service code that nothing calls: `transition_campaign` accepts
+  archive and unarchive, `return_to_testing` returns an archived campaign to
+  Testing, the work-gate reserve and release services prepare a purge, and
+  the lifecycle registry lists the purge actions.
+- Reachable UI branches mention archived campaigns: greyed menu reasons, the
+  read-only notices on report emails and statistics, and refusals. None can
+  show in practice, because nothing archives a campaign.
+- The purge work gate: the `stewardship_campaign_work_gate` table, whose
+  trigger admits a new gate only for an archived campaign, and its many readers
+  in admission, job and report code.
+- The pointer guard (`stewardship_campaign_pointer_v1`) admits creating a
+  successor campaign only while every existing campaign is archived or purged.
+- The `purge_inconsistency` and `purge_cleanup_failed` operational incident
+  kinds.
+- The report-email end option "Until the campaign is archived" (stored as
+  `until: archive`;
+  [decision 9](report-emails/spec.md#administrator-decisions)), which in
+  practice means no end date.
 
-Reopening a closed campaign (above; cut from v1 and not built yet) and Cancel
-go-live are single-campaign operations and stay. The `campaign_id` columns and
-the current-campaign pointer also stay: Family code and link digests include
-the campaign id, so nothing rewrites it.
+Issue #145 removes them in three slices, in this order:
+
+1. **C1 (Python only):** the lifecycle actions and services (archive,
+   unarchive, Return to Testing, purge and the work-gate reserve and release)
+   and the tests that drive them.
+2. **C2 (Python only):** the dead archived and purging branches in views,
+   reads, templates and help, and their tests.
+3. **D:** one frozen forward migration
+   ([post-launch schema policy](operations/spec.md#post-launch-schema-policy))
+   narrows `campaign_known_state` to draft, scheduled, active and closed, and
+   drops the archive, unarchive, Return to Testing and purging clauses from the
+   two transition guards. It refuses, committing nothing, if any campaign row
+   is in a removed state; on a live installation it changes no rows. The
+   Python state vocabulary narrows with it. C comes first because tests that
+   write the removed states must be gone before D's check refuses them.
+
+Some pieces stay on purpose:
+
+- Reopening a closed campaign (above; cut from v1 and not built yet) and
+  Cancel go-live are single-campaign operations.
+- The `campaign_id` columns and the current-campaign pointer: Family code and
+  link digests include the campaign id, so nothing rewrites it.
+- The [archive workbook](campaign-history/spec.md): it is how a later
+  installation gets its past campaigns.
+- The stored `until: archive` value stays as data; only the option's label
+  and the page text that echoes it change, with wording pending the
+  Administrator.
+- The pointer guard's successor check: once no campaign can be archived or
+  purged, any existing campaign refuses a successor, so after D it is the
+  database's one-campaign enforcement, despite its wording.
+- Inert after D, and left alone because changing them would churn
+  often-replaced functions: the work gate table, trigger and readers (no gate
+  can be created), the audit payload validator's state list, the purge
+  incident kinds and the dead `archived` branches inside report SQL
+  functions.
 
 ## End-to-end sequence
 
