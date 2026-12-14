@@ -572,8 +572,9 @@ def disposition(message, *, check_recipient=False):
 # branch, scheduled Family mail only (the report, receipt and test purposes
 # are never remembered: a bulk item sends only invitations and reminders).
 # A write to any of them in a bulk item makes both checks read again
-# (admission.remembered_check, #3194). A test pins that the checks read no
-# other table; a check that starts to read one must add it here.
+# (admission.remembered_check, #3194). A test pins that this list is
+# exactly what the checks read, branch by branch; a check that starts to
+# read another table must add it here.
 DISPATCH_TABLES = (
     "stewardship_activation_catchup",
     "stewardship_campaign",

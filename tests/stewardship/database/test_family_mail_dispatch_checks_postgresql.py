@@ -9,6 +9,7 @@ sees them.
 """
 
 import re
+from datetime import timedelta
 from uuid import uuid4
 
 import pytest
@@ -42,6 +43,7 @@ from .test_family_mail_preparation_postgresql import (  # noqa: F401
     family_mail,
     handler,
 )
+from .test_restore_review_delivery_postgresql import held_reminder, prepared
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -183,13 +185,8 @@ def test_without_write_counts_nothing_is_reused(invitation, reads):
             assert reads == {"disposition": count, "message": count}
 
 
-def test_the_remembered_checks_read_only_their_tables(invitation):
-    """Each table the remembered checks read is in DISPATCH_TABLES.
-
-    A write to a table they read but the list left out would not make them
-    read again; a check that starts to read another table must add it.
-    """
-    message = invitation
+def _tables_read(message):
+    """The tables the remembered checks read for ``message``, in one item."""
     with work_transaction():
         status = _task_status(message)
         with CaptureQueriesContext(connection) as queries:
@@ -199,8 +196,59 @@ def test_the_remembered_checks_read_only_their_tables(invitation):
     for query in queries.captured_queries:
         # Table names, not the SQL functions some queries call.
         read |= set(re.findall(r"\b(stewardship_[a-z0-9_]+)\b(?!\s*\()", query["sql"]))
-    assert "stewardship_outbox_message" in read
-    assert read <= set(DISPATCH_TABLES), read - set(DISPATCH_TABLES)
+    return read
+
+
+# The tables the remembered checks read in each case below, which between
+# them take every branch that reads a table: Production reads the
+# activation catch-up, Testing its rehearsal epoch, and a reminder sent
+# again after a restore (#757) the later reminders' fulfillments.
+_READ_BY_ALL = {
+    "stewardship_campaign",
+    "stewardship_campaign_configuration",
+    "stewardship_campaign_credentials",
+    "stewardship_campaign_work_gate",
+    "stewardship_family_send_stop",
+    "stewardship_outbox_message",
+    "stewardship_restore_delivery_hold",
+    "stewardship_schedule_definition",
+    "stewardship_schedule_occurrence",
+    "stewardship_source_current",
+    "stewardship_system_configuration",
+}
+TABLES_READ = {
+    "production": _READ_BY_ALL | {"stewardship_activation_catchup"},
+    "testing": _READ_BY_ALL | {"stewardship_rehearsal_epoch"},
+    "resent_reminder": _READ_BY_ALL
+    | {"stewardship_activation_catchup", "stewardship_schedule_fulfillment"},
+}
+
+
+def test_the_listed_tables_are_those_the_checks_read():
+    """DISPATCH_TABLES is exactly what the cases below read, between them.
+
+    A table the checks read but the list left out would not make them read
+    again; a table listed but never read shows that a branch lost its test
+    case or the list went stale.
+    """
+    assert set().union(*TABLES_READ.values()) == set(DISPATCH_TABLES)
+
+
+def test_an_invitation_reads_its_tables(invitation, request):
+    """A prepared invitation's checks read exactly the tables pinned above."""
+    mode = request.node.callspec.params["invitation"]
+    assert _tables_read(invitation) == TABLES_READ[mode]
+
+
+def test_a_resent_reminder_reads_its_tables(family_mail):  # noqa: F811
+    """A reminder sent again after a restore reads exactly the tables pinned
+    above, the later reminders' fulfillments among them."""
+    harness, _, _, first, _ = held_reminder(
+        family_mail, decide_first="resend_authorized"
+    )
+    with campaign_clock(first.current_revision.due_at + timedelta(hours=1)):
+        read = _tables_read(prepared(harness))
+    assert read == TABLES_READ["resent_reminder"]
 
 
 def test_the_write_count_sees_each_write_to_the_tables(invitation):
