@@ -5,7 +5,8 @@ chrome and the page's Help address the chrome gives it: ``CONVERTED``, Share
 options on admin-page.html, ``CLASSIC``, Parish settings on
 admin-base.html, and ``REVIEW``, Review one at a time's Member page
 (review_wizard_components' second page), whose Help opens its topic at a
-section. None draws an About panel. The panel's read of a topic is
+section, and ``ERROR``, Users' stale-page refusal (error.html), which keeps
+the failed page's Help. None draws an About panel. The panel's read of a topic is
 answered by ``answer``, the real view's fragment, which a test routes.
 """
 
@@ -28,11 +29,13 @@ from . import review_wizard_components as review
 CONVERTED = "/page-help/share-options"
 CLASSIC = "/page-help/parish-settings"
 REVIEW = "/page-help/review-wizard"
+ERROR = "/page-help/error"
 # Each page's topic, which its Help control opens.
 TOPICS = {
     CONVERTED: "share-options",
     CLASSIC: "parish-settings",
     REVIEW: "review-one-at-a-time",
+    ERROR: "users",
 }
 # The same page without its Help control, as review_wizard_components
 # serves it.
@@ -53,7 +56,7 @@ def answer(path):
 
 
 def components(context, admin):
-    """Both pages, keyed by path."""
+    """The pages, keyed by path."""
     pages = {}
     form = ParishForm(
         initial={
@@ -107,5 +110,17 @@ def components(context, admin):
             "configuration": configuration,
         }
         | review.page_context(2),
+    )
+    pages[ERROR] = render_to_string(
+        "stewardship/error.html",
+        context
+        | {
+            "admin_chrome": admin | {"page_help": rendering.topic_url(TOPICS[ERROR])},
+            "admin": True,
+            "title": "This page is out of date",
+            "error_messages": ["Reload the page and try again."],
+            "home": "/admin/",
+            "home_label": "Administration home",
+        },
     )
     return {path: ("text/html", html) for path, html in pages.items()}

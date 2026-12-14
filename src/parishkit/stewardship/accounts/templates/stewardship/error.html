@@ -6,10 +6,12 @@
   (#565); any other address outside /family/ (which has
   family-error.html, #3083) extends the ungated base. An ended Admin session's
   page has no back or home link (home is empty): only signing in helps.
+  On an Admin page the failed page's Help control follows the h1 (#3196):
+  its topic still explains the page the person tried to reach.
 {% endcomment %}
 {% block title %}{{ title }}{% endblock %}
 {% block content %}<section class="flow panel">
-  <h1>{{ title }}</h1>
+  <h1>{{ title }}</h1>{% include "stewardship/help-control.html" %}
   <div class="notice notice-error" role="alert"><ul>{% for message in error_messages %}<li>{{ message }}</li>{% endfor %}</ul></div>
   <p>{{ guidance }}</p>
   {% if fix_link %}<p><a href="{{ fix_link }}">{{ fix_label }}</a></p>{% endif %}

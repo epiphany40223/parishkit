@@ -57,7 +57,8 @@
   (the page_help tag, set here before the page's blocks) names the page's
   topic: the page draws help-control.html directly after its h1, and this
   base draws help-panel.html outside the classic body and loads the shared
-  help.js. The bridge layers the shared help.css and keeps ui-v1.css off
+  help.js. The tag names none for a page whose template draws no control,
+  so the panel never stands without one. The bridge layers the shared help.css and keeps ui-v1.css off
   the panel, as off the shell.
 
   Blocks: title, head and content.

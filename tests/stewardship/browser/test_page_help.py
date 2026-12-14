@@ -6,9 +6,11 @@ moves nothing; on a review wizard page it opens the topic at the page's
 section, and the control leaves the wizard's fixed heading lines where they
 were; Escape, Close or Help closes it and gives focus back to the
 control; the remembered panel comes back on the next page without taking
-focus. At 320 px it is a full-width sheet and at 1366 px it floats; in both
-schemes the page with the panel open is free of WCAG 2.2 AA violations. The
-panel's own behaviour is the shared component's (test_help_panel_component).
+focus, an Admin error page included, which keeps the failed page's Help
+control to give focus back to. At 320 px it is a full-width sheet and at
+1366 px it floats; in both schemes the page with the panel open is free of
+WCAG 2.2 AA violations. The panel's own behaviour is the shared
+component's (test_help_panel_component).
 """
 
 from urllib.parse import urlsplit
@@ -18,6 +20,7 @@ import pytest
 from .page_help_components import (
     CLASSIC,
     CONVERTED,
+    ERROR,
     REVIEW,
     REVIEW_WITHOUT,
     TOPICS,
@@ -183,6 +186,34 @@ def test_the_remembered_panel_follows_to_the_next_page(page, component_origin, r
     page.goto(component_origin + CONVERTED)
     eventually(page, "document.documentElement.hasAttribute('data-help-ready')")
     hidden(panel)
+
+
+def test_an_error_page_keeps_the_failed_pages_help(page, component_origin, reads):
+    """A refusal (error.html) draws the failed page's Help control after its
+    h1 (#3196), so the remembered panel it reopens gives focus back to it on
+    Close and Escape, never to the page's body (UI-R-006)."""
+    page.set_viewport_size({"width": 1366, "height": 800})
+    _control, panel = opened(page, component_origin + CLASSIC)
+    page.goto(component_origin + ERROR)
+    control = page.locator("[data-help-toggle]")
+    assert control.count() == 1
+    address = control.get_attribute("data-help-toggle")
+    assert address == f"/admin/help/{TOPICS[ERROR]}/"
+    # Reopened from its remembered state (the topic it showed), with no
+    # focus taken.
+    visible(panel.get_by_role("heading", name="Parish settings", level=3))
+    eventually(page, "document.activeElement === document.body")
+    panel.get_by_role("button", name="Close help").click()
+    hidden(panel)
+    focused(control)
+    # Its own Help opens the failed page's topic.
+    control.click()
+    visible(panel.get_by_role("heading", name="Users", level=3))
+    focused(page.locator("#help-panel-heading"))
+    page.keyboard.press("Escape")
+    hidden(panel)
+    focused(control)
+    has_attribute(control, "aria-expanded", "false")
 
 
 @pytest.mark.parametrize("path", [*PAGES, REVIEW])

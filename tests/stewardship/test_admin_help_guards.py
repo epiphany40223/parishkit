@@ -81,10 +81,13 @@ LONG_PARAGRAPH_ALLOWED = {}
 # component). Help there must sit in the closed About panel; only a one-line
 # hint that prevents a likely mistake may stay visible. The sign-in pages'
 # wrapper (#3076) holds the whole page, introduction included, so it does not
-# end it; a refusal's words would otherwise go uncounted.
+# end it; a refusal's words would otherwise go uncounted. Nor does a classic
+# page's Help control, drawn just after its h1 (#3196), or its words would go
+# uncounted too.
 HEADER_END = re.compile(
     r'<(?!div class="sign-in-page">)'
-    r"(?:form|table|section|dl|ul|ol|div|fieldset|aside)\b|{% include "
+    r"(?:form|table|section|dl|ul|ol|div|fieldset|aside)\b"
+    r'|{% include (?!"stewardship/help-control\.html")'
 )
 # The notice class as a whole class name: "notice-error" alone is not one.
 NOTICE_CLASS = r'\bclass="(?:[^"]*\s)?notice(?=[\s"])[^"]*"'

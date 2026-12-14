@@ -28,7 +28,7 @@ from parishkit.stewardship.accounts.role_refusal import signed_out
 from parishkit.stewardship.accounts.templatetags.stewardship import draws_about_panel
 from parishkit.stewardship.help import access, control, rendering, topics
 
-from .test_admin_help_guards import ADMIN_TEMPLATES, TEMPLATES
+from .test_admin_help_guards import ADMIN_TEMPLATES, ALL_ADMIN_TEMPLATES, TEMPLATES
 
 ADMINISTRATOR = Principal(UUID(int=1), frozenset({"administrator"}))
 STAFF = Principal(UUID(int=2), frozenset({"staff"}), pledges=True)
@@ -149,24 +149,47 @@ def test_the_about_panel_is_found_wherever_a_page_draws_it(name):
     assert draws_about_panel(page) == bool(ABOUT_PANEL.search(text)), name
 
 
-CLASSIC_BASE = "{% extends 'stewardship/admin-base.html' %}"
+# A classic page: one on admin-base.html, in any form, the dynamic
+# extends of error.html and availability.html included.
+CLASSIC_BASE = re.compile(r"\A{% extends [^%]*'stewardship/admin-base\.html")
 HELP_CONTROL = '</h1>{% include "stewardship/help-control.html" %}'
+
+
+def test_the_classic_pages_are_found_in_every_form_of_extends():
+    """So the test below cannot pass by reading too few pages."""
+    classic = [
+        name
+        for name in ADMIN_TEMPLATES
+        if CLASSIC_BASE.match((TEMPLATES / name).read_text(encoding="utf-8"))
+    ]
+    assert {"error.html", "availability.html", "parish-settings.html"} <= set(classic)
+    # Any template naming the classic base in an extends, anywhere.
+    extending = [
+        name
+        for name in ALL_ADMIN_TEMPLATES
+        if re.search(
+            r"{% extends [^%]*admin-base\.html",
+            (TEMPLATES / name).read_text(encoding="utf-8"),
+        )
+    ]
+    assert extending == classic
 
 
 def test_every_classic_page_without_a_panel_draws_its_control_by_its_heading():
     """A converted page's control comes from its base's help slot; a classic
-    page draws it itself, directly after its h1, once it has no About
-    panel. The setup wizard's pages are outside the page registry, so have
-    no topic until their batch (#3196)."""
+    page draws it itself, directly after its h1 (after each h1, on a page
+    whose branches draw different ones), once it has no About panel. The
+    setup wizard's pages are outside the page registry, so have no topic
+    until their batch (#3196)."""
     missing, both = [], []
     for name in ADMIN_TEMPLATES:
         text = (TEMPLATES / name).read_text(encoding="utf-8")
-        if not text.startswith(CLASSIC_BASE) or name.startswith("setup"):
+        if not CLASSIC_BASE.match(text) or name.startswith("setup"):
             continue
         if ABOUT_PANEL.search(text):
             if "help-control.html" in text:
                 both.append(name)
-        elif text.count(HELP_CONTROL) != 1:
+        elif not 1 <= text.count(HELP_CONTROL) == text.count("</h1>"):
             missing.append(name)
     assert missing == [] and both == []
 
@@ -245,6 +268,57 @@ def test_a_page_with_an_about_panel_or_no_topic_draws_neither(base, content, why
         assert marker not in html
     if why == "about-panel":
         assert "About this page" in html
+
+
+@pytest.mark.parametrize(
+    "base,content",
+    [
+        ("admin-base.html", "<h1>Users</h1>"),
+        # A converted page that replaces its base's help slot.
+        ("admin-page.html", "{% endblock %}{% block help_control %}"),
+    ],
+    ids=["classic", "converted"],
+)
+def test_a_page_that_draws_no_control_gets_no_panel(base, content):
+    """The panel is never drawn without a Help control to give focus back
+    to (UI-R-006): the page_help tag names no topic for a page whose
+    template draws none, so its base draws neither the panel nor help.js."""
+    html = drawn(base, content, chrome())
+    for marker in ("data-help-toggle", "data-help-panel", "parishkit/help."):
+        assert marker not in html
+
+
+def drawn_error(name, admin_chrome, **context):
+    """``name`` (error.html or availability.html) as an Admin's refusal draws
+    it, on the classic base its dynamic extends picks."""
+    return get_template(f"stewardship/{name}").render(
+        {"admin": True, "admin_chrome": admin_chrome} | context
+    )
+
+
+@pytest.mark.parametrize(
+    "name,context",
+    [
+        ("error.html", {"title": "Not available", "error_messages": ["Gone."]}),
+        ("availability.html", {"setup": True}),
+        ("availability.html", {"setup": False}),
+    ],
+    ids=["error", "availability-setup", "availability-restore"],
+)
+def test_an_admin_error_page_draws_one_control_and_one_panel(name, context):
+    """A refusal on an Admin page keeps the failed page's Help (#3196): the
+    control after its h1 and the panel, once each, to the shared contract;
+    with no topic, neither."""
+    html = drawn_error(name, chrome(), **context)
+    assert help_panel.contract_problems(html) == []
+    assert html.count("data-help-toggle") == 1
+    assert html.count("data-help-panel") == 1
+    assert html.count("/static/parishkit/help.js") == 1
+    body = html.split('<div class="classic-body">', 1)[1]
+    assert "data-help-toggle" in body.split("</h1>", 1)[1][:600]
+    html = drawn_error(name, chrome(None), **context)
+    for marker in ("data-help-toggle", "data-help-panel", "parishkit/help."):
+        assert marker not in html
 
 
 # --- The panel's read of a topic -----------------------------------------------
