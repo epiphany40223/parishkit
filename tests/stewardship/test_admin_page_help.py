@@ -149,6 +149,22 @@ def test_the_about_panel_is_found_wherever_a_page_draws_it(name):
     assert draws_about_panel(page) == bool(ABOUT_PANEL.search(text)), name
 
 
+def test_no_about_panel_is_drawn_from_a_nested_template():
+    """``draws_about_panel`` reads only the page's own template, not what it
+    includes, so a panel in a partial (components/, widgets/, or a top-level
+    one a page includes) would give its page both forms unseen: every panel
+    stays in a page's own template, one that extends an Admin base."""
+    page = re.compile(r"\A{% extends [^%]*'stewardship/admin-(base|page)\.html")
+    partial = [
+        name
+        for name in ALL_ADMIN_TEMPLATES
+        if ABOUT_PANEL.search(text := (TEMPLATES / name).read_text(encoding="utf-8"))
+        and ("/" in name or not page.match(text))
+    ]
+    assert any("/" in name for name in ALL_ADMIN_TEMPLATES)
+    assert partial == []
+
+
 # A classic page: one on admin-base.html, in any form, the dynamic
 # extends of error.html and availability.html included.
 CLASSIC_BASE = re.compile(r"\A{% extends [^%]*'stewardship/admin-base\.html")

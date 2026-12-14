@@ -584,7 +584,8 @@ def draws_about_panel(page):
 
     Read from its compiled nodes, so a panel in any branch counts. Every
     panel is in a page's own template, never in a partial it includes
-    (test_admin_help_guards.py).
+    (test_admin_help_guards.py; test_admin_page_help.py checks the nested
+    and included templates too).
     """
     return bool(page.nodelist.get_nodes_by_type(AboutPageNode))
 
