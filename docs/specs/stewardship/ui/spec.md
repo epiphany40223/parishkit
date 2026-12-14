@@ -72,13 +72,12 @@ decides by a page's base template:
     out, and setup cancelled, are information; what to do when a cancelled
     setup was already finishing, and a local sign-in opened without its
     link, are warnings.
-  - A refusal is a warning with `role="status"` when only waiting helps
-    (sign-in is unavailable for now, too many attempts), and otherwise an
-    error with `role="alert"`, the
-    [refusal levels](../ui-conventions/spec.md#accessibility-and-client-behavior) of
-    [#3100](https://github.com/epiphany40223/parishkit/issues/3100). Open
-    form's refusal is one page for every reason, so it is always the error
-    and its level reveals none.
+  - A refusal takes its
+    [refusal level](../../ui-conventions/spec.md#buttons-and-status)
+    (UI-R-025, [#3100](https://github.com/epiphany40223/parishkit/issues/3100)):
+    sign-in unavailable for now, or too many attempts, is a warning, and
+    any other refusal an error. Open form's refusal is one page for every
+    reason, so it is always the error and its level reveals none.
   - The words, the forms and where they post are the
     [admin portal's](../admin-portal/spec.md#login-and-denial-behavior) and
     [Open form's](../reports/spec.md#open-form), as before.
@@ -118,7 +117,8 @@ decides by a page's base template:
   task's progress bar, and Refresh from ParishSoft's, follows
   [the product layer contract](../../ui-conventions/spec.md#the-product-layer-contract).
   The refusal page is one family notice at its
-  [refusal levels](../ui-conventions/spec.md#accessibility-and-client-behavior): a warning while
+  [refusal levels](../../ui-conventions/spec.md#buttons-and-status)
+  (UI-R-025): a warning while
   the list is only unavailable for now, an error for a bad address.
 - **Ministries keeps its tabs.** On the converted base, Ministries
   ([#3072](https://github.com/epiphany40223/parishkit/issues/3072)) draws
@@ -302,7 +302,8 @@ decides by a page's base template:
   filter, icon, page, sort and download of
   [System logs](../admin-portal/spec.md#logs) works as before, and its
   error page is one family notice at its
-  [refusal levels](../ui-conventions/spec.md#accessibility-and-client-behavior) (an outage a
+  [refusal levels](../../ui-conventions/spec.md#buttons-and-status)
+  (UI-R-025; an outage a
   warning):
   - The filter form is a family panel, always open, not the folded Filters
     panel of the Reports pages: the Show choices on their own line, then
@@ -329,7 +330,8 @@ decides by a page's base template:
   [Background work](../admin-portal/spec.md#background-indicators) and a
   task's page works as before, and the export cleanup's and the delivery
   commands' error pages are one family notice each, at its
-  [refusal levels](../ui-conventions/spec.md#accessibility-and-client-behavior), with the ways
+  [refusal levels](../../ui-conventions/spec.md#buttons-and-status)
+  (UI-R-025), with the ways
   on below it:
   - Each State cell is a family badge: the state's words, unchanged, beside
     an icon of its own, so no two states differ by colour alone
@@ -445,12 +447,10 @@ this is the Family page's own shape.
   changed record or an outage. No other link, so the page needs no menu
   and no account.
 - **Its level** follows the
-  [refusal levels](../ui-conventions/spec.md#accessibility-and-client-behavior) of
-  [#3100](https://github.com/epiphany40223/parishkit/issues/3100)
-  ([UI-R-022](../../ui-conventions/spec.md#buttons-and-status)): a
-  refusal only waiting clears (an outage, 503, or too many attempts, 429)
-  is a warning notice with `role="status"`; every other refusal is an
-  error notice with `role="alert"`. Neither has a coloured side bar.
+  [refusal levels](../../ui-conventions/spec.md#buttons-and-status)
+  (UI-R-025, [#3100](https://github.com/epiphany40223/parishkit/issues/3100)):
+  an outage or too many attempts is the warning notice, every other
+  refusal the error notice. Neither has a coloured side bar.
 - **Family words for each closed error code.** The page never says "menu",
   "Administrator" or "mode": the Family portal has none of them. It shows
   only its own fixed text for the code: an Admin refusal's explanation,
@@ -997,7 +997,7 @@ the ParishKit rule.
 | [Status indicators](../ui-conventions/spec.md#status-indicators), [working spinner](../ui-conventions/spec.md#working-spinner) | UI-R-022, UI-R-023, UI-R-024 | The icons and badges, for the family's; on every page, classic too, the look of each caution about what cannot be undone, for the family's irreversible caution | The states and their words; each caution's words |
 | [Table fit](../ui-conventions/spec.md#table-fit-and-row-height), [empty tables](../ui-conventions/spec.md#empty-tables-and-lists), [row actions](../ui-conventions/spec.md#row-actions-and-confirmation) | UI-R-030, UI-R-031, UI-R-032 | Icons for review decisions ([exception](#exceptions)) | Their other detail |
 | [Wizards](../ui-conventions/spec.md#wizards), [stepper button row](../ui-conventions/spec.md#stepper-button-row) | UI-R-040 | Centred actions: Back is at the left and the primary button at the right | The other numbered rules |
-| [Accessibility](../ui-conventions/spec.md#accessibility-and-client-behavior), [shared visual style](../ui-conventions/spec.md#shared-visual-style), [colour scheme](../ui-conventions/spec.md#colour-scheme) | UI-A-001 to UI-A-007, the visual foundation, UI-V-001 to UI-V-003 | The type, colours and focus ring of pages, for the family's | Error pages, refusals and drag equivalents; emails, print, files and charts; the Appearance [exception](#exceptions) |
+| [Accessibility](../ui-conventions/spec.md#accessibility-and-client-behavior), [shared visual style](../ui-conventions/spec.md#shared-visual-style), [colour scheme](../ui-conventions/spec.md#colour-scheme) | UI-A-001 to UI-A-007, UI-R-025, the visual foundation, UI-V-001 to UI-V-003 | The type, colours and focus ring of pages, for the family's | Error pages, refusals (the refusal levels' pages that stand apart and status panels' notices) and drag equivalents; emails, print, files and charts; the Appearance [exception](#exceptions) |
 | [Tabs](../ui-conventions/spec.md#tabs), [disclosures](../ui-conventions/spec.md#disclosures) | The family's [tabs](../../ui-conventions/spec.md#family-components); none for disclosures | Their look | Their behaviour |
 
 ### Stewardship's own rules

@@ -1,8 +1,8 @@
 """Admin refusals at their levels, drawn alike on every page (#3100).
 
 Each Admin error page draws its refusal as one family notice at the level
-its status gives it (UX conventions, "Accessibility and client behavior";
-UI-R-022): an outage a warning with role="status", anything else an error
+its status gives it (UI-R-025; UI-R-022): an outage a warning with
+role="status", anything else an error
 with role="alert". On a classic page classic-bridge.css draws that notice
 as a converted page does (its rule 5), and so it draws a ParishSoft
 refresh's failed, late and held notices on Integration settings. Here, at

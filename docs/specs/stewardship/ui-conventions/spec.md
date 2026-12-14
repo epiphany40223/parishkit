@@ -380,24 +380,17 @@ with the sign-in page as its one way on
 ([Family error pages](../ui/spec.md#family-error-pages)). Forms that
 can re-render with inline field errors still do so.
 
-**Refusal levels.** Every Admin error page, classic or converted, says
-what was refused in one family notice at the level its HTTP status gives
-it ([#3100](https://github.com/epiphany40223/parishkit/issues/3100)). The
-portal's page while it is not configured yet or a restore is reviewed
-(503) is one of them:
+**Refusal levels.** The levels are ParishKit's
+[UI-R-025](../../ui-conventions/spec.md#buttons-and-status): a refusal
+that only waiting clears is the warning notice, every other refusal the
+error notice. In Stewardship every Admin error page, classic or converted,
+says what was refused in one family notice at the level its HTTP status
+gives it ([#3100](https://github.com/epiphany40223/parishkit/issues/3100)),
+an export form already used being an error like any other. The portal's
+page while it is not configured yet or a restore is reviewed (503) is one
+of them, and the [Family error pages](../ui/spec.md#family-error-pages)
+and the Admin sign-in refusals take the same levels:
 
-- A refusal that only waiting clears (an outage, 503, or too many
-  attempts, 429) is the warning notice with the warning icon and
-  `role="status"`.
-- Every other refusal (a value to correct, a changed record, an export
-  form already used, a denial, a missing item) is the error notice with
-  the error icon and `role="alert"`.
-- The word, the icon's shape and the colour agree
-  ([UI-R-022](../../ui-conventions/spec.md#buttons-and-status)), and the
-  role agrees with the level, so a screen reader hears a temporary refusal
-  politely and a failure at once. The
-  [Family error pages](../ui/spec.md#family-error-pages) and the Admin
-  sign-in refusals take the same levels.
 - Three pages stand apart. Open form's refusal is one page for every
   reason, so it is always the error and its level reveals none. An ended
   export's page (410) is information, since nothing failed. The setup
@@ -4304,7 +4297,8 @@ The portal and the emails share one visual style
   notice (`notice notice-info`) is neutral, with nothing to beware of, such
   as confirming what the reader just did. Testing and sample notices are
   warnings, as the email notice is. A refusal is a warning only when
-  waiting clears it ([refusal levels](#accessibility-and-client-behavior)).
+  waiting clears it
+  ([UI-R-025](../../ui-conventions/spec.md#buttons-and-status)).
   All three share one shape and the ink
   text colour, and take the background and border tokens of a
   [status indicator](#status-indicators): the Warning and Error looks, and
