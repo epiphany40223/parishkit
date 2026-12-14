@@ -2028,8 +2028,8 @@ changes what each role lands on:
     each stream's refresh-check read when it has an item Entered by hand;
     a leader's counts come from the follow-up selection, which derives
     the leader's scope in SQL. A greyed stream's cards show no number, as
-    its menu entry does. The page's About text says each count is its
-    list's, and what the menu's one number per list counts.
+    its menu entry does. The page's help topic (`start-page`) says each
+    count is its list's, and what the menu's one number per list counts.
   - A count that cannot be read (a database error, a stored state the
     mapping does not place, the Limitations inputs unavailable) is logged
     and its cards show no number; the page never fails for it. The page's

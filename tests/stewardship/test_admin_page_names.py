@@ -520,15 +520,9 @@ RETIRED = (
 # Legitimate uses, as (path relative to the package, retired name), each
 # with the reason it is not a page name.
 # The pages whose help names the review pipeline's decision Back to review.
-# The worklists' About panels named it too, until batches 1 and 2 of #3196
-# moved their words into help topics.
-REVIEW_PIPELINE_PAGES = frozenset(
-    {
-        # The Timeline's help says a Back to review line gives its note
-        # (#1893).
-        "timeline.html",
-    }
-)
+# The worklists' and the Timeline's About panels named it, until batches 1
+# to 3 of #3196 moved their words into help topics, so none does now.
+REVIEW_PIPELINE_PAGES = frozenset()
 ALLOWED = {
     # "Back to edit" steps back inside the Family form, outside the Admin
     # portal and its page names.

@@ -10,6 +10,7 @@ from django.template.loader import render_to_string
 from django.urls import reverse
 
 from parishkit.stewardship.accounts.assisted_entry import Refusal
+from parishkit.stewardship.help import rendering
 from parishkit.stewardship.reports.directories import (
     CHECKS,
     CODE_MESSAGE,
@@ -61,6 +62,8 @@ def _table(rows, total, mailing, query=None):
 
 # The directory before the campaign starts (#3142): Open form is unavailable.
 NOT_STARTED = "/family-directory-not-started"
+# Batch 3 of #3196: the page drawn with its Help control.
+HELP_PAGE = "/page-help/family-directory"
 
 
 def components(context, admin):
@@ -228,6 +231,14 @@ def components(context, admin):
         | {"table": _table([head_emails], 1, "no"), "total": 1},
         "/directory-gated": values | code_list | {"mutable": False},
         "/family-directory": values | code_list | {"page_path": "/family-directory"},
+        # Batch 3 of #3196: the page drawn with its Help control.
+        HELP_PAGE: values
+        | code_list
+        | {
+            "page_path": HELP_PAGE,
+            "admin_chrome": admin
+            | {"page_help": rendering.topic_url("family-directory")},
+        },
         NOT_STARTED: values
         | code_list
         | {

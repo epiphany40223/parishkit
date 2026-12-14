@@ -1025,8 +1025,10 @@ Families, Active Members and, with giving enabled, Annual pledges,
 Last year's pledges (all Families) and Not attached to a current Family,
 whose two detail lines are its breakdown, in USD with cents like the tiles
 beside it; five tiles follow the
-[balanced lines](../ui-conventions/spec.md#stat-tiles) rule. The About
-text says what the line adds up, what each detail line covers (Not in
+[balanced lines](../ui-conventions/spec.md#stat-tiles) rule. The page's
+help topic (`response-dashboard`; its About panel until
+[#3196](https://github.com/epiphany40223/parishkit/issues/3196)) says what
+the line adds up, what each detail line covers (Not in
 ParishSoft: pledges naming a Family or Member that ParishSoft's lists no
 longer include) and that it is never added into last year's pledges. The
 Active Members tile's note says
@@ -1201,9 +1203,11 @@ included ([answers that count now](#answers-that-count-now)).
 ([#1537](https://github.com/epiphany40223/parishkit/issues/1537), which
 merged Participation into it; `/admin/reports/participation/` is gone, with
 no redirect, per [#864](https://github.com/epiphany40223/parishkit/issues/864)).
-Data comes first; the explanation sits in the
-[About this page](../ui-conventions/spec.md#page-help) panel after the
-heading, and the page sends `Cache-Control: no-store`. Top to bottom:
+Data comes first; the explanation is the page's help topic
+(`response-dashboard`), which the heading's Help control opens
+([page help](../ui-conventions/spec.md#page-help); its About this page
+panel until [#3196](https://github.com/epiphany40223/parishkit/issues/3196)),
+and the page sends `Cache-Control: no-store`. Top to bottom:
 
 1. The heading. The other campaign reports are in the menu, so the page
    does not repeat them in a line of links
@@ -1480,9 +1484,10 @@ the campaign's name and Counted at, then, in the Timeline tab, a summary that bo
   [Family pledges designation](../spec.md#family-pledges-designation); the
   code is neither decrypted nor shown otherwise), as the directory shows it,
   with **Open form** (described below), as the directory has. Unlike the
-  directory, which explains Open form in its About panel, the page says
+  directory, which explains Open form in its page help, the page says
   nothing more about it (the Administrator's choice on #590; the directory's
-  banner moved to About in #2143). Open form is a
+  banner moved to its About panel in #2143, and the panel's words to the
+  `family-directory` help topic in #3196). Open form is a
   disabled button with its reason beside it when the
   Family has no code for the campaign, when the campaign is not the current
   one, or when ParishSoft no longer lists the Family as active and
@@ -2035,8 +2040,9 @@ own code, link or session.
   every [review worklist](../review-pipeline/spec.md#review-worklist) row
   from it carries a **Late** chip beside its Submitted time (the shared
   `status-badge`, read as "Late: after the campaign closed"), as Financial
-  stewardship's date carries its Staff chip. The Timeline and directory
-  About panels say that Open form works after close and that such a
+  stewardship's date carries its Staff chip. The Timeline's and the
+  directory's help topics (`timeline`, `family-directory`; their About
+  panels until #3196) say that Open form works after close and that such a
   response is marked Late.
 - **In report totals.** A late response, and a pledge it changes, count in
   every report total on the day Staff entered it, as
@@ -2343,7 +2349,8 @@ the campaign's Families: those that match the campaign's [Families rule](../data
 are left out by design, and the page's name says so ("Campaign Family directory", [wording](../ui-conventions/spec.md#campaign-families-wording))
 ([#870](https://github.com/epiphany40223/parishkit/issues/870)). The page
 shows no population summary or separate code-privacy line above its filters;
-the page's About help covers code privacy. The directory is a lookup and
+the page's help topic (`family-directory`, with `families-and-codes`)
+covers code privacy. The directory is a lookup and
 mailing list, not a population report, so it has no Families counted choice;
 instead its count line names its set in the choice's words, as a
 one-population page's fixed line does
@@ -2786,8 +2793,9 @@ postal mail only", disabled (the page script's `data-locked-when`,
 re-applied on `pageshow`; #563, #736). The filter bar shows no help line
 under either field, since a line there makes that field taller than the
 others and misaligns the bottom-aligned row (Administrator, pk-local batch
-5, 2026-10-10): the box's and the select's toggletips and the About panel
-say what the box does and why the select is set. The rule is
+5, 2026-10-10): the box's and the select's toggletips and the page's help
+topic (its About panel until #3196) say what the box does and why the
+select is set. The rule is
 applied when the rows are selected, never to the page's own filters: the
 page still sends and keeps the reach the reader chose, which comes back when
 the box is unticked (Any by default), and the server applies the rule to
@@ -4584,9 +4592,12 @@ stages, decisions and resubmission rule are the
 [Financial stream](../review-pipeline/spec.md#financial-stream)'s; this
 section is the page.
 
-- **Heading.** The heading and About this page, as on every page.
-  [Financial stewardship](#financial-stewardship-detail) is in the menu, so
-  the page does not repeat it in a link beside the heading, which #1950
+- **Heading.** The heading with its Help control, which opens the
+  `pledges` help topic ([page help](../ui-conventions/spec.md#page-help);
+  the page's About panel went in
+  [#3196](https://github.com/epiphany40223/parishkit/issues/3196)), as on
+  every page. [Financial stewardship](#financial-stewardship-detail) is in
+  the menu, so the page does not repeat it in a link beside the heading, which #1950
   added ([navigation rule 11](../ui-conventions/spec.md#navigation-rules),
   [#2143](https://github.com/epiphany40223/parishkit/issues/2143)).
 - **Address.** The page's address carries its Stage alone (To review is

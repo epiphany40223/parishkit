@@ -1026,7 +1026,9 @@ the file who has no portal access.
 ### Page layout
 
 The page follows [page help](../ui-conventions/spec.md#page-help): data
-first, explanation in the About this page panel.
+first, explanation in its help topic (`campaign-comparison`), which the
+heading's Help control opens (its About this page panel until
+[#3196](https://github.com/epiphany40223/parishkit/issues/3196)).
 
 1. **Heading and data line** (the figures in these examples are invented):
    "Day 12 of Stewardship 2027", with the last-year and average years named

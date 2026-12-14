@@ -11410,7 +11410,9 @@ it as soon as it loads, before anything is chosen, and a scanner that runs
 the page's script makes that report too. A session the system ended, and
 every email line, are not the Family's actions. Form steps are recorded per
 Family, not per session, so steps taken while Staff fill in the form through
-Open form count as well; the About panel says so. The engagement record keeps
+Open form count as well; the `timeline` help topic says so (its About panel
+did until [#3196](https://github.com/epiphany40223/parishkit/issues/3196)).
+The engagement record keeps
 only the first and the furthest step, so a Family that comes back later and
 neither submits, signs out nor reaches a step further than before leaves the
 value where it was. For Administrators the value comes from the lines the
@@ -11421,8 +11423,8 @@ Staff still see only the Timeline's summary, not the full timeline
 ([Timeline](../reports/spec.md#timeline) access): for them the page reads
 the sign-ins, session ends and engagement record the value comes from, and
 keeps only the lines that can be the Last portal action, so no other line of
-the timeline reaches their page. The About panel explains the value to both
-roles.
+the timeline reaches their page. The `timeline` help topic explains the
+value to both roles.
 
 ### Hub tabs
 

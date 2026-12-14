@@ -18,6 +18,9 @@ from urllib.parse import urlsplit
 import pytest
 
 from .census_components import HELP_PAGE as CENSUS_HELP
+from .comparison_components import HELP_PAGE as COMPARISON_HELP
+from .directory_components import HELP_PAGE as DIRECTORY_HELP
+from .financial_components import HELP_PAGE as FINANCIAL_HELP
 from .followup_components import HELP_PAGES, ITEM, LEADER, REQUESTS
 from .information_components import HELP_PAGES as INFORMATION_HELP
 from .information_components import ITEM as INFORMATION_ITEM
@@ -33,7 +36,9 @@ from .page_help_components import (
     answer,
 )
 from .pledges_components import HELP_PAGE as PLEDGES_HELP
+from .response_dashboard_components import HELP_PAGE as DASHBOARD_HELP
 from .review_wizard_components import HELP_HOME_PATH, HELP_START_PATH
+from .timeline_components import HELP_PAGE as TIMELINE_HELP
 from .waits import eventually, focused, has_attribute, hidden, visible
 
 pytestmark = pytest.mark.parametrize(
@@ -66,6 +71,14 @@ RETIRED |= {
     ),
     LIMITATIONS_HELP: ("limitations", "Limitations", None),
     PLEDGES_HELP: ("pledges", "Pledges", None),
+}
+# Batch 3's pages: the Staff reports.
+RETIRED |= {
+    COMPARISON_HELP: ("campaign-comparison", "Campaign comparison", None),
+    DIRECTORY_HELP: ("family-directory", "Campaign Family directory", None),
+    FINANCIAL_HELP: ("financial-stewardship", "Financial stewardship", None),
+    DASHBOARD_HELP: ("response-dashboard", "Response dashboard", None),
+    TIMELINE_HELP: ("timeline", "Timeline", None),
 }
 # The heading's lines of a review wizard page, which never move (#2354).
 LINES = """() => ['h1', '.data-line', '.review-wizard-nav'].map((selector) => {
@@ -280,7 +293,7 @@ def test_the_open_panel_fits_and_is_accessible(
 def test_a_retired_panels_page_has_help_and_no_panel(
     page, component_origin, reads, path
 ):
-    """Batches 1 and 2 of #3196: each page draws its Help control, opening
+    """Batches 1 to 3 of #3196: each page draws its Help control, opening
     its own topic (at the page's section, where its entry names one), and no
     About this page panel."""
     page.set_viewport_size({"width": 1366, "height": 800})

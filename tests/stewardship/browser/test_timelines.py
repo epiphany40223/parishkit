@@ -51,10 +51,11 @@ FIELDS = "#table-filters > div, #table-filters > button"
 
 @pytest.mark.parametrize("path", [ADMIN, STAFF, UNAVAILABLE])
 def test_pages_are_accessible_and_fit_a_phone(page, component_origin, axe_source, path):
-    """Help closed, data first, no policy violation, and axe finds nothing."""
+    """No About panel, data first, no policy violation, and axe finds nothing."""
     errors = watch(page)
     page.goto(component_origin + path)
-    assert not page.locator("details.about-page").evaluate("node => node.open")
+    # No About panel: the timeline topic is the page's help (#3196).
+    assert page.locator("details.about-page").count() == 0
     visible(page.get_by_role("heading", name="Summary"))
     assert_clean(page, errors)
     page.evaluate(axe_source)
