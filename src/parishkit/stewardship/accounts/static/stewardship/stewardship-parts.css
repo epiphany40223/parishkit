@@ -230,6 +230,13 @@ fieldset.schedule-series:has(input[type=radio][aria-invalid="true"]) { border-co
    phone's page (#2960). */
 .table-scroll { position: relative; overflow-x: auto; margin: var(--s3) 0; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
 .table-scroll:focus-visible { outline-offset: 2px; }
+/* A box that ends a notice's body, directly or as the last part of the
+   body's last block (System health's refused counts), takes no bottom
+   margin: the notice's padding is the room below it, as under its last
+   line of words. Table code is shared code, so this lives here, not in a
+   page's sheet (#3183). */
+.notice-body > .table-scroll:last-child,
+.notice-body > :last-child > .table-scroll:last-child { margin-bottom: 0; }
 .data-table { width: 100%; border-collapse: collapse; font-size: var(--text-md); font-variant-numeric: tabular-nums; }
 .data-table caption { padding: var(--s2) var(--s4); font-size: var(--text-base); font-weight: 600; text-align: start; }
 .data-table :is(th, td) { padding: .6rem var(--s4); border-bottom: 1px solid var(--border); text-align: start; vertical-align: middle; }

@@ -93,8 +93,9 @@ html:has(.backup-page[data-keep-height]) { overflow-anchor: none; }
    keep and moved Check code and continue (UI-R-011). */
 #backup-key-code-error { max-width: none; font-weight: 600; }
 /* Clear the field keeps its room while hidden, so it comes and goes with
-   the refusal without moving Continue (UI-R-011). The selector is the
-   classic sheet's, which test_classic_bridge.py reads by name until #3105
-   leaves converted sheets out of it. */
+   the refusal without moving Continue (UI-R-011). The !important beats the
+   family's own [hidden] rule. Only converted pages load this sheet, so the
+   rule needs no copy in classic-bridge.css, and test_classic_bridge.py
+   leaves converted sheets out of its check for such rules (#3105). */
 .backup-key-clear { margin-top: var(--s2); }
 .backup-key-clear[hidden] { display: inline-flex !important; visibility: hidden; }

@@ -3461,10 +3461,10 @@ def test_a_top_level_module_a_database_test_loads_by_name_keeps_every_job(
         tmp_path, {}, {"tests/test_dyn.py": "VALUE = 2\n"}, mapped_files=mapped
     )
     assert qs.empty_selection(own["refined"][0]), "the graph cannot see the load"
-    assert own["refused_paths"] == ["tests/test_dyn.py, which the database tests load"]
+    why = f"tests/test_dyn.py, which {DB}/test_dyn_postgresql.py names"
+    assert own["refused_paths"] == [why]
     skipped, reason = qs.carriers_only(own, "pull_request", 29)
-    assert skipped == []
-    assert "changes tests/test_dyn.py, which the database tests load" in reason
+    assert skipped == [] and f"changes {why}" in reason
     _, own, _, _ = own_decisions(
         tmp_path / "plain",
         {},
@@ -3544,12 +3544,18 @@ def test_test_tree_python_a_database_test_runs_by_path_keeps_every_job(
     assert skipped == [] and reason == f"the own diff changes {why}"
 
 
+def no_reach(path):
+    """``path_refusals``'s ``reach`` for a test that must not consult it."""
+    raise AssertionError(f"traced the importers of {path}")
+
+
 def test_path_refusals_lets_only_unnamed_paths_through(tmp_path):
     """Outside the database tests' closure, a browser-tree file, a test
     module and any other path that no closure module or test-tree helper
-    names pass: another test module or a conftest naming one does not
-    count, nor does a name in a docstring or a comment, nor a stem inside a
-    path the sources do not name. A helper outside the browser tree, a
+    names pass: another test module, a conftest or a browser-tree helper
+    that nothing else names (#3159) naming one does not count, nor does a
+    name in a docstring or a comment, nor a stem inside a path the sources
+    do not name. A helper outside the browser tree, a
     closure file, a named or deleted test module, a named browser-tree file
     and a named data file refuse, and so do an unknown closure and an
     unreadable or unparsable source (#2844 review 2 and the fix's
@@ -3572,6 +3578,11 @@ def test_path_refusals_lets_only_unnamed_paths_through(tmp_path):
         "tests/stewardship/browser/waits.py": "",
         "tests/stewardship/browser/fake_server.py": "",
         "tests/stewardship/browser/test_page.py": "",
+        "tests/stewardship/browser/list_components.py": "",
+        "tests/stewardship/browser/step_components.py": (
+            'from . import list_components\n\nPAGE = "test_page.py"\n'
+            'TOOL = "page-tool.py"\n'
+        ),
         "tests/stewardship/helper.py": 'CANNED = "reply.json"\n',
         "tests/stewardship/canned/reply.json": "{}",
         "tests/sync/runner.py": "VALUE = 1\n",
@@ -3592,13 +3603,16 @@ def test_path_refusals_lets_only_unnamed_paths_through(tmp_path):
         "tests/stewardship/test_plain.py",
         "tests/stewardship/browser/waits.py",
         "tests/stewardship/browser/test_page.py",
+        "tests/stewardship/browser/list_components.py",
+        "tests/stewardship/browser/step_components.py",
+        "tools/page-tool.py",
         "docs/specs/x/spec.md",
         "src/parishkit/stewardship/static/stewardship/site.css",
         "src/parishkit/stewardship/static/stewardship/stewardship-parts.css",
     ]
-    assert qs.path_refusals(tmp_path, passing, known) == []
+    assert qs.path_refusals(tmp_path, passing, known, no_reach) == []
     sync = ["tests/sync/runner.py", "src/parishkit/sync/spec.md"]
-    assert qs.path_refusals(tmp_path, sync, lambda: None) == []
+    assert qs.path_refusals(tmp_path, sync, lambda: None, no_reach) == []
     assert calls == [1], "the closure is read only for a path it judges"
     refused = [
         "tests/stewardship/helper.py",
@@ -3611,7 +3625,7 @@ def test_path_refusals_lets_only_unnamed_paths_through(tmp_path):
         "tests/stewardship/canned/reply.json",
         "tests/stewardship/browser/data/cases.json",
     ]
-    assert qs.path_refusals(tmp_path, refused, known) == [
+    assert qs.path_refusals(tmp_path, refused, known, no_reach) == [
         "tests/stewardship/helper.py, a test-tree helper (tests may run it by path)",
         "tests/stewardship/fakes.py, which the database tests load",
         "tests/stewardship/test_named.py, which tests/stewardship/fakes.py names",
@@ -3627,14 +3641,171 @@ def test_path_refusals_lets_only_unnamed_paths_through(tmp_path):
     # The closure holds a browser file: the database tests load it.
     browser = frozenset({*closure, "tests/stewardship/browser/waits.py"})
     assert qs.path_refusals(
-        tmp_path, ["tests/stewardship/browser/waits.py"], lambda: browser
+        tmp_path, ["tests/stewardship/browser/waits.py"], lambda: browser, no_reach
     ) == ["tests/stewardship/browser/waits.py, which the database tests load"]
     # Unknown: no closure, or a source that cannot be read or parsed.
-    assert qs.path_refusals(tmp_path, ["docs/a.md"], lambda: None) is None
+    assert qs.path_refusals(tmp_path, ["docs/a.md"], lambda: None, no_reach) is None
     (tmp_path / "tests/stewardship/helper.py").write_text("def (:\n")
-    assert qs.path_refusals(tmp_path, passing, known) is None
+    assert qs.path_refusals(tmp_path, passing, known, no_reach) is None
     (tmp_path / "tests/stewardship/helper.py").write_bytes(b"\xff")
-    assert qs.path_refusals(tmp_path, passing, known) is None
+    assert qs.path_refusals(tmp_path, passing, known, no_reach) is None
+
+
+@pytest.mark.parametrize(
+    ("source", "named"),
+    [
+        # Code that loads, runs or reads the file.
+        ("import page_parts\n", True),
+        ("from tests.stewardship.browser import page_parts\n", True),
+        ("from tests.stewardship.browser.page_parts import X\n", True),
+        ("from .page_parts import X as Y\n", True),
+        ('NAME = "tests.stewardship.browser.page_parts"\n', True),
+        ('PATH = ROOT / "browser" / "page_parts.py"\n', True),
+        ('PATH = f"{ROOT}/browser/page_parts.py"\n', True),
+        ('COMMAND = [b"python", b"page_parts.py"]\n', True),
+        ('start("import page_parts")\n', True),
+        # Prose, or a name that is not the file's.
+        ("# See page_parts.py.\n", False),
+        ('"""Serves what page_parts.py posts."""\n', False),
+        ('def f():\n    "Like page_parts."\n    b"page_parts.py"\n', False),
+        ("def page_parts():\n    page_parts = 1\n", False),
+        ("from .page_parts_postgresql import X\n", False),
+        ('NAME = "test_page_parts"\n', False),
+    ],
+)
+def test_only_code_that_may_load_or_read_a_file_names_it(tmp_path, source, named):
+    """A database test names a browser-tree helper by an import or a string
+    in its code, as a whole word; a comment, a docstring, a function or
+    variable of that name or a longer name does not count (#3159)."""
+    user, helper = (
+        f"{DB}/test_a_postgresql.py",
+        "tests/stewardship/browser/page_parts.py",
+    )
+    for name, text in {user: source, helper: "X = 1\n"}.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(text)
+    refused = qs.path_refusals(tmp_path, [helper], lambda: frozenset({user}), no_reach)
+    assert refused == ([f"{helper}, which {user} names"] if named else [])
+
+
+# Test modules database tests import, for the two tests below (#3159).
+SELF_NAMED = 'NAME = "test_base_postgresql.py"\n'
+IMPORTED = {
+    f"{DB}/test_base_postgresql.py": SELF_NAMED,
+    f"{DB}/test_mid_postgresql.py": "from .test_base_postgresql import NAME\n",
+    f"{DB}/test_top_postgresql.py": "from .test_mid_postgresql import NAME\n",
+    f"{DB}/test_other_postgresql.py": "from tests.stewardship.test_rows import X\n",
+    "tests/stewardship/test_rows.py": "X = 1\n",
+}
+
+
+@pytest.mark.parametrize(
+    ("changed", "files"),
+    [
+        (
+            f"{DB}/test_base_postgresql.py",
+            [f"{DB}/test_{name}_postgresql.py" for name in ("base", "mid", "top")],
+        ),
+        (f"{DB}/test_top_postgresql.py", [f"{DB}/test_top_postgresql.py"]),
+        ("tests/stewardship/test_rows.py", [f"{DB}/test_other_postgresql.py"]),
+    ],
+)
+def test_a_test_module_database_tests_import_still_narrows(tmp_path, changed, files):
+    """The selection runs a changed test module and every database test
+    importing it, even through another, so the path check does not refuse
+    it only because the database tests load it, or because its own code
+    names its file (#3159)."""
+    changes = {changed: f"{IMPORTED[changed]}Y = 2\n"}
+    _, own, _, _ = own_decisions(tmp_path, {}, changes, None, IMPORTED)
+    assert own["template"][0]["files"] == sorted(files)
+    assert own["refused_paths"] == []
+    assert qs.apply_decision(own, "pull_request", 29)["jobs"] == 3
+
+
+BASE = f"{DB}/test_base_postgresql.py"
+
+
+@pytest.mark.parametrize(
+    ("extra", "changed", "why"),
+    [
+        # A string names the module, or one importing it: code may load it
+        # by a name the import graph does not record.
+        (
+            {f"{DB}/test_n_postgresql.py": 'N = "test_base_postgresql"\n'},
+            BASE,
+            f"which {DB}/test_n_postgresql.py names",
+        ),
+        (
+            {f"{DB}/test_n_postgresql.py": f'N = "{DB}/test_top_postgresql.py"\n'},
+            BASE,
+            f"which {DB}/test_top_postgresql.py imports, "
+            f"which {DB}/test_n_postgresql.py names",
+        ),
+        # A helper no database test loads imports it: tests may run the
+        # helper by path.
+        (
+            {"tests/stewardship/runner.py": "from .test_rows import X\n"},
+            "tests/stewardship/test_rows.py",
+            "which tests/stewardship/runner.py names",
+        ),
+        # A browser test module a database test imports: the group rules
+        # leave it out of the PostgreSQL group, so nothing is selected.
+        (
+            {
+                "tests/stewardship/browser/test_page.py": "X = 1\n",
+                f"{DB}/test_n_postgresql.py": (
+                    "from tests.stewardship.browser.test_page import X\n"
+                ),
+            },
+            "tests/stewardship/browser/test_page.py",
+            "which the database tests load",
+        ),
+    ],
+)
+def test_a_test_module_the_selection_cannot_follow_keeps_every_job(
+    tmp_path, extra, changed, why
+):
+    """A test module the database tests load still runs the whole group when
+    something may load it by a name or path the import graph does not
+    record, or when the selection skips it (#3159)."""
+    mapped = {**IMPORTED, **extra}
+    _, own, _, _ = own_decisions(tmp_path, {}, {changed: "Y = 2\n"}, None, mapped)
+    assert own["template"][0] is not None, "only the path check refuses it"
+    assert own["refused_paths"] == [f"{changed}, {why}"]
+    decision = qs.apply_decision(own, "pull_request", 29)
+    assert decision["selection"] is None
+    assert decision["reason"] == f"the own diff changes {changed}, {why}"
+
+
+@pytest.mark.parametrize(
+    "shared", ["tests/conftest.py", f"{DB}/conftest.py", f"{DB}/leader_builders.py"]
+)
+def test_a_test_module_shared_test_code_imports_keeps_every_job(tmp_path, shared):
+    """A conftest or a shared builder importing a changed database test
+    module feeds tests coverage cannot name, so both the selection and the
+    path check run the whole group, as ``_refined`` does for other test
+    modules, with no string naming either file (#3159 reviews A-L1, B-L1)."""
+    mapped = {
+        **IMPORTED,
+        shared: f"from {DB.replace('/', '.')}.test_top_postgresql import NAME\n",
+    }
+    changed = f"{DB}/test_top_postgresql.py"
+    _, own, _, _ = own_decisions(tmp_path, {}, {changed: "Y = 2\n"}, None, mapped)
+    selection, reason = own["template"]
+    assert selection is None
+    assert reason.endswith(f": {changed} is imported by shared test code {shared}")
+    why = f"which shared test code {shared} imports"
+    assert own["refused_paths"] == [f"{changed}, {why}"]
+
+
+def test_a_test_module_whose_importers_are_unknown_is_refused(tmp_path):
+    """Importers that cannot be traced refuse a test module the database
+    tests load (#3159)."""
+    (tmp_path / DB).mkdir(parents=True)
+    (tmp_path / BASE).write_text("")
+    assert qs.path_refusals(
+        tmp_path, [BASE], lambda: frozenset({BASE}), lambda path: None
+    ) == [f"{BASE}, whose importers cannot be traced"]
 
 
 def test_path_refusals_refuse_symlinks_and_their_targets(tmp_path):
@@ -3654,7 +3825,7 @@ def test_path_refusals_refuse_symlinks_and_their_targets(tmp_path):
         (tmp_path / name).write_text(text)
     closure = frozenset({f"{DB}/test_a_postgresql.py"})
     plain = ["tests/stewardship/test_plain.py", "docs/guides/data/cases.md"]
-    assert qs.path_refusals(tmp_path, plain, lambda: closure) == []
+    assert qs.path_refusals(tmp_path, plain, lambda: closure, no_reach) == []
     os.symlink("../test_target.py", tmp_path / f"{DB}/test_alias_postgresql.py")
     os.symlink("../../docs/guides", tmp_path / "tests/stewardship/guides")
     os.symlink("/", tmp_path / "tests/stewardship/outside")
@@ -3665,7 +3836,7 @@ def test_path_refusals_refuse_symlinks_and_their_targets(tmp_path):
         "tests/stewardship/test_plain.py",
     ]
     why = "a symlink or a symlink's target"
-    assert qs.path_refusals(tmp_path, changed, lambda: closure) == [
+    assert qs.path_refusals(tmp_path, changed, lambda: closure, no_reach) == [
         f"tests/stewardship/test_target.py, {why}",
         f"docs/guides/data/cases.md, {why}",
         f"{DB}/test_alias_postgresql.py, {why}",
@@ -3717,13 +3888,26 @@ def test_a_left_out_path_a_database_test_names_keeps_every_job(tmp_path, changed
             "tests/stewardship/canned/reply.json, which "
             "tests/stewardship/x_helper.py names",
         ),
+        # Browser-tree helpers only that browser-tree script names, one
+        # through the other (#3159).
+        (
+            "tests/stewardship/browser/server_pages.py",
+            "tests/stewardship/browser/server_pages.py, which "
+            "tests/stewardship/browser/fake_server.py names",
+        ),
+        (
+            "tests/stewardship/browser/server_parts.py",
+            "tests/stewardship/browser/server_parts.py, which "
+            "tests/stewardship/browser/server_pages.py names",
+        ),
     ],
 )
 def test_a_file_a_run_by_path_script_reaches_keeps_every_job(tmp_path, changed, why):
-    """A browser-tree script a database test's fake runs by path, and a data
-    file only a helper run by path names, get an empty own-diff selection:
-    nothing imports either. carriers_only refuses both (#2844 fix
-    verification, F3 and F4)."""
+    """A browser-tree script a database test's fake runs by path, a data
+    file only a helper run by path names, and a browser-tree helper only
+    that script names, directly or through another, get an empty own-diff
+    selection: nothing a database test loads imports them. carriers_only
+    refuses them all (#2844 fix verification, F3 and F4)."""
     mapped = {
         f"{DB}/test_mail_postgresql.py": (
             "from tests.stewardship.mail_fakes import start\n\n\n"
@@ -3735,7 +3919,9 @@ def test_a_file_a_run_by_path_script_reaches_keeps_every_job(tmp_path, changed, 
             "from pathlib import Path\n\n"
             'REPLY = Path(__file__).with_name("canned") / "reply.json"\n'
         ),
-        "tests/stewardship/browser/fake_server.py": "VALUE = 1\n",
+        "tests/stewardship/browser/fake_server.py": "from . import server_pages\n",
+        "tests/stewardship/browser/server_pages.py": 'PART = "server_parts.py"\n',
+        "tests/stewardship/browser/server_parts.py": "VALUE = 1\n",
         "tests/stewardship/canned/reply.json": "{}\n",
     }
     _, own, _, _ = own_decisions(
@@ -3821,13 +4007,14 @@ def test_real_tree_measured_qualifying_diff_runs_only_the_carriers(tmp_path):
     """On the real tree, the third shadow report's qualifying diffs (#3047,
     #3049: styles, a spec, browser tests and the non-database test module
     test_converted_sheet_rules.py, which only test_quality_select.py names)
-    still run only the carriers (#2844 review 2), but for #3049's
-    test_report_email_editor.py: its stem is part of four database test
-    modules' text, so it keeps every job (the fix's verification)."""
+    still run only the carriers (#2844 review 2). So does #3049's
+    test_report_email_editor.py: four database test modules import
+    test_report_email_editor_postgresql, a longer name (#3159)."""
     diff = [
         "docs/specs/stewardship/ui-conventions/spec.md",
         "src/parishkit/stewardship/accounts/static/stewardship/stewardship-parts.css",
         "tests/stewardship/browser/test_refused_admin_fields.py",
+        "tests/stewardship/browser/test_report_email_editor.py",
         "tests/stewardship/test_converted_sheet_rules.py",
     ]
     for path in diff:
@@ -3836,11 +4023,6 @@ def test_real_tree_measured_qualifying_diff_runs_only_the_carriers(tmp_path):
     assert qs.empty_selection(own["refined"][0])
     assert own["refused_paths"] == []
     assert qs.carriers_only(own, "pull_request", 29)[0] == list(range(3, 12))
-    editor = "tests/stewardship/browser/test_report_email_editor.py"
-    own = real_tree_own(tmp_path / "editor", [*diff, editor])
-    assert qs.empty_selection(own["refined"][0])
-    assert [why.partition(",")[0] for why in own["refused_paths"]] == [editor]
-    assert qs.carriers_only(own, "pull_request", 29)[0] == []
 
 
 def test_real_tree_help_topic_keeps_every_shard_job(tmp_path):

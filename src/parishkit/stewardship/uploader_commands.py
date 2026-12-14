@@ -19,7 +19,10 @@ do ("Scheduling"):
    ``stewardship_backup_destination_v1()``) and the pending sets, without
    the startup interlock. A database it cannot reach, or one not on the
    current schema, is a silent exit; one that refuses the login logs one
-   WARNING.
+   WARNING. With ``--require-digest`` (upgrade step 1) the schema check is
+   the step-1 backup's own (``require_backup_schema``, #3191), so a repeated
+   upgrade whose earlier run stopped partway through its migrations can
+   copy the set it just made.
 3. Only with something to do does it take the interlock shared, admit its
    login and check the schema again; it releases the interlock before any
    upload.
@@ -223,12 +226,19 @@ def _read_quietly(read):
         raise Quiet("unavailable") from None
 
 
-def _schema_current():
-    """Raise ``Quiet`` unless the database is on this image's schema."""
-    from .runtime_database import require_current_schema
+def _schema_current(*, upgrade=False):
+    """Raise ``Quiet`` unless the database is on a schema this pass copies from.
+
+    A cron or ``--wait-lock`` pass needs this image's current schema. The
+    upgrade's step-1 copy (``upgrade``, set by ``--require-digest``) admits
+    what that step's backup admits (``require_backup_schema``, #3191), so a
+    repeated upgrade that finds the earlier run's migrations stopped partway
+    can copy the set it just made.
+    """
+    from .runtime_database import require_backup_schema, require_current_schema
 
     try:
-        require_current_schema()
+        (require_backup_schema if upgrade else require_current_schema)()
     except ConfigError:
         raise Quiet("schema") from None
 
@@ -338,7 +348,9 @@ def _locked_pass(
     from django.db import connection
 
     future = []
-    _read_quietly(_schema_current)
+    # Only the upgrade asks for a digest; its schema rule is the backup's.
+    schema_current = partial(_schema_current, upgrade=require_digest is not None)
+    _read_quietly(schema_current)
     target = _read_quietly(destination)
     if target is None:
         # Record once that copies stopped on purpose, so an old failure no
@@ -365,7 +377,7 @@ def _locked_pass(
         raise Quiet("busy") from None
     try:
         admit()
-        _schema_current()
+        schema_current()
         if record_disabled:
             _record("disabled")
     finally:

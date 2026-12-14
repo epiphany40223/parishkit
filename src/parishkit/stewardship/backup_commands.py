@@ -666,7 +666,7 @@ def _backup(config, *, request_mode=False, users_upgrade_resume=False):
     try:
         if not request_mode:
             configure_operator_database(configuration)
-        from .runtime_database import require_current_schema
+        from .runtime_database import require_backup_schema, require_current_schema
 
         _admit_backup_identity()
         if users_upgrade_resume:
@@ -681,9 +681,14 @@ def _backup(config, *, request_mode=False, users_upgrade_resume=False):
         # interruption) is repeated, and the repeat's step 1 backs up first.
         # That database is a valid restore point (its manifest lists exactly
         # what is applied), so a scheduled backup admits it; anything else
-        # pending is still refused. Request mode admits only a current
-        # schema: the request record is itself in the swap's closure.
-        require_current_schema(users_swap_pending=not request_mode)
+        # pending is still refused. The upgrade's off-site copy of the set
+        # reads the same rule (require_backup_schema, #3191). Request mode
+        # admits only a current schema: the request record is itself in the
+        # swap's closure.
+        if request_mode:
+            require_current_schema()
+        else:
+            require_backup_schema()
         try:
             manifest, recorded, configured, request = _run(
                 configuration, wait=not request_mode, request_mode=request_mode
