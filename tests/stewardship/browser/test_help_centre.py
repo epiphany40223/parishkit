@@ -63,7 +63,7 @@ def test_the_search_filters_in_place_and_moves_nothing(page, component_origin, w
     field.focus()
     before = page.evaluate(PLACES)
     status = page.locator("[data-help-status]")
-    for typed in ("r", "reminder", "reminder email", "nothing like this at all"):
+    for typed in ("r", "reminder", "reminder email", "qzxv nothing matches"):
         field.fill(typed)
         eventually(
             page, "document.querySelector('[data-help-status]').textContent !== ''"
