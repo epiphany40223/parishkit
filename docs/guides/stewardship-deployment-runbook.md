@@ -950,18 +950,46 @@ backup and the uploader's step-1 copy (`--require-digest`) admit the same
 pending migrations, those that depend on the users swap, which every
 release's migrations since that swap do
 ([operations specification](../specs/stewardship/operations/spec.md#users-upgrade-from-sign-in-rules),
-*Recovery in every state*). If the repeat instead ends with `The backup did
-not complete with its off-host copy; abandoning the upgrade`, the
-maintenance page stays up and nothing is started; read the backup and
-uploader lines above it (also in `stewardship-backup.log`). An uploader line
-`{"state": "schema"}`, or a backup refused (`ERROR: backup refused or
-incomplete`) although the first run's backup succeeded, means something
-pending is outside what they admit: restore the pre-upgrade backup with the
-previous release ([Rollback](#rollback)). Any other uploader state is the off-site
-copy's own failure, as in the
+*Recovery in every state*).
+
+After a repeat, the restore point for going back is still the **first
+run's** step-1 set: the previous image took it before any migration, its
+manifest's `image` names the previous release, and its name and digest are
+in the first run's `stewardship-upgrade-TIMESTAMP.log` and in
+`stewardship-backup.log`. The repeat's own step-1 set (the newest, locally
+and off-site) is the database as the first run left it, taken under the
+new release, which its manifest names. Once any of the release's
+migrations has applied, that set is half-migrated: `restore-check` with the
+previous image reports `mismatch`, and with the new one `swap_pending`, so
+it restores only under the new release, and the restored database still
+needs the rest of the release's migrations and grants ([step 4](#upgrade))
+before any service starts. Wherever this guide or the run's own message
+says to restore the pre-upgrade backup after a repeat, it means the first
+run's set.
+
+If the repeat instead ends with `The backup did not complete with its
+off-host copy; abandoning the upgrade`, the maintenance page stays up and
+nothing is started; read the backup and uploader lines above it (also in
+`stewardship-backup.log`). Until step 4's `database-grants` runs, the new
+release's backup and uploader work against the previous release's grants
+and tables. So restore the first run's set with the previous release
+([Rollback](#rollback)) when:
+
+- the uploader line is `{"state": "schema"}`: something pending is outside
+  what it admits;
+- the backup refused (`ERROR: backup refused or incomplete`) although the
+  first run's backup succeeded: something pending is outside what it
+  admits, or its login's grants differ from what the new release expects;
+- the uploader printed no result, or `unavailable`, and the release notes
+  change the backup or uploader logins' grants or the backup tables:
+  repeating cannot fix that.
+
+Any other uploader state is the off-site copy's own failure, as in the
 [backup runbook](stewardship-backup-runbook.md#off-site-copies-to-google-drive):
-fix it and repeat. A migration that refused because of the data, which the
-run's own message says to restore for, fails the same way when repeated.
+fix it and repeat; if the same state returns on the repeat, restore the
+first run's set the same way. A migration that refused because of the data,
+which the run's own message says to restore for, fails the same way when
+repeated.
 
 Every Docker and Compose call of the host half has a time limit, far above
 what it takes on a slow host, so a call that hangs ends the run with a
@@ -2343,7 +2371,10 @@ deployment YAML and put back the step 1 set's record, both as
 restore below needs the same YAML change. When the release
 changed the schema, an older image must never be pointed at the newer
 database; the rollback is a database restore from the backup taken
-in upgrade step 1, following the launch scope's
+in upgrade step 1 (after a repeated run, the first run's step-1 set, whose
+manifest's `image` names the previous release, never the repeat's
+half-migrated one: see *Migrations that stopped partway* under
+[Scripted upgrade](#scripted-upgrade)), following the launch scope's
 [manual restore procedure](../plans/stewardship/v1-launch.md#manual-restore-for-v1-replaces-item-2)
 and the [backup runbook](stewardship-backup-runbook.md#restore-for-real), and
 it must include the image: with every online

@@ -1845,7 +1845,9 @@ echo "    restore-check: $report"
 case $status in
     0) ;;
     3) refuse "the set does not match $image; restore it with the image restore-check names (use_image)" ;;
-    4) refuse "the set has the users swap pending; restore it by hand (runbook, step 2)" ;;
+    # A repeated upgrade's step-1 set (#3191): never the restore point
+    # for going back, which is the first run's step-1 set.
+    4) refuse "the set lacks only migrations in the users swap's closure (a repeated upgrade's half-migrated step-1 set): to go back, restore the first run's step-1 set instead; to stay on this release, restore this one by hand (runbook, step 2)" ;;
     *) refuse "restore-check refused (exit $status)" ;;
 esac
 if [ "$replace" -eq 1 ]; then

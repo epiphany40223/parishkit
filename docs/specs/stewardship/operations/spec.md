@@ -1683,10 +1683,14 @@ Administrator may override.
    admits that state too, so a repeated deploy's step-1 backup runs
    and its set restores exactly that state (`restore-check` reports such a
    set as `swap_pending`, below). The scripted upgrade's step-1 off-site
-   copy (`upload --require-digest`) admits exactly what that backup admits,
-   through the same rule
+   copy (`upload --require-digest`) admits exactly what a fresh step-1
+   backup admits, through the same rule
    ([#3191](https://github.com/epiphany40223/parishkit/issues/3191)), so the
-   repeat can copy the set it just made. Once the swap is applied, its
+   repeat can copy the set it just made. It does not admit the database
+   behind `backup --users-upgrade-resume` (above), whose pending
+   migrations lie outside that rule: the uploader still answers `schema`
+   there and that resume abandons at its off-site copy, which only the
+   users swap's own release can reach. Once the swap is applied, its
    dependents are every later migration that depends on it, so the same
    rule lets a repeated deploy finish a release whose migrations stopped
    partway; anything pending outside them is refused by both, and the

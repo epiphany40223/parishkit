@@ -16,12 +16,16 @@ The report is one JSON document: ``match`` when the two sets are equal,
 otherwise ``mismatch`` with the migrations the set lacks (it would need
 forward migrations) and the ones this image does not know (the wrong or an
 older image), and the image the set names, which is the one to restore
-with. One gap is not a mismatch: a set that lacks only the users swap and
-what depends on it (#952) was taken between the users upgrade's two
-migrations, by this release, and restores that state under this image;
-it is reported as ``swap_pending``, and the restored deployment finishes
-the users upgrade before any service starts. The command reads only the
-files it is given and changes nothing.
+with. One gap is not a mismatch: a set that lacks only migrations among
+the users swap and what depends on it (#952) was taken by this release's
+repeated upgrade after its migrations stopped partway (between the users
+upgrade's two migrations, or, since #3191, partway through any later
+release's), and restores that state under this image; it is reported as
+``swap_pending``, and the restored deployment finishes the remaining
+migrations before any service starts. Such a set is never the restore
+point for going back to the previous release: that is the first run's
+step-1 set, which the previous image took before any migration. The
+command reads only the files it is given and changes nothing.
 """
 
 import json
@@ -279,7 +283,8 @@ def check(manifest, *, dump=None, image_migrations=None, swap_closure=None):
     this image's migration files. A set whose only gap is part of that
     closure (and that has nothing this image does not know) is
     ``swap_pending``: the services refuse it, as they refuse any pending
-    migration, until the users upgrade finishes on the restored database.
+    migration, until the remaining migrations (the users upgrade, or the
+    rest of a later release's, #3191) finish on the restored database.
     """
     facts = read_manifest(manifest)
     recorded = facts["migrations"]
