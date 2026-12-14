@@ -15,6 +15,9 @@ unchanged.
 
 import pytest
 
+from parishkit.stewardship.accounts.integration_forms import SLACK_CHANNEL
+from parishkit.stewardship.backup_drive import FOLDER_LINK_REFUSALS
+
 from . import backup_test_components as backup
 from . import integration_dialog_components as dialog
 from . import integration_page_components as pages
@@ -201,13 +204,12 @@ def test_each_outcome_is_a_notice_of_its_level(page, component_origin, path):
             assert found.evaluate("form => form.matches('.notice > .notice-action')")
 
 
-@pytest.mark.parametrize("width", [1366])
+@pytest.mark.parametrize("width", [320, 390, 1366])
 def test_a_refused_field_moves_nothing(page, component_origin, width):
     """UI-R-011: the channel ID's error line is under its box and keeps its
     room while empty, so Save sits where it was when a refusal shows; the
-    label is on its help line and the box under them. On a phone the
-    refusal takes a second line, as on the classic page, which the field's
-    reserved line does not hold yet."""
+    label is on its help line and the box under them. On a phone, where the
+    refusal takes a second line, the reserved line already holds both."""
     save = "#integration-form button[type=submit]"
     open_page(page, component_origin, dialog.SLACK, width=width)
     styled(page)
@@ -222,6 +224,44 @@ def test_a_refused_field_moves_nothing(page, component_origin, width):
     assert line.bounding_box()["y"] >= (
         field.bounding_box()["y"] + field.bounding_box()["height"] - 0.5
     )
+
+
+# Each field with a reserved error line, its page, and every refusal the
+# line can say there.
+REFUSALS = {
+    "id_channel_id": (dialog.SLACK, (SLACK_CHANNEL.message,)),
+    "id_target": (backup.PAGE, FOLDER_LINK_REFUSALS),
+}
+# The line's height empty, then holding ``text``, put back empty after.
+SAY = """([id, text]) => {
+  const list = document.getElementById(id + '_error');
+  const line = list.parentElement;
+  const empty = line.getBoundingClientRect().height;
+  list.hidden = false;
+  const item = document.createElement('li');
+  item.textContent = text;
+  list.replaceChildren(item);
+  const said = line.getBoundingClientRect().height;
+  list.hidden = true;
+  list.replaceChildren(document.createElement('li'));
+  return [empty, said];
+}"""
+
+
+@pytest.mark.parametrize("width", [320, 390, 1366])
+@pytest.mark.parametrize("field", sorted(REFUSALS))
+def test_each_refusal_fits_its_fields_reserved_line(
+    page, component_origin, field, width
+):
+    """UI-R-011: the channel ID's and the folder link's reserved error lines
+    keep room for the longest refusal each can say, so one that wraps on a
+    phone moves nothing below (the fields' error_sizes)."""
+    path, refusals = REFUSALS[field]
+    open_page(page, component_origin, path, width=width)
+    styled(page)
+    for text in refusals:
+        empty, said = page.evaluate(SAY, [field, str(text)])
+        assert said == pytest.approx(empty, abs=0.5), text
 
 
 @pytest.mark.parametrize("width", [320, 1366])
