@@ -21,6 +21,7 @@ from parishkit.stewardship.responses.models import (
     ProposalReview,
 )
 
+from ..hub_samples import stream_page_links
 from ..test_financial_answers import CHECK, OPTIONS, OTHER
 from .auth_builders import signed_in
 from .response_builders import activate_response_service, load_form
@@ -126,8 +127,8 @@ def test_no_icon_while_other_campaign_work_holds_the_campaign(
     panel = tab(browser, family_id, "family")
     assert "data-row-action" not in panel
     assert "hub-family-census-decide-dialog" not in panel
-    # Nor a sentence sending the reader to Census changes instead (#3180).
-    assert "Census changes page" not in panel
+    # Nor a link sending the reader to a stream's page instead (#3180).
+    assert stream_page_links(panel) == []
 
 
 def test_the_additional_tab_acts_through_limitations_and_its_queue(

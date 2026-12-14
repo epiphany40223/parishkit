@@ -20,6 +20,7 @@ from .hub_samples import (
     family_tab,
     hub_rows,
     pledge_tab,
+    stream_page_links,
 )
 from .test_hub_census import render
 
@@ -65,8 +66,9 @@ def test_the_family_tab_draws_the_census_pages_icons_and_dialogs():
     # No bulk bar or Add on the hub: one item per row.
     assert "hub-family-census-bulk-dialog" not in region
     assert "data-select-row" not in region
-    # No sentence sends the reader to Census changes (#3180).
-    assert "Census changes page" not in region
+    # No sentence sends the reader to Census changes (#3180): the panel
+    # links no stream's page, whatever the words.
+    assert stream_page_links(panel) == []
 
 
 def test_the_dialog_words_are_the_census_pages():
@@ -88,8 +90,8 @@ def test_no_actions_without_a_role_or_while_the_campaign_is_held():
         assert '<th scope="col">Actions</th>' not in panel
         assert "data-row-action" not in panel
         assert "hub-family-census-decide-dialog" not in panel
-        # Nor any sentence pointing at Census changes instead (#3180).
-        assert "Census changes page" not in panel
+        # Nor any link to a stream's page instead (#3180).
+        assert stream_page_links(panel) == []
 
 
 def test_an_added_members_addition_offers_its_actions_on_its_line():

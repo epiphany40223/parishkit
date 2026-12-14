@@ -1,8 +1,11 @@
 """Synthetic Family hub census, stream and worklist values for tests."""
 
+import re
 from dataclasses import replace
 from datetime import date
 from uuid import UUID
+
+from django.urls import reverse
 
 from parishkit.stewardship.reports.census_changes import (
     EVERY_STAGE,
@@ -305,3 +308,25 @@ def pledge_tab(fresh=False, wide=False):
         years=tab.years,
         through=tab.through,
     )
+
+
+# The review streams' own pages (each address is a prefix: Pledges sits
+# under Financial stewardship, a request's page under Additional
+# information's queue). The hub's panels once ended with a sentence linking
+# one of them; since #3180 no panel links any of them.
+STREAM_PAGES = (
+    "admin:census_changes",
+    "admin:ministry_report",
+    "admin:financial_report",
+    "admin:pledges_to_enter",
+    "admin:limitations_report",
+    "admin:information_queue",
+)
+
+
+def stream_page_links(html):
+    """The links in ``html`` to a review stream's page or one of its items,
+    whatever their words, so a reworded sentence still counts."""
+    pages = tuple(reverse(name) for name in STREAM_PAGES)
+    hrefs = re.findall(r"<a\b[^>]*\bhref=[\"']([^\"']*)", html)
+    return [href for href in hrefs if href.startswith(pages)]

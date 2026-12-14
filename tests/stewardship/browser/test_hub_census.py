@@ -31,10 +31,14 @@ MARK = "document.querySelector('h1').dataset.mark = 'kept'"
 MARKED = "document.querySelector('h1').dataset.mark"
 # A hub panel's layout: its content region's shown children (dialogs and
 # other hidden parts have no boxes) stack without overlapping, inside the
-# region, and the site footer starts below the last of them. The link
-# sentence that used to end each panel is gone (#3180); this checks that
-# nothing leaned on it for its spacing.
-LAYOUT = """(panel) => {
+# region, and the site footer starts at least FOOTER_GAP px below the last
+# of them. The link sentence that used to end each panel is gone (#3180);
+# this checks that nothing leaned on it for its spacing. The gap measures
+# 49 px under a last paragraph and 61 px under a last table or Show
+# unchanged (their own margin added); half the smaller still fails a panel
+# whose bottom room is lost, without failing on an engine's rounding.
+FOOTER_GAP = 24
+LAYOUT = """(panel, footerGap) => {
   const region = panel.querySelector('[data-in-place-region]');
   const box = region.getBoundingClientRect();
   const shown = [...region.children].filter((node) => node.getClientRects().length)
@@ -49,7 +53,9 @@ LAYOUT = """(panel) => {
   const last = shown.at(-1);
   if (!last || last.bottom > box.bottom + 0.5) problems.push('region bottom');
   const footer = document.querySelector('.site-footer').getBoundingClientRect();
-  if (last && footer.top < last.bottom) problems.push('footer');
+  if (last && footer.top - last.bottom < footerGap) {
+    problems.push(`footer gap ${footer.top - last.bottom}`);
+  }
   return problems;
 }"""
 
@@ -165,11 +171,12 @@ def test_census_panels_are_accessible_and_fit_a_phone(
 
 def assert_panel_layout(page, panel):
     """At a desktop, a phone and the narrowest width Admin pages support
-    (320 px, Stewardship UX conventions), the panel's parts stack cleanly
-    and the page never scrolls sideways."""
+    (320 px, Stewardship UX conventions), the panel's parts stack cleanly,
+    with room between the last of them and the footer (LAYOUT), and the
+    page never scrolls sideways."""
     for width in (1280, 390, 320):
         page.set_viewport_size({"width": width, "height": 844})
-        assert panel.evaluate(LAYOUT) == [], width
+        assert panel.evaluate(LAYOUT, FOOTER_GAP) == [], width
         assert page.evaluate(
             "document.documentElement.scrollWidth <= window.innerWidth"
         ), width
