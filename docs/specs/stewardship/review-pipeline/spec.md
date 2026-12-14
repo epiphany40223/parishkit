@@ -2896,7 +2896,8 @@ Ministry part. The split:
   takes a `prefix`, which its ids carry. None of them draws the dialogs.
   They keep
   `hub-changed-table.html`, `hub-stage.html` and `hub-dialogs.html` as they
-  are. The hub panels keep their regions, headings, link sentences and
+  are. The hub panels keep their regions, headings, link sentences (since
+  removed, [#3180](https://github.com/epiphany40223/parishkit/issues/3180)) and
   dialogs (`hub-dialogs.html`) and include the sections, so the hub draws
   exactly what it drew before (every hub render the hub unit tests make is
   identical apart from the random request keys). The wizard page draws
