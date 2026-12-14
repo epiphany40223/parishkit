@@ -387,7 +387,7 @@ until #145 removes them after the current campaign and its close-out:
   the lifecycle registry lists the purge actions.
 - Reachable UI branches mention archived campaigns: greyed menu reasons, the
   read-only notices on report emails and statistics, and refusals. None can
-  show, because no campaign can become archived.
+  show in practice, because nothing archives a campaign.
 - The purge work gate: the `stewardship_campaign_work_gate` table, whose
   trigger admits a new gate only for an archived campaign, and its many readers
   in admission, job and report code.
