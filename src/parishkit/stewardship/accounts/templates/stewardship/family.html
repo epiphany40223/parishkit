@@ -50,7 +50,7 @@
     <div class="notice notice-danger" role="alert"><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg><div class="notice-body">
       <p data-session-ended="idle" hidden>{% translate "You were signed out after an hour without activity." %}</p>
       <p data-session-ended="limit" hidden>{% translate "Your session reached its four-hour limit, so you were signed out." %}</p>
-      <p data-session-ended="other" hidden>{% if assisted %}{% translate "You are no longer signed in to this form. You may have opened another Family's form or signed out in another tab or window, or you may no longer have access to Open form." %}{% else %}{% translate "You are no longer signed in. You may have signed out in another tab or window." %}{% endif %}</p>
+      <p data-session-ended="other" hidden>{% if assisted %}{% translate "You are no longer signed in to this form. You may have opened this or another Family's form, or signed out, in another tab or window, or you may no longer have access to Open form." %}{% else %}{% translate "You are no longer signed in. You may have signed out, or signed in again, in another tab or window. On a shared computer, another household may still be signed in." %}{% endif %}</p>
       <p data-session-unsent>{% translate "Answers you had not submitted were not sent to the parish." %}</p>
       <p data-session-uncertain hidden>{% if assisted %}{% translate "If you just submitted, choose Open form again to check the last submission time." %}{% else %}{% translate "If you just submitted, sign in again to check your last submission time." %}{% endif %}</p>
     </div></div>

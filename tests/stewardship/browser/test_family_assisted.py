@@ -15,7 +15,14 @@ from .test_dark_scheme import family_colours, family_colours_of, family_leftover
 from .test_family_maintenance import MAINTENANCE
 from .test_family_pages import paged_form
 from .test_family_remaining_pages import at_end
-from .test_family_response import current_page, expect, prepare, review
+from .test_family_response import (
+    answer,
+    current_page,
+    expect,
+    prepare,
+    review,
+    show,
+)
 from .test_family_status_screens import REASONS, UNSENT, box, failing, fits
 
 pytestmark = pytest.mark.parametrize(
@@ -27,9 +34,9 @@ MARK = (
     "Responses submitted here are marked as entered by Staff."
 )
 REPLACED = (
-    "You are no longer signed in to this form. You may have opened another "
-    "Family's form or signed out in another tab or window, or you may no longer "
-    "have access to Open form."
+    "You are no longer signed in to this form. You may have opened this or "
+    "another Family's form, or signed out, in another tab or window, or you may "
+    "no longer have access to Open form."
 )
 # After a Submit with no answer: the form's own message, then, once the session
 # has ended, the ended screen's check-it line. Each reader's whole words, so
@@ -163,6 +170,118 @@ def test_the_ended_screen_sends_staff_back_to_the_admin_portal(
     expect(page.get_by_text("Family code")).to_have_count(0)
     link = back_button(page, screen)
     assert box(link)["y"] > box(notice)["y"] + box(notice)["height"]
+
+
+def cancel_and_sign_out(page):
+    """Press Cancel and sign out in the editing page's button row."""
+    nav = page.locator(".family-nav")
+    nav.get_by_role("button", name="Cancel and sign out").click()
+
+
+@pytest.mark.parametrize("dirty", [False, True])
+@pytest.mark.parametrize("assisted", [True, False])
+def test_a_stale_tab_shows_the_ended_screen_instead_of_signing_out(
+    page, component_origin, assisted, dirty
+):
+    """#3207: a later sign-in in this browser (another Family's Open form, or
+    another household's link) has taken this tab's session, so the server
+    refuses its token. Cancel and sign out asks first with the keepalive,
+    then shows the ended screen with the reason for a session the server
+    ended, and sends no sign-out, which would be refused anyway. With
+    unsubmitted changes, the discard question still comes first."""
+    prepare(page, component_origin, assisted=assisted)
+    checks, sign_outs = [], []
+
+    def refuse(route):
+        """The stale token's answer: the CSRF refusal's plain 403."""
+        checks.append(route.request)
+        route.fulfill(status=403, body="Access is not authorized.\n")
+
+    def sign_out(route):
+        """A sign-out that should never be sent, answered so nothing hangs."""
+        sign_outs.append(route.request)
+        route.fulfill(body="Signed out")
+
+    page.route("**/family/keepalive", refuse)
+    page.route("**/family/logout", sign_out)
+    if dirty:
+        show(page, page.get_by_label("First name (required)")).fill("Changed")
+    cancel_and_sign_out(page)
+    if dirty:
+        answer(page)
+    title = page.get_by_role("heading", level=1)
+    expect(title).to_have_text("Your session has ended")
+    expect(title).to_be_focused()
+    notice = page.locator("#session-expired").get_by_role("alert")
+    expect(notice).to_contain_text(REPLACED if assisted else REASONS["other"])
+    expect(notice).to_contain_text(UNSENT)
+    expect(page.get_by_role("button", name="Cancel and sign out")).to_have_count(0)
+    if assisted:
+        back_button(page, page.locator("#session-expired"))
+    else:
+        expect(page.get_by_role("link", name="Sign in again")).to_be_visible()
+        expect(page.locator(ADMIN_LINKS)).to_have_count(0)
+    # The check is the empty keepalive with the page's own token, sent once.
+    assert len(checks) == 1
+    assert checks[0].headers["x-csrftoken"] == "a" * 64
+    assert not checks[0].post_data
+    assert sign_outs == []
+
+
+@pytest.mark.parametrize("assisted", [True, False])
+def test_a_current_tab_checks_then_signs_out(page, component_origin, assisted):
+    """#3207: the session is still this tab's, so the keepalive is answered
+    and the sign-out goes on, after it, as the form's own submission."""
+    prepare(page, component_origin, assisted=assisted)
+    order = []
+
+    def reply(route):
+        """Record which boundary was reached, in order, and answer it."""
+        order.append(route.request.url.rsplit("/", 1)[1])
+        if order[-1] == "logout":
+            route.fulfill(body="Signed out")
+        else:
+            route.fulfill(json={})
+
+    page.route("**/family/keepalive", reply)
+    page.route("**/family/logout", reply)
+    cancel_and_sign_out(page)
+    expect(page.locator("body")).to_have_text("Signed out")
+    assert order == ["keepalive", "logout"]
+
+
+@pytest.mark.parametrize("assisted", [True, False])
+def test_a_check_that_never_answers_lets_the_sign_out_go_on(
+    page, component_origin, assisted
+):
+    """#3207: a hung keepalive must not hold the button busy for good. The
+    check is abandoned after ten seconds (on the page's clock) and the
+    sign-out goes on as the form's own submission; the server's token check
+    still decides."""
+    prepare(page, component_origin, assisted=assisted)
+    held, sign_outs = [], []
+
+    def hang(route):
+        """Never answer: the route is neither fulfilled nor continued."""
+        held.append(route)
+
+    def sign_out(route):
+        """Record the sign-out and answer it."""
+        sign_outs.append(route.request)
+        route.fulfill(body="Signed out")
+
+    page.route("**/family/keepalive", hang)
+    page.route("**/family/logout", sign_out)
+    cancel_and_sign_out(page)
+    expect(page.get_by_role("button", name="Cancel and sign out")).to_have_attribute(
+        "aria-disabled", "true"
+    )
+    page.clock.fast_forward(5_000)
+    assert sign_outs == []
+    page.clock.fast_forward(6_000)
+    expect(page.locator("body")).to_have_text("Signed out")
+    assert len(held) == 1
+    assert len(sign_outs) == 1
 
 
 @pytest.mark.parametrize("kind", ["failed", "maintenance"])

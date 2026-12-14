@@ -265,12 +265,22 @@ def test_declining_to_restore_the_mailing_draft_keeps_the_address(
 
 
 def test_cancel_and_sign_out_is_busy_and_takes_one_press(page, component_origin):
-    """The pressed button is busy, and a second press does nothing (UI-R-023)."""
+    """The pressed button is busy, and a second press does nothing (UI-R-023).
+
+    Both presses are held while the session check (#3207) is out; the first
+    then signs out as the form's own submission, once."""
     prepare(page, component_origin)
     review(page)
-    page.route("**/family/logout", lambda route: route.fulfill(body="Signed out"))
+    sign_outs = []
+
+    def sign_out(route):
+        """Count the sign-outs sent, and answer each."""
+        sign_outs.append(route.request)
+        route.fulfill(body="Signed out")
+
+    page.route("**/family/logout", sign_out)
     # Both presses land before the sign-out page arrives; a document listener
-    # (after the form's own) sees whether each submission was let through.
+    # (after the form's own) sees that the form held each submission.
     seen = page.evaluate(
         """() => {
           const prevented = [];
@@ -287,7 +297,8 @@ def test_cancel_and_sign_out_is_busy_and_takes_one_press(page, component_origin)
         }"""
     )
     assert seen == {
-        "prevented": [False, True],
+        "prevented": [True, True],
         "busy": ["true", "true", True, "Working…"],
     }
     expect(page.locator("body")).to_have_text("Signed out")
+    assert len(sign_outs) == 1
