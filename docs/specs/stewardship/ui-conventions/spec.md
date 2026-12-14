@@ -420,8 +420,9 @@ portal's page while it is not configured yet or a restore is reviewed
 - Refusals drawn in place or in a page region are not covered yet: ui-v1.js
   draws every in-place refusal as the error notice with `role="alert"`, and
   the "changed since you looked" (409) refusals of System health, Mail
-  queue and the restore review choose their notices by hand. A follow-up
-  issue brings them under the same mapping and icons.
+  queue and the restore review choose their notices by hand.
+  [#3186](https://github.com/epiphany40223/parishkit/issues/3186) brings
+  them under the same mapping and icons.
 - **Shared code.** `web/refusal_levels.py` holds the mapping and
   `components/refusal-notice.html` draws it; `classic-bridge.css` draws
   that notice in a classic body as on a converted page.
