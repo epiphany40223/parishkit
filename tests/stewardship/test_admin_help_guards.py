@@ -1,12 +1,13 @@
 """Guards that keep Admin pages to the layered-help pattern (#227).
 
 The Admin portal spec's Page help section asks that longer explanation sit in
-an "About this page" panel or a click-to-open field tip, that a page's
-introduction (the text between its heading and its data) be help hidden in
-that closed panel rather than paragraphs above the data, and that no Admin
-page shows internal identifiers and bookkeeping fields or a "Technical
-details" pane (#2199). These tests read the Admin templates as text, so they need no
-database: they check each translatable message against where it is placed.
+the page's help topic (help/en/, opened by the Help control) or a
+click-to-open field tip, that a page's introduction (the text between its
+heading and its data) be at most a one-line hint rather than paragraphs
+above the data, and that no Admin page shows internal identifiers and
+bookkeeping fields or a "Technical details" pane (#2199). These tests read
+the Admin templates as text, so they need no database: they check each
+translatable message against where it is placed.
 
 Both checks are deliberately simple text scans rather than a template render,
 so they cover every branch of every template, including branches no fixture
@@ -247,12 +248,13 @@ def page_heading_end(source):
 def intro_words(source):
     """Words of help sentences shown between a page's heading and its data.
 
-    The About panel and any other disclosure are one deliberate click away,
-    so they are left out, as are safety notices (``<p class="notice">``, and
-    ``<div class="notice">`` blocks, which do not end the introduction) and
-    link text. Only messages that read as sentences (ending in ``.``, ``!``
-    or ``?``) count, so labels such as "Status:" do not; inside a counted
-    message, the values it shows (``{{ ... }}``) are not words of help.
+    A page's remaining About panel (STILL_DRAW_ABOUT) and any other
+    disclosure are one deliberate click away, so they are left out, as are
+    safety notices (``<p class="notice">``, and ``<div class="notice">``
+    blocks, which do not end the introduction) and link text. Only messages
+    that read as sentences (ending in ``.``, ``!`` or ``?``) count, so labels
+    such as "Status:" do not; inside a counted message, the values it shows
+    (``{{ ... }}``) are not words of help.
 
     On a converted page the heading is admin-page.html's, so the
     introduction starts where its content block does (``page_heading_end``).
@@ -420,12 +422,13 @@ STILL_DRAW_ABOUT = {
 
 def test_no_template_gains_an_about_panel():
     """Only the frozen list's templates draw a panel; a new page's longer
-    help goes in its help topic, never a new panel (UI-R-005). Every
-    template drawing a panel is in ALL_ADMIN_TEMPLATES, nested ones too."""
+    help goes in its help topic, never a new panel (UI-R-005). The scan
+    reads every template, nested ones and the Family and public pages too:
+    those have their own help rules, but none may take up the Admin panel."""
     drawing = {
-        name
-        for name in ALL_ADMIN_TEMPLATES
-        if re.search(r"{%\s*aboutpage\b", read(name))
+        str(path.relative_to(TEMPLATES))
+        for path in TEMPLATES.rglob("*.html")
+        if re.search(r"{%\s*aboutpage\b", read(path.relative_to(TEMPLATES)))
     }
     assert drawing - STILL_DRAW_ABOUT == set(), (
         "a template gained an About panel; put its help in the page's help "
@@ -518,8 +521,9 @@ def test_converted_pages_are_scanned_from_their_content_block():
 
 
 @pytest.mark.parametrize("name", ADMIN_TEMPLATES)
-def test_page_introduction_is_in_the_about_panel(name):
-    """A page's data comes first; its introductory help waits in the panel."""
+def test_page_introduction_is_in_the_help_topic(name):
+    """A page's data comes first; its introductory help waits in its help
+    topic."""
     allowed = INTRO_ALLOWED.get(name, INTRO_WORDS)
     for kind, words in intro_words_by_kind(name).items():
         limit = allowed.get(kind, INTRO_WORDS) if isinstance(allowed, dict) else allowed
