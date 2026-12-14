@@ -424,9 +424,8 @@ Some pieces stay on purpose:
   link digests include the campaign id, so nothing rewrites it.
 - The [archive workbook](campaign-history/spec.md): it is how a later
   installation gets its past campaigns.
-- The stored `until: archive` value stays as data; only the option's label
-  and the page text that echoes it change, with wording pending the
-  Administrator.
+- The stored `until: archive` value stays as data; its label is "Until the
+  site is taken down" (the Administrator's wording, 2026-12-14).
 - The pointer guard's successor check: once no campaign can be archived or
   purged, any existing campaign refuses a successor, so after D it is the
   database's one-campaign enforcement, despite its wording.
