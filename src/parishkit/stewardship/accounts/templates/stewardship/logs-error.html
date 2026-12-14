@@ -1,11 +1,9 @@
-{% extends 'stewardship/admin-page.html' %}{% load i18n static %}{# A converted page (#3074): its heading on the base's heading line and the refusal in one family notice, whose first sentence an export row's script reads (ui-v1.js exportRefusal). #}
+{% extends 'stewardship/admin-page.html' %}{% load i18n static %}{# A converted page (#3074): its heading on the base's heading line and the refusal in one family notice at its status's level (#3100), whose first sentence an export row's script reads (ui-v1.js exportRefusal). #}
 {% block title %}{% translate "System logs unavailable" %}{% endblock %}
 {% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-logs.css' %}">{% endblock %}
 {% block heading %}{% translate "System logs unavailable" %}{% endblock %}
 {% block content %}
-<div class="notice notice-danger log-refusal" role="alert"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg><div class="notice-body"><p>{{ message }}</p>
-  {% if query_string %}<p>{% translate "Search text, identifier filters and page positions are sent only in the page's own form, never in a web address; a link carries only the type, Ministry, Show and date filters, rows per page and sort. Open the logs from the navigation and apply filters there." %}</p>
-  {% elif invalid %}<p>{% translate "Identifiers must be complete lowercase values exactly as the log shows them, a type must be exactly as the Type column shows it, dates are days from 2020 through 2999, and a From date cannot follow its Through date. Submitted filters are never included in this error page." %}</p>{% endif %}</div></div>
+{% if query_string %}{% translate "Search text, identifier filters and page positions are sent only in the page's own form, never in a web address; a link carries only the type, Ministry, Show and date filters, rows per page and sort. Open the logs from the navigation and apply filters there." as detail %}{% elif invalid %}{% translate "Identifiers must be complete lowercase values exactly as the log shows them, a type must be exactly as the Type column shows it, dates are days from 2020 through 2999, and a From date cannot follow its Through date. Submitted filters are never included in this error page." as detail %}{% endif %}{% include 'stewardship/components/refusal-notice.html' with message=message detail=detail notice_class="log-refusal" %}
 <p><a href="{% url 'admin:logs' %}">{% translate "Return to System logs" %}</a></p>
 <p><a href="{% url 'admin:login' %}">{% translate "Sign in again" %}</a></p>
 {% endblock %}

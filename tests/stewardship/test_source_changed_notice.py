@@ -54,6 +54,13 @@ TRYING = (
     'Trying again (attempt 3 of 5) at <time datetime="2026-12-09T17:32:00+00:00" '
     "data-local-instant>2026-12-09T17:32:00+00:00</time>."
 )
+# A waiting run's notice: the family's warning notice with the warning icon,
+# not a failure's (#3100, UI-R-022); its words follow.
+WAITING = (
+    '<div class="notice notice-warning" data-source-changed><svg class="icon" '
+    'aria-hidden="true"><use href="/static/parishkit/icons.svg#i-warning"/></svg>'
+    '<div class="notice-body"><p>'
+)
 
 
 class Log:
@@ -291,7 +298,8 @@ def test_a_refresh_waiting_after_changed_data_says_why_and_attempt_n_of_m():
     attempt and time, instead of the general reason and the queued sentence;
     the announced sentence names both, without the time."""
     html = status("retry_wait", RETRYING)
-    assert f'<p class="notice" data-source-changed>{CAUSE_TEXT}</p>' in html
+    # A waiting run is the family's warning notice (#3100).
+    assert f"{WAITING}{CAUSE_TEXT}</p></div></div>" in html
     assert f"<p data-refresh-queued>{TRYING}</p>" in html
     assert "Attempts so far" not in html and "temporary problem" not in html
     assert "Waiting for the background service" not in html
@@ -318,7 +326,7 @@ def test_a_task_without_stage_boxes_says_both_on_its_notice_line():
         "stewardship/background-task-status.html",
         {"task": task, "notice": RETRYING},
     )
-    assert f'<p class="notice" data-source-changed>{CAUSE_TEXT} {TRYING}</p>' in html
+    assert f"{WAITING}{CAUSE_TEXT} {TRYING}</p></div></div>" in html
 
 
 @pytest.mark.parametrize(
@@ -967,7 +975,7 @@ def test_a_refresh_waiting_after_a_dangling_reference_says_so():
     """Background task: its cause on the notice line, the next attempt under
     the boxes, and its cause in the announcement."""
     html = status("retry_wait", REFERENCE_RETRYING)
-    assert f'<p class="notice" data-source-changed>{REFERENCE_TEXT}</p>' in html
+    assert f"{WAITING}{REFERENCE_TEXT}</p></div></div>" in html
     assert f"<p data-refresh-queued>{TRYING}</p>" in html
     announce = re.search(r'data-live-announce="([^"]*)"', html).group(1)
     assert announce.endswith(f"{REFERENCE_TEXT} Trying again (attempt 3 of 5).")

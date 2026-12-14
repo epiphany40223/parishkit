@@ -85,7 +85,9 @@ def _error(
                 "busy": busy,
                 "bound": bound,
                 "ended": ENDED if ended else "",
-                "temporary": status == 503,
+                # The status gives the notice its level (#3100): an outage
+                # (busy or not) a warning, anything else an error.
+                "status": status,
             },
         ),
         status=status,

@@ -29,6 +29,7 @@ from .namespaces import (
     admin_return_path,
     is_admin,
 )
+from .refusal_levels import refusal_level
 from .refusals import Refusal
 
 # The sign-in page's fixed flag (``?ended=1``) for a page load whose Admin
@@ -459,6 +460,8 @@ def error_page(request, response, *, live=None):
         "guidance": guidance,
         # Distinct closed messages only; field errors have no field to link here.
         "error_messages": messages,
+        # The notice's level (#3100; web.refusal_levels): an outage a warning.
+        "status": response.status_code,
         "fix_link": fix_link,
         "fix_label": refusal.link_label if fix_link else None,
         "sign_in": sign_in,
@@ -540,9 +543,10 @@ def _family_error_page(request, response):
     a next step and one "Go to the sign-in page" button, in Family words
     chosen by the case alone (no page, a view's 404, or the first error's
     closed code). Only a denial adds the parish's access-denied contact
-    text, which parishes write for a refused code or link. A temporary
-    outage (503) is a warning with ``role="status"``, anything else an
-    error with ``role="alert"`` (#3100; UI-R-022). An Admin refusal's own
+    text, which parishes write for a refused code or link. A refusal only
+    waiting clears (503, 429) is a warning with ``role="status"``, anything
+    else an error with ``role="alert"`` (#3100; UI-R-022), as
+    ``web.refusal_levels`` maps every refusal. An Admin refusal's own
     text, title and link are never shown: they are written for the Admin
     portal.
 
@@ -563,7 +567,7 @@ def _family_error_page(request, response):
         "title": title,
         "message": message,
         "guidance": guidance,
-        "warning": response.status_code == 503,
+        "warning": refusal_level(response.status_code).temporary,
         "local_environment": _is_local(),
     } | _family_extras(request, contact=denied)
     if context["local_environment"]:

@@ -138,7 +138,9 @@ def _error(code, status, error=None, back=None):
     message = refusal_text(error, page=True) or MESSAGES[code]
     response = HttpResponse(
         render_to_string(
-            "stewardship/delivery-error.html", {"message": message, "back": back}
+            "stewardship/delivery-error.html",
+            # The status gives the notice its level (#3100).
+            {"message": message, "back": back, "status": status},
         ),
         status=status,
     )

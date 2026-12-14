@@ -43,6 +43,8 @@ ERRORS = {
     "/logs-error-zone": "The dates came without your computer's time zone.",
     "/logs-error-bare": "This information is temporarily unavailable.",
 }
+# The outages among them, a warning (#3100).
+OUTAGES = {"/logs-error-503", "/logs-error-bare"}
 
 # The page's own layout: whether a classic sheet is loaded, whether the page
 # scrolls sideways, every element whose right edge passes the page column's
@@ -131,16 +133,19 @@ def test_system_logs_fits_and_passes_axe_on_the_family_base(
 def test_the_error_page_fits_and_passes_axe_on_the_family_base(
     page, component_origin, axe_source, path, width, scheme
 ):
-    """The error page's one danger notice, with and without the Admin
-    chrome: the same checks, and the one alert an export row's script reads,
-    its first paragraph the message."""
+    """The error page's one notice, with and without the Admin chrome: the
+    same checks, and the one alert or status an export row's script reads,
+    its first paragraph the message. An outage is the warning notice with
+    role="status", any other refusal the danger notice with role="alert"
+    (#3100)."""
     problems = open_page(page, component_origin, path, width=width, scheme=scheme)
     styled(page)
     fits(page, axe_source, problems, "System logs unavailable", about=False)
+    level = "warning[role=status]" if path in OUTAGES else "danger[role=alert]"
     # The session dialog's own alert is passed over, as the script does.
-    alert = page.locator("main .notice-danger[role=alert]:not(dialog *)")
-    assert alert.count() == 1 and ERRORS[path] in alert.inner_text()
-    assert alert.locator("p").first.inner_text().strip()
+    notice = page.locator(f"main .notice-{level}:not(dialog *)")
+    assert notice.count() == 1 and ERRORS[path] in notice.inner_text()
+    assert notice.locator("p").first.inner_text().strip()
 
 
 # The Show choices that pass the filter panel's room, and whether the page
