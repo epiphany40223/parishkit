@@ -147,8 +147,8 @@ that changed in the move says so. The rules not carried over are listed in
   cross-links the groups; see [help topics](#help-topics), "Topic groups".
   Added 2026-12-14
   ([#3196](https://github.com/epiphany40223/parishkit/issues/3196)), from
-  the Administrator's outline; the details marked proposed there wait for
-  his approval.
+  the Administrator's outline; he approved the details that were proposed
+  there on 2026-12-14 (#3196).
 
 ### Help topics
 
@@ -241,8 +241,8 @@ decided the points below on 2026-12-03 (#2599 and
 **Topic groups** (UI-R-009), from the Administrator's outline of
 2026-12-14 ([#3196](https://github.com/epiphany40223/parishkit/issues/3196)).
 The outline gives the five groups, the Help link to a page's topic and
-cross-links throughout; a rule marked **Proposed** spells out more than it
-says and waits for the Administrator's approval:
+cross-links throughout; the rules that spell out more than it says were
+proposed, and the Administrator approved them on 2026-12-14 (#3196):
 
 - Every topic is in exactly one of five groups. The product's UI spec says
   how each maps onto its own work, and its help centre shows them in this
@@ -261,7 +261,7 @@ says and waits for the Administrator's approval:
      headed by the question itself.
   5. **Page help:** a topic for one page, or for a group of related pages
      that serve one task.
-- **Proposed.** Only a page topic names, in its metadata (Stewardship's
+- Only a page topic names, in its metadata (Stewardship's
   front matter `pages`), the pages it is for; any topic, a guide too, may
   still link a page in its text.
 - A product whose work has no stages, or that has one role, leaves out
@@ -284,14 +284,14 @@ the specs do, so copies cannot drift:
   be reached from the guides.
 - The introduction links each stage guide and each role topic.
 - A role topic links each stage guide its role reads.
-- **Proposed.** A role topic for a role other than the product's highest
+- A role topic for a role other than the product's highest
   also links every page topic its role reads.
 - A question's answer is short and links the topic section that says more.
   A stage guide's common problems link the questions and page topic
   sections that resolve them.
 - A topic links a glossary term where it first uses it; the reviewer
   checks this.
-- **Proposed.** A topic's full page lists the topics that link to it
+- A topic's full page lists the topics that link to it
   ("Linked from"), worked out from their links, so no link is kept in both
   directions by hand.
 - Tests check each rule above except the glossary's, from the step that

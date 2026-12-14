@@ -512,7 +512,7 @@ phases as its stages of work and its three Admin roles as its roles
 
 - **`group` is a required front matter field,** one of `intro`, `phase`,
   `role`, `faq` and `page`. A topic has a non-empty `pages` exactly when
-  its group is `page` (proposed, as in
+  its group is `page` (as in
   [UI-R-009](../../ui-conventions/spec.md#help-topics)); a topic of any
   group may still link a page in its text. The help centre places topics by their group and phase, not by a
   fixed list of topic names in its code; the glossary stays the topic
@@ -523,7 +523,7 @@ phases as its stages of work and its three Admin roles as its roles
   the page's Help opens the topic at its top.
 - **A question** is a `##` heading that ends in `?`, with its anchor,
   perhaps kept to some roles as any section may be. Its answer is at most
-  two short paragraphs, about 60 words (proposed), and links (`help:`) at
+  two short paragraphs, about 60 words, and links (`help:`) at
   least one topic section that says more. It never restates that section.
 - **Voices.** Each topic keeps one audience and its voice (above), so
   there are two question topics, one for each audience. The introduction,
@@ -544,7 +544,7 @@ asks, for Stewardship's topics:
   link to it, or a `page:` link to one of its pages.
 - The topics of the first three groups together link every page topic.
 - How Stewardship works links each guide and each role topic.
-- Each role topic links each guide its role reads. Proposed: For Staff
+- Each role topic links each guide its role reads. For Staff
   links every page topic that Staff read, and For Ministry leaders every
   page topic that Ministry leaders read; For Administrators links the
   guides and the first IT topics, System health, Integrations and Users.
@@ -605,8 +605,8 @@ Questions use the same family components as the parts it shows.
   and width, so nothing moves.
 - **Glossary** terms say which of the reader's topics use them.
 - **A topic's own page** ends with **Linked from**: the topics this reader
-  sees that link to it, by group. The help panel leaves it out. (Proposed,
-  as in [UI-R-009](../../ui-conventions/spec.md#help-topics).)
+  sees that link to it, by group. The help panel leaves it out (as in
+  [UI-R-009](../../ui-conventions/spec.md#help-topics)).
 - **Search** runs in the browser on what the page already shows this reader.
   Every word typed, or its singular or plural, must start a word of an item's
   title, summary or text, of a heading over it, or of its guide's summary or
@@ -733,7 +733,7 @@ shared panel of
   6. Update the page's lines in its feature spec that point at the panel,
      such as the [Admin portal spec](../admin-portal/spec.md)'s "its About
      this page explains …" lines, to name the page's topic instead.
-- **A ledger** (proposed). The pull request's description lists each point
+- **A ledger.** The pull request's description lists each point
   of each panel it removes, and the topic section it moved to or why it
   was left out. The independent review checks the ledger against the
   panels.
@@ -749,8 +749,31 @@ shared panel of
   ([keeping help accurate](#keeping-help-accurate)). The restore review
   (`restore-review.html`) is not in that list: the check counts it as
   covered by Held emails, whose view module also draws it, though the
-  held-emails topic does not describe it. Both keep their panels until the
-  Administrator decides their help, and go last.
+  held-emails topic does not describe it. The Administrator decided on
+  2026-12-14 that both get topics and a Help control: a "Set up
+  Stewardship" topic with a section per step, and a "Restore review"
+  section in Held emails, written for the IT voice. The Help control opens
+  the topic during setup and restore, since topics hold no parish data.
+  Both keep their panels until their batch, which goes last.
+
+### Decisions of 2026-12-14
+
+The Administrator approved the whole help proposal on 2026-12-14
+([#3196](https://github.com/epiphany40223/parishkit/issues/3196)), with the
+recommended answer to each question:
+
+- The setup wizard and the restore review get topics and a Help control,
+  readable during setup and restore (above).
+- The audience filter sits beside the search and filters the Questions and
+  Page help parts; the guides and role topics stay.
+- The help centre's parts are named Getting started, By role, Questions,
+  Page help and Glossary.
+- "Linked from" shows on a topic's own page.
+- Each concept topic (practising in Testing mode, how campaign mail works,
+  Families, codes and links) is written with the first batch that links to
+  it, not all up front.
+- Every rule once marked proposed in this section and in
+  [UI-R-009](../../ui-conventions/spec.md#help-topics) stands.
 - **Then the panel's code goes,** in one pull request after the last
   panel: the `aboutpage` template tag and its test, the script in
   `ui-v1.js` that remembers an open panel (the keys it left in browsers are
