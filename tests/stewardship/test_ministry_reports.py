@@ -236,6 +236,33 @@ def test_the_topic_keeps_staff_matters_from_a_leader():
         assert words in full and words in short, words
 
 
+def test_the_topic_keeps_the_panels_required_words():
+    """The review-pipeline spec gives the Ministry page help a sentence "in
+    these words" (Families see reviewed changes, #1705): the topic carries
+    it exactly as the census and pledge worklists do, for Staff. Every
+    reader is told times are in their computer's time zone (#3196)."""
+    from html import unescape
+    from pathlib import Path
+
+    from parishkit.stewardship.help import rendering
+
+    census = (
+        Path(rendering.__file__).parents[1]
+        / "accounts/templates/stewardship/census-changes.html"
+    ).read_text(encoding="utf-8")
+    start = census.index("A Family that signs in again")
+    required = census[start : census.index(" Edit a Family's answer", start)]
+    staff = Principal(uuid4(), frozenset({"staff"}))
+    leader = Principal(uuid4(), frozenset({"ministry_leader"}), frozenset({9}))
+    full, short = (
+        " ".join(unescape(rendering.topic_html("ministry-requests", who)).split())
+        for who in (staff, leader)
+    )
+    assert required in full
+    zone = "Times are in your computer's time zone."
+    assert zone in full and zone in short
+
+
 def test_a_leaders_page_skips_the_by_ministry_read(monkeypatch):
     """The view reads no By Ministry counts for a Ministry leader (#2395).
     Staff still read them, with their count links."""

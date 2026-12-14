@@ -7,8 +7,8 @@ roles: [administrator, staff, ministry_leader]
 phase: during
 ---
 
-Move through the pages with Previous and Next. Deciding on a page is
-optional, and you can finish at any time.
+Each page shows one Family or Member. Move through the pages with Previous
+and Next. Deciding on a page is optional, and you can finish at any time.
 
 ## Start a review {#start roles=administrator,staff}
 

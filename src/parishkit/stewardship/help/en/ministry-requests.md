@@ -20,6 +20,8 @@ leaders know this page as Review in bulk.
 The list includes requests from Families no longer in this campaign: their
 requests still need a decision.
 
+Times are in your computer's time zone.
+
 ## Decide a request {#decide}
 
 1. Leave **Stage** on **To review** to see the requests nobody has decided.
@@ -159,9 +161,9 @@ actions.
 
 ## What the Family sees {#family roles=administrator,staff}
 
-A Family that signs in again sees the values you accepted, edited or added.
-For a change you ignored, it sees ParishSoft's value where the form can show
-it, otherwise its own answer. Edit a Family's answer only to make it
+A Family that signs in again sees the values you accepted, edited or added,
+and, for a change you ignored, ParishSoft's value where the form can show it,
+otherwise the Family's own answer. Edit a Family's answer only to make it
 consistent (for example “St.” for “Street”) or to make a correction the Family
 asked for.
 
