@@ -93,11 +93,15 @@ that changed in the move says so. The rules not carried over are listed in
   way to see the current version.
 - **UI-R-005 Page help.**
   - The page's data comes first.
-  - Longer explanation sits one click away: in a closed "About this page"
-    panel, or in help topics ([UI-R-006](#help-topics)), as the product's
-    UI spec says. A product may need neither. Changed 2026-12-03
-    ([#2599](https://github.com/epiphany40223/parishkit/issues/2599)): the
-    panel was the only form.
+  - Longer explanation sits one click away, in help topics
+    ([UI-R-006](#help-topics)), when the product's UI spec chooses them. A
+    product may need none. Changed 2026-12-03
+    ([#2599](https://github.com/epiphany40223/parishkit/issues/2599)): a
+    closed "About this page" panel was the only form. Changed 2026-12-14
+    ([#3196](https://github.com/epiphany40223/parishkit/issues/3196)): the
+    "About this page" panel is retired as a form. No page gains one, and a
+    product's remaining panels stay only until its UI spec retires them
+    (Stewardship: [retiring About this page](../stewardship/ui/spec.md#retiring-about-this-page)).
   - A field has at most one short help line, about 25 words.
   - More help sits behind an "i" toggletip that opens on click or keyboard.
     The toggletip has one shared implementation, in the family's shared
@@ -138,11 +142,18 @@ that changed in the move says so. The rules not carried over are listed in
   the Administrator kept Stewardship's collapsible groups (see
   [#2662](https://github.com/epiphany40223/parishkit/issues/2662)) for both
   products.
+- **UI-R-009 Help topic groups.** A product that chooses help topics sorts
+  them into five groups, opens each page's Help at that page's topic, and
+  cross-links the groups; see [help topics](#help-topics), "Topic groups".
+  Added 2026-12-14
+  ([#3196](https://github.com/epiphany40223/parishkit/issues/3196)), from
+  the Administrator's outline; he approved the details that were proposed
+  there on 2026-12-14 (#3196).
 
 ### Help topics
 
-UI-R-006 binds only a product whose UI spec chooses help topics; it asks
-nothing of any other. Added 2026-12-03
+UI-R-006 and UI-R-009 bind only a product whose UI spec chooses help
+topics; they ask nothing of any other. Added 2026-12-03
 ([#2599](https://github.com/epiphany40223/parishkit/issues/2599)). The Administrator
 decided the points below on 2026-12-03 (#2599 and
 [#2420](https://github.com/epiphany40223/parishkit/issues/2420)).
@@ -226,6 +237,65 @@ decided the points below on 2026-12-03 (#2599 and
 - CI fails when a page has no topic, outside a reviewed list that may only
   shrink, or when a page, section anchor or control that a topic names no
   longer exists.
+
+**Topic groups** (UI-R-009), from the Administrator's outline of
+2026-12-14 ([#3196](https://github.com/epiphany40223/parishkit/issues/3196)).
+The outline gives the five groups, the Help link to a page's topic and
+cross-links throughout; the rules that spell out more than it says were
+proposed, and the Administrator approved them on 2026-12-14 (#3196):
+
+- Every topic is in exactly one of five groups. The product's UI spec says
+  how each maps onto its own work, and its help centre shows them in this
+  order, except the glossary (below):
+  1. **Introduction:** what the product is for, its concepts, its terms (a
+     glossary), and the overall flow of its work, with diagrams where the
+     product's topics may hold them. The glossary is an Introduction topic,
+     but the help centre shows it last, as a reference part of its own,
+     and not again among the Introduction's topics.
+  2. **Stages of the work:** one guide for each stage of the product's
+     working cycle, with that stage's common tasks and a part on resolving
+     its common problems.
+  3. **Roles:** one topic for each role, saying what that role does and
+     linking the guides and page topics it uses.
+  4. **Questions:** short answers to the questions readers ask, each
+     headed by the question itself.
+  5. **Page help:** a topic for one page, or for a group of related pages
+     that serve one task.
+- Only a page topic names, in its metadata (Stewardship's
+  front matter `pages`), the pages it is for; any topic, a guide too, may
+  still link a page in its text.
+- A product whose work has no stages, or that has one role, leaves out
+  that group.
+
+**Page help links:**
+
+- A page's Help control opens the page topic that names that page: at the
+  top, or at the page's own section when the topic covers several pages.
+- The control's address comes from the product's page registry and the
+  topics, never from a page's own template, so a page cannot point at
+  another page's topic.
+
+**Cross-links.** A topic says a thing once and links it everywhere else, as
+the specs do, so copies cannot drift:
+
+- A page topic links at least one topic of groups 1 to 3 other than the
+  glossary, usually the step of the stage guide that uses the page.
+- Groups 1 to 3 together link every page topic, so every page's help can
+  be reached from the guides.
+- The introduction links each stage guide and each role topic.
+- A role topic links each stage guide its role reads.
+- A role topic for a role other than the product's highest
+  also links every page topic its role reads.
+- A question's answer is short and links the topic section that says more.
+  A stage guide's common problems link the questions and page topic
+  sections that resolve them.
+- A topic links a glossary term where it first uses it; the reviewer
+  checks this.
+- A topic's full page lists the topics that link to it
+  ("Linked from"), worked out from their links, so no link is kept in both
+  directions by hand.
+- Tests check each rule above except the glossary's, from the step that
+  writes the product's topics of groups 1 to 4.
 
 **Shared code and tests:**
 
