@@ -38,5 +38,11 @@
 }
 
 /* On a card (a short Family page, or the Admin sign-in card in the bare
-   shell): the logo above the name, centred. */
-:is(.fam-card, .shell-bare) .brand { flex-direction: column; gap: var(--s2); text-align: center; }
+   shell): the logo above the name, centred, and the name 19 px on both
+   cards (the Administrator, #3153). That is the Family card's own size,
+   --text-lg at the comfortable size; the Admin card keeps the standard
+   size, where --text-lg is 17 px, so the size is written once here rather
+   than read from a token that differs between the two (an exception to
+   "type sizes from tokens only": docs/specs/stewardship/ui/spec.md,
+   "Exceptions"). */
+:is(.fam-card, .shell-bare) .brand { flex-direction: column; gap: var(--s2); font-size: 1.1875rem; text-align: center; }

@@ -7,7 +7,8 @@ scroll (the UI conventions' "Product facts"), passes axe in light and dark
 With no one signed in the page column is one centred card with a full-width
 button; Open form's pages keep the menu and the ordinary column for a
 signed-in person. Once setup has saved a parish, the card's top is its logo
-and name (#3153), centred above the heading; a late logo moves nothing
+and name (#3153), centred above the heading, the name the Family sign-in
+card's size; a late logo moves nothing
 (test_header_logo.py). What each page does is checked where it was before:
 test_components.py (the sign-in form), test_automation.py (the local link)
 and test_directories.py (the hand-off posting itself).
@@ -16,6 +17,7 @@ and test_directories.py (the hand-off posting itself).
 import pytest
 
 from . import sign_in_components as pages
+from .menu_components import FAMILY_LOGO_PATH
 from .test_admin_notices import open_page
 from .test_components import axe_violations
 from .waits import eventually, styled, visible
@@ -254,6 +256,27 @@ def test_the_card_names_the_parish_at_its_top(
         )
     transparent = "rgba(0, 0, 0, 0)"
     assert (found["plate"] == transparent) is (scheme == "light")
+
+
+# The parish's name's drawn size on the page's card.
+NAME_SIZE = "() => getComputedStyle(document.querySelector('.brand')).fontSize"
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize(
+    "path",
+    [pages.SIGN_IN_LOGO, pages.SIGN_IN_NAME, pages.NO_ACCESS_LOGO, FAMILY_LOGO_PATH],
+)
+def test_the_parish_name_is_one_size_on_both_sign_in_cards(
+    page, component_origin, path, scheme
+):
+    """#3153, the Administrator's decision: the parish's name is 19 px on
+    the Admin sign-in card, with or without the logo, as on the Family
+    sign-in card, though the Admin card keeps the standard size: one shared
+    card rule in stewardship-brand.css sizes both."""
+    open_page(page, component_origin, path, width=390, scheme=scheme)
+    styled(page)
+    assert page.evaluate(NAME_SIZE) == "19px"
 
 
 # A long name's brand: whether the page scrolls sideways, whether the brand
