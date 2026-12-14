@@ -3638,6 +3638,11 @@
             thanks.innerHTML = submittedThankYou;
             demoteHeadings(thanks);
           }
+          // In a session Open form started, Staff's way on is the Admin
+          // portal (#3114): the ended screen's button, which the server
+          // draws only for such a session, so a Family's page has none.
+          const adminReturn = document.querySelector("#session-expired [data-assisted-return]");
+          if (adminReturn) root.append(adminReturn.cloneNode(true));
         } else if (finished) {
           expired();
           return;

@@ -44,7 +44,8 @@
   paragraph shows) and what happened to unsubmitted answers (family-v1.js
   shows one of the two), how to sign in again, and the way there. In an
   Open form session the way back is the Admin portal's, not a Family code
-  (#3096).{% endcomment %}
+  (#3096); family-v1.js copies its button (data-assisted-return) onto the
+  thank-you page too, Staff's other way out (#3114).{% endcomment %}
   <div id="session-expired" class="family-ended" hidden>
     <div class="notice notice-danger" role="alert"><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg><div class="notice-body">
       <p data-session-ended="idle" hidden>{% translate "You were signed out after an hour without activity." %}</p>
@@ -54,7 +55,7 @@
       <p data-session-uncertain hidden>{% if assisted %}{% translate "If you just submitted, choose Open form again to check the last submission time." %}{% else %}{% translate "If you just submitted, sign in again to check your last submission time." %}{% endif %}</p>
     </div></div>
     {% if assisted %}<p>{% translate "To continue, choose Open form again in the Admin portal." %}</p>
-    {% url 'admin:index' as admin_home %}<p>{% button variant="primary" href=admin_home class="fam-block" %}{% translate "Return to the Admin portal" %}{% endbutton %}</p>
+    {% url 'admin:index' as admin_home %}<p data-assisted-return>{% button variant="primary" href=admin_home class="fam-block" %}{% translate "Return to the Admin portal" %}{% endbutton %}</p>
     {% else %}<p>{% translate "To continue, use the personal link in your invitation email, or your Family code." %}</p>
     <p>{% button variant="primary" href="/" class="fam-block" %}{% translate "Sign in again" %}{% endbutton %}</p>{% endif %}
   </div>

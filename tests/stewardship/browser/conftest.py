@@ -1808,6 +1808,13 @@ def component_responses():
             "family-denied",
             {"retry_path": "/", "kind": "unavailable"},
         ),
+        # Open form's hand-off throttled or unavailable (#3114): the same
+        # page, with the refused page's way back to the Admin portal.
+        (
+            "/denied-assisted",
+            "family-denied",
+            {"retry_path": "/", "kind": "unavailable", "admin_return": True},
+        ),
     ):
         responses[path] = (
             "text/html",

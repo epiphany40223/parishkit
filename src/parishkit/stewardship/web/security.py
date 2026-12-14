@@ -135,6 +135,7 @@ def login_denial(
     account="",
     csrf_token=None,
     branding=None,
+    admin_return=False,
 ):
     """Accessible error with a fixed retry route, never an input redirect.
 
@@ -153,6 +154,11 @@ def login_denial(
     (``branding_context.request_branding``), which gives nothing when the
     settings cannot be read. An outage (503) reads nothing more, so its card
     is unbranded.
+
+    ``admin_return`` is for Open form's hand-off (``/family/assisted``),
+    which only Staff ever post (#3114): its Family page then offers
+    "Return to the Admin portal" instead of the Family sign-in, as the
+    hand-off's refused page does. No Family credential route passes it.
     """
     if kind not in DENIAL_KINDS:
         raise ValueError("Unsupported denial kind.")
@@ -181,6 +187,7 @@ def login_denial(
                 # header reads the branding a caller looked up.
                 "csrf_token": csrf_token,
                 "parish_branding": branding or {},
+                "admin_return": admin_return,
             },
         ),
         status=status,

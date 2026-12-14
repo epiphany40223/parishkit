@@ -32,6 +32,10 @@ What you submit is marked as entered by Staff, and a notice at the top of the
 form says so. After the campaign closes it still works, and the answer is
 marked Late.
 
+If you choose "Cancel and sign out" in the form, that tab comes back to
+this page. After you submit, the thank-you page has a "Return to the Admin
+portal" button.
+
 After go-live, **Open form** is greyed until the campaign starts, and a line
 above the table gives the start date.
 

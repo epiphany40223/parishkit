@@ -9,8 +9,13 @@ browser tests (``browser/test_family_pages.py`` and the others).
 
 import re
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
+import pytest
 from django.template.loader import render_to_string
+from django.test import RequestFactory
+
+from parishkit.stewardship.accounts import assisted_entry, family_authentication
 
 from .test_family_shell import FORM_SCRIPTS
 from .test_stewardship_accent import STATIC, read
@@ -208,3 +213,94 @@ def test_the_form_asks_in_a_dialog_not_window_confirm():
     """The Stewardship UI spec drops window.confirm on converted pages."""
     form = read(STATIC / "family-v1.js")
     assert not re.search(r"window\.confirm\(", form) and "showModal()" in form
+
+
+class _Throttled:
+    """A limiter whose source-address budget is spent: every check waits."""
+
+    limits = SimpleNamespace(family_ip=10)
+
+    def elevated(self, kind):
+        """No abuse is detected, so the ordinary budget applies."""
+        return False
+
+    def fingerprint(self, kind, value):
+        """A well-formed keyed fingerprint, as the real limiter's."""
+        return "0" * 64
+
+    def counters(self, counters, failure=False):
+        """Seconds to wait: the budget is spent."""
+        return 30
+
+    def failed(self, *args, **kwargs):
+        """Failure accounting, which the throttled answer does first."""
+
+
+def _post(view, path, **headers):
+    """POST ``path`` straight to ``view``, as the Family namespace's own
+    origin and from one address (``client_address``, set by middleware)."""
+    request = RequestFactory().post(
+        path, {"code": "ABCDEFGH", "handoff": "A" * 43}, **headers
+    )
+    request.client_address = "192.0.2.1"
+    return view(request)
+
+
+ORIGIN = {"HTTP_ORIGIN": "http://testserver"}
+# Stands in for the parish's sign-in help for Families (#3114).
+HELP_MARKER = "parish-help-marker-3114"
+
+
+@pytest.mark.parametrize("throttled", [True, False])
+def test_open_forms_throttled_or_unavailable_hand_off_leads_back(
+    monkeypatch, throttled
+):
+    """#3114: the hand-off's 429 and 503 have the refused page's way back to
+    the Admin portal, never the Family sign-in or the Family's help."""
+    if throttled:
+        service = SimpleNamespace(limiter=_Throttled())
+        monkeypatch.setattr(family_authentication, "runtime", lambda: service)
+    # The parish's sign-in help for Families is a marker the hand-off's page
+    # must not carry (checked against a Family page in the next test).
+    monkeypatch.setattr(
+        family_authentication, "optional_public_help", lambda name: HELP_MARKER
+    )
+    # Unthrottled, the test settings have no Family runtime: an outage (503).
+    response = _post(assisted_entry.assisted, "/family/assisted", **ORIGIN)
+    assert response.status_code == (429 if throttled else 503)
+    html = response.content.decode()
+    assert "Sign-in temporarily unavailable" in html
+    assert html.count(BACK) == 1 and html.count("/admin") == 1
+    assert 'href="/"' not in html and "Try signing in again" not in html
+    assert HELP_MARKER not in html
+
+
+# A secure link is never throttled by the source-address budget, so it has
+# no 429 of its own.
+@pytest.mark.parametrize(
+    "route,throttled", [("code", True), ("code", False), ("link", False)]
+)
+def test_a_familys_throttled_or_unavailable_sign_in_never_names_the_admin_portal(
+    monkeypatch, route, throttled
+):
+    """#3114: a Family's own code and link keep the Family sign-in as their
+    one way on; only Open form's hand-off is given the Admin portal."""
+    if throttled:
+        service = SimpleNamespace(limiter=_Throttled())
+        monkeypatch.setattr(family_authentication, "runtime", lambda: service)
+    monkeypatch.setattr(
+        family_authentication, "optional_public_help", lambda name: HELP_MARKER
+    )
+    if route == "code":
+        response = _post(family_authentication.entry, "/", **ORIGIN)
+    else:
+        request = RequestFactory().get("/access/x")
+        request.client_address = "192.0.2.1"
+        response = family_authentication.access(request, "x")
+    assert response.status_code == (429 if throttled else 503)
+    html = response.content.decode()
+    assert "Sign-in temporarily unavailable" in html
+    assert "Try signing in again" in html and 'href="/"' in html
+    assert "/admin" not in html and "Admin portal" not in html
+    # The parish's help for Families stays on the Family pages (#3114).
+    assert HELP_MARKER in html
