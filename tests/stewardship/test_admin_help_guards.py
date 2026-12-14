@@ -68,8 +68,8 @@ MESSAGE = re.compile(
     re.S,
 )
 
-# About two short sentences. Longer always-visible help belongs in an About
-# panel or a field tip.
+# About two short sentences. Longer always-visible help belongs in the
+# page's help topic or a field tip.
 LONG_PARAGRAPH_WORDS = 50
 # Pages not yet converted, with the longest visible message each may keep.
 # Lower or remove an entry when its page is converted; never raise one or add
@@ -78,7 +78,7 @@ LONG_PARAGRAPH_ALLOWED = {}
 
 # The page's introduction: everything between its heading and the first
 # block of data or controls (a form, table, list, section, panel or included
-# component). Help there must sit in the closed About panel; only a one-line
+# component). Help there belongs in the page's help topic; only a one-line
 # hint that prevents a likely mistake may stay visible. The sign-in pages'
 # wrapper (#3076) holds the whole page, introduction included, so it does not
 # end it; a refusal's words would otherwise go uncounted. Nor does a classic
@@ -196,7 +196,7 @@ def test_long_help_is_not_always_visible(name):
     longest = longest_visible_message(name)
     assert longest <= LONG_PARAGRAPH_ALLOWED.get(name, LONG_PARAGRAPH_WORDS), (
         f"{name}: a visible paragraph has a {longest}-word message; move it "
-        "into an About panel ({% aboutpage %}) or a field tip, or shorten it"
+        "into the page's help topic (help/en/) or a field tip, or shorten it"
     )
 
 
@@ -341,6 +341,112 @@ ABOUT_OPENS_CONTENT = re.compile(
     re.S,
 )
 ABOUT_PAGES = sorted(name for name in ADMIN_TEMPLATES if "{% aboutpage " in read(name))
+# The templates that still draw an "About this page" panel, frozen
+# (Stewardship UI spec, "Retiring About this page"; #3196). The panel is
+# retired as a form (UI-R-005): no other template may gain one, and this
+# list only shrinks, as each batch moves its pages' panels into their help
+# topics. The panel's code goes with the last entry.
+STILL_DRAW_ABOUT = {
+    "artwork-settings.html",
+    "automation-access.html",
+    "automation-approval.html",
+    "background-task.html",
+    "background.html",
+    "backup-key.html",
+    "branding-settings.html",
+    "campaign-comparison.html",
+    "campaign-create.html",
+    "campaign-mail-families.html",
+    "campaign-mail.html",
+    "campaign-settings.html",
+    "census-changes.html",
+    "content-catalog.html",
+    "content-settings.html",
+    "daily-digest.html",
+    "data-to-fix.html",
+    "deliveries.html",
+    "delivery-control.html",
+    "delivery-refusal.html",
+    "delivery-refusals.html",
+    "delivery.html",
+    "directory.html",
+    "family-email-sends.html",
+    "family-portal-maintenance.html",
+    "financial-report.html",
+    "go-live-check.html",
+    "go-live-confirm.html",
+    "go-live-families.html",
+    "go-live-prepare.html",
+    "held-emails.html",
+    "hosted-files.html",
+    "information.html",
+    "integration-settings.html",
+    "integrations.html",
+    "limitations-report.html",
+    "logs.html",
+    "mail-queue.html",
+    "ministries.html",
+    "ministry-followup.html",
+    "ministry-requests.html",
+    "my-review-work.html",
+    "past-campaigns.html",
+    "pledges-to-enter.html",
+    "presence.html",
+    "production-progress.html",
+    "reminder-workgroup.html",
+    "report-email-copy-item.html",
+    "report-email-copy.html",
+    "report-email-entry.html",
+    "report-emails.html",
+    "response-dashboard.html",
+    "restore-review.html",
+    "review-wizard-start.html",
+    "schedule-calendar.html",
+    "schedule-entry.html",
+    "schedule-reconcile.html",
+    "schedule-settings.html",
+    "setup-branding.html",
+    "setup-cancel.html",
+    "setup-confirmation.html",
+    "setup-credential.html",
+    "setup-mail.html",
+    "setup-notification.html",
+    "setup-source.html",
+    "setup-step.html",
+    "setup.html",
+    "signed-in-sessions.html",
+    "source-form.html",
+    "source-refresh.html",
+    "system-health.html",
+    "timeline.html",
+    "update-parishsoft.html",
+    "user-entry.html",
+    "user-timeline.html",
+    "users.html",
+}
+
+
+def test_no_template_gains_an_about_panel():
+    """Only the frozen list's templates draw a panel; a new page's longer
+    help goes in its help topic, never a new panel (UI-R-005). Every
+    template drawing a panel is in ALL_ADMIN_TEMPLATES, nested ones too."""
+    drawing = {
+        name
+        for name in ALL_ADMIN_TEMPLATES
+        if re.search(r"{%\s*aboutpage\b", read(name))
+    }
+    assert drawing - STILL_DRAW_ABOUT == set(), (
+        "a template gained an About panel; put its help in the page's help "
+        "topic (help/en/) instead"
+    )
+
+
+def test_the_list_of_about_panels_only_shrinks():
+    """An entry whose template no longer draws a panel comes off the list,
+    so it cannot gain one back."""
+    assert STILL_DRAW_ABOUT - set(ABOUT_PAGES) == set(), (
+        "take these templates off STILL_DRAW_ABOUT: they no longer draw a panel"
+    )
 
 
 def test_the_about_scan_finds_the_panels():
@@ -431,8 +537,8 @@ def test_page_introduction_is_in_the_about_panel(name):
         assert words <= limit, (
             f"{name} ({kind or 'default'} kind): {words} words of help show "
             "between the heading and the page's data; move them into the "
-            "page's About panel ({% aboutpage %}) and keep at most a one-line "
-            "hint that prevents a likely mistake"
+            "page's help topic (help/en/) and keep at most a one-line hint "
+            "that prevents a likely mistake"
         )
 
 
