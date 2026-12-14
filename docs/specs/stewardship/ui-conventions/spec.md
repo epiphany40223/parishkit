@@ -3472,12 +3472,14 @@ registry and the rendered pages.
    shared error page cannot know which page the reader came from, so its
    link says "Return to the previous page"; the export error page reads
    nothing from the database, so its link says "Return to the export status
-   page". The Family portal's two
+   page". The Family portal's
    [Open form](../reports/spec.md#open-form) screens that Staff leave by
-   (the hand-off refused, the session ended) link to `/admin/`, which opens
+   (the hand-off refused, rate-limited or unavailable, the session ended,
+   and the thank-you page) link to `/admin/`, which opens
    a different page for different roles and is read outside the Admin
    portal, so their button says "Return to the Admin portal"
-   ([#3096](https://github.com/epiphany40223/parishkit/issues/3096)).
+   ([#3096](https://github.com/epiphany40223/parishkit/issues/3096),
+   [#3114](https://github.com/epiphany40223/parishkit/issues/3114)).
 5. **Flows end where the reader started.** After an action, the reader lands
    on the page whose task started it: a settings change ends on the settings
    page, and a New or Edit page's change on the table it was opened from

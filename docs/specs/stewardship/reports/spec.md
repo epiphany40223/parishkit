@@ -1908,7 +1908,20 @@ not work. Choose Open form again in the Admin portal."), so it never
 misleads; the Timeline's disabled Open form, with its reason, is where a
 lasting reason shows. Under those words is the page's one action, a
 full-width **Return to the Admin portal** button to the Admin portal's Home
-([#3096](https://github.com/epiphany40223/parishkit/issues/3096)).
+([#3096](https://github.com/epiphany40223/parishkit/issues/3096)). When the
+hand-off's own answer is a refusal for too many attempts (429) or for
+sign-in being unavailable (503), it shows the Family portal's "Sign-in
+temporarily unavailable" page, but with that same button in place of "Try
+signing in again", and without the parish's sign-in help for Families
+([#3114](https://github.com/epiphany40223/parishkit/issues/3114)). When
+Family maintenance is on or the access gate's configuration check fails,
+the gate answers first and Staff get the ordinary Family page. Only
+Staff ever post a hand-off, so no Family sees it; a Family's own code and
+link keep their own pages. Staff's other ways out of the session lead back
+too: **Cancel and sign out** goes to the
+[Campaign Family directory](#campaign-family-directory), and the thank-you
+page has the same button
+([Form state and navigation](../parishioner-portal/spec.md#form-state-and-navigation)).
 
 The form in a session Open form started looks like the Family's own, so a
 notice at the top marks it: "Opened by parish staff with Open form.
