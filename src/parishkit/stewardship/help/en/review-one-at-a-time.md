@@ -2,7 +2,7 @@
 title: Review one at a time
 audience: staff
 summary: Go through what is waiting, one page after another.
-pages: [review_wizard, review_wizard_page]
+pages: [review_wizard, review_wizard_page#pages]
 roles: [administrator, staff, ministry_leader]
 phase: during
 ---
