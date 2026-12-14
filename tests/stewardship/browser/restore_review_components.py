@@ -10,6 +10,7 @@ from uuid import UUID
 
 from django.template.loader import render_to_string
 
+from parishkit.stewardship.accounts import restore_review_views
 from parishkit.stewardship.campaigns.restore_review import HeldGroup, ReviewState
 
 PAGE = "/admin/maintenance"
@@ -94,6 +95,10 @@ def components(context, admin):
         ``release_refusal`` is the view's ``release_refusal()`` answer.
         """
         refusal = "needs_holds" if state.needed else release_refusal
+        # A refused step carries the status the view answers it with, which
+        # picks its notice's level (#3186).
+        if "refused" in step:
+            step["status"] = restore_review_views._REFUSALS[step["refused"]]
         values = {
             "review": state,
             "step": step,

@@ -366,6 +366,9 @@ def _act(request):
             result["flow"] = flow
         if result and "refused" in result:
             status = _STOP_REFUSALS[result["refused"]]
+            # The region draws its refusal at the level this status gives
+            # (components/refusal-notice.html, #3186).
+            result["status"] = status
             # The page itself is still only for an Administrator.
             _principal(request, service.store)
         context = _load()

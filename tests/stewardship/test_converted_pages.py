@@ -534,7 +534,9 @@ def test_a_classic_page_loads_the_bridge_then_its_classic_sheets():
         "/static/stewardship/ui-v1.css",
         "/static/stewardship/page.css",
     ]
-    scripts = re.findall(r'<script src="([^"]+)"( defer)?></script>', html)
+    scripts = re.findall(
+        r'<script src="([^"]+)"(?: data-icons="[^"]+")?( defer)?></script>', html
+    )
     assert [src for src, defer in scripts if not defer] == [
         "/static/stewardship/admin-gate-v1.js",
     ]
@@ -542,6 +544,11 @@ def test_a_classic_page_loads_the_bridge_then_its_classic_sheets():
     # The shared toggletip's script (#2728), as ui-v1.js no longer has one;
     # its sheet stays out, so ui-v1.css draws a classic page's tips.
     assert ("/static/parishkit/toggletip.js", " defer") in scripts
+    # ui-v1.js names the family's icons for its in-place refusals (#3186).
+    assert (
+        '<script src="/static/stewardship/ui-v1.js"'
+        ' data-icons="/static/parishkit/icons.svg" defer></script>'
+    ) in html
     assert "toggletip.css" not in html
     assert html.index("admin-gate-v1.js") < html.index("classic-bridge.css")
     assert '<html lang="en" class="admin-document js-required">' in html
@@ -595,7 +602,9 @@ def test_the_base_links_the_family_layer_before_the_products():
         "/static/stewardship/stewardship-admin.css",
         "/static/stewardship/stewardship-parts.css",
     ]
-    scripts = re.findall(r'<script src="([^"]+)"( defer)?></script>', html)
+    scripts = re.findall(
+        r'<script src="([^"]+)"(?: data-icons="[^"]+")?( defer)?></script>', html
+    )
     assert [src for src, defer in scripts if not defer] == [
         "/static/parishkit/theme.js",
         "/static/stewardship/admin-gate-v1.js",

@@ -1099,7 +1099,8 @@ def components(context, admin):
                     False,
                     refused=True,
                     status_url=ACCEPT_STATUS,
-                    accept={"refused": "busy"},
+                    # The status the view answers it with (#3186).
+                    accept={"refused": "busy", "status": 409},
                     accept_shown=True,
                 ),
             ),
