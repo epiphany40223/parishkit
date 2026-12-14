@@ -29,7 +29,7 @@ from .page_help_components import (
 from .waits import eventually, focused, has_attribute, hidden, visible
 
 pytestmark = pytest.mark.parametrize(
-    "browser_engine", ["chromium", "webkit"], indirect=True
+    "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
 )
 
 PAGES = [CONVERTED, CLASSIC]
