@@ -108,6 +108,27 @@ reads which it was from the session's own record of its opener
 (`assisted_by_id`) before it ends the session, never from anything the
 browser sends, so a Family's sign-out always returns to `/`.
 
+Sign-out ends only the session the form was drawn for
+([#3207](https://github.com/epiphany40223/parishkit/issues/3207)). A browser
+holds one Family session at a time, so a later sign-in in another tab (Open
+form for another Family, or another household's link or code) takes its
+place, and the earlier tab is stale. Every Family sign-in replaces the
+browser's Family CSRF token (cookies are
+[rotated at login](../architecture/spec.md#identity-and-session-security)),
+and the form posts its sign-out with the token it was drawn with, so the
+server refuses a stale tab's sign-out before the sign-out runs: it ends
+nothing, the newer session keeps working, and no session, emailed Family
+code or link changes. A sign-out with no token is refused the same way;
+that is the safe failure, since a sign-out the server cannot tie to the
+current session must not end it. So that the stale tab does not stop on that
+bare refusal, **Cancel and sign out** first sends the answer-free keepalive
+below with the same token. If the server refuses it, the tab shows the
+session-ended screen below with the reason for a session the server ended
+first, and sends no sign-out. Any other answer, or none within ten seconds,
+lets the sign-out go on, and the server's own check decides. The form
+carries no other session identifier: the token check runs before the
+sign-out does, so a second one could never decide anything.
+
 ### After the campaign ends
 
 Invitation and reminder emails keep reaching Families after the campaign
@@ -248,7 +269,10 @@ bar. A single error notice gives the reason, as far as the tab knows it:
 - the four-hour limit passed: "Your session reached its four-hour limit, so
   you were signed out.";
 - the server ended it first: "You are no longer signed in. You may have
-  signed out in another tab or window."
+  signed out, or signed in again, in another tab or window. On a shared
+  computer, another household may still be signed in." (Signing in again,
+  even for another household, takes the place of the session open in that
+  browser, so the tab's own sign-out ends nothing.)
 
 The notice then says "Answers you had not submitted were not sent to the
 parish.", or, after an uncertain submission, "If you just submitted, sign in
@@ -263,9 +287,9 @@ Staff, whose way back is the Admin portal, not a Family code
 is the same but for these words:
 
 - the server ended it first: "You are no longer signed in to this form. You
-  may have opened another Family's form or signed out in another tab or
-  window, or you may no longer have access to Open form." (Opening another
-  Family's form takes the place of the one open in that browser.);
+  may have opened this or another Family's form, or signed out, in another
+  tab or window, or you may no longer have access to Open form." (Opening a
+  Family's form again takes the place of the one open in that browser.);
 - after an uncertain submission: "If you just submitted, choose Open form
   again to check the last submission time.";
 - how to go on: "To continue, choose Open form again in the Admin portal.",
@@ -287,11 +311,14 @@ shown Staff's words and a link to the Admin portal. Staff's way back is the
 ended screen's button.
 
 The tab shows the screen when its own timer runs out, or as soon as
-the server answers one of its requests (a form load, Submit, keepalive, or
-the presence beat it sends every 30 seconds while visible) that the session
-has ended, so a session the server ends early, such as one
+the server answers one of its requests (a form load, Submit, keepalive,
+including the one **Cancel and sign out** sends first, or the presence beat
+it sends every 30 seconds while visible) that the session has ended, so a
+session the server ends early, such as one
 [Open form](../reports/spec.md#open-form) started whose opener has lost Open
 form, ends within about 30 seconds even while the Family is only typing. A
+tab that a later sign-in in the same browser has replaced gets the same
+refusal, since its CSRF token is no longer the browser's. A
 refusal within a minute of a deadline is read as that deadline passing,
 since the tab's clock trails the server's by the time the page took to load
 and start, which on a slow phone can be many seconds. A page whose deadlines
