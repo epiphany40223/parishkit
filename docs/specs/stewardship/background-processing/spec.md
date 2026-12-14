@@ -2127,6 +2127,27 @@ lease expiry.
   an item that any guard or admission check refuses, or that is held, paused,
   cancelled or superseded, rolls back untouched and is handled later on the
   per-task path.
+- **Admission checks once per item.** A send item checks its message's
+  binding to its Task and its admission (pause, close, mode, epoch, gates,
+  restore holds, send stops, source generation and unresolved outcomes) at
+  its claim, its effect, its PREPARING progress, its submission and each
+  of its guarded writes, about six times
+  ([#3194](https://github.com/epiphany40223/parishkit/issues/3194)). Every
+  writer of what these checks read holds the work-order lock, as the item
+  does, so inside the item only the item's own writes can change it. Each
+  check therefore reads once and reuses its result for the rest of the
+  item, but only while the item's transaction has written no row to any
+  table the checks read. The invariant: after such a write, counted by
+  PostgreSQL itself (so a write by any code or trigger counts), the next
+  check reads again, so a change the item makes, such as an occurrence
+  that planning skips or its own message, is seen by every check after it.
+  The item's claim and progress write only Task rows and their audit
+  records, which the checks do not read, so the result stays reused across
+  them; the Task binding itself is checked on every call. A test pins the
+  list of tables the checks read. Neither a refusal nor the binding of a
+  report, receipt or test message is ever reused, the per-task path reads
+  every time, and each guarded write's SQL guard still checks its own
+  conditions.
 - **Planning.** The scheduler's Family sweep plans several Families per
   transaction, within the page limits above.
 - **Preparation.** A worker claims, prepares and completes several
