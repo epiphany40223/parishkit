@@ -1,10 +1,12 @@
-"""Refusal levels: one mapping for every Admin error page (#3100; UI-R-022).
+"""Refusal levels: one mapping for every Admin error page (#3100; UI-R-025).
 
 A refusal only waiting clears (an outage, 503, or too many attempts, 429)
 is the family's warning notice with the warning icon and ``role="status"``;
 every other refusal is the family's error notice with the error icon and
-``role="alert"`` (``web.refusal_levels``, the Stewardship UX conventions'
-"Accessibility and client behavior"). These tests pin the mapping, the
+``role="alert"`` (``web.refusal_levels``; UI-R-025 in the ParishKit UI
+conventions, UI-R-022 for the word, shape and colour; Stewardship's pages
+that stand apart are in its UX conventions' "Accessibility and client
+behavior"). These tests pin the mapping, the
 shared notice that draws it (``components/refusal-notice.html``), every
 Admin error page's answer at each status it can give, and the failed and
 waiting notices of a task's status panel and of a ParishSoft refresh,
