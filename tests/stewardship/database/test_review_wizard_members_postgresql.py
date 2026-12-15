@@ -103,7 +103,8 @@ def test_census_member_and_new_member_pages(response_service, google):
 # census page reads its reviewers' Names once (#2259); the Ministry page its
 # Member's email and phones once (#2398). Each includes the one read of the
 # signed-in person's Name for the sidebar's foot (#2663, the account read).
-STATEMENTS = {"census": 78, "ministry": 86, "limitations": 76}
+# Limitations reads what places its Members in their Family once (#3259).
+STATEMENTS = {"census": 78, "ministry": 86, "limitations": 77}
 # The harness Member 3's Contact details on a Ministry page (#2398): the
 # unpublished email and the published home phone, as mail and call links.
 CONTACT = (

@@ -60,7 +60,8 @@ Edit's Reviewer's value: the tabs and the review pages have them.
 ## See the answers {#answers}
 
 The Family tab and one tab per Member show the census answers of the
-Family's latest response. Each changed field shows the
+Family's latest response. Heads of household come first, then other adults,
+then children, oldest first. Each changed field shows the
 [Baseline](help:glossary#baseline), the Family's answer, any Reviewer's value
 and its stage. Unchanged fields are under Show unchanged.
 

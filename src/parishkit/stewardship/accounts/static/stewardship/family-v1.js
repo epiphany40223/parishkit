@@ -3458,11 +3458,18 @@
     const rootTop = root.getBoundingClientRect().top + scrollY;
     root.style.minHeight = Math.max(0, Math.ceil(scrollY + innerHeight - rootTop)) + "px";
   }
+  function localMemberId() {
+    // A local UUID that starts with the time (version 7), so the added
+    // Members stay in the order added (#3259) wherever they are listed by
+    // id: here, on a later visit and in the Admin portal.
+    const time = Date.now().toString(16).padStart(12, "0");
+    return time.slice(0, 8) + "-" + time.slice(8) + "-7" + crypto.randomUUID().slice(15);
+  }
   function addMemberButton(parent) {
     const add = node("button", "Add a household member", parent, {type: "button", class: "button-secondary"});
     add.disabled = Object.keys(answers.proposed_members).length >= form.max_proposed_members;
     add.addEventListener("click", () => {
-      const id = crypto.randomUUID();
+      const id = localMemberId();
       answers.proposed_members[id] = Object.fromEntries(form.new_member_fields.map((field) => [field.name, field.value]));
       currentPage = "member-" + id;
       pushPage({familyPage: currentPage}, "");

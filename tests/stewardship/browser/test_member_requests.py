@@ -47,8 +47,8 @@ def fill_new(page):
     before = set(controls.evaluate_all("rows => rows.map(row => row.id)"))
     add.click()
     expect(controls).to_have_count(len(before) + 1)
-    # Proposed Members sort by stable UUID, not insertion order. Adding a
-    # second person must not accidentally refill the existing last person.
+    # Found by its new id, not its place: adding a second person must not
+    # accidentally refill an existing one.
     added = set(controls.evaluate_all("rows => rows.map(row => row.id)")) - before
     assert len(added) == 1
     control = page.locator("#" + added.pop())

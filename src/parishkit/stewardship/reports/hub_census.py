@@ -33,6 +33,7 @@ from parishkit.stewardship.pipeline import Stage, census_placement
 from parishkit.stewardship.responses.census import FAMILY_FIELDS
 from parishkit.stewardship.responses.member_census import MEMBER_FIELDS
 from parishkit.stewardship.responses.member_requests import REQUEST_FIELDS
+from parishkit.stewardship.source.household import entity_order
 from parishkit.stewardship.source.source_status import (
     NAME_NOT_RECORDED,
     NOT_IN_PARISHSOFT,
@@ -172,11 +173,13 @@ JOIN stewardship_source_member p ON p.id=m.payload_id
 WHERE c.singleton AND p.canonical::jsonb->>'active'='true'
     AND p.canonical::jsonb->>'deceased' IS DISTINCT FROM 'true'
 """
-# ``CURRENT_MEMBERS`` as ``(DUID, first, last)`` rows by Member DUID, for a
-# Family with no response in the scope.
+# ``CURRENT_MEMBERS`` as ``(DUID, first, last, type, birth date)`` rows by
+# Member DUID, for a Family with no response in the scope. The last two only
+# place the Member's tab (``entity_order``, #3259); no page shows them.
 ROSTER = f"""
 SELECT m.source_key, p.canonical::jsonb->>'firstName',
-    p.canonical::jsonb->>'lastName'
+    p.canonical::jsonb->>'lastName', p.canonical::jsonb->>'memberType',
+    p.canonical::jsonb->>'birthdate'
 {CURRENT_MEMBERS}ORDER BY m.source_key::bigint
 """
 # The Family's latest response in the scope (live, or one rehearsal's
@@ -187,8 +190,8 @@ SELECT m.source_key, p.canonical::jsonb->>'firstName',
 # ParishSoft records the Family answered from (each response's reviewed
 # snapshot in the same scope, the newest naming each Member), so a Member the
 # Family no longer shows is still named. The last column is
-# ``CURRENT_MEMBERS`` as a JSON array of ``[DUID, first, last]`` by DUID,
-# read in the same statement so the page's statement count holds (#2319),
+# ``ROSTER``'s rows as a JSON array by DUID, read in the same statement so
+# the page's statement count holds (#2319),
 # then, as a JSON object, the ParishSoft Member DUID by local id that
 # each of the response's added Members' latest resolution named when staff
 # marked it Entered by hand (``census_changes``' latest mark, #1749), so the
@@ -201,11 +204,14 @@ SELECT s.id,
         'members', s.answers->'members',
         'proposed_members', s.answers->'proposed_members')::text,
     (SELECT coalesce(jsonb_object_agg(n.source_key,
-            jsonb_build_array(n.first_name, n.last_name)), '{{}}')::text
+            jsonb_build_array(n.first_name, n.last_name, n.member_type,
+                n.birthdate)), '{{}}')::text
      FROM (
         SELECT DISTINCT ON (mm.source_key) mm.source_key,
             sm.canonical::jsonb->>'firstName' AS first_name,
-            sm.canonical::jsonb->>'lastName' AS last_name
+            sm.canonical::jsonb->>'lastName' AS last_name,
+            sm.canonical::jsonb->>'memberType' AS member_type,
+            sm.canonical::jsonb->>'birthdate' AS birthdate
         FROM stewardship_submission r
         JOIN stewardship_snapshot_member mm ON mm.snapshot_id=r.reviewed_source_id
         JOIN stewardship_source_member sm ON sm.id=mm.payload_id
@@ -216,7 +222,8 @@ SELECT s.id,
         ORDER BY mm.source_key, r.family_version DESC
      ) n),
     (SELECT coalesce(jsonb_agg(jsonb_build_array(m.source_key,
-            p.canonical::jsonb->>'firstName', p.canonical::jsonb->>'lastName')
+            p.canonical::jsonb->>'firstName', p.canonical::jsonb->>'lastName',
+            p.canonical::jsonb->>'memberType', p.canonical::jsonb->>'birthdate')
         ORDER BY m.source_key::bigint), '[]')::text
      {CURRENT_MEMBERS}),
     (SELECT coalesce(jsonb_object_agg(e.entity_key, e.member_duid), '{{}}')::text
@@ -477,32 +484,49 @@ def read_hub_census(campaign_id, family_id, *, census, scope=None):
     return unsubmitted(roster, family=result.family, census=census, responded=True)
 
 
+def in_household_order(subjects, records):
+    """The Member tabs' ``subjects`` in the order shown (#3259), as a tuple.
+
+    ParishSoft Members in household order, whatever their marks, then the
+    Members the Family added. ``records`` maps a Member DUID to its
+    ParishSoft ``[first, last, type, birth date]``. Only the order changes:
+    each tab keeps the key it was numbered with by DUID, so a Member whose
+    type changes, or an address kept from before this order, still opens the
+    same Member's tab.
+    """
+    return tuple(
+        sorted(
+            subjects,
+            key=lambda subject: entity_order(
+                *subject.entity, *(records.get(subject.entity[1]) or ())[2:]
+            ),
+        )
+    )
+
+
 def unsubmitted(roster, *, family=None, census=True, responded=False):
     """The hub's tabs for a Family whose response gives no Member tab.
 
-    ``roster`` holds ``ROSTER``'s ``(DUID, first, last)`` rows. Each Member
-    gets a tab of its own, in DUID order and named from ParishSoft, holding
-    no fields. It is marked No submission yet when the Family has no
-    response in the scope shown (``responded`` False), else No census
-    answers yet: the Family
+    ``roster`` holds ``ROSTER``'s rows. Each Member gets a tab of its own, in
+    household order and named from ParishSoft, holding no fields. It is
+    marked No submission yet when the Family has no response in the scope
+    shown (``responded`` False), else No census answers yet: the Family
     answered before census joined the campaign. ``family`` is the Family
     tab's subject, kept as the response gave it (None before any census
     answers).
     """
     mark = "unanswered" if responded else "unsubmitted"
-    return HubCensus(
-        family,
-        tuple(
-            Subject(
-                f"member-{place}",
-                member_label(None, [first, last]),
-                mark=mark,
-                entity=("member", key),
-            )
-            for place, (key, first, last) in enumerate(roster, 1)
-        ),
-        census,
-    )
+    records = {key: record for key, *record in roster}
+    subjects = [
+        Subject(
+            f"member-{number}",
+            member_label(None, record),
+            mark=mark,
+            entity=("member", key),
+        )
+        for number, (key, record) in enumerate(records.items(), 1)
+    ]
+    return HubCensus(family, in_household_order(subjects, records), census)
 
 
 def member_label(answer, source):
@@ -510,11 +534,11 @@ def member_label(answer, source):
 
     ``answer`` is the Member's census answer (a dict, possibly without
     names, as a moved or deceased Member's is) and ``source`` the
-    ``[first, last]`` pair of the ParishSoft record, or None.
+    ParishSoft record, which starts ``[first, last]``, or None.
     """
     first, last = (answer or {}).get("first_name"), (answer or {}).get("last_name")
     if not (first or last) and source:
-        first, last = source
+        first, last = source[:2]
     parts = [part.strip() for part in (last, first) if part and part.strip()]
     return ", ".join(parts) or str(_(NAME_NOT_RECORDED))
 
@@ -580,20 +604,21 @@ def shape(answers, names, rows, roster=(), entered=None, *, census=True):
 
     ``answers`` holds the response's ``family``, ``members`` and
     ``proposed_members``; ``names`` maps a Member DUID to its ParishSoft
-    ``[first, last]``; ``rows`` are the decoded ``PROPOSALS`` rows. A row
-    kept only for history (superseded or cancelled) is no change.
-    ``roster`` holds the Family's current ParishSoft Members as ``ROSTER``'s
-    ``(DUID, first, last)`` rows: each one the response does not name
-    joined the Family after it answered (#2319) and gets a fieldless
-    Joined tab, named from ParishSoft, after the response's own Members and
-    before those only earlier requests keep. A Member only earlier requests
-    keep who is in the roster again is marked ``rejoined``, not ``missing``,
-    and sits among the joined ones (#2321). ``entered`` maps an added
-    Member's local id to the ParishSoft Member DUID staff marked it Entered by
-    hand with: the roster Member it names is that addition, so it gets no
-    Joined tab, and the New Member tab is marked ``entered`` with that ID.
-    Member tabs are keyed by their place (``member-1``, ...) so no Member
-    identifier enters the address.
+    ``[first, last, type, birth date]``; ``rows`` are the decoded
+    ``PROPOSALS`` rows. A row kept only for history (superseded or
+    cancelled) is no change. ``roster`` holds the Family's current ParishSoft
+    Members as ``ROSTER``'s rows: each one the response does not name joined
+    the Family after it answered (#2319) and gets a fieldless Joined tab,
+    named from ParishSoft. A Member only earlier requests keep who is in the
+    roster again is marked ``rejoined``, not ``missing`` (#2321).
+    ``entered`` maps an added Member's local id to the ParishSoft Member DUID
+    staff marked it Entered by hand with: the roster Member it names is that
+    addition, so it gets no Joined tab, and the New Member tab is marked
+    ``entered`` with that ID.
+    Member tabs are numbered (``member-1``, ...) so no Member identifier
+    enters the address: the response's Members by DUID, then the joined and
+    rejoined ones, then the missing ones, then the added ones by name. They
+    are shown in another order (``in_household_order``).
     """
     changes = {}
     for row in rows:
@@ -622,10 +647,10 @@ def shape(answers, names, rows, roster=(), entered=None, *, census=True):
             ),
         )
     subjects = []
-    # The response's Members by DUID, then current ones it does not name,
-    # then those only earlier requests keep.
+    # Numbered: the response's Members by DUID, then current ones it does not
+    # name, then those only earlier requests keep.
     kept = {key for kind, key in changes if kind == "member"} - set(members)
-    current = {key: [first, last] for key, first, last in roster}
+    current = {key: record for key, *record in roster}
     # Added Members whose Entered-by-hand Member DUID the roster now lists.
     entered = {
         local: str(duid)
@@ -698,11 +723,8 @@ def shape(answers, names, rows, roster=(), entered=None, *, census=True):
             }
         )
     subjects += sorted(added, key=lambda item: item["label"].casefold())
-    return HubCensus(
-        family,
-        tuple(
-            Subject(f"member-{place}", **subject)
-            for place, subject in enumerate(subjects, 1)
-        ),
-        census,
-    )
+    numbered = [
+        Subject(f"member-{number}", **subject)
+        for number, subject in enumerate(subjects, 1)
+    ]
+    return HubCensus(family, in_household_order(numbered, names | current), census)

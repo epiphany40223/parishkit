@@ -80,7 +80,8 @@ FIRST_STEP = next(iter(STEPS))
 # so newest first is exactly that order reversed: a line built first at an
 # instant (an earlier session's end before the new sign-in, a sign-in
 # before its sign-out) is listed below the other newest first and above it
-# oldest first, and always reads as happening first.
+# oldest first, and always reads as happening first. The request lines of one
+# response share a rank, so they keep their order in both directions.
 TIMELINE_SORTING = Sorting.by_column(
     {"when": lambda event: (event.at, event.rank)},
     default="-when",
@@ -579,10 +580,25 @@ def events(
         if not (email.state == "cancelled" and email.occurrence in skipped)
     ]
     lines += [Event(at, what, detail, kind="reviews") for at, what, detail in reviews]
-    # sorted() is stable, so equal instants keep the order built above; the
-    # rank records that order so the page can reverse it exactly.
-    ordered = sorted(lines, key=lambda line: line.at)
-    return tuple(replace(line, rank=rank) for rank, line in enumerate(ordered))
+    return oldest_first(lines)
+
+
+def oldest_first(lines):
+    """``lines`` oldest first, each ranked by its place in that order.
+
+    ``sorted`` is stable, so lines at one instant keep the order they were
+    built in, and the rank lets the When sort reverse it exactly. One
+    response's request lines happened together, not one after another: they
+    share a rank, so both directions list its Members alike, heads of
+    household first (#3259).
+    """
+    ranked = []
+    for rank, line in enumerate(sorted(lines, key=lambda line: line.at)):
+        last = ranked[-1] if ranked else None
+        if last and (last.at, last.kind, line.kind) == (line.at, *["requests"] * 2):
+            rank = last.rank
+        ranked.append(replace(line, rank=rank))
+    return tuple(ranked)
 
 
 # Kinds All leaves out: a user's Pages viewed lines (#2006) are listed only

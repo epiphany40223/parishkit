@@ -26,6 +26,7 @@ from parishkit.stewardship.accounts.policy import Capability, allows
 from parishkit.stewardship.campaigns.read_guards import ReadUnavailable
 from parishkit.stewardship.observability import Event, emit_failure
 from parishkit.stewardship.pipeline import Stage, cannot_participate_placement
+from parishkit.stewardship.source.household import entity_order, member_types
 from parishkit.stewardship.source.snapshot_names import name_rows
 from parishkit.stewardship.source.source_status import (
     STATUS_HEADING,
@@ -170,6 +171,7 @@ def limitations_report(
     # (#932), from the snapshot SQL read; the page and its downloads share it.
     source = result["metadata"]["source_id"]
     name_rows(source, result["members"] + result["families"])
+    order_members(source, result["members"])
     result = shape_result(result)
     result["contributions"] = (
         cannot_contribute(campaign_id, query, principal, scope=scope)
@@ -177,6 +179,25 @@ def limitations_report(
         else []
     )
     return result
+
+
+def order_members(source, rows):
+    """Put each Family's Members in household order, in place (#3259).
+
+    The selection gives ``rows`` by Family, then Member name; the Families
+    keep their places. Each row gains ``place``, its key among its Family's
+    subjects (``entity_order``), which the worklist and the review wizard
+    sort by too.
+    """
+    types = member_types(
+        source, [row["member_key"] for row in rows if row["kind"] == "member"]
+    )
+    families = {}
+    for row in rows:
+        kind, key = row["kind"], row["member_key"]
+        row["place"] = entity_order(kind, key, *types.get(key, ()))
+        families.setdefault(row["family_duid"], len(families))
+    rows.sort(key=lambda row: (families[row["family_duid"]], row["place"]))
 
 
 def row_count(result):

@@ -634,10 +634,10 @@ def plan_view(plan):
 
     Field rows the plan leaves at ParishSoft's value (not accepted, or By
     hand) are counted, not shown. ``rows`` start grouped by Family DUID,
-    Member DUID and field. Once the plan is confirmed, ``run`` is its latest
-    run task, each written change carries its Member's result, ``offer``
-    says whether Run again applies, and ``refreshing`` whether the final
-    refresh is still unfinished.
+    Member (in household order, #3259) and field. Once the plan is
+    confirmed, ``run`` is its latest run task, each written change carries
+    its Member's result, ``offer`` says whether Run again applies, and
+    ``refreshing`` whether the final refresh is still unfinished.
     """
     fields = list(
         PublicationField.objects.filter(entity__plan=plan).select_related("entity")
@@ -664,10 +664,9 @@ def plan_view(plan):
                 accepted=str(field.proposal_id) in accepted,
                 result=results.get(field.entity_id),
             )
+            | {"place": change["place"]}
         )
-    rows.sort(
-        key=lambda row: (row["family_duid"], row["member_duid"] or 0, row["label"])
-    )
+    rows.sort(key=lambda row: (row["family_duid"], row["place"], row["label"]))
     counts = confirmation_counts(plan.pk) | {
         "already": sum(
             field.outcome == Outcome.ALREADY_IN_PARISHSOFT.value for field in fields

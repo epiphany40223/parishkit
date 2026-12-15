@@ -30,6 +30,7 @@ from parishkit.stewardship.responses.limitation_review import (
     decide_limitations,
     parse_answer,
 )
+from parishkit.stewardship.source.household import FAMILY_PLACE
 from parishkit.stewardship.source.source_status import source_status_label
 from parishkit.stewardship.web.contracts import filters
 from parishkit.stewardship.web.presentation import duid
@@ -127,8 +128,8 @@ def _text(value):
 # The list is complete in memory, so every column sorts here. Rows equal in
 # the chosen column keep the default order (UX conventions, "Default row
 # order", #2124): the Family's name, its DUID (so a Family's rows stay together), the
-# Member's name and the answer's own id (a Family's own answer names no
-# Member, so it comes before its Members').
+# Family's own answer and then its Members' in household order (#3259), and
+# the answer's own id.
 SORTING = Sorting.by_column(
     {
         "family": lambda row: fold(row["family_name"]) or None,
@@ -147,7 +148,8 @@ SORTING = Sorting.by_column(
     then=lambda row: name_order(
         row["family_name"],
         row["family_duid"],
-        _text(row.get("member_name")),
+        # Only a Member's answer carries a place (``limitations.order_members``).
+        row.get("place", FAMILY_PLACE),
         str(row["id"]),
     ),
 )

@@ -373,10 +373,10 @@ def test_the_census_tabs_keep_each_members_entity():
         ("member", "3"),
         ("member", "4"),
         ("member", "5"),
-        ("member", "12"),
         ("member", "7"),
-        ("proposed_member", "6f1c1b6e-0000-4000-8000-000000000002"),
+        ("member", "12"),
         ("proposed_member", ADDED),
+        ("proposed_member", "6f1c1b6e-0000-4000-8000-000000000002"),
     ]
     assert HubCensus().subject("member-1") is None
 

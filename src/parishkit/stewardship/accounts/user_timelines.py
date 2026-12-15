@@ -63,7 +63,7 @@ from parishkit.stewardship.audit.log_descriptions import describe
 from parishkit.stewardship.audit.log_rows import PAGE_READS
 from parishkit.stewardship.audit.models import AuditEvent
 from parishkit.stewardship.jobs.delivery_metadata import LISTED_PURPOSES, OUTCOMES
-from parishkit.stewardship.reports.timelines import Event
+from parishkit.stewardship.reports.timelines import Event, oldest_first
 
 from .policy_models import AddressRule, PortalUser
 from .runtime_models import ConfigurationActivation, SystemConfiguration
@@ -371,14 +371,12 @@ def email_lines(rows):
 
 
 def ordered(lines):
-    """Every line oldest first, each ranked by its place in that order.
+    """Every line oldest first, ranked as a Family's are (``oldest_first``).
 
-    ``sorted`` is stable, so lines at one instant keep the order they were
-    built in (role changes, then sign-ins and actions, then emails), and
-    the rank lets the shared When sort reverse it exactly.
+    Lines at one instant keep the order they were built in: role changes,
+    then sign-ins and actions, then emails.
     """
-    lines = sorted(lines, key=lambda line: line.at)
-    return tuple(replace(line, rank=rank) for rank, line in enumerate(lines))
+    return oldest_first(lines)
 
 
 def summarize(rows, emails, ministries=()):

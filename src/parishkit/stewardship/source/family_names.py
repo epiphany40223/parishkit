@@ -109,11 +109,12 @@ def name_placeholders(family_name, heads, members):
 
     ``heads`` are the Family's active heads of household and ``members`` every
     active, listed (not deceased) Member, each as ``{"first", "last"}`` in
-    DUID order. ``head_salutation`` addresses the heads ("Andrew and Betty
-    Test"); ``family_member_names`` is its older name, kept for stored
-    templates; ``all_family_member_names`` names every Member ("Andrew, Betty
-    and Cy Test"). A Family without usable head (or Member) names is addressed
-    by ``family_name`` instead, so no greeting is ever blank (#471).
+    household order (``parishsoft.household_order``). ``head_salutation``
+    addresses the heads ("Andrew and Betty Test"); ``family_member_names`` is
+    its older name, kept for stored templates; ``all_family_member_names``
+    names every Member ("Andrew, Betty and Cy Test"). A Family without usable
+    head (or Member) names is addressed by ``family_name`` instead, so no
+    greeting is ever blank (#471).
     """
     salutation = heads_salutation_name(heads, family_name, surname=family_name)
     return {
