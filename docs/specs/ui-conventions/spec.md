@@ -386,7 +386,11 @@ the specs do, so copies cannot drift:
 
 - **UI-R-020 Button emphasis.** A group of controls has at most one primary
   button. A destructive action uses the danger style. A control that shows a
-  selected state (a segmented choice, a tab) is not a button.
+  selected state (a segmented choice, a tab) is not a button. In forced
+  colours, which repaint every button alike, the primary button keeps a
+  2 px edge and every other button 1 px, so its emphasis is a shape and not
+  only a colour ([UI-A-006](#accessibility);
+  [#3093](https://github.com/epiphany40223/parishkit/issues/3093)).
 - **UI-R-021 Button labels.** A label says what the button does, usually as
   a verb and an object ("Add rule"). It never breaks inside a word and
   never ends in "…".

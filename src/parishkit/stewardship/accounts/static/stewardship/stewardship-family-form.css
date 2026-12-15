@@ -71,6 +71,21 @@
 .family-track .family-tip-middle::after { left: 50%; transform: translateX(-50%); }
 .family-track .family-tip-end::after { inset-inline-end: 0; }
 .family-track button:hover::after, .family-track button:focus-visible::after { display: block; }
+/* Forced colours (Windows High Contrast) repaint every background as the
+   window's Canvas and drop shadows, which would leave each segment an
+   invisible 44 px button that still takes a click (#3093). The bars keep
+   system colours instead, as the Admin stepper's list does: a done step
+   CanvasText, a later one GrayText (a step not reached yet), and the current
+   one Highlight, outlined so it is a shape and not only a colour
+   (UI-A-001, WCAG 1.4.11; UI-A-006). The button's own focus ring stays
+   (UI-A-005), and the tooltip gets an edge so it never runs into the page
+   it floats over. */
+@media (forced-colors: active) {
+  .family-track button::before { forced-color-adjust: none; background: GrayText; box-shadow: none; }
+  .family-track .family-track-done::before { background: CanvasText; }
+  .family-track .family-track-current::before { background: Highlight; box-shadow: none; outline: 2px solid CanvasText; outline-offset: 2px; }
+  .family-track button::after { border: 1px solid CanvasText; }
+}
 
 /* The page's subject: the one h1, under the bar. A heading or section the
    script focuses (tabindex -1, to move the reading place) is not a control,

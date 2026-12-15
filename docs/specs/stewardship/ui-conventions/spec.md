@@ -514,7 +514,15 @@ to reach it (Administrator, 2026-10-15, on
 [#1402](https://github.com/epiphany40223/parishkit/issues/1402): the
 setup wizard's bars were not clickable, unlike the Family portal's); a
 step that silently refuses a click, or a hover-only explanation, leaves
-touch and keyboard users guessing. **Shared code.** The Admin steppers'
+touch and keyboard users guessing. **Forced colours.** Forced colours
+(Windows High Contrast) repaint backgrounds as the window's Canvas, which
+would leave each segment an invisible target that still takes a click, so
+the Family form's bar keeps system colours: a done step `CanvasText`, the
+current one `Highlight` with a `CanvasText` outline, a later one `GrayText`;
+its tooltip gets an edge and each segment keeps its focus ring
+([UI-A-001, UI-A-005, UI-A-006](../../ui-conventions/spec.md#accessibility);
+[#3093](https://github.com/epiphany40223/parishkit/issues/3093)).
+**Shared code.** The Admin steppers'
 bar (`stepper-steps.html`, shared by the
 [setup wizard](../admin-portal/spec.md#bootstrap-and-first-admin-wizard)
 and the [Campaign setup stepper](../admin-portal/spec.md#create-the-campaign),
