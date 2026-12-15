@@ -584,7 +584,7 @@ def test_the_duid_list_examples_get_the_servers_verdict(value, accepted):
 
 
 def test_test_with_families_sends_the_parsers_rules():
-    """The DUID field carries the server's own token rule, limit and words."""
+    """The DUID field carries the server's own token rule and limit."""
     import json as json_module
 
     from parishkit.stewardship.accounts.campaign_family_test import duid_list_rules
@@ -595,6 +595,8 @@ def test_test_with_families_sends_the_parsers_rules():
     attrs = FamilyTestForm().fields["families"].widget.attrs
     assert json_module.loads(attrs["data-duid-list"]) == duid_list_rules()
     assert duid_list_rules()["limit"] == 10
+    # Only what find-family-v1.js reads: no page check shows words now.
+    assert set(duid_list_rules()) == {"space", "token", "longest", "limit"}
 
 
 def test_a_financial_period_end_is_marked_one_year():

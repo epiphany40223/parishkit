@@ -28,7 +28,6 @@ from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.jobs.delivery_metadata import (
     DUID_LONGEST,
     DUID_TEXT,
-    NOT_A_DUID,
     family_duid,
 )
 from parishkit.stewardship.jobs.family_mail_models import (
@@ -123,9 +122,11 @@ NOT_DISTINCT = "Enter up to ten distinct Family DUIDs."
 def parse_family_duids(value):
     """Accept at most ten distinct exact DUIDs, whitespace-separated; never names.
 
-    The Test with Families page reads a list the same way as it is typed
-    (``duid_list_rules``, ui-v1.js's data-duid-list); the shared case table
-    runs one set of examples through both.
+    Try this email as real Families never shows the list: its page script
+    (find-family-v1.js) keeps it as Families are added and removed, under
+    the same rules (``duid_list_rules``: ``token``, ``space``, ``longest``,
+    ``limit``). The shared case table (``family_test_duids``) runs through
+    this parser only.
     """
     if type(value) is not str or len(value) > 400:
         raise ValueError("Enter up to ten Family DUIDs.")
@@ -136,18 +137,17 @@ def parse_family_duids(value):
 
 
 def duid_list_rules():
-    """The rules parse_family_duids applies, for the page script's own check.
+    """The rules parse_family_duids applies, for the page script's own list.
 
-    ``space`` is what ``str.split`` splits at (Python's whitespace), as a
-    class body both engines read.
+    find-family-v1.js reads the list's DUIDs with them, to keep a Family off
+    it twice or past the limit. ``space`` is what ``str.split`` splits at
+    (Python's whitespace), as a class body both engines read.
     """
     return {
         "space": SPACE,
         "token": DUID_TEXT,
         "longest": DUID_LONGEST,
         "limit": FAMILY_TEST_LIMIT,
-        "exact": NOT_A_DUID,
-        "distinct": NOT_DISTINCT,
     }
 
 
