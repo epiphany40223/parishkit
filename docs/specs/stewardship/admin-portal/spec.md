@@ -2296,7 +2296,7 @@ which the access gate shows; "setup stepper" pages are the wizard's;
 | `go_live_confirm` | Go live | Go live (its Check step) | Administrator | Confirm Production; Final Production confirmation | `/admin/campaign/go-live/confirmation/` | (same) | The Go live page's Confirm Production step (#1585 slice 4); its trail is Campaign setup › Go live and it marks the Go live menu entry. |
 | `production_confirmation` | (retired) | (retired) | Administrator | Confirm Production | `/admin/campaign/go-live/cleanup/<request>/links/<preparation>/confirmation/` | (retired; 404) | Retired with no redirect (#1585 slice 4): the Confirm Production step replaced it. |
 | `production_progress` | Production activation | Menu: Production activation | Administrator | Production activation progress | `/admin/campaign/production/` | (same) | The Go live page's Activation step (#1585 slice 5); links Sent mail; its Retry posts in place and Cancel go-live opens the review dialog. |
-| `production_withdrawal` | (retired) | (retired) | Administrator | Cancel go-live; Withdraw from Production; Return to Testing | `/admin/campaign/production/cancellation/` | (retired; 404) | Retired with no redirect (#1585 slice 5): Cancel go-live is a review dialog on Production activation, which links Pause and resume mail and Sent mail where it names them. |
+| `production_withdrawal` | (retired) | (retired) | Administrator | Cancel go-live; Withdraw from Production; Return to Testing | `/admin/campaign/production/cancellation/` | (retired; 404) | Only the page retired, with no redirect (#1585 slice 5); the action did not. Cancel go-live, which returns a scheduled campaign that has not started to a Testing draft, is a review dialog on Production activation (`production_progress`), which links Pause and resume mail and Sent mail where it names them. Go live's greyed menu entry and its Check step point to it ([#3226](https://github.com/epiphany40223/parishkit/issues/3226)). |
 | `delivery_control` | Pause and resume mail | Menu: Pause and resume mail | Administrator | Campaign delivery controls; Delivery controls | `/admin/mail/controls/` | (same) |  |
 | `mail_queue` | Mail queue | Menu: Mail queue | Administrator | Family email progress | `/admin/mail/queue/` | (same) | Replaces Family email progress (`family_email_progress`); its address `/admin/mail/family-progress/` and `status/` fragment answer 404 ([#1562](https://github.com/epiphany40223/parishkit/issues/1562)). See [Mail queue](#mail-queue). |
 | `family_email_sends` | Family email history | Menu: Family email history | Administrator | Family email sends | `/admin/mail/family-history/` | (same) |  |
@@ -6413,8 +6413,13 @@ live.
     a word with no item.
   - Dates and mail schedules: the Family mail it schedules, such as "1
     invitation, 3 reminders", or "no Family mail scheduled yet".
-  - Preview and test email: "test accepted" once a test of the
-    invitation's current revision was accepted, otherwise "not done yet".
+  - Preview and test email: "sample test sent" once a sample test counts
+    for go-live by the Check step's own rule (the one its "Send a sample
+    test" line applies), otherwise "no sample test since your last change"
+    ([#3227](https://github.com/epiphany40223/parishkit/issues/3227) D14),
+    so the line never contradicts the problems beside it. The step itself
+    is still marked done once a test of the invitation's current revision
+    was accepted.
 
 The stepper's summary names the next step that is not done yet ("Next:
 Pages and emails"), as text, and offers **Leave campaign setup**, which opens
@@ -6794,7 +6799,16 @@ unsaved text sent from New or Edit scheduled email
 ([#446](https://github.com/epiphany40223/parishkit/issues/446)) counts as a
 test of the email it started from; saving any change afterwards changes the
 configuration, so the check then needs a new test. The Go live page's
-Check step says so beside the check.
+Check step says so beside the check: "Send a sample test of an invitation
+or reminder, after your last change. Only the sample test counts; emails
+sent to real Families while testing don't. A sample test sent from a
+scheduled email's page counts too." Its links to each invitation's and
+reminder's test page read **Test “_subject_”**, separated by commas
+([#3227](https://github.com/epiphany40223/parishkit/issues/3227) D14,
+which also settles the Go live wording of
+[#3226](https://github.com/epiphany40223/parishkit/issues/3226)). A new
+Google Workspace key or a Cancel go-live after a test also means a new
+test: the page lists such a test as "sent before your last change".
 
 The page, **Preview and test email**, is laid out for a campaign leader
 ([#3227](https://github.com/epiphany40223/parishkit/issues/3227)):
@@ -7055,7 +7069,15 @@ outcome.
      logging is on. Below them, one line says what going live now would do
      ("The campaign becomes active at once and about 1,031 Family emails are
      sent." or "The campaign is scheduled to start Sat, Nov 7, 9:00 AM;
-     nothing is sent until then."); the Family and Admin mail counts and
+     nothing is sent until then."), and the next says that going live ends
+     Testing: "Going live ends Testing. Until the campaign starts, Cancel
+     go-live on Production activation brings Testing back.", or, for a
+     campaign that would start at once, "Going live ends Testing for good:
+     the campaign starts at once, so Testing cannot come back."
+     ([#3226](https://github.com/epiphany40223/parishkit/issues/3226)). A
+     problem's links are separated by commas. Campaign setup's summary
+     words its Preview and test email line by the same rule as the test
+     email check. The Family and Admin mail counts and
      the Testing cleanup counts (the total and one count per kind of
      record, the
      [review records made from Testing answers](../data/spec.md#testing-records-deleted-at-go-live)
@@ -7421,7 +7443,11 @@ as any unknown address does
 ([not-found pages](../ui-conventions/spec.md#not-found-pages)). The Campaign
 setup menu keeps one **Go live** entry while the campaign is a Testing draft
 or a go-live is in progress, and **Production activation** afterwards. The
-command line reaches the same two actions through the page.
+command line reaches the same two actions through the page. Once the
+campaign is live, Go live is greyed; while it is scheduled and has not
+started, its reason says that Cancel go-live on Production activation
+returns it to Testing until then, and its greyed page links Production
+activation ([#3226](https://github.com/epiphany40223/parishkit/issues/3226)).
 
 **The current Production campaign is unaffected.** All of this exists only
 while the current campaign is a Testing draft going live. While a deployment
