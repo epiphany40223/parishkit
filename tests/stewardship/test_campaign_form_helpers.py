@@ -1,13 +1,15 @@
 """Campaign and schedule form helpers: period ends, the commitment period's
-start, saved emails."""
+place around the campaign, saved emails."""
+
+from datetime import date
 
 import pytest
 
 from parishkit.stewardship.accounts.campaign_forms import (
-    COMMITMENT_AFTER_END,
     CampaignForm,
-    starts_after_campaign,
+    suggest_periods,
 )
+from parishkit.stewardship.campaigns.configuration import campaign_values
 
 FINANCIAL = {
     "name": "Renewal",
@@ -30,38 +32,65 @@ def bound(**changes):
     return CampaignForm(FINANCIAL | changes, funds=[("9", "Offertory")])
 
 
+# A campaign in the first weeks of the calendar year it pledges for (#3256).
+NEW_YEAR = {
+    "start_date": "2027-01-05",
+    "end_date": "2027-02-07",
+    "financial_start": "2027-01-01",
+    "financial_end": "2027-12-31",
+}
+
+
 @pytest.mark.parametrize(
-    ("dates", "expected"),
+    "changes",
     [
-        (("2054-10-31", "2055-01-01"), True),
-        (("2054-10-31", "2054-11-01"), True),
-        (("2054-10-31", "2054-10-31"), False),
-        (("2054-10-31", "2053-10-01"), False),
-        (("", "2054-10-15"), True),
-        (("2054-10-31", "not a date"), True),
+        pytest.param(NEW_YEAR, id="starts-before-the-campaign"),
+        pytest.param(
+            NEW_YEAR | {"financial_start": "2027-01-15", "financial_end": "2028-01-14"},
+            id="starts-during-the-campaign",
+        ),
+        pytest.param(
+            NEW_YEAR | {"financial_start": "2027-02-07", "financial_end": "2028-02-06"},
+            id="starts-on-the-last-day",
+        ),
+        pytest.param(
+            NEW_YEAR | {"financial_start": "2027-02-08", "financial_end": "2028-02-07"},
+            id="starts-after-the-campaign",
+        ),
     ],
 )
-def test_the_commitment_period_starts_after_the_campaign_ends(dates, expected):
-    """The day after the end is the earliest start (#2293); incomplete or
-    invalid dates are left to their own checks."""
-    assert starts_after_campaign(*dates) is expected
+def test_the_commitment_period_may_start_before_during_or_after(changes):
+    """No date of the campaign bounds the commitment period (#3256), on a new
+    campaign or a saved one whose period moves, and the values it saves pass
+    the whole campaign's own validation."""
+    moved = {
+        "modules": ["financial"],
+        "end_date": "2027-02-07",
+        "financial": {"start": "2027-02-08", "overlap_confirmed": False},
+    }
+    for previous in (None, moved):
+        form = CampaignForm(
+            FINANCIAL | changes, funds=[("9", "Offertory")], previous=previous
+        )
+        assert form.is_valid(), form.errors
+        financial = form.values()["financial"]
+        assert financial["start"] == changes["financial_start"]
+        assert financial["overlap_confirmed"] is False
+        assert campaign_values(form.values())
 
 
-def test_a_commitment_period_on_or_before_the_end_is_refused_at_its_start():
-    """The refusal sits at the start field, names the first allowed day and
-    carries its closed code; the overlap confirmation it replaced is gone."""
-    for start, end in (("2054-10-31", "2055-10-30"), ("2054-07-01", "2055-06-30")):
-        form = bound(financial_start=start, financial_end=end)
-        assert not form.is_valid()
-        assert form.errors["financial_start"] == [
-            "The commitment period must start after the campaign ends: choose "
-            "November 1, 2054 or later."
-        ]
-        assert form.has_error("financial_start", COMMITMENT_AFTER_END)
+def test_an_overlapping_period_must_still_be_one_year():
+    """The one-year rule stays, at the period's end."""
+    form = bound(**NEW_YEAR | {"financial_end": "2028-02-07"})
+    assert not form.is_valid()
+    assert form.has_error("financial_end", "financial_period_length")
+
+
+def test_the_retired_overlap_answer_is_kept_but_never_asked_for():
+    """It is no field; a new period stores false and a saved answer stays."""
     assert "overlap_confirmed" not in bound().fields
-    form = bound(financial_start="2054-11-01", financial_end="2055-10-31")
+    form = bound()
     assert form.is_valid(), form.errors
-    # A new period stores no confirmation; a saved one keeps its answer.
     assert form.values()["financial"]["overlap_confirmed"] is False
     kept = CampaignForm(
         FINANCIAL,
@@ -72,46 +101,28 @@ def test_a_commitment_period_on_or_before_the_end_is_refused_at_its_start():
     assert kept.values()["financial"]["overlap_confirmed"] is True
 
 
-def test_a_saved_overlap_is_judged_only_when_its_dates_change():
-    """A campaign saved before #2293 with a confirmed overlap still saves
-    its other settings, keeping its answer; moving the campaign end or the
-    commitment period start is judged, and refused while they overlap."""
-    overlap = {"financial_start": "2054-10-15", "financial_end": "2055-10-14"}
-    previous = {
-        "modules": ["financial"],
-        "end_date": "2054-10-31",
-        "financial": {"start": "2054-10-15", "overlap_confirmed": True},
-    }
-    form = CampaignForm(
-        FINANCIAL | overlap | {"name": "Renamed"},
-        funds=[("9", "Offertory")],
-        previous=previous,
-    )
-    assert form.is_valid(), form.errors
-    assert form.values()["financial"]["overlap_confirmed"] is True
-    for changes in (
-        {"end_date": "2054-10-30"},
-        {"financial_start": "2054-10-16", "financial_end": "2055-10-15"},
-    ):
-        moved = CampaignForm(
-            FINANCIAL | overlap | changes,
-            funds=[("9", "Offertory")],
-            previous=previous,
-        )
-        assert moved.has_error("financial_start", COMMITMENT_AFTER_END)
+def test_the_commitment_start_has_no_bound_in_the_browser():
+    """The page script holds no commitment start: only the period's own end
+    and the campaign's end name a start they must follow."""
+    form = CampaignForm()
+    html = str(form["financial_start"])
+    assert "data-not-before" not in html and "data-missing-hint" not in html
+    assert 'data-not-before="id_financial_start"' in str(form["financial_end"])
+    assert 'data-not-before="id_start_date"' in str(form["end_date"])
 
 
-def test_the_commitment_start_names_the_campaign_end_as_its_minimum():
-    """The page script holds a start on or before the campaign end
-    (data-not-before with data-strictly-after: the day after the end is its
-    min), as the server refuses the end's own day too."""
-    html = str(CampaignForm()["financial_start"])
-    assert 'data-not-before="id_end_date"' in html
-    assert " data-strictly-after" in html
-    assert (
-        'data-missing-hint="Choose a commitment period start after the campaign '
-        'end date."' in html
+def test_a_new_campaign_is_offered_the_next_calendar_year():
+    """The suggestion (#3256) is an attribute, never a value: a campaign
+    without Financial stewardship posts no period."""
+    form = suggest_periods(CampaignForm(), date(2026, 12, 15))
+    start, comparison = (
+        str(form[name]) for name in ("financial_start", "comparison_start")
     )
+    assert 'data-suggested="2027-01-01"' in start
+    assert 'data-suggested="2026-01-01"' in comparison
+    assert " value=" not in start + comparison
+    # Campaign settings' saved campaign is offered nothing.
+    assert "data-suggested" not in str(CampaignForm()["financial_start"])
 
 
 def test_period_start_fields_name_the_end_they_fill():
@@ -135,23 +146,16 @@ def window(**data):
     )
 
 
-def test_schedule_window_ends_before_the_commitment_period():
-    """The window's end must come before the fixed commitment period (2055):
-    an end on or after its start is refused at the end date, with its code,
-    and the overlap acknowledgement is gone."""
+def test_schedule_window_may_end_in_the_commitment_period():
+    """The window's end may come before, on or after the fixed commitment
+    period's start (2055-01-01, #3256)."""
     assert "overlap_confirmed" not in window().fields
     dates = {"timezone": "America/New_York", "start_date": "2054-10-01"}
-    for end in ("2055-01-01", "2055-01-05"):
-        refused = window(**dates, end_date=end)
-        assert not refused.is_valid()
-        assert refused.errors["end_date"] == [
-            "The campaign must end before its commitment period starts on "
-            "January 1, 2055: choose an earlier end date."
-        ]
-        assert refused.has_error("end_date", COMMITMENT_AFTER_END)
-    accepted = window(**dates, end_date="2054-12-31")
-    assert accepted.is_valid(), accepted.errors
-    assert accepted.values()["financial"]["overlap_confirmed"] is False
+    for end in ("2054-12-31", "2055-01-01", "2055-01-05"):
+        form = window(**dates, end_date=end)
+        assert form.is_valid(), form.errors
+        assert form.values()["end_date"] == end
+        assert form.values()["financial"]["start"] == "2055-01-01"
 
 
 def test_schedules_without_a_saved_email_explain_what_to_do_first():

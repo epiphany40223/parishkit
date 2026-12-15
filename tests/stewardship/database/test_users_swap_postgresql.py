@@ -1820,6 +1820,12 @@ def rerun_old_bodies(cursor, migrations):
 # after 0108's and 0112's reruns; 0138's body keeps 0096's, 0108's, 0112's,
 # 0113's, 0118's and 0133's rules, so only the latest replacement runs.
 CLOSURE_REPLACED_ONLY = {
+    # 0241 (#3256) replaces 0161's campaign and schedule guard, which 0161's
+    # rerun (CLOSURE_CREATED) puts back with the overlap rule.
+    "stewardship_campaign_projection_v1": (
+        ("stewardship_campaigns", "0030_commitment_overlap"),
+        "campaign (#3256), so nothing compares their dates.",
+    ),
     # 0141 (#1670) replaces both Ministry selections last, reading added
     # Member links; 0140's rerun (CLOSURE_REPLACED) can put 0140's bodies
     # back, and 0141 creates a table, so only its replacements run again.

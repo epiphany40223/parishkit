@@ -6,7 +6,7 @@ campaign. The owning view binds the complete candidate to current runtime state.
 """
 
 from copy import deepcopy
-from datetime import date, timedelta
+from datetime import date
 
 from django import forms
 from django.utils.translation import gettext_lazy as _
@@ -75,39 +75,6 @@ DATE_PAIRS = (
     ("financial_start", "financial_end"),
     ("comparison_start", "comparison_end"),
 )
-
-
-def _as_date(value):
-    """A date from a form value (date or ISO text), or None when not a date."""
-    if isinstance(value, date):
-        return value
-    try:
-        return date.fromisoformat(str(value)) if value else None
-    except ValueError:
-        return None
-
-
-# The closed code of the refusal below, on Campaign settings, Dates and
-# mail schedules and through pk-admin alike.
-COMMITMENT_AFTER_END = "commitment_before_campaign_end"
-
-
-def starts_after_campaign(campaign_end, period_start):
-    """Whether a commitment period starting on ``period_start`` starts after
-    a campaign ending on ``campaign_end`` (#2293).
-
-    The commitment period is the one period pledges and Ministry requests
-    apply to (data spec, "Commitment period"), so it may not begin before
-    the campaign that asks for them has ended. This replaced the overlap
-    confirmation. Incomplete or invalid dates are not judged here.
-    """
-    end, start = _as_date(campaign_end), _as_date(period_start)
-    return end is None or start is None or start > end
-
-
-def first_commitment_day(campaign_end):
-    """The earliest commitment period start a campaign end allows, in words."""
-    return parish_date(_as_date(campaign_end) + timedelta(days=1))
 
 
 class SourceChoices(forms.MultipleChoiceField):
@@ -216,11 +183,9 @@ class CampaignForm(AdminForm):
     ):
         """Do not trust posted source labels or let fields replace saved content.
 
-        ``whole`` False skips the checks between the dates and the financial
-        periods (the commitment period's start and the whole campaign's
-        rules): a
-        live campaign's Campaign settings (#1119) changes only its end date
-        and leader roles, and its end date is judged by its own review
+        ``whole`` False skips the date order and the whole campaign's rules:
+        a live campaign's Campaign settings (#1119) changes only its end
+        date and leader roles, and its end date is judged by its own review
         (``campaign_end_date.end_review``), in that review's own words.
         """
         super().__init__(*args, **kwargs)
@@ -262,11 +227,9 @@ class CampaignForm(AdminForm):
         is its min and max (#1577). A financial end left empty keeps the
         financial fieldset's own hint (data-empty-hint). The server still
         checks the order and the one-year span (_date_errors). The commitment
-        period's start names the campaign end as its own (data-not-before)
-        and must come strictly after it (data-strictly-after), so its min is
-        the day after the campaign end and the browser holds a start on or
-        before that day, as the server does (starts_after_campaign). A live
-        campaign's end date (``whole`` False) has its own live check instead.
+        period may start before, during or after the campaign (#3256), so
+        its start has no bound. A live campaign's end date (``whole`` False)
+        has its own live check instead.
         """
         hints = {
             "end_date": _("Choose a campaign end date after its start date."),
@@ -292,31 +255,6 @@ class CampaignForm(AdminForm):
                 # _date_errors requires (#1577): the page script makes that
                 # day the end's min and max.
                 attrs["data-one-year"] = True
-        attrs = self.fields["financial_start"].widget.attrs
-        attrs["data-not-before"] = self.auto_id % self.add_prefix("end_date")
-        attrs["data-strictly-after"] = True
-        attrs["data-missing-hint"] = _(
-            "Choose a commitment period start after the campaign end date."
-        )
-        attrs["data-empty-hint"] = _(
-            "Fill in the commitment and comparison periods and their funds."
-        )
-
-    def _commitment_dates_changed(self, data):
-        """Whether the campaign end or the commitment period start differs
-        from the saved one (#2293).
-
-        The rule that the period starts after the campaign is judged only
-        then, so a campaign saved before #2293 with a confirmed overlap
-        still saves its other settings (it keeps its stored answer, see
-        values()). A new campaign has no saved dates, so it is always
-        judged.
-        """
-        saved = (self.previous.get("financial") or {}).get("start")
-        return (
-            data["end_date"].isoformat() != self.previous.get("end_date")
-            or data["financial_start"].isoformat() != saved
-        )
 
     def _date_errors(self, data):
         """Put a date order or one-year refusal at the end field it is about.
@@ -400,23 +338,6 @@ class CampaignForm(AdminForm):
                             _("Required for financial stewardship."), code="required"
                         ),
                     )
-            if (
-                not self.errors
-                and self.whole
-                and self._commitment_dates_changed(data)
-                and not starts_after_campaign(data["end_date"], data["financial_start"])
-            ):
-                self.add_error(
-                    "financial_start",
-                    forms.ValidationError(
-                        _(
-                            "The commitment period must start after the campaign "
-                            "ends: choose %(date)s or later."
-                        )
-                        % {"date": first_commitment_day(data["end_date"])},
-                        code=COMMITMENT_AFTER_END,
-                    ),
-                )
         if not self.errors and self.whole and not self._date_errors(data):
             try:
                 campaign_values(self.values())
@@ -424,9 +345,8 @@ class CampaignForm(AdminForm):
                 raise forms.ValidationError(
                     _(
                         "Check the campaign dates and settings. The end date must "
-                        "follow the start date, each period must span exactly one "
-                        "year, and the commitment period must start after the "
-                        "campaign ends."
+                        "follow the start date, and each period must span exactly "
+                        "one year."
                     ),
                     code="invalid_campaign",
                 ) from None
@@ -453,9 +373,10 @@ class CampaignForm(AdminForm):
                 "comparison_end": data["comparison_end"].isoformat(),
                 "fund_duids": data["fund_duids"],
                 "comparison_fund_duids": data["comparison_fund_duids"],
-                # The retired overlap confirmation (#2293): a saved answer
-                # is kept, so saving changes nothing else, and a new period
-                # stores false. The key stays, as configuration requires.
+                # The retired overlap confirmation (#2293), which nothing
+                # reads (#3256): a saved answer is kept, so saving changes
+                # nothing else, and a new period stores false. The key
+                # stays, as configuration requires.
                 "overlap_confirmed": bool(
                     (self.previous.get("financial") or {}).get("overlap_confirmed")
                 ),
@@ -565,6 +486,25 @@ def initial_fields(values, *, digest):
         financial.pop("overlap_confirmed", None)
         result.update(financial)
     return result
+
+
+def suggest_periods(form, today):
+    """Suggest a new campaign's periods: next calendar year, and this one.
+
+    ``today`` is a date. The commitment period's suggested start is the next
+    January 1 and the comparison period's the one a year before it (#3256;
+    data spec, "Commitment period"). They are only offered: the page script
+    fills each empty start from its data-suggested when Financial
+    stewardship is first ticked on a new campaign, and its end follows
+    (data-fills-end), so a campaign without Financial stewardship posts no
+    period and any date can be changed.
+    """
+    for name, year in (
+        ("financial_start", today.year + 1),
+        ("comparison_start", today.year),
+    ):
+        form.fields[name].widget.attrs["data-suggested"] = date(year, 1, 1).isoformat()
+    return form
 
 
 class CampaignSettingsForm(CampaignForm):

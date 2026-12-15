@@ -232,9 +232,9 @@ ADMIN_CAMPAIGN = {
     ),
     "financial_start": _(
         "The first day of the commitment period, the one-year period Families "
-        "pledge for and join or leave Ministries for. It starts after the "
-        "campaign ends, for example January 1, 2027, or July 1, 2027 for a "
-        "July-to-June fiscal year."
+        "pledge for and join or leave Ministries for. It may start before, "
+        "during or after the campaign, for example January 1, 2027, or July "
+        "1, 2027 for a July-to-June fiscal year."
     ),
     "financial_end": _(
         "The last day of that period: the day before the first anniversary of "

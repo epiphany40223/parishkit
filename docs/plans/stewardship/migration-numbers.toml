@@ -170,3 +170,9 @@ number = 240
 issue = 3258
 branch = "pr/language-optional"
 status = "reserved"
+
+[[reservation]]
+number = 241
+issue = 3256
+branch = "pr/pledge-period-any"
+status = "reserved"

@@ -90,12 +90,13 @@ def test_catalog_selections_are_sorted_and_unknown_ids_are_rejected():
     [
         {},
         {"financial_start": "2054-11-01", "financial_end": "2055-10-31"},
+        {"financial_start": "2054-10-01", "financial_end": "2055-09-30"},
         {"financial_start": "2056-02-29", "financial_end": "2057-02-27"},
     ],
 )
 def test_exact_financial_periods_and_explicit_fund_mappings(changes):
-    """Leap years and the earliest commitment period start (the day after
-    the campaign ends) use the existing canonical resolver."""
+    """Leap years and a commitment period that overlaps the campaign use the
+    existing canonical resolver."""
     values = campaign(modules=["financial"], financial=financial())["values"]
     form = form_for(initial_fields(values, digest="a" * 64) | changes)
     assert form.is_valid(), form.errors
@@ -110,7 +111,6 @@ def test_exact_financial_periods_and_explicit_fund_mappings(changes):
     [
         {"financial_end": "2055-12-30"},
         {"comparison_end": "2026-12-30"},
-        {"financial_start": "2054-10-01", "financial_end": "2055-09-30"},
         {"fund_duids": []},
         {"comparison_fund_duids": []},
         {"fund_duids": ["999"]},

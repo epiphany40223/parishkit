@@ -2,7 +2,7 @@
 
 import os
 import time
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
 from pathlib import Path
@@ -30,6 +30,7 @@ from parishkit.stewardship.accounts.campaign_family_test_views import FamilyTest
 from parishkit.stewardship.accounts.campaign_forms import (
     CampaignForm,
     CampaignSettingsForm,
+    suggest_periods,
 )
 from parishkit.stewardship.accounts.campaign_mail_views import CampaignMailForm
 from parishkit.stewardship.accounts.content_forms import ContentForm
@@ -1413,8 +1414,8 @@ def component_responses():
             ),
         ),
         (
-            # A financial campaign: its window must end before the fixed
-            # commitment period starts (#2293).
+            # A financial campaign: its window may end in its fixed
+            # commitment period (#3256).
             "/schedule-editor-financial",
             "schedule-reconcile",
             schedule_page(financial_campaign, [], now=datetime(2054, 9, 1, tzinfo=UTC))
@@ -1651,6 +1652,19 @@ def component_responses():
                 "prerequisite": (
                     "Not available yet: Save the outgoing email settings first.",
                     "/admin/setup/mail",
+                ),
+            },
+        ),
+        # Create the campaign offering its periods' suggested starts (#3256),
+        # as the server does for a day in December 2026.
+        (
+            "/campaign-create-suggested",
+            "campaign-create",
+            {
+                "admin_chrome": admin | {"campaign_wizard": campaign_wizard.creation()},
+                "form": suggest_periods(
+                    CampaignForm(previous={}, funds=[("9", "Offertory")]),
+                    date(2026, 12, 15),
                 ),
             },
         ),

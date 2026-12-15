@@ -2571,3 +2571,7 @@ automation session named.
   `request_id`). The code `partial` is gone, and `confirmation_required`,
   `watch_timeout` and `watch_interrupted` belong to the generic verbs'
   documents alone.
+- `pk-admin/1` (#3256): a refusal removed, kept on version 1. The commitment
+  period may start before, during or after the campaign, so a `post` whose
+  period overlaps the campaign dates is no longer `invalid`. This ends the
+  rule in the #2293 entry above.

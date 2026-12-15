@@ -2,11 +2,10 @@
 
 Campaign settings and Setup › First campaign keep their action unavailable
 until a campaign module is ticked and, with Financial stewardship ticked,
-both financial periods and their funds are filled in, with the commitment
-period starting after the campaign. Campaign settings' Review also waits
-for a change from the saved settings (#921), so its tests make a real edit
-before the complete gate is the one deciding, and one test checks the two
-gates together. Setup › Slack shows the channel ID only while Slack is
+both financial periods and their funds are filled in. Campaign settings'
+Review also waits for a change from the saved settings (#921), so its tests
+make a real edit before the complete gate is the one deciding, and one test
+checks the two gates together. Setup › Slack shows the channel ID only while Slack is
 enabled, and then waits for it. Each hint sits after its button, so a line
 coming or going never moves the control just clicked, or the button. Every
 state is worked out again on pageshow, when a page restored from history gets back its
@@ -26,7 +25,6 @@ pytestmark = pytest.mark.parametrize(
 RESTORE = "window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true}))"
 MODULE_HINT = "Choose at least one of Census, Ministry and Financial stewardship."
 FINANCIAL_HINT = "Fill in the commitment and comparison periods and their funds."
-COMMITMENT_HINT = "Choose a commitment period start after the campaign end date."
 SLACK_HINT = "Enter the Slack channel ID, or untick Enable Slack notifications."
 UNCHANGED_HINT = "Change a setting to save it."
 END_HINT = "Choose a campaign end date after its start date."
@@ -91,8 +89,8 @@ def test_campaign_settings_waits_for_a_module_and_the_financial_fields(
     page, component_origin
 ):
     """Review needs a module and, for Financial stewardship, every period
-    field and fund, with the commitment period starting after the campaign;
-    nothing clicked moves."""
+    field and fund, wherever the commitment period starts; nothing clicked
+    moves."""
     failures = []
     page.on("pageerror", lambda error: failures.append(str(error)))
     page.goto(component_origin + "/campaign-settings")
@@ -126,10 +124,11 @@ def test_campaign_settings_waits_for_a_module_and_the_financial_fields(
     assert review.is_disabled()
     page.get_by_label("Comparison financial period funds").select_option("9")
     ready(review, hint)
-    # A commitment period starting before the campaign (October 2026)
-    # ends waits with its own hint (#2293); none asks for a confirmation.
-    page.get_by_label("Commitment period start").fill("2026-01-01")
-    waits_with(review, hint, COMMITMENT_HINT)
+    # A commitment period starting before the campaign (October 2026) or
+    # during it holds nothing and asks for no confirmation (#3256).
+    for start in ("2026-01-01", "2026-10-15"):
+        page.get_by_label("Commitment period start").fill(start)
+        ready(review, hint)
     assert page.locator("[data-overlap-confirmation]").count() == 0
     page.get_by_label("Commitment period start").fill("2027-01-01")
     ready(review, hint)

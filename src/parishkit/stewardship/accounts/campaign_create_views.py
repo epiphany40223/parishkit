@@ -42,12 +42,14 @@ coalescing).
 """
 
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 from django.core import signing
 from django.core.exceptions import ValidationError
 from django.db import DatabaseError
 from django.shortcuts import render
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 from django.views.decorators.http import require_http_methods
 
@@ -80,7 +82,7 @@ from .admin_editing import (
     summary_errors,
 )
 from .authentication import runtime
-from .campaign_forms import CampaignSettingsForm
+from .campaign_forms import CampaignSettingsForm, suggest_periods
 from .campaign_views import MULTIPLE_FIELDS, _catalog, _state
 from .content_forms import default_content
 from .limiting import LimiterUnavailable
@@ -232,6 +234,9 @@ def creation_form(configuration, source, data=None):
     # Families in this campaign (#1393), chosen here once, over the latest
     # promoted ParishSoft data's Family groups.
     families_choice.add_fields(form, families_choice.source())
+    # The periods it suggests, by the parish's own day (#3256).
+    parish_zone = ZoneInfo(configuration.active_configuration.parish.timezone)
+    suggest_periods(form, timezone.now().astimezone(parish_zone).date())
     return any_zone(form)
 
 

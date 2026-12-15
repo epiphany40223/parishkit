@@ -29,6 +29,14 @@ On a draft that has mail schedules, change the dates and time zone on their
 own: Save then reviews them with the schedules. Days are in the campaign's time
 zone, send times in your computer's.
 
+## Choose the commitment period {#period}
+
+With Financial stewardship on, set the
+[commitment period](help:glossary#commitment-period): one year, such as
+January 1 to December 31, 2027. Set it before going live, because it locks
+then. Check that the comparison period doesn't overlap the commitment period: a
+pledge dated in both would count in both.
+
 ## Once the campaign is live {#live}
 
 The settings lock when the campaign goes live or is scheduled to. Then only

@@ -74,6 +74,13 @@ def test_first_campaign_is_created_with_default_content(auth_service, google):
     assert f'href="{CREATE}"'.encode() in home
     response = browser.get(CREATE)
     assert response.status_code == 200 and b"Create the campaign" in response.content
+    # The next calendar year is suggested, beside this one, and neither is
+    # filled in (#3256).
+    suggested = [
+        int(year)
+        for year in re.findall(rb'data-suggested="(\d{4})-01-01"', response.content)
+    ]
+    assert len(suggested) == 2 and suggested[0] == suggested[1] + 1
     # Inside the Campaign setup wizard the stepper is the one step indicator (#2976).
     assert wizard_steps_only(response)
     preview = post(browser, CREATE, new_fields(store))

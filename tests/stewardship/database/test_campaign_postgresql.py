@@ -921,29 +921,6 @@ def test_database_timezone_catalog_resolves_every_frozen_name(local):
     assert actual == {name: resolve_local(wall, name) for name in names}
 
 
-@pytest.mark.parametrize("confirmed", [False, True])
-def test_raw_financial_overlap_requires_confirmation(tmp_path, confirmed):
-    """Valid year length does not imply consent to overlap the campaign interval."""
-    _, root, _ = initialized(tmp_path)
-    row = campaign(
-        modules=["financial"],
-        financial=financial(
-            start="2054-01-01",
-            end="2054-12-31",
-            overlap_confirmed=confirmed,
-        ),
-    )
-    if confirmed:
-        with transaction.atomic():
-            raw_campaign_snapshot(root, row, [])
-    else:
-        with (
-            pytest.raises(IntegrityError, match="overlap requires confirmation"),
-            transaction.atomic(),
-        ):
-            raw_campaign_snapshot(root, row, [])
-
-
 @pytest.mark.parametrize("affected", ["campaign", "schedule"])
 def test_database_rule_drift_invalidates_retained_lineage(tmp_path, affected):
     """SQL-only drift must fail verification, even when Python rules are unchanged."""

@@ -5530,19 +5530,6 @@
       String(end.getUTCMonth() + 1).padStart(2, "0"),
       String(end.getUTCDate()).padStart(2, "0")].join("-");
   };
-  // The day after ``value`` (YYYY-MM-DD), in UTC like periodEnd, or null
-  // for a value that is not a whole date or whose next day is past 9999.
-  const nextDay = (value) => {
-    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-    if (!match) return null;
-    const [year, month, day] = match.slice(1).map(Number);
-    const next = new Date(0);
-    next.setUTCFullYear(year, month - 1, day + 1);
-    if (!Number.isFinite(next.getTime()) || next.getUTCFullYear() > 9999) return null;
-    return [String(next.getUTCFullYear()).padStart(4, "0"),
-      String(next.getUTCMonth() + 1).padStart(2, "0"),
-      String(next.getUTCDate()).padStart(2, "0")].join("-");
-  };
   // Date and amount order (#563). A Through or To date marked
   // data-not-before="<start input id>" takes the start's value as its min,
   // so the browser itself finds an end before the start (rangeUnderflow):
@@ -5564,10 +5551,7 @@
       // A financial period's end (data-one-year) must be exactly the day
       // its start gives (#1577), as the server requires: that day is both
       // its min and its max, so any other day is out of range. Otherwise
-      // the start is the min, or the day after it for a date that must come
-  // strictly after its start (data-strictly-after: the commitment period
-  // start after the campaign end, #2293, as the server's
-  // starts_after_campaign). Each is written only when it changes (#1419).
+      // the start is the min. Each is written only when it changes (#1419).
       // Rewriting min, even to the same value, makes Chromium rebuild the
       // date's fields; the end's own input event fires once its first year
       // digit makes a whole date, so a rewrite there dropped the year being
@@ -5578,8 +5562,7 @@
         if (value) end.setAttribute(name, value);
         else end.removeAttribute(name);
       };
-      const after = end.hasAttribute("data-strictly-after") ? nextDay(start.value) : null;
-      bound("min", exact || after || start.value);
+      bound("min", exact || start.value);
       bound("max", exact);
     }
   };
@@ -6060,6 +6043,14 @@
           const ministries = group.querySelector('select[name="ministry_duids"]');
           if (ministries) Array.from(ministries.options).forEach((item) => {
             item.selected = true;
+          });
+          // A new campaign's suggested period starts (data-suggested,
+          // #3256): each fills an empty start, and its end follows
+          // (wireFillsEnd).
+          group.querySelectorAll("input[data-suggested]").forEach((start) => {
+            if (start.value) return;
+            start.value = start.dataset.suggested;
+            start.dispatchEvent(new Event("input", {bubbles: true}));
           });
           initialized = true;
         }
@@ -9643,9 +9634,7 @@
   //     replaces the date, a greyed series date) or no readable time (its
   //     own refusal holds the button) is left alone.
   //   - While the window fields hold dates the server's window rules
-  //     refuse for another reason (an end on or after the commitment period
-  //     start, a live
-  //     end already past), the server judges the schedules against the
+  //     refuse for another reason (a live end already past), the server judges the schedules against the
   //     saved dates (build_preview) and this check against the typed ones;
   //     both agree once the window itself is accepted.
   // A refused date holds the form's buttons at once (data-window-gated),

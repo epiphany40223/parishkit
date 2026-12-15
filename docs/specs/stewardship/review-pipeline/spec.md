@@ -1543,6 +1543,10 @@ date (if any) is after it.
 - **Once the period is under way** the refresh's own date is the later
   day, so a join or leave staff enter late, dated after the start, is still
   confirmed by the next refresh instead of reading Not seen in ParishSoft.
+  For a period that starts before or during its campaign
+  ([#3256](https://github.com/epiphany40223/parishkit/issues/3256)) this is
+  already so while Families answer; entries dated as the guidance below
+  says are confirmed the same way.
 
 The refresh date is the day the refresh started, in the campaign's
 time zone (the load's `as_of_date`, the day each roster row's current flag

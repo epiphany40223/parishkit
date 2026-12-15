@@ -252,7 +252,10 @@ def test_glossary_terms_say_which_topics_use_them():
         return {t.title: t.used_in for t in centre.centre(actor).glossary.terms}
 
     everything = used(ADMINISTRATOR)
-    assert everything["Commitment period"] == ("Ministry requests",)
+    assert everything["Commitment period"] == (
+        "Campaign settings",
+        "Ministry requests",
+    )
     assert everything["Stage"] == (
         "Additional information",
         "Census changes",
