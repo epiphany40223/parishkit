@@ -1629,13 +1629,22 @@
     // holds the old height through those layouts, the last one forced here;
     // its own height (above, or none) comes back before anything is drawn,
     // and a copy that is really shorter then shortens the page in every
-    // engine.
+    // engine. The hold always comes off (finally), so an enhancement error
+    // cannot leave a blank gap below a shorter copy until the next swap
+    // (#3220). It comes off only while it is still the copy's min-height:
+    // a parishkit:swap listener that set its own (withdraw's keep-height
+    // hold) keeps it. The hold is read back from the style, which
+    // serializes the length, so the comparison matches what was set.
     const own = fresh.style.minHeight;
     fresh.style.minHeight = `${region.getBoundingClientRect().height}px`;
-    region.replaceWith(fresh);
-    enhanceSwapped(fresh);
-    fresh.getBoundingClientRect();
-    fresh.style.minHeight = own;
+    const hold = fresh.style.minHeight;
+    try {
+      region.replaceWith(fresh);
+      enhanceSwapped(fresh);
+      fresh.getBoundingClientRect();
+    } finally {
+      if (fresh.style.minHeight === hold) fresh.style.minHeight = own;
+    }
   };
   // Controls and text outside the regions that follow a table's page, size,
   // sort or filters (or any in-place refresh) are marked data-table-sync
