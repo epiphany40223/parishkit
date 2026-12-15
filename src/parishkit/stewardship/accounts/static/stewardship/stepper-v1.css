@@ -150,8 +150,22 @@
 .campaign-step-primary [data-step-inactive] { visibility: hidden; }
 /* Its status line keeps one line's height while empty (no layout shift). */
 .campaign-step-status { min-block-size: 1.5em; margin-block: .25rem 0; }
+/* Forced colours (Windows High Contrast) repaint every background as the
+   window's Canvas, which would leave each step bar segment (drawn by
+   ui-v1.css) an invisible 44px link that still takes a click (#3239). The
+   bar keeps system colours instead, as the step list does: a done step
+   CanvasText, a step not done yet GrayText, and the current one Highlight,
+   done or not, outlined so it is a shape and not only a colour (UI-A-001,
+   WCAG 1.4.11; UI-A-006). Its shadow is cleared, which forced-color-adjust:
+   none would otherwise keep. The link's own focus ring stays (UI-A-005), and
+   the tooltip gets an edge so it never runs into the page it floats over.
+   stewardship-stepper.css draws the converted pages' bar the same way. */
 @media (forced-colors: active) {
   .setup-steps [aria-current="step"] { outline: 3px solid CanvasText; }
   .setup-step-done .setup-step-number { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  .setup-track a::before { forced-color-adjust: none; background: GrayText; box-shadow: none; }
+  .setup-track .setup-track-done::before { background: CanvasText; }
+  .setup-track .setup-track-current::before, .setup-track .setup-track-current.setup-track-done::before { background: Highlight; box-shadow: none; outline: 2px solid CanvasText; outline-offset: 1px; }
+  .setup-track a::after { border: 1px solid CanvasText; }
 }
 @media print { .setup-stepper, .campaign-step-actions { display: none; } }

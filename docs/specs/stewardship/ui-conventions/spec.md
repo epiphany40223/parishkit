@@ -517,11 +517,15 @@ step that silently refuses a click, or a hover-only explanation, leaves
 touch and keyboard users guessing. **Forced colours.** Forced colours
 (Windows High Contrast) repaint backgrounds as the window's Canvas, which
 would leave each segment an invisible target that still takes a click, so
-the Family form's bar keeps system colours: a done step `CanvasText`, the
-current one `Highlight` with a `CanvasText` outline, a later one `GrayText`;
-its tooltip gets an edge and each segment keeps its focus ring
+both bars keep system colours: a done step `CanvasText`, the current one
+`Highlight` (done or not) with a 2 px `CanvasText` outline and no shadow,
+a later one `GrayText`; each tooltip gets an edge and each segment keeps
+its focus ring. The Family form's comes from `stewardship-family-form.css`,
+the Admin steppers' from `stepper-v1.css` on a classic page and
+`stewardship-stepper.css` on a converted one
 ([UI-A-001, UI-A-005, UI-A-006](../../ui-conventions/spec.md#accessibility);
-[#3093](https://github.com/epiphany40223/parishkit/issues/3093)).
+[#3093](https://github.com/epiphany40223/parishkit/issues/3093),
+[#3239](https://github.com/epiphany40223/parishkit/issues/3239)).
 **Shared code.** The Admin steppers'
 bar (`stepper-steps.html`, shared by the
 [setup wizard](../admin-portal/spec.md#bootstrap-and-first-admin-wizard)
@@ -532,7 +536,8 @@ target, tooltip and anchoring (first, middle or last third) from
 one; the Family form's bar (drawn by `family-v1.js`, whose segments switch
 pages inside the one form) draws the same segments from
 `stewardship-family-form.css`. `ui-v1.js` focuses an unavailable Admin
-segment on click. **Step list.** Beside the bar, an Admin
+segment on click.
+**Step list.** Beside the bar, an Admin
 stepper's full ordered step list is shown open on screens 64rem wide or
 wider and is a collapsed disclosure on narrower ones
 ([#1404](https://github.com/epiphany40223/parishkit/issues/1404)). The page
@@ -2832,7 +2837,8 @@ the component's `.tabs-*` rules in `stewardship-parts.css` (every page that
 draws tabs is a
 [converted page](../ui/spec.md#which-pages-this-governs));
 `test_tabs.py` (the component, the helper and the guards) and the browser
-tests in `browser/test_tabs.py`. **Precedent.**
+tests in `browser/test_tabs.py` and
+`browser/test_tabs_forced_colours.py`. **Precedent.**
 [#1712](https://github.com/epiphany40223/parishkit/issues/1712)
 (Administrator, 2026-10-18), for the Family hub
 ([#1678](https://github.com/epiphany40223/parishkit/issues/1678)).

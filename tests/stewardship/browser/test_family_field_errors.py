@@ -96,17 +96,16 @@ def assert_refused_mark(page, control):
     """The shared layer's refused mark (parishkit.css) covers the form's
     field: a doubled edge, and in forced colours, which drop the shadow, an
     outline inside the border once focus is elsewhere (UI-A-006, #2944).
-    Forced colours are checked where the engine emulates them; Chromium and
-    WebKit must, so the check cannot be skipped quietly there."""
+    All three engines emulate forced colours at the pinned Playwright
+    (1.65.3), so the check asserts the emulation is on and cannot pass
+    without it (#3239)."""
     expect(control).to_have_css("box-shadow", f"{ERROR_BORDER} 0px 0px 0px 1px inset")
     control.blur()
     page.emulate_media(forced_colors="active")
-    forced = page.evaluate("matchMedia('(forced-colors: active)').matches")
-    assert forced or page.context.browser.browser_type.name == "firefox"
-    if forced:
-        expect(control).to_have_css("outline-style", "solid")
-        expect(control).to_have_css("outline-width", "1px")
-        expect(control).to_have_css("outline-offset", "-2px")
+    assert page.evaluate("matchMedia('(forced-colors: active)').matches")
+    expect(control).to_have_css("outline-style", "solid")
+    expect(control).to_have_css("outline-width", "1px")
+    expect(control).to_have_css("outline-offset", "-2px")
     page.emulate_media(forced_colors="none")
 
 
