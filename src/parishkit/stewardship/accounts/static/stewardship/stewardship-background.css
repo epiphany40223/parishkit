@@ -28,9 +28,6 @@
 /* A Retry button's words wrap rather than pass its panel's edge when the
    text is larger on a phone. */
 #task-actions button { max-width: 100%; white-space: normal; }
-/* The one filter shrinks with its panel, so larger text on a phone never
-   widens the page (#3135 is the other pages' filters). */
-.filter-bar > .background-state { min-width: min(12rem, 100%); }
 
 /* ---- The tables ------------------------------------------------------------ */
 

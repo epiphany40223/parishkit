@@ -146,11 +146,12 @@
    from a short basis (#1562); a field whose label carries an "i" is never
    narrower than that row, From and Through keep room for an empty date's
    placeholder beside its picker, and every label shares one line, the
-   fields aligned at their tops. */
+   fields aligned at their tops. No least width passes the bar's own, so
+   larger text on a phone never widens the page (#3135). */
 .filter-bar.mail-filters { align-items: start; column-gap: var(--s3); }
-.filter-bar.mail-filters > div:not(.hint-row-messages) { flex: 1 1 6.5rem; min-width: 6.5rem; }
-.filter-bar.mail-filters > div:not(.short):has(> .label-row) { min-width: 7.5rem; }
-.filter-bar.mail-filters > div.short { flex: 0 1 10rem; min-width: 10rem; }
+.filter-bar.mail-filters > div:not(.hint-row-messages) { flex: 1 1 6.5rem; min-width: min(6.5rem, 100%); }
+.filter-bar.mail-filters > div:not(.short):has(> .label-row) { min-width: min(7.5rem, 100%); }
+.filter-bar.mail-filters > div.short { flex: 0 1 10rem; min-width: min(10rem, 100%); }
 .page .filter-bar.mail-filters > div > :is(label, .label-row) { display: flex; align-items: center; min-height: 1.5rem; }
 
 /* ---- Mail message ---------------------------------------------------------- */
