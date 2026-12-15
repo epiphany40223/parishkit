@@ -516,6 +516,30 @@ the specs do, so copies cannot drift:
   - **Progress:** step completion is stored, so leaving and returning
     resumes. Leaving the wizard is an explicit action.
 
+### Wording
+
+- **UI-R-050 ParishSoft's names for its numbers.** User-facing text calls
+  a ParishSoft Family's or Member's number a **Family DUID** or
+  **Member DUID** ("Family DUIDs" for several), never "Family ID",
+  "Member ID", "Family id" or "Member id".
+  - It covers every label, heading, help line, help topic, dialog,
+    notice, refusal, download heading and command-line message, and the
+    specs and guides that quote them.
+  - **Why:** DUID is ParishSoft's own term, which staff know from
+    ParishSoft, so the products and ParishSoft use the same words.
+  - **Not covered:** names in code (`family_id`, `member_id`, a
+    `--member-id` option) and ParishSoft's API field names, which are not
+    user-facing text.
+  - **Guard:** `tests/test_ui_duid_wording.py` reads every product's
+    templates, scripts, stylesheets and help topics whole, comments
+    included, so their comments say DUID as the page does, and its Python
+    string literals (not docstrings or frozen migrations). It fails on a
+    retired name, also one a line break splits.
+  - Added 2026-12-15 by the Administrator
+    ([#3227](https://github.com/epiphany40223/parishkit/issues/3227),
+    decision D9;
+    [#3233](https://github.com/epiphany40223/parishkit/issues/3233)).
+
 ## Supported browsers
 
 - **UI-B-001 Browser floor.** Every page works, with its whole layout, in

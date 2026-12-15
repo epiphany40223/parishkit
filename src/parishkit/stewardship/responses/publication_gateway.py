@@ -78,10 +78,10 @@ class ContactGateway(Protocol):
 
 
 def _member_id(value):
-    """A ParishSoft Member id as a positive integer (refuses anything else)."""
+    """A ParishSoft Member DUID as a positive integer (refuses anything else)."""
     text = str(value)
     if not text.isdigit() or not 0 < int(text) < 10**18:
-        raise ValueError("Invalid ParishSoft Member id.")
+        raise ValueError("Invalid ParishSoft Member DUID.")
     return int(text)
 
 

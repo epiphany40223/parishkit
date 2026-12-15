@@ -4210,6 +4210,8 @@ empty: the last entry, the Family sign-in abuse alert's title, which
 frozen SQL also renders, became "Sustained Family sign-in abuse" with
 frozen migration 0202. A new occurrence fails.
 **Precedent.** [#2330](https://github.com/epiphany40223/parishkit/issues/2330).
+Family ID and Member ID are retired ParishKit-wide by
+[UI-R-050](../../ui-conventions/spec.md#wording), with its own guard.
 
 | Retired | Use instead |
 | --- | --- |
@@ -5976,7 +5978,7 @@ inventory on #879 lists.
   An action that amends the mark in force rather than undoing it comes
   after the selected icon, is never a toggle (no `aria-pressed`), acts on
   one row at a time (no bulk), and returns focus to the selected icon; so
-  far only Census changes' Correct the ParishSoft Member ID
+  far only Census changes' Correct the ParishSoft Member DUID
   ([#1773](https://github.com/epiphany40223/parishkit/issues/1773)). **Shared
   code.** `components/review-worklist.html` and `web/review_worklist.py`
   ([#1681](https://github.com/epiphany40223/parishkit/issues/1681)).
@@ -6198,7 +6200,8 @@ Schedule-specific detail stays in [schedules](#schedules).
 8. actions last.
 
 **Which DUIDs show.** The Admin portal and its downloads show only two kinds
-of ParishSoft DUID:
+of ParishSoft DUID, named as
+[UI-R-050](../../ui-conventions/spec.md#wording) says:
 
 - **Family DUID:** wherever a Family is named, in its own column; staff
   search and match Families by it.

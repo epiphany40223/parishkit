@@ -74,7 +74,7 @@
   const ANNOUNCE_DELAY = 150;
   // The cards drawn by the last edit(), by their cardChoices key ({choose,
   // paint}), and each existing Member's household question's repaint for
-  // a name typed below it (#3051), by Member id.
+  // a name typed below it (#3051), by member.id.
   const cards = new Map(), renames = new Map();
   // The editor is one form split into pages. `currentPage` names the visible
   // page across rebuilds; `pages` is rebuilt by every edit() call.

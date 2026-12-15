@@ -939,7 +939,7 @@ def test_link_pairs_carry_only_the_link_safe_choices():
 def test_a_refresh_conflict_and_a_member_id_say_so_under_the_stage():
     """#1749: an Updated in ParishSoft change a refresh put back in Conflict
     says why (an ordinary Conflict does not), and a New Member's mark names
-    the Member ID Staff gave; a New Member's Entered by hand opens its own
+    the Member DUID Staff gave; a New Member's Entered by hand opens its own
     dialog asking for it."""
     undone = shaped(execution="conflict", decision="unreviewed", refresh_conflict=True)
     changed = shaped(
@@ -981,11 +981,11 @@ def test_a_refresh_conflict_and_a_member_id_say_so_under_the_stage():
         "ParishSoft no longer holds the update."
     )
     assert "no longer holds" not in rows["2"]["decision_label"]
-    assert rows["3"]["decision_label"].endswith("ParishSoft Member ID 7.")
+    assert rows["3"]["decision_label"].endswith("ParishSoft Member DUID 7.")
     assert rows["4"]["offers_entered"] and not rows["1"]["offers_entered"]
     assert 'id="census-entered-dialog-4"' in html
     # Census Add's dialog (#1710) has a value_member field of its own.
-    assert html.count("ParishSoft Member ID (optional)") == 1
+    assert html.count("ParishSoft Member DUID (optional)") == 1
     # Row 3's mark may be made again with another ID (#1773, below), and
     # Census Add's dialog has a value_member field of its own.
     assert html.count('name="value_member"') == 3
@@ -1016,7 +1016,7 @@ def entered_new_member(**values):
 
 def test_an_entered_new_member_offers_correcting_its_member_id():
     """#1773: a New Member Entered by hand and not Confirmed keeps its mark
-    drawn selected and gains Correct the ParishSoft Member ID after it,
+    drawn selected and gains Correct the ParishSoft Member DUID after it,
     which opens the row's own dialog asking for the ID (required, filled in
     with the mark's) and posts Entered by hand. It is one row at a time, so
     it gives the row no bulk kind; Back to review, which undoes the mark
@@ -1033,23 +1033,23 @@ def test_an_entered_new_member_offers_correcting_its_member_id():
     correct = shown["icons"][3]
     name = shown["name"]
     assert correct["remark"] and correct["icon"] == "edit"
-    assert correct["label"] == f"Correct the ParishSoft Member ID of {name}"
+    assert correct["label"] == f"Correct the ParishSoft Member DUID of {name}"
     assert correct["dialog"] == "census-entered-dialog-3"
     assert "decide=entered_by_hand" in correct["post"]
-    assert correct["title_one"] == "Correct the ParishSoft Member ID of {name}?"
-    assert correct["done"] == "{name} had its ParishSoft Member ID corrected."
+    assert correct["title_one"] == "Correct the ParishSoft Member DUID of {name}?"
+    assert correct["done"] == "{name} had its ParishSoft Member DUID corrected."
     assert correct["focus"] == "entered_by_hand" and correct["pressed"] is None
     assert shown["kinds"] == "back_to_review" and shown["offers_entered"]
     dialog = html.split('id="census-entered-3"')[1].split("</form>")[0]
     field = re.search(r"<input[^>]*name=\"value_member\"[^>]*>", dialog)[0]
     assert "required" in field and 'value="7"' in field
-    assert "ParishSoft Member ID (optional)" not in dialog
-    assert "The next refresh checks the entry again with this ID." in dialog
+    assert "ParishSoft Member DUID (optional)" not in dialog
+    assert "The next refresh checks the entry again with this DUID." in dialog
     # A mark that named no ID may gain one: Add, the field starts blank.
     worklist, html = page([entered_new_member(resolution_member=None)])
     add = worklist.rows[0]["icons"][3]
-    assert add["label"] == f"Add the ParishSoft Member ID of {name}"
-    assert add["done"] == "{name} had its ParishSoft Member ID added."
+    assert add["label"] == f"Add the ParishSoft Member DUID of {name}"
+    assert add["done"] == "{name} had its ParishSoft Member DUID added."
     dialog = html.split('id="census-entered-3"')[1].split("</form>")[0]
     field = re.search(r"<input[^>]*name=\"value_member\"[^>]*>", dialog)[0]
     assert 'value=""' in field and "required" in field

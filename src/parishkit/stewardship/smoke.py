@@ -88,7 +88,7 @@ def check_parishsoft_contact(
     """Probe one test Member's contact read; with ``send``, round-trip one field.
 
     The census publication read's confirmation (#528, ``contact_smoke``).
-    It refuses before reading anything unless the Member id is given twice,
+    It refuses before reading anything unless the Member DUID is given twice,
     identically, and runs only in the worker, which holds the ParishSoft
     credential. The tenant check runs before the Member is read, so a key
     that sees another organization never reaches it. Before ``--send``
@@ -110,7 +110,7 @@ def check_parishsoft_contact(
     if configuration.service_role is not ServiceRole.WORKER:
         raise ConfigError("Run the Member contact check in the worker.")
     if member_id is None or member_id != confirm_member_id:
-        raise ConfigError("The Member id must be given and confirmed.")
+        raise ConfigError("The Member DUID must be given and confirmed.")
     # Django first: the gateway module (through storage) defines models, so
     # it cannot even be imported before settings exist. The gateway also
     # refuses calls inside a transaction and records a helper killed at its
