@@ -10,6 +10,7 @@ from uuid import UUID
 
 from django.template.loader import render_to_string
 
+from parishkit.stewardship.accounts import restore_review_views
 from parishkit.stewardship.campaigns.restore_review import HeldEmails, HeldGroup
 
 PAGE = "/admin/mail/held-emails/"
@@ -63,6 +64,10 @@ def components(context, admin):
 
     def page(groups, blocked_reminders=0, **step):
         """The page as the view renders it after one step."""
+        # A refused step carries the status the view answers it with, which
+        # picks its notice's level (#3186).
+        if "refused" in step:
+            step["status"] = restore_review_views._REFUSALS[step["refused"]]
         values = {
             "held": HeldEmails(groups=groups, reminders_blocked=blocked_reminders),
             "step": step,

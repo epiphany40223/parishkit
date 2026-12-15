@@ -410,17 +410,27 @@ and the Admin sign-in refusals take the same levels:
   summaries). Such a notice keeps its panel's own live region: a ParishSoft
   refresh's notices, read again on every load and poll, stay
   `role="status"`.
-- Refusals drawn in place or in a page region are not covered yet: ui-v1.js
-  draws every in-place refusal as the error notice with `role="alert"`, and
-  the "changed since you looked" (409) refusals of System health, Mail
-  queue and the restore review choose their notices by hand.
-  [#3186](https://github.com/epiphany40223/parishkit/issues/3186) brings
-  them under the same mapping and icons.
+- Refusals drawn in place or in a page region take the same levels and
+  icons ([#3186](https://github.com/epiphany40223/parishkit/issues/3186)),
+  so one refusal reads at one level wherever it is drawn. A control's
+  request refused in place (ui-v1.js `showRefusal`) is the family notice at
+  the level of the answer's status, after the control as before; a
+  warning's words are also said in the page's polite live region, since a
+  `role="status"` added to the page is not read by itself. A region the
+  server redraws with its refusal in it (System health's Accept this
+  change once and Clear the halt, Mail queue's Stop this send and Send to
+  the rest, the restore review and Held emails) draws it through the shared
+  notice with the status its view answers with, so their "changed since
+  you looked" (409) refusals are the error notice with the error icon. The
+  signed-out refusal and a review dialog's refusal line are not covered
+  yet.
 - **Shared code.** `web/refusal_levels.py` holds the mapping and
   `components/refusal-notice.html` draws it; `classic-bridge.css` draws
-  that notice in a classic body as on a converted page.
-  `tests/stewardship/test_refusal_levels.py` pins the mapping, every Admin
-  error page's answer at each status it gives, and the task and refresh
+  that notice in a classic body as on a converted page. ui-v1.js keeps a
+  copy of the temporary statuses and the two levels for its in-place
+  notice. `tests/stewardship/test_refusal_levels.py` pins the mapping, holds
+  ui-v1.js's copy equal to it, and pins every Admin error page's answer at
+  each status it gives, each region refusal, and the task and refresh
   notices. It finds the Admin error pages by what the code draws at a 4xx
   or 5xx status, not only by their file names.
 
@@ -978,11 +988,13 @@ never scrolls to show it (Administrator, pk-local review of
   POST answered as JSON (a typed error, which the view sends to every
   script's fetch: a user-facing refusal, a stale page, a denial or an
   outage) is never shown as the page, since that would be raw JSON (#519).
-  It is shown in place as one alert line after the control's buttons, so
-  nothing above it moves: the refusal's message and fix in plain words
-  (without them, the confirm dialogs' wording for its status) and its link
-  when it has one. The page, the address and focus stay, and the next
-  answer to that form replaces the line or removes it. Any other
+  It is shown in place as one notice after the control's buttons, so
+  nothing above it moves, at the level its status gives
+  ([refusal levels](#accessibility-and-client-behavior)): the refusal's
+  message and fix in plain words (without them, the confirm dialogs'
+  wording for its status) and its link when it has one. The page, the
+  address and focus stay, and the next answer to that form replaces the
+  notice or removes it. Any other
   refusal, and a POST's own answer that is not this page, is shown as the
   whole page, as a native submission would show it. That page keeps the
   window, so the old page is first told it is going away (a `pagehide` that

@@ -1865,14 +1865,16 @@
   // A refused in-place POST answered as JSON (a typed error: a user-facing
   // refusal, a stale page, a denial, an outage) is the server's answer to a
   // script, never a page: shown whole it would be raw JSON (#519). It is
-  // shown in place instead, as one alert line after the control's buttons,
-  // so nothing above it moves: the refusal's message and fix in plain words
-  // (refusalText, with the confirm dialogs' wording for its status when it
-  // has none) and its same-origin link when it has one. A later answer to
-  // the same form replaces the line (a new element, so it is announced
-  // again) or, when it is not such a refusal, removes it. Keyed by the form
-  // (or the control, outside any form) so a submitter outside its form
-  // (form="…") still finds its own line.
+  // shown in place instead, as one family notice after the control's
+  // buttons, so nothing above it moves: the refusal's message and fix in
+  // plain words (refusalText, with the confirm dialogs' wording for its
+  // status when it has none) and its same-origin link when it has one. The
+  // notice is at the level its status gives (refusalNotice, #3186), as the
+  // same refusal drawn as a page is. A later answer to the same form
+  // replaces it (a new element, so it is announced again) or, when it is
+  // not such a refusal, removes it. Keyed by the form (or the control,
+  // outside any form) so a submitter outside its form (form="…") still
+  // finds its own notice.
   //
   // A typed refusal whose errors name a field of that form (FieldError's
   // field_id, such as Census changes' Edit value, #528) also marks the field
@@ -1929,20 +1931,65 @@
     try { link = JSON.parse(text)?.refusal?.link; } catch { /* not JSON: no link */ }
     return link?.url && link.label && sameOrigin(link.url) ? link : null;
   };
+  // The refusal levels (web/refusal_levels.py; UX conventions,
+  // "Accessibility and client behavior", #3100): a refusal only waiting
+  // clears (an outage, 503, or too many attempts, 429) is the family's
+  // warning notice with the warning icon and role="status"; every other
+  // one, or one with no status, is the error notice with the error icon and
+  // role="alert" (UI-R-022). The status alone picks the level, so no JSON
+  // answer carries it; test_refusal_levels.py reads these three constants
+  // and holds them equal to the Python mapping, so the two cannot drift.
+  const TEMPORARY_STATUSES = [429, 503];
+  const REFUSAL_WARNING = {tone: "warning", icon: "warning", role: "status"};
+  const REFUSAL_ERROR = {tone: "danger", icon: "error", role: "alert"};
+  const refusalLevel = (status) => (TEMPORARY_STATUSES.includes(status) ? REFUSAL_WARNING : REFUSAL_ERROR);
+  // The family's icon sprite (parishkit/icons.svg), named by the script tag
+  // that loads this file (data-icons) so its static address is the
+  // server's. Read now: document.currentScript is only set while the file
+  // runs. The Admin bases name it; a page without it (base.html's error
+  // pages, which have no in-place control) would draw the notice bare.
+  const ICONS = document.currentScript?.dataset.icons || "";
+  // A refusal notice at ``status``'s level: {note, line, level}, where
+  // ``line`` is the paragraph in its body that takes the words. The markup
+  // is components/refusal-notice.html's, so the shared notice rules (and
+  // classic-bridge.css's rule 5 on a classic page) draw it alike.
+  const refusalNotice = (status) => {
+    const level = refusalLevel(status);
+    const note = document.createElement("div");
+    note.className = `notice notice-${level.tone}`;
+    note.setAttribute("role", level.role);
+    if (ICONS) {
+      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      svg.setAttribute("class", "icon");
+      svg.setAttribute("aria-hidden", "true");
+      const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+      use.setAttribute("href", `${ICONS}#i-${level.icon}`);
+      svg.append(use);
+      note.append(svg);
+    }
+    const body = document.createElement("div");
+    body.className = "notice-body";
+    const line = document.createElement("p");
+    body.append(line);
+    note.append(body);
+    return {note, line, level};
+  };
   const showRefusal = (key, control, status, text) => {
     unmarkRefused(key);
-    const note = document.createElement("p");
-    note.className = "notice notice-error";
-    note.setAttribute("role", "alert");
+    const {note, line, level} = refusalNotice(status);
     note.setAttribute("data-in-place-refusal", "");
-    note.textContent = refusalText(status, text);
+    line.textContent = refusalText(status, text);
     const link = refusalLink(text);
     if (link) {
       const anchor = document.createElement("a");
       anchor.href = link.url;
       anchor.textContent = link.label;
-      note.append(" ", anchor);
+      line.append(" ", anchor);
     }
+    // An inserted role="alert" is read at once, but a role="status" only
+    // speaks when its words change after it is in the page, so a warning's
+    // words are also said politely in the page's own live region.
+    if (level === REFUSAL_WARNING) announce(line.textContent);
     const old = refusalNotes.get(key);
     if (old?.isConnected) {
       old.replaceWith(note);

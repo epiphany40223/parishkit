@@ -13,9 +13,20 @@
   - bound: the reused export form's sentence (export-request-bound.html),
   - sentences: a list of sentences (error.html's closed messages); not
     ``messages``, which Django's messages framework names.
+  - refusal_outcome (optional): a sentence run on after message in its
+    paragraph, such as "Nothing was stopped." after a service's own reason
+    (not ``outcome``, which a page's own context may name).
   - detail (optional): a second paragraph, such as what to change.
   - notice_class (optional): one more class for the notice, a page's own.
+  - marker, reason (optional): the hook tests and scripts read, drawn as
+    data-<marker>="<reason>" (a region's refusal, such as
+    data-accept-refused="changed").
+
+  A page region's refusal (#3186: System health's, Mail queue's, the
+  restore review's, redrawn in place) is drawn here too, with the status
+  its view answers with, so a refusal reads at one level in place, in a
+  region and as a page.
 
   The notice carries the role, so a script that reads an error page's
   refusal (ui-v1.js exportRefusal) still finds it and its first sentence.
-{% endcomment %}{% with level=status|refusal_level %}<div class="notice notice-{{ level.tone }}{% if notice_class %} {{ notice_class }}{% endif %}" role="{{ level.role }}"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-{{ level.icon }}"/></svg><div class="notice-body">{% if sentences %}<ul>{% for item in sentences %}<li>{{ item }}</li>{% endfor %}</ul>{% else %}<p>{% if bound %}{% include 'stewardship/export-request-bound.html' %}{% else %}{{ message }}{% endif %}</p>{% endif %}{% if detail %}<p>{{ detail }}</p>{% endif %}</div></div>{% endwith %}
+{% endcomment %}{% with level=status|refusal_level %}<div class="notice notice-{{ level.tone }}{% if notice_class %} {{ notice_class }}{% endif %}" role="{{ level.role }}"{% if marker %} data-{{ marker }}="{{ reason }}"{% endif %}><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-{{ level.icon }}"/></svg><div class="notice-body">{% if sentences %}<ul>{% for item in sentences %}<li>{{ item }}</li>{% endfor %}</ul>{% else %}<p>{% if bound %}{% include 'stewardship/export-request-bound.html' %}{% else %}{{ message }}{% endif %}{% if refusal_outcome %} {{ refusal_outcome }}{% endif %}</p>{% endif %}{% if detail %}<p>{{ detail }}</p>{% endif %}</div></div>{% endwith %}

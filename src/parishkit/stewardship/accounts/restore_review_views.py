@@ -105,6 +105,9 @@ def restore_review(request):
         )
         step = result
         status = _REFUSALS.get(step.get("refused"), 200)
+        # The outcome draws a refusal at the level this status gives
+        # (components/refusal-notice.html, #3186).
+        step["status"] = status
         state = review.review_state()
         if state is None:
             return redirect("admin:index")
@@ -281,6 +284,7 @@ def held_emails(request):
     if request.method == "POST":
         step = _answer(lambda: _held_step(request, actor, state))
         status = _REFUSALS.get(step.get("refused"), 200)
+        step["status"] = status  # its refusal's level (#3186)
         state = review.held_emails()
         if state is None:
             return redirect("admin:maintenance")

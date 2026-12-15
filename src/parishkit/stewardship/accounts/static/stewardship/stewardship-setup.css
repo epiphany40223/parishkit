@@ -44,7 +44,9 @@
 .setup-load-again { margin-top: var(--s3); }
 .setup-load-again form { display: flex; flex-direction: column; align-items: flex-start; }
 .setup-load-again [data-in-place-error] { order: 1; }
-.stage-boxes .setup-load-again p { margin-top: var(--s2); }
+/* Its reason, and a refusal ui-v1.js draws after the button (a family
+   notice since #3186, whose own paragraph keeps the notice's room). */
+.stage-boxes .setup-load-again :is(p, [data-in-place-refusal]):not(.notice-body *) { margin-top: var(--s2); }
 
 /* ---- Finishing setup: complete ------------------------------------------- */
 
