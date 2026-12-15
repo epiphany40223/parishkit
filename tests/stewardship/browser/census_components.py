@@ -12,6 +12,7 @@ from datetime import UTC, datetime, timedelta
 from django.template.loader import render_to_string
 from django.urls import reverse
 
+from parishkit.stewardship.help import rendering
 from parishkit.stewardship.reports.census_change_views import (
     KIND_LABELS,
     ROUTE_LABELS,
@@ -32,6 +33,8 @@ from parishkit.stewardship.web.tables import paginate
 
 # The page's own path: what every heading, navigator, filter and dialog posts.
 PATH = reverse("admin:census_changes")
+# Batch 2 of #3196: the page drawn with its Help control.
+HELP_PAGE = "/page-help/census-changes"
 ROWS = 30
 # Row 0 is Automatic and row 1 By hand, both To review; row 2 a Family
 # address (By hand), every later row By hand too. The address is long
@@ -281,6 +284,7 @@ def components(context, admin):
         phone=False,
         under_entered=False,
         testing=False,
+        chrome=None,
         **changes,
     ):
         """Render the page with the table paged and sorted as ``paging`` says,
@@ -292,7 +296,9 @@ def components(context, admin):
         ties them (``link_additions``). With ``under_entered``, a row's
         Member DUID correction is drawn under its Entered by hand
         (``MEMBER_ID_UNDER_ENTERED``). With ``testing`` they are a Testing
-        rehearsal's (#3151), drawn for an Administrator (``TESTING``)."""
+        rehearsal's (#3151), drawn for an Administrator (``TESTING``).
+        ``chrome``, when given, is the Admin chrome in place of the
+        fixture's (``HELP_PAGE``'s, with the page's Help control)."""
         query = CensusQuery(stage=stage)
         additions = [addition(*step, phone=phone)] * added
         found = [shaped(index, **changes) for index in range(rows)]
@@ -320,7 +326,7 @@ def components(context, admin):
             render_to_string(
                 "stewardship/census-changes.html",
                 context
-                | {"admin_chrome": admin}
+                | {"admin_chrome": chrome or admin}
                 | {
                     "worklist": worklist,
                     "table": table,
@@ -351,9 +357,11 @@ def components(context, admin):
         }
 
     size = {"size": "25"}
+    helped = admin | {"page_help": rendering.topic_url("census-changes")}
     return {
         "/census-changes": page(size),
         PATH: page(size),
+        HELP_PAGE: page(size, chrome=helped),
         "/census-changes-page-2": page({"size": "25", "page": "2"}),
         "/census-changes-who": page({"size": "25", "sort": "-who"}),
         ACCEPTED: page(size, ACCEPTED_NOTICE, accepted={0}),

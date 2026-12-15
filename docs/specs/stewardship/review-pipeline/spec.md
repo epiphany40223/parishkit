@@ -949,7 +949,10 @@ each item under the reviewed rule:
   (for example "St." for "Street") or to make a correction the Family asked
   for." The Ministry page help also says that a Family undoing a request
   the parish added, or one already Entered by hand, leaves it decided with
-  "Family unticked" or "Family chose to continue" on its row. The Edit,
+  "Family unticked" or "Family chose to continue" on its row. Each of these
+  worklists' page help is its help topic (`census-changes`,
+  `ministry-requests` and `pledges`), since its About this page went
+  ([#3196](https://github.com/epiphany40223/parishkit/issues/3196)). The Edit,
   Add and Ignore dialogs add one sentence: Edit (every stream) "The Family
   will see this value the next time it signs in."; Ministry Add "The Family
   will see it chosen the next time it signs in: a join as selected, a leave
@@ -2025,8 +2028,8 @@ changes what each role lands on:
     each stream's refresh-check read when it has an item Entered by hand;
     a leader's counts come from the follow-up selection, which derives
     the leader's scope in SQL. A greyed stream's cards show no number, as
-    its menu entry does. The page's About text says each count is its
-    list's, and what the menu's one number per list counts.
+    its menu entry does. The page's help topic (`start-page`) says each
+    count is its list's, and what the menu's one number per list counts.
   - A count that cannot be read (a database error, a stored state the
     mapping does not place, the Limitations inputs unavailable) is logged
     and its cards show no number; the page never fails for it. The page's
@@ -2101,14 +2104,15 @@ answers still need a decision. The report pages count only the Families in
 this campaign today by default
 ([population of report figures](../ui-conventions/spec.md#population-of-report-figures)),
 so a worklist can count more (Pledges more pledges than Financial
-stewardship). Each worklist's About says so, and on the Family-named
+stewardship). Each worklist's help topic says so (its About panel did until
+[#3196](https://github.com/epiphany40223/parishkit/issues/3196)), and on the Family-named
 worklists (Pledges, Limitations, Additional information, Census changes)
 such a Family's name carries the shared
 [No longer in this campaign](../ui-conventions/spec.md#members-and-families-no-longer-in-parishsoft)
 badge, and the worklist's downloads say the same words in their
 ParishSoft status column. Ministry requests names Members, which that badge
-never names, so only its About says so (to a Ministry leader, without
-the comparison with the report pages, which a leader cannot open)
+never names, so only its help topic says so (to a Ministry leader too,
+without the comparison with the report pages, which a leader cannot open)
 ([#2331](https://github.com/epiphany40223/parishkit/issues/2331)).
 
 ### Testing answers on a worklist
@@ -2451,13 +2455,12 @@ below it in place with that stream's filters
 ([in-place controls](../ui-conventions/spec.md#in-place-controls),
 [conditional fields](../ui-conventions/spec.md#conditional-fields)). The
 page opens with the reader's last stream chosen, else the first offered.
-The page heading is **Review one at a time**; its help says, in one
-paragraph, that the pages show one Family or Member at a time, that acting
-is optional, and that the Review work tables remain for bulk decisions.
-A Ministry leader's help is shorter and names only their work (#2397):
-"Review the join and leave requests for the Ministries you lead, one
-Member at a time, with Previous and Next. Acting on a request is
-optional, and you can finish at any time."
+The page heading is **Review one at a time**; its help is the
+`review-one-at-a-time` topic, which its Help control opens (an About this
+page until [#3196](https://github.com/epiphany40223/parishkit/issues/3196)):
+the pages show one Family or Member at a time, acting is optional, you can
+finish at any time, and the lists remain for bulk decisions. A Ministry
+leader's sections are shorter and name only their work (#2397).
 
 While the site is in Testing mode with an active rehearsal, no review can
 be started ([Testing answers on a worklist](#testing-answers-on-a-worklist)).

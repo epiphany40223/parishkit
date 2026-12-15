@@ -18,26 +18,40 @@ covers:
 Each row is one detail a Family changed, with its
 [stage](help:glossary#stage). Deciding a change doesn't send it to ParishSoft.
 
+The list includes Families
+[no longer in this campaign](help:glossary#left-campaign): their changes
+still need a decision. So it can
+[count more than a report](help:questions#counts). Opening this page and each
+download are [recorded](help:questions#recorded).
+
 ## Decide a change {#decide}
 
 1. Leave **Stage** on **To review and Conflict**.
 2. Compare the [Baseline](help:glossary#baseline) with the Family's answer.
-   A Family address always has a blank Baseline.
+   The Baseline is blank where ParishSoft's value can't be read, as for every
+   Family address.
 3. Choose an icon in the row: **Accept** it, **Edit** it to accept another
    value, or **Ignore** it.
+
+Edit keeps the Family's answer as they gave it, and shows yours beside it as
+the Reviewer's value.
 
 A blank Family's answer means the Family removed the value. Accept it, then
 remove the value in ParishSoft. To keep the value, choose **Ignore**.
 
 Moved, Deceased, the email opt-out and a New Member can't be edited. Accept
 or ignore them. [Using the review lists](help:review-lists) has notes,
-undoing and deciding several.
+undoing and deciding several, and [what a row shows](help:review-lists#row).
 
 ## When ParishSoft changed too {#conflict}
 
 A **Conflict** means ParishSoft changed after the Family answered. Compare
 **ParishSoft now** with the Family's answer, then decide. To keep what
 ParishSoft has, choose **Ignore**.
+
+If you accept or edit a
+[change sent automatically](help:census-changes#automatic), the update writes
+it only while ParishSoft still holds the value you saw.
 
 While ParishSoft's value isn't known, **Accept** and **Edit** wait for a
 [ParishSoft refresh](help:glossary#parishsoft-refresh).
@@ -67,8 +81,9 @@ A refresh looks for what you entered.
 ## Changes sent automatically {#automatic}
 
 Some accepted changes wait at **Ready to update** instead. These are Members'
-names, birth dates, language, email and phones. Prefixes, suffixes and answers
-that remove a value are still entered by hand.
+names, birth dates, language, email and phones. Prefixes, suffixes, death
+dates, Family addresses and answers that remove a value are still entered by
+hand.
 
 To list only these, set **How it reaches ParishSoft** to Automatic only, and
 choose **Apply filters**.
@@ -87,6 +102,17 @@ Don't type them into ParishSoft. Administrators send them.
 > **Ask IT:** If **Update ParishSoft** is greyed out, ask your IT person to
 > switch updating on.
 
+## Undo a mark {#undo}
+
+No mark is final. To undo one, choose the row's filled icon again and say
+why. This works at Entered by hand, Entered incorrectly, Confirmed and Updated
+in ParishSoft. The change goes back to the stage before, with its decision
+kept: To enter by hand or Ready to update, or To review if nobody had decided
+it.
+
+Undoing Updated in ParishSoft changes only this portal's record. Nothing is
+written to ParishSoft.
+
 ## Add a change {#add}
 
 Use **Add** for a change no Family sent, such as one made by phone.
@@ -96,10 +122,33 @@ Use **Add** for a change no Family sent, such as one made by phone.
    For a Member's detail, enter the Member's too.
 3. Enter the new value, and choose **Add**.
 
-It starts accepted, and the Family must have responded. To take it back,
-choose **Withdraw** on its row.
+It starts accepted, shown as Added by the parish, and the Family must have
+responded. Its value is checked as an edited value is. Once you have typed it
+into ParishSoft, choose **Entered by hand** on its row. To take it back,
+choose **Withdraw**: the Family then no longer sees it.
+
+Once it is marked, Not entered yet undoes the mark, and Withdraw undoes the
+mark and takes the change back. Both need a note that says why.
+
+- Accepting the Family's own change of the same detail withdraws an added
+  change still to enter by hand. The window says so first.
+- An added change may replace one of the Family's ignored changes. That
+  change then says so.
+- While the parish has an open added change of a detail, or one Entered by
+  hand after the Family's change, the Family's change of that detail can't go
+  back to review. Withdraw the added change first.
+- If a detail already has an open change, decide that change on its own row
+  instead of adding one.
 
 [Stages, in short](help:review-work#stages) explains the stages.
+
+## What the Family sees {#family}
+
+A Family that signs in again sees the values you accepted, edited or added,
+and, for a change you ignored, ParishSoft's value where the form can show it,
+otherwise the Family's own answer. Edit a Family's answer only to make it
+consistent (for example “St.” for “Street”) or to make a correction the Family
+asked for.
 
 ## In Testing mode {#testing}
 
@@ -113,3 +162,10 @@ nothing is written there. Going live deletes the Testing changes and every
 decision made on them.
 
 You can export them: the file's name and the file say Testing.
+
+## Related {#related}
+
+- [During the campaign: do the review work](help:during-the-campaign#review)
+- [Review work overview](help:review-work)
+- [Using the review lists](help:review-lists)
+- [Questions](help:questions)

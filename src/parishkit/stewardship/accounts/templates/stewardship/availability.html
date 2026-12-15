@@ -11,12 +11,12 @@
 {% block title %}{% translate "Portal unavailable" %}{% endblock %}
 {% block content %}<section class="flow panel">
   {% if setup %}
-  <h1>{% translate "The system is not configured yet" %}</h1>
+  <h1>{% translate "The system is not configured yet" %}</h1>{% include "stewardship/help-control.html" %}
   {% translate "The parish must complete setup before this portal is available." as reason %}
   {% else %}
   {# Staff and Ministry leaders during a restore review are told so (#537); #}
   {# Families keep the neutral wording. #}
-  <h1>{% if admin %}{% translate "The site is being restored" %}{% else %}{% translate "The system is temporarily unavailable" %}{% endif %}</h1>
+  <h1>{% if admin %}{% translate "The site is being restored" %}{% else %}{% translate "The system is temporarily unavailable" %}{% endif %}</h1>{% include "stewardship/help-control.html" %}
   {% translate "The parish must finish its maintenance review before normal access resumes." as reason %}
   {% endif %}
   {% if admin %}{% include 'stewardship/components/refusal-notice.html' with message=reason %}

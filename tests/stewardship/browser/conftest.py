@@ -173,6 +173,7 @@ from .ministry_leaders_components import components as ministry_leaders_componen
 from .not_found_components import components as not_found_components
 from .notice_components import components as notice_components
 from .option_page_components import components as option_page_components
+from .page_help_components import components as page_help_components
 from .past_campaign_components import POSTS as PAST_CAMPAIGN_POSTS
 from .past_campaign_components import components as past_campaign_components
 from .pause_components import components as pause_components
@@ -2375,6 +2376,7 @@ def component_responses():
     responses.update(signed_in_components(context, admin))
     responses.update(sign_in_components(context, admin))
     responses.update(help_components(context, admin))
+    responses.update(page_help_components(context, admin))
     responses.update(stepper_components(context, admin))
     responses.update(refresh_schedule_components(context, admin, NOW))
     responses.update(integration_dialog_components(context, admin, NOW))
@@ -2488,8 +2490,8 @@ def component_responses():
         ("icons.svg", "image/svg+xml"),
         ("toggletip.css", "text/css"),
         ("toggletip.js", "application/javascript"),
-        # The shared help layer: no Stewardship page links it yet, but it
-        # is collected and stripped too, so it is served as it ships.
+        # The shared help panel, which an Admin page with a Help control
+        # loads (#3196), and the classic bridge imports.
         ("help.css", "text/css"),
         ("help.js", "application/javascript"),
     ):

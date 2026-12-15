@@ -372,6 +372,8 @@ def test_stewardship_loads_it():
         "parishkit/nav-groups.css",
         # The shared toggletip's sheet, for a converted page's tips (#2728).
         "parishkit/toggletip.css",
+        # Only with a page's help panel, the shared one (#3196, UI-R-006).
+        "parishkit/help.css",
         "stewardship/stewardship-accent.css",
         "stewardship/stewardship-admin.css",
         "stewardship/stewardship-parts.css",

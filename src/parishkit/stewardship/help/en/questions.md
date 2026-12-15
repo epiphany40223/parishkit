@@ -1,0 +1,49 @@
+---
+title: Questions
+audience: staff
+summary: Short answers to questions people ask about this portal.
+pages: []
+roles: [administrator, staff, ministry_leader]
+phase: any
+---
+
+Each answer is short, and links the topic that says more.
+
+## Why does a review list count more than a report? {#counts roles=administrator,staff}
+
+A review list includes the Families
+[no longer in this campaign](help:glossary#left-campaign), because their
+answers still need a decision. A report page, at first, counts only the
+Families in this campaign today. See
+[Families no longer in the campaign](help:review-work#left).
+
+## Is it recorded when I open a page or download a list? {#recorded roles=administrator,staff}
+
+Yes, on the pages that show Families' answers or details, such as the review
+lists and the reports. Opening the page and each download are recorded, with
+who and when, but never the names or values shown. An Administrator can look
+them up in [System logs](page:logs).
+
+Each decision on a review list is recorded too. See
+[Last decision](help:glossary#last-decision).
+
+## Why can a share pass 100%? {#over-100 roles=administrator,staff}
+
+On [Response dashboard](help:response-dashboard#tiles), each step's share is
+compared with the Families invited. A Family can follow its link or submit
+without a delivered invitation. For example, a Family that types the code
+from a postal letter can submit with no invitation email at all. So a step
+can count more Families than Invited does.
+
+## Why does a timeline show a sign-in the Family didn't make? {#scanner roles=administrator,staff}
+
+A [mail scanner](help:glossary#mail-scanner) may have checked the Family's
+personal link. It signs in and opens the form as the Family would. So a
+[Timeline](help:timeline)'s Last portal action counts only what a scanner
+can't do. On Response dashboard, Link followed includes these checks.
+
+## What is a DUID, and what does New Member mean? {#duid}
+
+A [DUID](help:glossary#duid) is ParishSoft's ID number for a Family or a
+Member. [New Member](help:glossary#new-member) marks a Member the Family
+added on its form, whom ParishSoft doesn't list yet.

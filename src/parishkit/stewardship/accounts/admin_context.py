@@ -18,6 +18,7 @@ from parishkit.stewardship.audit.critical_events import sign as critical_sign
 from parishkit.stewardship.audit.critical_events import summary as critical_summary
 from parishkit.stewardship.campaigns.credential_models import CampaignCredentialState
 from parishkit.stewardship.campaigns.models import Campaign
+from parishkit.stewardship.help.control import page_help
 from parishkit.stewardship.jobs.delivery_metadata import alert_counts, mode_split
 from parishkit.stewardship.jobs.models import NONTERMINAL_STATES, TaskRun
 from parishkit.stewardship.observability import (
@@ -208,6 +209,8 @@ def portal_chrome(request):
             "account": _account(actor),
             # Help, beside the account in the sidebar's foot (#2614).
             **help_entry(actor, match),
+            # The page's own Help control: its topic's address (#3196).
+            "page_help": page_help(actor, match),
             "server_now": now,
             "absolute_deadline": session.expires_at,
             "idle_deadline": min(

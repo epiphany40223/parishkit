@@ -6,6 +6,8 @@
   (#565); any other address outside /family/ (which has
   family-error.html, #3083) extends the ungated base. An ended Admin session's
   page has no back or home link (home is empty): only signing in helps.
+  On an Admin page the failed page's Help control follows the h1 (#3196):
+  its topic still explains the page the person tried to reach.
   The messages are one notice at the level the status gives it (#3100):
   an Admin page's is the family notice (components/refusal-notice.html,
   which classic-bridge.css draws in its classic body); the ungated base
@@ -14,7 +16,7 @@
 {% endcomment %}
 {% block title %}{{ title }}{% endblock %}
 {% block content %}<section class="flow panel">
-  <h1>{{ title }}</h1>
+  <h1>{{ title }}</h1>{% include "stewardship/help-control.html" %}
   {% if admin %}{% include 'stewardship/components/refusal-notice.html' with sentences=error_messages %}
   {% else %}{% with level=status|refusal_level %}<div class="notice{% if not level.temporary %} notice-error{% endif %}" role="{{ level.role }}"><ul>{% for message in error_messages %}<li>{{ message }}</li>{% endfor %}</ul></div>{% endwith %}{% endif %}
   <p>{{ guidance }}</p>

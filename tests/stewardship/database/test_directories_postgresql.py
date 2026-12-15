@@ -250,7 +250,7 @@ def test_mailing_columns_merge_postal_outreach_into_the_directory(
             assert f'<input type="hidden" name="reach" value="{own}">'.encode() in body
             assert b'<input type="hidden" name="mailing" value="yes">' in body
             # No help line under either field: the explanation is in the
-            # toggletips and the About panel (pk-local batch 5).
+            # toggletips and the help topic (pk-local batch 5; #3196).
             assert b"lock-reason" not in body and b"directory-mailing-help" not in body
             assert b"Set by Include mailing columns." not in body
         # Without mailing columns a filter that matches no Family names

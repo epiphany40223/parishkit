@@ -156,8 +156,10 @@ class Section:
 class Topic:
     """One help topic, as its file says it.
 
-    ``steps`` maps the anchors of some ``##`` headings to a line about their
-    section, ``anchors`` each heading's anchor to the roles that see it, and
+    ``page_anchors`` maps those of its ``pages`` whose Help opens the topic
+    at a ``##`` heading to that heading's anchor. ``steps`` maps the anchors
+    of some ``##`` headings to a line about their section, ``anchors`` each
+    heading's anchor to the roles that see it, and
     ``places`` each front matter field to the file line it is on. ``covers``
     (repository paths) and ``specs`` (``path#anchor`` spec sections) say what
     else the topic describes, for the pull request help check (#3017).
@@ -168,6 +170,7 @@ class Topic:
     audience: str
     summary: str
     pages: tuple
+    page_anchors: MappingProxyType
     roles: frozenset
     phase: str
     steps: MappingProxyType
@@ -312,13 +315,24 @@ def _fields(values, places, problems):
     fields["roles"] = _roles(names("roles"), line("roles"), problems)
     if "roles" in values and not fields["roles"]:
         problems.add(line("roles"), "'roles' must name at least one role")
-    pages = []
+    pages, anchors = [], {}
     for text in names("pages"):
+        # A page's Help may open the topic at one of its ## headings
+        # (review_wizard_page#pages); parse_topic checks that heading is there.
+        reference, _hash, anchor = text.partition("#")
         try:
-            pages.append(PageRef.parse(text))
+            page = PageRef.parse(reference)
         except ValueError as error:
             problems.add(line("pages"), str(error))
+            continue
+        if page in pages:
+            problems.add(line("pages"), f"'pages' names {page} twice")
+            continue
+        pages.append(page)
+        if anchor:
+            anchors[page] = anchor
     fields["pages"] = tuple(pages)
+    fields["page_anchors"] = MappingProxyType(anchors)
     fields["covers"], fields["specs"] = tuple(names("covers")), tuple(names("specs"))
     steps = values.get("steps", {})
     if not isinstance(steps, dict):
@@ -525,9 +539,15 @@ def parse_topic(slug, text):
     sections, anchors = _sections(tokens, fields["roles"], problems)
     if not sections:
         problems.add(offset + 1, "the topic has no text")
+    headed = {section.anchor for section in sections}
     for anchor in fields["steps"]:
-        if anchor not in {section.anchor for section in sections}:
+        if anchor not in headed:
             problems.add(places["steps"], f"no ## heading has the anchor {anchor!r}")
+    for page, anchor in fields["page_anchors"].items():
+        if anchor not in headed:
+            problems.add(
+                places["pages"], f"{page}: no ## heading has the anchor {anchor!r}"
+            )
     topic = Topic(
         slug=slug,
         sections=sections,
@@ -603,3 +623,20 @@ def load_topics():
     if problems:
         raise HelpTopicError("\n".join(problems))
     return MappingProxyType(topics)
+
+
+@cache
+def page_topics():
+    """``(topic name, anchor or None)`` of each page's topic, by its PageRef.
+
+    The page's Help control opens that topic, at the anchor's ``##`` heading
+    when its ``pages`` entry names one (UI-R-009, "Page help links"). A page
+    has one topic at most (test_admin_help_topics.py).
+    """
+    return MappingProxyType(
+        {
+            page: (topic.slug, topic.page_anchors.get(page))
+            for topic in load_topics().values()
+            for page in topic.pages
+        }
+    )

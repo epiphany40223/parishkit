@@ -248,7 +248,7 @@ PLACEMENT = """() => {
 # Representative pages for the control's steadiness (#602): a setup page
 # without Admin chrome, an Admin table page, and a page with a long heading
 # that wraps at phone width.
-STEADY_PAGES = ["/setup-credential", "/background", "/information", "/daily-digest"]
+STEADY_PAGES = ["/setup-credential", "/background", "/logs", "/daily-digest"]
 # A wide laptop window and a phone.
 STEADY_VIEWPORTS = [{"width": 1366, "height": 768}, {"width": 390, "height": 844}]
 

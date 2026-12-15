@@ -19,7 +19,8 @@ Ministry in this campaign. Ask the parish office if you expected to.
 If you see two steps:
 
 1. Download the requests for your Ministries, if you want them on paper or in
-   a spreadsheet.
+   a spreadsheet. The file holds every request, whatever its stage, with its
+   current decision.
 2. Choose [Review one at a time](page:review_wizard) or
    [Review in bulk](page:ministry_report). Both show the same requests, so
    either one is enough.
@@ -35,6 +36,14 @@ in [Ministry requests](help:ministry-requests#decide).
 ## Start on My review work {#staff roles=staff}
 
 My review work is your start page. It shows what Families sent, list by list.
+
+Each card's count is the number its list shows at that step, so a card with
+0 opens an empty list. The menu shows one number for each list: what waits
+To review, or for Census changes, To review and Conflict together.
+
+The Not seen in ParishSoft card appears only while something marked Entered
+by hand still doesn't show in ParishSoft after several
+[refreshes](help:glossary#parishsoft-refresh).
 
 ## Start on Home {#home roles=administrator}
 
@@ -87,3 +96,9 @@ now. [Review work overview](help:review-work) explains the lists.
 
 Choose a card under **Next steps**. The cards change as the campaign moves
 from Testing to its close. A greyed card says why it can't be opened now.
+
+## Related {#related}
+
+- [How Stewardship works](help:getting-started)
+- [For Ministry leaders](help:for-ministry-leaders#find)
+- [During the campaign: do the review work](help:during-the-campaign#review)

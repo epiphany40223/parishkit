@@ -2,7 +2,7 @@
 title: Additional information
 audience: staff
 summary: Follow up what Families wrote when they asked for more information.
-pages: [information_queue, information_item]
+pages: [information_queue, information_item#request]
 roles: [administrator, staff]
 phase: during
 covers:
@@ -13,6 +13,13 @@ covers:
 Each row is what one Family wrote on its form, with its
 [stage](help:glossary#stage). Deciding never changes what the Family wrote.
 
+The list includes Families
+[no longer in this campaign](help:glossary#left-campaign): their requests
+still need a decision. So it can
+[count more than a report](help:questions#counts).
+
+Times are in your computer's time zone.
+
 ## Decide a request {#decide}
 
 1. Leave **Stage** on **To review**.
@@ -21,8 +28,13 @@ Each row is what one Family wrote on its form, with its
 3. Choose an icon in the row: **Accept** it if the parish will follow it up,
    or **Ignore** it if nothing needs doing.
 
-The note you add becomes the request's Staff notes.
-[Using the review lists](help:review-lists) has undoing and deciding several.
+The note you add becomes the request's Staff notes, which the search and the
+export read. A decision with no note keeps the notes the request had.
+[Using the review lists](help:review-lists) has undoing, deciding several and
+[what a row shows](help:review-lists#row).
+
+**History**, under **Stage**, lists requests the Family later replaced with
+different text, or cleared.
 
 ## Follow it up {#handle}
 
@@ -31,7 +43,11 @@ The note you add becomes the request's Staff notes.
    page. Use the contact details there to answer the Family.
 3. Back on the list, choose **Handled** on its row.
 
-The request's own page also lists each earlier decision.
+## A request's own page {#request}
+
+It shows everything the Family wrote, the Family's contact details from
+ParishSoft, and the request's history: each decision, with who made it, when
+and its note. Decide the request on the list.
 
 ## Download the requests {#download}
 
@@ -53,3 +69,10 @@ If a row says it can't be decided, send that Family's form again in Testing
 mode. The new request can be decided.
 
 You can export the list: the file's name and the file say Testing.
+
+## Related {#related}
+
+- [During the campaign: do the review work](help:during-the-campaign#review)
+- [Review work overview](help:review-work)
+- [Using the review lists](help:review-lists)
+- [Questions](help:questions)

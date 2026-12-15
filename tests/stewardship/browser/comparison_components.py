@@ -20,6 +20,7 @@ from uuid import uuid4
 from django.template.loader import render_to_string
 
 from parishkit.stewardship.accounts.policy import Principal
+from parishkit.stewardship.help import rendering
 from parishkit.stewardship.reports.comparison import (
     OLDER_BANDS,
     OTHER_ID_SYSTEM,
@@ -47,6 +48,8 @@ UPDATING = "/campaign-comparison-updating"
 NEWER = "/campaign-comparison-status-newer"
 # A refused day's page (a 400) whose figures are Updating (#1586).
 REFUSED_UPDATING = "/campaign-comparison-refused-updating"
+# Batch 3 of #3196: the page drawn with its Help control.
+HELP_PAGE = "/page-help/campaign-comparison"
 
 
 def _series(active, anchors, last):
@@ -265,15 +268,15 @@ def components(context, admin):
     """The page with imported years, on day 5, crowded, and with none."""
     principal = Principal(uuid4(), frozenset({"administrator"}), frozenset())
 
-    def page(found, refused=False):
+    def page(found, refused=False, chrome=admin):
         """Render the page for ``found``, refusing the day asked for when
-        ``refused``."""
+        ``refused``, in the Admin chrome ``chrome``."""
         shown = page_context(found, principal, refused=refused)
         return (
             "text/html",
             render_to_string(
                 "stewardship/campaign-comparison.html",
-                context | {"admin_chrome": admin} | shown,
+                context | {"admin_chrome": chrome} | shown,
             ),
         )
 
@@ -296,6 +299,11 @@ def components(context, admin):
         UPDATING: page(replace(current, status="updating")),
         REFUSED_UPDATING: page(replace(current, status="updating"), refused=True),
         "/campaign-comparison": page(current),
+        # Batch 3 of #3196: the page drawn with its Help control.
+        HELP_PAGE: page(
+            current,
+            chrome=admin | {"page_help": rendering.topic_url("campaign-comparison")},
+        ),
         PAGE: page(comparison()),
         DAY_5: page(comparison(day=5)),
         "/campaign-comparison-crowded": page(comparison(crowded=True)),

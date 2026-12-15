@@ -208,10 +208,20 @@ decided the points below on 2026-12-03 (#2599 and
     every page would lose that width, open or not.
   - A panel closed this way keeps its remembered state below; only an
     explicit close (Escape, Close or the Help control) clears it.
-- Whether the panel is open, and at which topic, is remembered per
-  browser, so the steps stay in view through a task that spans pages. With
-  nothing stored, or with storage missing or refused, the panel is closed.
-  A panel reopened from that memory as a page loads takes no focus.
+- Whether the panel is open is remembered per browser. On another page it
+  opens at that page's own topic, the one its Help control opens. On the
+  same page (a reload, or a save that returns to it), or one with the same
+  topic and section, it opens at the topic it last showed. With nothing
+  stored, or with storage missing or refused, the panel is closed. A panel
+  reopened from that memory as a page loads takes no focus.
+  - Changed 2026-12-15 (Administrator,
+    [#3196](https://github.com/epiphany40223/parishkit/issues/3196)): the
+    panel stayed at the last page's topic, to keep the steps in view through
+    a task that spans pages. It read as a mistake: help for a page the
+    person had left.
+  - A page with no topic, or one whose topic the person may not read, has no
+    Help control and no panel. The remembered state is kept, so the next
+    page that has a topic opens it.
   - Below 60rem a page does not reopen the sheet, which would cover each
     page a person moves to; it opens there only when asked for, and the
     remembered state is kept.

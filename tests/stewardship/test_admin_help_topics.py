@@ -119,6 +119,44 @@ def test_what_a_topic_covers_is_read_as_lists_of_text():
     assert (topic.covers, topic.specs) == (("jobs/", "a.py"), ("d/spec.md#x",))
 
 
+def test_a_page_may_open_its_topic_at_a_heading():
+    """A ``pages`` entry may end in a ## heading's anchor (UI-R-009, "Page
+    help links"): that page's Help opens the topic there."""
+    body = "Start.\n\n## Add {#add}\n\nText.\n\n### More {#more}\n\nText.\n"
+
+    def read_pages(written):
+        """The topic with ``written`` as its pages, and its problems."""
+        return topics.parse_topic("users", FRONT.replace("[users]", written) + body)
+
+    topic, problems = read_pages("[users#add, user_new]")
+    assert problems == []
+    assert topic.pages == (topics.PageRef("users"), topics.PageRef("user_new"))
+    assert dict(topic.page_anchors) == {topics.PageRef("users"): "add"}
+    for anchor in ("more", "gone"):
+        _topic, problems = read_pages(f"[users#{anchor}]")
+        assert list(problems) == [
+            f"users.md:5: users: no ## heading has the anchor {anchor!r}"
+        ]
+    _topic, problems = read_pages("[users, users#add]")
+    assert list(problems) == ["users.md:5: 'pages' names users twice"]
+    _topic, problems = read_pages("[nowhere#add]")
+    assert list(problems) == [
+        "users.md:5: 'nowhere' isn't a page in the navigation registry"
+    ]
+
+
+def test_each_page_is_mapped_to_its_topic_and_heading(every):
+    """``page_topics`` is every topic's pages, with the heading Help opens at."""
+    mapped = topics.page_topics()
+    assert set(mapped) == {page for topic in every.values() for page in topic.pages}
+    for page, (slug, anchor) in mapped.items():
+        assert page in every[slug].pages
+        assert anchor == every[slug].page_anchors.get(page)
+    # The review wizard's pages open the topic at "Go through the pages".
+    review = topics.PageRef("review_wizard_page")
+    assert mapped[review] == ("review-one-at-a-time", "pages")
+
+
 def test_a_guides_steps_are_read_by_their_anchors():
     """A step's line names a ## heading, and is text as every field is."""
     body = "Start.\n\n## Add {#add}\n\nText.\n\n### More {#more}\n\nText.\n"

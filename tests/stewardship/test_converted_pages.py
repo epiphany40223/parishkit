@@ -54,12 +54,15 @@ SHELL = read(FAMILY_SHEET.parent / "shell.css")
 NEW_BASES = {"admin-page.html", "family-base.html"}
 ADMIN_BASES = {"admin-base.html", "admin-page.html", "admin-shell.html"}
 # The shell's parts that both Admin bases include: the sidebar and the
-# page-wide notices (#2663), drawn with the family's icons.
+# page-wide notices (#2663), and the shared help panel and the page's Help
+# control (#3196), drawn with the family's icons.
 SHELL_PARTS = {
     "admin-shell.html",
     "admin-notices.html",
     "admin-status.html",
     "admin-banners.html",
+    "help-panel.html",
+    "help-control.html",
 }
 # The converted pages, by the group that converts them (#2420).
 CONVERTED_GROUPS = {

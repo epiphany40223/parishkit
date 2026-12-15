@@ -1,7 +1,7 @@
 """The review worklist's first row on a laptop's first screen (#1950).
 
-At 1366 × 768, with the Testing banner and every About and By Ministry
-disclosure closed, the first table row of Census changes, Additional
+At 1366 × 768, with the Testing banner and By Ministry closed (no list
+has an About panel since #3196), the first table row of Census changes, Additional
 information, Pledges, Limitations and Ministry requests ends inside the
 window. The
 room comes from the filter form's reserved hint sharing the notice's

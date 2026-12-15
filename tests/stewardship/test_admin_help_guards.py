@@ -1,12 +1,13 @@
 """Guards that keep Admin pages to the layered-help pattern (#227).
 
 The Admin portal spec's Page help section asks that longer explanation sit in
-an "About this page" panel or a click-to-open field tip, that a page's
-introduction (the text between its heading and its data) be help hidden in
-that closed panel rather than paragraphs above the data, and that no Admin
-page shows internal identifiers and bookkeeping fields or a "Technical
-details" pane (#2199). These tests read the Admin templates as text, so they need no
-database: they check each translatable message against where it is placed.
+the page's help topic (help/en/, opened by the Help control) or a
+click-to-open field tip, that a page's introduction (the text between its
+heading and its data) be at most a one-line hint rather than paragraphs
+above the data, and that no Admin page shows internal identifiers and
+bookkeeping fields or a "Technical details" pane (#2199). These tests read
+the Admin templates as text, so they need no database: they check each
+translatable message against where it is placed.
 
 Both checks are deliberately simple text scans rather than a template render,
 so they cover every branch of every template, including branches no fixture
@@ -68,8 +69,8 @@ MESSAGE = re.compile(
     re.S,
 )
 
-# About two short sentences. Longer always-visible help belongs in an About
-# panel or a field tip.
+# About two short sentences. Longer always-visible help belongs in the
+# page's help topic or a field tip.
 LONG_PARAGRAPH_WORDS = 50
 # Pages not yet converted, with the longest visible message each may keep.
 # Lower or remove an entry when its page is converted; never raise one or add
@@ -78,13 +79,16 @@ LONG_PARAGRAPH_ALLOWED = {}
 
 # The page's introduction: everything between its heading and the first
 # block of data or controls (a form, table, list, section, panel or included
-# component). Help there must sit in the closed About panel; only a one-line
+# component). Help there belongs in the page's help topic; only a one-line
 # hint that prevents a likely mistake may stay visible. The sign-in pages'
 # wrapper (#3076) holds the whole page, introduction included, so it does not
-# end it; a refusal's words would otherwise go uncounted.
+# end it; a refusal's words would otherwise go uncounted. Nor does a classic
+# page's Help control, drawn just after its h1 (#3196), or its words would go
+# uncounted too.
 HEADER_END = re.compile(
     r'<(?!div class="sign-in-page">)'
-    r"(?:form|table|section|dl|ul|ol|div|fieldset|aside)\b|{% include "
+    r"(?:form|table|section|dl|ul|ol|div|fieldset|aside)\b"
+    r'|{% include (?!"stewardship/help-control\.html")'
 )
 # The notice class as a whole class name: "notice-error" alone is not one.
 NOTICE_CLASS = r'\bclass="(?:[^"]*\s)?notice(?=[\s"])[^"]*"'
@@ -193,7 +197,7 @@ def test_long_help_is_not_always_visible(name):
     longest = longest_visible_message(name)
     assert longest <= LONG_PARAGRAPH_ALLOWED.get(name, LONG_PARAGRAPH_WORDS), (
         f"{name}: a visible paragraph has a {longest}-word message; move it "
-        "into an About panel ({% aboutpage %}) or a field tip, or shorten it"
+        "into the page's help topic (help/en/) or a field tip, or shorten it"
     )
 
 
@@ -244,12 +248,13 @@ def page_heading_end(source):
 def intro_words(source):
     """Words of help sentences shown between a page's heading and its data.
 
-    The About panel and any other disclosure are one deliberate click away,
-    so they are left out, as are safety notices (``<p class="notice">``, and
-    ``<div class="notice">`` blocks, which do not end the introduction) and
-    link text. Only messages that read as sentences (ending in ``.``, ``!``
-    or ``?``) count, so labels such as "Status:" do not; inside a counted
-    message, the values it shows (``{{ ... }}``) are not words of help.
+    A page's remaining About panel (STILL_DRAW_ABOUT) and any other
+    disclosure are one deliberate click away, so they are left out, as are
+    safety notices (``<p class="notice">``, and ``<div class="notice">``
+    blocks, which do not end the introduction) and link text. Only messages
+    that read as sentences (ending in ``.``, ``!`` or ``?``) count, so labels
+    such as "Status:" do not; inside a counted message, the values it shows
+    (``{{ ... }}``) are not words of help.
 
     On a converted page the heading is admin-page.html's, so the
     introduction starts where its content block does (``page_heading_end``).
@@ -327,17 +332,107 @@ ABOUT_AFTER_HEADING = re.compile(r"</h1>\s*(?:{% if [^%]*%}\s*)?{% aboutpage ", 
 # draws, so it stands directly under admin-page.html's page header
 # (stewardship-parts.css draws it on its own line there). Only a tag that
 # draws nothing, one that names a value ({% tag ... as name %}), may come
-# before it; the same single {% if %} holding only the panel is allowed, and
-# so is the .heading-row div that gives the panel and a disclosure (Ministry
-# requests' By Ministry) one row under the header: the panel stays its first
-# child.
+# before it; the same single {% if %} holding only the panel is allowed.
 ABOUT_OPENS_CONTENT = re.compile(
     r"{% block content %}\s*(?:{% \w+ [^%]* as \w+ %}\s*)?"
-    r"(?:<div class=\"heading-row\"[^>]*>\s*)?"
     r"(?:{% if [^%]*%}\s*)?{% aboutpage ",
     re.S,
 )
 ABOUT_PAGES = sorted(name for name in ADMIN_TEMPLATES if "{% aboutpage " in read(name))
+# The templates that still draw an "About this page" panel, frozen
+# (Stewardship UI spec, "Retiring About this page"; #3196). The panel is
+# retired as a form (UI-R-005): no other template may gain one, and this
+# list only shrinks, as each batch moves its pages' panels into their help
+# topics. The panel's code goes with the last entry.
+STILL_DRAW_ABOUT = {
+    "artwork-settings.html",
+    "automation-access.html",
+    "automation-approval.html",
+    "background-task.html",
+    "background.html",
+    "backup-key.html",
+    "branding-settings.html",
+    "campaign-create.html",
+    "campaign-mail-families.html",
+    "campaign-mail.html",
+    "campaign-settings.html",
+    "content-catalog.html",
+    "content-settings.html",
+    "daily-digest.html",
+    "data-to-fix.html",
+    "deliveries.html",
+    "delivery-control.html",
+    "delivery-refusal.html",
+    "delivery-refusals.html",
+    "delivery.html",
+    "family-email-sends.html",
+    "family-portal-maintenance.html",
+    "go-live-check.html",
+    "go-live-confirm.html",
+    "go-live-families.html",
+    "go-live-prepare.html",
+    "held-emails.html",
+    "hosted-files.html",
+    "integration-settings.html",
+    "integrations.html",
+    "logs.html",
+    "mail-queue.html",
+    "ministries.html",
+    "past-campaigns.html",
+    "presence.html",
+    "production-progress.html",
+    "reminder-workgroup.html",
+    "report-email-copy-item.html",
+    "report-email-copy.html",
+    "report-email-entry.html",
+    "report-emails.html",
+    "restore-review.html",
+    "schedule-calendar.html",
+    "schedule-entry.html",
+    "schedule-reconcile.html",
+    "schedule-settings.html",
+    "setup-branding.html",
+    "setup-cancel.html",
+    "setup-confirmation.html",
+    "setup-credential.html",
+    "setup-mail.html",
+    "setup-notification.html",
+    "setup-source.html",
+    "setup-step.html",
+    "setup.html",
+    "signed-in-sessions.html",
+    "source-form.html",
+    "source-refresh.html",
+    "system-health.html",
+    "update-parishsoft.html",
+    "user-entry.html",
+    "user-timeline.html",
+    "users.html",
+}
+
+
+def test_no_template_gains_an_about_panel():
+    """Only the frozen list's templates draw a panel; a new page's longer
+    help goes in its help topic, never a new panel (UI-R-005). The scan
+    reads every template, nested ones and the Family and public pages too:
+    those have their own help rules, but none may take up the Admin panel."""
+    drawing = {
+        str(path.relative_to(TEMPLATES))
+        for path in TEMPLATES.rglob("*.html")
+        if re.search(r"{%\s*aboutpage\b", read(path.relative_to(TEMPLATES)))
+    }
+    assert drawing - STILL_DRAW_ABOUT == set(), (
+        "a template gained an About panel; put its help in the page's help "
+        "topic (help/en/) instead"
+    )
+
+
+def test_the_list_of_about_panels_only_shrinks():
+    """An entry whose template no longer draws a panel comes off the list,
+    so it cannot gain one back."""
+    assert STILL_DRAW_ABOUT - set(ABOUT_PAGES) == set(), (
+        "take these templates off STILL_DRAW_ABOUT: they no longer draw a panel"
+    )
 
 
 def test_the_about_scan_finds_the_panels():
@@ -375,7 +470,8 @@ def test_the_converted_base_opens_content_under_the_heading():
     # not pinned here.
     between = ATTRIBUTES_HOOK.sub("", between)
     assert " ".join(between.split()) == (
-        '<div class="help-slot">{% block help_control %}{% endblock %}</div> '
+        '<div class="help-slot">{% block help_control %}'
+        "{% include 'stewardship/help-control.html' %}{% endblock %}</div> "
         '<p class="data-line">'
         "{% block data_line %}{% endblock %}</p> </div> "
         "{% include 'stewardship/components/errors.html' %}"
@@ -401,9 +497,6 @@ def test_converted_pages_are_scanned_from_their_content_block():
     assert ABOUT_OPENS_CONTENT.search(
         "{% block content %}{% steps_for review as steps %} {% aboutpage 'x' %}"
     )
-    assert ABOUT_OPENS_CONTENT.search(
-        '{% block content %}\n<div class="heading-row" data-x="y">\n{% aboutpage 1 %}'
-    )
     assert not ABOUT_OPENS_CONTENT.search(
         "{% block content %}<p>Hi.</p>{% aboutpage 'x' %}"
     )
@@ -419,16 +512,17 @@ def test_converted_pages_are_scanned_from_their_content_block():
 
 
 @pytest.mark.parametrize("name", ADMIN_TEMPLATES)
-def test_page_introduction_is_in_the_about_panel(name):
-    """A page's data comes first; its introductory help waits in the panel."""
+def test_page_introduction_is_in_the_help_topic(name):
+    """A page's data comes first; its introductory help waits in its help
+    topic."""
     allowed = INTRO_ALLOWED.get(name, INTRO_WORDS)
     for kind, words in intro_words_by_kind(name).items():
         limit = allowed.get(kind, INTRO_WORDS) if isinstance(allowed, dict) else allowed
         assert words <= limit, (
             f"{name} ({kind or 'default'} kind): {words} words of help show "
             "between the heading and the page's data; move them into the "
-            "page's About panel ({% aboutpage %}) and keep at most a one-line "
-            "hint that prevents a likely mistake"
+            "page's help topic (help/en/) and keep at most a one-line hint "
+            "that prevents a likely mistake"
         )
 
 

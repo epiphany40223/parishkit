@@ -7,6 +7,7 @@ from uuid import UUID
 from django.template.loader import render_to_string
 from django.urls import reverse
 
+from parishkit.stewardship.help import rendering
 from parishkit.stewardship.reports.chart_specs import financial_charts
 from parishkit.stewardship.reports.financial import (
     FIELD_MESSAGES,
@@ -39,6 +40,8 @@ DATED_ZONE = "America/Havana"
 # The report for Staff without the Family pledges designation (#3018).
 PLAIN = "/financial-plain"
 TESTING = "/financial-testing"
+# Batch 3 of #3196: the page drawn with its Help control.
+HELP_PAGE = "/page-help/financial-report"
 
 
 def refused_values(name="pledge_max", pair="pledge_min", **sent_fields):
@@ -340,6 +343,11 @@ def components(context, admin):
     pages[PLAIN] = pages["/financial-report"] | {"pledges": False}
     # The current Testing rehearsal's pledges (#3151).
     pages[TESTING] = pages["/financial-report"] | {"testing": True}
+    # Batch 3 of #3196: the page drawn with its Help control.
+    pages[HELP_PAGE] = pages["/financial-report"] | {
+        "admin_chrome": admin
+        | {"page_help": rendering.topic_url("financial-stewardship")}
+    }
     result = {
         path: (
             "text/html",

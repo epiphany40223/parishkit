@@ -811,7 +811,11 @@ def test_open_form_enters_a_late_response_after_close(live_response_service, goo
         timeline = f"/admin/reports/families/{family.pk}/"
         _, body = as_web(get, admin, timeline)
         assert b"data-open-form" in body
-        assert b"It still works after the campaign closes" in body
+        # The page's help, the timeline topic since its About panel went
+        # (#3196), says Open form works after the close.
+        assert b'data-help-toggle="/admin/help/timeline/"' in body
+        _, topic = as_web(get, admin, "/admin/help/timeline/")
+        assert b"it still works after the campaign closes" in b" ".join(topic.split())
         response, secret = open_form(admin, family.pk)
         assert response.status_code == 200 and secret
         redeemed = redeem(admin, secret)

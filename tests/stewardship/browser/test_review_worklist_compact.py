@@ -4,11 +4,12 @@ Its filters sit on one row at laptop width, so with the Testing banner
 shown the first table row starts inside a 1366×768 window on Census
 changes, Additional information, Pledges, Limitations and Ministry
 requests (where it started about 1,037 px down). Ministry requests' By
-Ministry counts are a closed disclosure on the heading's row, remembered
+Ministry counts are a closed disclosure under the page header, remembered
 open per browser (remember-open-v1.js) without moving the page after it
-shows, and opening About this page, by hand or remembered, never moves
-its control. At phone widths the fields stack with no sideways scroll, and
-the dark scheme passes axe's contrast checks. In Chromium and WebKit.
+shows. No list has an About panel since their help topics took their
+place (#3196, batches 1 and 2). At phone widths the fields stack with no
+sideways scroll, and the dark scheme passes axe's contrast checks. In
+Chromium and WebKit.
 """
 
 import pytest
@@ -52,8 +53,8 @@ def no_sideways_scroll(page):
 
 
 def test_the_first_row_starts_on_a_laptop_screen(page, component_origin):
-    """At 1366×768, with the Testing banner and every About and By Ministry
-    disclosure closed, each worklist's filter fields share one row with
+    """At 1366×768, with the Testing banner and By Ministry closed, each
+    worklist's filter fields share one row with
     Apply filters and Clear filters, and its first row starts inside the
     window."""
     page.set_viewport_size({"width": 1366, "height": 768})
@@ -83,12 +84,12 @@ def test_narrow_windows_stack_the_fields(page, component_origin, width):
         assert no_sideways_scroll(page), path
 
 
-def test_by_ministry_opens_in_place_on_the_heading_line(page, component_origin):
-    """By Ministry starts closed, its control after About this page on the
-    line under the heading (a converted page's heading line holds its Help
-    slot, #2767). Opening it shows the counts below that line without
-    moving the heading, either control or the filters' row, which only
-    moves down by the counts' height; closing it puts everything back."""
+def test_by_ministry_opens_in_place_under_the_heading(page, component_origin):
+    """By Ministry starts closed, its control the first thing under the page
+    header (a converted page's heading line holds its Help slot, #2767).
+    Opening it shows the counts below its control without moving the
+    heading, the control or the filters' row, which only moves down by the
+    counts' height; closing it puts everything back."""
     page.set_viewport_size({"width": 1366, "height": 768})
     errors = watch(page)
     page.goto(component_origin + REQUESTS)
@@ -96,23 +97,22 @@ def test_by_ministry_opens_in_place_on_the_heading_line(page, component_origin):
     section = page.locator("#by-ministry")
     assert not section.is_visible()
     heading = page.locator("h1").bounding_box()
-    about = page.locator("details.about-page > summary").bounding_box()
     closed = summary.bounding_box()
-    # On About this page's line under the heading, to its right.
-    assert closed["x"] >= about["x"] + about["width"]
+    # Under the heading, and the first thing after the page header.
     assert closed["y"] >= heading["y"] + heading["height"] - 1
-    assert closed["y"] < about["y"] + about["height"]
-    assert closed["y"] + closed["height"] > about["y"]
+    assert page.evaluate(
+        "document.querySelector('.page-header-help').nextElementSibling"
+        ".matches('details.by-ministry')"
+    )
     cells = page.evaluate(CELLS)
     filters = top(page, "#table-filters")
     summary.click()
     assert section.is_visible()
     assert summary.get_attribute("aria-expanded") in (None, "true")
     assert summary.bounding_box() == closed
-    assert page.locator("details.about-page > summary").bounding_box() == about
     shifted = top(page, "#table-filters") - filters
     counts = section.bounding_box()
-    # The counts sit below the heading's line and above the filters, which
+    # The counts sit below the control and above the filters, which
     # move down by the counts' room and keep their row as it was.
     assert counts["y"] >= heading["y"] + heading["height"] - 1
     assert counts["y"] + counts["height"] <= top(page, "#table-filters")
@@ -156,94 +156,6 @@ def test_by_ministry_is_remembered_open_before_the_page_shows(page, component_or
     eventually(page, f"localStorage.getItem('{KEY}')", None)
     page.reload()
     assert page.evaluate("window.__openWhenParsed") is False
-    assert_clean(page, errors)
-
-
-ABOUT = "details.about-page > summary"
-ABOUT_KEY = "pk-about-page:ministry-followup"
-# A selector's box on the page (scroll included), rounded to whole pixels.
-BOX = """(selector) => {
-  const box = document.querySelector(selector).getBoundingClientRect();
-  return [box.left, box.top + scrollY, box.width, box.height].map(Math.round);
-}"""
-
-
-@pytest.mark.parametrize("width", [1366, 1024, 390, 320])
-def test_opening_about_keeps_by_ministry_in_place(page, component_origin, width):
-    """The heading and both controls share one row (the controls a second
-    one on a phone), and each disclosure's content takes a full-width row
-    below them, About's first. Opening or closing either one, alone or
-    with the other open, moves neither control; only what follows the
-    controls' row moves."""
-    page.set_viewport_size({"width": width, "height": 768})
-    errors = watch(page)
-    page.goto(component_origin + REQUESTS)
-    page.evaluate("localStorage.clear()")
-    page.goto(component_origin + REQUESTS)
-    about, by_ministry = page.evaluate(BOX, ABOUT), page.evaluate(BOX, SUMMARY)
-    controls_foot = max(about[1] + about[3], by_ministry[1] + by_ministry[3])
-
-    def unmoved():
-        """Neither control has moved, and the page does not scroll sideways."""
-        assert page.evaluate(BOX, ABOUT) == about
-        assert page.evaluate(BOX, SUMMARY) == by_ministry
-        assert no_sideways_scroll(page)
-
-    page.locator(ABOUT).click()
-    assert page.locator(".about-page-body").is_visible()
-    unmoved()
-    help_box = page.evaluate(BOX, ".about-page-body")
-    assert help_box[1] >= controls_foot - 1  # rounding
-    page.locator(SUMMARY).click()
-    assert page.locator("#by-ministry").is_visible()
-    unmoved()
-    counts = page.evaluate(BOX, "#by-ministry")
-    # Both open: About's help, then the counts, then the filters.
-    assert page.evaluate(BOX, ".about-page-body") == help_box
-    assert counts[1] >= help_box[1] + help_box[3] - 1
-    assert top(page, "#table-filters") >= counts[1] + counts[3] - 1
-    page.locator(ABOUT).click()
-    assert not page.locator(".about-page-body").is_visible()
-    unmoved()
-    assert page.evaluate(BOX, "#by-ministry")[1] >= controls_foot - 1
-    page.locator(SUMMARY).click()
-    unmoved()
-    assert_clean(page, errors)
-
-
-@pytest.mark.parametrize("by_ministry_open", [False, True])
-def test_a_remembered_about_does_not_move_by_ministry_on_load(
-    page, component_origin, by_ministry_open
-):
-    """ui-v1.js reopens a remembered About this page after the page first
-    shows; By Ministry's control, open or closed, is where it was before
-    About opened."""
-    page.set_viewport_size({"width": 1366, "height": 768})
-    page.goto(component_origin + REQUESTS)
-    page.evaluate(
-        "([about, key, open]) => { localStorage.clear();"
-        " localStorage.setItem(about, 'open');"
-        " if (open) localStorage.setItem(key, 'open'); }",
-        [ABOUT_KEY, KEY, by_ministry_open],
-    )
-    # Record By Ministry's box as soon as the filters are parsed, before
-    # the deferred ui-v1.js opens About.
-    page.add_init_script(
-        "new MutationObserver((records, observer) => {"
-        " if (!document.getElementById('table-filters')) return;"
-        " window.__aboutOpenWhenParsed ="
-        " document.querySelector('details.about-page').open;"
-        f" window.__boxWhenParsed = ({BOX})('{SUMMARY}');"
-        " observer.disconnect();"
-        "}).observe(document, {childList: true, subtree: true});"
-    )
-    errors = watch(page)
-    page.goto(component_origin + REQUESTS)
-    page.wait_for_load_state("load")
-    assert page.evaluate("window.__aboutOpenWhenParsed") is False
-    assert page.locator(".about-page-body").is_visible()
-    assert page.locator("#by-ministry").is_visible() is by_ministry_open
-    assert page.evaluate(BOX, SUMMARY) == page.evaluate("window.__boxWhenParsed")
     assert_clean(page, errors)
 
 

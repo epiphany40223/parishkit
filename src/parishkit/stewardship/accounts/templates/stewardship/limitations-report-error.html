@@ -1,7 +1,7 @@
 {% extends 'stewardship/admin-base.html' %}{% load i18n %}{# The refusal is one family notice at its status's level (#3100). #}
 {% block title %}{% translate "Limitations unavailable" %}{% endblock %}
 {% block content %}
-<h1>{% translate "Limitations unavailable" %}</h1>
+<h1>{% translate "Limitations unavailable" %}</h1>{% include "stewardship/help-control.html" %}
 {% if status == 503 %}{% translate "This information is temporarily unavailable. Please retry later." as message %}{% else %}{% translate "Check the search and filter, then try again." as message %}{% endif %}{% include 'stewardship/components/refusal-notice.html' with message=message %}
 <p><a href="{% url 'admin:limitations_report' %}">{% translate "Return to Limitations" %}</a></p>
 {% endblock %}

@@ -63,7 +63,7 @@ def test_the_search_filters_in_place_and_moves_nothing(page, component_origin, w
     field.focus()
     before = page.evaluate(PLACES)
     status = page.locator("[data-help-status]")
-    for typed in ("r", "reminder", "reminder email", "nothing like this at all"):
+    for typed in ("r", "reminder", "reminder email", "qzxv nothing matches"):
         field.fill(typed)
         eventually(
             page, "document.querySelector('[data-help-status]').textContent !== ''"
@@ -216,8 +216,10 @@ def test_the_audience_filter_moves_nothing_and_works_with_the_search(
     has_text(status, "")
     field = page.get_by_role("searchbox", name="Search help")
     # Staff's topic alone: the search finds it, the filter leaves it out, and
-    # the filter stays there to choose again.
-    field.fill("requests families made to join or leave")
+    # the filter stays there to choose again. Its words are Ministry
+    # requests' alone: other topics, such as Timeline, also tell of a request
+    # to join or leave a Ministry.
+    field.fill("asking to join or leave is consent to be contacted")
     has_text(status, "No matches")
     hidden(staff)
     visible(page.get_by_role("heading", name="Topics", exact=True))

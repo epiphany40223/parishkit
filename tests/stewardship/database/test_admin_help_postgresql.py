@@ -1,5 +1,6 @@
 """The help centre and its topics through the portal, by role (#2614)."""
 
+import json
 import re
 from uuid import uuid4
 
@@ -7,6 +8,7 @@ import pytest
 from django.test import Client
 from django.urls import reverse
 
+from parishkit.stewardship.accounts.models import PortalSession
 from parishkit.stewardship.audit.models import AuditEvent
 from parishkit.stewardship.campaigns.models import Campaign
 from parishkit.stewardship.help import access, topics
@@ -189,3 +191,46 @@ def test_a_leader_who_leads_no_ministry_is_refused_by_scope(
     answer = browser.get(f"{CENTRE}ministry-requests/", **HTML)
     assert answer.status_code == 403
     assert "Decide the requests" not in answer.content.decode()
+
+
+# These tests check only what the portal adds (middleware, the real session).
+# The shared Help panel's contracts hold the markup and the answers in
+# test_admin_page_help, without a database. No database test may import or
+# even name the shared UI test helpers' package, so a change there skips the
+# PostgreSQL group (quality_paths.database_free, #2975).
+PANEL_READ = {"HTTP_X_PARISHKIT_READ": "passive", "HTTP_X_PARISHKIT_REGION": "help"}
+
+
+def test_the_panel_reads_a_topic_alone_and_renews_no_sign_in(auth_service, google):
+    """The help panel's read (#3196) gets the topic alone, sets no cookie and
+    leaves the session's last activity as it was (UI-S-003); with no session
+    it is the 401 the panel names, never a redirect to sign in."""
+    browser = sign_in(auth_service, google, "administrator")
+    before = PortalSession.objects.get().last_activity_at
+    answer = browser.get(f"{CENTRE}users/", **PANEL_READ)
+    assert answer.status_code == 200
+    assert answer["Content-Type"].startswith("text/html")
+    assert answer["X-ParishKit-Region"] == "help"
+    assert answer["Cache-Control"] == "no-store"
+    assert not answer.cookies
+    assert answer.content.decode().lstrip().startswith("<h3>Users</h3>")
+    assert PortalSession.objects.get().last_activity_at == before
+    refused = Client().get(f"{CENTRE}users/", **PANEL_READ)
+    assert refused.status_code == 401
+    assert refused["Content-Type"].startswith("application/json")
+    assert refused["Cache-Control"] == "no-store"
+    assert not refused.cookies
+    assert json.loads(refused.content) == {"error": "signed_out"}
+
+
+@pytest.mark.parametrize("role", ["administrator", "staff"])
+def test_home_has_a_help_control_and_no_about_panel(auth_service, google, role):
+    """An Administrator's Home has no About panel, and Staff's My review work
+    lost its with batch 1 (#3196), so each has its Help control and the
+    panel, opening its topic."""
+    browser = sign_in(auth_service, google, role)
+    body = browser.get("/admin/", **HTML).content.decode()
+    assert body.count('data-help-toggle="/admin/help/start-page/"') == 1
+    assert body.count("data-help-panel") == 1
+    assert body.count("/static/parishkit/help.js") == 1
+    assert "About this page" not in body

@@ -6,6 +6,7 @@ from urllib.parse import urlsplit
 
 from django import template
 from django.template.loader import render_to_string
+from django.template.loader_tags import BlockNode, ExtendsNode, IncludeNode
 from django.urls import Resolver404, resolve, reverse
 from django.utils.html import conditional_escape, format_html, json_script, strip_tags
 from django.utils.safestring import mark_safe
@@ -580,6 +581,88 @@ class AboutPageNode(template.Node):
             # Template output is already escaped and marked safe.
             self.nodelist.render(context),
         )
+
+
+def draws_about_panel(page):
+    """Whether the template ``page`` draws an "About this page" panel.
+
+    Read from its compiled nodes, so a panel in any branch counts. Every
+    panel is in a page's own template, never in a partial it includes
+    (test_admin_help_guards.py; test_admin_page_help.py checks the nested
+    and included templates too).
+    """
+    return bool(page.nodelist.get_nodes_by_type(AboutPageNode))
+
+
+HELP_CONTROL = "stewardship/help-control.html"
+
+
+def control_includes(nodelist):
+    """The ids of the ``{% include %}`` nodes of the Help control in ``nodelist``."""
+    return {
+        id(node)
+        for node in nodelist.get_nodes_by_type(IncludeNode)
+        if node.template.var == HELP_CONTROL
+    }
+
+
+def draws_help_control(page, context):
+    """Whether the template ``page`` draws the Help control (#3196).
+
+    Read from compiled nodes, so a control in any branch counts: the
+    page's own, then each base's up its ``{% extends %}`` chain (a dynamic
+    one resolved in ``context``, as error.html's is), leaving out a base's
+    control inside a block a template below it replaces. A converted page
+    so gets admin-page.html's help slot unless it replaces that block; a
+    classic page must draw the control itself after its h1. Good enough
+    rather than exact: a control in a child's dead text (outside any block)
+    or in a branch not taken still counts; the template tests hold the
+    real pages to drawing it once, by their heading.
+    """
+    replaced = set()
+    while page is not None:
+        nodes = page.nodelist
+        blocks = nodes.get_nodes_by_type(BlockNode)
+        hidden = set()
+        for block in blocks:
+            if block.name in replaced:
+                hidden |= control_includes(block.nodelist)
+        if control_includes(nodes) - hidden:
+            return True
+        replaced |= {block.name for block in blocks}
+        extends = nodes.get_nodes_by_type(ExtendsNode)
+        if not extends:
+            return False
+        parent = extends[0].parent_name.resolve(context)
+        if isinstance(parent, str):
+            # Not ExtendsNode.get_parent: its loader history would skip the
+            # base this render already found.
+            parent = context.template.engine.get_template(parent)
+        page = getattr(parent, "template", parent)
+    return False
+
+
+@register.simple_tag(takes_context=True)
+def page_help(context):
+    """The address the page's Help control opens, or "" for none (#3196).
+
+    The chrome gives it (``help.control.page_help``: the page registry, the
+    topics and the reader's role). A page whose template still draws an
+    "About this page" panel gets neither the control nor the help panel
+    until its panel is retired, since no page has both forms (Stewardship
+    UI spec, "Help"; "Retiring About this page"). Nor does a page that
+    draws no Help control, so the panel is never drawn without one to give
+    focus back to (UI-R-006). The Admin bases set it as ``page_help``
+    before the page's blocks, which draw the control
+    (``help-control.html``) and the panel (``help-panel.html``) from it.
+    """
+    address = (context.get("admin_chrome") or {}).get("page_help")
+    page = context.template
+    if not address or page is None or draws_about_panel(page):
+        return ""
+    if not draws_help_control(page, context):
+        return ""
+    return address
 
 
 # Query fields that order, page or place the results rather than filter them:

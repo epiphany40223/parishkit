@@ -8,11 +8,14 @@ chosen one with ``hub-census-panel.html``. The database read is covered by
 
 import json
 from datetime import timedelta
+from html import unescape
 from uuid import UUID
 
 import pytest
 from django.template.loader import render_to_string
 
+from parishkit.stewardship.accounts.policy import Principal
+from parishkit.stewardship.help import rendering
 from parishkit.stewardship.pipeline import Placement, Stage
 from parishkit.stewardship.reports.hub_census import (
     FieldRow,
@@ -214,7 +217,11 @@ def test_the_family_panel_is_the_only_one_drawn():
     # The tabs are named, each Member by name; no Member DUID is an address.
     assert 'aria-controls="family-tabs-panel-member-5"' in page
     assert ">Adams, Requested</a>" in page and "tab=3" not in page
-    assert "The Family tab and one tab per Member" in page
+    # The tabs are explained in the timeline topic, not an About panel (#3196).
+    assert "data-about-page" not in page
+    staff = Principal(UUID(int=7), frozenset({"staff"}))
+    topic = " ".join(unescape(rendering.topic_html("timeline", staff)).split())
+    assert "The Family tab and one tab per Member" in topic
 
 
 def test_a_member_panel_draws_its_mark_and_reviewers_value():

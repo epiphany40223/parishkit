@@ -34,10 +34,9 @@ from .test_review_wizard_pages import ADMIN
 
 LEADER_ACTOR = Principal(uuid4(), frozenset({"ministry_leader"}), frozenset({9, 12}))
 STAFF_ACTOR = Principal(uuid4(), frozenset({"staff"}), frozenset())
-LEADER_HELP = (
-    "This page is where you review the requests to join or leave the "
-    "Ministries you lead."
-)
+# The page's help is the start-page topic, opened by its Help control; it
+# draws no About panel (#3196, batch 1).
+ABOUT = "about-page"
 
 
 def steps(actor=LEADER_ACTOR, counts=None, campaign=CAMPAIGN, testing=False):
@@ -131,7 +130,7 @@ def test_the_count_is_zero_for_nothing_and_none_when_unread():
 
 def test_a_leader_of_no_ministry_is_told_plainly_that_nothing_waits():
     """A leader who leads no Ministry here has neither page in the menu: no
-    steps are drawn, only a plain sentence, with the leader's own help."""
+    steps are drawn, only a plain sentence, and no About panel."""
     nobody = Principal(uuid4(), frozenset({"ministry_leader"}), frozenset())
     found = steps(nobody, counts={"leader": None})
     assert (found.offered, found.count) == (False, 0)
@@ -139,11 +138,11 @@ def test_a_leader_of_no_ministry_is_told_plainly_that_nothing_waits():
     assert str(found.bulk.label) == "Review in bulk"
     body = page(nobody, counts={"leader": None})
     assert (
-        '<p data-help-topic="start-page" data-help-section="leader-nothing">'
+        '<p data-help-section="leader-nothing">'
         "Nothing is waiting for you to review.</p>"
     ) in body
     assert "leader-step" not in body and "data-review-stream" not in body
-    assert LEADER_HELP in text(body)
+    assert ABOUT not in body
     assert steps().offered is True
 
 
@@ -159,11 +158,11 @@ def test_a_leader_whose_ministries_are_all_outside_the_campaign_is_told_too():
     assert found.one.url and found.bulk.url
     body = page(outside, counts=none_here)
     assert (
-        '<p data-help-topic="start-page" data-help-section="leader-nothing">'
+        '<p data-help-section="leader-nothing">'
         "Nothing is waiting for you to review.</p>"
     ) in body
     assert "leader-step" not in body and "data-review-stream" not in body
-    assert LEADER_HELP in text(body)
+    assert ABOUT not in body
     # An unread count keeps the steps: both pages still open.
     assert steps(outside, counts={"leader": None}).offered is True
 
@@ -282,13 +281,8 @@ def test_a_leaders_page_is_two_steps_with_no_family_or_stream_words():
         in body
     )
     assert not re.search(r"\b(?:famil(?:y|ies)|streams?)\b", words, re.I)
-    # The About this page is the leader's short help, naming both choices.
-    assert LEADER_HELP in words
-    assert (
-        "In Step 2, Review one at a time shows one Member per page and Review "
-        "in bulk shows every request in one table." in words
-    )
-    assert "What Families sent" not in body
+    # Its help is the start-page topic's leader section, not an About panel.
+    assert ABOUT not in body
 
 
 def test_nothing_to_review_is_said_and_both_choices_stay_open():
@@ -374,14 +368,13 @@ def test_a_file_too_large_for_a_pdf_leaves_only_xlsx():
 
 
 def test_staff_keep_the_stream_panels_and_their_help():
-    """Staff get no steps: the One at a time pane beside the stream panels
-    and the page's own help, as before #2405."""
+    """Staff get no steps: the One at a time pane beside the stream panels,
+    as before #2405, and no About panel (#3196)."""
     body = page(STAFF_ACTOR)
     assert "leader-step" not in body and "leader-choice" not in body
     assert "data-review-wizard-card" in body and "data-review-stream" in body
     assert "Every stream's waiting items, one Family or Member per page." in body
-    assert "What Families sent that is waiting for you, by kind." in body
-    assert LEADER_HELP not in text(body)
+    assert ABOUT not in body
 
 
 def test_the_live_choices_are_one_item_with_the_steps_token():
@@ -498,9 +491,11 @@ def test_a_pdf_too_large_from_step_one_is_refused_in_its_own_words(monkeypatch):
     )
 
 
-def test_each_view_names_its_help_topic_and_section():
-    """The hooks H4's Help control will read (#2756; help topic start-page):
-    the leader's steps, the leader with nothing waiting, and Staff's panels."""
-    hook = 'data-help-topic="start-page" data-help-section="{}"'
+def test_each_view_names_its_help_section():
+    """The hooks H4's section links will read (#2756; help topic
+    start-page): the leader's steps, the leader with nothing waiting, and
+    Staff's panels. Only the help panel carries data-help-topic, as the
+    shared panel's contract asks (#3196)."""
+    hook = 'data-help-section="{}"'
     assert hook.format("leader") in page()
     assert hook.format("staff") in page(STAFF_ACTOR)

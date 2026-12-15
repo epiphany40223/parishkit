@@ -23,13 +23,17 @@ MARK = "document.querySelector('h1').dataset.mark = 'kept'"
 MARKED = "document.querySelector('h1').dataset.mark"
 
 
-def scroll_below(page, selector):
-    """Scroll so ``selector`` sits mid-viewport; return the (non-zero) offset."""
+def scroll_below(page, selector, above=200):
+    """Scroll so ``selector`` sits ``above`` pixels below the viewport's top
+    (mid-viewport by default); return the (non-zero) offset.
+
+    A control near the top of its page passes a smaller ``above``, so the
+    page still scrolls and a jump to the top would show."""
     page.locator(selector).scroll_into_view_if_needed()
     page.evaluate(
-        "selector => window.scrollTo(0, document.querySelector(selector)"
-        ".getBoundingClientRect().top + window.scrollY - 200)",
-        selector,
+        "([selector, above]) => window.scrollTo(0, document.querySelector(selector)"
+        ".getBoundingClientRect().top + window.scrollY - above)",
+        [selector, above],
     )
     offset = page.evaluate("window.scrollY")
     assert offset > 0, "the control must sit below the fold for this test"
