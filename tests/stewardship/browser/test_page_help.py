@@ -5,10 +5,11 @@ Help opens the page's own topic, read passively, beside the page, which
 moves nothing; on a review wizard page it opens the topic at the page's
 section, and the control leaves the wizard's fixed heading lines where they
 were; Escape, Close or Help closes it and gives focus back to the
-control; the remembered panel comes back on the next page without taking
-focus, an Admin error page included, which keeps the failed page's Help
-control to give focus back to. At 320 px it is a full-width sheet and at
-1366 px it floats; in both schemes the page with the panel open is free of
+control; the remembered panel comes back on the next page, at that page's
+topic, without taking focus, an Admin error page included, which keeps the
+failed page's Help control to give focus back to. At 320 px it is a
+full-width sheet and at 1366 px it floats; in both schemes the page with the
+panel open is free of
 WCAG 2.2 AA violations. The panel's own behaviour is the shared
 component's (test_help_panel_component).
 """
@@ -219,12 +220,13 @@ def test_a_review_page_opens_its_topic_at_its_section(page, component_origin, re
 
 
 def test_the_remembered_panel_follows_to_the_next_page(page, component_origin, reads):
-    """Open on one page, it is open on the next (UI-R-006), with no focus
-    taken; closed there, focus goes to that page's own Help control."""
+    """Open on one page, it is open on the next at that page's own topic
+    (UI-R-006), with no focus taken; closed there, focus goes to that page's
+    own Help control."""
     page.set_viewport_size({"width": 1366, "height": 800})
     _control, panel = opened(page, component_origin + CONVERTED)
     page.goto(component_origin + CLASSIC)
-    visible(panel.get_by_role("heading", name="Share options", level=3))
+    visible(panel.get_by_role("heading", name="Parish settings", level=3))
     eventually(page, "document.activeElement === document.body")
     panel.get_by_role("button", name="Close help").click()
     hidden(panel)
@@ -233,6 +235,33 @@ def test_the_remembered_panel_follows_to_the_next_page(page, component_origin, r
     page.goto(component_origin + CONVERTED)
     eventually(page, "document.documentElement.hasAttribute('data-help-ready')")
     hidden(panel)
+
+
+def test_the_panel_never_returns_to_a_page_at_another_pages_topic(
+    page, component_origin, reads
+):
+    """A topic followed on one page stays for that page's reload; after a
+    visit to another page, going back opens the first page's own topic, and
+    a page whose own topic is a section opens at that section (#3196)."""
+    page.set_viewport_size({"width": 1366, "height": 800})
+    control, panel = opened(page, component_origin + CONVERTED)
+    own = control.get_attribute("data-help-toggle")
+    other = f"/admin/help/{TOPICS[CLASSIC]}/"
+    # The topic a link in the panel would have left there.
+    page.evaluate(
+        "(value) => localStorage.setItem('parishkit-help:/admin/help/', value)",
+        f"{other} {own}",
+    )
+    page.reload()
+    visible(panel.get_by_role("heading", name="Parish settings", level=3))
+    page.goto(component_origin + CLASSIC)
+    visible(panel.get_by_role("heading", name="Parish settings", level=3))
+    page.goto(component_origin + CONVERTED)
+    visible(panel.get_by_role("heading", name="Share options", level=3))
+    page.goto(component_origin + REVIEW)
+    visible(page.locator("#help-review-one-at-a-time-pages"))
+    full = panel.get_by_role("link", name="Open in full page")
+    assert full.get_attribute("href").endswith("#help-review-one-at-a-time-pages")
 
 
 def test_an_error_page_keeps_the_failed_pages_help(page, component_origin, reads):
@@ -246,9 +275,8 @@ def test_an_error_page_keeps_the_failed_pages_help(page, component_origin, reads
     assert control.count() == 1
     address = control.get_attribute("data-help-toggle")
     assert address == f"/admin/help/{TOPICS[ERROR]}/"
-    # Reopened from its remembered state (the topic it showed), with no
-    # focus taken.
-    visible(panel.get_by_role("heading", name="Parish settings", level=3))
+    # Reopened at the failed page's own topic, with no focus taken.
+    visible(panel.get_by_role("heading", name="Users", level=3))
     eventually(page, "document.activeElement === document.body")
     panel.get_by_role("button", name="Close help").click()
     hidden(panel)

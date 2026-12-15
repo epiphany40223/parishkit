@@ -1,0 +1,187 @@
+"""Integrations and an integration's settings in the states the other
+fixtures leave out (#3074).
+
+The list with every integration, ParishSoft with every part its page can
+draw at once (a key in use, the full refresh's status, a key that reaches
+several organizations, the key field and the schedule as rules), Off-site
+backups whose check and copy failed, whose check got no answer with copies
+turned off, and whose check of the saved folder runs with no copy yet, and
+Google Workspace mail with its multi-line key. Each is the real template,
+drawn as its view draws it.
+"""
+
+from datetime import timedelta
+from types import SimpleNamespace
+from uuid import UUID, uuid4
+
+from django.template.loader import render_to_string
+
+from parishkit.stewardship.accounts.integration_credentials import CredentialSummary
+from parishkit.stewardship.accounts.integration_forms import (
+    LABELS,
+    InlineCredentialForm,
+    IntegrationForm,
+)
+from parishkit.stewardship.backup_drive import DriveFailure
+from parishkit.stewardship.source.refresh_status import FullRefreshStatus
+
+from .refresh_schedule_components import ORGANIZATION, PRODUCTION, _schedule
+
+LIST = "/integrations-all"
+PARISHSOFT = "/integration-parishsoft-full"
+BACKUP_FAILED = "/integration-backup-failed"
+GOOGLE = "/integration-google"
+# Off-site backups whose check got no answer and whose copies are turned off,
+# and one whose check of the saved folder still runs, with no copy yet.
+BACKUP_UNANSWERED = "/integration-backup-unanswered"
+BACKUP_CHECKING = "/integration-backup-checking"
+BACKUP_CHECKING_STATUS = "/integration-backup-checking/status"
+FOLDER = "https://drive.google.com/drive/folders/synthetic-folder"
+REQUEST = UUID("30740000-0000-4000-8000-000000000005")
+# Each integration, set up or not, as integration_list gives them: every
+# kind of row the list draws.
+SET_UP = {"parishsoft", "google_workspace", "backup"}
+
+
+def components(context, admin, now):
+    """Every page above, keyed by its path."""
+
+    def settings(target, form, **values):
+        """``target``'s settings page with ``form``, as the view draws it."""
+        return (
+            "text/html",
+            render_to_string(
+                "stewardship/integration-settings.html",
+                context
+                | {
+                    "admin_chrome": admin,
+                    "target": target,
+                    "label": LABELS[target],
+                    "summary": None,
+                    "configured": True,
+                    "complete_gate": True,
+                    "form": form,
+                    "errors": [],
+                    "page_url": f"/admin/system/integrations/{target}/",
+                    "refresh_url": f"/admin/system/integrations/{target}/",
+                    "status_url": f"/admin/system/integrations/{target}/status/",
+                }
+                | values,
+            ),
+        )
+
+    rows = [
+        {"target": name, "label": label, "configured": name in SET_UP}
+        for name, label in LABELS.items()
+    ]
+    parishsoft = IntegrationForm(
+        "parishsoft",
+        initial=PRODUCTION | {"base_digest": "a" * 64},
+        stored=PRODUCTION,
+    )
+    backup = IntegrationForm(
+        "backup", initial={"target": FOLDER, "base_digest": "a" * 64}
+    )
+    google = IntegrationForm(
+        "google_workspace",
+        initial={"delegated_email": "stewardship@example.org", "base_digest": "a" * 64},
+    )
+    # A check of the saved folder still running: no folder entered, so it
+    # names none (backup_destination.latest_probe).
+    checking = SimpleNamespace(
+        kind="pending", message="Checking access to the folder…", folder_url=None
+    )
+    return {
+        LIST: (
+            "text/html",
+            render_to_string(
+                "stewardship/integrations.html",
+                context | {"admin_chrome": admin, "integrations": rows},
+            ),
+        ),
+        PARISHSOFT: settings(
+            "parishsoft",
+            parishsoft,
+            summary=CredentialSummary("updated", now, "Key updated.", REQUEST),
+            complete_gate=False,
+            organization=ORGANIZATION,
+            organizations={
+                "reached": 3,
+                "skipped": 1200,
+                "organization": ORGANIZATION,
+            },
+            full_refresh=FullRefreshStatus(now - timedelta(hours=2), None, False),
+            refresh_key=uuid4(),
+            credential=InlineCredentialForm(
+                "parishsoft",
+                initial={"intent": "synthetic-intent"},
+                organization=ORGANIZATION,
+            ),
+            **_schedule(parishsoft.schedule, now),
+        ),
+        BACKUP_FAILED: settings(
+            "backup",
+            backup,
+            removable=True,
+            workspace_configured=True,
+            probe=SimpleNamespace(
+                kind="failed",
+                message="The folder could not be reached with this account.",
+                folder_url=FOLDER,
+            ),
+            offsite={
+                "kind": "failed",
+                "message": "The newest backup could not be copied to Google Drive.",
+                "at": now,
+                "last_copy_at": now - timedelta(days=2),
+            },
+        ),
+        GOOGLE: settings(
+            "google_workspace",
+            google,
+            credential=InlineCredentialForm(
+                "google_workspace", initial={"intent": "synthetic-intent"}
+            ),
+        ),
+        BACKUP_UNANSWERED: settings(
+            "backup",
+            backup,
+            workspace_configured=True,
+            probe=SimpleNamespace(
+                kind="unanswered",
+                message=DriveFailure("unanswered").message,
+                folder_url=FOLDER,
+            ),
+            offsite=offsite("disabled", "Off-site copies are turned off.", now),
+        ),
+        BACKUP_CHECKING: settings(
+            "backup",
+            backup,
+            workspace_configured=True,
+            probe=checking,
+            pending=True,
+            offsite=offsite("none", "No backup has been copied off-site yet."),
+            status_url=BACKUP_CHECKING_STATUS,
+        ),
+        # Its status address answers the same running check, so a poll
+        # while a test reads the page draws the same lines again.
+        BACKUP_CHECKING_STATUS: (
+            "text/html",
+            render_to_string(
+                "stewardship/backup-status.html",
+                {
+                    "probe": checking,
+                    "pending": True,
+                    "offsite": offsite(
+                        "none", "No backup has been copied off-site yet."
+                    ),
+                },
+            ),
+        ),
+    }
+
+
+def offsite(kind, message, at=None):
+    """An off-site copy outcome of ``kind`` with no earlier copy, as
+    backup_destination.offsite_status gives one."""
+    return {"kind": kind, "message": message, "at": at, "last_copy_at": None}

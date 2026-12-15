@@ -1,4 +1,4 @@
-{% extends 'stewardship/admin-base.html' %}{% load i18n static stewardship %}
+{% extends 'stewardship/admin-page.html' %}{% load i18n static stewardship %}
 {% comment %}
   One form holds the integration's settings and, for integrations with a key,
   an optional write-only field for a replacement key. Saving a key installs it
@@ -27,12 +27,23 @@
   refresh schedule's editor, Save and its line, with the schedule's outlook
   after the form, so the key never splits the schedule's entry from its
   display (#1568).
+
+  A converted page (#3074, the System pages, A8 of #2420): the family look
+  on admin-page.html, which draws the heading. After the About panel (or
+  Off-site backups' setup help), everything is in .integration-page,
+  laid out by stewardship-integrations.css: the status lines are family
+  notices (integration-summary.html, backup-status-lines.html), the form
+  and the removal are panels, and the refresh schedule editor and its
+  outlook, which only this page draws, keep their markup. The partials
+  other pages draw too (the full refresh's status, several ParishSoft
+  organizations, the review dialog) are stewardship-parts.css's.
 {% endcomment %}
 {% block title %}{{ label }}{% endblock %}
-{% block head %}<script src="{% static 'stewardship/live-status-v1.js' %}" defer></script>{% if schedule %}<script src="{% static 'stewardship/refresh-schedule-v1.js' %}" defer></script>{% endif %}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-integrations.css' %}"><script src="{% static 'stewardship/live-status-v1.js' %}" defer></script>{% if schedule %}<script src="{% static 'stewardship/refresh-schedule-v1.js' %}" defer></script>{% endif %}{% endblock %}
+{% block heading %}{{ label }}{% endblock %}
 {% block content %}
-<h1>{{ label }}</h1>
 {% if target != 'backup' %}{% aboutpage "integration-settings" %}<p>{% translate "Saving settings shows you the changes to confirm first. Saving a new key checks it with the provider, then switches to it automatically; if the check fails, the current key stays in use. If this page ever says in red that switching to a new key did not finish, select Finish switching to the new key right away: the integration stops until you do." %}</p>{% endaboutpage %}{% endif %}
+<div class="integration-page">
 {% if target == 'backup' %}{% include 'stewardship/backup-settings-help.html' %}{% endif %}
 {# The status line is a region (#519): Dismiss on a finished key change (integration-summary.html) refreshes it in place, and live-status-v1.js watches the fresh one while it is still pending. #}
 <div id="integration-status" data-in-place-region>{% if target == 'backup' %}<div data-live-status="integration" data-live-url="{{ status_url }}" role="status" aria-live="polite"{% if pending %} data-live-pending data-live-running{% endif %}>{% include 'stewardship/backup-status-lines.html' %}</div>{% else %}<div data-live-status="integration" data-live-url="{{ status_url }}" role="status" aria-live="polite"{% if pending %} data-live-pending data-live-running{% endif %}>{% if pending %}{% translate "Installing the new key…" as running %}{% include 'stewardship/live-running.html' with message=running %}{% endif %}{% include 'stewardship/integration-summary.html' %}</div>{% endif %}</div>
@@ -46,8 +57,8 @@
 {% if organization %}<p data-parishsoft-organization>{% blocktranslate trimmed %}ParishSoft organization: {{ organization }}{% endblocktranslate %}</p>{% endif %}{{ form.as_div }}
 {% if credential %}
 {{ credential.as_div }}
-{% elif credential_unavailable and not configured %}<p class="notice" id="integration-key-unavailable">{% translate "Setting this up is temporarily unavailable: the part of Stewardship that stores new keys for this integration has not started yet. If this lasts more than a few minutes, ask whoever manages the parish's Stewardship server to check that it is running." %}</p>
-{% elif credential_unavailable %}<p class="notice">{% translate "Replacing the key is temporarily unavailable: the part of Stewardship that stores new keys for this integration has not started yet. You can still change the other settings. If this lasts more than a few minutes, ask whoever manages the parish's Stewardship server to check that it is running." %}</p>{% endif %}
+{% elif credential_unavailable and not configured %}<div class="notice notice-warning" id="integration-key-unavailable"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><p class="notice-body">{% translate "Setting this up is temporarily unavailable: the part of Stewardship that stores new keys for this integration has not started yet. If this lasts more than a few minutes, ask whoever manages the parish's Stewardship server to check that it is running." %}</p></div>
+{% elif credential_unavailable %}<div class="notice notice-warning"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><p class="notice-body">{% translate "Replacing the key is temporarily unavailable: the part of Stewardship that stores new keys for this integration has not started yet. You can still change the other settings. If this lasts more than a few minutes, ask whoever manages the parish's Stewardship server to check that it is running." %}</p></div>{% endif %}
 {% if schedule %}{% include 'stewardship/refresh-schedule-editor.html' %}{% endif %}
 {% if change_gate %}{% translate "Change a setting to save it." as unchanged_hint %}{% endif %}
 {% if target == 'backup' %}<div class="actions">{% button type="submit" name="action" value="preview" aria-describedby="integration-complete-hint" %}{% translate "Save" %}{% endbutton %}{% if drive_in_local %}{# LOCAL reaches Google Drive only with a mail redirect on the normal clock (#1399), so otherwise Test access is shown unavailable, with why, rather than offered and refused (#563). #}{% button type="button" variant="secondary" disabled aria-describedby="backup-test-reason" %}{% translate "Test access" %}{% endbutton %} <span class="help" id="backup-test-reason">{% translate "Test access is not available in this local environment: it reaches Google Drive only with a mail redirect (deploy --mail-redirect) and the normal clock, so its backups stay inside the VM." %}</span>{% elif workspace_configured %}{% button type="submit" name="action" value="test" variant="secondary" aria-describedby="integration-complete-hint" data-review-skip data-change-exempt %}{% translate "Test access" %}{% endbutton %}{% else %}{# Test access signs in as the Google Workspace mailbox, so it is shown unavailable, with why, until that is set up (#563). #}{% button type="button" variant="secondary" disabled aria-describedby="backup-test-reason" %}{% translate "Test access" %}{% endbutton %} <span class="help" id="backup-test-reason">{% translate "Test access needs Google Workspace mail to be set up first: the check signs in as its mailbox user." %} <a href="{% url 'admin:integration_settings' 'google_workspace' %}">{% translate "Set up Google Workspace mail" %}</a></span>{% endif %}{% if change_gate %} <span class="help unchanged-hint" data-unchanged-hint data-idle>{{ unchanged_hint }}</span>{% endif %}</div>
@@ -63,4 +74,5 @@
 {% button type="submit" variant="secondary" %}{% translate "Remove Slack" %}{% endbutton %}{% endif %}</form>{% endif %}
 {% endif %}</div>
 {% blocktranslate asvar review_title %}Review the {{ label }} settings{% endblocktranslate %}{% include "stewardship/components/confirm-dialog.html" with review=True dialog_id="integration-review" title=review_title apply_url=page_url outcome_id="integration-outcome" fallback="integration-form" %}
+</div>
 {% endblock %}

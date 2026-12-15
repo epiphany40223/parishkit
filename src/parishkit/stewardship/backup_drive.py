@@ -183,6 +183,15 @@ class DriveFailure(Exception):
         return self.kind in {"unavailable", "verification"}
 
 
+# What folder_id_from_url says of a value that names no Drive folder. Forms
+# keep room for each in the link field's reserved error line, so the one
+# said there, wrapping on a phone, moves nothing below (UI-R-011).
+NO_FOLDER_LINK = "A Google Drive folder link is required."
+NOT_ON_DRIVE = "Enter a link to a folder on drive.google.com."
+NOT_A_FOLDER = "Enter a link to a Google Drive folder."
+FOLDER_LINK_REFUSALS = (NO_FOLDER_LINK, NOT_ON_DRIVE, NOT_A_FOLDER)
+
+
 def folder_id_from_url(value):
     """Return the folder ID from a Drive folder link (or a bare folder ID).
 
@@ -192,13 +201,13 @@ def folder_id_from_url(value):
     refused so a document link or another site cannot be saved by mistake.
     """
     if type(value) is not str:
-        raise ValueError("A Google Drive folder link is required.")
+        raise ValueError(NO_FOLDER_LINK)
     value = value.strip()
     if FOLDER_ID.fullmatch(value):
         return value
     parts = urlsplit(value)
     if parts.scheme != "https" or parts.hostname != "drive.google.com":
-        raise ValueError("Enter a link to a folder on drive.google.com.")
+        raise ValueError(NOT_ON_DRIVE)
     segments = [segment for segment in parts.path.split("/") if segment]
     candidate = None
     if "folders" in segments and segments.index("folders") + 1 < len(segments):
@@ -206,7 +215,7 @@ def folder_id_from_url(value):
     elif segments == ["open"]:
         candidate = (parse_qs(parts.query).get("id") or [None])[0]
     if candidate is None or not FOLDER_ID.fullmatch(candidate):
-        raise ValueError("Enter a link to a Google Drive folder.")
+        raise ValueError(NOT_A_FOLDER)
     return candidate
 
 

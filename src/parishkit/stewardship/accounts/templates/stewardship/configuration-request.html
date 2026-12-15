@@ -1,8 +1,16 @@
-{% extends 'stewardship/admin-base.html' %}{% load i18n static %}
+{% extends 'stewardship/admin-page.html' %}{% load i18n static %}{% comment %}
+  Change status: a configuration change's live status, from whichever
+  editor confirmed it. A converted page (#3074, the System pages, A8 of
+  #2420): the family look on admin-page.html, which draws the heading; the
+  status panel (configuration-request-status.html), which Create the
+  campaign draws too, keeps its markup and stewardship-parts.css's look, and
+  stewardship-integrations.css spaces the page's parts.
+{% endcomment %}
 {% block title %}{% translate "Change status" %}{% endblock %}
-{% block head %}<script src="{% static 'stewardship/live-status-v1.js' %}" defer></script>{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-integrations.css' %}"><script src="{% static 'stewardship/live-status-v1.js' %}" defer></script>{% endblock %}
+{% block heading %}{% translate "Change status" %}{% endblock %}
 {% block content %}
-<h1>{% translate "Change status" %}</h1>{% include "stewardship/help-control.html" %}
+<div class="change-page">
 {# live-status-v1.js updates this region by itself while the change is pending; the page has no Refresh link (#1586). #}
 <div id="change-status" data-in-place-region>{% include 'stewardship/configuration-request-status.html' %}</div>
 {% comment %}
@@ -18,4 +26,5 @@
   "Return to" leads to the page the change was confirmed on (the same page
   the breadcrumb trail names), or Home when this sign-in does not know it.
 {% endcomment %}<p>{% if admin_chrome.back %}<a href="{{ admin_chrome.back.url }}">{% blocktranslate with page=admin_chrome.back.label %}Return to {{ page }}{% endblocktranslate %}</a>{% else %}<a href="/admin/">{% translate "Administration" %}</a>{% endif %}</p>
+</div>
 {% endblock %}

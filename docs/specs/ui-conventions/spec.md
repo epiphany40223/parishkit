@@ -208,10 +208,20 @@ decided the points below on 2026-12-03 (#2599 and
     every page would lose that width, open or not.
   - A panel closed this way keeps its remembered state below; only an
     explicit close (Escape, Close or the Help control) clears it.
-- Whether the panel is open, and at which topic, is remembered per
-  browser, so the steps stay in view through a task that spans pages. With
-  nothing stored, or with storage missing or refused, the panel is closed.
-  A panel reopened from that memory as a page loads takes no focus.
+- Whether the panel is open is remembered per browser. On another page it
+  opens at that page's own topic, the one its Help control opens. On the
+  same page (a reload, or a save that returns to it), or one with the same
+  topic and section, it opens at the topic it last showed. With nothing
+  stored, or with storage missing or refused, the panel is closed. A panel
+  reopened from that memory as a page loads takes no focus.
+  - Changed 2026-12-15 (Administrator,
+    [#3196](https://github.com/epiphany40223/parishkit/issues/3196)): the
+    panel stayed at the last page's topic, to keep the steps in view through
+    a task that spans pages. It read as a mistake: help for a page the
+    person had left.
+  - A page with no topic, or one whose topic the person may not read, has no
+    Help control and no panel. The remembered state is kept, so the next
+    page that has a topic opens it.
   - Below 60rem a page does not reopen the sheet, which would cover each
     page a person moves to; it opens there only when asked for, and the
     remembered state is kept.
@@ -414,9 +424,13 @@ the specs do, so copies cannot drift:
   the word, shape and colour of [UI-R-022](#buttons-and-status). It looks
   the same in every product and on every page; each caution keeps its own
   words.
-  - Only such a caution takes this look. A note beside an action that says
-    what can still be done, or what stays as it was, is a plain notice, so
-    the warning icon keeps its meaning.
+  - Among notes about an action, only such a caution takes this look. A
+    note beside an action that says what can still be done, or what stays
+    as it was, is a plain notice, so the warning icon keeps its meaning. A
+    refusal that only waiting clears is also the warning notice with the
+    warning icon ([UI-R-025](#buttons-and-status)), drawn by the refusal
+    notice, not by the caution's partial: it says why a request was not
+    done, not what an action will do.
   - A caution said only in some cases (for some chosen rows) is shown or
     hidden before its dialog or region appears, so it never appears or
     vanishes under the pointer ([UI-R-011](#controls-and-saving)).
@@ -426,7 +440,54 @@ the specs do, so copies cannot drift:
   - Added 2026-12-10 by the Administrator
     ([#3050](https://github.com/epiphany40223/parishkit/issues/3050)); on
     2026-12-11 the Administrator added cautions that an action permanently
-    ends something, such as Stewardship's Cancel setup.
+    ends something, such as Stewardship's Cancel setup. Changed 2026-12-14:
+    a temporary refusal shares the look
+    ([#3197](https://github.com/epiphany40223/parishkit/issues/3197)).
+- **UI-R-025 Refusal levels.** A refusal (a request the product will not
+  carry out) is one family notice at the level its HTTP status gives it,
+  the same whether it is drawn as a whole page, beside the control that
+  asked, or in a region the server redraws.
+  - A refusal that only waiting clears (an outage, 503, or too many
+    attempts, 429) is the warning notice with the warning icon and
+    `role="status"`.
+  - Every other refusal (a value to correct, a changed record, a denial, a
+    missing item) is the error notice with the error icon and
+    `role="alert"`.
+  - The word, the icon's shape and the colour agree
+    ([UI-R-022](#buttons-and-status)), and the role agrees with the level,
+    so a screen reader hears a temporary refusal politely and a failure at
+    once. A script that adds a `role="status"` notice to the page also says
+    its words in the page's polite live region, since an added status is
+    not read by itself.
+  - A refusal that must not reveal its reason is one notice for every
+    reason, so it is always the error and its level reveals nothing.
+  - A standing state that a page reads again on every load and poll, such
+    as a task waiting to try again or a refresh that is late, is not a
+    refusal. Its notice takes the level of what it says (a failure is the
+    error, waiting the warning) and keeps its panel's live region,
+    `role="status"`, so a poll does not announce it again as an alert.
+  - **Shared code.** Today the mapping and the notice that draws it are
+    Stewardship's (`parishkit.stewardship.web.refusal_levels` and the
+    template `stewardship/components/refusal-notice.html`). When a second
+    product adopts this rule, they move to the shared `parishkit.ui` app:
+    the mapping as a module of that app, and the notice as a partial in its
+    `templates/parishkit/` beside the
+    [irreversible caution](#family-components), with any script copy of
+    the levels kept equal to the mapping by a test. No product keeps a copy
+    of its own.
+  - **Where it applies.** Stewardship applies it to every Admin error page
+    ([#3100](https://github.com/epiphany40223/parishkit/issues/3100)).
+    Its refusals drawn in place and in page regions follow with
+    [#3186](https://github.com/epiphany40223/parishkit/issues/3186) (pull
+    request [#3201](https://github.com/epiphany40223/parishkit/pull/3201)),
+    and its signed-out refusal and a review dialog's refusal line with
+    [#3198](https://github.com/epiphany40223/parishkit/issues/3198). Its
+    [refusal levels](../stewardship/ui-conventions/spec.md#accessibility-and-client-behavior)
+    name the pages that stand apart. Sync adopts the rule when its work
+    resumes.
+  - Added 2026-12-14 by the Administrator
+    ([#3197](https://github.com/epiphany40223/parishkit/issues/3197)), from
+    Stewardship's #3100.
 
 ### Tables
 

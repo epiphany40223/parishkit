@@ -30,6 +30,8 @@ from .toggletip import (
 
 ORIGIN = "http://help.test"
 KEY = "parishkit-help:/help/"
+# The topic the check page's own Help control opens (help_panel.html).
+OWN = "/help/requests/"
 # Where the panel floats over the page (60rem and wider), and over its
 # controls or, on the widest, clear of them.
 FLOATING = (960, 1366, 1440, 1920)
@@ -319,9 +321,19 @@ class Server:
 
 
 @contextlib.contextmanager
-def opened(browser, *, width=1366, height=800, script="", remember=None, **options):
+def opened(
+    browser,
+    *,
+    width=1366,
+    height=800,
+    script="",
+    remember=None,
+    remembered_on=OWN,
+    **options,
+):
     """The check page in a context of its own, and its server; fails on any
-    page error. ``remember`` is an address the browser already holds."""
+    page error. ``remember`` is an address the browser already holds, from
+    the page whose own topic is ``remembered_on`` (this one)."""
     server = Server()
     server.plan.update(options.pop("plan", {}))
     server.policy = options.pop("policy", True)
@@ -339,9 +351,7 @@ def opened(browser, *, width=1366, height=800, script="", remember=None, **optio
         page.add_init_script(script + PROBE)
         if remember is not None:
             page.goto(f"{ORIGIN}/elsewhere/")
-            page.evaluate(
-                "([key, value]) => localStorage.setItem(key, value)", [KEY, remember]
-            )
+            hold(page, remember, remembered_on)
         page.goto(f"{ORIGIN}/")
         assert page.evaluate("document.documentElement.hasAttribute('data-help-ready')")
         yield page, server
@@ -361,8 +371,23 @@ def is_open(page):
 
 
 def memory(page):
-    """What is remembered: the topic's path and section, or None."""
-    return page.evaluate("(key) => localStorage.getItem(key)", KEY)
+    """What is remembered: the topic's path and section, or None. The page it
+    was opened on is always this one."""
+    value = page.evaluate("(key) => localStorage.getItem(key)", KEY)
+    if value is None:
+        return None
+    address, own = value.split(" ")
+    assert own == OWN
+    return address
+
+
+def hold(page, address, remembered_on=OWN):
+    """The browser holds ``address``, left open on the page whose own topic
+    is ``remembered_on``."""
+    page.evaluate(
+        "([key, value]) => localStorage.setItem(key, value)",
+        [KEY, f"{address} {remembered_on}"],
+    )
 
 
 def focused(page):
@@ -1375,10 +1400,10 @@ def check_what_moves_under_it_closes_it(browser):
 
 
 def check_it_is_remembered(browser):
-    """Open, it opens on the next page at its topic, not the page's own,
-    with no focus taken and nothing said; closing that gives focus to the
-    Help control, Escape too with focus on no control (#2616); and the next
-    page starts closed."""
+    """Open at another topic, it opens there again as its page reloads, with
+    no focus taken and nothing said; closing that gives focus to the Help
+    control, Escape too with focus on no control (#2616); and the next page
+    starts closed."""
     with opened(browser, width=1920) as (page, server):
         ask(page)
         page.locator("[data-help-topic] a", has_text="Limits").click()
@@ -1410,6 +1435,41 @@ def check_it_is_remembered(browser):
             page.wait_for_timeout(200)
             assert not is_open(page)
         assert all(sent.items() >= READ_HEADERS.items() for _, _, sent in server.reads)
+
+
+def check_another_page_opens_at_its_own_topic(browser):
+    """Left open on another page, it opens at this page's own topic, never
+    the other page's, with no focus taken and nothing said (#3196); an
+    address with no page does the same, and a page that comes back as it was
+    left stays at its own topic, reading nothing again."""
+    shown_again = """() => window.dispatchEvent(
+        new PageTransitionEvent('pageshow', {persisted: true}))"""
+    for elsewhere in ("/help/limits/", "/help/requests/#help-requests-stages", ""):
+        with opened(
+            browser, width=1920, remember="/help/limits/", remembered_on=elsewhere
+        ) as (page, server):
+            ready(page)
+            assert is_open(page)
+            assert server.paths() == ["requests"], elsewhere
+            assert heard(page) == []
+            assert page.evaluate("document.activeElement === document.body")
+            # It is this page's now, so the page it was opened on opens at
+            # its own topic too when the person goes back there.
+            assert memory(page) == OWN
+            # Closed here, it stays closed.
+            page.locator("[data-help-close]").click()
+            assert memory(page) is None
+            page.reload()
+            page.wait_for_timeout(200)
+            assert not is_open(page)
+    with opened(browser, width=1920) as (page, server):
+        ask(page)
+        count = len(server.paths())
+        hold(page, "/help/limits/", "/help/limits/")
+        page.evaluate(shown_again)
+        page.wait_for_timeout(200)
+        assert is_open(page)
+        assert len(server.paths()) == count
 
 
 def check_a_remembered_section(browser):
@@ -1495,14 +1555,14 @@ def check_the_back_button(browser):
         new PageTransitionEvent('pageshow', {persisted: true}))"""
     with opened(browser, width=1920) as (page, _):
         ask(page)
-        page.evaluate("(key) => localStorage.setItem(key, '/help/limits/')", KEY)
+        hold(page, "/help/limits/")
         page.evaluate(shown_again)
         ready(page, "Limits help")
         assert is_open(page)
         page.evaluate("(key) => localStorage.removeItem(key)", KEY)
         page.evaluate(shown_again)
         assert not is_open(page)
-        page.evaluate("(key) => localStorage.setItem(key, '/help/limits/')", KEY)
+        hold(page, "/help/limits/")
         # Nothing changed: focus in it stays, and nothing is read again.
         ask(page, "#several-help")
         count = len(page.evaluate("performance.getEntriesByType('resource')"))
@@ -1512,7 +1572,7 @@ def check_the_back_button(browser):
         assert count == len(page.evaluate("performance.getEntriesByType('resource')"))
         page.keyboard.press("Escape")
         assert focused(page) == "several-help"
-        page.evaluate("(key) => localStorage.setItem(key, '/help/limits/')", KEY)
+        hold(page, "/help/limits/")
         # An ordinary load's own event changes nothing.
         page.evaluate("window.dispatchEvent(new PageTransitionEvent('pageshow'))")
         assert not is_open(page)
@@ -2101,6 +2161,7 @@ CHECKS = (
     check_the_window_left_and_come_back_to,
     check_what_moves_under_it_closes_it,
     check_it_is_remembered,
+    check_another_page_opens_at_its_own_topic,
     check_a_remembered_section,
     check_no_storage_means_closed,
     check_not_reopened_over_focus,
