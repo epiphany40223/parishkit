@@ -282,6 +282,10 @@ NOT_SYNC_SHARED = {
     # change can break it; Sync's process starts are checked by Sync's own
     # rules (#2672).
     "tests/test_child_start.py",
+    # It names Sync paths only as made-up git output, to check that
+    # pr_ready's behind-main warning leaves Sync-only changes out (#3211);
+    # it reads no Sync file, so no Sync-only change can break it.
+    "tests/test_ci_pr_ready.py",
 }
 
 
