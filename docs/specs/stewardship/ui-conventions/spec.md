@@ -1442,8 +1442,10 @@ confirmation dialog shows a refusal below its buttons
 scrollbar's space and every "i" toggletip opens a floating bubble that moves
 nothing ([page help](#page-help)); `data-complete-hint="reserve"`
 on a complete-gate hint keeps its one line's height while empty instead of
-hiding it (#959); a field that a choice makes inapplicable stays in
-place, greyed, rather than disappearing, through `data-enabled-when` (#959)
+hiding it (#959); a table's notice that an in-place answer adds or drops
+sits below its upper navigator, in a `data-grow-only` slot that keeps its
+room until the page next loads ([Admin tables](#admin-tables), #3134); a
+field that a choice makes inapplicable stays in place, greyed, rather than disappearing, through `data-enabled-when` (#959)
 or `data-locked-when` (open #957) ([conditional
 fields](#conditional-fields)); each Admin status count at the top of the page
 (Background work, Families on the form now; in the header before
@@ -5587,6 +5589,35 @@ branch of its own for it.
 - When the paging control that had focus is gone after an in-place change,
   focus goes to the table's own scroll region, or to the table's in-place
   region where it has none, without scrolling.
+
+A notice about the table that an in-place answer can add or drop (System
+logs' paging limit and its note that a followed link's days are in another
+time zone; Sent mail's bulk result) sits directly below the upper navigator,
+inside the table's in-place region, never above the navigator, so a press on
+the navigator never moves it ([no layout shift](#no-layout-shift)). Its slot
+is marked `data-grow-only`: when an answer drops the notice, `ui-v1.js` keeps
+the slot's room until the page next loads, so the headings and rows below
+don't rise under the pointer either. The marker works only when:
+
+- the slot is drawn, with the same `id`, in every answer, empty when there
+  is no notice, inside a swapped in-place region (not the region itself and
+  not a `data-table-sync` part), since a slot drawn only with its notice has
+  no fresh copy to hold; and
+- no child's outer margin leaves the slot at its top or bottom edge, since
+  only the slot's own box is kept (the converted base's
+  `stewardship-parts.css` sets the first and last shown child flush; the
+  parts around the slot give the gaps).
+
+A notice that only a page load can change needs neither
+([#3134](https://github.com/epiphany40223/parishkit/issues/3134)).
+
+- Rejected: reserving the notices' room on every visit, two lines of blank
+  space for notices that are rare; and putting them after the table, where
+  a reader paging from the upper navigator would not see them.
+- Rejected: measuring the kept room again on a resize. The room is kept in
+  pixels, so a wider window or a phone turned sideways keeps the narrower
+  width's taller room until the page loads, a blank band but never a shift
+  (the navigator's kept height has the same trade-off).
 
 Column headings sort the table on the server. Each sortable heading is a
 control that sorts by that column; choosing the sorted column again reverses

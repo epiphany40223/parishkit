@@ -350,6 +350,13 @@ def components(context, admin):
         ),
     ):
         result[path] = ("text/html", live(LogQuery.parse(parameters), found))
+    # A first page with a Next, and the last page paging reaches as Next's
+    # in-place answer: the paging limit's notice comes with it (#3134).
+    result["/logs-live-long"] = ("text/html", live(shown, rows, total=120))
+    result["/logs-live-depth"] = (
+        "text/html",
+        live(shown, rows, number=2, total=120, depth_limited=True),
+    )
 
     # Filters the server refused at a field (#1332), as the view draws them:
     # the values sent in the form, the error at the field, and the entries
@@ -396,12 +403,14 @@ def components(context, admin):
         "text/html",
         refused("actor", replace(shown, actor='"><script>window.__pwned = 1</script>')),
     )
-    # A followed link whose days were applied in Tokyo (#536).
+    # A followed link whose days were applied in Tokyo (#536), the first
+    # page of several, so its navigator has controls to press (#3134).
     result["/logs-linked-tokyo"] = (
         "text/html",
         live(
             LogQuery.parse({"start": "2026-09-01", "zone": "Asia/Tokyo"}),
             rows,
+            total=30,
             linked=True,
         ),
     )

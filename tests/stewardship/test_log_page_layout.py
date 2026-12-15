@@ -69,11 +69,20 @@ def _audit():
     return row
 
 
-def _render(query=None, rows=None, *, linked=False, open_changes=False, request=None):
+def _render(
+    query=None,
+    rows=None,
+    *,
+    linked=False,
+    depth_limited=False,
+    open_changes=False,
+    request=None,
+):
     """Render the page from the production context builder.
 
-    ``open_changes`` is what the view adds: whether the reader may open a
-    live end-date change's Change status (#2874). ``request`` carries the
+    ``depth_limited`` draws the last page paging reaches. ``open_changes``
+    is what the view adds: whether the reader may open a live end-date
+    change's Change status (#2874). ``request`` carries the
     reader's admitted principal, which decides whether a user's name links
     to their Timeline.
     """
@@ -93,6 +102,7 @@ def _render(query=None, rows=None, *, linked=False, open_changes=False, request=
                 query or LogQuery(), rows, through=NOW, action="/admin/system/logs/"
             ),
             linked=linked,
+            depth_limited=depth_limited,
         )
         | {"open_changes": open_changes, "request": request},
     )
@@ -461,6 +471,26 @@ def test_a_followed_links_zone_is_noted_for_the_script_to_show():
     assert note and note.group(1) == "Asia/Tokyo"
     assert "data-link-zone" not in _render(query)
     assert "data-link-zone" not in _render(LogQuery.parse({"text": "x"}), linked=True)
+
+
+def test_the_table_notices_sit_below_the_upper_navigator():
+    """The paging limit's and a followed link's other-zone notices come and
+    go with in-place answers (#3134), so they sit in the table's region after
+    its upper navigator and before the table, never above the navigator
+    (UI-R-011), in the slot whose room ui-v1.js keeps (data-grow-only)."""
+    slot = '<div id="log-table-notices" data-grow-only>'
+    query = LogQuery.parse({"start": "2026-09-01", "zone": "Asia/Tokyo"})
+    html = _render(query, linked=True, depth_limited=True)
+    region = html.index('<div id="table" data-table-region>')
+    places = [
+        region,
+        html.index('class="table-nav"', region),
+        html.index(slot),
+        html.index("data-depth-limited"),
+        html.index("data-link-zone="),
+        html.index('<div class="table-scroll"', region),
+    ]
+    assert places == sorted(places)
 
 
 def test_search_gates_apply_and_ministry_is_chosen_by_name():

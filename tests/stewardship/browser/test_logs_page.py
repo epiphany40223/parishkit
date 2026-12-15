@@ -66,6 +66,7 @@ LAYOUT = """() => {
     .filter((el) => !el.closest('.visually-hidden'))
     .filter((el) => box(el).right > box(panel).right - 8).map(name);
   const header = document.querySelector('main .page-header');
+  const notices = shown('#log-table-notices > .notice');
   const apart = shown('main .page .notice-info, main .page .log-refusal')
     .filter((n) => {
       const icon = n.querySelector(':scope > .icon');
@@ -78,8 +79,13 @@ LAYOUT = """() => {
       .map((el) => [el.previousElementSibling, el]),
     ...shown('#log-zone-help')
       .map((el) => [document.querySelector('.log-fields [type=submit]'), el]),
-    ...shown('#log-link > .notice, #log-depth-notice > .notice')
-      .map((el) => [document.querySelector('#log-link > .help'), el]),
+    // The paging limit's and the other zone's notices sit under the upper
+    // navigator (#3134), each clear of the part above it and of the table.
+    ...notices.map((el, i) => [
+      i ? notices[i - 1] : document.querySelector('#table .table-nav'), el,
+    ]),
+    ...notices.slice(-1)
+      .map((el) => [el, document.querySelector('#table .table-scroll')]),
   ];
   return {
     classic: [...document.styleSheets].some((s) => /ui-v1\\.css/.test(s.href || '')),

@@ -14,7 +14,7 @@ import pytest
 from .log_components import LIVE
 from .test_in_place import MARK, MARKED, VIEWPORT, count_requests, scroll_below
 from .test_system_logs import TABLE_TOP, posted
-from .waits import eventually, has_text, visible
+from .waits import eventually, has_count, has_text, visible
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -240,6 +240,59 @@ def test_a_followed_links_other_zone_is_noted(
             assert note.is_hidden()
     finally:
         context.close()
+
+
+# The upper navigator, and where it and the Time heading sit in the
+# viewport.
+UPPER = "#table > .table-nav:first-child"
+PLACES = f"""() => [
+    document.querySelector("{UPPER}").getBoundingClientRect().top,
+    document.querySelector("#table thead").getBoundingClientRect().top,
+]"""
+
+
+@pytest.mark.parametrize("width", [320, 1366])
+def test_the_paging_limit_notice_comes_below_the_navigator(
+    page, component_origin, width
+):
+    """Next onto the last page paging reaches adds the paging limit's notice
+    (#3134) below the upper navigator, never above it, so Next stays under
+    the pointer (UI-R-011); the table below makes room for it."""
+    page.set_viewport_size({"width": width, "height": 800})
+    page.goto(component_origin + "/logs-live-long")
+    page.evaluate(MARK)
+    answer_with(page, component_origin, "/logs-live-depth")
+    scroll_below(page, UPPER)
+    before = page.evaluate(PLACES)
+    page.locator(f"{UPPER} [data-table-next]").click()
+    visible(page.locator("#table [data-depth-limited]"))
+    after = page.evaluate(PLACES)
+    assert page.evaluate(MARKED) == "kept"
+    assert after[0] == pytest.approx(before[0], abs=0.5)
+    assert after[1] > before[1] + 20
+
+
+@pytest.mark.parametrize("width", [320, 1366])
+def test_the_other_zone_notice_leaves_without_moving_the_table(
+    page, component_origin, width
+):
+    """A followed link's other-zone notice goes with any in-place answer,
+    here a new Rows per page (#3134). It sits below the upper navigator, and
+    its slot keeps its room until the page loads again, so neither the
+    navigator nor the sort heading below it moves (UI-R-011)."""
+    page.set_viewport_size({"width": width, "height": 800})
+    page.goto(component_origin + "/logs-linked-tokyo")
+    note = page.locator("#table [data-link-zone]")
+    visible(note)
+    page.evaluate(MARK)
+    answer_with(page, component_origin, LIVE)
+    scroll_below(page, UPPER)
+    before = page.evaluate(PLACES)
+    page.locator(f"{UPPER} select[data-page-size]").select_option("50")
+    has_count(note, 0)
+    after = page.evaluate(PLACES)
+    assert page.evaluate(MARKED) == "kept"
+    assert after == pytest.approx(before, abs=0.5)
 
 
 # Where each filter control sits, so a choice that moved anything shows.

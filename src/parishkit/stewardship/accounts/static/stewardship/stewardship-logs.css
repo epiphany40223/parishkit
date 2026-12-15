@@ -64,7 +64,6 @@
 /* ---- The link to these filters, and the notices ---------------------------- */
 
 #log-link { margin-top: var(--s2); }
-:is(#log-link, #log-depth-notice) > .notice { margin-top: var(--s3); }
 .log-refusal { margin-bottom: var(--s4); }
 .log-refusal p + p { margin-top: var(--s2); }
 

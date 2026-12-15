@@ -237,6 +237,13 @@ fieldset.schedule-series:has(input[type=radio][aria-invalid="true"]) { border-co
    page's sheet (#3183). */
 .notice-body > .table-scroll:last-child,
 .notice-body > :last-child > .table-scroll:last-child { margin-bottom: 0; }
+/* A grow-only slot (data-grow-only, ui-v1.js; ui-conventions "Admin
+   tables", #3134) keeps its border box's height when an in-place answer
+   empties it. A margin that left it at its top or bottom edge would not be
+   kept, so the first and last parts it shows sit flush with its edges, and
+   the parts around it give the gaps. An empty slot is no gap of its own. */
+[data-grow-only] > :nth-child(1 of :not([hidden])) { margin-top: 0; }
+[data-grow-only] > :nth-last-child(1 of :not([hidden])) { margin-bottom: 0; }
 .data-table { width: 100%; border-collapse: collapse; font-size: var(--text-md); font-variant-numeric: tabular-nums; }
 .data-table caption { padding: var(--s2) var(--s4); font-size: var(--text-base); font-weight: 600; text-align: start; }
 .data-table :is(th, td) { padding: .6rem var(--s4); border-bottom: 1px solid var(--border); text-align: start; vertical-align: middle; }

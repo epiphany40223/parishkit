@@ -8898,7 +8898,10 @@ digest (never the note), and the note is posted again beside it and must
 match; it also lists the emails skipped so far, which are counted again but
 not retried, so skipped emails never fill a later batch, and it expires
 when the original preview would. The notice belongs to Apply's answer, so
-a later sort, page or filter redraws the table without it. Every
+a later sort, page or filter redraws the table without it, and its room
+stays until the page next loads, so the headings and rows don't rise under
+the pointer (#3134,
+[Admin tables](../ui-conventions/spec.md#admin-tables)). Every
 application that attempted an email records one `delivery_bulk_resolved`
 audit event with the number resolved and the number previewed. An
 expired, altered or another Administrator's preview is refused in the
@@ -14119,7 +14122,10 @@ Only Admins access the combined log screen. It supports:
   filters" with only those filters, and after each in-place answer the
   address bar shows it, so a bookmark or reload keeps them. A link's days
   stay in the zone it was made in, and the page says so when that is not the
-  browser's zone; applying the filters again uses the browser's zone;
+  browser's zone, in a notice under the upper navigator that the next
+  in-place answer removes
+  ([Admin tables](../ui-conventions/spec.md#admin-tables), #3134); applying
+  the filters again uses the browser's zone;
 - before/after detail for audit events;
 - a plain-language explanation beside each entry's stored type. Every type the
   application defines has one (a guard test enforces it for the audit and
@@ -14198,7 +14204,9 @@ Only Admins access the combined log screen. It supports:
   stored; and Related and Recorded detail are not single values. None of
   them sort. The count stops at 10,000 entries per log, and paging reaches at
   most 10,000 entries deep in either order; past that the page suggests a
-  narrower date range or the other order; and
+  narrower date range or the other order, in a notice under the upper
+  navigator ([Admin tables](../ui-conventions/spec.md#admin-tables), #3134);
+  and
 - CSV, XLSX or JSON Lines export of the filtered result (below).
 
 Ministry filtering offers each Ministry of the current ParishSoft catalog by
