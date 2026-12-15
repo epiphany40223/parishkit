@@ -537,6 +537,32 @@ def test_the_commit_message_check_runs_only_validate(cached_closure):
     assert {affected.product_of(path) for path in changed} == {"infrastructure"}
 
 
+@pytest.mark.parametrize("product", affected.PRODUCTS)
+def test_a_release_pull_request_runs_no_heavy_group(cached_closure, product):
+    """A Release Please pull request (#3241) changes a version file, the
+    manifest and a changelog: validate's whole non-database suite checks
+    them, and compose-core builds Stewardship's image at its new version.
+    Beside any other change, that change decides. Both classifiers name the
+    same files."""
+    assert affected.RELEASE_FILES == paths.RELEASE_FILES
+    changed = [
+        ".release-please-manifest.json",
+        f"src/parishkit/{product}/version.py",
+        f"docs/changelog/{product}.md",
+    ]
+    assert affected.decide_paths(changed, ROOT) == {
+        **pinned.NONE,
+        "compose": product == "stewardship",
+        "stewardship": True,
+        **dict.fromkeys(SYNC_OUTPUTS, False),
+    }
+    # The version file alone, which is Sync's own path for Sync, is checked.
+    alone = affected.decide_paths([f"src/parishkit/{product}/version.py"], ROOT)
+    assert alone["stewardship"] is True and not any(alone[o] for o in SYNC_OUTPUTS)
+    both = affected.decide_paths([*changed, "pyproject.toml"], ROOT)
+    assert both == dict.fromkeys(affected.OUTPUTS, True)
+
+
 def no_stewardship_groups(changed, root):
     """A Stewardship classification that never runs a group: these tests
     judge Sync's outputs only."""

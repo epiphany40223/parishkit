@@ -176,27 +176,27 @@ def test_release_yml_is_untouched_by_sync():
 
 
 def test_every_github_release_is_not_marked_latest(workflow):
-    """Latest stays Stewardship's: each gh release create or edit passes
-    --latest=false (a re-run edits the existing release)."""
+    """Latest stays Stewardship's: the one call that publishes the draft
+    passes --latest=false (tests/test_release_please.py runs the step)."""
     script = steps(workflow["jobs"]["release"])["Publish the GitHub Release"]["run"]
-    calls = re.findall(r"gh release (?:create|edit)[^\n]*", script)
-    assert len(calls) == 2
-    for call in calls:
-        assert "--latest=false" in call
+    (call,) = re.findall(r"gh release (?:create|edit)(?:.*\\\n)*.*", script)
+    assert "--draft=false --latest=false" in call
 
 
 def test_the_release_validates_tag_version_and_evidence(workflow):
-    """An annotated sync-v tag equal to version.py's VERSION on main; locks
+    """A sync-v tag equal to version.py's VERSION on main; locks
     that match CI's; Sync's full-CI evidence through release_evidence.py
     wait; and the re-checks release.yml runs when the evidence tree
     differs."""
     validate = steps(workflow["jobs"]["validate"])
     what = validate["Identify the release"]["run"]
-    assert 'git cat-file -t "${GITHUB_REF_NAME}")" != tag' in what
     # A tag moved after the push must not have later jobs ship other files.
     assert 'test "${commit}" != "${GITHUB_SHA}"' in what
     assert 'test "$(git rev-parse HEAD)" != "${GITHUB_SHA}"' in what
     assert '"${prefix}${version}"' in what and "SYNC_TAG_PREFIX" in what
+    # version.py held 0.1.0 before any release, so the manifest must agree.
+    assert '.release-please-manifest.json"))["src/parishkit"]' in what
+    assert 'test "${released}" != "${version}"' in what
     assert "merge-base --is-ancestor" in what
     assert validate["Require Sync's locks to match what CI installed"]["run"] == (
         "python deploy/sync/release_check.py locks"

@@ -1,0 +1,32 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/v17.12.0/schemas/config.json",
+  "bootstrap-sha": "642469d7d79b1854ec259bb1a49328a77ac71577",
+  "commit-search-depth": 1000,
+  "always-update": true,
+  "release-type": "simple",
+  "separate-pull-requests": true,
+  "pull-request-title-pattern": "chore(release): release${component} ${version}",
+  "signoff": "parishkit-release-please[bot] <369558940+parishkit-release-please[bot]@users.noreply.github.com>",
+  "include-component-in-tag": true,
+  "draft": true,
+  "force-tag-creation": true,
+  "packages": {
+    ".": {
+      "component": "stewardship",
+      "changelog-path": "docs/changelog/stewardship.md",
+      "extra-files": [
+        {
+          "type": "generic",
+          "path": "src/parishkit/stewardship/version.py"
+        }
+      ],
+      "exclude-paths": [
+        ".github",
+        "deploy/sync",
+        "docs",
+        "src/parishkit/sync",
+        "tests"
+      ]
+    }
+  }
+}

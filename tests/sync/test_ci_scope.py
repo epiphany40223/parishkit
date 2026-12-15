@@ -265,6 +265,11 @@ NOT_SYNC_SHARED = {
     # that breaks one merges green until then. Accepted, since the file
     # cannot run under Sync's settings.
     "tests/test_ci_affected.py",
+    # It checks Sync's version file, which Release Please changes (#3241). A
+    # change to that file always runs Stewardship's validate steps, which
+    # run this test (test_ci_affected.py checks), and Sync's release runs it
+    # too; what else it reads is infrastructure, which runs them as well.
+    "tests/test_release_please.py",
     # It names parishkit.sync only to check that nothing it uploads with
     # imports it.
     "tests/test_upload.py",

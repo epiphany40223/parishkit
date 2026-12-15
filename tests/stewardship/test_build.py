@@ -185,7 +185,7 @@ def test_dev_extra_includes_runtime_extras_without_duplicating_dependencies():
         ("ci.yml", "validate"),
         ("ci.yml", "stewardship-compose-core"),
         ("ci.yml", "stewardship-operational"),
-        ("release.yml", "validate-build"),
+        ("release.yml", "validate"),
     ],
 )
 def test_ci_installs_locked_backend_before_editable_project(workflow, job):
@@ -218,7 +218,7 @@ def test_release_build_uses_installed_locked_tools():
     definition = yaml.safe_load((ROOT / ".github/workflows/release.yml").read_text())
     build = next(
         step
-        for step in definition["jobs"]["validate-build"]["steps"]
+        for step in definition["jobs"]["validate"]["steps"]
         if step.get("name") == "Build artifacts"
     )
     assert build["run"] == "python -m build --no-isolation"
@@ -237,16 +237,17 @@ def test_release_runs_only_for_scoped_stewardship_tags(tmp_path):
 
     Only the scoped prefix triggers a release, so the old vX.Y.Z tags (and a
     second tag for one version) can never start a run; the tag must match
-    the committed version under that prefix; the notes and the image get the
-    bare version. release.sh and tools/release_tags.py name the same prefix.
+    the committed version under that prefix; the image gets the bare
+    version. release.sh and tools/release_tags.py name the same prefix.
     """
     release = yaml.safe_load((ROOT / ".github/workflows/release.yml").read_text())
     # PyYAML reads the bare `on:` key as the boolean true.
     assert release[True] == {"push": {"tags": ["stewardship-v*"]}}
-    check = release_step("validate-build", "Validate release tag")["run"]
-    assert 'test "stewardship-v${version}" = "${GITHUB_REF_NAME}"' in check
-    notes = release_step("validate-build", "Generate release notes")["run"]
-    assert '--version "${GITHUB_REF_NAME#stewardship-v}"' in notes
+    # tests/test_release_please.py runs it.
+    check = release_step("check-tag", "Validate release tag")["run"]
+    assert 'test "stewardship-v${version}" != "${GITHUB_REF_NAME}"' in check
+    assert 'run_path("src/parishkit/stewardship/version.py")["VERSION"]' in check
+    assert 'merge-base --is-ancestor "${release_commit}" origin/main' in check
     name = release_step("publish-image", "Name the image")["run"]
     output = tmp_path / "output"
     result = subprocess.run(
@@ -284,7 +285,7 @@ def release_gate():
     release = yaml.safe_load((ROOT / ".github/workflows/release.yml").read_text())
     (gate,) = [
         step
-        for step in release["jobs"]["validate-build"]["steps"]
+        for step in release["jobs"]["validate"]["steps"]
         if step.get("name") == GATE
     ]
     return gate
@@ -349,7 +350,7 @@ def test_release_requires_full_ci_of_the_release_tree_before_build():
         else:
             # Every other job is skipped on a push to main.
             assert skipped_on_push(condition), name
-    job = release["jobs"]["validate-build"]
+    job = release["jobs"]["validate"]
     assert "services" not in job
     assert job["permissions"] == {"actions": "read", "contents": "read"}
     steps = job["steps"]
@@ -357,12 +358,18 @@ def test_release_requires_full_ci_of_the_release_tree_before_build():
     checkout = steps[names.index("Check out repository")]
     # The evidence commit is diffed against the tag, so history is needed.
     assert checkout["with"]["fetch-depth"] == 0
-    tag = steps[names.index("Validate release tag")]
+    # The tag was checked, and a full run started when none covered it, in a
+    # job of its own first (tests/test_release_please.py runs its steps).
+    assert job["needs"] == "check-tag"
+    first = release["jobs"]["check-tag"]
+    assert first["outputs"] == {"commit": "${{ steps.tag.outputs.commit }}"}
+    assert first["steps"][0]["with"]["fetch-depth"] == 0
+    tag = release_step("check-tag", "Validate release tag")
     assert tag["id"] == "tag"
     assert 'echo "commit=${release_commit}" >> "$GITHUB_OUTPUT"' in tag["run"]
     gate = steps[names.index(GATE)]
     assert gate["id"] == "evidence"
-    assert gate["env"]["RELEASE_COMMIT"] == "${{ steps.tag.outputs.commit }}"
+    assert gate["env"]["RELEASE_COMMIT"] == "${{ needs.check-tag.outputs.commit }}"
     # The workflow asks the shared rule itself; release.sh is not trusted.
     assert "python tools/stewardship-ops/release_evidence.py select" in gate["run"]
     assert '--commit "${RELEASE_COMMIT}"' in gate["run"]
@@ -378,23 +385,21 @@ def test_release_requires_full_ci_of_the_release_tree_before_build():
     )
     assert "release_evidence.py docs-tests" in docs["run"]
     assert "python -m pytest ${docs_tests}" in docs["run"]
-    assert (
-        names.index(GATE) < names.index(docs["name"]) < names.index("Build artifacts")
-    )
+    assert names.index(GATE) < names.index(docs["name"])
     # Another product's changed paths are re-checked on the tagged tree
-    # (#2208), after the documentation and before anything is built.
+    # (#2208), after the documentation and before any image is built.
     again = steps[names.index("Re-check the tagged tree for another product's changes")]
     assert again["id"] == "recheck"
     assert again["if"] == docs["if"]
     assert again["env"] == {
         "EVIDENCE_COMMIT": "${{ steps.evidence.outputs.commit }}",
-        "RELEASE_COMMIT": "${{ steps.tag.outputs.commit }}",
+        "RELEASE_COMMIT": "${{ needs.check-tag.outputs.commit }}",
     }
     assert "python tools/stewardship-ops/release_evidence.py recheck" in again["run"]
     assert (
         names.index(docs["name"])
         < names.index(again["name"])
-        < names.index("Build artifacts")
+        < names.index("Generate release notes")
     )
     notes = steps[names.index("Generate release notes")]
     assert notes["env"]["DOCS_CHECKS"] == "${{ steps.docs.outputs.checks }}"
@@ -402,12 +407,7 @@ def test_release_requires_full_ci_of_the_release_tree_before_build():
     assert notes["env"]["EVIDENCE_RUN"] == "${{ steps.evidence.outputs.run }}"
     assert notes["env"]["EVIDENCE_COMMIT"] == "${{ steps.evidence.outputs.commit }}"
     assert "Release evidence: full CI run" in notes["run"]
-    assert (
-        names.index("Validate release tag")
-        < names.index(GATE)
-        < names.index("Build artifacts")
-        < names.index("Generate release notes")
-    )
+    assert names.index(GATE) < names.index("Generate release notes")
 
 
 @pytest.mark.parametrize(
@@ -421,6 +421,13 @@ def test_release_requires_full_ci_of_the_release_tree_before_build():
         ("77\tcompleted\tfailure\tabc000\t0", 1, "did not pass (failure)"),
         ("77\tcompleted\tcancelled\tabc000\t0", 1, "did not pass (cancelled)"),
         ("77\tunreadable\tsuccess\tabc000\t0", 1, "cannot be fetched"),
+        # The wait ended before a long run did: the version is still good.
+        (
+            "77\tin_progress\t-\tabc000\t0",
+            1,
+            "re-run this release's failed jobs (gh run rerun 99 --failed). "
+            "The version is not spent.",
+        ),
     ],
 )
 def test_release_gate_acts_on_the_deciding_run(tmp_path, selection, code, message):
@@ -443,6 +450,7 @@ def test_release_gate_acts_on_the_deciding_run(tmp_path, selection, code, messag
         env={
             "PATH": os.environ["PATH"],
             "FAKE_SELECTION": selection,
+            "GITHUB_RUN_ID": "99",
             "GH_CALL": str(tmp_path / "gh-call"),
             "RELEASE_COMMIT": "abc123",
             "GITHUB_REPOSITORY": "owner/repository",
@@ -503,7 +511,7 @@ def test_release_notes_name_a_re_run_evidence_attempt(tmp_path):
     release = yaml.safe_load((ROOT / ".github/workflows/release.yml").read_text())
     (notes,) = [
         step
-        for step in release["jobs"]["validate-build"]["steps"]
+        for step in release["jobs"]["validate"]["steps"]
         if step.get("name") == "Generate release notes"
     ]
     assert notes["env"]["EVIDENCE_ATTEMPT"] == "${{ steps.evidence.outputs.attempt }}"
@@ -514,9 +522,8 @@ def test_release_notes_name_a_re_run_evidence_attempt(tmp_path):
         ("1", "failure", False),
         ("1", "unknown", False),
     ):
-        (tmp_path / "RELEASE_NOTES.md").write_text("Notes.\n")
         result = subprocess.run(
-            ["bash", "-e", "-c", notes["run"]],
+            ["bash", "-e", "-c", NO_MISSED + notes["run"]],
             cwd=tmp_path,
             env={
                 "PATH": os.environ["PATH"],
@@ -538,10 +545,11 @@ def test_release_notes_name_a_re_run_evidence_attempt(tmp_path):
         assert ("passed on attempt 2" in text) == named
         # A run forgiven for another product's jobs says so (#2208).
         assert ("jobs owned by another product failed" in text) == (own == "failure")
-        # The distributions carry Sync; only the image leaves it out (#2208).
-        assert "including the parishkit.sync package" in text
 
 
+# The notes step asks release_please.py first what the changelog misses
+# (tests/test_release_please.py); here, nothing.
+NO_MISSED = "python() { :; }\n"
 WARNING = (
     "Sync's fast tests failed on this tag; the wheel and sdist's "
     "parishkit.sync may be broken"
@@ -575,7 +583,7 @@ def test_release_recheck_step_records_what_ran_or_fails(
     inner ones (so a hung call is named first), and the job's covers it.
     """
     step = release_step(
-        "validate-build", "Re-check the tagged tree for another product's changes"
+        "validate", "Re-check the tagged tree for another product's changes"
     )
     assert step["timeout-minutes"] == 65
     calls = tmp_path / "calls"
@@ -616,19 +624,21 @@ def test_release_recheck_step_records_what_ran_or_fails(
 def test_release_long_steps_have_their_own_limits():
     """Each long step ends as a named step timeout, inside the job's limit.
 
-    The evidence wait (80 polls with bounded calls), the documentation
-    checks and the re-check each have one; the job's covers them all plus
-    checkout, installation and the build.
+    The evidence wait (160 polls with bounded calls, since a release starts
+    its own full run, #3241), the documentation checks and the re-check each
+    have one; the job's covers them all plus checkout and installation,
+    within GitHub's six hours for a job.
     """
     release = yaml.safe_load((ROOT / ".github/workflows/release.yml").read_text())
-    job = release["jobs"]["validate-build"]
+    job = release["jobs"]["validate"]
     steps = {step.get("id"): step for step in job["steps"] if step.get("id")}
     limits = {
         name: steps[name]["timeout-minutes"] for name in ("evidence", "docs", "recheck")
     }
-    assert limits == {"evidence": 105, "docs": 30, "recheck": 65}
-    # About 15 minutes for checkout, installation and the build.
-    assert job["timeout-minutes"] >= sum(limits.values()) + 15
+    assert limits == {"evidence": 210, "docs": 30, "recheck": 65}
+    assert "for attempt in $(seq 1 160); do" in steps["evidence"]["run"]
+    # About 15 minutes for checkout and installation.
+    assert 360 > job["timeout-minutes"] >= sum(limits.values()) + 15
 
 
 def test_release_notes_name_rechecks_only_when_some_ran(tmp_path):
@@ -636,15 +646,14 @@ def test_release_notes_name_rechecks_only_when_some_ran(tmp_path):
 
     A warning (another product's fast tests failed) gets its own line.
     """
-    notes = release_step("validate-build", "Generate release notes")
+    notes = release_step("validate", "Generate release notes")
     for checks, warning in (
         ("", ""),
         ("ruff check .; pytest tests", ""),
         ("ruff check .; pytest tests", WARNING),
     ):
-        (tmp_path / "RELEASE_NOTES.md").write_text("Notes.\n")
         ran = subprocess.run(
-            ["bash", "-e", "-c", notes["run"]],
+            ["bash", "-e", "-c", NO_MISSED + notes["run"]],
             cwd=tmp_path,
             env={
                 "PATH": os.environ["PATH"],
@@ -960,15 +969,18 @@ def test_main_check_covers_each_product(tmp_path, stewardship, sync, code, messa
     assert asked == ["stewardship abc", "sync abc"]
 
 
-def test_main_evidence_passes_shellcheck():
-    """main-evidence.sh passes shellcheck at default severity, as ops scripts do."""
-    assert subprocess.run(["bash", "-n", str(MAIN_EVIDENCE)]).returncode == 0
+@pytest.mark.parametrize("name", ["main-evidence.sh", "release-unpublished.sh"])
+def test_the_workflows_scripts_pass_shellcheck(name):
+    """Each passes shellcheck at default severity, as ops scripts do."""
+    script = MAIN_EVIDENCE.with_name(name)
+    assert os.access(script, os.X_OK)
+    assert subprocess.run(["bash", "-n", str(script)]).returncode == 0
     if shutil.which("shellcheck") is None:
         if os.environ.get("GITHUB_ACTIONS") == "true":
             pytest.fail("the CI runner lacks shellcheck")
         pytest.skip("shellcheck is not installed")
     result = subprocess.run(
-        ["shellcheck", "-s", "bash", str(MAIN_EVIDENCE)],
+        ["shellcheck", "-s", "bash", str(script)],
         capture_output=True,
         text=True,
     )
