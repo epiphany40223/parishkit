@@ -960,15 +960,20 @@ def test_welcome_order_banner_notice_family_icon(
     # readers hear it even though it sits above the focus.
     welcome_heading = page.locator('[data-page="intro"] h1')
     if submitted:
+        # In Testing the banner's words come first, on this first load only
+        # (#3115, test_family_notices.py).
         expect(welcome_heading).to_have_attribute(
-            "aria-describedby", "family-last-submitted"
+            "aria-describedby",
+            ("family-testing-text " if testing else "") + "family-last-submitted",
         )
         expect(welcome_heading).to_be_focused()
         expect(welcome_heading).to_have_accessible_description(
             re.compile("You last submitted your renewal")
         )
     else:
-        assert welcome_heading.get_attribute("aria-describedby") is None
+        assert welcome_heading.get_attribute("aria-describedby") == (
+            "family-testing-text" if testing else None
+        )
     # The notice belongs to the Welcome page only.
     next_page(page)
     expect(page.locator(".family-submitted")).to_be_hidden()

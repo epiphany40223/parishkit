@@ -1918,7 +1918,10 @@ follows the [Testing banner](../parishioner-portal/spec.md#testing-mode)'s
 rules: an icon beside its words, never colour alone, on every step, Review,
 the thank-you page and the form's status screens. It is an information
 notice, not a warning, and sits directly under the Testing banner when both
-show. The server draws it, and the ended screen's words for Staff, when the
+show, in the region they share, heard once by a screen reader as the
+[Testing mode](../parishioner-portal/spec.md#testing-mode) section says
+([#3115](https://github.com/epiphany40223/parishkit/issues/3115)). The
+server draws it, and the ended screen's words for Staff, when the
 page is served, from the session's own record of who opened it
 (`assisted_by_id`), never from anything the browser sends. Both are display
 only: they decide nothing about who may open, see or submit the form. A
