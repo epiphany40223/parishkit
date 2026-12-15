@@ -2289,7 +2289,7 @@ def _sample(service, campaign, added):
 
     Filled in with the parish's values and made-up Family values, with the
     campaign banner the real send would carry, exactly as the Pages and
-    emails review shows a proposed email.
+    emails review shows a proposed email, its Family values marked (#3227).
     """
     from parishkit.stewardship.jobs.campaign_mail_values import document_parish
 
@@ -2299,6 +2299,7 @@ def _sample(service, campaign, added):
         parish=document_parish(service.store.active().document()),
         campaign=values,
         banner=sample_banner(values, added["values"]["slot"]),
+        mark=True,
     )
 
 

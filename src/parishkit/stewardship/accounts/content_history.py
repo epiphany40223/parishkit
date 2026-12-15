@@ -87,10 +87,12 @@ def retained_content(service, campaign_id, revision_id=None):
     selected = next((row for row in records if row["id"] == str(revision_id)), None)
     if revision_id is not None and selected is None:
         raise LookupError("Retained content revision is unavailable.")
+    # Drawn on the page only, so its Family values are marked (#3227 D19).
     sample = sample_render(
         selected["values"] if selected else None,
         parish=document_parish({"sections": sections}),
         campaign=campaign.active_configuration.values,
+        mark=True,
     )
     return {
         "campaign": campaign,

@@ -681,6 +681,8 @@ def review_change(
         campaign_values = campaign.active_configuration.values
         # "Before" is today's receipt, including any retired closing note;
         # "after" has none, because this request folds it into the email.
+        # Both are drawn in the review only, so their Family values are
+        # marked (#3227 D19); nothing compares the two.
         before = sample_render(
             previous["values"] if previous else None,
             parish=parish,
@@ -688,6 +690,7 @@ def review_change(
             banner=sample_banner(campaign_values, slot) if form.kind == "email" else "",
             confirmation=confirmation,
             receipt_block=confirmation_block(base.document(), campaign.pk),
+            mark=True,
         )
         # The proposed sample follows the checkbox being previewed (#248).
         after = sample_render(
@@ -700,6 +703,7 @@ def review_change(
             if form.kind == "email"
             else "",
             confirmation=confirmation,
+            mark=True,
         )
         token = sign_preview(
             actor=actor,
@@ -730,6 +734,12 @@ def review_change(
     return {
         "before": before,
         "after": after,
+        # One legend above both samples (content-review.html), for every
+        # kind of mark either holds (#3227 D19).
+        "legend": frozenset().union(
+            *((sample or {}).get("marks", ()) for sample in (before, after))
+        ),
+        "legend_email": form.kind == "email",
         # Said once above both samples (content-review.html, #3261).
         "counts_now": counts_now(previous["values"] if previous else None, values),
         "affected": upcoming,
