@@ -359,7 +359,7 @@ Families by email without mailing the whole parish:
    scheduled email, wait for the start.
 2. On the campaign's content page, open the Family email's test page and
    choose **Send this email to chosen real Families (Testing recipient
-   only)**. Enter up to ten Family IDs (ParishSoft Family DUIDs), choose
+   only)**. Enter up to ten Family DUIDs, choose
    **Check these Families**, review each Family's status and
    choose **Send 3 Family tests** (the button counts the
    Families). If the page says the rehearsal has not started yet, wait for

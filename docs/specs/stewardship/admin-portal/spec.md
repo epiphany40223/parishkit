@@ -6789,7 +6789,7 @@ Check step says so beside the check.
 
 For staff validation, a Testing-mode draft campaign also offers a link from the
 test send, **Send this email to chosen real Families (Testing recipient only)**,
-to the page **Send this email to chosen Families**: an Administrator enters up to ten Family IDs (or finds them by name, below), reviews each Family's eligibility
+to the page **Send this email to chosen Families**: an Administrator enters up to ten Family DUIDs (or finds them by name, below), reviews each Family's eligibility
 (each reviewed row names the Family as the Campaign Family directory does, the
 surname then the heads of household), and sends. The page's TEST notice says once, plainly, that each chosen Family's email goes only to the Testing recipient, never to the Family; there is no acknowledgement checkbox to tick before sending ([#3227](https://github.com/epiphany40223/parishkit/issues/3227)). The confirm button names the send with its count, **Send 3 Family tests** (**Send 1 Family test**; [an accept label that names a send](../ui-conventions/spec.md#review-dialog)); while a reviewed Family cannot be sent a test it is unavailable, as **Send these Family tests**, with the reason beside it. The page has no **See the email** sample: Preview and test email, which links to it, shows the email. Each eligible
 Family's real message for a template its invitation or reminder schedules use is
@@ -6826,12 +6826,12 @@ points to Sent mail; until that email is resolved there, the test waits.
 
 Families can be chosen by name
 ([#531](https://github.com/epiphany40223/parishkit/issues/531)). Above the
-Family IDs box, a **Find a Family to add** search box runs the sidebar's
+Family DUIDs box, a **Find a Family to add** search box runs the sidebar's
 [Find a Family](#admin-navigation) search (the same route, query, permission
 checks, audit, pause in typing, 2-character minimum and keyboard use) and
 lists its first 8 matches in place, each with its name, DUID and envelope
 number and an **Add** button. Add puts that Family's DUID on a new line of the
-Family IDs box, which the page then checks as if it were typed, and the box's
+Family DUIDs box, which the page then checks as if it were typed, and the box's
 status line says so ("Added DUID 1234."); a DUID already in the box, or a box
 already holding ten DUIDs, is left as it is and the status line says why. Add
 reads the box as the page's own DUID check does, so an entry that is no DUID
@@ -6840,7 +6840,7 @@ line names only the DUID and keeps a reserved height (two lines, three on a
 phone), so filling it moves nothing
 ([no layout shift](../ui-conventions/spec.md#no-layout-shift)); a repeated
 sentence is announced again. The results open under the search field and end
-above the Family IDs box, so the list being built stays in view: they are at
+above the Family DUIDs box, so the list being built stays in view: they are at
 least about two results tall and scroll inside. A Family with no campaign
 record is listed without Add, saying so, since it cannot be tested. The list
 offers no "See all" (leaving the page would lose the Families chosen so far);
@@ -11643,7 +11643,7 @@ whom ParishSoft lists in the Family again (#2321), then each other Member
 whose only rows are kept requests from an earlier response (ParishSoft no
 longer lists the Member in this Family), then each Member the Family added,
 by name. A current Member who is a Member the Family added, because staff
-marked that addition Entered by hand with the Member's ParishSoft Member ID
+marked that addition Entered by hand with the Member's ParishSoft Member DUID
 (#1749), is not a second tab: the New Member tab stands for them (#2321). A Member's tab is
 labelled with the Member's name, "Last, first"
 ([Family and Member names](../ui-conventions/spec.md#family-and-member-names)),
@@ -11676,7 +11676,7 @@ written as in the header strip: "Family (DUID 100034)" on the Family tab and
 "Anderson, Michael (DUID 500010)" on a Member tab (Administrator,
 2026-10-19). A Member the Family added has no DUID yet, so its heading is
 the name alone; its **New Member** badge says it is not in ParishSoft yet.
-Once staff marked the addition Entered by hand with a ParishSoft Member ID
+Once staff marked the addition Entered by hand with a ParishSoft Member DUID
 and the current ParishSoft data lists that Member in the Family, its heading
 adds that DUID and the badge's note says staff entered the Member in
 ParishSoft by hand (#2321).
@@ -11715,7 +11715,7 @@ change offers the row actions it has on
 statements more, whichever tab is chosen, since the Member tabs' labels need
 them: the latest live response (with the Member names of the ParishSoft
 records the Family answered from, the Family's current ParishSoft Members, #2319,
-and the ParishSoft Member IDs staff entered its added Members as, #2321)
+and the ParishSoft Member DUIDs staff entered its added Members as, #2321)
 and its changes in force. With Ministry
 stewardship but no census only the first is read. When they give no
 Member tab (no response yet, or none with census answers), one statement

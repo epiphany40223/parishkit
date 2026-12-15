@@ -3599,28 +3599,29 @@ Since Family addresses are not yet written by publication (see the
 entered in ParishSoft stays *To enter by hand* until it is marked.
 
 On a New Member row, Entered by hand (from the row's own icon) asks for
-the **ParishSoft Member ID** of the Member Staff added, optional, with its
-help: "The new Member's ID in ParishSoft. The next refresh confirms the
-entry when ParishSoft lists this Member in the Family. Leave it blank if you
-do not have it: you can add it later." A value that is not a whole
+the **ParishSoft Member DUID** of the Member Staff added, optional, with its
+help line, "The new Member's DUID in ParishSoft. Leave it blank if you do
+not have it.", and its tip, "The next refresh confirms the entry when
+ParishSoft lists this Member in the Family. You can add the DUID later." A
+value that is not a whole
 number, that is a Member the Family already listed, or that another New
 Member of the Family is entered as, is refused with its reason in the
-dialog. The row then says "ParishSoft Member ID N." under its
+dialog. The row then says "ParishSoft Member DUID N." under its
 stage. The bulk bar asks for none. While such a row is Entered by hand and
-not Confirmed, it also offers **Correct the ParishSoft Member ID** (**Add
-the ParishSoft Member ID** when the mark names none; a pencil, after the
+not Confirmed, it also offers **Correct the ParishSoft Member DUID** (**Add
+the ParishSoft Member DUID** when the mark names none; a pencil, after the
 selected Entered by hand icon, which stays selected and where focus
 returns) to Staff and Administrators. Its
-dialog says "Record the ID of the Member you added. Check the Member in
+dialog says "Record the DUID of the Member you added. Check the Member in
 ParishSoft first: the next refresh checks the entry again." and asks for
-the **ParishSoft Member ID**,
-required, filled in with the ID the mark names (blank when it names none),
-with its help: "The ID ParishSoft gave the Member you added. The next
-refresh checks the entry again with this ID." Recording it marks the row
-Entered by hand again with that ID; an ID the
-[rules](../review-pipeline/spec.md#refresh-checks) refuse (the same ID as
-now among them) is refused at the field, with "Correct the Member ID, then
-record it again." The notice says "… had its ParishSoft Member ID
+the **ParishSoft Member DUID**,
+required, filled in with the DUID the mark names (blank when it names none),
+with its help: "The DUID ParishSoft gave the Member you added. The next
+refresh checks the entry again with this DUID." Recording it marks the row
+Entered by hand again with that DUID; a DUID the
+[rules](../review-pipeline/spec.md#refresh-checks) refuse (the same DUID as
+now among them) is refused at the field, with "Correct the Member DUID, then
+record it again." The notice says "… had its ParishSoft Member DUID
 corrected." (or "added."). What the refresh does with it is the
 review pipeline's
 [refresh checks](../review-pipeline/spec.md#refresh-checks); so is an

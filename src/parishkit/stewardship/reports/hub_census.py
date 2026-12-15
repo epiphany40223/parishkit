@@ -51,7 +51,7 @@ STAGE_LOOK = {Stage.ENTERED_INCORRECTLY: "error"}
 MARKS = {
     "new": (_("New Member"), _("Added by the Family; not in ParishSoft yet.")),
     # A Member the Family added whom staff marked Entered by hand with the
-    # ParishSoft Member ID the refreshed roster now lists (#2321): one tab,
+    # ParishSoft Member DUID the refreshed roster now lists (#2321): one tab,
     # the addition's, never a second Joined one for the same person.
     "entered": (
         _("New Member"),
@@ -189,7 +189,7 @@ SELECT m.source_key, p.canonical::jsonb->>'firstName',
 # Family no longer shows is still named. The last column is
 # ``CURRENT_MEMBERS`` as a JSON array of ``[DUID, first, last]`` by DUID,
 # read in the same statement so the page's statement count holds (#2319),
-# then, as a JSON object, the ParishSoft Member ID (DUID) by local id that
+# then, as a JSON object, the ParishSoft Member DUID by local id that
 # each of the response's added Members' latest resolution named when staff
 # marked it Entered by hand (``census_changes``' latest mark, #1749), so the
 # roster Member it names is not shown a second time (#2321). The New Member
@@ -317,7 +317,7 @@ class Subject:
     ("" for a current Member or the Family) and ``rows`` its fields in form
     order. A Member the Family added has ``addition``, the stage of the
     addition itself, and its rows are the Family's answers; ``member_id`` is
-    the ParishSoft Member ID staff entered it as, once the roster lists it
+    the ParishSoft Member DUID staff entered it as, once the roster lists it
     (#2321), else "". ``entity`` is a
     Member's ``(entity_kind, entity_key)`` as its change rows and Ministry
     requests name it (``("member", DUID)`` or ``("proposed_member",
@@ -340,7 +340,7 @@ class Subject:
     def duid(self):
         """A ParishSoft Member's DUID for the heading; None for the Family
         (the heading shows the page's Family DUID) and for a Member the
-        Family added, unless ParishSoft now lists it as the Member ID staff
+        Family added, unless ParishSoft now lists it as the Member DUID staff
         entered it as (#2321)."""
         kind, key = self.entity or ("", "")
         if self.member_id:
@@ -438,7 +438,7 @@ def read_hub_census(campaign_id, family_id, *, census, scope=None):
     the scope with its current ParishSoft Members; with ``census`` and a
     response, a second reads its changes in force. With no response in the
     scope, the second reads the current Members (``ROSTER``) for
-    ``unsubmitted``'s tabs. The first also carries the Member IDs staff gave
+    ``unsubmitted``'s tabs. The first also carries the Member DUIDs staff gave
     the Family's added Members (``SUBMISSION``'s last column, #2321). A
     response that gives no Member tab (none with census answers) takes its
     current Members from the first statement.
@@ -589,7 +589,7 @@ def shape(answers, names, rows, roster=(), entered=None, *, census=True):
     before those only earlier requests keep. A Member only earlier requests
     keep who is in the roster again is marked ``rejoined``, not ``missing``,
     and sits among the joined ones (#2321). ``entered`` maps an added
-    Member's local id to the ParishSoft Member ID staff marked it Entered by
+    Member's local id to the ParishSoft Member DUID staff marked it Entered by
     hand with: the roster Member it names is that addition, so it gets no
     Joined tab, and the New Member tab is marked ``entered`` with that ID.
     Member tabs are keyed by their place (``member-1``, ...) so no Member
@@ -626,7 +626,7 @@ def shape(answers, names, rows, roster=(), entered=None, *, census=True):
     # then those only earlier requests keep.
     kept = {key for kind, key in changes if kind == "member"} - set(members)
     current = {key: [first, last] for key, first, last in roster}
-    # Added Members whose Entered-by-hand Member ID the roster now lists.
+    # Added Members whose Entered-by-hand Member DUID the roster now lists.
     entered = {
         local: str(duid)
         for local, duid in (entered or {}).items()

@@ -35,6 +35,9 @@ SYNC_SHARED_TESTS = (
     # The irreversible-caution guard reads every product's templates, Sync's
     # too (#3050).
     TESTS / "test_ui_irreversible_caution.py",
+    # The Family/Member DUID wording guard reads Sync's templates and
+    # modules too (#3233).
+    TESTS / "test_ui_duid_wording.py",
 )
 
 

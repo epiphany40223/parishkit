@@ -1138,7 +1138,7 @@ tips and dialogs are the decision toggles' own.
 
 - **One word at every state.** Accept, Edit, Ignore, Withdraw, Handled,
   and Entered for Entered by hand, whose full name stays in its accessible
-  name and tip and on the bulk bar. A census New Member's Member ID
+  name and tip and on the bulk bar. A census New Member's Member DUID
   correction is Fix ID (Add ID when the mark names none), no wider than
   Entered, so a row gaining it once marked never widens the Actions column.
   Only the colours change with a decision: the

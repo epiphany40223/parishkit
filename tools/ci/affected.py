@@ -16,12 +16,15 @@ CI observes: its own paths, shared paths and infrastructure can; the other
 product's paths cannot, because the import-boundary test
 (tests/test_import_boundary.py) keeps the products from importing each
 other, and tests/conftest.py runs each product's tests in its own process.
-Three deliberate exceptions, which both runs collect, read Stewardship's
+Five deliberate exceptions, which both runs collect, read Stewardship's
 files: tests/test_browser_pins.py reads tests/stewardship/browser/
 package*.json to keep the products' axe-core pins equal (#2458),
 tests/test_browser_floor.py reads every product's stylesheets to hold them
-to the browser floor (UI-B-001, #2660), and tests/test_prototypes.py checks
-both products' UI prototypes under docs/specs (#2617). A
+to the browser floor (UI-B-001, #2660), tests/test_prototypes.py checks
+both products' UI prototypes under docs/specs (#2617), and
+tests/test_ui_irreversible_caution.py and tests/test_ui_duid_wording.py
+read every product's templates and sources (UI-R-024, #3050; UI-R-050,
+#3233). A
 Stewardship-only change there skips Sync's run but cannot slip through:
 Stewardship's own run collects the same tests, so keep them collected in
 both runs.
@@ -226,6 +229,7 @@ SYNC_ROOTS = (
     "tests/test_ui_shell.py",
     "tests/test_no_aria_element_reflection.py",
     "tests/test_ui_irreversible_caution.py",
+    "tests/test_ui_duid_wording.py",
 )
 # Where the browser closure starts (#2665): what Sync's browser jobs
 # (pytest tests/sync/browser) can load, which is the Sync package but its

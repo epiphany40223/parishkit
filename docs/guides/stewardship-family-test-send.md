@@ -118,7 +118,7 @@ taken:
   than failed; a hold that appears at the final transition defers instead of
   escaping; the work-gate hold is campaign-scoped everywhere and the page
   shows a hold before confirmation; the scheduler sweep asserts its login and
-  evaluates the scope once per row; bad Family ID lists re-render as a field
+  evaluates the scope once per row; bad Family DUID lists re-render as a field
   error; a recipient projection that disagrees with the database is cancelled
   rather than retried; the Family link cannot abort the sample send's
   transaction; and the specifications describe the new worker behavior and

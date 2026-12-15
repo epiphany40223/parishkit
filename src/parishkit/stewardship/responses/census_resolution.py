@@ -37,12 +37,12 @@ change a later response of the Family replaced is history and takes no
 undo. SQL checks the same
 (``schema/migrations/0146_census_terminal_undo.sql``).
 
-Marking a New Member entered may name the **ParishSoft Member ID** of the
+Marking a New Member entered may name the **ParishSoft Member DUID** of the
 Member Staff added (#1749, ``member_ids``), which the refresh confirms the
 change by; SQL admits it only on such a mark, never a Member the Family's
 response listed (``schema/migrations/0138_published_refresh_conflicts.sql``,
 provisional). While no refresh has confirmed such a mark, Staff and
-Administrators may make it again with another Member ID (#1773,
+Administrators may make it again with another Member DUID (#1773,
 ``member_correctable``): a mistyped ID is corrected, or a mark made without
 one gains one (``schema/migrations/0139_new_member_id_correction.sql``,
 provisional).
@@ -72,15 +72,15 @@ from .open_answers import same_answers
 from .refresh_checks import check_states, entered_incorrectly, replaced
 
 MAX_NOTE = 2000
-# The largest ParishSoft Member ID the column holds (a PostgreSQL bigint).
+# The largest ParishSoft Member DUID the column holds (a PostgreSQL bigint).
 MAX_MEMBER_ID = 2**63 - 1
 
 
 class InvalidMemberId(ValueError):
-    """A ParishSoft Member ID a New Member's mark cannot take (#1749).
+    """A ParishSoft Member DUID a New Member's mark cannot take (#1749).
 
     The message is static and safe, so the page may show it as the refusal
-    at the Member ID field. ``correcting`` is whether it refused a
+    at the Member DUID field. ``correcting`` is whether it refused a
     correction of a mark in force (#1773), whose field cannot be left blank.
     """
 
@@ -90,7 +90,7 @@ class InvalidMemberId(ValueError):
 
 
 def member_id(proposal, raw):
-    """The ParishSoft Member ID ``raw`` gives for marking ``proposal`` entered.
+    """The ParishSoft Member DUID ``raw`` gives for marking ``proposal`` entered.
 
     ``raw`` is the dialog's text (blank for none, which is None). Only a New
     Member takes one: a whole number, never one of the Members the Family's
@@ -104,24 +104,24 @@ def member_id(proposal, raw):
     if not text:
         return None
     if proposal.entity_kind != "proposed_member" or proposal.field != "new_member":
-        raise ValueError("Only a New Member takes a ParishSoft Member ID.")
+        raise ValueError("Only a New Member takes a ParishSoft Member DUID.")
     # A New Member already entered is having its ID corrected (#1773).
     correcting = proposal.execution == "resolved_external"
     digits = text.lstrip("0") or "0"
     if not (text.isascii() and text.isdecimal()) or len(digits) > 19:
         raise InvalidMemberId(
-            "Enter the ParishSoft Member ID as a whole number.", correcting=correcting
+            "Enter the ParishSoft Member DUID as a whole number.", correcting=correcting
         )
     value = int(digits)
     if not 1 <= value <= MAX_MEMBER_ID:
         raise InvalidMemberId(
-            "Enter the ParishSoft Member ID as a whole number.", correcting=correcting
+            "Enter the ParishSoft Member DUID as a whole number.", correcting=correcting
         )
     submission = proposal.submission
     if str(value) in (submission.answers.get("members") or {}):
         raise InvalidMemberId(
-            "That ParishSoft Member ID is a Member the Family already listed. "
-            "Enter the ID of the Member you added.",
+            "That ParishSoft Member DUID is a Member the Family already listed. "
+            "Enter the DUID of the Member you added.",
             correcting=correcting,
         )
     taken = ProposalResolution.objects.filter(
@@ -136,14 +136,14 @@ def member_id(proposal, raw):
     if taken.exists():
         raise InvalidMemberId(
             "Another New Member of this Family is already entered with that "
-            "ParishSoft Member ID. Enter the ID of this Member.",
+            "ParishSoft Member DUID. Enter the DUID of this Member.",
             correcting=correcting,
         )
     return value
 
 
 def marked_member(proposal):
-    """The ParishSoft Member ID the mark in force on ``proposal`` names, or None.
+    """The ParishSoft Member DUID the mark in force on ``proposal`` names, or None.
 
     The mark in force is the resolution that advanced the change to its
     current version: a final change's version moves only by a mark. None
@@ -161,7 +161,7 @@ def marked_member(proposal):
 
 
 def member_correctable(proposal):
-    """Whether a New Member's mark may be made again with another Member ID.
+    """Whether a New Member's mark may be made again with another Member DUID.
 
     Only while the New Member is Entered by hand, no refresh has confirmed
     it at its current version (#1773), and no later response of the Family
@@ -327,7 +327,7 @@ def record_resolution(
     ``check_version``, so the person sees its current state first. The
     review worklist's bulk Entered by hand records each change through here
     (``census_review.decide_census_changes``, #1683). ``member_duid`` is a
-    New Member's ParishSoft Member ID (``member_id``), only with ``entered``;
+    New Member's ParishSoft Member DUID (``member_id``), only with ``entered``;
     on a New Member already Entered by hand it corrects the ID its mark
     names (``member_correctable``, #1773), and the same ID again is refused
     as ``InvalidMemberId``. ``action`` is ``entered`` or ``reopened`` (Back
@@ -359,19 +359,19 @@ def record_resolution(
     if undo and undo_needs_note(stage) and not note.strip():
         raise NoteRequired("Say why this census change goes back.")
     incorrect = entered_incorrectly(proposal)
-    # A New Member's Member ID corrected (#1773): a mark made again over the
+    # A New Member's Member DUID corrected (#1773): a mark made again over the
     # one in force, with an ID. The cheap tests come first (and
     # ``member_correctable`` tests the kind before it queries), so other
     # resolutions pay no query for it.
     correctable = action == "entered" and not incorrect and member_correctable(proposal)
     if correctable and member_duid is None:
         raise InvalidMemberId(
-            "Enter the ParishSoft Member ID of the Member you added.", correcting=True
+            "Enter the ParishSoft Member DUID of the Member you added.", correcting=True
         )
     if correctable and member_duid == marked_member(proposal):
         raise InvalidMemberId(
-            "That is the ParishSoft Member ID already recorded. "
-            "Enter the corrected ID.",
+            "That is the ParishSoft Member DUID already recorded. "
+            "Enter the corrected DUID.",
             correcting=True,
         )
     if not (
