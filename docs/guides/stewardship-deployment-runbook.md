@@ -16,8 +16,11 @@ delivery pauses and unknown deliveries during the campaign are the
 [backup runbook](stewardship-backup-runbook.md).
 
 Nothing here authorizes a release, a deployment or a Production activation by
-itself. The human pushes release tags, installs on the production host and
-approves the launch at the pre-launch gate.
+itself. A human authorizes each release before its release pull request is
+merged
+([Versioning and releases](../specs/intro/spec.md#versioning-and-releases)),
+installs on the production host, and approves the launch at the pre-launch
+gate.
 
 ## Before you start
 
@@ -1071,8 +1074,12 @@ among the things the upgrade check itself verifies. It does install the
 it runs, since that step is safe to repeat.
 
 The [operator helper scripts](stewardship-operator-scripts.md) cover the
-steps around it: `tools/stewardship-ops/release.sh` publishes a release
-and prints the digest to pass as `STEWARDSHIP_IMAGE`, and
+steps around it: `tools/stewardship-ops/release.sh` makes a release, by
+merging its release pull request, which is then tested in full before it is
+published, and prints the digest to pass as `STEWARDSHIP_IMAGE`. (Merging it
+on GitHub does as much; the release's notes then name the digest.) A release
+that fails its tests stays a draft, which no upgrade is ever offered
+([making a release](stewardship-operator-scripts.md#releases)).
 `tools/stewardship-ops/predeploy-check.sh` is a read-only look, just
 before running the upgrade, for background work it would interrupt and
 Families who are active.

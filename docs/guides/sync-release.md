@@ -20,33 +20,56 @@ releases are independent of Stewardship's (`release.yml`, `release.sh`).
 
 ## A release
 
-Every `sync-v*` tag push, and every rehearsal, needs the Administrator's
-explicit approval, a note to Stewardship first, and must stay out of a
+Every merge of a Sync release pull request, and every rehearsal, needs the
+Administrator's explicit approval, a note to Stewardship first, and must stay out of a
 Stewardship release or deployment window.
 
-1. **Set the version.** A pull request changes `VERSION` in
-   `src/parishkit/sync/version.py` to the new X.Y.Z (semantic versioning;
-   never lower than the last `sync-v*` tag).
-2. **Full CI on main.** Once it has merged, while it is main's head:
+1. **Rebuild the release pull request** on main's head:
+   `gh workflow run release-please.yml -f product=sync`. It is titled
+   `chore(release): release sync X.Y.Z` and holds the next version and the
+   changelog
+   ([Versioning and releases](../specs/intro/spec.md#versioning-and-releases)).
+   Read both.
+2. **Full CI on main's head:**
    `gh workflow run ci.yml --ref main -f product=sync` (titled
    "CI (sync: all)"), and wait for it to pass. Its `sync` gate, and so
    every Sync job under it (`sync-image` and `sync-process` among them), must
    be green. Dispatch `-f jobs=all` instead only
    when Stewardship also needs a run of that commit, so that a Sync release
    never races Stewardship's own release evidence.
-3. **Dry run.** `gh workflow run sync-release.yml --ref main -f mode=dry-run`.
+3. **Dry run**, on the pull request's branch, which is main plus the new
+   version (on main it would build the last released version):
+   `gh workflow run sync-release.yml --ref release-please--branches--main--components--sync -f mode=dry-run`.
    It checks the version, the locks, the evidence and the vulnerability
    gate, builds the image, writes its SBOM and smoke-tests it, and
    publishes nothing.
-4. **Tag** the commit the dry run checked, with the Administrator's
-   approval: `git tag -a sync-vX.Y.Z -m "ParishKit Sync X.Y.Z" COMMIT`, then
-   `git push origin sync-vX.Y.Z`.
+4. **Merge the pull request**, with the Administrator's approval, while main
+   has gained only documentation since step 2: the evidence covers the
+   merge, which adds only the version files and the changelog. No script
+   checks this one, so check by hand, just before merging, that:
+   - it was built on main's head. If main has gained anything since step 1,
+     repeat that step, or the newest changes are in no changelog:
+     `gh api repos/OWNER/NAME/commits/HEAD_SHA -q '.parents[].sha'` prints
+     main's head and nothing else, and the newest `release-please.yml` run
+     that built it succeeded;
+   - its required checks passed (`gh pr checks N --required`);
+   - it merges as checked: `gh pr merge N --merge --match-head-commit HEAD_SHA`.
+
+   Release Please then tags the merge commit and drafts the GitHub Release.
 5. **Approve and watch** the "Sync release" run. After its checks and
    build, the publish job waits for a `sync-release` reviewer. It pushes,
    pulls the image back by digest and smoke-tests it under Podman, signs
    it, attests its provenance and SBOM, verifies all three as the installer
-   will, and publishes a GitHub Release (not marked Latest) with
-   `release.json`.
+   will, adds `release.json` to the draft and publishes it (not marked
+   Latest). If it fails for good, first check that its draft is unpublished
+   (`gh release view TAG --json isDraft`), then recover as
+   [A release that fails after its tag](../specs/intro/spec.md#versioning-and-releases)
+   says.
+
+A fix only in `deploy/sync/` or Sync's locks makes no release pull request by
+itself
+([What Release Please reads](../specs/intro/spec.md#what-release-please-reads)
+says what to add).
 
 ## When the release refuses
 
@@ -83,11 +106,13 @@ the same way, before the next release needs to.
   release too ("the acceptance of ... matches no fixable High or Critical
   finding"): remove it. Both dates are UTC dates, as the release reads
   them.
-- **No evidence** ("no full CI run for sync exists"): run step 2 on the
-  commit being tagged.
+- **No evidence** ("no full CI run for sync exists"): run a full Sync run
+  that covers the tagged commit (on main while it differs only in
+  documentation), then re-run the release.
 - **Evidence across Stewardship's changes** (recheck: "... is no sync
-  evidence"): a Stewardship change landed after the evidence run; run step 2
-  again on main's head and tag that commit.
+  evidence"): a Stewardship change landed after the evidence run; run a full
+  run on the tag (`gh workflow run ci.yml --ref sync-vX.Y.Z -f jobs=all`),
+  then re-run the release.
 
 ## A rehearsal
 

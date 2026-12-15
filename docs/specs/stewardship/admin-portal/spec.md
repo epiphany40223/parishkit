@@ -3674,8 +3674,8 @@ X25519 key. This page's part:
   compares the page with the runbook at the deployed release. A build
   that is not a release (any profile but production: development, tests,
   the local environment) links the runbook on `main`. A pre-launch
-  checkout build deployed under the production profile links the tag of
-  its last version bump, which may not exist yet.
+  checkout build deployed under the production profile links the last
+  release's tag, whose version its `version.py` holds.
 
 The setup wizard does not gain a step: the first key is installed with the
 deployment, before the wizard runs, and adding a step would reopen the

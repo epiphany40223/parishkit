@@ -148,12 +148,15 @@ scripts/smoke-tests/      Human-run, credential-dependent checks (see testing se
 deploy/stewardship/       Compose files for the Stewardship portal
 
 tests/                    pytest suite (mocked; no real credentials)
-tools/prepare-release.py  Release/version automation
 tools/stewardship-ops/    Host-side Stewardship operator scripts (release.sh,
                           release_evidence.py, pk-admin, ...)
 install.py                Installs into a runtime tree
 .github/workflows/        ci.yml (lint, format, docs, tests; main-tree evidence),
+                          release-please.yml (release pull requests, tags),
                           release.yml (tag→evidence→build→image→release)
+.github/release-please/   Each product's Release Please configuration
+.release-please-manifest.json
+                          The products' last released versions
 pyproject.toml            Package metadata, entry points, deps/extras, ruff/pytest config
 requirements.txt          `-e .[dev,google,slack,stewardship]` (dev/CI),
                           constrained by the pinned files under requirements/
@@ -551,7 +554,7 @@ from **smoke tests** (human-run, credential-dependent, never in CI).
   Constant Contact, Slack, or email credentials**, and must not hit the network.
   Tests also cover packaging/wrappers (`test_install.py`,
   `test_script_wrappers.py`, `test_cli_entrypoints.py`) and release tooling
-  (`test_prepare_release.py`).
+  (`test_release_please.py`).
 - **Smoke tests** (`scripts/smoke-tests/`): small, documented, human-run scripts
   that confirm a real credential set works *before* it is wired into a scheduled
   job. They read credentials at runtime, **prefer read-only calls, require
@@ -594,37 +597,209 @@ from **smoke tests** (human-run, credential-dependent, never in CI).
 
 ## Versioning and releases
 
-- **Semantic versioning.** Stewardship releases are annotated git tags
-  `stewardship-vVERSION` (e.g. `stewardship-v1.24.0`), so another product can
-  release from this repository under its own prefix. Releases up to `v1.23.0`
-  were tagged `vVERSION`; every tool that looks for earlier releases counts
-  both forms for good (`prepare-release.py` and the release-order check in
-  `release_evidence.py` rank them by version; the upgrade-parity test takes
-  the nearest under either), and a version is never tagged under both.
-  `tools/release_tags.py` holds the prefixes. The image tag stays the bare
-  version (`stewardship:1.24.0`). `pyproject.toml` `project.version` is the
-  source of truth.
-- **`tools/prepare-release.py`** infers the semver bump from Conventional-Commit
-  messages since the last tag (`feat:` → minor, `fix:`/`perf:` → patch,
-  `!`/`BREAKING CHANGE:` → major), can write the version, generate release notes,
-  build artifacts, and create the annotated tag. It requires a clean worktree to
-  tag, verifies `HEAD:pyproject.toml` matches the tag, and **never pushes**.
-- **Release workflow** (`.github/workflows/release.yml`) triggers on a pushed
-  `stewardship-v*` tag (not on an old-form `v*` one): it validates the tag is
-  annotated and reachable from `origin/main` and matches `pyproject.toml`, requires a successful full CI run on the tagged
-  tree, apart from documentation
-  ([release evidence](../../guides/stewardship-test-efficiency.md#release-evidence),
-  rather than re-running lint/format/tests), builds sdist+wheel, publishes the
-  Stewardship image to GHCR with an attested build provenance, produces release
-  notes, and creates/updates the GitHub Release with artifacts.
-- **`tools/stewardship-ops/release.sh`** is the operator's way to cut a release
-  from `main`'s head: it checks the version and tag, finds the deciding full CI
-  run with `release_evidence.py` (the same rule `release.yml` applies), waits for
-  it, and only then tags. See the
-  [operator scripts guide](../../guides/stewardship-operator-scripts.md).
-- **A human must explicitly authorize any
-  `git push origin stewardship-vVERSION`.** Tags are
-  never auto-pushed.
+- **Two products release, each on its own.** Stewardship and Sync have their
+  own semantic versions, in `src/parishkit/stewardship/version.py` and
+  `src/parishkit/sync/version.py`, their own changelogs, in
+  [`docs/changelog/`](../../changelog/stewardship.md), and their own GitHub
+  Releases. `pyproject.toml`'s version is the Python distribution's: the
+  `pk-*` command-line tools print it, no release follows it, and it is raised
+  by hand when the package changes for whoever installs it.
+- **Tags** are `stewardship-vVERSION` and `sync-vVERSION`, on commits of
+  `main`. Stewardship releases up to `v1.23.0` were tagged `vVERSION`; every
+  tool that looks for earlier releases counts both forms for good (the
+  release-order check in `release_evidence.py` ranks them by version; the
+  upgrade-parity test takes the nearest under either), and a version is never
+  tagged under both. `tools/release_tags.py` holds the prefixes. The image
+  tag stays the bare version (`stewardship:1.24.0`). Tags up to
+  `stewardship-v1.48.0` are annotated and Release Please's are lightweight,
+  so no tool reads a tag's type. What makes a tag a release is that `main`
+  holds its commit and that the commit's version file and manifest name it.
+- **Release Please prepares each release**
+  ([#3241](https://github.com/epiphany40223/parishkit/issues/3241)).
+  `release-please.yml` keeps one pull request open per product with something
+  to release, titled `chore(release): release PRODUCT VERSION`. It sets the
+  version from the [commit types](#commit-messages) (a breaking change gives a
+  major version, `feat` a minor, anything else a patch), and adds the
+  changelog entry. It changes nothing but the version file, the changelog and
+  `.release-please-manifest.json` (the last released versions). A product
+  with no `feat`, `fix`, `perf` or `revert` since its last release has no
+  pull request. Never change those files any other way, with one exception: if
+  a release tag is ever higher than the manifest's version, the rebuild fails
+  rather than release a version twice, and says what to set. It is rebuilt on
+  `main`'s head every hour for Stewardship and every day for Sync, when `main`
+  has moved, and on demand with
+  `gh workflow run release-please.yml -f product=PRODUCT`
+  ([why not on every push](#what-release-please-reads)).
+- **Merging that pull request is the release**, and the only way to make one:
+  nobody creates or pushes a release tag. For Stewardship it is also the only
+  step: everything after it runs by itself, and a person is needed again only
+  when something fails. So never merge one unless a human has authorized that
+  release (Administrator, 2026-12-15, #3241). The coordinator may merge
+  Stewardship's nightly under the standing nightly release authorization;
+  Sync's needs the Administrator's word each time.
+- **What then happens.** `release-please.yml` tags the merge commit and drafts
+  the GitHub Release with the changelog entry. The tag starts the product's
+  release workflow, [`release.yml`](../../guides/stewardship-release-image.md)
+  for Stewardship and
+  [`sync-release.yml`](../sync/deployment/spec.md#release-and-image) for Sync.
+  Each requires a successful full CI run that covers the tagged tree
+  ([release evidence](../../guides/stewardship-test-efficiency.md#release-evidence)),
+  builds its image, signs it (Sync's) and attests its provenance, completes the
+  draft, and publishes it as its last act. Nobody is offered a draft, so nobody is offered an untested
+  release. A published release is never changed
+  ([HT-R-007](../host-tooling/spec.md#release-assets)). The workflow must
+  start from the tag, because an image's provenance names the workflow at that
+  tag; so Release Please uses a GitHub App's token
+  (`RELEASE_PLEASE_APP_ID`, `RELEASE_PLEASE_APP_PRIVATE_KEY`), since GitHub
+  starts no workflow for what the default token creates.
+- **Stewardship merges first, then tests.** The tag fixes the commit, so
+  `main` never holds still for a release
+  ([#2659](https://github.com/epiphany40223/parishkit/issues/2659)).
+  `release.yml` first refuses a tag that no merged release pull request made,
+  and a release that needs an earlier one first. It then starts the full CI
+  run on the tag itself, unless one that covers the tagged tree exists (the
+  nightly run, or a release train's), and publishes only once it has passed.
+  The cost is a version number when it fails. The one exception is a major
+  version, or a release with manual prerequisites, whose failure would cost
+  more: **test it first**, with a full run on `main`'s head that passes while
+  `main` is held still, before the merge.
+- **A change merged just before the release** may reach `main` after the pull
+  request was last rebuilt. The release has it, and its changelog does not, so
+  `release.yml` lists it in the release notes. A breaking one is refused, since
+  the version would not show it.
+- **Sync's release needs two more steps**, because each is approved by hand: a
+  full CI run before the merge, and a reviewer's approval of its protected
+  environment before it publishes
+  ([Sync release guide](../../guides/sync-release.md)).
+- **`tools/stewardship-ops/release.sh`** is a convenience for whoever merges
+  Stewardship's pull request from a terminal. It checks first what would spend
+  a version number (a stale pull request, a required check that has not
+  passed, a covering CI run that failed, an earlier release that is needed),
+  merges, waits for the release, verifies the image's provenance and prints
+  its digest. See the
+  [operator scripts guide](../../guides/stewardship-operator-scripts.md#releases).
+- **A published release stands**, even when its run failed: GitHub may report
+  an error after it has published, and someone may re-run a finished release
+  (`release.yml` then stops before it builds or pushes anything). Never delete
+  it or its tag, and never use its version again; put right whatever is wrong
+  with it in the next version. So before deleting anything below, ask
+  `gh release view TAG --json isDraft`: `false` means published. If that
+  cannot be answered, delete nothing.
+- **A release that fails after its tag** normally stays a draft that nobody is
+  offered, and its run's summary says whether it did and what to do. When the
+  cause was not the code, re-run what failed. Otherwise its version number is
+  spent; fix forward:
+  1. Delete the draft and its tag, with the command in the summary, which
+     does nothing to a published release. The tag must go, since the
+     release-order check and the upgrade-parity test take every release tag
+     for a shipped release.
+  2. In the pull request that fixes `main`, set `bootstrap-sha` in the
+     product's `.github/release-please/` file to the commit of its last
+     published release. Release Please starts from there when the tag the
+     manifest names is gone, so the next release's notes also list what the
+     failed one would have shipped. Nothing needs undoing afterwards. (If the
+     next release is tagged already, this does nothing: add those changes to
+     its notes by hand before it is published.) Carry over any manual
+     prerequisites of the failed release, and test the next one first.
+  3. Release the next version, and never use the failed number again: an
+     image or a log may carry it.
+- **Two rare leftovers of a run that stopped halfway.** If a release's tag
+  already exists when its pull request merges, Release Please makes the draft
+  but GitHub starts no workflow. If the tag has no published release, delete
+  that tag and draft, and recover as above. If it has one, that version was
+  used already: keep the tag and the published release, and delete only the
+  new draft. If Release Please fails after making the draft but before it
+  labels the pull request `autorelease: tagged`, its next run makes a second
+  draft for the tag: delete one of them before the release run publishes, or
+  the unpublished one afterwards. Wherever one tag has two, delete the draft on
+  the repository's Releases page: `gh release delete TAG` takes the published
+  one.
+
+### What Release Please reads
+
+Each product has its own configuration in `.github/release-please/`.
+Stewardship's package is the whole repository except Sync's own directories,
+`docs/`, `tests/` and `.github/`; Sync's is `src/parishkit/` except
+Stewardship's package. So shared code counts for both. Files decide this,
+never a commit's scope, which has three consequences:
+
+- **Sync's image and locks are outside its package.** A change only to
+  `deploy/sync/` counts for neither product, and one to `requirements/sync.txt`
+  or `requirements/sync-build.*` counts for Stewardship. To release a fix made
+  there, such as a security fix in Sync's image, have the pull request change
+  a file under `src/parishkit/sync/` as well.
+- **A breaking change must touch one product's files only.** Beside shared
+  code it would give the other product a major version too. Put the shared
+  part in a pull request of its own.
+- A product's changelog also lists shared changes made for the other.
+
+Release Please reads `main`'s history newest first and stops at the product's
+last release. This repository merges pull requests with merge commits, so
+a commit written before a release and merged after it sits below that commit,
+and Release Please never sees it. It always sees the merge commit, whose body
+is the pull request's title. Therefore:
+
+- **A pull request's title is a commit header**, `type(scope): description`,
+  whose type is as strong as its strongest commit's: a breaking change over
+  `feat`, over `fix`, `perf` and `revert`, over everything else. It can be the
+  only line about the pull request in the changelog, and the only thing that
+  sets the version.
+- **A pull request that lands several changes** (an integration branch) still
+  has such a title. To list each change in the changelog, give the merge
+  commit a body of commit headers, one to a paragraph:
+  `gh pr merge N --merge --body-file FILE`, with a `BREAKING CHANGE:` footer,
+  never `!`, for a breaking one.
+- **A breaking pull request** needs a commit override block in its
+  description, because Release Please cannot read `!` from a merge commit.
+  CI can check the block, which it cannot check a merge commit's body:
+
+  ```text
+  BEGIN_COMMIT_OVERRIDE
+  feat(stewardship)!: need PostgreSQL 19
+
+  fix(stewardship): refuse an older server by name
+  END_COMMIT_OVERRIDE
+  ```
+
+  Such a block replaces the title **and every commit** of the pull request,
+  and its entries repeat once for each commit newer than the last release.
+  Otherwise use it only to correct the changelog after a merge, until the
+  release: edit the description, then rebuild the release pull request. On a
+  stacked pull request, first check with
+  `gh api repos/OWNER/NAME/commits/MERGE_COMMIT/pulls` that GitHub associates
+  the merge commit with it; for about one merge in thirty it names another,
+  whose title the block would then replace.
+- **Never write either marker's name in a description's prose.** Release
+  Please takes whatever follows the first mention as the block.
+- A change can appear more than once in a changelog: by its pull request and
+  by its commits.
+
+`ci.yml`'s `commits` job holds every pull request to these rules
+(`tools/ci/release_please.py title`), and
+[`tools/ci/pr-ready`](../../guides/stewardship-test-efficiency.md#checking-a-pull-request)
+asks again before a merge, since editing a title or a description starts no CI
+run. If Dependabot is ever turned on here, a person must retitle its pull
+requests (`build(deps): ...`).
+
+**Why the pull requests are not rebuilt on every push.** Release Please reads
+back to the product's last release, and needs a GitHub REST call for every
+commit but a lone pull request's merge: 453 for `main`'s last 500 commits on
+2026-12-15. `main` gains 100 to 125 commits a day and up to 16 merges an hour,
+and the App may make 5,000 calls an hour. So a push only tags merged release
+pull requests, which takes a few calls, and the rebuilds run on a schedule
+(hourly for Stewardship, daily for Sync, skipped while the pull request is
+already on `main`'s head, so its checks are not restarted) and on demand. Each
+product's `commit-search-depth` bounds how far one reads: 1,000 commits for
+Stewardship (8 to 10 days without a release) and 4,000 for Sync (a month or
+more), at most about 4,500 calls for one of each. Beyond its depth Release
+Please silently drops the older commits, so the rebuild first counts them and
+fails instead. Then release the product, or raise its depth: one rebuild may
+read about 5,500 commits, if no other runs within the hour.
+
+To choose a version by hand, merge a commit with a `Release-As: X.Y.Z` footer
+that changes a file in that product's own directory, `src/parishkit/PRODUCT/`
+(one that changes no file, or only excluded ones, is ignored; one in shared
+code sets both versions), written after the product's last release.
 
 ## Development guidelines
 
@@ -692,8 +867,8 @@ Signed-off-by: Real Name <real.name@example.org>
   operators can see or use, and `fix` for a bug they can see that the
   commit fixes. A change they cannot see takes one of the other types
   (`refactor`, `perf`, `test`, `ci`, `build`, `docs`, `style` or `chore`),
-  however large. Release notes and version bumps will follow these types:
-  `feat` a minor version, `fix` a patch.
+  however large. Release notes and versions follow these types (see
+  [Versioning and releases](#versioning-and-releases)).
 - **Breaking changes** take `!` after the type or scope
   (`feat(stewardship)!: require PostgreSQL 17`), or a `BREAKING CHANGE:`
   footer, and mean a major version. A change is breaking only when a
@@ -753,11 +928,16 @@ pushed after the cut-over included, to keep the rule simple. The job reads
 the label when it runs, and ignores it on a pull request opened after the
 cut-over.
 
-Release Please (phase 2 of #3241) must keep its own release commits
-passing this check: set its `pull-request-title-pattern` to
-`chore(release): release${component} ${version}` (`release` is a listed
-scope; its default, `chore(main): ...`, is not) and turn on its `signoff`
-option.
+Release Please's own commits pass this check too: its configuration sets
+their header (`release` is a listed scope; its default, `chore(main): ...`,
+is not) and signs them off as the App that writes them.
+
+The job also checks the pull request's title, which follows the header's
+rules because it becomes the merge commit's body, and must be as strong as the
+strongest commit ([What Release Please reads](#what-release-please-reads)).
+No pull request is exempt, not even a grandfathered one: retitling needs no
+rebase, and an old-style title would leave the whole pull request out of the
+changelog. Grandfathered commits with no type are left out of the comparison.
 
 ## Tool catalog
 
@@ -797,6 +977,6 @@ A reasonable build order to reconstruct the system:
    `pk-print-ps-ministries`) are the simplest end-to-end exercise of the stack;
    the sync tools are the most involved.
 4. **Operations**: `pk-cron-runner`, smoke tests, CI workflows, and
-   release automation (`tools/prepare-release.py`, `release.yml`).
+   release automation (`release-please.yml`, `release.yml`).
 5. **Throughout**: maintain parish-neutrality, dry-run discipline, mocked
    credential-free tests, and the development guidelines above.
