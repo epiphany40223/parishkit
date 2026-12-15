@@ -1039,10 +1039,14 @@ never scrolls to show it (Administrator, pk-local review of
   does the reader leaving the page, even for a download; a read that
   fails within 10 seconds of the reader starting to leave never falls
   back, however slow their navigation. So it never undoes a newer choice
-  or takes over the reader's own navigation. On Send to chosen
-  Families, Check these Families and Send (**Send N Family tests**) act in place.
-  That page's recent tests update by themselves only inside their status region, so
-  Family DUIDs typed but not yet checked are kept, and after
+  or takes over the reader's own navigation. On Try this email as real
+  Families, Add and Remove check the chosen Families quietly, redrawing only
+  the list, its count and Send, so the Add a Family search, its open results
+  and focus stay; Send (**Send N test emails**) and Try more Families act in
+  place too
+  ([#3227](https://github.com/epiphany40223/parishkit/issues/3227)).
+  That page's tests update by themselves only inside their status region, so
+  a search being typed is kept, and after
   Send the requested notice takes focus. A file upload is
   sent in place as the multipart body a native submission sends: on
   [Hosted files](../hosted-files/spec.md#admin-page), Upload follows its
@@ -1744,10 +1748,12 @@ shown unavailable, named by that visible reason (`aria-describedby`), rather
 than left enabled or left out (#563). This covers Save and continue on a
 setup credential step while an earlier step is not done, Finish setup while
 setup is not ready, and Send on a campaign test email while a test is on its
-way. On Send to chosen Families, Send is unavailable with the first reason
-the reviewed Families cannot be sent: test codes not ready, campaign work in
-progress, a Family that cannot be sent a test, or more Families than the
-remaining allowance. Check these Families waits for a DUID. On the Off-site backups page,
+way. On Try this email as real Families, Send is unavailable with the first
+reason the chosen Families cannot be sent: test codes not ready, campaign
+work in progress, no Family chosen yet, a Family that can't be tried, or more
+Families than the remaining allowance; while an Add's or Remove's check is on
+its way it waits too, described by the Add status line's "Checking …", so it
+never sends an older list. On the Off-site backups page,
 Test access is unavailable until Google Workspace mail is set up, since the
 check signs in as its mailbox user, and in the local environment whenever
 it does not reach Google Drive (without a mail redirect, or under the fake

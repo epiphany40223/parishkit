@@ -1828,8 +1828,8 @@ them and returns to the box. Because it is the directory's search, it also
 finds a Family by any active Member's name and by its envelope number
 ([#664](https://github.com/epiphany40223/parishkit/issues/664)). Its route
 (`find_family`) is a non-page action. Try this email as real Families
-uses the same route for its own Find a Family to add box, whose results add
-a Family's DUID instead of opening its Timeline (see
+uses the same route for its own Add a Family box, whose results add a
+Family to the page's list instead of opening its Timeline (see
 [Production transition](#production-transition), #531). A current
 session whose role lacks the search is answered with the shared
 [role refusal](../ui-conventions/spec.md#pages-the-role-may-not-open), and
@@ -2480,8 +2480,8 @@ Ministries), Campaign settings, New user and Edit user
 (whose review and Apply are in the
 [review dialog](../ui-conventions/spec.md#review-dialog), so the page
 stays at Make changes) and every change's status
-page; sending to chosen Families (Choose Families, Review,
-Send and follow); and report exports (Choose report, Prepare file, Download).
+page; trying an email as real Families (Choose and send, Open and
+try); and report exports (Choose report, Prepare file, Download).
 Campaign settings with nothing open to change (a closed campaign's) is not
 in a flow. Import Ministry
 leaders, reviewed in that dialog over Users, shows no step indicator. A
@@ -6875,12 +6875,71 @@ The page, **Preview and test email**, is laid out for a campaign leader
 
 For staff validation, a Testing-mode draft campaign also offers the panel
 **Try it as real Families**, whose **Choose Families to try** opens the page
-**Try this email as real Families**: an Administrator enters up to ten Family DUIDs (or finds them by name, below), reviews each Family's eligibility
-(each reviewed row names the Family as the Campaign Family directory does, the
-surname then the heads of household), and sends. The page's TEST notice says once, plainly, that each chosen Family's email goes only to the Testing recipient, never to the Family; there is no acknowledgement checkbox to tick before sending ([#3227](https://github.com/epiphany40223/parishkit/issues/3227)). The confirm button names the send with its count, **Send 3 Family tests** (**Send 1 Family test**; [an accept label that names a send](../ui-conventions/spec.md#review-dialog)); while a reviewed Family cannot be sent a test it is unavailable, as **Send these Family tests**, with the reason beside it. The page has no **See the email** sample: Preview and test email, which links to it, shows the email. Each eligible
-Family's real message for a template its invitation or reminder schedules use is
-prepared with that Family's real code and link, which keep working
-after go-live
+**Try this email as real Families**
+([#3227](https://github.com/epiphany40223/parishkit/issues/3227)). It has
+two flow steps, **Choose and send** and **Open and try**, with no separate
+review step (D10).
+
+- **Where the emails go**, said once as information in the lead paragraph:
+  each chosen Family's own copy of the email, with its real sign-in code and
+  link, goes to the Testing recipient (named), never to the Family. A help
+  line adds that the codes keep working after go-live, so that inbox stays
+  with parish staff, and that the test does not count for go-live, linking
+  the sample test. There is no Testing warning notice and no acknowledgement
+  checkbox to tick before sending.
+- **Choose Families** is one panel, its header saying how many are chosen
+  ("2 of 10 chosen"). Families are chosen only through **Add a Family**
+  (below); there is no box to type Family DUIDs in (D6). The chosen DUIDs are
+  a hidden list the page script keeps, which the command line still posts.
+- **Each Family is checked as it is added** (D7), in place: Add puts the
+  DUID on the list and checks it, and the **Chosen Families** table shows
+  each Family by name, as the Campaign Family directory names it, with its
+  Family DUID in a column of its own, a **Ready** badge and a Remove icon
+  button named for the row ("Remove Example, Anna and Ben"). Remove takes
+  the Family off and checks the list again; focus moves to the next row's
+  Remove, or to Add a Family when none is left. With nothing chosen the
+  table's one row says "No Families chosen yet. Find one above and select
+  Add."
+- **Send** is the page's one primary button, **Send 2 test emails** (**Send
+  1 test email**), with "Each Family's email goes to …" beside it. Until it
+  can be sent it is **Send test emails**, unavailable, with the first reason
+  beside it: the rehearsal or the Family links are not ready, campaign work
+  is in progress, "Choose at least one Family first.", "Remove the Families
+  marked Can't be tried, then send.", or more Families than the remaining
+  allowance. A Family that stops being sendable after it is added (the
+  ParishSoft data goes stale, or it leaves the campaign) shows a **Can't be
+  tried** warning badge with its reason, and Send waits until it is removed:
+  the page never sends only the Ready ones (D16). The allowance line ("You
+  can send 3 more now; at most 10 can be on their way at once.") shows only
+  when fewer than ten tests may be requested (D13). While an Add's or a
+  Remove's check is on its way, Send waits: it stays focusable but does
+  nothing, described by the Add status line, which says "Checking …" (or
+  "Removing …") until the answer is in and then "Added …" (or "Removed
+  …"). So Send never sends an older list than the one shown, and a list
+  asked for before a step change is never posted after it.
+- **After a send** the page shows Open and try: an information notice ("4
+  test emails requested for …. Their progress updates below by itself."),
+  which takes focus; **Test emails**, this send's tests by Family name, each
+  with a status badge (Delivered, Still sending, Not sure it arrived,
+  Waiting, Failed) and a help line; then the numbered panel **Next: open the
+  email and try the form** (open the Testing recipient's inbox, find the
+  email whose subject starts with [TEST] and greets the Family, select its
+  link, fill the form in, and delete these emails when done, since their
+  codes keep working after go-live), whose help line points to Sent mail
+  and to Open form in the Campaign Family directory for walking through a
+  form without any email (D11, D12). **Try more Families** returns to
+  Choose and send with nothing chosen. The step stays until then, also on a
+  reload. In Choose and send the panel **Earlier test emails** lists every
+  recent test the same way.
+- **A reload shows the same step**
+  ([UI-R-012](../../ui-conventions/spec.md#controls-and-saving)): Open and
+  try until Try more
+  Families, and in Choose and send the Families last checked for this
+  email, checked afresh, until they are sent.
+
+Each eligible Family's real message for a template its invitation or
+reminder schedules use is prepared with that Family's real code and link,
+which keep working after go-live
 ([Testing use of real credentials](../architecture/spec.md#testing-use-of-real-credentials)),
 carries the Testing banner and goes only to the
 Testing recipient. It works before the campaign starts too. It needs the
@@ -6904,41 +6963,40 @@ readiness check,
 cannot be resent, and is deleted by Testing cleanup like all other Testing mail.
 Its code and link open the Family form, with the Testing banner, until the
 campaign's end.
-A stale confirmation is refused with a page that says nothing was sent. After a
-send, the page confirms how many tests were requested and refreshes their
-status while any is still on its way. A test waiting behind another Testing
-email to the same Family that is marked "Not sure it arrived" says so and
-points to Sent mail; until that email is resolved there, the test waits.
+A stale confirmation is refused with a page that says nothing was sent. A
+test waiting behind another Testing email to the same Family that is marked
+"Not sure it arrived" shows Waiting, and its help line links to Sent mail
+filtered to emails not sure they arrived; until that email is settled there,
+the test waits.
 
-Families can be chosen by name
-([#531](https://github.com/epiphany40223/parishkit/issues/531)). Above the
-Family DUIDs box, a **Find a Family to add** search box runs the sidebar's
-[Find a Family](#admin-navigation) search (the same route, query, permission
-checks, audit, pause in typing, 2-character minimum and keyboard use) and
-lists its first 8 matches in place, each with its name, DUID and envelope
-number and an **Add** button. Add puts that Family's DUID on a new line of the
-Family DUIDs box, which the page then checks as if it were typed, and the box's
-status line says so ("Added DUID 1234."); a DUID already in the box, or a box
-already holding ten DUIDs, is left as it is and the status line says why. Add
-reads the box as the page's own DUID check does, so an entry that is no DUID
-(such as "0x66") is neither a match nor counted toward the ten. The status
-line names only the DUID and keeps a reserved height (two lines, three on a
-phone), so filling it moves nothing
+Families are found by name
+([#531](https://github.com/epiphany40223/parishkit/issues/531)). **Add a
+Family** runs the sidebar's [Find a Family](#admin-navigation) search (the
+same route, query, permission checks, audit, pause in typing, 2-character
+minimum and keyboard use) and lists its first 8 matches in place, each with
+its name, Family DUID and envelope number. A Family that can be tried has an
+**Add** button; one that can't says "Can't be tried:" and why in its place
+(D8), so it is never chosen: "ParishSoft has no email address for this
+Family, so it gets no campaign email", "not part of this campaign", "left
+out of this campaign" or "waiting for the next ParishSoft update". The
+search reads these as the check does, and Send checks again. Add names the
+Family on the box's status line ("Checking Example, Anna and Ben…", then
+"Added Example, Anna and Ben." once its check is in); a Family
+already chosen, or a list already holding ten, is left as it is and the
+status line says why. The status line keeps a reserved height (two lines,
+three on a phone), clamping a very long name, so filling it moves nothing
 ([no layout shift](../ui-conventions/spec.md#no-layout-shift)); a repeated
-sentence is announced again. The results open under the search field and end
-above the Family DUIDs box, so the list being built stays in view: they are at
-least about two results tall and scroll inside. A Family with no campaign
-record is listed without Add, saying so, since it cannot be tested. The list
-offers no "See all" (leaving the page would lose the Families chosen so far);
-when more match, it says to type more of the name. Adding never checks or
-sends anything: the Administrator still selects **Check these Families**,
-reviews and confirms as before. The search box sits outside the region that
-Check replaces, so a review never clears it. The search reaches the route as
-the sidebar's does, with one extra field that asks for these Add results
-instead of Timeline links; the route refuses any other field.
-Choosing rows in the Campaign Family directory instead (the issue's other
-option) is not built: the search reaches the same Families from the page
-that sends the test.
+sentence is announced again. The results open over the page under the
+search field and stay open, with focus where it was, so several Families
+can be added in turn; a second Add made while the first is being checked
+is kept and checked next. The list offers no "See all" (leaving the page
+would lose the Families chosen so far); when more match, it says to type
+more of the name. The search box sits outside the regions a check redraws,
+so a check never clears it. The search reaches the route as the sidebar's
+does, with one extra field that asks for these Add results instead of
+Timeline links; the route refuses any other field. Choosing rows in the
+Campaign Family directory instead (#531's other option) is not built: the
+search reaches the same Families from the page that sends the test.
 
 The transition changes the global system mode. Because only one campaign can be
 active, the selected campaign is the sole target of the readiness calculation;
