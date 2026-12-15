@@ -807,8 +807,17 @@ table td.numeric :is(.help, .tip-note) { white-space: normal; }
    #3147) is as tall as one with controls. */
 main .table-nav { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; min-height: calc(1.6em + .7rem + 2px); margin-block: .75rem; color: var(--muted); font-size: .925rem; }
 .table-nav .table-count { margin: 0; }
+/* "Page N of M" takes the next line whole where it does not share the
+   count's line (larger text on a phone, or a long count in a narrow
+   window), and a field wraps under its words rather than pass the edge.
+   The line keeps its height, so nothing below moves (#3210, UI-R-011).
+   This is a copy of the rules in stewardship-parts.css (converted pages),
+   kept equal by tests/stewardship/test_pager_rules_static.py; it goes
+   when #3072 converts Hosted files, the only classic page with the
+   navigator. */
+.table-count [data-page-position] { display: inline-block; }
 main nav.table-nav form { gap: .5rem .75rem; }
-.table-nav label { display: inline-flex; align-items: center; gap: .5rem; margin: 0; font-weight: 500; }
+.table-nav label { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: 0; font-weight: 500; }
 .table-nav select, .table-nav input[type=number] { display: inline-block; width: auto; min-height: 36px; padding-block: .3rem; }
 .table-nav select:not([multiple]):not([size]) { padding-right: 2.25rem; }
 .table-nav input[type=number] { width: 5.5rem; }

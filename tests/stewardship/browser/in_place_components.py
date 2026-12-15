@@ -44,6 +44,8 @@ BACKGROUND_25_LATER = "/in-place-background-25-later"
 # and 60, which do not (test_table_paging.py, #3147).
 BACKGROUND_SHORT = "/in-place-background-short"
 BACKGROUND_LONG = "/in-place-background-long"
+# 12,345 tasks: a long count, whose line may wrap at normal text size (#3210).
+BACKGROUND_THOUSANDS = "/in-place-background-thousands"
 FORM = "/in-place-form"
 # Where each fixture POST answers (status, Location or None, body). The
 # conftest adds the answers whose bodies are rendered pages.
@@ -277,6 +279,10 @@ def components(context, admin):
         ),
         BACKGROUND_LONG: html(
             "stewardship/background.html", background_page(1, 2, tasks=50, total=60)[1]
+        ),
+        BACKGROUND_THOUSANDS: html(
+            "stewardship/background.html",
+            background_page(1, 2, tasks=50, total=12345)[1],
         ),
         PRESENCE: html("stewardship/presence.html", presence_context),
         PRESENCE_LATER: html("stewardship/presence.html", presence_page(2)[1]),
