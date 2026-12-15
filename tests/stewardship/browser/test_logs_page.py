@@ -267,17 +267,16 @@ MARKS = """() => {
 @pytest.mark.parametrize("scheme", ["light", "dark"])
 def test_a_critical_row_is_marked_by_more_than_its_tint(page, component_origin, scheme):
     """The row has its tint, its type in bold and its level's word; the bold
-    type and the word stay where forced colours may drop the tint. Chromium
-    and WebKit must emulate them, so the check cannot be skipped there."""
+    type and the word stay where forced colours may drop the tint. All three
+    engines emulate forced colours at the pinned Playwright (1.65.3), so the
+    check asserts the emulation is on and cannot pass without it (#3239)."""
     open_page(page, component_origin, "/logs-older", width=1366, scheme=scheme)
     styled(page)
     marks = {"type": True, "help": True, "tint": True, "word": "Critical"}
     assert page.evaluate(MARKS) == marks
     page.emulate_media(forced_colors="active")
-    forced = page.evaluate("matchMedia('(forced-colors: active)').matches")
-    assert forced or page.context.browser.browser_type.name == "firefox"
-    if forced:
-        assert page.evaluate(MARKS) | {"tint": True} == marks
+    assert page.evaluate("matchMedia('(forced-colors: active)').matches")
+    assert page.evaluate(MARKS) | {"tint": True} == marks
 
 
 # The hint row's height with each of the gate's hints in it, other than the

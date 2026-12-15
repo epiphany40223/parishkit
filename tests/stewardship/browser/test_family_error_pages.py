@@ -120,13 +120,12 @@ def test_forced_colours_keep_the_notice_and_button_edges(
     page, component_origin, path, scheme
 ):
     """In forced colours the notice keeps a full, even border, never a
-    side stripe, and the button keeps a visible edge. Checked where the
-    engine emulates forced colours; Chromium and WebKit must, so the check
-    cannot be skipped quietly there (Firefox's Playwright build cannot)."""
+    side stripe, and the button keeps a visible edge. All three engines
+    emulate forced colours at the pinned Playwright (1.65.3), so the check
+    asserts the emulation is on and cannot pass without it (#3239)."""
     open_page(page, component_origin, path, 390, scheme)
     page.emulate_media(color_scheme=scheme, forced_colors="active")
-    forced = page.evaluate("matchMedia('(forced-colors: active)').matches")
-    assert forced or page.context.browser.browser_type.name == "firefox"
+    assert page.evaluate("matchMedia('(forced-colors: active)').matches")
     sides = page.locator("main .notice").evaluate(BORDERS)
     assert len(set(map(tuple, sides))) == 1, sides
     assert sides[0][0] != "none" and float(sides[0][1].removesuffix("px")) > 0

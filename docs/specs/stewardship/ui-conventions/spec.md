@@ -2837,7 +2837,8 @@ the component's `.tabs-*` rules in `stewardship-parts.css` (every page that
 draws tabs is a
 [converted page](../ui/spec.md#which-pages-this-governs));
 `test_tabs.py` (the component, the helper and the guards) and the browser
-tests in `browser/test_tabs.py`. **Precedent.**
+tests in `browser/test_tabs.py` and
+`browser/test_tabs_forced_colours.py`. **Precedent.**
 [#1712](https://github.com/epiphany40223/parishkit/issues/1712)
 (Administrator, 2026-10-18), for the Family hub
 ([#1678](https://github.com/epiphany40223/parishkit/issues/1678)).
