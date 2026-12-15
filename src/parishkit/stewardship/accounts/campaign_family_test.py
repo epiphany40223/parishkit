@@ -343,20 +343,14 @@ def _enqueue(actor_id, ticket_id):
     )
 
 
-def request_tests(
-    request, service, campaign_id, revision_id, *, preview_token, acknowledge
-):
+def request_tests(request, service, campaign_id, revision_id, *, preview_token):
     """Persist one reviewed request as one ticket per Family, or replay it.
 
-    Confirmation needs a live signed-in session and an explicit
-    acknowledgement that real Family data goes to the Testing recipient.
-    Retries within the preview lifetime return the original tickets; nothing is
-    sent twice.
+    Confirmation needs a live signed-in session and a signed review that binds
+    the request to its Families, the Testing recipient and the email; no
+    separate acknowledgement is asked for (#3227). Retries within the preview
+    lifetime return the original tickets; nothing is sent twice.
     """
-    if acknowledge is not True:
-        raise ValueError(
-            "Acknowledge that real Family data goes to the Testing recipient."
-        )
     binding = _binding(preview_token)
     with work_transaction():
         actor = principal(request, service)

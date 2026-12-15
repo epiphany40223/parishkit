@@ -109,11 +109,10 @@ def test_a_chosen_family_test_is_reviewed_and_sent_through_post(
     review = json.loads(body)
     assert not FamilyMailTest.objects.exists()
     send = with_hidden(review, "preview")
-    assert send["available"] and [field["name"] for field in send["fields"]] == [
-        "acknowledge"
-    ]
+    # Send has no acknowledgement field (#3227): only the signed review.
+    assert send["available"] and not send.get("fields")
     saved = run.save(review, "review")
-    argv = ("post", "--from", saved, "--form", send["id"], "acknowledge=on")
+    argv = ("post", "--from", saved, "--form", send["id"])
     # A privileged action: refused without --yes, where the action is taken.
     code, _, errors = run.raw(*argv, "--out", "-", secret=secret)
     assert code == 4, errors

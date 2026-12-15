@@ -187,7 +187,7 @@ def test_chosen_family_tests_name_the_send(count, send):
         {"name": "Sample", "duid": 1234 + n, "label": "Eligible"} for n in range(count)
     ]
     html = family_page(
-        confirm=Value(preview="", acknowledge=Value(id_for_label="ack", label="OK")),
+        confirm=Value(preview=""),
         sendable=True,
         families=families,
     )

@@ -49,7 +49,7 @@ schedule sends, made since the last saved change.
 While the campaign is a Testing draft, the test page of an email a schedule
 sends also links to
 **Send this email to chosen real Families (Testing recipient only)**. Enter up
-to ten Family DUIDs, choose **Check these Families**, then confirm and send.
+to ten Family DUIDs, choose **Check these Families**, then send.
 
 Each carries that Family's real code and link, has a TEST banner and goes
 only to the Testing recipient. Tests can be sent before the campaign starts,
