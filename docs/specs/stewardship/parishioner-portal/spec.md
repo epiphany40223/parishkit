@@ -486,6 +486,24 @@ room while empty, so typing that brings the Updated mark moves nothing
 below it; a used Restore button leaves its room behind for the same
 reason.
 
+While "Mailing address is the same as home address" is ticked, the
+Mailing address panel shows one read-only line under the box, "Mail goes
+to:" and the address mail is sent to, in place of the six mailing fields,
+and its status does not say "Not available in parish records.", since the
+Family is using the home address
+([#3085](https://github.com/epiphany40223/parishkit/issues/3085)). The line
+follows the home address as it is typed; with no home address yet it reads
+"Mail goes to: the home address, once it is entered". Unticking brings the
+six fields back below the box, so nothing above it moves
+([UI-R-011, UI-R-014](../../ui-conventions/spec.md#controls-and-saving)).
+While a refresh choice or Restore is offered, the fields stay in place,
+greyed, and the line does not show, because those controls follow the
+fields and tick or untick the copy themselves. The mailing address sent is
+the home address the line shows; the hidden fields only display it, so no
+hidden value is sent beyond what the line shows. While the box is ticked, a
+server refusal of a mailing address part is not listed again when the same
+home address part is refused; otherwise its link leads to the box.
+
 Addresses contain country, line 1, optional line 2, city/locality,
 region/state, and postal code, in that order (#1777). Country comes first and
 defaults to United States, because it decides how the rest of the address is

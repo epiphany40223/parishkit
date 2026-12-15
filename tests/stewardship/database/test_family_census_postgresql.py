@@ -7,6 +7,7 @@ from uuid import uuid4
 import pytest
 from django.db import IntegrityError, connection
 
+from parishkit.stewardship.responses.census import blank_address
 from parishkit.stewardship.responses.comparison import ValueKind, canonical_value
 from parishkit.stewardship.responses.models import ProposedChange, Submission
 
@@ -208,6 +209,35 @@ def test_invalid_household_http_errors_do_not_echo_private_values(response_servi
     assert b"private-invalid-postal" not in response.content
     assert not Submission.objects.exists()
     assert response_service.client.get("/family/").status_code == 200
+
+
+def test_same_as_home_submit_still_stores_mailing_as_home(response_service):
+    """#3085: hiding the six mailing fields while "same as home" is ticked
+    changes nothing the server sees.
+
+    The page still sends the mailing address as the copy of the home address
+    (the browser test checks the request body); stored, it is the home
+    address, and a ticked box with any other mailing address, such as the
+    blank one a page that dropped the hidden fields would send, is refused.
+    """
+    form = load_form(response_service)
+    answers = answers_for(form)
+    home = address(line1="789 Edited Home")
+    answers["family"].update(
+        home_address=home, mailing_address=blank_address(), mailing_same_as_home=True
+    )
+    body = {"baseline": form["baseline"], "answers": answers}
+    refused = post(response_service.client, "/family/submit", body)
+    assert refused.status_code == 422
+    assert "family.mailing_same_as_home" in refused.json()["fields"]
+    assert not Submission.objects.exists()
+    answers["family"]["mailing_address"] = deepcopy(home)
+    response = post(response_service.client, "/family/submit", body)
+    assert response.status_code == 200, response.content
+    (row,) = Submission.objects.all()
+    assert row.answers["family"]["home_address"] == home
+    assert row.answers["family"]["mailing_address"] == home
+    assert row.answers["family"]["mailing_same_as_home"] is True
 
 
 @pytest.mark.parametrize(

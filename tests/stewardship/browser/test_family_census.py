@@ -114,7 +114,9 @@ def test_same_as_home_confirmation_and_separate_draft_restore(page, component_or
     )
     same.check()
     answer(page)
+    # Ticked: greyed and out of sight, under one "Mail goes to" line (#3085).
     expect(page.locator("#family-mailing_address-line1")).to_be_disabled()
+    expect(page.locator("#family-mailing_address-line1")).to_be_hidden()
     show(page, page.locator("#family-home_address-line1")).fill("789 Updated Home")
     expect(page.locator("#family-mailing_address-line1")).to_have_value(
         "789 Updated Home"
@@ -177,6 +179,15 @@ def test_same_as_home_submits_the_edited_home_as_mailing(page, component_origin)
     fill_address(page, "home_address", address())
     show(page, same).check()
     show(page, page.locator("#family-home_address-line1")).fill("789 Edited Home")
+    # The six fields are hidden while ticked (#3085), yet still hold the copy
+    # the request sends.
+    expect(page.locator("#family-mailing_address-copy")).to_have_text(
+        "Mail goes to: 789 Edited Home, Louisville, KY, 40223, US"
+    )
+    expect(page.locator("#family-mailing_address-line1")).to_be_hidden()
+    expect(page.locator("#family-mailing_address-line1")).to_have_value(
+        "789 Edited Home"
+    )
     assert review(page)
     mailing = review_value(page, "Mailing address")
     has_text(mailing, re.compile(r"^Same as home address\b"))
@@ -235,10 +246,106 @@ def test_review_same_as_home_matching_records_is_not_updated(page, component_ori
     expect(
         show(page, page.get_by_label("Mailing address is the same as home address"))
     ).to_be_checked()
+    # Ticked on load: one "Mail goes to" line, no status, no greyed fields.
+    expect(page.locator("#family-mailing_address-copy")).to_have_text(
+        "Mail goes to: 123 Sample Street, Louisville, KY, 40223, US"
+    )
+    expect(page.locator("#family-mailing_address-status")).to_have_text("")
+    expect(page.locator("#family-mailing_address-country")).to_be_hidden()
     assert review(page)
     mailing = review_value(page, "Mailing address")
     has_text(mailing, "Same as home address")
     has_count(mailing.locator(".family-updated"), 0)
+
+
+MAILING_PARTS = ["country", "line1", "line2", "city", "region", "postal_code"]
+# Each node of the Mailing address panel down to the "same as home" box (its
+# heading, status line and the box's row), by its place on the page.
+ABOVE_THE_BOX = """() => {
+  const box = document.getElementById("family-mailing_same_as_home").closest("label");
+  const panel = box.closest("section");
+  return [...panel.children].slice(0, [...panel.children].indexOf(box) + 1)
+    .map((node) => { const r = node.getBoundingClientRect();
+      return [node.tagName, r.top + scrollY, r.height]; });
+}"""
+
+
+@pytest.mark.parametrize("width", [320, 390, 1366])
+def test_same_as_home_shows_one_line_for_the_mailing_address(
+    page, component_origin, axe_source, width
+):
+    """#3085: ticked, the Mailing address panel shows one "Mail goes to" line.
+
+    The parish has no mailing address. Ticked, the six greyed fields give way
+    to one read-only line naming the home address, which follows the home
+    address as it is typed, and "Not available in parish records." is gone
+    from above the box. Unticked, the six fields come back below the box and
+    nothing above it moves (UI-R-011, UI-R-014). The page stays axe-clean
+    and never scrolls sideways.
+    """
+    page.set_viewport_size({"width": width, "height": 844})
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    form = form_payload()
+    form["household"]["fields"][0] |= {"value": address(), "available": True}
+    prepare(page, component_origin, form=form)
+    same = show(page, page.get_by_label("Mailing address is the same as home address"))
+    status = page.locator("#family-mailing_address-status")
+    copy = page.locator("#family-mailing_address-copy")
+    group = page.get_by_role("group", name="Mailing address", exact=True)
+    parts = [page.locator(f"#family-mailing_address-{part}") for part in MAILING_PARTS]
+    expect(status).to_have_text("Not available in parish records.")
+    expect(copy).to_be_hidden()
+    before = page.evaluate(ABOVE_THE_BOX)
+    same.check()
+    expect(copy).to_have_text(
+        "Mail goes to: 123 Sample Street, Louisville, KY, 40223, US"
+    )
+    expect(copy).to_be_visible()
+    expect(status).not_to_contain_text("Not available")
+    expect(group).to_be_hidden()
+    for part in parts:
+        expect(part).to_be_hidden()
+    assert copy.get_attribute("id") in same.get_attribute("aria-describedby").split()
+    # The copy line sits under the box (and its reserved error line).
+    assert box(copy)[1] >= box(same)[1] + box(same)[3]
+    assert address_violations(page, axe_source) == []
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    # The line follows the home address as it is typed.
+    show(page, page.locator("#family-home_address-line1")).fill("789 Edited Home")
+    expect(copy).to_have_text(
+        "Mail goes to: 789 Edited Home, Louisville, KY, 40223, US"
+    )
+    show(page, page.locator("#family-home_address-city")).fill("Lexington")
+    expect(copy).to_contain_text("789 Edited Home, Lexington, KY")
+    show(page, same).uncheck()
+    expect(copy).to_be_hidden()
+    assert copy.get_attribute("id") not in (
+        same.get_attribute("aria-describedby").split()
+    )
+    for part in parts:
+        expect(part).to_be_visible()
+        assert box(part)[1] >= box(same)[1] + box(same)[3]
+    after = page.evaluate(ABOVE_THE_BOX)
+    assert [tag for tag, *_ in after] == [tag for tag, *_ in before]
+    # Under a pixel: fractional line heights differ between engines.
+    moved = [
+        (old, new)
+        for old, new in zip(before, after, strict=True)
+        if max(abs(old[1] - new[1]), abs(old[2] - new[2])) >= 0.75
+    ]
+    assert moved == []
+    assert address_violations(page, axe_source) == []
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    assert errors == []
+
+
+def box(locator):
+    """A visible element's [x, y, width, height] in page coordinates."""
+    return locator.evaluate(
+        """(node) => { const r = node.getBoundingClientRect();
+          return [r.x + scrollX, r.y + scrollY, r.width, r.height]; }"""
+    )
 
 
 def test_us_rules_do_not_block_international_address(page, component_origin):
@@ -486,6 +593,169 @@ def test_server_address_line_errors_are_linked_and_focusable(
     link.click()
     expect(page.locator(f"#{identifier}")).to_be_focused()
     expect(page.locator(f"#{identifier}")).to_have_attribute("aria-invalid", "true")
+
+
+@pytest.mark.parametrize("home_too", [True, False])
+def test_server_refusal_of_a_copied_mailing_part_leads_somewhere(
+    page, component_origin, home_too
+):
+    """#3085: a ticked box's hidden mailing part is never a dead-end link.
+
+    The server checks the copy as well as the home address, so a refusal of
+    the home address names the matching mailing part too: only the home
+    part's link is listed. A mailing part refused on its own links to the
+    "same as home" box, which shows the refusal and takes focus.
+    """
+    text = "Enter a single line within the displayed length limit."
+    fields = {"family.mailing_address.line1": text}
+    if home_too:
+        fields["family.home_address.line1"] = text
+    prepare(
+        page,
+        component_origin,
+        submit=lambda route: route.fulfill(
+            status=422, json={"error": "validation", "fields": fields}
+        ),
+    )
+    fill_address(page, "home_address", address())
+    same = page.get_by_label("Mailing address is the same as home address")
+    show(page, same).check()
+    review(page)
+    page.get_by_role("button", name="Submit to Sample Parish").click()
+    link = page.locator("#family-flow-message li a")
+    expect(link).to_have_count(1)
+    if home_too:
+        target = page.locator("#family-home_address-line1")
+        expect(link).to_have_attribute("href", "#family-home_address-line1")
+        expect(link).to_have_text("Address line 1: " + text)
+    else:
+        target = same
+        expect(link).to_have_attribute("href", "#family-mailing_same_as_home")
+        expect(link).to_have_text(
+            "Mailing address is the same as home address: " + text
+        )
+        error = page.locator("#family-mailing_address-line1-error")
+        expect(error).to_have_text(text)
+        expect(error).to_be_visible()
+    link.click()
+    expect(target).to_be_visible()
+    expect(target).to_be_focused()
+
+
+def test_refresh_choices_stay_in_place_when_they_toggle_the_copy(
+    page, component_origin
+):
+    """#3085: "Copy home to mailing" and "Keep addresses separate" never move.
+
+    Both follow the mailing fields and tick or untick the copy themselves,
+    so while they are offered the fields stay in place, greyed, instead of
+    giving way to the one "Mail goes to" line: each choice stays under the
+    pointer as it is clicked (UI-R-011).
+    """
+    page.set_viewport_size({"width": 390, "height": 844})
+    fresh = form_payload()
+    fresh["household"]["fields"][0]["value"] = address(line1="Other home")
+    fresh["household"]["fields"][1]["value"] = address()
+    prepare(
+        page,
+        component_origin,
+        submit=lambda route: route.fulfill(
+            status=409, json={"error": "review_required", "form": fresh}
+        ),
+    )
+    fill_address(page, "home_address", address())
+    fill_address(page, "mailing_address", address(line1="Retained separate draft"))
+    same = page.get_by_label("Mailing address is the same as home address")
+    show(page, same).check()
+    answer(page)
+    review(page)
+    page.get_by_role("button", name="Submit to Sample Parish").click()
+    show(
+        page, page.get_by_role("radio", name="Use my edit:", include_hidden=True)
+    ).check()
+    line1 = page.locator("#family-mailing_address-line1")
+    copy = page.locator("#family-mailing_address-copy")
+    for label, ticked in (
+        ("Copy home to mailing", True),
+        ("Keep addresses separate", False),
+    ):
+        radio = show(page, page.get_by_role("radio", name=label, include_hidden=True))
+        before = box(radio)[1]
+        radio.check()
+        if ticked:
+            answer(page)
+            expect(same).to_be_checked()
+            expect(line1).to_be_disabled()
+        else:
+            expect(same).not_to_be_checked()
+        expect(line1).to_be_visible()
+        expect(copy).to_be_hidden()
+        assert abs(box(radio)[1] - before) < 0.75, label
+    expect(line1).to_have_value("Retained separate draft")
+
+
+def test_restore_stays_in_place_when_it_unticks_the_copy(page, component_origin):
+    """#3085: Restore never moves, before or as it unticks the copy.
+
+    A refresh offers the separate mailing draft back with no refresh choice
+    in the panel. Ticking the box keeps the fields in place, greyed, since
+    Restore follows them; Restore then unticks the box without the fields
+    coming back above it, so its room and the Parish email panel below stay
+    under the pointer (UI-R-011).
+    """
+    page.set_viewport_size({"width": 390, "height": 844})
+    form = form_payload()
+    for field in form["household"]["fields"][:2]:
+        field |= {"value": address(), "available": True}
+    form["household"]["mailing_same_as_home"] = True
+    fresh = form_payload()
+    fresh["household"]["fields"][0] |= {
+        "value": address(line1="Other home"),
+        "available": True,
+    }
+    fresh["household"]["fields"][1] |= {"value": address(), "available": True}
+    prepare(
+        page,
+        component_origin,
+        form=form,
+        submit=lambda route: route.fulfill(
+            status=409, json={"error": "review_required", "form": fresh}
+        ),
+    )
+    same = show(page, page.get_by_label("Mailing address is the same as home address"))
+    same.uncheck()
+    line1 = page.locator("#family-mailing_address-line1")
+    show(page, line1).fill("456 Separate Street")
+    same.check()
+    answer(page)
+    review(page)
+    page.get_by_role("button", name="Submit to Sample Parish").click()
+    restore = show(
+        page,
+        page.get_by_role(
+            "button", name="Restore separate mailing draft", include_hidden=True
+        ),
+    )
+    expect(page.locator("[data-conflict]")).to_have_count(0)
+    expect(same).not_to_be_checked()
+    slot = page.locator(".restore-slot")
+    below = page.locator("#family-email_opt_out-panel")
+    place = box(restore)[1]
+    before = [box(slot)[1], box(below)[1]]
+    same.check()
+    answer(page)
+    expect(line1).to_be_visible()
+    expect(line1).to_be_disabled()
+    expect(page.locator("#family-mailing_address-copy")).to_be_hidden()
+    assert abs(box(restore)[1] - place) < 0.75
+    assert abs(box(slot)[1] - before[0]) < 0.75
+    restore.click()
+    answer(page)
+    expect(restore).to_have_count(0)
+    expect(same).not_to_be_checked()
+    expect(line1).to_be_enabled()
+    after = [box(slot)[1], box(below)[1]]
+    assert all(abs(old - new) < 0.75 for old, new in zip(before, after, strict=True))
 
 
 def test_untouched_address_fields_show_errors_only_on_blur_or_review(

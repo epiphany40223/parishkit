@@ -59,9 +59,18 @@ def field(page, name):
     return show(page, page.locator(f'[id^="member-"][id$="-{name}"]').first)
 
 
-def assert_unmoved(page, before):
-    """Every control and label is where it was, its status lines aside."""
+def assert_unmoved(page, before, through=None):
+    """Every control and label is where it was, its status lines aside.
+
+    With ``through`` (a control's id), only those up to and including that
+    control: what follows it may come or go below it.
+    """
     after = page.evaluate(PLACES)
+    if through:
+        before, after = (
+            places[: [name for name, *_ in places].index(through) + 1]
+            for places in (before, after)
+        )
     assert [name for name, *_ in after] == [name for name, *_ in before]
     moved = [
         (old, new)
@@ -522,10 +531,17 @@ def test_a_same_as_home_error_moves_nothing(page, component_origin, axe_source, 
     line = page.locator("#family-mailing_same_as_home-constraint")
     assert_line(line, "Provide a home address before selecting same as home.")
     assert_unmoved(page, before)
+    # With no home address yet, the one mailing line (#3085) says so.
+    expect(page.locator("#family-mailing_address-copy")).to_have_text(
+        "Mail goes to: the home address, once it is entered"
+    )
     assert_axe(page, axe_source)
     same.uncheck()
     expect(line).to_be_hidden()
-    assert_unmoved(page, before)
+    # Unticked, the six mailing fields come back below the box; nothing
+    # above it, and not the box, moves (UI-R-011).
+    expect(page.locator("#family-mailing_address-line1")).to_be_visible()
+    assert_unmoved(page, before, through="family-mailing_same_as_home")
 
 
 @WIDTHS

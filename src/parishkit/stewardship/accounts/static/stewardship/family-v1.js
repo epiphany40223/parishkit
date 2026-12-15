@@ -686,6 +686,15 @@
       if (input?.disabled && document.getElementById(input.id + "-choice")) {
         input = document.getElementById(input.id + "-choice");
       }
+      // While "same as home" is ticked the mailing fields only display the
+      // home address's copy, hidden or greyed (#3085), and the server checks
+      // the copy too. A mailing part's refusal then repeats the home part's,
+      // whose link covers it; any other is the box's to answer.
+      const copied = household?.[1] === "mailing_address" && answers.family.mailing_same_as_home;
+      if (copied) {
+        if (("family.home_address" + (household[2] ? "." + household[2] : "")) in errors) return;
+        input = document.getElementById("family-mailing_same_as_home");
+      }
       // Otherwise, an error for one Member (members.<id>, proposed_members.<id>,
       // or that Member's ministries.* or service.* answers) belongs to their section.
       const owner = input ? null :
@@ -699,14 +708,17 @@
         reveal(input);
         input.setCustomValidity(text);
         input.setAttribute("aria-invalid", "true");
-        const errorId = input.id + "-error";
+        // A copied mailing part's line, on the box, keeps its own path's id,
+        // apart from the box's own refusal.
+        const errorId = (copied ? id : input.id) + "-error";
         // A group (the household question's fieldset) is named by its
         // legend or, since #3051, the panel heading it is labelled by, and
-        // its checked radio (else its first) takes focus.
+        // its checked radio (else its first) takes focus. A box inside its
+        // label ("same as home") is named by that label.
         const group = input.matches("fieldset");
         const label = group ? input.querySelector(":scope > legend") ||
           document.getElementById(input.getAttribute("aria-labelledby") || "") :
-          document.querySelector('label[for="' + input.id + '"]');
+          document.querySelector('label[for="' + input.id + '"]') || input.closest("label");
         const link = node("a", (shownText(label) || "Field") + ": " + text, item, {href: "#" + input.id});
         link.addEventListener("click", (event) => {
           // Look the field up again: an address region's id moves to the
@@ -2646,6 +2658,9 @@
     const section = node("section", null, editor, {id: "household-section", tabindex: "-1", "aria-label": "Family census"});
     const controls = new Map(), validators = [];
     let reviewRequested = false;
+    // The "Mail goes to" line and the "same as home" box (#3085), once
+    // drawn after the panels; showCopy() does nothing before then.
+    let copyLine = null, sameBox = null;
     // Country comes first (#1777): it decides how State and the postal code
     // are asked for. A US address picks its State from the codes the server
     // accepts; any other country types a region. showCountry() swaps them.
@@ -2677,11 +2692,42 @@
     }
     const textParts = ["line1", "line2", "city", "region", "postal_code"];
     function status(definition, output) {
+      // A copied mailing address is the home address, so "Not available in
+      // parish records." would describe a record the Family is not using
+      // (#3085); Updated and awaiting review still show.
       const changed = definition.changed || canonical(answers.family[definition.name], definition.name) !==
         canonical(initial.family[definition.name], definition.name);
+      const copied = definition.name === "mailing_address" && answers.family.mailing_same_as_home;
       output.textContent = definition.conflict ? "Your requested change is awaiting parish review." :
-        changed ? "" : !definition.available ? "Not available in parish records." : "";
+        changed || copied ? "" : !definition.available ? "Not available in parish records." : "";
       if (changed && !definition.conflict) updated(output);
+    }
+    function showCopy() {
+      // While "same as home" holds, the Mailing address panel shows one
+      // read-only line naming the address mail goes to, in place of its six
+      // greyed fields (#3085). The request is built from the answers, never
+      // from the fields: they stay in the page, disabled, only displaying
+      // the copy the line names. They come back below the box when it is
+      // unticked, so nothing above it moves (UI-R-011, UI-R-014).
+      // A refresh choice or the Restore button follows the fields and can
+      // tick or untick the copy itself; hiding or showing the fields then
+      // would move that control under the pointer, so while one is in the
+      // panel the fields stay in place, greyed, and the line stays out.
+      // Every change to the box or the copy repaints the mailing address,
+      // which calls this, so the line follows the home address as it is typed.
+      if (!copyLine) return;
+      const {group, panel} = controls.get("mailing_address");
+      const same = answers.family.mailing_same_as_home &&
+        !panel.querySelector("[data-conflict], .restore-slot button");
+      const value = answers.family.mailing_address;
+      group.hidden = same;
+      copyLine.hidden = !same;
+      copyLine.textContent = "Mail goes to: " + (textParts.some((key) => value[key].trim()) ?
+        householdDisplay(value) : "the home address, once it is entered");
+      // The box's description names the address too, but only while the
+      // line shows: a described-by element is read even while hidden.
+      sameBox.setAttribute("aria-describedby", [sameBox.getAttribute("aria-describedby").split(" ")
+        .filter((id) => id && id !== copyLine.id), same ? copyLine.id : ""].filter(Boolean).join(" "));
     }
     function stopMailingCopy(restore = answers.family.mailing_same_as_home) {
       // Restore before applying a newly selected conflict value. The abandoned
@@ -2790,6 +2836,7 @@
           input.setAttribute("aria-invalid", "false");
         });
         status(definition, output);
+        if (name === "mailing_address") showCopy();
       }
       if (name === "email_opt_out") {
         const id = "family-" + name;
@@ -2920,6 +2967,7 @@
               root.querySelectorAll('[name="resolve-mailing-choice"]').forEach((radio) => { radio.checked = false; });
               controls.get("mailing_address").group.disabled = conflicts.has("family.mailing_address") &&
                 conflicts.get("family.mailing_address").choice === undefined;
+              showCopy();
             }
           });
         });
@@ -2940,6 +2988,11 @@
     // Resolve competing records independently before offering an address copy.
     same.disabled = ["home_address", "mailing_address"].some((name) => conflicts.has("family." + name));
     controls.get("mailing_address").group.disabled ||= same.checked;
+    // "Mail goes to": under the box and its error line, where the fields
+    // are while it is unticked (#3085; showCopy()).
+    sameBox = same;
+    copyLine = node("p", null, null, {id: "family-mailing_address-copy"});
+    sameError.parentElement.after(copyLine);
     async function applySame() {
       // Apply the box's state; true unless the Family kept a separate
       // mailing address when asked.
@@ -3020,6 +3073,8 @@
         restore.remove();
       });
     }
+    // Once any refresh choice and Restore are in the panel (showCopy()).
+    showCopy();
     return () => {
       reviewRequested = true;
       validators.forEach((validate) => validate());
