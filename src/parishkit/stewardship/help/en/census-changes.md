@@ -66,8 +66,8 @@ If a row says “ParishSoft already holds this value”, there is nothing to typ
 Just mark it.
 
 For a Member who died, mark both Deceased and Death date. They are entered
-together. For a New Member, you can add the ParishSoft Member ID as you mark
-it.
+together. For a New Member, you can add the ParishSoft Member DUID as you
+mark it.
 
 ## When ParishSoft doesn't match {#mismatch}
 

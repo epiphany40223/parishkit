@@ -95,6 +95,13 @@ DATABASE_INPUTS = (
     "tools/release_tags.py",
 )
 
+# The commit message check's pinned commitlint, configuration and samples
+# (#3241). Only CI's commits job, which runs on every pull request whatever
+# its paths, and validate's tests/test_commitlint.py read them, so they run
+# no heavy group, although the rest of tools/ci is in ALWAYS_RUN.
+# tools/ci/affected.py's COMMIT_CHECK spares Sync's jobs the same way.
+COMMIT_CHECK = ("tools/ci/commitlint/*",)
+
 DOCUMENTATION = (
     "docs/*",
     "AGENTS.md",
@@ -778,6 +785,8 @@ def needs(path, reachable, database=None):
     None counts every module as reached. A top-level test module needs the
     operational scenarios, and the group of each closure holding it (#2981).
     """
+    if _matches(path, COMMIT_CHECK):
+        return frozenset()
     if _matches(path, ALWAYS_RUN):
         return EVERY
     if _matches(path, TOP_LEVEL_TESTS):
@@ -988,8 +997,9 @@ def decide_paths(paths, root, workflow_base=None):
     if inputs is not None:
         # A deleted or renamed file a compose-core test still names is no
         # longer found in this tree, so any deleted path but documentation
-        # runs compose-core.
-        inputs |= {path for path in deleted if not _matches(path, DOCUMENTATION)}
+        # and the commit message check's files runs compose-core.
+        unread = (*DOCUMENTATION, *COMMIT_CHECK)
+        inputs |= {path for path in deleted if not _matches(path, unread)}
     # A top-level test module runs the PostgreSQL group only when the
     # database tests can load it (#2981); only such a change needs their
     # closure. A deleted one counts as loaded: a test may still import it

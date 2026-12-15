@@ -758,10 +758,10 @@ def _decorate(stream, row, roles, prefix, columns, silent=frozenset()):
     item it stays optional, #1889), and a
     ``silent`` action the ``no_note`` choice, which hides it (ui-v1.js
     data-confirm-choice). A row whose Entered by hand asks for fields of its
-    own (``entered_template``: a census New Member's ParishSoft Member ID,
+    own (``entered_template``: a census New Member's ParishSoft Member DUID,
     #1749) opens a dialog of its own for it, drawn per row as Edit's is.
     A row that may make its Entered by hand mark again over the one in force
-    (``remark``: a census New Member's Member ID correction, #1773) gains
+    (``remark``: a census New Member's Member DUID correction, #1773) gains
     that icon (``remark_icon``) after its selected mark.
     """
     placement = row["placement"]

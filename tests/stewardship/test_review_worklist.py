@@ -842,14 +842,14 @@ def test_a_row_with_its_own_entered_fields_gets_its_own_dialog():
     shown[0] |= {
         "entered_template": "stewardship/census-worklist-member.html",
         "by_hand": True,
-        "stage_note": "ParishSoft Member ID 7.",
+        "stage_note": "ParishSoft Member DUID 7.",
     }
     built = made(shown=shown)
     (row,) = built.rows
     entered = next(icon for icon in row["icons"] if icon["action"] == "entered_by_hand")
     assert entered["dialog"] == "census-entered-dialog-0"
     assert row["offers_entered"] and "entered_by_hand" in row["kinds"]
-    assert row["decision_label"] == "Accepted. ParishSoft Member ID 7."
+    assert row["decision_label"] == "Accepted. ParishSoft Member DUID 7."
     table = paginate(built.rows, {"size": "25"}, carry=[("stage", "all")])
     html = render_to_string(
         "stewardship/components/review-worklist.html",
@@ -858,7 +858,7 @@ def test_a_row_with_its_own_entered_fields_gets_its_own_dialog():
     dialog = html.split('id="census-entered-0"')[1].split("</form>")[0]
     assert 'id="census-entered-dialog-0"' in dialog
     assert 'name="value_member"' in dialog and 'inputmode="numeric"' in dialog
-    assert "ParishSoft Member ID (optional)" in dialog
+    assert "ParishSoft Member DUID (optional)" in dialog
     # Without the stream's fields, Entered by hand opens the shared dialog.
     plain = made(shown=[rows()[0] | {"by_hand": True}]).rows[0]
     assert not plain["offers_entered"]

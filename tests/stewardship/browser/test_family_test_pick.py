@@ -4,7 +4,7 @@ The page is ``family_test_components.PICK``: its header offers Find a Family,
 so the page has its own box too, and both post to ``PICK_FIND``. Each test
 answers that route itself, with the real Add answer (``pick_answer``) for
 the add box's ``pick=1`` search and the header's own answer otherwise, so
-it can read what was posted. Add puts a DUID on a new line of the Family IDs
+it can read what was posted. Add puts a DUID on a new line of the Family DUIDs
 box, never twice and never past ten DUIDs, reading the list as the page's
 own check does; its status line and the open results move nothing.
 """
@@ -78,7 +78,7 @@ def _search(page, component_origin):
 
 def _reopen(page, results):
     """Return to the add box and reopen its answer (Down arrow), as a reader
-    does after typing in the Family IDs box closed it."""
+    does after typing in the Family DUIDs box closed it."""
     _field(page).press("ArrowDown")
     visible(results)
 
@@ -87,7 +87,7 @@ def test_add_puts_each_duid_in_the_list_once(page, component_origin):
     """Add writes the DUID on its own line and says so; a repeat is refused.
 
     The search posts pick=1 to the header's route; the results stay open and
-    the Family IDs box reads as typed, so Check is available. A Family with
+    the Family DUIDs box reads as typed, so Check is available. A Family with
     no campaign record has no Add.
     """
     seen, results, added = _search(page, component_origin)
@@ -254,11 +254,11 @@ def test_nothing_moves_when_the_status_line_fills(
     page, component_origin, axe_source, width
 ):
     """Add's longest words fit the reserved line: the panel, the open
-    results, the Add under the pointer and the Family IDs box stay put.
+    results, the Add under the pointer and the Family DUIDs box stay put.
 
     The long-name Family's DUID is the largest there is, so its "already in
     the list" sentence is the longest Add can say. Where there is room
-    (1280), the open results end above the Family IDs box.
+    (1280), the open results end above the Family DUIDs box.
     """
     page.set_viewport_size({"width": width, "height": 900})
     _seen, results, added = _search(page, component_origin)

@@ -33,14 +33,15 @@
 .log-filters > .help { max-width: none; margin-top: var(--s2); }
 /* The six Show choices on a line of their own, after their legend; on a
    phone under it, as many to a line as fit: two at 320 px, one with larger
-   text. Each choice is its box, its icon and its word. */
+   text, never wider than the line (#3135). Each choice is its box, its
+   icon and its word. */
 .log-level-choices { display: flex; flex: 1 1 100%; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s5); margin: 0; }
 .log-level-choices > legend { float: left; margin: 0; }
 .page .log-fields > .log-level-choices > label { align-items: center; margin: 0; }
 .log-level-choices input { margin: 0; }
 @media (max-width: 40rem) {
   .log-level-choices { column-gap: var(--s3); }
-  .page .log-fields > .log-level-choices > label { gap: var(--s1); min-width: 6.25rem; }
+  .page .log-fields > .log-level-choices > label { gap: var(--s1); min-width: min(6.25rem, 100%); }
   .log-level-choices > legend { flex: 1 0 100%; }
 }
 /* The hint's row keeps the lines its longest hint takes at the row's width,
@@ -63,7 +64,6 @@
 /* ---- The link to these filters, and the notices ---------------------------- */
 
 #log-link { margin-top: var(--s2); }
-:is(#log-link, #log-depth-notice) > .notice { margin-top: var(--s3); }
 .log-refusal { margin-bottom: var(--s4); }
 .log-refusal p + p { margin-top: var(--s2); }
 

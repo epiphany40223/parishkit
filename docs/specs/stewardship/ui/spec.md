@@ -324,6 +324,8 @@ decides by a page's base template:
     five slots. A long value wraps in its cell, and a table too wide for
     the page scrolls in its own box
     ([UI-R-030](../../ui-conventions/spec.md#tables)).
+  - Its table notices' place: [System logs](../admin-portal/spec.md#logs)
+    and [Admin tables](../ui-conventions/spec.md#admin-tables) (#3134).
 - **Background work tells its states by badge.** On the converted base
   ([#3074](https://github.com/epiphany40223/parishkit/issues/3074)) every
   state choice, sort, page size, update and Retry of
@@ -1142,7 +1144,7 @@ tips and dialogs are the decision toggles' own.
 
 - **One word at every state.** Accept, Edit, Ignore, Withdraw, Handled,
   and Entered for Entered by hand, whose full name stays in its accessible
-  name and tip and on the bulk bar. A census New Member's Member ID
+  name and tip and on the bulk bar. A census New Member's Member DUID
   correction is Fix ID (Add ID when the mark names none), no wider than
   Entered, so a row gaining it once marked never widens the Actions column.
   Only the colours change with a decision: the

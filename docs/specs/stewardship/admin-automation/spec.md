@@ -2163,8 +2163,6 @@ gives, as the person would, and their form also needs `--yes`
 - Production confirmation: the typed value `Production`;
 - a sample test email while an earlier test's outcome is unknown: the
   page's acknowledgement;
-- a chosen-Family test: the page's acknowledgement that real Family data
-  goes to the Testing recipient;
 - a delivery's duplicate-risk resend and a refused address's clearance:
   the page's acknowledgement;
 - later guarded workflows (reopen, archive, return to Testing): their own

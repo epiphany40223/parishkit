@@ -1450,7 +1450,7 @@ only when a value was recorded and ParishSoft holds another one.
   caught.
 - **An entered New Member** is confirmed through a staff association.
   Marking a New Member row Entered by hand one at a time asks for the new
-  Member's ParishSoft Member ID (optional: the DUID ParishSoft gave the
+  Member's ParishSoft Member DUID (optional: the DUID ParishSoft gave the
   Member Staff added). The refresh confirms the change once the data lists
   that ID as an active, living Member of the change's Family; until then it
   is unchanged, and Not seen in ParishSoft counts as for any mark, so a
@@ -1511,7 +1511,7 @@ field:
   primary address ([address finding](#family-addresses)).
 - **Not confirmable** (Entered by hand stays there unless noted): share
   methods, the Family's
-  mailing address, a New Member marked without its ParishSoft Member ID
+  mailing address, a New Member marked without its ParishSoft Member DUID
   (until one is given, [above](#refresh-checks)),
   the pledge frequency until its mapping is verified (below), and the
   non-ParishSoft streams.
@@ -2261,7 +2261,7 @@ already holds this value." on the line under its stage
 ([rule 1](#baseline-refresh-re-evaluation)). The line appears only on a row
 that has something to say, not reserved (an Administrator exemption from
 [no layout shift](../ui-conventions/spec.md#no-layout-shift)). A census New
-Member Entered by hand also offers Correct (or Add) the ParishSoft Member ID
+Member Entered by hand also offers Correct (or Add) the ParishSoft Member DUID
 (pencil, after its selected mark;
 [refresh checks](#refresh-checks)). Each takes the optional note in the
 shared confirmation dialog; Back to review requires it only on a
@@ -2300,7 +2300,7 @@ so the By hand rows have actions but no box. The bulk bar offers Accept,
 Ignore, Back to review and Entered by hand / Handled, and on Census changes
 Withdraw while the page lists a change the parish added (#2041)
 ([prerequisite gates](../ui-conventions/spec.md#prerequisite-gates)), with
-the exact count in the dialog. Edit, Add and a New Member's Member ID
+the exact count in the dialog. Edit, Add and a New Member's Member DUID
 correction are one item at a time. The
 typical flow the Administrator described is a handful of Edits, then select
 all on the page and Accept; pledges work the same way.

@@ -22,7 +22,12 @@ ready. In that run:
   filter skip), never one caused by a failed or cancelled need; a skipped
   aggregate (push runs only), a missing one (a run from before it existed),
   or a skipped job this module does not know, is a reason; sync-podman and
-  help-check, which no aggregate gates, may be skipped (``UNGATED``).
+  help-check, which no aggregate gates, may be skipped (``UNGATED``);
+- the commit message check, commits (#3241), which every pull request run
+  has and the branch ruleset requires by name (``PULL_REQUEST_CHECKS``),
+  must have passed: its skip, or its absence from a finished run created
+  since the check reached main (``COMMITS_CHECK_SINCE``), is a reason; a
+  run from before then is not held to it.
 
 validate's outputs are not in the API, so they come from validate's log for
 the report:
@@ -50,7 +55,15 @@ all-database`` label, refusing a subset run on a pull request that now
 carries it (the label is read only when a run starts). With
 ``quality_select.APPLY_PULL_REQUESTS`` off, the line says ``carriers
 only`` (an empty own-diff selection ran only the carrier shard jobs) or
-``whole group``. The help-check job (#3017)
+``whole group``. Every run tested the pull request on main as it was
+when the run started (the test merge commit's first parent, from
+checkout's line in validate's log), and branches need not be up to date.
+For a run that narrowed (``subset`` or ``carriers only``), where this
+matters most because fewer tests ran, the tool lists, after the
+merge-tree fetch, the source and test files origin/main has changed since
+that base (``MAIN_CHANGE_KINDS``) and prints a WARNING naming them
+(#3211). The warning is never a reason; a base or diff it cannot read, or
+a failed fetch, gives a short note. The help-check job (#3017)
 prints a ``CI_HELP_CHECK`` line naming the help topics the change covers, which the
 tool reports for the reviewer from that job's log; a failed check is already
 a reason, as that job's failure.
@@ -105,6 +118,18 @@ UNGATED = {
     "sync-podman": "not gated; skipped with Sync's jobs",
     "help-check": "not gated; skipped for a Sync-only change",
 }
+# When the commit message check (#3241) reached main: ci.yml's
+# GRANDFATHER_OPENED_BEFORE, which tests/test_ci_pr_ready.py holds equal and
+# which the coordinator sets to #3241's merge time just before merging it.
+# A pull request run uses its test merge commit's workflow, which has the
+# job once main has it, so only a run created before then can lack it.
+COMMITS_CHECK_SINCE = "2026-12-16T00:00:00Z"
+# Jobs every pull request run has whatever its paths, which no aggregate
+# gates because the branch ruleset requires each by name, each with the
+# time from which runs have it: the commit message check (#3241). A skip is
+# a reason, as for an aggregate, and so is a missing one in a run created
+# since then; an older run, from before the job existed, is not held to it.
+PULL_REQUEST_CHECKS = {"commits": COMMITS_CHECK_SINCE}
 OUTPUT_LINE = re.compile(rf"^\S+ ({'|'.join(OUTPUTS)})=(true|false)\s*$")
 PLAN_LINE = re.compile(r"CI_BROWSER_PLAN \S+: (\d+) job\(s\) testing ?(.*?)\s*$")
 # Only the selector's own line: a log timestamp, then the token, so a test's
@@ -131,6 +156,27 @@ APPLIED = "carriers only"
 # The shard jobs an applied subset ran: "J jobs" in its line.
 APPLIED_JOBS = re.compile(r"^subset: [\d,]+ of [\d,]+ tests, (\d+) jobs\b")
 SHARD = "stewardship-postgresql-shard"
+# Applied decisions that ran fewer than every database test (#2844).
+NARROWED = ("subset:", f"{APPLIED}:")
+# actions/checkout's line for GitHub's test merge commit in validate's log,
+# "HEAD is now at 3572826 Merge <head sha> into <base sha>": the base is
+# the main commit the run tested the pull request on (#3211).
+CHECKOUT_LINE = re.compile(
+    r"^\S+ HEAD is now at [0-9a-f]+ Merge [0-9a-f]{40} into ([0-9a-f]{40})\s*$"
+)
+# The files main changed that the behind-main warning counts (#3211):
+# each tree's suffixes. Templates count because the applied selection is
+# template-aware; database tests and their helpers because a test main
+# added never ran against the pull request's code. Paths are top-anchored
+# so the tool works from any directory of the clone.
+MAIN_CHANGE_KINDS = (("src/", (".py", ".html")), ("tests/stewardship/", (".py",)))
+# Sync-only changes, which Stewardship's database tests never reach.
+MAIN_CHANGE_EXCLUDED = "src/parishkit/sync/"
+# How many of main's changed files the behind-main warning names.
+BEHIND_SHOWN = 10
+# git_merge_tree's reason when its fetch failed: origin/main may be stale,
+# so the behind-main check is skipped.
+FETCH_FAILED = "merge-tree not checked: git fetch failed"
 # The shadow decisions' lines and how the report names each (#2844).
 SHADOW_LINES = (
     (SHADOW_LINE, "database selection (shadow, not applied)"),
@@ -195,7 +241,7 @@ def git_merge_tree(number, sha):
         GIT_TIMEOUT,
     )
     if fetch.returncode:
-        return f"merge-tree not checked: git fetch failed: {fetch.stderr.strip()}"
+        return f"{FETCH_FAILED}: {fetch.stderr.strip()}"
     merge = run(
         ["git", "merge-tree", "--write-tree", "--name-only", "origin/main", sha],
         GIT_TIMEOUT,
@@ -207,6 +253,96 @@ def git_merge_tree(number, sha):
         files = merge.stdout.split("\n\n")[0].splitlines()[1:]
         return f"conflicts with origin/main: {', '.join(files) or 'see git'}"
     return f"merge-tree not checked: {merge.stderr.strip()}"
+
+
+def main_change_counts(path):
+    """Whether the behind-main warning counts PATH, a file main changed:
+    a ``MAIN_CHANGE_KINDS`` suffix in its tree, outside Sync."""
+    if path.startswith(MAIN_CHANGE_EXCLUDED):
+        return False
+    return any(
+        path.startswith(tree) and path.endswith(suffixes)
+        for tree, suffixes in MAIN_CHANGE_KINDS
+    )
+
+
+def git_main_changes(base):
+    """Return the files origin/main changed since BASE that the behind-main
+    warning counts (``main_change_counts``).
+
+    Raises RuntimeError, with git's stderr, when git cannot tell (BASE not
+    fetched, say). Renames are listed as a deletion and an addition, so
+    both names show. The pathspecs are top-anchored, so this works from
+    any directory of the clone. Two dots suffice: after git_merge_tree's
+    fetch, BASE (main when the run started) is an ancestor of origin/main.
+    """
+    trees = [f":(top){tree}" for tree, _ in MAIN_CHANGE_KINDS]
+    diff = run(
+        ["git", "diff", "--name-only", "--no-renames", "-z", base, "origin/main"]
+        + ["--", *trees],
+        GIT_TIMEOUT,
+    )
+    if diff.returncode:
+        # git's stderr, on one line and cut short: enough to name the cause.
+        why = " ".join(diff.stderr.split())[:200] or f"exit {diff.returncode}"
+        raise RuntimeError(f"git diff failed: {why}")
+    return [path for path in diff.stdout.split("\0") if main_change_counts(path)]
+
+
+def behind_main_lines(applied, base, main_changes, fetched=True):
+    """Warn when origin/main changed files since a narrowed run's base (#3211).
+
+    Every run tested the pull request on main at ``base``, and the
+    repository does not require branches to be up to date, so what main
+    changed since then never ran with this pull request. That matters most
+    for a run that narrowed its database tests (``NARROWED``), because
+    fewer tests ran, so only such a run is checked; whole-group runs stay
+    quiet to avoid noise. Returns the WARNING with the first
+    ``BEHIND_SHOWN`` files, a count and what to do; a short note, never a
+    reason, when the fetch failed (``fetched`` false: origin/main may be
+    stale) or the base or the diff cannot be read.
+    """
+    if not (applied or "").startswith(NARROWED):
+        return []
+    label = "main's source and test changes since this run's base"
+    if not fetched:
+        return [f"{label}: not checked (the fetch failed; origin/main may be stale)"]
+    if base is None:
+        return [f"{label}: not checked (no base in validate's log)"]
+    try:
+        files = main_changes(base)
+    except (RuntimeError, OSError, ValueError) as error:
+        # ValueError covers a file name git prints that is not UTF-8.
+        return [f"{label}: not checked ({error})"]
+    if not files:
+        return [f"{label} {base[:12]}: none"]
+    more = len(files) - BEHIND_SHOWN
+    merge_in = (
+        "merge main in (a new run of this pull request's own selection on current main"
+    )
+    # The 'ci: all-database' label runs every database test, except with
+    # quality_select.APPLY_PULL_REQUESTS off, the only way to a "carriers
+    # only" line, where it changes nothing (all_database_line).
+    if applied.startswith(f"{APPLIED}:"):
+        remedies = (
+            f"{merge_in}; the '{ALL_DATABASE_LABEL}' label adds nothing to a "
+            "carriers-only run)"
+        )
+    else:
+        remedies = (
+            f"{merge_in}) or add the '{ALL_DATABASE_LABEL}' label and push or "
+            "close and reopen (every database test)"
+        )
+    return [
+        f"WARNING: this run tested this pull request on main at {base[:12]}, "
+        f"and origin/main has since changed {len(files)} source or test "
+        "file(s) it never ran with; this matters most for a narrowed run "
+        "like this one, because fewer database tests ran:",
+        *(f"  {path}" for path in files[:BEHIND_SHOWN]),
+        *([f"  and {more} more"] if more > 0 else []),
+        f"  to test them together, {remedies}; or merge anyway if the "
+        "changes cannot interact",
+    ]
 
 
 def newest(runs):
@@ -346,12 +482,21 @@ def skip_note(base, reasons):
         return "  (its aggregate judges this skip)"
     if base in UNGATED:
         return f"  ({UNGATED[base]})"
+    if base in PULL_REQUEST_CHECKS:
+        reasons.append(f"{base} skipped")
+        return "  (SKIPPED: it runs on every pull request)"
     reasons.append(f"unmodelled job {base} skipped")
     return "  (UNMODELLED SKIP)"
 
 
-def judge_jobs(jobs, finished, reasons, pending):
-    """Return one line per job, appending reasons and pending jobs."""
+def judge_jobs(jobs, finished, reasons, pending, created):
+    """Return one line per job, appending reasons and pending jobs.
+
+    ``created`` is the run's creation time (GitHub's UTC form, which
+    compares as a string): a pull request check (``PULL_REQUEST_CHECKS``)
+    missing from a run created before the check existed is reported, not
+    held against it.
+    """
     lines = []
     for job in sorted(jobs, key=lambda job: natural(job["name"])):
         name, base, note = job["name"], job["name"].split(" (")[0], ""
@@ -367,8 +512,12 @@ def judge_jobs(jobs, finished, reasons, pending):
         lines.append(f"  {state:<11} {name}{note}")
     # A finished run lists every job; a running one may not have created all.
     seen = {job["name"].split(" (")[0] for job in jobs}
-    for base in AGGREGATES:
-        if base not in seen:
+    for base in (*AGGREGATES, *PULL_REQUEST_CHECKS):
+        if base in seen:
+            continue
+        if created < PULL_REQUEST_CHECKS.get(base, ""):
+            lines.append(f"  {'absent':<11} {base}  (the run predates this check)")
+        else:
             (reasons if finished else pending).append(f"{base} missing")
     return lines
 
@@ -409,14 +558,24 @@ def fetch_jobs(fetch, repo, run_id):
         page += 1
 
 
-def check(number, fetch=None, merge_tree=git_merge_tree, repo=REPO):
+def check(
+    number,
+    fetch=None,
+    merge_tree=git_merge_tree,
+    repo=REPO,
+    main_changes=None,
+):
     """Judge PR NUMBER; return its report lines and the verdict line.
 
     ``fetch(path)`` stands for ``gh api`` (the default, ``gh``);
     ``merge_tree(number, sha)`` returns None or a reason, and None skips the
-    merge-tree check.
+    merge-tree check and, as it needs the same checkout and fetch, the
+    behind-main warning; ``main_changes(base)`` lists the source and test
+    files main changed since a narrowed run's base (``behind_main_lines``;
+    the default, ``git_main_changes``).
     """
     fetch = fetch or gh
+    main_changes = main_changes or git_main_changes
     pr = fetch(f"repos/{repo}/pulls/{number}")
     sha, ref, base = pr["head"]["sha"], pr["head"]["ref"], pr["base"]["ref"]
     labels = {label["name"] for label in pr["labels"]}
@@ -432,6 +591,8 @@ def check(number, fetch=None, merge_tree=git_merge_tree, repo=REPO):
     runs_path = f"repos/{repo}/actions/workflows/{WORKFLOW}/runs"
     runs = fetch(f"{runs_path}?head_sha={sha}&per_page=100")["workflow_runs"]
     chosen = newest([r for r in runs if r["event"] == "pull_request"])
+    # The run's applied database decision and its base commit (#3211).
+    applied = run_base = None
     if chosen is None:
         older = fetch(f"{runs_path}?event=pull_request&branch={ref}&per_page=1")
         old = newest(older["workflow_runs"])
@@ -445,13 +606,20 @@ def check(number, fetch=None, merge_tree=git_merge_tree, repo=REPO):
             f"{where}{others}"
         )
     else:
-        lines += judge_run(chosen, runs, fetch, repo, labels, reasons, pending)
+        run_lines, applied, run_base = judge_run(
+            chosen, runs, fetch, repo, labels, reasons, pending
+        )
+        lines += run_lines
 
     if merge_tree is not None:
         problem = merge_tree(number, sha)
         lines.append(f"merge-tree vs origin/main: {problem or 'clean'}")
         if problem:
             reasons.append(problem)
+        # After merge_tree's fetch, so origin/main is current, unless that
+        # fetch failed; a warning only.
+        fetched = not (problem or "").startswith(FETCH_FAILED)
+        lines += behind_main_lines(applied, run_base, main_changes, fetched)
     if reasons:
         verdict = "NOT READY: " + "; ".join(reasons)
     elif pending:
@@ -463,7 +631,12 @@ def check(number, fetch=None, merge_tree=git_merge_tree, repo=REPO):
 
 
 def judge_run(chosen, runs, fetch, repo, labels, reasons, pending):
-    """Report and judge one CI run; return its report lines."""
+    """Report and judge one CI run.
+
+    Returns its report lines, its ``CI_DATABASE_APPLY`` decision and its
+    base commit (``CHECKOUT_LINE``); either of the last two is None when
+    validate's log lacks it.
+    """
     status, conclusion = chosen["status"], chosen["conclusion"]
     finished = status == "completed"
     lines = [
@@ -481,13 +654,14 @@ def judge_run(chosen, runs, fetch, repo, labels, reasons, pending):
     jobs = fetch_jobs(fetch, repo, chosen["id"])
     validate = next((j for j in jobs if j["name"] == "validate"), None)
     outputs, plan, shadows = {}, None, [None] * len(SHADOW_LINES)
-    applied = None
+    applied = base = None
     if validate and validate["status"] == "completed":
         try:
             log = fetch(f"repos/{repo}/actions/jobs/{validate['id']}/logs")
             outputs, plan = validate_outputs(log)
             shadows = [report_line(log, pattern) for pattern, _ in SHADOW_LINES]
             applied = report_line(log, APPLY_LINE)
+            base = report_line(log, CHECKOUT_LINE)
         except RuntimeError as error:
             lines.append(f"  validate log unavailable: {error}")
     # The help-check job's line (#3017), once that job has run.
@@ -508,12 +682,12 @@ def judge_run(chosen, runs, fetch, repo, labels, reasons, pending):
     lines.append(f"help check: {help_check or 'none'}")
     lines.append("jobs:")
     before = len(reasons)
-    lines += judge_jobs(jobs, finished, reasons, pending)
+    lines += judge_jobs(jobs, finished, reasons, pending, chosen["created_at"])
     # A failed run is explained by its failed jobs; say so only when none is.
     explained = conclusion == "failure" and len(reasons) > before
     if finished and conclusion != "success" and not explained:
         reasons.insert(before, f"run concluded {conclusion}")
-    return lines
+    return lines, applied, base
 
 
 def main(argv=None):

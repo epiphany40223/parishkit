@@ -13,7 +13,6 @@ from django.utils.translation import ngettext
 from django.views.decorators.http import require_http_methods
 
 from parishkit.stewardship.jobs.delivery_metadata import STATE_LABELS
-from parishkit.stewardship.web.acknowledgment import ACKNOWLEDGMENT
 from parishkit.stewardship.web.admin_forms import AdminForm
 from parishkit.stewardship.web.contracts import filters
 from parishkit.stewardship.web.refusals import (
@@ -85,26 +84,26 @@ class FamilyTestForm(AdminForm):
 
 
 class FamilyTestConfirmForm(AdminForm):
-    """Confirmation carries the signed review and an explicit acknowledgement."""
+    """Confirmation carries only the signed review.
+
+    There is no acknowledgement checkbox (#3227): the page states once, as
+    information, that each test goes only to the Testing recipient, and the
+    signed review already binds the send to the reviewed Families.
+    """
 
     preview = forms.CharField(max_length=4096, widget=forms.HiddenInput)
-    acknowledge = forms.BooleanField(
-        widget=ACKNOWLEDGMENT,
-        label=_(
-            "I understand that these real Families' names and codes will be sent "
-            "to the Testing recipient."
-        ),
-    )
 
 
 def _action(request):
-    """Reject hidden, repeated and cross-action fields before reading any value."""
+    """Reject hidden, repeated and cross-action fields before reading any value.
+
+    Confirm accepts only the signed review, so a stray ``acknowledge`` (the
+    retired checkbox, #3227) is refused as an unexpected field.
+    """
     filters(request.GET, allowed=set())
     if request.FILES:
         raise unexpected_fields(request.FILES, allowed=())
-    return form_action(
-        request.POST, preview_fields={"families"}, confirm_fields={"acknowledge"}
-    )
+    return form_action(request.POST, preview_fields={"families"})
 
 
 def _label(item):
@@ -271,14 +270,13 @@ def campaign_mail_families(request, campaign_id, revision_id):
             )
         form = FamilyTestConfirmForm(request.POST)
         if not form.is_valid():
-            raise ValueError("Confirm the reviewed Families and the acknowledgement.")
+            raise ValueError("Confirm the reviewed Families.")
         rows = request_tests(
             request,
             service,
             campaign_id,
             revision_id,
             preview_token=form.cleaned_data["preview"],
-            acknowledge=form.cleaned_data["acknowledge"],
         )
         request.session[SENT_KEY] = len(rows)
         return _checked(

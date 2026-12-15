@@ -1,0 +1,28 @@
+{
+  "types": [
+    "feat",
+    "fix",
+    "docs",
+    "test",
+    "ci",
+    "build",
+    "refactor",
+    "perf",
+    "style",
+    "chore",
+    "revert"
+  ],
+  "scopes": [
+    "stewardship",
+    "sync",
+    "ui",
+    "parishsoft",
+    "cli",
+    "help",
+    "deps",
+    "security",
+    "release"
+  ],
+  "header_max_length": 72,
+  "body_max_line_length": 75
+}
