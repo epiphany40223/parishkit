@@ -5,7 +5,6 @@ import os
 import subprocess
 import sys
 from importlib import import_module
-from importlib.metadata import version
 from pathlib import Path
 
 import pytest
@@ -14,6 +13,7 @@ from django.conf import settings
 from django.urls import resolve, reverse
 
 from parishkit.stewardship.cli import main
+from parishkit.stewardship.version import VERSION
 
 
 @pytest.mark.parametrize(
@@ -131,7 +131,7 @@ def test_production_profile_fails_closed():
 def test_cli_version_and_help(capsys):
     """Version and help are usable before any deployment configuration exists."""
     assert main(["--version"]) == 0
-    assert capsys.readouterr().out == f"pk-stewardship {version('parishkit')}\n"
+    assert capsys.readouterr().out == f"pk-stewardship {VERSION}\n"
     assert main([]) == 2
     help_text = capsys.readouterr().out
     assert "config-check" in help_text
@@ -201,4 +201,4 @@ def test_wrapper_can_be_executed():
         check=False,
     )
     assert result.returncode == 0, result.stderr
-    assert result.stdout == f"pk-stewardship {version('parishkit')}\n"
+    assert result.stdout == f"pk-stewardship {VERSION}\n"

@@ -38,7 +38,6 @@ from django.views.decorators.debug import sensitive_variables
 from nacl.exceptions import CryptoError
 from nacl.secret import SecretBox
 
-from parishkit import __version__
 from parishkit.stewardship.backup_sealing import (
     DATE_PLACEHOLDER,
     KEY_ALGORITHM_REFUSAL,
@@ -62,6 +61,7 @@ from parishkit.stewardship.backup_sealing import (
 )
 from parishkit.stewardship.deployment import DeploymentProfile
 from parishkit.stewardship.storage import StaleRecordError
+from parishkit.stewardship.version import VERSION
 from parishkit.stewardship.web.refusals import (
     unexpected_fields,
     with_default_code,
@@ -324,22 +324,21 @@ def challenge_command(challenge, box="backup-key-challenge"):
     return Command(box, (challenge,), challenge=True)
 
 
-def runbook_url(version=__version__):
+def runbook_url(version=VERSION):
     """The runbook link at the running release's tag, or at main (#2612).
 
     The threat model compares the page's commands with the runbook at the
     deployed release (operations specification, "The page supplies shell
     commands to the key machine"), so a production deployment, which runs
-    a release image, links the tag of its version: ``parishkit.__version__``,
-    the version System health shows. The release workflow requires
-    pyproject.toml's version to equal the tag, and a test keeps
-    ``__version__`` equal to it. A pre-launch checkout build deployed by
+    a release image, links the tag of its version: ``version.VERSION``, the
+    version System health shows, which the release workflow requires to
+    equal the tag. A pre-launch checkout build deployed by
     tools/stewardship-dev-deploy.sh runs the production profile too, so it
-    links the tag of its last version bump, which may not exist yet. Any
-    other profile (development, test, the LOCAL laptop environment) runs a
-    build of whatever checkout it was given, which has no tag of its own,
-    so it links main; so does a version that is not a plain release
-    number, or a process with no recorded profile.
+    links the last release's tag. Any other profile (development, test, the
+    LOCAL laptop environment) runs a build of whatever checkout it was
+    given, which has no tag of its own, so it links main; so does a version
+    that is not a plain release number, or a process with no recorded
+    profile.
     """
     profile = getattr(settings, "STEWARDSHIP_DEPLOYMENT_PROFILE", None)
     release = profile == DeploymentProfile.PRODUCTION and RELEASE_VERSION.fullmatch(

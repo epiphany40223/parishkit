@@ -1362,14 +1362,14 @@ def test_open_refusal_without_a_usable_manifest_stays_generic(
     tmp_path, capsys, monkeypatch
 ):
     """No manifest, a same-release one or a hostile one adds no named release."""
-    from parishkit import __version__
+    from parishkit.stewardship.version import VERSION
 
     err = _failed_open(tmp_path, capsys, monkeypatch, None)
     assert err.endswith(
         "use a new destination. A set is opened with that set's own release image.\n"
     )
     assert "taken by release" not in err
-    same = json.dumps({"application_version": __version__, "image": "x@sha256:1"})
+    same = json.dumps({"application_version": VERSION, "image": "x@sha256:1"})
     assert "taken by release" not in _failed_open(tmp_path, capsys, monkeypatch, same)
     hostile = json.dumps({"application_version": "1.0\nINJECT", "image": "x y"})
     assert "taken by release" not in _failed_open(

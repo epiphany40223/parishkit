@@ -29,9 +29,10 @@ def test_console_entrypoints_are_registered():
 def test_placeholder_entrypoints_report_versions(capsys):
     """Each entry point prints "<tool> <version>" for --version and exits 0.
 
-    The version is the distribution's, except Sync's, which releases on its
-    own tags and keeps its own number (#2209); Sync's own run checks that
-    number, so here it only has to be an X.Y.Z.
+    The version is the distribution's, except the two products', which
+    release on their own tags and keep their own numbers (#2209, #3241);
+    each product's own tests check its number, so here it only has to be an
+    X.Y.Z.
     """
     for entrypoint in EXPECTED_ENTRYPOINTS.values():
         module_name, function_name = entrypoint.split(":", maxsplit=1)
@@ -40,7 +41,7 @@ def test_placeholder_entrypoints_report_versions(capsys):
 
     output = capsys.readouterr().out
     for tool_name in EXPECTED_ENTRYPOINTS:
-        if tool_name == "parishkit-sync":
-            assert re.search(r"^parishkit-sync \d+\.\d+\.\d+$", output, re.M)
+        if tool_name in ("pk-stewardship", "parishkit-sync"):
+            assert re.search(rf"^{tool_name} \d+\.\d+\.\d+$", output, re.M)
         else:
             assert f"{tool_name} {version('parishkit')}" in output
