@@ -20,8 +20,9 @@ from .census import (
     ADDRESS_LIMITS,
     FAMILY_FIELDS,
     HOUSEHOLD_FIELDS,
-    blank_address,
+    address_complete,
     country_choices,
+    form_address,
     us_region_choices,
     us_regions,
 )
@@ -364,7 +365,10 @@ def _household_presentation(values, prior, added=frozenset()):
     """Expose effective household values once, without raw competing source data.
 
     ``added`` are the census fields drawn with a change the parish added
-    (#2008); a Family address among them is marked ``added``.
+    (#2008); a Family address among them is marked ``added``. An address
+    the form would refuse as drawn (ParishSoft's is missing a part, or its
+    country cannot be told, #3257) is marked ``incomplete``, so the page
+    asks the Family to complete it.
     """
     indexed = {
         field.field: field.effective for field in values if field.entity == "family"
@@ -373,14 +377,15 @@ def _household_presentation(values, prior, added=frozenset()):
     for definition in FAMILY_FIELDS:
         effective = indexed[definition.name]
         value = effective.value.value
+        if address := definition.kind is ValueKind.ADDRESS:
+            value = form_address(value)
         fields.append(
             {
                 "name": definition.name,
                 "label": definition.label,
                 "kind": definition.kind.value,
-                "value": blank_address()
-                if definition.kind is ValueKind.ADDRESS and value is None
-                else value,
+                "value": value,
+                "incomplete": address and not address_complete(value),
                 "available": effective.value.available,
                 "changed": effective.changed,
                 "conflict": effective.conflict,

@@ -55,6 +55,8 @@ from parishkit.stewardship.responses.comparison import (
     ValueKind,
     canonical_value,
 )
+from parishkit.stewardship.responses.effective import ORDINARY_KINDS
+from parishkit.stewardship.responses.home_address import holds_answer
 from parishkit.stewardship.responses.member_census import MEMBER_FIELDS, browser_value
 from parishkit.stewardship.responses.member_requests import REQUEST_FIELDS
 from parishkit.stewardship.responses.merge import KnownValue
@@ -873,10 +875,10 @@ def automatic(row):
     """Whether publication may carry this change to ParishSoft.
 
     Only fields the handling registry marks API-writable, and never a Family
-    address: no verified ParishSoft address read exists, so publication could
-    neither detect a conflict nor confirm the write (reports spec, "Manual
-    census resolution"). Those are worked by hand until one does. The
-    resolution service applies the same rule (``census_resolution.by_hand``).
+    address: no read says which address block ParishSoft's primary address
+    is, so publication could not confirm the write (review pipeline spec,
+    "Family addresses"). Those are worked by hand. The resolution service
+    applies the same rule (``census_resolution.by_hand``).
     """
     return row["handling"] == "api" and row["entity_kind"] != "family"
 
@@ -1014,29 +1016,31 @@ def placement(row):
     return found
 
 
-# Each Member field's comparison kind, for the Ignored rows' check below.
-MEMBER_KINDS = {field.name: field.kind for field in MEMBER_FIELDS}
+def _holds(row, answer):
+    """Whether a row's stored ParishSoft value is ``answer``.
+
+    That value is the latest refresh's (reconciliation keeps it current
+    while the change is open). Only a Member's field and the Family's home
+    address have a verified read; no other has a ParishSoft value here. A
+    Member's field compares by the census compare rules, and a home address
+    as its refresh check does (``holds_answer``, #3257).
+    """
+    kind = ORDINARY_KINDS.get((row["entity_kind"], row["field"]))
+    if kind is None or not row["current_available"]:
+        return False
+    if row["entity_kind"] == "family":
+        baseline = KnownValue(row["baseline_available"], row["baseline_value"])
+        return holds_answer(row["current_value"], baseline, answer)
+    return canonical_value(kind, row["current_value"]) == canonical_value(kind, answer)
 
 
 def now_matches(row):
     """Whether ParishSoft now holds an Ignored change's Family answer.
 
     Refresh rule 1 leaves an Ignored change Ignored and only notes this for
-    the reviewer (#1689). Its stored ParishSoft value is the latest refresh's
-    (reconciliation keeps it current while the change is open), compared by
-    the census compare rules. Only a Member field has a verified read.
+    the reviewer (#1689).
     """
-    kind = MEMBER_KINDS.get(row["field"])
-    if (
-        row["decision"] != "ignored"
-        or row["entity_kind"] != "member"
-        or kind is None
-        or not row["current_available"]
-    ):
-        return False
-    return canonical_value(kind, row["current_value"]) == canonical_value(
-        kind, row["submitted_value"]
-    )
+    return row["decision"] == "ignored" and _holds(row, row["submitted_value"])
 
 
 # The stages before a change's step: ParishSoft already holding the value
@@ -1052,22 +1056,10 @@ def already_held(row, stage):
     Refresh rule 1 (#1890): a refresh no longer confirms a change before its
     review and step, so a To review, Ready or To enter by hand change keeps
     its stage and its row says ParishSoft already holds the value. C is the
-    reviewer's value when it was Edited, else the Family's answer; the
-    stored ParishSoft value is the latest refresh's (reconciliation keeps
-    it current while the change is open), compared by the census compare
-    rules, as ``now_matches`` compares an Ignored one. Only a Member field
-    has a verified read.
+    reviewer's value when it was Edited, else the Family's answer.
     """
-    kind = MEMBER_KINDS.get(row["field"])
-    if (
-        stage not in BEFORE_STEP
-        or row["entity_kind"] != "member"
-        or kind is None
-        or not row["current_available"]
-    ):
-        return False
     carried = row["admin_value"] if row["admin_value_set"] else row["submitted_value"]
-    return canonical_value(kind, row["current_value"]) == canonical_value(kind, carried)
+    return stage in BEFORE_STEP and _holds(row, carried)
 
 
 def family_answer(row):
@@ -1080,11 +1072,11 @@ def family_answer(row):
 
 def shape(row):
     """Word one proposal row for the page and the downloads."""
-    # Whether ParishSoft's current value was read and verified: never for a
-    # Family household field today. The page tells a field never read
+    # Whether ParishSoft's current value was read and verified: never for the
+    # mailing address or the email opt-out. The page tells a field never read
     # ("(not read)") from one read empty ("(blank)") (#1472); the downloads
     # leave both blank.
-    read = bool(row["current_available"]) and row["entity_kind"] != "family"
+    read = bool(row["current_available"])
     shown = row | {
         "status": status(row),
         "automatic": automatic(row),
@@ -1092,8 +1084,9 @@ def shape(row):
         "label": LABELS.get(row["field"], row["field"]),
         "family_answer": family_answer(row),
         "edited": display(row["admin_value"]) if row["admin_value_set"] else "",
-        # Blank where no verified ParishSoft read exists (every Family
-        # household field today) rather than a value that is not there.
+        # Blank where no verified ParishSoft read exists rather than a value
+        # that is not there. A home address shows no country (#3257):
+        # ParishSoft gives none.
         "parishsoft_read": read,
         "parishsoft_now": display(row["current_value"]) if read else "",
         "baseline": (

@@ -22,7 +22,14 @@ from parishkit.stewardship.web.tables import paginate
 
 from .census_factory import row
 
-HOME = {"line1": "1 Old Road", "city": "Town", "region": "IN", "country": "US"}
+HOME = {
+    "line1": "1 Old Road",
+    "line2": "",
+    "city": "Town",
+    "region": "IN",
+    "postal_code": "",
+    "country": "US",
+}
 
 
 NEW_HOME = HOME | {"line1": "9 Census Way"}

@@ -9,7 +9,7 @@ from parishkit.stewardship.responses.baselines import (
     effective_submission,
     issue_baseline,
 )
-from parishkit.stewardship.responses.census import blank_address
+from parishkit.stewardship.responses.census import form_address
 from parishkit.stewardship.responses.effective import effective_fields
 from parishkit.stewardship.responses.models import (
     AdditionalInformationItem,
@@ -161,9 +161,8 @@ def revisit(harness):
             "family": {
                 **{
                     field.field: (
-                        blank_address()
+                        form_address(field.effective.value.value)
                         if field.field.endswith("_address")
-                        and field.effective.value.value is None
                         else field.effective.value.value
                     )
                     for field in fields

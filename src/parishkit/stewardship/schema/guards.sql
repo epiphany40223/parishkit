@@ -4840,9 +4840,13 @@ BEGIN
                                 IS NOT DISTINCT FROM
                                 public.stewardship_response_comparison_v1(prior.field,given.value))
                       WHEN 'baseline' THEN given.value IS NULL
-                          OR (prior.entity_kind='member' AND EXISTS (
-                              SELECT 1 FROM (SELECT public.stewardship_response_field_source_v1(
-                                  NEW.reviewed_source_id,NEW.family_id,prior.entity_key,prior.field) AS source) b
+                          -- The home address has a baseline too (#3257).
+                          OR (prior.entity_kind IN ('family','member') AND EXISTS (
+                              SELECT 1 FROM (SELECT CASE prior.entity_kind
+                                WHEN 'family' THEN public.stewardship_response_household_source_v1(
+                                  NEW.reviewed_source_id,NEW.family_id,prior.entity_key,prior.field)
+                                ELSE public.stewardship_response_field_source_v1(
+                                  NEW.reviewed_source_id,NEW.family_id,prior.entity_key,prior.field) END AS source) b
                               WHERE b.source->'available'='true'::jsonb
                                 AND public.stewardship_response_comparison_v1(prior.field,given.value)
                                     IS NOT DISTINCT FROM

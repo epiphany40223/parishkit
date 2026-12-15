@@ -11,13 +11,13 @@ import pytest
 
 from parishkit.stewardship.pipeline import RefreshOutcome, Stage, refresh_outcome
 from parishkit.stewardship.responses.comparison import ValueKind
+from parishkit.stewardship.responses.home_address import address_key
 from parishkit.stewardship.responses.merge import KnownValue
 from parishkit.stewardship.responses.refresh_checks import (
     CHECKED_FAMILY_FIELDS,
     CHECKED_FIELDS,
     STORED,
     CheckState,
-    _address_key,
     _census_same,
     _mailing_primary,
     _same,
@@ -123,16 +123,6 @@ def corpus(found=None, *, family=None):
         "member": {} if found is None else {"3": found},
         "contact": {},
         "family": {} if family is None else {"1": family},
-    }
-
-
-def primary(fields):
-    """The snapshot's primary address record of Family 1 with ``fields``."""
-    return {
-        "owner_kind": "family",
-        "owner_key": "1",
-        "kind": "primary",
-        "fields": fields,
     }
 
 
@@ -253,15 +243,16 @@ def address(**parts):
 
 
 def test_a_home_address_reads_the_active_familys_primary_address():
-    """ParishSoft's primary address, lines two and three joined, no country;
-    none for an inactive Family or one with no primary address (#1749)."""
-    home = change("home_address", "family", "1", primary_address=primary(HOME))
+    """ParishSoft's primary address as the Family form reads it (#3257), lines
+    two and three joined, no country; none for an inactive Family or one with
+    no primary address (#1749)."""
+    home = change("home_address", "family", "1", primary_address=HOME)
     active = {"active": True}
     assert census_source(home, corpus(family=active)) == KnownValue(
-        True, address(country="")
+        True, address(postal_code="40202-1234", country="")
     )
     one = {"primaryAddress1": "2 Oak Ave", "primaryCity": "Louisville"}
-    home.primary_address = primary(one)
+    home.primary_address = one
     assert census_source(home, corpus(family=active)).value == {
         "line1": "2 Oak Ave",
         "line2": "",
@@ -270,11 +261,11 @@ def test_a_home_address_reads_the_active_familys_primary_address():
         "postal_code": "",
         "country": "",
     }
-    home.primary_address = primary(HOME)
+    home.primary_address = HOME
     assert census_source(home, corpus(family={"active": False})) is None
     home.primary_address = None
     assert census_source(home, corpus(family=active)) is None
-    mailing = change("mailing_address", "family", "1", primary_address=primary(HOME))
+    mailing = change("mailing_address", "family", "1", primary_address=HOME)
     assert census_source(mailing, corpus(family=active)) is None
 
 
@@ -287,7 +278,7 @@ def test_an_address_compares_without_country_case_or_zip_plus_four():
     assert same(read, KnownValue(True, address(city="LOUISVILLE ")))
     assert not same(read, KnownValue(True, address(line1="2 Oak Ave")))
     assert not same(read, KnownValue(True, None))
-    assert _address_key(address(postal_code="4020-1234")) != _address_key(
+    assert address_key(address(postal_code="4020-1234")) != address_key(
         address(postal_code="4020")
     )
 
@@ -361,16 +352,14 @@ def test_a_null_primary_address_field_reads_as_blank():
         "home_address",
         "family",
         "1",
-        primary_address=primary(
-            {
-                "primaryAddress1": "1 Main",
-                "primaryAddress2": None,
-                "primaryAddress3": None,
-                "primaryCity": None,
-                "primaryState": None,
-                "primaryPostalCode": None,
-            }
-        ),
+        primary_address={
+            "primaryAddress1": "1 Main",
+            "primaryAddress2": None,
+            "primaryAddress3": None,
+            "primaryCity": None,
+            "primaryState": None,
+            "primaryPostalCode": None,
+        },
     )
     found = census_source(home, corpus(family={"active": True}))
     assert found.value == {
@@ -381,7 +370,5 @@ def test_a_null_primary_address_field_reads_as_blank():
         "postal_code": "",
         "country": "",
     }
-    assert _address_key(found.value) == _address_key(found.value | {"country": "US"})
-    assert _address_key(found.value | {"postal_code": None}) == _address_key(
-        found.value
-    )
+    assert address_key(found.value) == address_key(found.value | {"country": "US"})
+    assert address_key(found.value | {"postal_code": None}) == address_key(found.value)

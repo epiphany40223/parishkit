@@ -34,6 +34,7 @@ from parishkit.stewardship.pipeline import (
 from .census import FAMILY_FIELDS
 from .comparison import ValueKind, canonical_value
 from .effective import CLOSED_EXECUTIONS
+from .home_address import counted_address, mailing_answers
 from .member_census import MEMBER_FIELDS
 from .member_requests import REQUEST_FIELDS
 from .merge import EffectiveValue, KnownValue, MergeState
@@ -131,7 +132,8 @@ def census_entries(inputs, prior, family=None):
     and report-only changes record none (the form shows the plain baseline).
     A refresh check places a final change, as the Census changes page does.
     An Ignored item shows the baseline where the form shows it as an answer
-    (a Member's field, request or New Member), else the Family's own answer.
+    (a Member's field, request or New Member, or the home address, #3257),
+    else the Family's own answer.
     With ``family`` (the ``FamilyCampaign``), a field with a standing change
     the parish added has one more entry (``parish_entries``).
     """
@@ -187,7 +189,7 @@ def census_entries(inputs, prior, family=None):
             (row.entity_kind, row.entity_key, row.field), KnownValue(False)
         )
         showable = row.entity_kind == "proposed_member" or (
-            row.entity_kind == "member" and source.available
+            row.entity_kind in {"member", "family"} and source.available
         )
         found = shown_value(Stream.CENSUS, placement, baseline_shown=showable)
         if found is None:
@@ -226,7 +228,7 @@ def parish_entries(inputs, family, answered):
     presents: its open addition, else its newest Entered by hand one
     (``models.standing_additions``), which stands only while ParishSoft
     still has the value it had when the change was added (once that value
-    changes, the form shows ParishSoft's; a Family address, which the form
+    changes, the form shows ParishSoft's; a mailing address, which the form
     cannot read, keeps it). A field whose change in ``answered`` (each
     field's change that is not Ignored, whatever its stage) is newer than
     the addition, or still open, shows the Family's answer instead: the
@@ -412,16 +414,24 @@ def census_draw(field, entry, row, review):
         # The Family's own answer, merged without the row's reviewer's value:
         # the entry showed the Family's answer, so the form never draws an
         # Edit recorded since (``effective_field`` would, once entered).
-        drawn = merge_value(
-            field.kind,
-            field.source,
-            PriorChange(
-                KnownValue(row.baseline_available, row.baseline_value),
-                row.submitted_value,
-            ),
+        prior = PriorChange(
+            KnownValue(row.baseline_available, row.baseline_value),
+            row.submitted_value,
         )
+        drawn = merge_value(field.kind, field.source, prior)
+        if drawn.conflict and field.entity == "family":
+            # A home address (no other Family field is read) conflicts only
+            # where Staff's row does (#3257): not for an old value nobody
+            # knows, nor once ParishSoft holds it as Staff type it.
+            source = counted_address(
+                field.source,
+                prior.baseline,
+                prior.submitted,
+                mailing_answers([row.submission_id]).get(row.submission_id),
+            )
+            drawn = merge_value(field.kind, source, prior)
         if row.decision == "ignored":
-            # An Ignored item shown as the Family's own answer (a Family
+            # An Ignored item shown as the Family's own answer (the mailing
             # address, the email opt-out) is never marked.
             return EffectiveValue(drawn.value, MergeState.CURRENT, False, False)
         return drawn

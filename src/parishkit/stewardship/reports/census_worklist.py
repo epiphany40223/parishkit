@@ -342,11 +342,13 @@ def worklist_rows(rows):
                 "entered_template": _entered_template(row),
                 "remark": _remark(row),
                 # A Family's reviewed form (#1705) shows ParishSoft's value
-                # for an Ignored change of a Member's field or request; it
-                # cannot show a Family address or the email opt-out from
-                # ParishSoft, so it shows the Family's own answer for those,
-                # and it leaves an Ignored New Member out.
-                "shown_baseline": row["entity_kind"] == "member",
+                # for an Ignored change of a Member's field or request, or of
+                # the home address (#3257); it cannot show a mailing address
+                # or the email opt-out from ParishSoft, so it shows the
+                # Family's own answer for those, and it leaves an Ignored New
+                # Member out.
+                "shown_baseline": row["entity_kind"] == "member"
+                or (row["field"] == "home_address" and row["current_available"]),
                 # A change the parish added offers its own steps, not its
                 # stage's review actions (#2041).
                 "offers": census_addition_actions(ADDITION_STATES[row["stage"]])

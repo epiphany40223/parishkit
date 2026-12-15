@@ -487,16 +487,46 @@ family panels, each with its heading, as on a Member's page
 **Home address**; **Mailing address**, which starts with "same as home" and
 also holds the mailing address's choices after a refresh and "Restore
 separate mailing draft"; and **Parish email**, the opt-out. An address's
-status (Updated, "Not available in parish records." or "Your requested
+status (Updated, "Not available in parish records.", "Please complete this
+address." or "Your requested
 change is awaiting parish review.") sits under its heading and keeps its
 room while empty, so typing that brings the Updated mark moves nothing
 below it; a used Restore button leaves its room behind for the same
 reason.
 
+The home address starts as ParishSoft's primary address of the Family
+([#3257](https://github.com/epiphany40223/parishkit/issues/3257)), which the
+[write test](../review-pipeline/spec.md#family-addresses) showed to be its
+home one. No ParishSoft read returns a mailing address, so that one starts
+blank, with "same as home" offered. The rules:
+
+- **Tidied, not changed.** Runs of white space become one space, ParishSoft's
+  second and third lines are joined, a US state's name becomes its code, and
+  a US ZIP code takes ParishSoft's separate last four digits. The form, the
+  old value Staff see and the submission check all use this one reading, so
+  a Family that leaves the address as drawn changes nothing, however
+  ParishSoft typed it. Only letter case is ignored in what the Family types;
+  adding or removing a ZIP+4 is an edit.
+- **Country.** ParishSoft gives none. The form shows United States only when
+  the state is a US one and the postal code is a ZIP code or ZIP+4;
+  otherwise Country shows none and the Family chooses. The country shown is
+  never recorded as ParishSoft's: the old value names none. A Family that
+  chooses another country, or chooses one the form could not tell, has made
+  a change, which Staff see.
+- **An address the form cannot take as drawn** (a part missing, a state or
+  ZIP code it does not know, a country it cannot tell) is still filled in
+  as far as it goes. Its status reads "Please complete this address." until
+  the Family changes it, and Next names each part to complete, on that page.
+  A part longer than its field takes is left blank, never cut. No address
+  ever keeps the form from opening.
+- **"Not available in parish records."** shows only where ParishSoft has no
+  address record for the Family, and on the mailing address. A record with
+  every part blank is a known blank: the fields are simply empty.
+
 Addresses contain country, line 1, optional line 2, city/locality,
 region/state, and postal code, in that order (#1777). Country comes first and
-defaults to United States, because it decides how the rest of the address is
-asked for:
+defaults to United States on a blank address, because it decides how the rest
+of the address is asked for:
 
 - **United States.** State is a drop-down of exactly the regions the server
   accepts: the US states, the District of Columbia, the territories, and the
