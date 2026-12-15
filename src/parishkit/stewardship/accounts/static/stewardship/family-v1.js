@@ -25,6 +25,13 @@
   // the session-ended, load-failure and maintenance screens show it, each
   // with its own words (data-*-text, #3086), so each screen has one.
   const screenTitle = document.getElementById("family-title");
+  // The words of the form's standing notices (the Testing banner and Open
+  // form's, #3115): the paragraphs family.html names in its "About this
+  // form" region, which it draws only when one shows. The first heading
+  // focusTop focuses is described by them (hearNotices); heardBy is that
+  // heading until focus leaves it.
+  const notices = [...document.querySelectorAll("#family-notices p[id]")].map((words) => words.id);
+  let noticesHeard = !notices.length, heardBy = null;
   function showTitle(shown, kind = null) {
     // Show or hide the screen's h1; shown, it has ``kind``'s words (ended,
     // failed or maintenance) and focus, so the reader starts there.
@@ -602,9 +609,42 @@
     // Show the whole page (the parish and campaign, the Family name and step,
     // the step bar) and still move keyboard/screen-reader focus to the new
     // heading: focusing alone would scroll the heading to the top and hide
-    // everything above it.
+    // everything above it. The first heading it focuses also says the
+    // standing notices above it, once (hearNotices).
     window.scrollTo(0, 0);
+    hearNotices(element);
     element?.focus({preventScroll: true});
+  }
+  function hearNotices(element) {
+    // The notices sit above the form, and focus starts at each page's
+    // heading below them, so a screen reader could miss them (#3115,
+    // UI-A-001; the parishioner-portal spec, "Testing mode"). The page is
+    // one document whose pages swap in place, so "on first load" is the
+    // first heading focused after it loads (Welcome, or the screen's own
+    // title when the form didn't load): it is described by the notices,
+    // before any description of its own, so they are heard once with it.
+    // The description goes when the next heading takes focus, so neither a
+    // later page nor a return to this one repeats it; a window switch back
+    // to the same heading still hears it, which helps. No live region is
+    // added: the notices never change while the page is open (each keeps
+    // its role="status", which says nothing on load), and a new one would
+    // be silent on load in some screen readers and repeated in others.
+    forgetNotices();
+    if (noticesHeard || !element) return;
+    noticesHeard = true;
+    const own = (element.getAttribute("aria-describedby") || "").split(" ").filter(Boolean);
+    element.setAttribute("aria-describedby", [...notices, ...own].join(" "));
+    heardBy = element;
+  }
+  function forgetNotices() {
+    // Take the notices out of the described heading's description, keeping
+    // any of its own (Welcome's "last submitted" notice).
+    if (!heardBy) return;
+    const own = (heardBy.getAttribute("aria-describedby") || "").split(" ")
+      .filter((id) => id && !notices.includes(id));
+    if (own.length) heardBy.setAttribute("aria-describedby", own.join(" "));
+    else heardBy.removeAttribute("aria-describedby");
+    heardBy = null;
   }
   function frame(section) {
     // Every screen but the expired one (clear()) starts here, so a

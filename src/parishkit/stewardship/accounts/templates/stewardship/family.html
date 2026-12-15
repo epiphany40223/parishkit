@@ -22,14 +22,22 @@
   <script src="{% static 'stewardship/family-session-v1.js' %}" defer></script>
   <script src="{% static 'stewardship/family-v1.js' %}" defer></script>{% endblock %}
 {% block content %}<section class="flow" data-family-session data-presence-section="welcome" data-server-now="{{ server_now|instant }}" data-idle-deadline="{{ deadline|instant }}" data-absolute-deadline="{{ absolute_deadline|instant }}">
+  {% comment %}The form's standing notices (#3115; the parishioner-portal spec,
+  "Testing mode"): one region named "About this form", drawn only when one
+  of them shows. Focus starts at each page's heading, below them, so
+  family-v1.js describes the first heading it focuses by the words of each
+  (the ids on their paragraphs, not the region, whose name would stand in
+  for its words) and a screen reader hears them once (UI-A-001).{% endcomment %}
+  {% if testing or assisted %}<section class="family-notices" id="family-notices" aria-label="{% translate "About this form" %}">
   {% comment %}The Testing banner is always the top-most bar, above the page title and
   every notice, as in the rest of the Family and Admin portals.{% endcomment %}
-  {% if testing %}<div class="notice notice-warning family-testing" role="status"><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><div class="notice-body"><p>{% translate "Testing mode: this is a disposable rehearsal, not a live Family response." %}</p></div></div>{% endif %}
+  {% if testing %}<div class="notice notice-warning family-testing" role="status"><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><div class="notice-body"><p id="family-testing-text">{% translate "Testing mode: this is a disposable rehearsal, not a live Family response." %}</p></div></div>{% endif %}
   {% comment %}A session Open form started (#3096; the reports spec, "Open
   form"): marked under the Testing banner's rules, and only then do the page
   and its ended screen below name the Admin portal. ``assisted`` is the
   session's own record of its opener; a Family's page never has it.{% endcomment %}
-  {% if assisted %}<div class="notice notice-info" role="status" data-assisted><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-info"/></svg><div class="notice-body"><p>{% translate "Opened by parish staff with Open form. Responses submitted here are marked as entered by Staff." %}</p></div></div>{% endif %}
+  {% if assisted %}<div class="notice notice-info" role="status" data-assisted><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-info"/></svg><div class="notice-body"><p id="family-assisted-text">{% translate "Opened by parish staff with Open form. Responses submitted here are marked as entered by Staff." %}</p></div></div>{% endif %}
+  </section>{% endif %}
   <noscript><h1 class="fam-subject">{{ portal_title|default:_("Stewardship") }}</h1><div class="notice notice-warning"><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><div class="notice-body"><p>{% translate "To complete the Family response flow, enable JavaScript in a current or previous major version of Chrome, Edge, Firefox or Safari." %}</p></div></div></noscript>
   {% comment %}The screen's one h1 while the form draws no page of its own (#2648):
   family-v1.js shows it on the session-ended, load-failure and maintenance
