@@ -140,18 +140,30 @@ ParishKit contains reusable Python automation for Catholic parishes.
   Contributor's Declaration; use `git commit -s`. Commits without it are not
   accepted. This applies to AI-assisted work too: the human submitter certifies
   the contribution. Use your real name and email.
-- Commit messages should have a short first line saying what changed, then a
-  blank line, then a body explaining why. An optional area prefix is fine, such
-  as `docs: document Google Workspace setup`.
+- Write every commit message in Conventional Commits form, following
+  [Commit messages](docs/specs/intro/spec.md#commit-messages), which lists
+  the allowed types and scopes and says when to use `feat` or `fix`: a
+  header `type(scope): description` of at most 72 characters saying what
+  changed, such as `fix(stewardship): keep the reminder date`, then a blank
+  line, then a body explaining why.
+- A breaking change (`!` after the type or scope, or a `BREAKING CHANGE:`
+  footer) is only a release whose upgrade needs manual prerequisites or that
+  drops a supported platform. An internal code or API change is never
+  breaking.
+- CI's `commits` job checks every commit a pull request adds against these
+  rules, including the sign-off trailer and the ban on AI attribution; a
+  failure blocks merging.
 - Do not add AI tooling attribution to commits. Do not include `Co-Authored-By:`
   trailers for AI tools or "Generated with" trailers.
-- Wrap commit message body lines at approximately 75 characters.
+- Wrap commit message body lines at 75 characters; only a line holding a URL,
+  or a trailer ending in an address, may be longer.
 - Use an editor or message file for multi-line commit messages; avoid relying
   on inline `\n` sequences in command-line arguments.
 - One logical change per commit. Keep incidental drive-by fixes as standalone
   commits, separate from the main change, so each can be reviewed and bisected
   on its own.
 - Squash fixup commits appropriately before pull requests are merged into their
-  target branches.
+  target branches. CI fails a `fixup!`, `squash!` or `amend!` commit, so
+  squash them before pushing for review.
 - GitHub issue and pull request descriptions should use one line per paragraph
   and let GitHub render wrapping.
