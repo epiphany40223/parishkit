@@ -246,3 +246,132 @@ def test_renaming_a_family_does_not_change_the_review_binding():
     )
     assert before.binding() == after.binding()
     assert "Squyres" not in json.dumps(before.binding())
+
+
+def ticket(state="prepared", message=None, behind=False):
+    """A recent test as recent_tickets returns it."""
+    return {
+        "state": state,
+        "message_state": message,
+        "behind_unknown": behind,
+        "name": "Sample, Carol",
+        "duid": 5678,
+    }
+
+
+@pytest.mark.parametrize(
+    ("item", "badge", "label", "help_key"),
+    [
+        (ticket(message="delivered"), "accepted", "Delivered", "delivered"),
+        (ticket(message="pending"), "queued", "Still sending", "sending"),
+        (ticket(message="retry_wait"), "queued", "Still sending", "sending"),
+        (ticket(message="submitting"), "queued", "Still sending", "sending"),
+        (ticket("queued"), "queued", "Still sending", "sending"),
+        (
+            ticket(message="delivery_unknown"),
+            "delivery_unknown",
+            "Not sure it arrived",
+            "unknown",
+        ),
+        (ticket(message="pending", behind=True), "waiting", "Waiting", "waiting"),
+        (ticket(message="permanent_failure"), "not_sent", "Failed", "failed"),
+        (ticket("failed"), "not_sent", "Failed", "failed"),
+        (ticket(message="cancelled"), "cancelled", "Not sent (cancelled)", None),
+        (ticket("cancelled"), "cancelled", "Not sent (cancelled)", None),
+        (ticket("prepared"), "cleaned", "Removed by Testing cleanup", None),
+    ],
+)
+def test_each_test_has_a_badge_word_and_help(item, badge, label, help_key):
+    """Each test reads as a sample test does (#3227 D11, UI-R-022): the
+    shared badge's state, Sent mail's outcome word, and which help line the
+    page draws; a test waiting behind an uncertain email says Waiting."""
+    from parishkit.stewardship.accounts import campaign_family_test_views as views
+
+    shown = views._item(item)
+    assert (shown["badge"], str(shown["label"]), shown["help"]) == (
+        badge,
+        label,
+        help_key,
+    )
+    assert shown["name"] == "Sample, Carol"
+
+
+def test_the_flow_has_two_steps_and_no_review():
+    """Choose and send, then Open and try (#3227 D10): no Review step."""
+    from parishkit.stewardship.accounts.admin_navigation import FLOWS
+
+    assert [(key, str(label)) for key, label in FLOWS["family_test"]] == [
+        ("choose", "Choose and send"),
+        ("send", "Open and try"),
+    ]
+
+
+def test_the_sent_step_stays_until_try_more_families():
+    """The Open and try step is this email's last send, kept on a reload
+    and cleared by a check (Try more Families); another email's send, or an
+    older page's bare count, is not shown."""
+    from parishkit.stewardship.accounts import campaign_family_test_views as views
+
+    revision = uuid4()
+    sent = {"count": 2, "key": str(uuid4()), "revision": str(revision)}
+    request = SimpleNamespace(session={views.SENT_KEY: sent})
+    assert views._sent(request, revision, keep=True) == sent
+    assert views._sent(request, uuid4(), keep=True) is None
+    assert views._sent(request, revision, keep=True) == sent
+    assert views._sent(request, revision, keep=False) is None
+    assert views.SENT_KEY not in request.session
+    request.session[views.SENT_KEY] = 2
+    assert views._sent(request, revision, keep=True) is None
+
+
+def test_a_reload_draws_the_families_last_checked():
+    """Choose and send keeps the list each valid check asked for, per email,
+    so a reload draws the same Chosen Families (UI-R-012); a refused check
+    keeps nothing, another email's list or a value that no longer parses
+    draws none, and an empty check (Try more Families) keeps an empty
+    list."""
+    from parishkit.stewardship.accounts import campaign_family_test_views as views
+
+    revision = uuid4()
+    request = SimpleNamespace(session={})
+    form = views.FamilyTestForm({"families": "101 102"})
+    assert views._chosen(request, revision, form) == (101, 102)
+    assert views._chosen(request, revision, None) == (101, 102)
+    assert views._chosen(request, uuid4(), None) == ()
+    refused = views.FamilyTestForm({"families": "101 101"})
+    assert views._chosen(request, revision, refused) == ()
+    assert views._chosen(request, revision, None) == (101, 102)
+    empty = views.FamilyTestForm({"families": ""})
+    assert views._chosen(request, revision, empty) == ()
+    assert views._chosen(request, revision, None) == ()
+    for kept in ("101", {"revision": str(revision), "families": "abc"}):
+        request.session[views.CHOSEN_KEY] = kept
+        assert views._chosen(request, revision, None) == ()
+
+
+def test_a_row_without_a_name_is_called_by_its_duid():
+    """Remove's name and the page script's data-family-name call a Family
+    with no name by its Family DUID (UI-R-032, UI-R-050)."""
+    from parishkit.stewardship.accounts import campaign_family_test_views as views
+
+    named = views._row(
+        SimpleNamespace(name="Sample, Carol", duid=7, eligible=True, reason="eligible")
+    )
+    assert (named["called"], str(named["remove"])) == (
+        "Sample, Carol",
+        "Remove Sample, Carol",
+    )
+    unnamed = views._row(
+        SimpleNamespace(name=None, duid=7, eligible=False, reason="unknown")
+    )
+    assert str(unnamed["called"]) == "Family DUID 7"
+    assert str(unnamed["remove"]) == "Remove Family DUID 7"
+
+
+def test_an_empty_list_is_a_check_of_no_family():
+    """Removing the last Family (or Try more Families) posts an empty list,
+    which is checked as no Family rather than refused (#3227 D6)."""
+    from parishkit.stewardship.accounts.campaign_family_test_views import FamilyTestForm
+
+    form = FamilyTestForm({"families": ""})
+    assert form.is_valid() and form.cleaned_data["families"] == ()

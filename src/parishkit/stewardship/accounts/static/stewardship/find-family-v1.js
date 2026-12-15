@@ -19,19 +19,21 @@
 // returns to the field. Tab leaves as usual, and leaving the box closes
 // it. A polite live region says how many Families matched.
 //
-// Send this email to chosen Families has a second box, Find a Family to add
-// (#531; campaign-mail-families.html), marked data-find-family-pick with the
-// id of the page's Family DUIDs box. It runs the same search (its form carries
-// pick=1, so the answer is find-family-pick-results.html) and each answer's
-// Add button (data-family-pick, the DUID) puts that DUID on a new line of the
-// Family DUIDs box, as if typed, so the page's own checks run on it. Every box
-// on the page is set up on its own.
+// Try this email as real Families has a second box, Add a Family (#531,
+// #3227; campaign-mail-families.html), marked data-find-family-pick with the
+// id of the page's hidden list of chosen DUIDs. It runs the same search (its
+// form carries pick=1, so the answer is find-family-pick-results.html) and
+// each answer's Add button (data-family-pick, the DUID) puts that DUID on
+// the list and checks it in place: the list's form (a preview that sends
+// nothing) is posted, and ui-v1.js swaps in the Chosen Families table and
+// Send. A row's Remove (data-family-remove) takes its DUID off the list the
+// same way. Send waits while a check is on its way, so it never sends an
+// older list than the reader asked for. Every box on the page is set up on
+// its own, including one a swap brings in (Try more Families).
 (() => {
   const PAUSE = 300;
   const MINIMUM = 2;
-  // The least height, in rem, the chosen-Families results keep (fit, below).
-  const FIT_MINIMUM = 7;
-  // The Family DUIDs box's own rules (its data-duid-list, as the server's
+  // The list's own rules (its data-duid-list, as the server's
   // duid_list_rules sends them), or the page's usual ones if it has none.
   const listRules = (field) => {
     try {
@@ -41,12 +43,11 @@
     }
   };
 
-  // The DUIDs in ``value`` as numbers, read as ui-v1.js's duidProblem (and
-  // the server's parse_family_duids) reads a list: split at the rules' white
-  // space, each entry a whole DUID token of at most ``longest`` characters
-  // naming 1 to 2^63 - 1. An entry that is no DUID ("0x66", "abc", "0") is
-  // left out: it is not a Family already chosen and does not count toward
-  // the limit (Check refuses it with the page's own words).
+  // The DUIDs in ``value`` as numbers, read as the server's
+  // parse_family_duids reads a list: split at the rules' white space, each
+  // entry a whole DUID token of at most ``longest`` characters naming 1 to
+  // 2^63 - 1. An entry that is no DUID ("0x66", "abc", "0") is left out: it
+  // is not a Family already chosen and does not count toward the limit.
   const duidsIn = (value, rules) => {
     const token = new RegExp(`^(?:${rules.token})$`, "v");
     return value
@@ -56,31 +57,193 @@
       .filter((number) => number >= 1n && number < 2n ** 63n);
   };
 
-  // Put ``duid`` on a new line of ``field`` (the Family DUIDs box) unless it is
-  // there already or the box already holds its limit of DUIDs, and return
-  // the short sentence that says which. The words name only the DUID, so
-  // they fit the reserved status line (the Add button's hidden words name
-  // the Family). The box's own input listeners (ui-v1.js's DUID list check
-  // and the form's complete gate) run as for typing, so Check reflects the
-  // new list.
-  const addDuid = (field, duid) => {
-    const rules = listRules(field);
-    const chosen = duidsIn(field.value, rules);
-    if (chosen.includes(BigInt(duid))) {
-      return `DUID ${duid} is already in the list.`;
-    }
-    if (chosen.length >= rules.limit) {
-      return `The list is full: ${rules.limit} Families.`;
-    }
-    const kept = field.value.replace(new RegExp(`[${rules.space}]+$`, "v"), "");
-    field.value = kept ? `${kept}\n${duid}` : duid;
-    field.dispatchEvent(new Event("input", { bubbles: true }));
-    field.dispatchEvent(new Event("change", { bubbles: true }));
-    return `Added DUID ${duid}.`;
+  // The chosen Families (Try this email as real Families, #3227). The page
+  // draws the checked list in a field it never shows, its DUIDs separated
+  // by spaces (a text field drops line breaks); Add and
+  // Remove change it and post its form (ui-v1.js, data-in-place-quiet), and
+  // the answer draws the field afresh. ``wanted`` is the list the reader
+  // asked for while a check is on its way, or null when the page shows it:
+  // a second Add or Remove before the first check's answer (which ui-v1.js
+  // does not post while one is in flight) is kept here, and the list is
+  // checked again once that answer is in (the swap listener, below), so no
+  // choice is lost.
+  let wanted = null;
+  // After a Remove, the index of the Remove button to focus once the row is
+  // gone (UI-R-010): the next row's, else the last, else the Add a Family
+  // field. Null otherwise.
+  let refocus = null;
+  // The status line's sentence once the list the reader asked for is in
+  // ("Added …", "Removed …"); until then it says "Checking …". Null when
+  // nothing is waiting.
+  let done = null;
+  // The Add a Family box's status line, its field and its tell(), once a
+  // box is set up.
+  let pickBox = null;
+
+  const listOf = (field) => duidsIn(field.value, listRules(field)).map(String);
+  const sameList = (one, other) => one.join(" ") === other.join(" ");
+
+  // Send (the Choose and send step's form) and Try more Families (Open and
+  // try's): each changes the step.
+  const SEND = '[data-in-place="family-test-send"]';
+  const STEP_FORMS = `${SEND}, [data-in-place="family-test-more"]`;
+
+  // Forget the list asked for, its pending sentence and any focus move: the
+  // step changed (Send, Try more Families), so none of them applies any
+  // more, and a list asked for in the old step is never posted in the new
+  // one.
+  const forget = () => {
+    wanted = null;
+    refocus = null;
+    done = null;
   };
+
+  // Hold Send while a check is on its way, and release it once the answer
+  // for the list asked for is in. Send's signed review names the last
+  // answer's list, so a Send meanwhile would leave out the Family just
+  // added (or send the one just removed). Held, it stays focusable and in
+  // its place (aria-disabled, UI-R-013), shows the busy pointer as an
+  // in-flight submitter does (aria-busy, ui-v1.css) and is described by the
+  // Add status line, which says "Checking …"; the submit guard below makes
+  // a press do nothing. A check's answer redraws Send, so every swap calls
+  // this again. Only the hold this script set is ever removed.
+  const holdSend = () => {
+    document.querySelectorAll(`${SEND} button[type="submit"]`).forEach((button) => {
+      if (wanted === null) {
+        if (button.hasAttribute("data-family-held")) {
+          ["data-family-held", "aria-disabled", "aria-busy", "aria-describedby"]
+            .forEach((name) => button.removeAttribute(name));
+        }
+        return;
+      }
+      button.setAttribute("data-family-held", "");
+      button.setAttribute("aria-disabled", "true");
+      button.setAttribute("aria-busy", "true");
+      if (pickBox?.added?.id) {
+        button.setAttribute("aria-describedby", pickBox.added.id);
+      }
+    });
+  };
+
+  // Ask for ``list`` and check it: write it in the field, hold Send and post
+  // the form. A post while another is in flight is dropped by ui-v1.js; the
+  // swap listener posts ``wanted`` again then.
+  const check = (field, list) => {
+    wanted = list;
+    field.value = list.join(" ");
+    holdSend();
+    field.form?.requestSubmit();
+  };
+
+  // Put ``duid`` on the list of ``field`` unless it is there already or the
+  // list holds its limit, check the list, and return the short sentence
+  // for the status line, which names the Family (``name``): "Checking …"
+  // while its check is on its way, "Added …" (``done``) once it is in.
+  const addDuid = (field, duid, name) => {
+    const rules = listRules(field);
+    const list = wanted ?? listOf(field);
+    const number = String(BigInt(duid));
+    if (list.includes(number)) {
+      return `${name} is already chosen.`;
+    }
+    if (list.length >= rules.limit) {
+      return `${rules.limit} Families are chosen, the most at once.`;
+    }
+    done = `Added ${name}.`;
+    check(field, [...list, number]);
+    return `Checking ${name}…`;
+  };
+
+  // A row's Remove: take its DUID off the list and check the list; focus
+  // moves once the answer is in (refocus). The row's Family is named by its
+  // data-family-name, as an Add button's is.
+  document.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-family-remove]");
+    const field = button && document.getElementById(button.dataset.familyList);
+    if (!field) {
+      return;
+    }
+    const buttons = Array.from(document.querySelectorAll("[data-family-remove]"));
+    refocus = buttons.indexOf(button);
+    const number = String(BigInt(button.dataset.familyRemove));
+    const name = button.dataset.familyName;
+    done = `Removed ${name}.`;
+    check(field, (wanted ?? listOf(field)).filter((duid) => duid !== number));
+    pickBox?.tell(`Removing ${name}…`);
+  });
+
+  // Send while a check is on its way does nothing (holdSend). Window, in
+  // the capture phase, so this runs before ui-v1.js's in-place and busy
+  // handlers on document, which then never see the submission. A Send or
+  // Try more Families that does go ahead changes the step (forget).
+  window.addEventListener("submit", (event) => {
+    const form = event.target;
+    if (!(form instanceof HTMLFormElement) || !form.matches(STEP_FORMS)) {
+      return;
+    }
+    if (wanted !== null && form.matches(SEND)) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      return;
+    }
+    forget();
+  }, true);
+
+  // When a region is swapped in. A box a swap brings in (Try more
+  // Families) is set up. A swap of the whole step (Send's or Try more
+  // Families' answer) starts afresh (forget). When the checked list is
+  // swapped in: check again if the reader asked for more meanwhile; else
+  // it is in step, the status line says what was done, and a Remove's
+  // focus moves to the Remove button in its place, or to the Add a Family
+  // field when no row is left. Send is held or released to match.
+  document.addEventListener("parishkit:swap", (event) => {
+    event.target.querySelectorAll?.("[data-find-family]").forEach(setup);
+    if (event.target.id === "family-test-review") {
+      forget();
+    }
+    const field = event.target.querySelector?.("[data-duid-list]");
+    if (field) {
+      settle(field, event.target);
+    }
+    holdSend();
+  });
+
+  // The checked list ``field`` is in, inside the swapped ``region``: post
+  // the list asked for if it differs (once this swap is done), else end
+  // the wait as described above.
+  const settle = (field, region) => {
+    if (wanted !== null && !sameList(listOf(field), wanted)) {
+      const list = wanted;
+      // Unless the step changed meanwhile or another list was asked for.
+      setTimeout(() => {
+        if (wanted === list) {
+          check(field, list);
+        }
+      });
+      return;
+    }
+    wanted = null;
+    if (done !== null) {
+      pickBox?.tell(done);
+      done = null;
+    }
+    if (refocus !== null) {
+      const buttons = Array.from(region.querySelectorAll("[data-family-remove]"));
+      const target = buttons[Math.min(refocus, buttons.length - 1)] || pickBox?.input;
+      refocus = null;
+      target?.focus();
+    }
+  };
+
+  // The boxes already wired, so a swap that brings in a box wires only it.
+  const wired = new WeakSet();
 
   // Wire one Find a Family box: its search, its answer and its keys.
   const setup = (box) => {
+    if (wired.has(box)) {
+      return;
+    }
+    wired.add(box);
     const pickTarget = box.dataset.findFamilyPick || null;
     const added = box.querySelector("[data-find-family-added]");
     const form = box.querySelector("[data-find-family-form]");
@@ -119,25 +282,9 @@
       results.hidden = true;
     };
 
-    // The chosen-Families box's results end above its Family DUIDs box, so the
-    // list being built stays in view: their height is capped at the space
-    // between their top and that box, but never below FIT_MINIMUM rem (about
-    // two results), and they scroll inside. Read again at each opening and
-    // resize, since a review or an error summary can move the box.
-    const fit = () => {
-      const field = pickTarget && document.getElementById(pickTarget);
-      if (!field || results.hidden) {
-        return;
-      }
-      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
-      const room = field.getBoundingClientRect().top - results.getBoundingClientRect().top - rem / 2;
-      results.style.maxHeight = `${Math.max(room, FIT_MINIMUM * rem)}px`;
-    };
-
     const open = () => {
       if (inBox()) {
         results.hidden = false;
-        fit();
       }
     };
 
@@ -351,22 +498,23 @@
       }
     };
 
-    // Add (the chosen-Families box only): put the DUID in the Family DUIDs box,
-    // found again each time because Check replaces the region that holds it,
-    // and say what happened in the box's reserved status line. The results
-    // stay open and focus stays put, so several Families can be added in turn.
+    // Add (the Add a Family box only): put the DUID on the hidden list,
+    // found again each time because a check replaces the region that holds
+    // it, check the list, and say what happened in the box's reserved
+    // status line. The results stay open and focus stays put (the check is
+    // quiet), so several Families can be added in turn.
     if (pickTarget) {
+      pickBox = { tell, input, added };
       results.addEventListener("click", (event) => {
         const button = event.target.closest("[data-family-pick]");
         const field = document.getElementById(pickTarget);
         if (!button || !field) {
           return;
         }
-        tell(addDuid(field, button.dataset.familyPick));
+        tell(addDuid(field, button.dataset.familyPick, button.dataset.familyName));
       });
       // A new search starts afresh: the last Add's words no longer apply.
       input.addEventListener("input", () => tell(""));
-      window.addEventListener("resize", fit);
     }
 
     // Once focus or a click leaves the whole box, close the results and stop

@@ -101,8 +101,8 @@ GUARDS = {
     SHORT_LABEL_RULE.name: (ShareOptionForm, "short_label", {}),
 }
 # Checks no pattern can say, with their cases in the same table: each is run
-# through its server parser here and through the page script's own check in
-# browser/test_field_rules.py.
+# through its server parser here. (Try this email as real Families' DUID
+# list is a hidden field its script writes since #3227, with no page check.)
 CHECKS = {"family_test_duids"}
 EXAMPLES = [
     (name, value, verdict == "accept")
@@ -574,8 +574,7 @@ def test_a_refused_list_is_answered_at_once(value):
     ],
 )
 def test_the_duid_list_examples_get_the_servers_verdict(value, accepted):
-    """The DUID list cases, which ui-v1.js's data-duid-list check also
-    answers in the browser test, are the server parser's verdicts."""
+    """The DUID list cases are the server parser's verdicts."""
     try:
         parse_family_duids(value)
     except ValueError:

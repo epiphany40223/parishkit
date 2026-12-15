@@ -6,6 +6,7 @@ against PostgreSQL in ``database/test_directories_postgresql.py``; the
 keyboard and load behavior in ``browser/test_find_family.py``.
 """
 
+import re
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -288,11 +289,13 @@ def _picks(rows, total):
 
 
 def test_pick_results_add_a_duid_and_open_nothing():
-    """Each campaign Family has Add with its DUID and name; nothing is a link.
+    """A Family that can be tried has Add, with its DUID and name; nothing
+    is a link.
 
-    A Family with no campaign record cannot be tested, so it has no Add and
-    says why. No "See all" leaves the page; more matches ask for more of
-    the name instead.
+    A Family that can't be tried (its ``reason``, from pick_reasons) has no
+    Add and says "Can't be tried: …" in its place (#3227 D8). No "See all"
+    leaves the page; more matches ask for more of the name instead. The
+    labels say "Family DUID", never a bare "DUID" or "Family ID" (#3233).
     """
     rows = [
         {
@@ -300,12 +303,14 @@ def test_pick_results_add_a_duid_and_open_nothing():
             "display_name": "Example, <b>Anna</b>",
             "family_duid": 12,
             "envelope": "345",
+            "reason": None,
         },
         {
             "family_id": None,
             "display_name": "Newcomer",
             "family_duid": 13,
             "envelope": None,
+            "reason": "not part of this campaign",
         },
     ]
     html = _picks(rows, 9)
@@ -313,17 +318,58 @@ def test_pick_results_add_a_duid_and_open_nothing():
     assert "9 Families found. The first 2 are listed; type more of the name" in html
     assert html.count("data-family-pick=") == 1
     assert 'data-find-family-result data-family-pick="12"' in html
-    assert "data-family-name" not in html
+    assert 'data-family-name="Example, &lt;b&gt;Anna&lt;/b&gt;"' in html
     assert '>Add<span class="visually-hidden"> Example, &lt;b&gt;Anna' in html
-    assert "DUID 13 · Not in this campaign, so it can't be sent a test" in html
+    assert "Family DUID 13 · Can't be tried: not part of this campaign" in html
+    assert "Family ID" not in html
     one = _picks(rows[:1], 1)
     assert "1 Family found" in one and "type more" not in one
     none = _picks([], 0)
     assert "No Family matches." in none and "<ul" not in none
 
 
+def test_pick_reasons_say_why_a_family_cannot_be_tried(monkeypatch):
+    """The Add answer's reasons are prepare's own (``_choice``), in a
+    campaign leader's words, and None for a Family that is ready."""
+    from parishkit.stewardship.accounts import campaign_family_test as intake
+
+    class Rows(list):
+        """A queryset stand-in: filter() and first() over fixed rows."""
+
+        def filter(self, **lookup):
+            return self
+
+        def first(self):
+            return self[0] if self else None
+
+    source = SimpleNamespace(snapshot_id=1, generation=2)
+    population = SimpleNamespace(
+        population_dirty=False, source_snapshot_id=1, source_generation=2
+    )
+    families = Rows(
+        SimpleNamespace(
+            pk=duid,
+            family_duid=duid,
+            source_generation=2,
+            active=True,
+            portal_eligible=True,
+            email_eligible=True,
+            email_deliverable=deliverable,
+        )
+        for duid, deliverable in ((1, True), (2, False))
+    )
+    monkeypatch.setattr(intake.CampaignCredentialState, "objects", Rows([population]))
+    monkeypatch.setattr(intake.SourceCurrent, "objects", Rows([source]))
+    monkeypatch.setattr(intake.FamilyCampaign, "objects", families)
+    reasons = intake.pick_reasons(UUID(int=1), [1, 2, 3])
+    assert reasons[1] is None
+    assert str(reasons[2]).startswith("ParishSoft has no email address")
+    assert str(reasons[3]) == "not part of this campaign"
+
+
 def test_the_script_sets_up_every_box_and_adds_without_repeats():
-    """Each box on a page is its own; Add never repeats a DUID or overfills."""
+    """Each box on a page is its own; Add never repeats a DUID or overfills,
+    and Add and Remove check the hidden list in place (#3227 D7)."""
     script = (
         Path(admin_context.__file__).parent
         / "static"
@@ -333,20 +379,23 @@ def test_the_script_sets_up_every_box_and_adds_without_repeats():
     assert 'document.querySelectorAll("[data-find-family]").forEach(setup);' in script
     assert 'document.querySelector("[data-find-family]")' not in script
     assert "box.dataset.findFamilyPick" in script
-    assert 'field.dispatchEvent(new Event("input", { bubbles: true }));' in script
-    # Add reads the list with the Family DUIDs box's own rules, as ui-v1.js's
-    # duidProblem does: its white space, whole tokens, length and range.
+    # Add and Remove post the list's form, which ui-v1.js answers in place.
+    assert "field.form?.requestSubmit();" in script
+    assert '"[data-family-remove]"' in script
+    # Add reads the list with its own rules, as the server's
+    # parse_family_duids does: its white space, whole tokens, length and range.
     for rule in ("rules.space", "rules.token", "rules.longest", "rules.limit"):
         assert rule in script, rule
     assert "number >= 1n && number < 2n ** 63n" in script
-    # Short words, so they fit the reserved line; repeats are announced.
-    for words in ("is already in the list.", "The list is full: ", "Added DUID "):
+    # Short words naming the Family, so they fit the reserved line; repeats
+    # are announced.
+    for words in ("is already chosen.", "Families are chosen, the most", "Added "):
         assert words in script, words
     assert "clearTimeout(told);" in script
 
 
 def _chosen_families(find_family):
-    """Send this email to chosen Families with (or without) the header's box."""
+    """Try this email as real Families with (or without) the header's box."""
     from parishkit.stewardship.accounts.campaign_family_test_views import (
         FamilyTestForm,
     )
@@ -371,6 +420,7 @@ def _chosen_families(find_family):
             "testing_recipient": "testing@example.org",
             "epoch_ready": True,
             "links_ready": True,
+            "limit": 10,
             "available": 10,
             "form": FamilyTestForm(),
             "families": [],
@@ -382,32 +432,35 @@ def _chosen_families(find_family):
 
 
 def test_chosen_families_offers_its_own_box_outside_the_checked_region():
-    """Find a Family to add posts pick=1 and names the Family DUIDs box (#531).
+    """Add a Family posts pick=1 and names the hidden list (#531, #3227).
 
     It is drawn only when the header's box is offered (the same route and
-    checks), and before the region Check replaces, so a review never clears
+    checks), outside the regions a check replaces, so a check never clears
     it; its Add status line is reserved, so nothing moves when it fills.
     """
     url = reverse("admin:find_family")
     html = _chosen_families({"url": url})
     start = html.index('data-find-family data-find-family-pick="id_families"')
-    region = html.index('<div id="family-test-review" data-in-place-region>')
+    region = html.index('<div id="family-test-chosen" data-in-place-region>')
     assert start < region
     box = html[start:region]
     assert f'<form method="post" action="{url}" role="search"' in box
+    assert 'aria-label="Add a Family"' in box
     assert '<input type="hidden" name="pick" value="1">' in box
-    assert '<label for="family-test-search">Find a Family to add</label>' in box
+    assert '<label for="family-test-search">Add a Family</label>' in box
+    assert "Type a name, envelope number, street or Family DUID" in box
     assert 'aria-controls="family-test-search-results"' in box
     field = box[box.index('<div class="find-family-field">') :]
     assert field.index('id="family-test-search"') < field.index(
-        'class="help find-family-added" role="status" data-find-family-added'
+        'class="help find-family-added" id="family-test-added" role="status" '
+        "data-find-family-added"
     )
     assert field.index("data-find-family-added") < field.index(
         'id="family-test-search-results"'
     )
-    assert 'id="family-test-search-results"' in box
-    assert "add Families with Find a Family to add above" in html
+    # The list is hidden, never a box to type DUIDs in (#3227 D6).
+    assert re.search(r'<input type="text" name="families"[^>]* hidden', html)
+    assert "Family DUIDs, one per line" not in html
     without = _chosen_families(None)
     assert "data-find-family-pick" not in without
-    assert "Find a Family to add" not in without
-    assert "Find a Family's DUID in the" in without
+    assert "Add a Family uses the Campaign Family directory" in without

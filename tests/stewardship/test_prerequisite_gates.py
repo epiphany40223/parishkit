@@ -1,7 +1,7 @@
 """Actions the server would refuse are shown unavailable, with why (#563).
 
 Slice 3 of the conditional-fields audit: the setup credential steps, Finish
-setup, the campaign test email, Send to chosen Families and Prepare Family
+setup, the campaign test email, Try this email as real Families and Prepare Family
 links render an action the server would refuse as unavailable, named by the
 visible reason (``aria-describedby``), instead of leaving it enabled or out.
 These checks pin that markup and the server's required-key rule. The browser
@@ -308,7 +308,15 @@ def preview(*, epoch=True, links=True, held=False, eligible=(True,), available=1
             "This campaign's Family links are not made yet",
         ),
         (preview(held=True, eligible=(False,)), "Campaign work is in progress"),
-        (preview(eligible=(True, False), available=1), "A chosen Family cannot"),
+        # Nothing chosen yet (#3227 D7): choose first, unless no test could
+        # be sent anyway (the reasons above come first).
+        (preview(eligible=()), "Choose at least one Family first."),
+        (preview(epoch=False, eligible=()), "This campaign's Testing rehearsal"),
+        # A Family that can't be tried holds the whole send (D16).
+        (
+            preview(eligible=(True, False), available=1),
+            "Remove the Families marked Can't be tried, then send.",
+        ),
         (preview(eligible=(True, True), available=1), "Only 1 more Family test may"),
         (preview(eligible=(True,) * 3, available=2), "Only 2 more Family tests may"),
     ],
@@ -324,13 +332,23 @@ def test_family_tests_that_can_be_sent_have_no_reason():
 
 
 def family_page(**values):
-    """The Send to chosen Families page with one reviewed Family."""
+    """Try this email as real Families with one chosen Family."""
     return render_to_string(
         "stewardship/campaign-mail-families.html",
         {
             "campaign": Value(active_configuration=Value(name="Annual")),
             "form": FamilyTestForm(),
-            "families": [{"name": "Sample", "duid": 1234, "label": "Eligible"}],
+            "families": [
+                {
+                    "name": "Sample",
+                    "called": "Sample",
+                    "duid": 1234,
+                    "eligible": True,
+                    "label": "Ready",
+                    "remove": "Remove Sample",
+                }
+            ],
+            "limit": 10,
             "available": 3,
             "epoch_ready": True,
             "links_ready": True,
@@ -339,21 +357,73 @@ def family_page(**values):
     )
 
 
-def test_family_tests_wait_for_a_duid_and_show_send_unavailable_with_why():
-    """Check waits for the DUID box; an unsendable review shows Send greyed."""
+def test_family_tests_show_send_unavailable_with_why():
+    """Until the chosen Families can be sent, Send is shown unavailable,
+    described by its reason (UI-R-013), and the list's form has no button
+    to wait for: Add and Remove post it (#3227 D6, D7)."""
     html = family_page(confirm=True, sendable=False, unavailable="Only 1 more.")
     (form,) = re.findall(r"<form [^>]*>(?=[^<]*<input[^>]*value=\"preview\")", html)
-    assert "data-require-complete" in form
+    assert "data-require-complete" not in form and "data-in-place-quiet" in form
     box = field(html, "families")
-    assert " required" in box and "Enter at least one Family DUID" in box
-    check = html.split("Check these Families", 1)[0].rsplit("<button", 1)[1]
-    assert 'aria-describedby="family-test-check-hint"' in check
-    after = html.split("Check these Families</button>", 1)[1]
-    assert after.startswith('<p class="help" id="family-test-check-hint"')
-    assert '<p role="status" id="family-test-unavailable">Only 1 more.</p>' in html
-    (send,) = re.findall(r"<button[^>]*>(?=Send these Family tests)", html)
-    assert 'type="button"' in send and " disabled" in send
-    assert 'aria-describedby="family-test-unavailable"' in send
+    # Never shown, but an ordinary field the command line may set.
+    assert 'type="text"' in box and " hidden" in box and " required" not in box
+    assert "Check these Families" not in html
+    assert '<p id="family-test-reason">Only 1 more.</p>' in html
+    (send,) = re.findall(r"<button[^>]*>(?=Send test emails)", html)
+    # Focusable while unavailable (UI-R-013): aria-disabled, never disabled.
+    assert 'type="button"' in send and 'aria-disabled="true"' in send
+    assert " disabled" not in send
+    assert 'aria-describedby="family-test-reason"' in send
+    # Remove names its Family from data, not by trimming its label.
+    (remove,) = re.findall(r"<button[^>]*data-family-remove[^>]*>", html)
+    assert 'data-family-name="Sample"' in remove
+    # With nothing chosen the reason says to choose first.
+    html = family_page(families=[], unavailable="Choose at least one Family first.")
+    assert '<p id="family-test-reason">Choose at least one Family first.</p>' in html
+    assert "No Families chosen yet. Find one above and select Add." in html
+
+
+def test_family_tests_help_lines_are_whole_sentences():
+    """Each help line with a link is one translatable sentence, its link
+    inside it, never fragments joined around the link."""
+    from datetime import UTC, datetime
+
+    from django.urls import reverse
+
+    deliveries = reverse("admin:deliveries")
+    items = [
+        {
+            "name": "Sample",
+            "duid": 1234,
+            "badge": badge,
+            "label": badge,
+            "help": badge,
+            "created_at": datetime(2026, 12, 15, tzinfo=UTC),
+        }
+        for badge in ("unknown", "waiting", "failed")
+    ]
+    html = family_page(
+        sample_url="/sample",
+        sent={"count": 3, "key": "k", "revision": "r"},
+        items=items,
+    )
+    unsure = f"{deliveries}?state=delivery_unknown&amp;mode=testing"
+    lead = (
+        "This does not count for go-live: that needs the "
+        '<a href="/sample">sample test</a>.'
+    )
+    assert lead in family_page(sample_url="/sample")
+    for sentence in (
+        "The mail service didn't confirm it. Look in the inbox first; if it "
+        f'isn\'t there, <a href="{unsure}">settle it on Sent mail</a>.',
+        "An earlier email to this Family is marked “Not sure it arrived”. "
+        f'<a href="{unsure}">Settle it on Sent mail</a>; this test is sent then.',
+        f'It wasn\'t sent. See why on <a href="{deliveries}?mode=testing">'
+        "Sent mail</a>.",
+        f'Not there? Check spam, then <a href="{deliveries}?mode=testing">'
+        "Sent mail</a>.",
+    ):
+        assert sentence in html, sentence
 
 
 def test_family_tests_without_links_say_to_refresh_and_link_it():

@@ -87,13 +87,25 @@ change too, so it needs a new test.
 
 While the campaign is a Testing draft, the test page of an email a schedule
 sends also offers to try it as real Families. **Choose Families to try**
-opens **Try this email as real Families**: enter up to ten Family DUIDs,
-choose **Check these Families**, then send.
+opens **Try this email as real Families**.
 
-Each carries that Family's real code and link, has a TEST banner and goes
-only to the Testing recipient, so you can open one and fill in the form as
-that Family. They don't count toward going live, and answers given while
-testing are deleted when you go live.
+1. Choose and send. In **Add a Family**, type a name, envelope number,
+   street or Family DUID, then select Add. Each Family is checked as you
+   add it and shows Ready; one that can't be tried says why and has no Add.
+   Remove takes a Family off. Then select Send, which counts the test
+   emails; up to ten at once.
+2. Open and try. The page lists each test email with its progress, then says
+   what to do: open the Testing recipient's inbox, find the email whose
+   subject starts with [TEST], and select its link to fill in the form as
+   that Family. **Try more Families** starts again.
+
+Each email carries that Family's real code and link, has a TEST banner and
+goes only to the Testing recipient, never to the Family. The codes keep
+working after go-live, so delete the emails when you're done.
+
+They don't count toward going live, and answers given while testing are
+deleted when you go live. To walk through a Family's form without any email,
+use Open form in the [Campaign Family directory](page:family_directory).
 
 Tests can be sent before the campaign starts, once the Testing rehearsal has
 started and a full ParishSoft refresh has made the Family links. Until then,

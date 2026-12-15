@@ -171,6 +171,52 @@ def _choice(duid, row, population, current):
     return FamilyChoice(duid, row.pk, "eligible")
 
 
+# Each ``_choice`` reason in a campaign leader's words, never the system's
+# (no "eligible", no "source reconciliation"): "Ready", else why a Family
+# can't be tried, completing "Can't be tried: …" in the Add a Family results
+# (#3227 D8) and drawn under a chosen row's "Can't be tried" badge. An
+# undeliverable Family's reason says why it matters although the test goes
+# to the Testing recipient: in the real campaign it gets no email.
+REASON_LABELS = {
+    "eligible": _("Ready"),
+    "unknown": _("not part of this campaign"),
+    "ineligible": _("left out of this campaign"),
+    "undeliverable": _(
+        "ParishSoft has no email address for this Family, so it gets no campaign email"
+    ),
+    "stale_source": _("waiting for the next ParishSoft update"),
+}
+
+
+def pick_reasons(campaign_id, duids):
+    """Why each found Family can't be tried, or None if it can (#3227 D8).
+
+    Try this email as real Families' Add a Family search (find_family with
+    ``pick=1``) offers Add only to a Family that can be tried now, and says
+    "Can't be tried: …" for the rest, so an ineligible Family is never
+    chosen. It reads what ``prepare`` reads (the campaign's population, the
+    current source and the Families' campaign records) in three queries for
+    the at most eight found Families; Send rechecks all of it. Returns each
+    DUID's ``REASON_LABELS`` words, None for a Family that is ready.
+    """
+    population = CampaignCredentialState.objects.filter(campaign_id=campaign_id).first()
+    current = SourceCurrent.objects.filter(singleton=True).first()
+    rows = {
+        row.family_duid: row
+        for row in FamilyCampaign.objects.filter(
+            campaign_id=campaign_id, family_duid__in=duids
+        )
+    }
+    reasons = {
+        duid: _choice(duid, rows.get(duid), population, current).reason
+        for duid in duids
+    }
+    return {
+        duid: None if reason == "eligible" else REASON_LABELS[reason]
+        for duid, reason in reasons.items()
+    }
+
+
 def _family_names(current, duids):
     """Name each requested Family from the current snapshot, in two queries.
 
@@ -489,11 +535,15 @@ def _behind_unknown(campaign_id, messages):
 
 
 def recent_tickets(campaign_id, *, limit=25):
-    """Status rows for the page: sequence, ticket state, message state and DUID.
+    """Status rows for the page: sequence, states, and the Family's DUID and name.
 
     A queued ticket still names its Family; a prepared one is followed through
     its outbox message, which keeps the Family until Testing cleanup. A
     waiting message also says whether it is held behind an uncertain email.
+    Each row names its Family as the review does (``_family_names``), so the
+    page lists Families by name rather than by DUID (#3227); a Family the
+    current source no longer has gets no name (the page then says "Not in
+    ParishSoft", as every Admin table does).
     """
     rows = list(
         FamilyMailTest.objects.filter(campaign_id=campaign_id)
@@ -523,6 +573,13 @@ def recent_tickets(campaign_id, *, limit=25):
             }
         ).values_list("id", "family_duid")
     )
+    names = (
+        _family_names(
+            SourceCurrent.objects.filter(singleton=True).first(), set(duids.values())
+        )
+        if duids
+        else {}
+    )
     items = []
     for row in rows:
         message = messages.get(row.outbox_id)
@@ -539,6 +596,7 @@ def recent_tickets(campaign_id, *, limit=25):
                 and message["state"] in {"pending", "retry_wait"}
                 and family_id in behind,
                 "duid": duids.get(family_id),
+                "name": names.get(duids.get(family_id), ""),
             }
         )
     return items

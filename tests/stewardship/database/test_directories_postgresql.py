@@ -1221,7 +1221,7 @@ def test_find_a_family_runs_the_directory_search_privately(
             assert harness.code.encode() not in body and b"See all" not in body
         response, body = search(browser, find, {"search": "nobody here"})
         assert response.status_code == 200 and b"No Family matches." in body
-        # Send this email to chosen Families' box (#531) asks with pick=1:
+        # Try this email as real Families' Add a Family box (#531) asks with pick=1:
         # the same match, with an Add button carrying its DUID, no Timeline
         # link and no code.
         response, body = search(browser, find, {"search": "examp", "pick": "1"})
