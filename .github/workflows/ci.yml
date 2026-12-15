@@ -544,6 +544,25 @@ jobs:
           echo "::error::Commit messages: reword each failing commit above as type(scope): description, signed off (docs/specs/intro/spec.md#commit-messages); squash fixup! commits; then force-push. A pull request opened before $cutover may instead carry the '$LABEL' label; then re-run this job."
           exit "$status"
 
+      # GitHub makes the title the merge commit's body, and for many changes
+      # that is all Release Please reads of a pull request (#3241;
+      # docs/specs/intro/spec.md, "What Release Please reads"). So the title
+      # must be a commit header that ranks no lower than any commit, and a
+      # commit override block must be one Release Please can read. Every pull
+      # request is held to it, the grandfathered ones too: a title can be
+      # edited without touching a commit, and their old-style commits, which
+      # have no type to rank, are left out.
+      - name: Check the pull request's title
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          # Read now, not from the event, so editing the title and re-running
+          # this job is enough.
+          gh api "repos/$GH_REPO/pulls/$NUMBER" > "$RUNNER_TEMP/pull.json"
+          env -u GH_TOKEN python3 tools/ci/release_please.py title "$RUNNER_TEMP/pull.json"
+
   # Sync's tests (#2207) run in their own process under Sync's settings,
   # which tests/conftest.py limits to tests/sync and the shared tests Sync
   # names. A job of their own, because every Stewardship heavy job needs

@@ -291,6 +291,10 @@ NOT_SYNC_SHARED = {
     # pr_ready's behind-main warning leaves Sync-only changes out (#3211);
     # it reads no Sync file, so no Sync-only change can break it.
     "tests/test_ci_pr_ready.py",
+    # It names a Sync path only as a made-up changed file, to check that a
+    # breaking change touches one product (#3241); it reads no Sync file, so
+    # no Sync-only change can break it.
+    "tests/test_commitlint.py",
 }
 
 

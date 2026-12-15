@@ -8,6 +8,7 @@ recorded green run. No test touches the network or git.
 import copy
 import importlib.util
 import json
+import re
 import subprocess
 from pathlib import Path
 
@@ -49,9 +50,16 @@ def fetcher(responses):
 
     A log the recording could not fetch (a cancelled validate has none)
     raises RuntimeError like gh; any other unrecorded path fails the test.
+    The recordings predate the title check (#3241), so a pull request gets a
+    good title and no commits unless the responses have them.
     """
 
     def fetch(path):
+        if path.endswith("/commits?per_page=100&page=1"):
+            return copy.deepcopy(responses.get(path, []))
+        if re.search(r"/pulls/\d+$", path):
+            good = {"title": "fix(stewardship): a title", "body": None}
+            return copy.deepcopy({**good, **responses[path]})
         if path.endswith("/logs"):
             if path not in responses:
                 raise RuntimeError(f"gh api {path} failed: HTTP 404")
@@ -195,6 +203,35 @@ def test_unretargeted_stacked_pr_is_not_ready():
     assert verdict == (
         "NOT READY: base is pr/parent, not main (retarget it, then rerun CI)"
     )
+
+
+@pytest.mark.parametrize(
+    ("title", "body", "reason"),
+    [
+        ("feat(stewardship): a page", "", None),
+        ("fix(stewardship): a page", "", "its type gives a patch version change"),
+        ("stewardship: a page", "", "is not a commit header"),
+        ("feat(stewardship): a page", "Uses BEGIN_COMMIT_OVERRIDE.", "outside a block"),
+    ],
+)
+def test_a_title_edited_since_ci_ran_is_judged_again(title, body, reason):
+    """Editing a title or description starts no CI run (#3241), so the
+    check's own rule is asked once more, over every page of commits but
+    merge commits."""
+    number, responses = load("green")
+    responses[f"{REPO}/pulls/{number}"] |= {"title": title, "body": body}
+
+    def commit(message, parents=1):
+        return {"commit": {"message": message}, "parents": [{}] * parents}
+
+    pages = f"{REPO}/pulls/{number}/commits?per_page=100&page="
+    responses[f"{pages}1"] = [commit("test: one")] * 99 + [commit("feat!: no", 2)]
+    responses[f"{pages}2"] = [commit("feat(stewardship): a page\n\nWhy.")]
+    _, verdict = judge(responses=responses, number=number)
+    if reason is None:
+        assert verdict == "READY"
+    else:
+        assert verdict.startswith("NOT READY: title: ") and reason in verdict
 
 
 def test_unmodelled_skip_and_missing_aggregate_are_reasons():
