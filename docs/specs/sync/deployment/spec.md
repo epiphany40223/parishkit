@@ -103,7 +103,12 @@ guide gives a version-pinned URL, never
 the host command are written, delivered and tested, and the safety
 requirements (`R-…`) they meet, are in
 [host tooling](../host-tooling/spec.md); this section says what an
-administrator sees. It:
+administrator sees. The installer and updater shared with Stewardship,
+and the platforms they support, are in the ParishKit
+[host-tooling spec](../../host-tooling/spec.md) (a draft under review,
+[#3216](https://github.com/epiphany40223/parishkit/issues/3216)). This
+section still holds the shared parts until they move to that spec with
+the package; then it keeps only Sync's module. It:
 
 1. Checks, before anything else, that it runs on Linux under a supported
    Python as root (see [host tooling](../host-tooling/spec.md#runtime)),
@@ -295,9 +300,16 @@ command, from each release's verified image.
 - **Policy** comes from the portal through a local file or a localhost
   endpoint: enabled (the default; disabling shows a strong warning), the
   deferral window ("only install releases at least N days old") and a
-  maintenance window.
+  maintenance window. **Proposed (awaiting the Administrator):** the
+  shared updater's policy file, defaults and window of the ParishKit
+  [host-tooling spec](../../host-tooling/spec.md#timer-and-policy)
+  settle these for Sync too.
 - **Jitter:** each install checks at an offset derived from its install ID,
   so installations do not all pull at once.
+- **A failed release** is not tried again automatically: the shared
+  updater's
+  [HT-R-032](../../host-tooling/spec.md#resolution) (a draft under
+  review) applies to Sync too.
 - **The installer's protocol:** the updater changes an installation under
   the same rules as the [installer](#installer), so neither can undo
   the other's safety. It holds the deployment lock and the intent lock

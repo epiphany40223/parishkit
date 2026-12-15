@@ -1332,7 +1332,14 @@ Production is upgraded by the deployment runbook's
 procedure, normally through its
 [scripted upgrade](../../../guides/stewardship-deployment-runbook.md#scripted-upgrade),
 under the [post-launch schema policy](#post-launch-schema-policy). Only the
-broader checks named at the end of this section stay deferred.
+broader checks named at the end of this section stay deferred. The
+one-command installer and the automatic updater that are to run these
+steps unattended
+([#3215](https://github.com/epiphany40223/parishkit/issues/3215),
+[#3214](https://github.com/epiphany40223/parishkit/issues/3214)) are
+specified, with Stewardship's module, in the ParishKit
+[host-tooling spec](../../host-tooling/spec.md#stewardship), a draft
+under review.
 
 A production upgrade pulls the pinned image while the site is up, then
 stops the background services and takes a backup, abandoning the upgrade

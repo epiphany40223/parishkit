@@ -21,6 +21,13 @@ product, is
 timeout here is logged with what timed out, the limit and the elapsed time,
 the rule each product's specs already apply to their own timeouts.
 
+Sync and Stewardship share one installer and one updater
+([#3216](https://github.com/epiphany40223/parishkit/issues/3216)); the
+ParishKit [host-tooling spec](../../host-tooling/spec.md) (a draft under
+review) says what they do for every product, and uses this spec's
+sections and requirements, read with each product's names, for how they
+are written until those move there with the package.
+
 ## Why Python
 
 The first installer, host command and end-to-end test were written in bash
@@ -156,7 +163,11 @@ else of ParishKit is on the host; a later change should not "fix" them:
   (`installer.checked_run` is their one copy, with `installer.checksum`
   the check's, and a test holds this spec and the install guide's task
   to it, with the file name written `parishkit-sync-install-X.Y.Z.pyz`).
-  There is no `curl | sudo bash` form (R-OTH-20).
+  There is no `curl | sudo bash` form (R-OTH-20). **Proposed (awaiting
+  the Administrator):** this ban is superseded by the shared,
+  version-pinned bootstrap of the ParishKit
+  [host-tooling spec](../../host-tooling/spec.md#the-one-command) (its
+  P-3); this checked procedure stays as the manual alternative.
 - **Test and rehearsal modes are not in the published installer.** Key
   verification (the end-to-end test's local registry) and `--rehearsal`
   (`main`'s identity) live in modules the published zipapp does not
