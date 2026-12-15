@@ -91,7 +91,7 @@ def test_the_status_screens_words_and_actions():
         'data-failed-text="The form didn\'t load"',
         "You were signed out after an hour without activity.",
         "Your session reached its four-hour limit, so you were signed out.",
-        "You may have signed out in another tab or window.",
+        "You may have signed out, or signed in again, in another tab or window.",
         "Answers you had not submitted were not sent to the parish.",
         "check your last submission time",
         "use the personal link in your invitation email, or your Family code.",
@@ -140,14 +140,16 @@ def test_the_status_screens_words_and_actions():
 ASSISTED = (
     "Opened by parish staff with Open form. "
     "Responses submitted here are marked as entered by Staff.",
-    "You are no longer signed in to this form. You may have opened another "
-    "Family's form or signed out in another tab or window, or you may no longer "
-    "have access to Open form.",
+    "You are no longer signed in to this form. You may have opened this or "
+    "another Family's form, or signed out, in another tab or window, or you may "
+    "no longer have access to Open form.",
     "If you just submitted, choose Open form again to check the last submission time.",
     "To continue, choose Open form again in the Admin portal.",
 )
 OWN = (
-    "You are no longer signed in. You may have signed out in another tab or window.",
+    "You are no longer signed in. You may have signed out, or signed in again, "
+    "in another tab or window. On a shared computer, another household may "
+    "still be signed in.",
     "If you just submitted, sign in again to check your last submission time.",
     "To continue, use the personal link in your invitation email, or your Family code.",
     "Sign in again",

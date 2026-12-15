@@ -758,8 +758,11 @@ def logout(request):
             .first()
         )
         # Read before anything below changes the row. A session that has
-        # already ended (in another tab, or by the server) still names its
-        # opener, so its sign-out leads Staff back all the same.
+        # already ended still names its opener, so its sign-out leads Staff
+        # back all the same. The current form reaches here only when its
+        # session check (#3207) got no 403: a session the server had ended
+        # shows the ended screen instead, and a stale tab is refused by the
+        # CSRF check. No-JS and old cached pages still arrive this way.
         assisted = row is not None and row.assisted_by_id is not None
         if row is not None and row.revoked_at is None:
             FamilySession.objects.filter(pk=row.pk).update(

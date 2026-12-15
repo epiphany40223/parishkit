@@ -42,6 +42,7 @@ pytestmark = pytest.mark.django_db(transaction=True)
 ORIGIN = {"HTTP_ORIGIN": "http://testserver"}
 HANDOFF = re.compile(rb'name="handoff" value="([A-Za-z0-9_-]{43})"')
 RETURN = re.compile(rb'data-return="([^"]*)"')
+TOKEN = re.compile(rb'name="csrfmiddlewaretoken" value="([^"]+)"')
 # Open form's notice on the form, and the way back for Staff (#3096).
 MARK = b"Opened by parish staff with Open form."
 BACK = b'href="/admin/">Return to the Admin portal</a>'
@@ -241,6 +242,53 @@ def test_signing_out_leads_staff_back_to_the_directory(live_response_service, go
     assert family_out.status_code == 302 and family_out["Location"] == "/"
     own.refresh_from_db()
     assert own.revoked_at is not None
+
+
+def form_token(browser):
+    """The CSRF token ``browser``'s Family form page was drawn with."""
+    page = as_web(browser.get, "/family/")
+    assert page.status_code == 200
+    return TOKEN.search(page.content).group(1).decode()
+
+
+def test_a_stale_tabs_sign_out_leaves_the_newer_open_form_session(
+    live_response_service, google
+):
+    """#3207: Staff open a Family's form, then Open form again in another tab,
+    which takes the browser's Family session. The first tab's check (the
+    keepalive) and its Cancel and sign out are refused before either view
+    runs, so the form Staff are working in stays signed in; the newer tab's
+    own sign-out still ends it and leads back to the directory (#3114)."""
+    harness = live_response_service
+    family = FamilyCampaign.objects.get(campaign=harness.campaign, family_duid=1)
+    admin, _ = signed_in()
+    _, secret = open_form(admin, family.pk)
+    assert redeem(admin, secret).status_code == 302
+    stale = form_token(admin)
+    _, secret = open_form(admin, family.pk)
+    assert redeem(admin, secret).status_code == 302
+    newer = FamilySession.objects.get(
+        assisted_by_id__isnull=False, revoked_at__isnull=True
+    )
+    current = form_token(admin)
+    keepalive = {"HTTP_X_CSRFTOKEN": stale, "content_type": "application/json"}
+    assert as_web(admin.post, "/family/keepalive", b"", **keepalive).status_code == 403
+    refused = as_web(admin.post, "/family/logout", {"csrfmiddlewaretoken": stale})
+    assert refused.status_code == 403
+    newer.refresh_from_db()
+    assert newer.revoked_at is None
+    assert not AuditEvent.objects.filter(
+        event_type__in=("family_logout", "family_session_ended"), subject_id=newer.pk
+    ).exists()
+    page = as_web(admin.get, "/family/")
+    assert page.status_code == 200 and MARK in page.content
+    out = as_web(admin.post, "/family/logout", {"csrfmiddlewaretoken": current})
+    assert out.status_code == 302 and out["Location"] == "/admin/reports/families/"
+    newer.refresh_from_db()
+    assert newer.revoked_at is not None
+    assert AuditEvent.objects.filter(
+        event_type="family_logout", subject_id=newer.pk
+    ).exists()
 
 
 def test_signing_out_of_an_ended_open_form_session_leads_back(

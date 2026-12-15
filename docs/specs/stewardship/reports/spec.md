@@ -1919,7 +1919,12 @@ the gate answers first and Staff get the ordinary Family page. Only
 Staff ever post a hand-off, so no Family sees it; a Family's own code and
 link keep their own pages. Staff's other ways out of the session lead back
 too: **Cancel and sign out** goes to the
-[Campaign Family directory](#campaign-family-directory), and the thank-you
+[Campaign Family directory](#campaign-family-directory) (in a tab whose
+session has ended, or that another Family's Open form has since replaced, it
+ends nothing and shows the ended screen, whose button goes to the Admin
+portal's Home, per
+[Availability and entry](../parishioner-portal/spec.md#availability-and-entry)),
+and the thank-you
 page has the same button
 ([Form state and navigation](../parishioner-portal/spec.md#form-state-and-navigation)).
 

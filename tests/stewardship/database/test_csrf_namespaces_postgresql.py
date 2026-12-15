@@ -7,6 +7,7 @@ from django.core.exceptions import ImproperlyConfigured
 from django.test import Client
 
 from parishkit.stewardship.accounts.sessions import NamespacedCsrfMiddleware
+from parishkit.stewardship.audit.models import AuditEvent
 from parishkit.stewardship.campaigns.credential_models import FamilySession
 
 from .auth_builders import start
@@ -138,6 +139,44 @@ def test_stale_family_token_after_second_sign_in_cannot_act(family_service):
     assert refused.content == b"Access is not authorized.\n"
     replacement.refresh_from_db()
     assert replacement.last_activity_at == before
+
+
+def test_a_stale_tabs_sign_out_ends_nothing(family_service):
+    """#3207: Cancel and sign out ends only the session its form was drawn for.
+
+    A sign-in in another tab (here the Family's link; another household's
+    is the same sign-in) replaces the browser's session and its token. The
+    first tab's check (the keepalive) and its sign-out are refused before
+    either view runs, as is a sign-out with no token, so the newer session
+    keeps working with nothing recorded against it; the current tab's own
+    sign-out ends it as before.
+    """
+    client, _ = login(family_service.code)
+    stale = page_token(client, "/family/")
+    assert client.get(f"/access/{family_service.token}").status_code == 302
+    newer = FamilySession.objects.get(revoked_at__isnull=True)
+    current = page_token(client, "/family/")
+    assert keepalive(client, stale).status_code == 403
+    for fields in ({"csrfmiddlewaretoken": stale}, {}):
+        refused = client.post("/family/logout", fields)
+        assert refused.status_code == 403
+        assert refused.content == b"Access is not authorized.\n"
+    newer.refresh_from_db()
+    assert newer.revoked_at is None
+    assert (
+        not AuditEvent.objects.filter(subject_id=newer.pk)
+        .exclude(event_type="family_login")
+        .exists()
+    )
+    assert client.get("/family/").status_code == 200
+    assert keepalive(client, current).status_code == 200
+    out = client.post("/family/logout", {"csrfmiddlewaretoken": current})
+    assert out.status_code == 302 and out["Location"] == "/"
+    newer.refresh_from_db()
+    assert newer.revoked_at is not None
+    assert AuditEvent.objects.filter(
+        event_type="family_logout", subject_id=newer.pk
+    ).exists()
 
 
 def test_real_family_session_end_is_not_a_csrf_failure(family_service):
