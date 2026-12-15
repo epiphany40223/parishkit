@@ -89,20 +89,38 @@
 
   /* ---- The remembered state ---------------------------------------------- */
 
-  /** Keeps ``address`` as the open topic, or forgets it. */
+  /** The topic this page's own Help control opens, or "". */
+  function ownTopic() {
+    const control = document.querySelector("[data-help-toggle]");
+    const url = control && topicURL(control.getAttribute("data-help-toggle"));
+    return url ? url.pathname + url.hash : "";
+  }
+
+  /**
+   * Keeps ``address`` as the open topic, with the topic of the page it was
+   * opened on after a space (an address holds none), or forgets it.
+   */
   function remember(address) {
     try {
-      if (address) window.localStorage.setItem(KEY, address);
+      if (address) window.localStorage.setItem(KEY, address + " " + ownTopic());
       else window.localStorage.removeItem(KEY);
     } catch (refused) {
       // No storage: the next page starts with the panel closed.
     }
   }
 
-  /** The remembered topic, or null. */
+  /**
+   * The topic to reopen at, or null to stay closed: the remembered one on
+   * a page whose own topic is that of the page it was opened on, and on any
+   * other page that page's own, so the panel does not stay at the help of a
+   * page the person has left (UI-R-006).
+   */
   function remembered() {
     try {
-      return topicURL(window.localStorage.getItem(KEY));
+      const [address, page] = (window.localStorage.getItem(KEY) || "").split(" ");
+      const url = address ? topicURL(address) : null;
+      const own = ownTopic();
+      return url && own && page !== own ? topicURL(own) : url;
     } catch (refused) {
       return null;
     }
@@ -228,6 +246,9 @@
   function restore() {
     const url = narrow.matches ? null : remembered();
     if (!url) return;
+    // Now this page's, so the page it was opened on does not bring its old
+    // topic back when the person returns there.
+    remember(url.pathname + url.hash);
     draw(true);
     if (covered(document.activeElement)) draw(false);
     else show(url, false);
