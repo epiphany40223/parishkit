@@ -22,7 +22,12 @@ ready. In that run:
   filter skip), never one caused by a failed or cancelled need; a skipped
   aggregate (push runs only), a missing one (a run from before it existed),
   or a skipped job this module does not know, is a reason; sync-podman and
-  help-check, which no aggregate gates, may be skipped (``UNGATED``).
+  help-check, which no aggregate gates, may be skipped (``UNGATED``);
+- the commit message check, commits (#3241), which every pull request run
+  has and the branch ruleset requires by name (``PULL_REQUEST_CHECKS``),
+  must have passed: its skip, or its absence from a finished run created
+  since the check reached main (``COMMITS_CHECK_SINCE``), is a reason; a
+  run from before then is not held to it.
 
 validate's outputs are not in the API, so they come from validate's log for
 the report:
@@ -113,6 +118,18 @@ UNGATED = {
     "sync-podman": "not gated; skipped with Sync's jobs",
     "help-check": "not gated; skipped for a Sync-only change",
 }
+# When the commit message check (#3241) reached main: ci.yml's
+# GRANDFATHER_OPENED_BEFORE, which tests/test_ci_pr_ready.py holds equal and
+# which the coordinator sets to #3241's merge time just before merging it.
+# A pull request run uses its test merge commit's workflow, which has the
+# job once main has it, so only a run created before then can lack it.
+COMMITS_CHECK_SINCE = "2026-12-16T00:00:00Z"
+# Jobs every pull request run has whatever its paths, which no aggregate
+# gates because the branch ruleset requires each by name, each with the
+# time from which runs have it: the commit message check (#3241). A skip is
+# a reason, as for an aggregate, and so is a missing one in a run created
+# since then; an older run, from before the job existed, is not held to it.
+PULL_REQUEST_CHECKS = {"commits": COMMITS_CHECK_SINCE}
 OUTPUT_LINE = re.compile(rf"^\S+ ({'|'.join(OUTPUTS)})=(true|false)\s*$")
 PLAN_LINE = re.compile(r"CI_BROWSER_PLAN \S+: (\d+) job\(s\) testing ?(.*?)\s*$")
 # Only the selector's own line: a log timestamp, then the token, so a test's
@@ -465,12 +482,21 @@ def skip_note(base, reasons):
         return "  (its aggregate judges this skip)"
     if base in UNGATED:
         return f"  ({UNGATED[base]})"
+    if base in PULL_REQUEST_CHECKS:
+        reasons.append(f"{base} skipped")
+        return "  (SKIPPED: it runs on every pull request)"
     reasons.append(f"unmodelled job {base} skipped")
     return "  (UNMODELLED SKIP)"
 
 
-def judge_jobs(jobs, finished, reasons, pending):
-    """Return one line per job, appending reasons and pending jobs."""
+def judge_jobs(jobs, finished, reasons, pending, created):
+    """Return one line per job, appending reasons and pending jobs.
+
+    ``created`` is the run's creation time (GitHub's UTC form, which
+    compares as a string): a pull request check (``PULL_REQUEST_CHECKS``)
+    missing from a run created before the check existed is reported, not
+    held against it.
+    """
     lines = []
     for job in sorted(jobs, key=lambda job: natural(job["name"])):
         name, base, note = job["name"], job["name"].split(" (")[0], ""
@@ -486,8 +512,12 @@ def judge_jobs(jobs, finished, reasons, pending):
         lines.append(f"  {state:<11} {name}{note}")
     # A finished run lists every job; a running one may not have created all.
     seen = {job["name"].split(" (")[0] for job in jobs}
-    for base in AGGREGATES:
-        if base not in seen:
+    for base in (*AGGREGATES, *PULL_REQUEST_CHECKS):
+        if base in seen:
+            continue
+        if created < PULL_REQUEST_CHECKS.get(base, ""):
+            lines.append(f"  {'absent':<11} {base}  (the run predates this check)")
+        else:
             (reasons if finished else pending).append(f"{base} missing")
     return lines
 
@@ -652,7 +682,7 @@ def judge_run(chosen, runs, fetch, repo, labels, reasons, pending):
     lines.append(f"help check: {help_check or 'none'}")
     lines.append("jobs:")
     before = len(reasons)
-    lines += judge_jobs(jobs, finished, reasons, pending)
+    lines += judge_jobs(jobs, finished, reasons, pending, chosen["created_at"])
     # A failed run is explained by its failed jobs; say so only when none is.
     explained = conclusion == "failure" and len(reasons) > before
     if finished and conclusion != "success" and not explained:

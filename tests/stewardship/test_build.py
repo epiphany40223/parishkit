@@ -296,6 +296,8 @@ def skipped_on_push(condition):
     OR the result back to true: ``&&`` binds tighter than ``||``."""
     return (
         condition == "${{ github.event_name != 'push' }}"
+        # The commit message check (#3241) runs on pull requests only.
+        or condition == "${{ github.event_name == 'pull_request' }}"
         or "github.event_name == 'workflow_dispatch' ||" in condition
         or condition == "${{ always() && github.event_name != 'push' }}"
         # A job that also follows a validate output (sync-tests), and the
