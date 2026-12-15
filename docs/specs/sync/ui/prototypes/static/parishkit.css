@@ -237,6 +237,12 @@ html.js .js-required { display: revert; }
 .btn-sm { min-height: var(--control-h-sm); padding: 0 var(--s3); font-size: var(--text-sm); }
 .btn-icon { width: var(--control-h-sm); min-height: var(--control-h-sm); padding: 0; border-color: transparent; background: transparent; color: var(--text-muted); }
 .btn-icon:hover { background: var(--surface-hover); color: var(--text); }
+/* Forced colours repaint every button alike, ButtonText on ButtonFace with
+   a 1 px edge, so the primary action would look like Back and Cancel
+   beside it (#3093). Its 2 px edge marks it by shape, not colour
+   (UI-R-020, UI-A-001, UI-A-006); the edge is the same in every state, so
+   nothing moves. */
+@media (forced-colors: active) { .btn-primary { border-width: 2px; } }
 
 /* Unavailable looks the same for disabled and aria-disabled. */
 .btn:disabled, .btn[aria-disabled="true"] {
