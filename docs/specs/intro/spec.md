@@ -603,7 +603,9 @@ from **smoke tests** (human-run, credential-dependent, never in CI).
   [`docs/changelog/`](../../changelog/stewardship.md), and their own GitHub
   Releases. `pyproject.toml`'s version is the Python distribution's: the
   `pk-*` command-line tools print it, no release follows it, and it is raised
-  by hand when the package changes for whoever installs it.
+  by hand when the package changes for whoever installs it. No release
+  attaches that distribution: Stewardship and Sync each ship a container
+  image.
 - **Tags** are `stewardship-vVERSION` and `sync-vVERSION`, on commits of
   `main`. Stewardship releases up to `v1.23.0` were tagged `vVERSION`; every
   tool that looks for earlier releases counts both forms for good (the

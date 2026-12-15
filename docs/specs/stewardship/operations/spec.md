@@ -50,8 +50,9 @@ pushed digest back and runs it offline (its version, `collect-static` and the
 bundled `pg_dump`), then attests its build provenance; a failure of either
 publishes no release (#392). The release helper and the upgrade runbook
 verify that attestation with `gh attestation verify` before the digest is
-deployed. It preserves existing Python sdist/wheel and GitHub
-Release behavior.
+deployed. The image is all a release ships: its GitHub Release has notes,
+which name the digest, and no Python wheel or sdist (Administrator,
+2026-12-15, #3241: nothing used them; those of releases up to 1.48.0 stay).
 Merging the release pull request is the release, and needs a human's
 authorization
 ([Versioning and releases](../../intro/spec.md#versioning-and-releases)). For

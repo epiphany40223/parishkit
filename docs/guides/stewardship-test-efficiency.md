@@ -1421,8 +1421,8 @@ release notes name what ran. A failed `ruff` or import-boundary check
 refuses the release. A failure of another product's fast tests does not,
 because a red Sync job never costs Stewardship its evidence (above): the
 release goes ahead with a warning, as a `::warning::` annotation, a line in
-the release notes ("Sync's fast tests failed on this tag; the
-wheel and sdist's parishkit.sync may be broken"). Only a
+the release notes ("Sync's fast tests failed on this tag; its code in
+parishkit.sync, which this release does not ship, may be broken"). Only a
 failure warns: if those tests pass their time limit instead, the re-check stops with a timeout and the release is refused, as
 for any other check. A hang is an anomaly to investigate, not a test result.
 A product with no fast tests listed (Stewardship, until Sync releases exist

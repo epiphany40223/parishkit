@@ -213,15 +213,15 @@ def test_ci_pip_wrapper_retries_the_same_install():
         )
 
 
-def test_release_build_uses_installed_locked_tools():
-    """Packaging cannot silently resolve a second, unpinned backend after tests."""
-    definition = yaml.safe_load((ROOT / ".github/workflows/release.yml").read_text())
-    build = next(
-        step
-        for step in definition["jobs"]["validate"]["steps"]
-        if step.get("name") == "Build artifacts"
-    )
-    assert build["run"] == "python -m build --no-isolation"
+def test_a_release_attaches_no_python_distribution():
+    """A server runs the image, and nothing ever used the wheel and sdist
+    (#3241), so the release builds neither. Ordinary CI still builds the
+    wheel: test_configuration_schema.py's
+    test_wheel_includes_frozen_schema_catalog, in the non-database suite,
+    with the locked frontend."""
+    text = (ROOT / ".github/workflows/release.yml").read_text()
+    for gone in ("python -m build", "dist/", "wheel", "sdist", "release upload"):
+        assert gone not in text, gone
     assert "build" in locked_requirements("dev.txt")
 
 
@@ -551,8 +551,8 @@ def test_release_notes_name_a_re_run_evidence_attempt(tmp_path):
 # (tests/test_release_please.py); here, nothing.
 NO_MISSED = "python() { :; }\n"
 WARNING = (
-    "Sync's fast tests failed on this tag; the wheel and sdist's "
-    "parishkit.sync may be broken"
+    "Sync's fast tests failed on this tag; its code in parishkit.sync, which "
+    "this release does not ship, may be broken"
 )
 
 

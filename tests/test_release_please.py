@@ -801,8 +801,6 @@ def publish(tmp_path, product, **env):
     workflow = yaml.safe_load((WORKFLOWS / name).read_text())
     step = workflow["jobs"][job]["steps"][-1]
     tmp_path.mkdir(exist_ok=True)
-    (tmp_path / "dist").mkdir()
-    (tmp_path / "dist" / "a.whl").touch()
     (tmp_path / "release-notes.md").write_text("\nEvidence.\n")
     (tmp_path / "image-digest.txt").write_text("\nApplication image: `x`\n")
     values = dict.fromkeys((step.get("env") or {}), "value")
@@ -832,7 +830,8 @@ def publish(tmp_path, product, **env):
 @pytest.mark.parametrize(
     ("product", "asset", "publishes"),
     [
-        ("stewardship", "dist/a.whl", "--title stewardship-v1.2.3 {} --latest"),
+        # The image is all a Stewardship release ships.
+        ("stewardship", None, "--title stewardship-v1.2.3 {} --latest"),
         ("sync", "release.json", "--title Sync 1.2.3 {} --latest=false"),
     ],
 )

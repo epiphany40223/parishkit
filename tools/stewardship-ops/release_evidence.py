@@ -1377,8 +1377,8 @@ def require_pinned_ruff(checkout, commit, python, run):
 def fast_tests_warning(products):
     """The release's warning when other products' fast tests failed, or ""."""
     return "; ".join(
-        f"{other.capitalize()}'s fast tests failed on this tag; the wheel and "
-        f"sdist's parishkit.{other} may be broken"
+        f"{other.capitalize()}'s fast tests failed on this tag; its code in "
+        f"parishkit.{other}, which this release does not ship, may be broken"
         for other in products
     )
 

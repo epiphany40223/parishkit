@@ -603,7 +603,7 @@ def test_recheck_only_warns_when_another_products_fast_tests_fail(monkeypatch):
     """A red Sync suite never refuses a Stewardship release (#2208).
 
     Every check still runs; recheck names Sync as failed, and the warning
-    says what the release may carry broken.
+    says whose code may be broken.
     """
     sync = next(
         what
@@ -613,8 +613,8 @@ def test_recheck_only_warns_when_another_products_fast_tests_fail(monkeypatch):
     ran, failed = run_recheck(monkeypatch, ["src/parishkit/sync/a.py"], (sync,))[0]
     assert len(ran) == 4 and failed == ["sync"]
     assert evidence.fast_tests_warning(failed) == (
-        "Sync's fast tests failed on this tag; the wheel and sdist's "
-        "parishkit.sync may be broken"
+        "Sync's fast tests failed on this tag; its code in parishkit.sync, "
+        "which this release does not ship, may be broken"
     )
     assert evidence.fast_tests_warning([]) == ""
 

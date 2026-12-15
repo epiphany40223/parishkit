@@ -268,9 +268,6 @@ jobs:
             echo "::warning::${warning}"
           fi
 
-      - name: Build artifacts
-        run: python -m build --no-isolation
-
       - name: Generate release notes
         env:
           EVIDENCE_RUN: ${{ steps.evidence.outputs.run }}
@@ -306,15 +303,6 @@ jobs:
           if test -n "${RECHECK_WARNING:-}"; then
             printf 'Warning: %s.\n' "${RECHECK_WARNING}" >> release-notes.md
           fi
-          # The image leaves Sync out; the Python distributions do not (#2208).
-          printf '\nThe wheel and sdist attached to this release carry every ParishKit product, including the parishkit.sync package; the Stewardship container image ships only Stewardship and shared code. Their file names carry the Python package'"'"'s own version, not this release'"'"'s.\n' >> release-notes.md
-
-      - name: Upload distributions
-        uses: actions/upload-artifact@v4
-        with:
-          name: distributions
-          path: dist/*
-          if-no-files-found: error
 
       - name: Upload release notes
         uses: actions/upload-artifact@v4
@@ -466,12 +454,6 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: Download distributions
-        uses: actions/download-artifact@v4
-        with:
-          name: distributions
-          path: dist
-
       - name: Download release notes
         uses: actions/download-artifact@v4
         with:
@@ -490,11 +472,10 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           # Release Please drafted this release with its changelog section
-          # (#3241). Add every asset to the draft, then set the complete
-          # notes and publish in one call, so a failure leaves a draft that
-          # this job can finish on a re-run (after deleting any asset it
-          # had uploaded: nothing is ever replaced). A published release is
-          # never changed (host-tooling spec, HT-R-007 and P-23).
+          # (#3241). Set the complete notes and publish in one call, so a
+          # failure leaves a draft that this job can finish on a re-run. It
+          # has no asset: the image is what a server runs. A published
+          # release is never changed (host-tooling spec, HT-R-007 and P-23).
           draft="$(gh release view "${GITHUB_REF_NAME}" --json isDraft --jq .isDraft)" || draft=missing
           if test "${draft}" != true; then
             echo "::error::${GITHUB_REF_NAME} has no draft release to publish (isDraft: ${draft}). If Release Please has not made it, run its workflow (gh workflow run release-please.yml), then re-run this job."
@@ -504,7 +485,6 @@ jobs:
           # The release names the exact immutable reference the deployment
           # configuration must carry; operators copy it, never a tag.
           cat release-notes.md image-digest.txt >> notes.md
-          gh release upload "${GITHUB_REF_NAME}" dist/*
           gh release edit "${GITHUB_REF_NAME}" --title "${GITHUB_REF_NAME}" \
             --notes-file notes.md --draft=false --latest
 
@@ -567,7 +547,7 @@ jobs:
 
           Its draft release stays unpublished, so no installation is offered it.
 
-          If the cause was not the code (a runner, a registry, a flaky test): re-run the full CI run's failed jobs first when that is what failed (\`gh run rerun CI_RUN_ID --failed\`), then this release's (\`gh run rerun ${GITHUB_RUN_ID} --failed\`). An asset already uploaded to the draft must be deleted first (\`gh release delete-asset ${GITHUB_REF_NAME} NAME\`).
+          If the cause was not the code (a runner, a registry, a flaky test): re-run the full CI run's failed jobs first when that is what failed (\`gh run rerun CI_RUN_ID --failed\`), then this release's (\`gh run rerun ${GITHUB_RUN_ID} --failed\`).
 
           Otherwise the version number is spent. Fix forward:
 
