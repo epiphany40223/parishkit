@@ -1094,8 +1094,13 @@ The Family may instead check "Because of financial limitations, I/we cannot
 contribute financially at this time." While checked, the pledge, frequency and
 share-method fields are hidden and not required, and the response records a
 zero pledge marked as "cannot contribute"; unchecking restores the Family's
-earlier entries. The server rejects a pledge, frequency or share method
-submitted with this answer.
+earlier entries. The checkbox sits above everything it hides or shows, and
+checking or unchecking it leaves it where it is on screen, with focus, however
+far the page is scrolled; so does choosing which value to keep when another
+device checked it
+([UI-R-011](../../ui-conventions/spec.md#controls-and-saving),
+[#3251](https://github.com/epiphany40223/parishkit/issues/3251)). The server
+rejects a pledge, frequency or share method submitted with this answer.
 
 The `campaign_year` placeholder consistently means the configured campaign year
 label in Admin previews, page content, emails and share labels. When no
