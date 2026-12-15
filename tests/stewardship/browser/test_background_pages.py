@@ -223,14 +223,14 @@ STATES = {
 def test_each_state_has_words_and_an_icon_of_its_own(page, component_origin, forced):
     """UI-R-022: no two states differ by colour alone, and nothing that tells
     them apart goes in forced colours. A task's history marks a Running row
-    with a still icon, since that moment is over. Chromium and WebKit must
-    emulate forced colours, so that check cannot pass there without them."""
+    with a still icon, since that moment is over. All three engines emulate
+    forced colours at the pinned Playwright (1.65.3), so that check cannot
+    pass without them (#3239)."""
     open_page(page, component_origin, "/background-states", width=1366)
     styled(page)
     if forced:
         page.emulate_media(forced_colors="active")
-        applied = page.evaluate("matchMedia('(forced-colors: active)').matches")
-        assert applied or page.context.browser.browser_type.name == "firefox"
+        assert page.evaluate("matchMedia('(forced-colors: active)').matches")
     drawn = page.evaluate(BADGES)
     assert {words: icon for words, icon, _, _ in drawn} == STATES
     assert all(seen and edge for _, _, seen, edge in drawn)

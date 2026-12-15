@@ -947,7 +947,6 @@ def test_chosen_family_test_blocks_cleanup_until_settled_then_is_deleted(
             campaign.pk,
             template.record_id,
             preview_token=signing.dumps(preview.binding(), salt=intake.SALT),
-            acknowledge=True,
         )
     assert len(tickets) == 1
     rings = keys()

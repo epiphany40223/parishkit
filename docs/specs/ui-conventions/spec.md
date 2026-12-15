@@ -386,7 +386,11 @@ the specs do, so copies cannot drift:
 
 - **UI-R-020 Button emphasis.** A group of controls has at most one primary
   button. A destructive action uses the danger style. A control that shows a
-  selected state (a segmented choice, a tab) is not a button.
+  selected state (a segmented choice, a tab) is not a button. In forced
+  colours, which repaint every button alike, the primary button keeps a
+  2 px edge and every other button 1 px, so its emphasis is a shape and not
+  only a colour ([UI-A-006](#accessibility);
+  [#3093](https://github.com/epiphany40223/parishkit/issues/3093)).
 - **UI-R-021 Button labels.** A label says what the button does, usually as
   a verb and an object ("Add rule"). It never breaks inside a word and
   never ends in "…".
@@ -414,9 +418,13 @@ the specs do, so copies cannot drift:
   the word, shape and colour of [UI-R-022](#buttons-and-status). It looks
   the same in every product and on every page; each caution keeps its own
   words.
-  - Only such a caution takes this look. A note beside an action that says
-    what can still be done, or what stays as it was, is a plain notice, so
-    the warning icon keeps its meaning.
+  - Among notes about an action, only such a caution takes this look. A
+    note beside an action that says what can still be done, or what stays
+    as it was, is a plain notice, so the warning icon keeps its meaning. A
+    refusal that only waiting clears is also the warning notice with the
+    warning icon ([UI-R-025](#buttons-and-status)), drawn by the refusal
+    notice, not by the caution's partial: it says why a request was not
+    done, not what an action will do.
   - A caution said only in some cases (for some chosen rows) is shown or
     hidden before its dialog or region appears, so it never appears or
     vanishes under the pointer ([UI-R-011](#controls-and-saving)).
@@ -426,7 +434,54 @@ the specs do, so copies cannot drift:
   - Added 2026-12-10 by the Administrator
     ([#3050](https://github.com/epiphany40223/parishkit/issues/3050)); on
     2026-12-11 the Administrator added cautions that an action permanently
-    ends something, such as Stewardship's Cancel setup.
+    ends something, such as Stewardship's Cancel setup. Changed 2026-12-14:
+    a temporary refusal shares the look
+    ([#3197](https://github.com/epiphany40223/parishkit/issues/3197)).
+- **UI-R-025 Refusal levels.** A refusal (a request the product will not
+  carry out) is one family notice at the level its HTTP status gives it,
+  the same whether it is drawn as a whole page, beside the control that
+  asked, or in a region the server redraws.
+  - A refusal that only waiting clears (an outage, 503, or too many
+    attempts, 429) is the warning notice with the warning icon and
+    `role="status"`.
+  - Every other refusal (a value to correct, a changed record, a denial, a
+    missing item) is the error notice with the error icon and
+    `role="alert"`.
+  - The word, the icon's shape and the colour agree
+    ([UI-R-022](#buttons-and-status)), and the role agrees with the level,
+    so a screen reader hears a temporary refusal politely and a failure at
+    once. A script that adds a `role="status"` notice to the page also says
+    its words in the page's polite live region, since an added status is
+    not read by itself.
+  - A refusal that must not reveal its reason is one notice for every
+    reason, so it is always the error and its level reveals nothing.
+  - A standing state that a page reads again on every load and poll, such
+    as a task waiting to try again or a refresh that is late, is not a
+    refusal. Its notice takes the level of what it says (a failure is the
+    error, waiting the warning) and keeps its panel's live region,
+    `role="status"`, so a poll does not announce it again as an alert.
+  - **Shared code.** Today the mapping and the notice that draws it are
+    Stewardship's (`parishkit.stewardship.web.refusal_levels` and the
+    template `stewardship/components/refusal-notice.html`). When a second
+    product adopts this rule, they move to the shared `parishkit.ui` app:
+    the mapping as a module of that app, and the notice as a partial in its
+    `templates/parishkit/` beside the
+    [irreversible caution](#family-components), with any script copy of
+    the levels kept equal to the mapping by a test. No product keeps a copy
+    of its own.
+  - **Where it applies.** Stewardship applies it to every Admin error page
+    ([#3100](https://github.com/epiphany40223/parishkit/issues/3100)).
+    Its refusals drawn in place and in page regions follow with
+    [#3186](https://github.com/epiphany40223/parishkit/issues/3186) (pull
+    request [#3201](https://github.com/epiphany40223/parishkit/pull/3201)),
+    and its signed-out refusal and a review dialog's refusal line with
+    [#3198](https://github.com/epiphany40223/parishkit/issues/3198). Its
+    [refusal levels](../stewardship/ui-conventions/spec.md#accessibility-and-client-behavior)
+    name the pages that stand apart. Sync adopts the rule when its work
+    resumes.
+  - Added 2026-12-14 by the Administrator
+    ([#3197](https://github.com/epiphany40223/parishkit/issues/3197)), from
+    Stewardship's #3100.
 
 ### Tables
 
@@ -464,6 +519,30 @@ the specs do, so copies cannot drift:
     discarding them.
   - **Progress:** step completion is stored, so leaving and returning
     resumes. Leaving the wizard is an explicit action.
+
+### Wording
+
+- **UI-R-050 ParishSoft's names for its numbers.** User-facing text calls
+  a ParishSoft Family's or Member's number a **Family DUID** or
+  **Member DUID** ("Family DUIDs" for several), never "Family ID",
+  "Member ID", "Family id" or "Member id".
+  - It covers every label, heading, help line, help topic, dialog,
+    notice, refusal, download heading and command-line message, and the
+    specs and guides that quote them.
+  - **Why:** DUID is ParishSoft's own term, which staff know from
+    ParishSoft, so the products and ParishSoft use the same words.
+  - **Not covered:** names in code (`family_id`, `member_id`, a
+    `--member-id` option) and ParishSoft's API field names, which are not
+    user-facing text.
+  - **Guard:** `tests/test_ui_duid_wording.py` reads every product's
+    templates, scripts, stylesheets and help topics whole, comments
+    included, so their comments say DUID as the page does, and its Python
+    string literals (not docstrings or frozen migrations). It fails on a
+    retired name, also one a line break splits.
+  - Added 2026-12-15 by the Administrator
+    ([#3227](https://github.com/epiphany40223/parishkit/issues/3227),
+    decision D9;
+    [#3233](https://github.com/epiphany40223/parishkit/issues/3233)).
 
 ## Supported browsers
 
@@ -557,7 +636,7 @@ disagree on a number.
 | Group | Tokens | Role |
 |---|---|---|
 | Surfaces | `--surface`, `--surface-subtle`, `--surface-sunken`, `--surface-hover` | Work area; sidebar and table headings; unavailable controls and skeletons; row hover |
-| Lines | `--border`, `--border-control` | Dividers; borders of inputs and secondary buttons (3:1) |
+| Lines | `--border`, `--border-control`, `--border-unavailable` | Dividers; borders of inputs and secondary buttons (3:1); borders of unavailable fields |
 | Text | `--text`, `--text-muted`, `--text-subtle` | Body; secondary text and help; placeholders and unavailable labels |
 | Status | `--success`, `--warning`, `--danger`, each with `-soft` and `-border`; `--danger-hover`, `--danger-on` | Status words, icons, notices and badges; destructive buttons. Information uses the product accent (see [the contract](#the-product-layer-contract)) |
 | Type | `--font`, `--font-mono`, `--text-xs` … `--text-2xl` | The device's interface font; a fixed seven-step size scale |
@@ -589,6 +668,25 @@ disagree on a number.
   dark it lies between `--surface-subtle` and `--surface`, so the chrome
   layer stays the darkest and no part turns near-black. Tests keep these
   orders.
+- An unavailable field (disabled or `aria-disabled`) has the sunken fill,
+  `--text-subtle` words and the `--border-unavailable` edge, and an
+  unavailable check box or radio's words are `--text-subtle` too, whether
+  its label wraps the box or sits beside it, with one rule on every
+  converted Admin page
+  ([UI-R-013](#controls-and-saving),
+  [#3094](https://github.com/epiphany40223/parishkit/issues/3094),
+  [#3247](https://github.com/epiphany40223/parishkit/issues/3247)). In
+  dark the sunken fill is barely darker than the work area, so the edge
+  fades to the `--border` value, as an unavailable button's does; in light
+  it stays the control edge, since the sunken fill already reads as
+  unavailable there. The words still meet the 4.5:1 of
+  [UI-A-001](#accessibility) on the fill, although WCAG exempts unavailable
+  controls; the faded edge falls below its 3:1 for control borders, as
+  WCAG allows for an unavailable control. Two marks outrank the faded
+  edge: a focused `aria-disabled` field keeps the focus edge, and a refused
+  and unavailable field keeps its whole error look (the red edge and its
+  inset line, [UI-R-015](#controls-and-saving)), since the error line
+  beside it still asks the reader to act. Tests check both schemes.
 - Colours, type sizes, spacing, corner radii and control heights come
   from tokens only. Layout widths and small one-off offsets (a column's
   minimum width, a hairline nudge) may be literal values in `rem`.
@@ -675,7 +773,7 @@ rest on [common states](../sync/ui/prototypes/states.html).
 | Component | Classes | Required states and behaviour |
 |---|---|---|
 | Buttons | `.btn`, `-primary`, `-danger`, `-quiet`, `-sm`, `-icon` | Default, hover, focus, unavailable with a reason ([UI-R-013](#controls-and-saving)), working (`aria-busy`, spinner and words, keeps its look) |
-| Fields | `.field`, `.label`, `.help`, `.field-error`, `.input`, `.select`, `.textarea`, `.check`, `.search` | A visible label, at most one help line, a reserved error line ([UI-R-015](#controls-and-saving)), refused (`aria-invalid`: a doubled edge, and in forced colours an outline inside the border, so the mark is never colour alone and no field changes size; [UI-A-006](#accessibility), [UI-R-011](#controls-and-saving), [#2944](https://github.com/epiphany40223/parishkit/issues/2944)), unavailable with a reason, read-only |
+| Fields | `.field`, `.label`, `.help`, `.field-error`, `.input`, `.select`, `.textarea`, `.check`, `.search` | A visible label, at most one help line, a reserved error line ([UI-R-015](#controls-and-saving)), refused (`aria-invalid`: a doubled edge, and in forced colours an outline inside the border, so the mark is never colour alone and no field changes size; [UI-A-006](#accessibility), [UI-R-011](#controls-and-saving), [#2944](https://github.com/epiphany40223/parishkit/issues/2944)), unavailable with a reason (see [the unavailable field](#tokens)), read-only |
 | Segmented choice | `.segmented` | Native radios; one selected; for two to four short options |
 | Tabs | `.tabs` | ARIA tabs with arrow keys, for panels of one form or one view; the current tab in the URL; an unavailable tab greyed out, with its reason |
 | Section navigation | `.tabs` on a `<nav>` | Links styled as tabs, for sections that each have their own address (and, where they edit, their own Save); the `<nav>` named for what it navigates (for example aria-label "Settings sections"); the current one marked `aria-current="page"`; one line that scrolls sideways on a narrow screen, keeping the current link in view |

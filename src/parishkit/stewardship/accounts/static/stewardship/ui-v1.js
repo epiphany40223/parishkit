@@ -1558,6 +1558,28 @@
       if (height && line) line.style.minHeight = `${height}px`;
     });
   };
+  // A part of a region marked data-grow-only (a table's notices under its
+  // upper navigator: System logs' paging limit and other zone, Sent mail's
+  // bulk result; #3134) keeps at least the height it has now in the fresh
+  // copy, until the page loads again. A notice an in-place answer adds
+  // there appears below the control that asked for it; one an answer drops
+  // leaves its room, so what follows (the sort headings, the rows) doesn't
+  // rise under the pointer either (UI-R-011). Two things must hold, or
+  // nothing (or too little) is kept. The part is drawn, with the same id,
+  // in every answer, empty when it has nothing to say: a part drawn only
+  // with content has no fresh copy to hold. And no child's margin leaves
+  // it at its top or bottom edge: only its border box is measured, so a
+  // margin that collapses through an edge would be lost when the child goes
+  // (stewardship-parts.css sets the first and last shown child flush). It
+  // must be inside a swapped region, not the region itself or a
+  // data-table-sync part.
+  const holdGrowOnly = (region, fresh) => {
+    region.querySelectorAll("[data-grow-only][id]").forEach((node) => {
+      const copy = fresh.querySelector(`[data-grow-only]#${CSS.escape(node.id)}`);
+      const height = node.getBoundingClientRect().height;
+      if (copy && height) copy.style.minHeight = `${height}px`;
+    });
+  };
   // Swap one region for its fresh copy. Selections are restored on the copy
   // before it enters the document, so wireSelection's first update already
   // counts them and no change event fires for a tick the reader did not make.
@@ -1597,8 +1619,32 @@
       fresh.style.minHeight = empty ? "" : heldHeight(region);
     }
     holdNavigator(region, fresh);
-    region.replaceWith(fresh);
-    enhanceSwapped(fresh);
+    holdGrowOnly(region, fresh);
+    // WebKit lays a size container (container-type, such as Background
+    // work's table box) out before it styles what is new inside it, so for
+    // that layout the region is shorter: once as the fresh copy goes in, and
+    // again as enhanceSwapped rewrites its times. A reader scrolled near the
+    // page's foot is pulled up by as much and stays there, though the page
+    // is as tall again a moment later (#3212; UI-R-011). The fresh copy
+    // holds the old height through those layouts, the last one forced here;
+    // its own height (above, or none) comes back before anything is drawn,
+    // and a copy that is really shorter then shortens the page in every
+    // engine. The hold always comes off (finally), so an enhancement error
+    // cannot leave a blank gap below a shorter copy until the next swap
+    // (#3220). It comes off only while it is still the copy's min-height:
+    // a parishkit:swap listener that set its own (withdraw's keep-height
+    // hold) keeps it. The hold is read back from the style, which
+    // serializes the length, so the comparison matches what was set.
+    const own = fresh.style.minHeight;
+    fresh.style.minHeight = `${region.getBoundingClientRect().height}px`;
+    const hold = fresh.style.minHeight;
+    try {
+      region.replaceWith(fresh);
+      enhanceSwapped(fresh);
+      fresh.getBoundingClientRect();
+    } finally {
+      if (fresh.style.minHeight === hold) fresh.style.minHeight = own;
+    }
   };
   // Controls and text outside the regions that follow a table's page, size,
   // sort or filters (or any in-place refresh) are marked data-table-sync

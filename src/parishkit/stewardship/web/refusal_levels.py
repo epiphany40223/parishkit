@@ -1,7 +1,8 @@
 """The one mapping from a refusal's HTTP status to its notice's level (#3100).
 
-Stewardship's UX conventions ("Accessibility and client behavior", refusal
-levels): a refusal that only waiting can clear (an outage, 503, or too many
+ParishKit's UI-R-025 (refusal levels; Stewardship's application is in its
+UX conventions, "Accessibility and client behavior"): a refusal that only
+waiting can clear (an outage, 503, or too many
 attempts, 429) is the family's warning notice with the warning icon and
 ``role="status"``; every other refusal is the family's error notice with
 the error icon and ``role="alert"``. Its word, icon shape and colour agree

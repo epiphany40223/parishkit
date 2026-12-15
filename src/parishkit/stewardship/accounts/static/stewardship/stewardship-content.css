@@ -104,7 +104,7 @@
 /* Find a Family to add: the results open under the field's own positioned
    wrapper, which holds the Add status line at a reserved height (two
    lines, three on a phone), so filling it moves neither the open results
-   nor the Family IDs box below; the script caps the results' height so
+   nor the Family DUIDs box below; the script caps the results' height so
    they end above that box (#531). */
 .content-page .find-family-pick { max-width: 40rem; }
 .content-page .find-family-pick form { margin: 0; }

@@ -210,9 +210,18 @@ class IntegrationForm(AdminForm):
         # The folder link keeps a line for its error, shown or not, so Test
         # access's in-place refusal there never moves the buttons below
         # (#1334 review; ui-conventions "No layout shift"). Set after the tip,
-        # which only a field with no template of its own takes.
+        # which only a field with no template of its own takes. The channel
+        # ID's rule (RuleField) gives it the same line. Each line keeps room
+        # for the longest refusal it can say, which wraps on a phone (#3074
+        # review, UI-R-011): the channel ID's rule and the folder link's
+        # clean_target refusals.
         if "target" in self.fields:
+            from parishkit.stewardship.backup_drive import FOLDER_LINK_REFUSALS
+
             self.fields["target"].template_name = ERROR_LINE_TEMPLATE
+            self.fields["target"].error_sizes = FOLDER_LINK_REFUSALS
+        if "channel_id" in self.fields:
+            self.fields["channel_id"].error_sizes = (SLACK_CHANNEL.message,)
 
     def clean_target(self):
         """Store one canonical folder link, whichever form the Admin pasted."""

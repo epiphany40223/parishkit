@@ -104,25 +104,25 @@ EDITED_PHONE_NOTICE = (
     "Mobile phone for Member DUID 100 in Family DUID 1000 accepted (edited)."
 )
 # Row 4 a New Member (#1749), whose Entered by hand asks for the ParishSoft
-# Member ID; row 5 an Updated in ParishSoft change a refresh put back in
+# Member DUID; row 5 an Updated in ParishSoft change a refresh put back in
 # Conflict; and the page after the New Member's mark.
 NEW_MEMBER = "/census-changes-new-member"
 MEMBER_ENTERED = "/census-changes-member-entered"
 MEMBER_ENTERED_NOTICE = (
     "New Member for a New Member in Family DUID 1004 marked entered by hand."
 )
-# The page after the New Member's Member ID is corrected to 9 (#1773).
+# The page after the New Member's Member DUID is corrected to 9 (#1773).
 MEMBER_CORRECTED = "/census-changes-member-corrected"
 MEMBER_CORRECTED_NOTICE = (
-    "New Member for a New Member in Family DUID 1004 had its ParishSoft Member ID "
+    "New Member for a New Member in Family DUID 1004 had its ParishSoft Member DUID "
     "corrected."
 )
-# The marked New Member with its Member ID correction (#2768) under its
+# The marked New Member with its Member DUID correction (#2768) under its
 # Entered by hand, in the same column of the Actions cell's two-column grid
 # (its icons as Accept, Entered by hand, Ignore, then the correction): the
 # real row puts it under Ignore, so this is the row where the correction's
 # word could widen a column only Entered by hand sets. Fix ID with the mark
-# naming Member ID 7, Add ID with a mark naming none.
+# naming Member DUID 7, Add ID with a mark naming none.
 MEMBER_ID_UNDER_ENTERED = "/census-changes-member-id-under-entered"
 MEMBER_ADD_UNDER_ENTERED = "/census-changes-member-add-under-entered"
 # The current Testing rehearsal's changes (#3151), for an Administrator:
@@ -148,7 +148,7 @@ def components(context, admin):
         version on), ``entered`` (Entered by hand) or ``incorrect`` (Entered
         by hand, then found at a third value) holds its index; ``edited``
         rows carry a reviewer's value. With ``new_members``, row 4 is a New
-        Member (marked with Member ID ``member``) and row 5 a refresh
+        Member (marked with Member DUID ``member``) and row 5 a refresh
         Conflict."""
         family = index == 2
         entered = set(entered) | set(incorrect)
@@ -208,7 +208,7 @@ def components(context, admin):
 
     def new_member(index, *, entered, member):
         """Row ``index`` as a New Member the Family added (#1749), marked
-        with Member ID ``member`` when ``entered``; a correction (#1773)
+        with Member DUID ``member`` when ``entered``; a correction (#1773)
         is one version on."""
         return row(index) | {
             "entity_kind": "proposed_member",
@@ -290,7 +290,7 @@ def components(context, admin):
         arguments) when given, of Member 03's mobile phone with ``phone``.
         The additions are tied to the changes of their field as the view
         ties them (``link_additions``). With ``under_entered``, a row's
-        Member ID correction is drawn under its Entered by hand
+        Member DUID correction is drawn under its Entered by hand
         (``MEMBER_ID_UNDER_ENTERED``). With ``testing`` they are a Testing
         rehearsal's (#3151), drawn for an Administrator (``TESTING``)."""
         query = CensusQuery(stage=stage)

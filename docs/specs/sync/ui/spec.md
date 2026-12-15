@@ -40,7 +40,9 @@ operator, as
 [UI-R-005](../../ui-conventions/spec.md#pages-and-navigation) requires;
 text only IT needs stays on the setup, credentials and settings pages.
 This replaces the earlier "mid-level IT admin" audience for everyday pages
-(Administrator decision, 2026-11-29).
+(Administrator decision, 2026-11-29). Pages name a ParishSoft Family's or
+Member's number as [UI-R-050](../../ui-conventions/spec.md#wording)
+requires.
 
 ## Sync's layer
 

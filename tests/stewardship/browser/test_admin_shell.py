@@ -14,7 +14,6 @@ import pytest
 
 from parishkit.stewardship.web.design_tokens import COLORS, DARK_COLORS
 
-from .integration_dialog_components import SLACK
 from .keyboard import tab_to_next, tab_to_previous
 from .shell_components import BARE_PATH, HELP, PATH
 from .test_components import axe_violations
@@ -233,21 +232,27 @@ def test_the_js_panel_shows_without_javascript(browser_engine, component_origin)
     context.close()
 
 
-# Classic pages of different kinds, each now in the shell (#2662): a form, a
-# setup step, and a confirmation dialog's worth of buttons. Each is swapped
-# for a page still classic when the revamp's group that holds it converts
-# (#2420); each line names its group. Background work and System logs, the
-# list and the dense table, converted last (#3074).
+# Classic pages of different kinds, each now in the shell (#2662): a form
+# with a review dialog, a setup step, and a setup step with a secret field.
+# Each is swapped for a page still classic when the revamp's group that
+# holds it converts (#2420); each line names its group. Background work,
+# System logs and the Integration settings pages (the list, the dense table
+# and the secret field's first sample) converted in A8 (#3074). The other
+# Parish data pages left classic draw parts the bridge restyles on purpose
+# (Parish logos' image panels, Past campaigns' irreversible caution), so
+# these stand for the classic body until A6 and A9 convert them too.
 CLASSIC = (
-    # Parish settings, the form: Parish data (A6, #3072). It took Share
-    # options' place once Share options converted (#2774).
+    # Parish settings, the form with its review dialog: Parish data (A6,
+    # #3072). It took Share options' place once Share options converted
+    # (#2774).
     "/parish-dialog",
     # A setup step, the setup wizard (A9, #3075).
     "/setup-check-failed",
-    # Slack's Integration settings, the review dialog with its form's Save
-    # and Remove Slack: System (A8, #3074). It took Users' place once Users
-    # converted (#3073).
-    SLACK,
+    # A setup credential step, the classic secret field with Show and Hide
+    # (ui-v1.css .secret-field), drawn in the shell as its view draws it:
+    # the setup wizard (A9, #3075). It took Slack's Integration settings'
+    # place once they converted (#3074).
+    "/setup-credential-checked",
 )
 
 # The layout of each element of the classic body, its box measured from the

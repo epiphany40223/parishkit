@@ -300,7 +300,7 @@ SELECT p.id::text, p.entity_kind, p.entity_key, p.field,
     -- The response's place in its Family's order, which tells a final change
     -- a later response replaced (#1737).
     s.family_version,
-    -- The ParishSoft Member ID a New Member's latest mark named (#1749).
+    -- The ParishSoft Member DUID a New Member's latest mark named (#1749).
     latest.member_duid,
     -- Whether a refresh put this Updated in ParishSoft change back in
     -- Conflict (#1749): its latest check says so and no review has decided

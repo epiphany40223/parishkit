@@ -276,7 +276,7 @@ Administrator decision.
   after a write still restores (HUP, INT and TERM are held, never
   ignored, across the marker, its report and the restore, and a held one
   then ends the run with 129, 130 or 143; a marker report that cannot be
-  written to a closed terminal does not skip the restore) and an abort prints the partial result; the command refuses without the Member id
+  written to a closed terminal does not skip the restore) and an abort prints the partial result; the command refuses without the Member DUID
   given twice, outside the worker, and before the Member when the tenant
   check fails; a killed request is recorded with no task; and, in a fresh
   process with no Django settings, the command configures Django before

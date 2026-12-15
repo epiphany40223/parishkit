@@ -141,40 +141,41 @@ CENSUS_ADD_BODY = (
     f"{ADD_BODY} The Family will see this value on its form, marked Added by "
     "the parish, the next time it signs in."
 )
-# The ParishSoft Member ID field of a New Member's Entered by hand dialog
+# The ParishSoft Member DUID field of a New Member's Entered by hand dialog
 # (#1749), named as the worklist's editor fields are (``read_decision``).
 MEMBER_FIELD = "value_member"
 MEMBER_TEMPLATE = "stewardship/census-worklist-member.html"
 # The line under a row's stage (#1749): why a refresh put an Updated in
-# ParishSoft change back in Conflict, and the Member ID a New Member's
+# ParishSoft change back in Conflict, and the Member DUID a New Member's
 # mark named.
 REFRESH_CONFLICT = "ParishSoft no longer holds the update."
-MEMBER_ID = "ParishSoft Member ID {}."
+MEMBER_DUID = "ParishSoft Member DUID {}."
 # A New Member Entered by hand and not Confirmed may have its ParishSoft
-# Member ID corrected, or added when its mark named none (#1773): the mark
-# made again, one row at a time, in a dialog of its own asking for the ID.
+# Member DUID corrected, or added when its mark named none (#1773): the mark
+# made again, one row at a time, in a dialog of its own asking for the DUID.
 # Labelled, its words are "Fix ID" (Correct) and "Add ID" (Add), #2768: no
 # wider than Entered's button, so the row gaining one once marked never
 # widens the Actions column and moves the other rows' cells (UI-R-011;
-# test_census_worklist.py measures them); its name and tip say the rest.
+# test_census_worklist.py measures them); its name and tip say the rest,
+# with the full "Member DUID" (UI-R-050, #3233).
 CORRECT_TEMPLATE = "stewardship/census-worklist-member-correct.html"
 CORRECT_BODY = (
-    "Record the ID of the Member you added. Check the Member in "
+    "Record the DUID of the Member you added. Check the Member in "
     "ParishSoft first: the next refresh checks the entry again."
 )
 CORRECT_MEMBER_ID = Remark(
     icon="edit",
-    label="Correct the ParishSoft Member ID of {name}",
-    title_one="Correct the ParishSoft Member ID of {name}?",
-    done="had its ParishSoft Member ID corrected.",
+    label="Correct the ParishSoft Member DUID of {name}",
+    title_one="Correct the ParishSoft Member DUID of {name}?",
+    done="had its ParishSoft Member DUID corrected.",
     body=CORRECT_BODY,
     button="Fix ID",
 )
 ADD_MEMBER_ID = Remark(
     icon="edit",
-    label="Add the ParishSoft Member ID of {name}",
-    title_one="Add the ParishSoft Member ID of {name}?",
-    done="had its ParishSoft Member ID added.",
+    label="Add the ParishSoft Member DUID of {name}",
+    title_one="Add the ParishSoft Member DUID of {name}?",
+    done="had its ParishSoft Member DUID added.",
     body=CORRECT_BODY,
     button="Add ID",
 )
@@ -255,24 +256,24 @@ def _last_decision(row):
 def _stage_note(row):
     """The census line under a row's stage (``REFRESH_CONFLICT``,
     ``ALREADY_HELD`` for a change ParishSoft already holds before its step,
-    #1890, ``MEMBER_ID``), or empty."""
+    #1890, ``MEMBER_DUID``), or empty."""
     if row.get("refresh_conflict"):
         return REFRESH_CONFLICT
     if row.get("already_held"):
         return ALREADY_HELD
     if row.get("resolution_member") and row.get("resolution_action") == "entered":
-        return MEMBER_ID.format(duid(row["resolution_member"]))
+        return MEMBER_DUID.format(duid(row["resolution_member"]))
     return ""
 
 
 def _new_member(row):
     """Whether ``row`` is a New Member, whose Entered by hand asks for the
-    Member's ParishSoft Member ID (#1749)."""
+    Member's ParishSoft Member DUID (#1749)."""
     return row["entity_kind"] == "proposed_member" and row["field"] == "new_member"
 
 
 def _correctable(row):
-    """Whether a New Member row may have its ParishSoft Member ID corrected.
+    """Whether a New Member row may have its ParishSoft Member DUID corrected.
 
     Entered by hand (no refresh confirmed it at its current version) and no
     later response replaced it; the page's half of
@@ -286,15 +287,15 @@ def _correctable(row):
 
 
 def _remark(row):
-    """The row's Member ID correction (#1773): Correct when its mark names an
-    ID, Add when it names none; None when the row offers neither."""
+    """The row's Member DUID correction (#1773): Correct when its mark names a
+    DUID, Add when it names none; None when the row offers neither."""
     if not _correctable(row):
         return None
     return CORRECT_MEMBER_ID if row.get("resolution_member") else ADD_MEMBER_ID
 
 
 def _entered_template(row):
-    """The row's own Entered by hand fields: a New Member's Member ID for a
+    """The row's own Entered by hand fields: a New Member's Member DUID for a
     first mark (#1749), or for its correction (#1773); None for any other."""
     if not _new_member(row):
         return None
@@ -718,7 +719,7 @@ def _made_again(resolution):
 
 
 def _correction(resolution):
-    """The ``Remark`` a New Member's Member ID correction (#1773) is worded
+    """The ``Remark`` a New Member's Member DUID correction (#1773) is worded
     by (Correct, or Add over a mark that named none), or None.
 
     A first mark never follows an ``entered`` resolution at the version
@@ -837,7 +838,7 @@ class CensusDecisions:
         their own later steps (``pipeline.census_addition_actions``: Withdraw,
         and Not entered yet on an entered one, #2041). A New
         Member Entered by hand also offers Entered by hand again, one row at a
-        time, to correct its ParishSoft Member ID
+        time, to correct its ParishSoft Member DUID
         (``census_resolution.member_correctable``, #1773).
         """
         roles = self._roles(principal)
@@ -947,12 +948,12 @@ class CensusDecisions:
             value = _value(decision.fields, proposal.field)
         elif decision.action is Action.ENTERED_BY_HAND and decision.fields:
             # A New Member's own Entered by hand dialog sends the ParishSoft
-            # Member ID, blank or not (#1749); the service checks it.
+            # Member DUID, blank or not (#1749); the service checks it.
             if (
                 set(decision.fields) != {MEMBER_FIELD}
                 or len(decision.fields[MEMBER_FIELD]) != 1
             ):
-                raise ValueError("A Member ID is sent once.")
+                raise ValueError("A Member DUID is sent once.")
             (member,) = decision.fields[MEMBER_FIELD]
         elif decision.fields:
             raise ValueError("Only Edit sends a value.")
@@ -1057,7 +1058,7 @@ class CensusDecisions:
             else None
         )
         if correction is not None:
-            # A New Member's Member ID corrected or added (#1773), also on a
+            # A New Member's Member DUID corrected or added (#1773), also on a
             # replay.
             return f"{notice_name(proposal)} {correction.done}"
         if decision.action in INCORRECT_WORDS and _made_again(recorded[0]):

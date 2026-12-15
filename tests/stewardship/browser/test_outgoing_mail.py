@@ -284,6 +284,60 @@ def test_send_again_reviews_then_applies_in_place(page, component_origin):
     assert not failures
 
 
+# Where the upper navigator and the headings sit in the viewport.
+PLACES = """() => ["[data-table-region] > .table-nav", "[data-table-region] thead"]
+    .map((selector) => document.querySelector(selector).getBoundingClientRect().top)"""
+
+
+@pytest.mark.parametrize("width", [320, 1366])
+def test_the_bulk_result_leaves_without_moving_the_table(page, component_origin, width):
+    """Send again's result sits under the upper navigator in a grow-only
+    slot (#3134). The next in-place answer, here a sort, drops it, and the
+    slot keeps its room until the page loads again, so neither the
+    navigator nor the headings move under the pointer (UI-R-011)."""
+    import re
+
+    from .delivery_components import BULK_ACTION
+    from .test_in_place import scroll_below
+    from .waits import eventually, has_count, visible
+
+    page.set_viewport_size({"width": width, "height": 800})
+    sent = answer_posts(
+        page,
+        component_origin,
+        [
+            ("/deliveries-bulk-review", 200),
+            ("/deliveries-bulk-result", 200),
+            (BULK_ACTION, 200),
+        ],
+    )
+    failures = open_bulk(page, component_origin)
+    rows(page).nth(0).check()
+    page.get_by_role("button", name=SEND).click()
+    dialog = page.get_by_role("dialog", name="Send 3 emails again?")
+    dialog.get_by_label("Evidence or reason, recorded on every email").fill(
+        "Gmail was down from 2 to 3 PM."
+    )
+    dialog.get_by_role("button", name="Send 3 emails again").click()
+    eventually(page, "!document.getElementById('delivery-bulk-review').open")
+    notice = page.locator("#delivery-bulk-notice > *:not([hidden])")
+    visible(notice.last)
+    eventually(
+        page,
+        "document.getElementById('delivery-bulk-outcome').textContent"
+        ".startsWith('Sent 100 emails again.')",
+    )
+    scroll_below(page, "[data-table-region] > .table-nav")
+    before = page.evaluate(PLACES)
+    page.get_by_role("button", name=re.compile(r"^When \(sort")).click()
+    has_count(notice, 0)
+    after = page.evaluate(PLACES)
+    assert sent[2]["sort"] == ["changed"]
+    assert page.evaluate("window.notReloaded") is True
+    assert after == pytest.approx(before, abs=0.5)
+    assert not failures
+
+
 def test_record_as_not_sent_needs_the_records_check(page, component_origin):
     """Apply waits for the note and the "I checked" box, and posts both."""
     from .waits import visible

@@ -322,7 +322,7 @@ def parse_edit(words, anchor):
         }
     if kind == "roster" and len(words) >= 4 and words[1] in ("add", "remove"):
         ministry = _identifier(words[2], "The Ministry id")
-        member = _identifier(words[3], "The Member id")
+        member = _identifier(words[3], "The Member DUID")
         if words[1] == "remove":
             if words[4:]:
                 raise EditError("roster remove takes no options.")
@@ -341,7 +341,7 @@ def parse_edit(words, anchor):
             "start": start,
         }
     if kind == "pledge" and len(words) >= 3:
-        family = _identifier(words[1], "The Family id")
+        family = _identifier(words[1], "The Family DUID")
         options = _options(words[3:], ("fund", "start"))
         amount = None if words[2] == "none" else _amount(words[2])
         start = options.get("start", date(anchor.year + 1, 1, 1).isoformat())

@@ -29,6 +29,7 @@ from parishkit.stewardship.jobs import (
     family_mail_bulk,
     family_mail_delivery_tasks,
     family_mail_dispatch,
+    family_mail_dispatch_content,
 )
 from parishkit.stewardship.jobs.dispatch import execute_hint, recover_hint
 from parishkit.stewardship.jobs.family_mail_bulk import BulkSettings
@@ -257,6 +258,107 @@ def test_bulk_send_delivers_each_family_exactly_once(families, monkeypatch, prod
     assert ScheduleFulfillment.objects.filter(disposition="delivered").count() == (
         EXTRA + 1
     )
+
+
+def test_a_send_item_reads_its_dispatch_checks_once(families, monkeypatch):
+    """Each message's checks are read once per item until it writes (#3194).
+
+    An item runs disposition at its claim, effect, PREPARING progress,
+    submission and both guarded writes' admissions. The claim and progress
+    write only Task rows, so it reads once until its first guarded write and
+    once more before the "submitting" write, which follows the occurrence
+    and render writes. The message binding is read once in the commit half;
+    the outcome half (finish_submission and the completion) reads it twice,
+    outside any item.
+    """
+    harness, path = families
+    harness = activate_response_service(harness)
+    complete_empty_catchup(harness.campaign, uuid4())
+    monkeypatch.setattr(family_mail_delivery_tasks, "submit_family", Provider())
+    reads = {"disposition": 0, "message": 0}
+    for name, label in (
+        ("_scheduled_disposition", "disposition"),
+        ("_bound_message", "message"),
+    ):
+        original = getattr(family_mail_dispatch, name)
+
+        def counted(*args, original=original, label=label):
+            reads[label] += 1
+            return original(*args)
+
+        monkeypatch.setattr(family_mail_dispatch, name, counted)
+    with campaign_clock(due()):
+        plan()
+        prepare_all(harness)
+        send_all(harness, path)
+    messages = EXTRA + 1
+    assert set(OutboxMessage.objects.values_list("state", flat=True)) == {"delivered"}
+    assert reads == {"disposition": 2 * messages, "message": 3 * messages}
+
+
+def test_a_lock_free_source_change_mid_item_is_still_refused(
+    families, monkeypatch, caplog
+):
+    """The SQL dispatch guard backs up the remembered checks (#3194).
+
+    The source generation is the one table the remembered checks read that
+    other transactions leave alone by convention only (its writer holds the
+    work-order lock; no SQL enforces it). Should a writer ever skip the
+    lock and commit a new generation while an item runs, the item's
+    remembered disposition would not see it, but each guarded write's SQL
+    check reads it again: nothing is sent and nothing is left submitting.
+    """
+    import logging
+
+    harness, path = families
+    provider = Provider()
+    monkeypatch.setattr(family_mail_delivery_tasks, "submit_family", provider)
+    # Another session as the owner, triggers off: the lock-free writer.
+    other = connections["default"].copy(alias="lock-free-source-writer")
+    original = family_mail_dispatch_content.current_content
+    bumped = []
+
+    def content(*args, **kwargs):
+        """Render (which reads the source itself), then commit a bump: after
+        the item's checks and render, before its guarded writes."""
+        built = original(*args, **kwargs)
+        if not bumped:
+            with other.cursor() as cursor:
+                # The mail login's connection hook applies to it too.
+                cursor.execute("RESET SESSION AUTHORIZATION")
+                cursor.execute("SET session_replication_role = replica")
+                # Should the item ever lock this row, fail rather than hang.
+                cursor.execute("SET lock_timeout = '5s'")
+                cursor.execute(
+                    "UPDATE stewardship_source_current"
+                    " SET generation=generation+1, version=version+1"
+                )
+            bumped.append(True)
+        return built
+
+    monkeypatch.setattr(family_mail_dispatch_content, "current_content", content)
+    try:
+        with (
+            caplog.at_level(logging.DEBUG, logger="parishkit.stewardship.debug"),
+            campaign_clock(due()),
+        ):
+            plan()
+            prepare_all(harness)
+            send_all(harness, path)
+    finally:
+        other.close()
+    assert bumped and provider.calls == []
+    # The first item's remembered checks admitted it (they cannot see the
+    # other session's commit); the SQL guard on its render write refused.
+    refusals = [
+        record.getMessage()
+        for record in caplog.records
+        if "left for the single path" in record.getMessage()
+    ]
+    assert "rendering is not admitted" in refusals[0]
+    assert not OutboxMessage.objects.filter(
+        state__in=("submitting", "delivered", "delivery_unknown")
+    ).exists()
 
 
 def test_bulk_and_single_paths_finish_each_others_work(families, monkeypatch):

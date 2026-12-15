@@ -545,7 +545,7 @@ def _family_error_page(request, response):
     closed code). Only a denial adds the parish's access-denied contact
     text, which parishes write for a refused code or link. A refusal only
     waiting clears (503, 429) is a warning with ``role="status"``, anything
-    else an error with ``role="alert"`` (#3100; UI-R-022), as
+    else an error with ``role="alert"`` (#3100; UI-R-025, UI-R-022), as
     ``web.refusal_levels`` maps every refusal. An Admin refusal's own
     text, title and link are never shown: they are written for the Admin
     portal.

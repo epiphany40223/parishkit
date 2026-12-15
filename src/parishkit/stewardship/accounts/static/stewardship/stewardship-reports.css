@@ -121,9 +121,11 @@ details.comparison-notes[open] > summary::before { transform: rotate(45deg); }
 /* ---- The Filters panel (the filterpanel tag) and its fields ------------- */
 
 /* The panel is a family panel whose header is the disclosure's summary,
-   "Filters: 2 applied", with About's chevron. */
+   "Filters: 2 applied", with About's chevron; the count takes a line of
+   its own only when the line has no room for it, as with larger text on a
+   phone (#3135). */
 .filter-panel { margin: var(--s4) 0; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
-details.filter-panel > summary { display: flex; align-items: center; gap: var(--s2); min-height: var(--control-h); margin: 0; padding: var(--s2) var(--s4); font-size: var(--text-md); font-weight: 600; list-style: none; cursor: pointer; }
+details.filter-panel > summary { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); min-height: var(--control-h); margin: 0; padding: var(--s2) var(--s4); font-size: var(--text-md); font-weight: 600; list-style: none; cursor: pointer; }
 details.filter-panel > summary::-webkit-details-marker { display: none; }
 details.filter-panel > summary::before { content: ""; flex: none; width: .4rem; height: .4rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); }
 details.filter-panel[open] > summary::before { transform: rotate(45deg); }
@@ -259,10 +261,11 @@ details.comparison-notes h3 { margin: var(--s4) 0 var(--s2); }
 /* A list of labels beside their values (the data notes, and a Family's
    Timeline summary below, which a user's Timeline draws too in its
    .timeline-summary panels, #3073): the labels in one column; stacked on
-   a phone. */
+   a phone. A value longer than its line (an email address, with larger
+   text on a phone) breaks rather than widen the page (#3135). */
 details.comparison-notes dl, #timeline-summary > dl, .timeline-summary dl { display: grid; grid-template-columns: minmax(6rem, max-content) minmax(0, 1fr); gap: var(--s2) var(--s6); margin: 0; font-size: var(--text-md); }
 details.comparison-notes dt, #timeline-summary dt, .timeline-summary dt { font-weight: 600; color: var(--text-muted); }
-details.comparison-notes dd, #timeline-summary dd, .timeline-summary dd { margin: 0; }
+details.comparison-notes dd, #timeline-summary dd, .timeline-summary dd { margin: 0; overflow-wrap: break-word; }
 @media (max-width: 40rem) {
   details.comparison-notes dl, #timeline-summary > dl, .timeline-summary dl { grid-template-columns: minmax(0, 1fr); gap: var(--s1); }
   details.comparison-notes dd, #timeline-summary dd, .timeline-summary dd { margin-bottom: var(--s2); }

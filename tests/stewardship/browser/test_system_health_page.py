@@ -166,16 +166,13 @@ def test_an_error_tile_keeps_its_thicker_border_in_forced_colours(
     page, component_origin
 ):
     """Forced colours drop the error tile's shadow, so an outline inside its
-    border keeps it thicker than a warning's there. Forced colours are checked
-    where the engine emulates them; Chromium and WebKit must, so the check
-    cannot be skipped quietly there."""
+    border keeps it thicker than a warning's there. All three engines emulate
+    forced colours at the pinned Playwright (1.65.3), so the check asserts
+    the emulation is on and cannot pass without it (#3239)."""
     open_page(page, component_origin, health.PAGE, width=1366)
     styled(page)
     page.emulate_media(forced_colors="active")
-    forced = page.evaluate("matchMedia('(forced-colors: active)').matches")
-    assert forced or page.context.browser.browser_type.name == "firefox"
-    if not forced:
-        return
+    assert page.evaluate("matchMedia('(forced-colors: active)').matches")
     outline = """(state) => {
       const style = getComputedStyle(
         document.querySelector(`.health-box.health-counted.status-${state}`));

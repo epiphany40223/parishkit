@@ -143,7 +143,8 @@ def test_send_follows_its_redirect_in_place(page, component_origin):
     page.goto(component_origin + SEND)
     page.evaluate(MARK)
     posts = count_requests(page, "POST", SEND)
-    page.get_by_label("I understand", exact=False).check()
+    # No acknowledgement checkbox holds Send (#3227): it is ready at once.
+    assert page.locator("#family-test-review input[type=checkbox]").count() == 0
     wheel_below(page, "#family-test-review form[data-in-place='family-test-send']")
     page.get_by_role("button", name="Send 1 Family test").dblclick()
     notice = (
@@ -166,7 +167,6 @@ def test_a_refused_send_shows_the_error_page_whole(page, component_origin):
     page.set_viewport_size(VIEWPORT)
     page.goto(component_origin + DENIED)
     posts = count_requests(page, "POST", DENIED)
-    page.get_by_label("I understand", exact=False).check()
     page.get_by_role("button", name="Send 1 Family test").click()
     visible(page.get_by_role("heading", name="Not allowed", level=1))
     hidden(page.locator("#family-test-review"))
