@@ -161,9 +161,7 @@ def request_tickets(browser, path, duids):
     page = review(browser, path, duids)
     token = page.context["confirm"]["preview"].value()
     with web_login():
-        response = post(
-            browser, path, {"action": "confirm", "preview": token, "acknowledge": "on"}
-        )
+        response = post(browser, path, {"action": "confirm", "preview": token})
     assert response.status_code == 302, response.content
     return list(FamilyMailTest.objects.order_by("created_at", "sequence")), token
 
@@ -281,7 +279,7 @@ def test_chosen_family_gets_its_own_code_and_only_the_testing_recipient(family_t
             post(
                 browser,
                 path,
-                {"action": "confirm", "preview": token, "acknowledge": "on"},
+                {"action": "confirm", "preview": token},
             ).status_code
             == 302
         )
@@ -436,18 +434,15 @@ def test_intake_refuses_production_ineligible_families_and_a_forged_sign_in(
     assert page.context["confirm"] is not None and not page.context["sendable"]
     token = page.context["confirm"]["preview"].value()
     with web_login():
-        response = post(
-            browser, path, {"action": "confirm", "preview": token, "acknowledge": "on"}
-        )
+        response = post(browser, path, {"action": "confirm", "preview": token})
         assert response.status_code == 409
-    # Without the acknowledgement nothing is recorded either.
+    # The retired acknowledgement checkbox (#3227) is now an unexpected
+    # field, so a post that still carries it records nothing either.
     page = review(browser, path, [1])
     token = page.context["confirm"]["preview"].value()
     with web_login():
-        assert (
-            post(browser, path, {"action": "confirm", "preview": token}).status_code
-            == 400
-        )
+        stray = dict(action="confirm", preview=token, acknowledge="on")
+        assert post(browser, path, stray).status_code == 400
     assert not FamilyMailTest.objects.exists()
     # A forged sign-in timestamp is refused by SQL against the actual
     # session record. (A sign-in of any age is admitted, #1547.)
@@ -463,7 +458,7 @@ def test_intake_refuses_production_ineligible_families_and_a_forged_sign_in(
             response = post(
                 browser,
                 path,
-                {"action": "confirm", "preview": token, "acknowledge": "on"},
+                {"action": "confirm", "preview": token},
             )
         assert response.status_code == 503, response.content
     assert not FamilyMailTest.objects.exists()
@@ -492,17 +487,13 @@ def test_at_most_ten_tests_may_be_in_progress_per_campaign(family_test, monkeypa
     assert page.context["available"] == 0 and not page.context["sendable"]
     token = page.context["confirm"]["preview"].value()
     with web_login():
-        response = post(
-            browser, path, {"action": "confirm", "preview": token, "acknowledge": "on"}
-        )
+        response = post(browser, path, {"action": "confirm", "preview": token})
     assert response.status_code == 409
     # Even if web miscounted, the SQL guard holds the line and rolls back the task.
     monkeypatch.setattr(intake, "FAMILY_TEST_LIMIT", 11)
     tasks = TaskRun.objects.filter(task_type=TASK_TYPE).count()
     with web_login():
-        response = post(
-            browser, path, {"action": "confirm", "preview": token, "acknowledge": "on"}
-        )
+        response = post(browser, path, {"action": "confirm", "preview": token})
     assert response.status_code == 503
     assert FamilyMailTest.objects.count() == 10
     assert TaskRun.objects.filter(task_type=TASK_TYPE).count() == tasks
@@ -1278,7 +1269,7 @@ def test_an_old_sign_in_sends_and_shows_the_confirmation(family_test):
             response = post(
                 browser,
                 path,
-                {"action": "confirm", "preview": token, "acknowledge": "on"},
+                {"action": "confirm", "preview": token},
             )
             assert response.status_code == 302
             page = browser.get(path)
@@ -1490,3 +1481,52 @@ def test_test_held_behind_an_uncertain_email_says_why(family_test, waiting):
     assert "until then this test waits" in held["label"]
     assert not uncertain["behind_unknown"]
     assert uncertain["label"] == "Not sure it arrived"
+
+
+def test_a_review_made_for_another_recipient_is_refused_at_send(
+    family_test, monkeypatch
+):
+    """Changing the Testing recipient after the review makes the review stale.
+
+    The signed review binds the recipient (by digest), so Send after a change
+    is refused (409) and records no ticket and no task: the only confirmation
+    artifact is the review, and ``request_tests`` must compare it afresh.
+    """
+    harness, browser, path, sample = family_test
+    page = review(browser, path, [1])
+    token = page.context["confirm"]["preview"].value()
+    original = intake.editable_configuration
+
+    def changed(service):
+        """The runtime configuration as if its Testing recipient had changed."""
+        runtime = original(service)
+        runtime.testing_recipient = "someone-else@example.org"
+        return runtime
+
+    monkeypatch.setattr(intake, "editable_configuration", changed)
+    tasks = TaskRun.objects.count()
+    with web_login():
+        refused = post(browser, path, {"action": "confirm", "preview": token})
+    assert refused.status_code == 409, refused.content
+    assert not FamilyMailTest.objects.exists()
+    assert TaskRun.objects.count() == tasks
+
+
+def test_a_review_made_before_a_readiness_change_is_refused_at_send(family_test):
+    """A campaign readiness revision bump after the review makes it stale too."""
+    harness, browser, path, sample = family_test
+    page = review(browser, path, [1])
+    token = page.context["confirm"]["preview"].value()
+    # The revision is schema-owner state that no runtime login may write.
+    with transaction.atomic(), connection.cursor() as cursor:
+        cursor.execute("ALTER TABLE stewardship_campaign DISABLE TRIGGER USER")
+        cursor.execute(
+            "UPDATE stewardship_campaign SET readiness_revision=readiness_revision+1"
+        )
+        cursor.execute("ALTER TABLE stewardship_campaign ENABLE TRIGGER USER")
+    tasks = TaskRun.objects.count()
+    with web_login():
+        refused = post(browser, path, {"action": "confirm", "preview": token})
+    assert refused.status_code == 409, refused.content
+    assert not FamilyMailTest.objects.exists()
+    assert TaskRun.objects.count() == tasks

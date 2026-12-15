@@ -1,6 +1,6 @@
-"""Correcting a New Member's ParishSoft Member ID (#1773), in PostgreSQL.
+"""Correcting a New Member's ParishSoft Member DUID (#1773), in PostgreSQL.
 
-A New Member Staff mark Entered by hand names the ParishSoft Member ID the
+A New Member Staff mark Entered by hand names the ParishSoft Member DUID the
 refresh confirms it by (#1749). While no refresh has confirmed it, Staff
 correct a mistyped ID, or give one the mark lacked, by marking it Entered
 by hand again with another ID (review pipeline spec, "Refresh checks").
@@ -48,7 +48,7 @@ FROZEN = (
     Path(__file__).resolve().parents[3]
     / "src/parishkit/stewardship/schema/migrations/0139_new_member_id_correction.sql"
 )
-# A mistyped ParishSoft Member ID: no Member the data lists.
+# A mistyped ParishSoft Member DUID: no Member the data lists.
 WRONG = 8
 
 
@@ -86,7 +86,7 @@ def test_a_mistyped_member_id_is_corrected_and_then_confirmed(
     row = census_row(harness, corrected)
     assert row["stage"] == Stage.ENTERED_BY_HAND and not row["not_seen"]
     (shown,) = worklist_rows([row])
-    assert shown["stage_note"] == f"ParishSoft Member ID {ADDED}."
+    assert shown["stage_note"] == f"ParishSoft Member DUID {ADDED}."
     with_added(harness)
     assert checks(proposal=change)[-1] == "confirmed"
     assert census_row(harness, change)["stage"] == Stage.CONFIRMED
@@ -113,7 +113,7 @@ def test_the_correction_needs_a_new_valid_id(response_service):
     with pytest.raises(InvalidMemberId, match="already recorded"):
         mark(harness, staff, change, f"000{WRONG}")
     with pytest.raises(
-        InvalidMemberId, match="Enter the ParishSoft Member ID"
+        InvalidMemberId, match="Enter the ParishSoft Member DUID"
     ) as blank:
         mark(harness, staff, change, "  ")
     assert blank.value.correcting
@@ -264,7 +264,7 @@ def test_the_page_offers_and_records_the_correction(response_service, google):
     change = fresh(change)
     response, body = search(browser, ROUTE, {"stage": "all"})
     page = body.decode()
-    assert "Correct the ParishSoft Member ID of" in page
+    assert "Correct the ParishSoft Member DUID of" in page
     assert f'id="census-entered-dialog-{change.pk}"' in page
     response, body = search(
         browser, ROUTE, decide(change, "entered_by_hand", value_member=str(WRONG))
@@ -273,7 +273,7 @@ def test_the_page_offers_and_records_the_correction(response_service, google):
     refusal = json.loads(body)
     assert [error["field_id"] for error in refusal["errors"]] == ["value_member"]
     assert refusal["refusal"]["message"] == (
-        "That is the ParishSoft Member ID already recorded. Enter the corrected ID."
+        "That is the ParishSoft Member DUID already recorded. Enter the corrected DUID."
     )
     bulk = {
         "stage": "all",
@@ -290,7 +290,7 @@ def test_the_page_offers_and_records_the_correction(response_service, google):
     assert response.status_code == 400
     blank = json.loads(body)
     assert [error["field_id"] for error in blank["errors"]] == ["value_member"]
-    assert blank["refusal"]["fix"] == "Correct the Member ID, then record it again."
+    assert blank["refusal"]["fix"] == "Correct the Member DUID, then record it again."
     # The census guard admits a final change's update only from the web
     # login (as Production's web runs), so this post runs on it.
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
@@ -298,9 +298,9 @@ def test_the_page_offers_and_records_the_correction(response_service, google):
             browser, ROUTE, decide(change, "entered_by_hand", value_member=str(ADDED))
         )
     assert response.status_code == 200
-    assert b"had its ParishSoft Member ID corrected." in body
+    assert b"had its ParishSoft Member DUID corrected." in body
     assert marks(change) == [WRONG, ADDED]
-    assert refusal["refusal"]["fix"] == "Correct the Member ID, then record it again."
+    assert refusal["refusal"]["fix"] == "Correct the Member DUID, then record it again."
 
 
 def test_the_id_is_corrected_again_and_freed_for_another_new_member(

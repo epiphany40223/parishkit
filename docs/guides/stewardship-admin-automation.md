@@ -1350,7 +1350,7 @@ pk-admin post --from pledges.json --form table-export --submit format=csv \
 - **Edit and Entered by hand fields.** A row whose Edit takes a value has
   its own form, `PREFIX-edit-ID`, with the stream's value fields (`value`;
   a pledge's `value_amount`, `value_frequency` and `value_shares`); a
-  census New Member's Entered by hand asks for its ParishSoft Member ID in
+  census New Member's Entered by hand asks for its ParishSoft Member DUID in
   `census-entered-ID` (`value_member`). Edit on a census Conflict accepts
   the change over ParishSoft's current value, as **Use the Family's value
   anyway** did.

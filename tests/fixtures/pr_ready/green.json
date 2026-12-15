@@ -1,5 +1,5 @@
 {
- "note": "Recorded gh api responses, trimmed to the fields pr_ready reads. PR 2797 (merged): a green pull_request run of every job, Chromium-only Stewardship browser plan, plus a queued dispatch on the same head. The sync-process, sync and sync-podman jobs (ids 1 to 3) were added by hand, as the run would have reported them, after the recording (#2814).",
+ "note": "Recorded gh api responses, trimmed to the fields pr_ready reads. PR 2797 (merged): a green pull_request run of every job, Chromium-only Stewardship browser plan, plus a queued dispatch on the same head. The sync-process, sync and sync-podman jobs (ids 1 to 3) were added by hand, as the run would have reported them, after the recording (#2814). The commits job (id 4) was added the same way (#3241).",
  "number": 2797,
  "responses": {
   "repos/epiphany40223/parishkit/pulls/2797": {
@@ -42,7 +42,7 @@
    ]
   },
   "repos/epiphany40223/parishkit/actions/runs/47668584156/jobs?filter=latest&per_page=100&page=1": {
-   "total_count": 34,
+   "total_count": 35,
    "jobs": [
     {
      "id": 146142148821,
@@ -245,6 +245,12 @@
     {
      "id": 3,
      "name": "sync-podman",
+     "status": "completed",
+     "conclusion": "success"
+    },
+    {
+     "id": 4,
+     "name": "commits",
      "status": "completed",
      "conclusion": "success"
     }

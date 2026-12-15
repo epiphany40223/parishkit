@@ -748,6 +748,13 @@ DATABASE = frozenset({SHARED_SOURCE, "tests/stewardship/database/test_x.py"})
         (["docs/a.md", ".github/workflows/ci.yml"], ALL),
         (["tools/ci-pip-install.sh"], ALL),
         (["tools/ci/affected.py"], ALL),
+        # The commit message check's pinned commitlint, configuration and
+        # samples (#3241): only the commits job and validate read them.
+        (["tools/ci/commitlint/package-lock.json"], NONE),
+        (["tools/ci/commitlint/commitlint.config.mjs"], NONE),
+        (["tools/ci/commitlint/conventions.json", "docs/a.md"], NONE),
+        # ... but the rest of tools/ci, the classifiers included, does.
+        (["tools/ci/commitlint/package.json", "tools/ci/affected.py"], ALL),
         (["deploy/stewardship/Dockerfile"], ALL),
         (["deploy/stewardship/compose.yaml"], ALL),
         (["src/parishkit/stewardship/settings/base.py"], ALL),
@@ -988,10 +995,12 @@ def test_compose_inputs_follow_the_host_tests(tmp_path):
 
 def test_a_deleted_path_runs_compose(tmp_path):
     """A deleted file a host-side test may still name runs compose-core;
-    deleted documentation does not."""
+    deleted documentation, or a deleted file of the commit message check
+    (#3241), does not."""
     synthetic_compose_tree(tmp_path, "")
     assert paths.decide_paths(["tools/gone.sh"], tmp_path) == CONTAINERS
     assert paths.decide_paths(["docs/gone.md"], tmp_path) == NONE
+    assert paths.decide_paths(["tools/ci/commitlint/gone.mjs"], tmp_path) == NONE
     assert paths.decide_paths(["tools/other.sh"], tmp_path) == OPERATIONAL
 
 

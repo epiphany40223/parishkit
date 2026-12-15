@@ -637,7 +637,7 @@ def _decide(proposal, action, actor_id, version, key, note, parish, value, membe
     Entered incorrectly, Confirmed, Updated in ParishSoft) is a resolution
     too (``reopened``, #1840), which undoes the step and keeps the decision:
     a terminal change takes no review.
-    ``member`` is the ParishSoft Member ID a New Member's Entered by hand
+    ``member`` is the ParishSoft Member DUID a New Member's Entered by hand
     names, as typed (``census_resolution.member_id``, #1749), or None.
     """
     if action == ENTERED:
@@ -720,7 +720,7 @@ def decide_census_changes(
     ``request_key`` is the row's key, or for ``bulk`` the page's bulk key,
     from which each change's own key is derived (``bulk_key_for``), so a
     repeated post records nothing more. ``value`` is Edit's raw value, one
-    change only; ``member`` is the ParishSoft Member ID typed for Entered by
+    change only; ``member`` is the ParishSoft Member DUID typed for Entered by
     hand on one New Member (#1749), or None. Each change must be one whose
     answer may be reviewed now (``open_answers``: live, or the current
     Testing rehearsal's, #3151). Every change is locked in
@@ -730,7 +730,7 @@ def decide_census_changes(
     belong to one campaign. One that changed since the page was drawn
     raises ``BulkStale`` naming it; any other refusal is a ValueError,
     ``InvalidEdit`` for a value the change cannot take, or
-    ``InvalidMemberId`` for a Member ID it cannot. Nothing is saved then.
+    ``InvalidMemberId`` for a Member DUID it cannot. Nothing is saved then.
     Returns the rows in primary-key order.
     """
     if (

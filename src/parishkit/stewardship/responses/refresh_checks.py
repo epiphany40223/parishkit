@@ -20,7 +20,7 @@ checks"):
 - ``census_source`` reads a census change's value from the promoted data:
   a Member contact field as reconciliation does, and a Member's move or
   death and the Family's email opt-out each its own way (#1738), and the
-  Family's home address and a New Member by the ParishSoft Member ID
+  Family's home address and a New Member by the ParishSoft Member DUID
   recorded at its mark (#1749);
 - decided pledges get checks of their own (``reports.pledge_refresh``,
   #1704), written here with the others and judged by the same run lengths
@@ -94,7 +94,7 @@ CHECKED_FIELDS = frozenset(
 # address is never read.
 CHECKED_FAMILY_FIELDS = frozenset({"email_opt_out", "home_address"})
 # The census changes a refresh checks, by entity kind and field: a New
-# Member by the ParishSoft Member ID recorded at its mark (#1749).
+# Member by the ParishSoft Member DUID recorded at its mark (#1749).
 CHECKED = (
     Q(entity_kind="member", field__in=CHECKED_FIELDS)
     | Q(entity_kind="family", field__in=CHECKED_FAMILY_FIELDS)
@@ -288,7 +288,7 @@ def _remarked(rows):
 
     A final change's version moves while it stays final only when it is
     marked Entered by hand again, and then by one: over Entered incorrectly
-    (#1737), or a New Member's Member ID corrected (#1773), which has no
+    (#1737), or a New Member's Member DUID corrected (#1773), which has no
     third value and so never reads this. Back to review of a terminal step
     (#1840) leaves the change open, where no check is made, so a mark after
     it never finds a check at the version before. So a check at the version
@@ -358,7 +358,7 @@ def census_source(row, corpus):
     - the Family's home address: ParishSoft's primary address of an active
       Family (``row.primary_address``, the snapshot's address fields;
       ``_primary_address``), migration 0138's (provisional number) reading;
-    - a New Member: whether the data lists the Member ID recorded at its
+    - a New Member: whether the data lists the Member DUID recorded at its
       mark (``row.added_duid``) as an active, living Member of the Family,
       as the shared SQL status says ``current``; none without an ID.
     """
@@ -487,7 +487,7 @@ def _same(field, kind):
 def _annotate_marks(snapshot, corpus, rows):
     """Give each change what ``census_source`` reads besides the corpus.
 
-    ``added_duid``: a New Member's ParishSoft Member ID, from the
+    ``added_duid``: a New Member's ParishSoft Member DUID, from the
     resolution that made its current mark (the one at the version before
     its current one). For a home address, ``mailing_answer`` (the Family's
     mailing address answer in the same response, its own census change,

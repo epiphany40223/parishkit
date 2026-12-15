@@ -121,6 +121,11 @@ CONVERTED_GROUPS = {
         "background-task.html",
         "export-cleanup-error.html",
         "delivery-error.html",
+        # Slice 5, Integrations, an integration's settings and Change
+        # status (#3074).
+        "integrations.html",
+        "integration-settings.html",
+        "configuration-request.html",
     ),
     # A5: the Reports pages (#2759, #2760, #2761).
     "reports": (
@@ -265,6 +270,19 @@ CONVERTED_PARTS_GROUPS = {
         # from ParishSoft and Update ParishSoft, and the fragment their
         # polls read: its notices are the family's (#3100).
         "background-task-status.html",
+        # Slice 5: an integration's status lines, Off-site backups' setup
+        # help, and the refresh schedule's editor and outlook, which only
+        # its settings page draws, with the fragments its reads redraw
+        # them from (#3074).
+        "integration-summary.html",
+        "integration-status.html",
+        "backup-status-lines.html",
+        "backup-status.html",
+        "backup-settings-help.html",
+        "refresh-schedule-editor.html",
+        "refresh-schedule-outlook.html",
+        "refresh-schedule-summary.html",
+        "refresh-schedule-check.html",
     },
     # A5.
     "reports": {
@@ -318,6 +336,14 @@ VIEW_DRAWN_PARTS = {
     "go-live-start-review.html": "go-live-check.html",
     "go-live-confirm-review.html": "go-live-confirm.html",
     "production-cancel-review.html": "production-progress.html",
+}
+# Converted parts a view draws alone, as the fresh copy of a region its page
+# reads in place (a live status line, the refresh schedule's live check),
+# each with that page, whose view module names it (#3074).
+FRAGMENTS = {
+    "integration-status.html": "integration-settings.html",
+    "backup-status.html": "integration-settings.html",
+    "refresh-schedule-check.html": "integration-settings.html",
 }
 # The parts Python names, so no template does: an action's answer, and a
 # System health tile's panel (system_health.Tile.panel, by the tile's key),
@@ -477,8 +503,13 @@ def test_only_converted_pages_draw_the_converted_parts():
     without the family's sheets. The shell's parts are not among them: every
     classic page draws those too. A review answer a view renders
     (VIEW_DRAWN_PARTS) is drawn by the converted page whose dialog it fills,
-    and a tab's panel (TAB_PANELS) by the page that draws the tabs."""
+    a tab's panel (TAB_PANELS) by the page that draws the tabs, and a
+    fragment (FRAGMENTS) by the page whose regions it redraws."""
     assert VIEW_DRAWN_PARTS.keys() | TAB_PANELS.keys() <= CONVERTED_PARTS
+    assert FRAGMENTS.keys() <= CONVERTED_PARTS
+    views = "".join(
+        path.read_text(encoding="utf-8") for path in TEMPLATES.parents[1].glob("*.py")
+    )
     for part in sorted(CONVERTED_PARTS):
         users = {
             name for name in ALL_TEMPLATES if f"stewardship/{part}" in source(name)
@@ -492,6 +523,9 @@ def test_only_converted_pages_draw_the_converted_parts():
             dialog = part.removesuffix(".html")
             assert f'dialog_id="{dialog}"' in source(page), (part, page)
             users.add(page)
+        if part in FRAGMENTS:
+            assert f'"stewardship/{part}"' in views, part
+            users.add(FRAGMENTS[part])
         assert users or NAMED_IN_PYTHON.fullmatch(part), part
         assert users <= set(CONVERTED) | CONVERTED_PARTS, (part, users)
 

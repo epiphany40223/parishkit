@@ -324,6 +324,8 @@ decides by a page's base template:
     five slots. A long value wraps in its cell, and a table too wide for
     the page scrolls in its own box
     ([UI-R-030](../../ui-conventions/spec.md#tables)).
+  - Its table notices' place: [System logs](../admin-portal/spec.md#logs)
+    and [Admin tables](../ui-conventions/spec.md#admin-tables) (#3134).
 - **Background work tells its states by badge.** On the converted base
   ([#3074](https://github.com/epiphany40223/parishkit/issues/3074)) every
   state choice, sort, page size, update and Retry of
@@ -356,6 +358,29 @@ decides by a page's base template:
     task waiting to try again, trying again, or on a worker that stopped
     responding is the warning notice with the warning icon. Its other
     lines keep their classic parts.
+- **The integration pages keep their reviews, live lines and schedule.** On
+  the converted base
+  ([#3074](https://github.com/epiphany40223/parishkit/issues/3074), the
+  last of the group) Integrations, an integration's settings and Change
+  status work as
+  [parish and integration configuration](../admin-portal/spec.md#parish-and-integration-configuration)
+  says, with every word, review and in-place update as before:
+  - Integrations is one family panel, a row per integration.
+  - An integration's key and Off-site backups' check and copy lines are
+    family notices of their outcome's level, each with its icon
+    ([UI-R-022](../../ui-conventions/spec.md#buttons-and-status)):
+    information while a key installs or a check runs, success once a key
+    is in use, access works or a copy is made, and danger for a failed or
+    unfinished key change, a failed check or a failed copy. Finish
+    switching or Dismiss is the notice's one action. A check that runs is
+    the shared running line, as a key that installs is.
+  - The settings form and Remove are panels, and a field's reserved error
+    line is under its box. ParishSoft's
+    [refresh schedule](../admin-portal/spec.md#parishsoft-refresh-schedule-settings)
+    is a section of the form under a divider, and keeps every reserved
+    line, the seven-day grid's shapes and its outlook below the form.
+  - Change status keeps the change's status panel, which Create the
+    campaign draws too, and Cancel this change's dialog.
 - **Help moves page by page**, apart from the base template; see
   [help](#help).
 - A page converts whole, in one pull request. A test lists the converted
@@ -1113,7 +1138,7 @@ tips and dialogs are the decision toggles' own.
 
 - **One word at every state.** Accept, Edit, Ignore, Withdraw, Handled,
   and Entered for Entered by hand, whose full name stays in its accessible
-  name and tip and on the bulk bar. A census New Member's Member ID
+  name and tip and on the bulk bar. A census New Member's Member DUID
   correction is Fix ID (Add ID when the mark names none), no wider than
   Entered, so a row gaining it once marked never widens the Actions column.
   Only the colours change with a decision: the

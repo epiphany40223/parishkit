@@ -9,7 +9,7 @@
 <div class="background-page">
 <p id="background-counts" data-table-sync>{% translate "Running:" %} {{ work.counts.active|number }} · {% translate "Waiting to start:" %} {{ work.counts.queued|number }} · {% translate "Waiting to try again:" %} {{ work.counts.retry_wait|number }} · {% translate "Stopped unexpectedly:" %} {{ work.counts.abandoned|number }}</p>
 <div class="panel"><div class="panel-body"><form id="table-filters" data-table-sync method="get" class="filter-bar">
-  <div class="background-state"><label for="task-state">{% translate "Task state" %}</label>
+  <div><label for="task-state">{% translate "Task state" %}</label>
   <select id="task-state" name="state">
     {% for state in states %}<option value="{{ state }}"{% if state == selected_state %} selected{% endif %}>{% include "stewardship/task-state.html" %}</option>{% endfor %}
   </select></div>

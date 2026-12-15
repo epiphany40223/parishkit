@@ -55,7 +55,7 @@ MIGRATIONS = (
     Path(__file__).resolve().parents[3] / "src/parishkit/stewardship/schema/migrations"
 )
 FROZEN = MIGRATIONS / "0138_published_refresh_conflicts.sql"
-# The New Member's ParishSoft Member ID Staff record, and their record.
+# The New Member's ParishSoft Member DUID Staff record, and their record.
 ADDED = 7
 # Family 1's primary address in ParishSoft, and the census answer it holds.
 PRIMARY = {
@@ -266,7 +266,7 @@ def test_a_new_member_is_confirmed_by_the_member_id_recorded_at_its_mark(
     response_service,
     started,  # noqa: F811
 ):
-    """Staff name the ParishSoft Member ID of the Member they added; the
+    """Staff name the ParishSoft Member DUID of the Member they added; the
     refresh that lists that Member, active and living, in the Family
     confirms the change. Before then it is unchanged, and Not seen after
     two full refreshes; never Entered incorrectly."""
@@ -280,7 +280,7 @@ def test_a_new_member_is_confirmed_by_the_member_id_recorded_at_its_mark(
     row = census_row(harness, change)
     assert row["stage"] == Stage.ENTERED_BY_HAND and row["not_seen"]
     (shown,) = worklist_rows([row])
-    assert shown["stage_note"] == f"ParishSoft Member ID {ADDED}."
+    assert shown["stage_note"] == f"ParishSoft Member DUID {ADDED}."
     with_added(harness, familyDUID=2)
     assert checks(proposal=change)[-1] == "unchanged"
     with_added(harness)

@@ -1,0 +1,11 @@
+{
+  "name": "parishkit-commitlint",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Commit message check for pull requests (#3241); never shipped",
+  "type": "module",
+  "devDependencies": {
+    "@commitlint/cli": "21.3.0",
+    "@commitlint/config-conventional": "21.3.0"
+  }
+}

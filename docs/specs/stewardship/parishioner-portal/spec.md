@@ -1137,6 +1137,22 @@ separate acknowledgment checkbox (#243). The server takes the mode from the
 admitted session and its baseline, never from the browser, so a Testing
 baseline cannot back a live submission.
 
+The Testing banner and the
+[Open form notice](../reports/spec.md#open-form) are the form's standing
+notices. Both sit in one region named "About this form", above the form,
+drawn only when one of them shows. Since focus starts at each page's
+heading, below them, the first heading that takes focus after the page loads
+(Welcome, or the screen's own heading when the form didn't load) is
+described by their words, top first and before any description of its own,
+so a screen reader hears them once
+([UI-A-001](../../ui-conventions/spec.md#accessibility)). The description
+goes when the next heading takes focus: later pages, and a return to the
+same one, do not repeat it. No live region is added: they never change while
+the page is open (each keeps its `role="status"`, which says nothing on load),
+and a new live region would be silent on load in some screen readers and
+repeat in others
+([#3115](https://github.com/epiphany40223/parishkit/issues/3115)).
+
 The Testing Thank You page is identical to Production's (the same heading, the
 parish's Thank You content and layout); the Testing banner at the top is the
 only difference. Test submissions are marked Test in administration views and

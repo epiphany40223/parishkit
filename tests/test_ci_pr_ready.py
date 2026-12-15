@@ -20,9 +20,22 @@ SPEC = importlib.util.spec_from_file_location(
 pr_ready = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(pr_ready)
 
+# The real git helper, kept before guard_git hides it from every test.
+GIT_MAIN_CHANGES = pr_ready.git_main_changes
+
 FIXTURES = ROOT / "tests" / "fixtures" / "pr_ready"
 REPO = "repos/epiphany40223/parishkit"
 RUNS = f"{REPO}/actions/workflows/ci.yml/runs"
+
+
+@pytest.fixture(autouse=True)
+def guard_git(monkeypatch):
+    """No test runs real git by accident (#3211 review): check() falls back
+    to the module's git_main_changes, so it fails the test unless the test
+    passes or patches in its own."""
+    monkeypatch.setattr(
+        pr_ready, "git_main_changes", lambda base: pytest.fail(f"real git: {base}")
+    )
 
 
 def load(name):
@@ -338,6 +351,7 @@ def test_every_ci_job_is_modelled():
         pr_ready.AGGREGATES,
         pr_ready.AGGREGATED,
         pr_ready.UNGATED,
+        pr_ready.PULL_REQUEST_CHECKS,
         ("validate", "main-tree-evidence"),
     )
     named = [name for group in groups for name in group]
@@ -439,6 +453,74 @@ def test_help_check_line_is_reported_for_the_reviewer():
     assert "skipped     help-check  (not gated; skipped for a Sync-only change)" in (
         "\n".join(lines)
     )
+
+
+def created(responses, when):
+    """Set the creation time of every run on a fixture's head to WHEN."""
+    body = next(body for path, body in responses.items() if "/runs?head_sha=" in path)
+    for run in body["workflow_runs"]:
+        run["created_at"] = when
+
+
+def test_the_commit_message_check_must_pass():
+    """The commits job (#3241) runs on every pull request and the branch
+    ruleset requires it, so its failure, its skip, or its absence from a
+    finished run created since the check reached main is a reason, and a
+    running one is waited for."""
+    number, responses = load("green")
+    created(responses, pr_ready.COMMITS_CHECK_SINCE)
+    jobs = jobs_of(responses)
+    (commits,) = [job for job in jobs if job["name"] == "commits"]
+    lines, verdict = judge(responses=responses, number=number)
+    assert verdict == "READY"
+    assert "  success     commits" in lines
+    commits["conclusion"] = "failure"
+    assert judge(responses=responses, number=number)[1] == (
+        "NOT READY: commits failure"
+    )
+    commits["conclusion"] = "skipped"
+    lines, verdict = judge(responses=responses, number=number)
+    assert verdict == "NOT READY: commits skipped"
+    assert "  skipped     commits  (SKIPPED: it runs on every pull request)" in lines
+    commits.update(status="in_progress", conclusion=None)
+    assert judge(responses=responses, number=number)[1].startswith("WAIT: ")
+    jobs.remove(commits)
+    body = next(body for path, body in responses.items() if "/jobs?" in path)
+    body["total_count"] -= 1
+    assert judge(responses=responses, number=number)[1] == (
+        "NOT READY: commits missing"
+    )
+
+
+def test_a_run_from_before_the_commit_message_check_is_not_held_to_it():
+    """A run created before the commits job reached main (#3241 review A
+    P3-8) used a workflow without it, so its absence is reported but is
+    no reason: open pull requests need no new run just for it. A run from
+    then that has the job is still judged by it."""
+    number, responses = load("green")
+    created(responses, "2026-12-15T23:59:59Z")
+    jobs = jobs_of(responses)
+    (commits,) = [job for job in jobs if job["name"] == "commits"]
+    jobs.remove(commits)
+    body = next(body for path, body in responses.items() if "/jobs?" in path)
+    body["total_count"] -= 1
+    lines, verdict = judge(responses=responses, number=number)
+    assert verdict == "READY"
+    assert "  absent      commits  (the run predates this check)" in lines
+    jobs.append({**commits, "conclusion": "failure"})
+    body["total_count"] += 1
+    assert judge(responses=responses, number=number)[1] == (
+        "NOT READY: commits failure"
+    )
+
+
+def test_the_check_since_time_is_the_workflow_cut_over():
+    """pr_ready's COMMITS_CHECK_SINCE is ci.yml's grandfathering cut-over,
+    which the coordinator sets to the check's merge time: the two move
+    together."""
+    workflow = (ROOT / ".github/workflows/ci.yml").read_text()
+    assert f'GRANDFATHER_OPENED_BEFORE: "{pr_ready.COMMITS_CHECK_SINCE}"' in workflow
+    assert pr_ready.PULL_REQUEST_CHECKS == {"commits": pr_ready.COMMITS_CHECK_SINCE}
 
 
 def test_template_aware_shadow_selections_follow_the_others():
@@ -755,3 +837,283 @@ def test_the_apply_line_is_told_apart_from_the_shadow_lines():
         "CI_DATABASE_APPLY maybe: x",
     ):
         assert pr_ready.report_line(f"T {text}", pr_ready.APPLY_LINE) is None
+
+
+HEAD = "d33bd6f7a842c2ae5a50e481308db967308377ce"
+BASE = "fafe5a72dc200291dd24654e890f44127fe0361d"
+CHECKOUT = f"HEAD is now at 3572826 Merge {HEAD} into {BASE}"
+# behind_main_lines' label for its one-line notes.
+CHANGES = "main's source and test changes since this run's base"
+
+
+def clean_merge(number, sha):
+    """Stand for a merge-tree check that found no conflict."""
+    return None
+
+
+def behind(responses, number, main_changes, checkout=CHECKOUT, merge=clean_merge):
+    """Judge with checkout's line in validate's log, ``merge`` for the
+    merge-tree check and ``main_changes`` standing for git (#3211);
+    return lines and verdict."""
+    log = next(path for path in responses if path.endswith("/logs"))
+    if checkout:
+        responses[log] = [f"2026-12-14T19:02:42Z {checkout}", *responses[log]]
+    return pr_ready.check(
+        number,
+        fetch=fetcher(responses),
+        merge_tree=merge,
+        main_changes=main_changes,
+    )
+
+
+def warning_of(lines):
+    """Return the WARNING line and the indented lines that follow it."""
+    at = next(i for i, line in enumerate(lines) if line.startswith("WARNING: "))
+    end = next(
+        (i for i in range(at + 1, len(lines)) if not lines[i].startswith("  ")),
+        len(lines),
+    )
+    return lines[at:end]
+
+
+HEADER = (
+    f"WARNING: this run tested this pull request on main at {BASE[:12]}, and "
+    "origin/main has since changed 12 source or test file(s) it never ran "
+    "with; this matters most for a narrowed run like this one, because "
+    "fewer database tests ran:"
+)
+MERGE_IN = (
+    "  to test them together, merge main in (a new run of this pull "
+    "request's own selection on current main"
+)
+
+
+@pytest.mark.parametrize(
+    ("run", "remedies"),
+    [
+        (
+            applied_run,
+            f"{MERGE_IN}) or add the 'ci: all-database' label and push or close "
+            "and reopen (every database test); or merge anyway if the changes "
+            "cannot interact",
+        ),
+        (
+            carriers_only_run,
+            f"{MERGE_IN}; the 'ci: all-database' label adds nothing to a "
+            "carriers-only run); or merge anyway if the changes cannot interact",
+        ),
+    ],
+)
+def test_a_narrowed_run_behind_main_warns(run, remedies):
+    """A narrowed run whose base lacks main's later changes gets a WARNING
+    listing the first ten files on their own lines, a count and what to do,
+    never a reason (#3211). git is asked after merge-tree's fetch, for the
+    test merge commit's parent; the label is offered only where it runs
+    more."""
+    files = [f"src/parishkit/m{n}.py" for n in range(12)]
+    calls = []
+
+    def merge(number, sha):
+        calls.append("merge_tree")
+
+    def main_changes(base):
+        calls.append(("main_changes", base))
+        return files
+
+    number, responses = run()
+    lines, verdict = behind(responses, number, main_changes, merge=merge)
+    assert verdict == "READY"
+    assert calls == ["merge_tree", ("main_changes", BASE)]
+    assert warning_of(lines) == [
+        HEADER,
+        *(f"  {path}" for path in files[:10]),
+        "  and 2 more",
+        remedies,
+    ]
+
+
+def test_ten_or_fewer_files_get_no_count():
+    """Up to ten files are all listed, with no "and N more" line."""
+    number, responses = applied_run()
+    lines, _ = behind(responses, number, lambda base: ["src/a.py"])
+    assert warning_of(lines)[1:-1] == ["  src/a.py"]
+
+
+def test_a_run_that_did_not_narrow_never_warns():
+    """A whole-group run, or one with no CI_DATABASE_APPLY line, gets no
+    line and git is not asked: only narrowed runs warn, to avoid noise."""
+    whole = "CI_DATABASE_APPLY all: the PR carries the label; every shard job runs"
+    for number, responses in (applied_run(whole, jobs=99), load("green")):
+        lines, verdict = behind(responses, number, lambda base: pytest.fail(base))
+        assert verdict == "READY"
+        assert not [line for line in lines if CHANGES in line or "WARNING" in line]
+
+
+def test_no_change_on_main_gives_no_warning():
+    """Nothing main changed that the warning counts gives a "none" line,
+    the evidence that the check ran."""
+    number, responses = applied_run()
+    lines, verdict = behind(responses, number, lambda base: [])
+    assert verdict == "READY"
+    assert f"{CHANGES} {BASE[:12]}: none" in lines
+    assert not [line for line in lines if line.startswith("WARNING")]
+
+
+def test_git_counts_source_templates_and_stewardship_tests(monkeypatch):
+    """git_main_changes asks git, with top-anchored pathspecs that work from
+    any directory, for main's changes since the base, and counts Python
+    and templates under src/ and Python under tests/stewardship/; CSS,
+    fixtures, other trees and Sync-only changes do not count."""
+    calls = []
+    out = "\0".join(
+        [
+            "src/a/b.py",
+            "src/a/templates/a/page.html",
+            "src/a/site.css",
+            "src/parishkit/sync/views.py",
+            "src/parishkit/sync/templates/sync/page.html",
+            "tests/stewardship/database/test_x.py",
+            "tests/stewardship/fixtures/data.json",
+            "",
+        ]
+    )
+
+    def fake_run(args, limit):
+        calls.append(args)
+        return subprocess.CompletedProcess(args, 0, out, "")
+
+    monkeypatch.setattr(pr_ready, "run", fake_run)
+    assert GIT_MAIN_CHANGES(BASE) == [
+        "src/a/b.py",
+        "src/a/templates/a/page.html",
+        "tests/stewardship/database/test_x.py",
+    ]
+    assert calls[0][-5:] == [
+        BASE,
+        "origin/main",
+        "--",
+        ":(top)src/",
+        ":(top)tests/stewardship/",
+    ]
+    for path in ("tests/sync/test_y.py", "docs/x.py", "tools/ci/pr_ready.py"):
+        assert not pr_ready.main_change_counts(path), path
+
+
+def test_a_failing_git_diff_names_gits_error(monkeypatch):
+    """A failing git diff raises with git's stderr on one line."""
+    monkeypatch.setattr(
+        pr_ready,
+        "run",
+        lambda args, limit: subprocess.CompletedProcess(
+            args, 128, "", f"fatal: bad object {BASE}\n  hint\n"
+        ),
+    )
+    with pytest.raises(RuntimeError) as error:
+        GIT_MAIN_CHANGES(BASE)
+    assert str(error.value) == f"git diff failed: fatal: bad object {BASE} hint"
+
+
+def raise_error(error):
+    """Return a main_changes that raises ERROR, as a failing git would."""
+
+    def main_changes(base):
+        raise error
+
+    return main_changes
+
+
+@pytest.mark.parametrize(
+    ("checkout", "main_changes", "note"),
+    [
+        (None, pytest.fail, "no base in validate's log"),
+        # A checkout that is not GitHub's test merge commit names no base.
+        (
+            "HEAD is now at 3572826 Fix a thing",
+            pytest.fail,
+            "no base in validate's log",
+        ),
+        (
+            CHECKOUT,
+            raise_error(RuntimeError("git diff failed: fatal: bad object x")),
+            "git diff failed: fatal: bad object x",
+        ),
+        (
+            CHECKOUT,
+            raise_error(RuntimeError("git diff timed out after 300s")),
+            "git diff timed out after 300s",
+        ),
+        (
+            CHECKOUT,
+            raise_error(UnicodeDecodeError("utf-8", b"\xff", 0, 1, "bad byte")),
+            "'utf-8' codec can't decode byte 0xff in position 0: bad byte",
+        ),
+    ],
+)
+def test_unavailable_data_gives_a_note_and_the_same_verdict(
+    checkout, main_changes, note
+):
+    """No base in the log, or a git diff that fails, times out or prints a
+    name that is not UTF-8, gives a short note: no warning, no reason, the
+    same verdict (#3211)."""
+    number, responses = applied_run()
+    lines, verdict = behind(responses, number, main_changes, checkout)
+    assert verdict == "READY"
+    assert f"{CHANGES}: not checked ({note})" in lines
+    assert not [line for line in lines if line.startswith("WARNING")]
+
+
+def test_a_failed_fetch_skips_the_check():
+    """When merge-tree's fetch failed, origin/main may be stale, so git is
+    not asked: a note, and the fetch failure stays the reason."""
+    number, responses = applied_run()
+
+    def merge(number, sha):
+        return f"{pr_ready.FETCH_FAILED}: network down"
+
+    lines, verdict = behind(responses, number, pytest.fail, merge=merge)
+    assert verdict == f"NOT READY: {pr_ready.FETCH_FAILED}: network down"
+    assert (
+        f"{CHANGES}: not checked (the fetch failed; origin/main may be stale)" in lines
+    )
+    assert not [line for line in lines if line.startswith("WARNING")]
+
+
+def test_no_merge_tree_skips_the_check():
+    """--no-merge-tree (merge_tree None) needs no checkout, so the
+    behind-main check, which needs merge-tree's fetch, is skipped too."""
+    number, responses = applied_run()
+    lines, verdict = behind(responses, number, pytest.fail, merge=None)
+    assert verdict == "READY"
+    assert not [line for line in lines if CHANGES in line or "WARNING" in line]
+
+
+def test_the_warning_never_changes_the_exit_status(monkeypatch, capsys):
+    """main exits as the verdict says, warning or not."""
+    number, responses = applied_run()
+    log = next(path for path in responses if path.endswith("/logs"))
+    responses[log] = [f"T {CHECKOUT}", *responses[log]]
+    monkeypatch.setattr(pr_ready, "gh", fetcher(responses))
+    monkeypatch.setattr(pr_ready, "git_merge_tree", lambda n, sha: None)
+    monkeypatch.setattr(pr_ready, "git_main_changes", lambda base: ["src/a.py"])
+    assert pr_ready.main([str(number)]) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert out[-1] == "READY"
+    assert [line for line in out if line.startswith("WARNING: ")]
+
+
+def test_the_guide_describes_the_warning():
+    """The test-efficiency guide says what the warning means, what counts
+    and what to do."""
+    # One string, as the other readers of this guide write it: pieces would
+    # name the docs/guides root, which test_ci_affected.py's
+    # DOCS_ROOT_NAMERS review reserves for tree walkers (#2860).
+    guide = (ROOT / "docs/guides/stewardship-test-efficiency.md").read_text()
+    text = " ".join(guide.split())
+    for phrase in (
+        "tested the pull request on `main` as it was when the run started",
+        "Python and templates under `src/` and Python under `tests/stewardship/`",
+        "never changes the verdict or exit status",
+        "add the `ci: all-database` label",
+        "`--no-merge-tree` skips it",
+    ):
+        assert phrase in text, phrase

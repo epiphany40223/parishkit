@@ -253,7 +253,7 @@ def test_the_delete_dialog_and_the_family_search_fit(
 ):
     """Pages and emails' Delete confirmation opens in the family's dialog
     look inside the window, and Send to chosen Families' open Find a Family
-    to add results stay inside the page column over the Family IDs box,
+    to add results stay inside the page column over the Family DUIDs box,
     which does not move; both pass axe."""
     problems = open_page(
         page, component_origin, catalog.CATALOG, width=width, scheme=scheme

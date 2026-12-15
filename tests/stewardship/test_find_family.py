@@ -334,7 +334,7 @@ def test_the_script_sets_up_every_box_and_adds_without_repeats():
     assert 'document.querySelector("[data-find-family]")' not in script
     assert "box.dataset.findFamilyPick" in script
     assert 'field.dispatchEvent(new Event("input", { bubbles: true }));' in script
-    # Add reads the list with the Family IDs box's own rules, as ui-v1.js's
+    # Add reads the list with the Family DUIDs box's own rules, as ui-v1.js's
     # duidProblem does: its white space, whole tokens, length and range.
     for rule in ("rules.space", "rules.token", "rules.longest", "rules.limit"):
         assert rule in script, rule
@@ -382,7 +382,7 @@ def _chosen_families(find_family):
 
 
 def test_chosen_families_offers_its_own_box_outside_the_checked_region():
-    """Find a Family to add posts pick=1 and names the Family IDs box (#531).
+    """Find a Family to add posts pick=1 and names the Family DUIDs box (#531).
 
     It is drawn only when the header's box is offered (the same route and
     checks), and before the region Check replaces, so a review never clears

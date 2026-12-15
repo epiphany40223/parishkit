@@ -637,9 +637,9 @@ from **smoke tests** (human-run, credential-dependent, never in CI).
   DCO on PRs.
 - **No AI attribution** in commits — no `Co-Authored-By:` for AI tools, no
   "Generated with" trailers.
-- **Commit messages**: short imperative first line (optional area prefix like
-  `docs:`), blank line, body explaining *why*, wrapped at ~75 columns; use a
-  message file for multi-line messages.
+- **Commit messages** follow Conventional Commits, as
+  [Commit messages](#commit-messages) below describes; use a message file for
+  multi-line messages.
 - **One logical change per commit**; keep drive-by fixes as separate commits;
   squash fixups before merge.
 - **Specs live in `docs/specs/`** (this tree), broader docs under `docs/`.
@@ -659,6 +659,105 @@ from **smoke tests** (human-run, credential-dependent, never in CI).
 - **API modernization** is allowed during migration when current supported APIs
   or client patterns are better, but preserve behavior unless an intentional
   change is documented, and keep compatibility risks visible.
+
+### Commit messages
+
+Every commit message follows
+[Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/)
+(#3241):
+
+```text
+fix(stewardship): keep the reminder date when a send is retried
+
+The body explains why the change was made, wrapped at 75 columns.
+
+Refs #1234
+
+Signed-off-by: Real Name <real.name@example.org>
+```
+
+- **Header**: `type(scope): description`, at most 72 characters. Types:
+  `feat`, `fix`, `docs`, `test`, `ci`, `build`, `refactor`, `perf`, `style`,
+  `chore`, `revert`. The scope is optional; one that is given is a single
+  listed area, never empty (`fix():` fails) and never two (`fix(sync,ui):`
+  fails). Scopes: `stewardship`, `sync`, `ui`, `parishsoft`, `cli`, `help`,
+  `deps`, `security`, `release`. The description is imperative, starts in
+  lower case even when its first word is a name, and has no trailing period:
+  reword so the name comes later (`fix(parishsoft): retry ParishSoft reads`,
+  not `fix(parishsoft): ParishSoft reads retry`). The old area prefixes
+  become scopes or types: `stewardship:` becomes `feat(stewardship):`,
+  `fix(stewardship):` and so on, `tests:` becomes `test:`, and
+  `requirements:` becomes `build(deps):`.
+- **Which type**: `feat` for something new that an installed site's users or
+  operators can see or use, and `fix` for a bug they can see that the
+  commit fixes. A change they cannot see takes one of the other types
+  (`refactor`, `perf`, `test`, `ci`, `build`, `docs`, `style` or `chore`),
+  however large. Release notes and version bumps will follow these types:
+  `feat` a minor version, `fix` a patch.
+- **Breaking changes** take `!` after the type or scope
+  (`feat(stewardship)!: require PostgreSQL 17`), or a `BREAKING CHANGE:`
+  footer, and mean a major version. A change is breaking only when a
+  release's upgrade needs manual prerequisites or it drops a supported
+  platform. An internal code or API change is never breaking, however much
+  it renames or removes (Administrator, 2026-12-15).
+- **Body**: after a blank line, say why. No line after the header is longer
+  than 75 characters, except one holding a URL or a trailer ending in an
+  address. git's comment lines (`#` alone or followed by a space or tab) and
+  everything below its scissors line are not checked; only a commit-msg
+  hook sees them, since git strips them from the stored message.
+- **Trailers**: the last paragraph holds a `Signed-off-by:` trailer (the
+  sign-off above, which `git commit -s` adds) and never AI attribution: no
+  credit trailer (`Co-authored-by:`, `Assisted-by:`, ...) that names an AI
+  tool (such as Claude Code, GitHub Copilot, ChatGPT, Codex, Gemini, Cursor,
+  Windsurf, Amazon Q, Grok or Devin AI) or carries an AI tool's or bot's
+  address, and no "Generated with" line or `Generated-with:` trailer. A human
+  co-author passes, whatever their name.
+- **Merge commits**, known by their two parents, are skipped. Every other
+  commit is checked whatever its header says, so git's own `Revert "..."`,
+  `Reapply "..."`, `fixup!`, `squash!` and `amend!` messages fail. Reword a
+  revert as `revert: <the reverted commit's header>` with
+  `This reverts commit <sha>.` in the body, and squash fixups
+  (`git rebase -i --autosquash`) before pushing for review.
+
+CI's `commits` job checks every commit a pull request adds, drafts
+included, with [commitlint](https://commitlint.js.org/) and
+`@commitlint/config-conventional`, pinned with a lock file in
+`tools/ci/commitlint/` like the browser test packages. That directory holds
+the configuration (`commitlint.config.mjs`), the types, scopes and limits
+(`conventions.json`, which `tests/test_commitlint.py` holds equal to the
+lists and limits here), and the sample messages the job tests the rules
+with first (`commitlint.test.mjs`). A change under that directory runs
+only the `commits` job and `validate` (which runs `tests/test_commitlint.py`),
+none of either product's heavy jobs. The job's failure blocks merging:
+`tools/ci/pr-ready` requires it to pass
+([Checking a pull request](../../guides/stewardship-test-efficiency.md#checking-a-pull-request)),
+and so does the branch ruleset once `commits` is added to its required
+checks ([Protected gates](../../guides/stewardship-test-efficiency.md#protected-gates)).
+To check a branch before pushing, as the job does:
+
+```sh
+npm ci --ignore-scripts --prefix tools/ci/commitlint
+for sha in $(git rev-list --no-merges --reverse origin/main..HEAD); do
+  git log -1 --format=%B "$sha" |
+    tools/ci/commitlint/node_modules/.bin/commitlint       --config tools/ci/commitlint/commitlint.config.mjs || echo "fails: $sha"
+done
+```
+
+Pull requests opened before the check's cut-over (2026-12-16T00:00:00Z,
+`GRANDFATHER_OPENED_BEFORE` in the job, which the coordinator sets to the
+check's merge time just before merging it) may keep their old-style
+commits: either reword them when the branch is next rebased, or add the
+`commits: grandfathered` label and re-run the `commits` job, which then
+passes with a notice. The label exempts the whole pull request, commits
+pushed after the cut-over included, to keep the rule simple. The job reads
+the label when it runs, and ignores it on a pull request opened after the
+cut-over.
+
+Release Please (phase 2 of #3241) must keep its own release commits
+passing this check: set its `pull-request-title-pattern` to
+`chore(release): release${component} ${version}` (`release` is a listed
+scope; its default, `chore(main): ...`, is not) and turn on its `signoff`
+option.
 
 ## Tool catalog
 

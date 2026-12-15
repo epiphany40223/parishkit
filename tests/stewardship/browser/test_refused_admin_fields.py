@@ -20,9 +20,9 @@ is checked in full; Create the campaign's leader roles and Family groups
 and the pledge editor's share methods (in a dialog) for the outline, its
 room and the size it never changes.
 
-Forced colours are checked where the engine emulates them. Chromium and
-WebKit must, so the check cannot be skipped quietly there; Playwright's
-Firefox does not, and runs the rest (as test_family_field_errors.py does).
+Forced colours are checked in all three engines, which all emulate them at
+the pinned Playwright (1.65.3), so each check asserts that the emulation is
+on and cannot pass without it (#3239).
 """
 
 import json
@@ -89,12 +89,11 @@ def rest(page):
 
 
 def forced(page, scheme):
-    """Emulate forced colours; True when the engine applies them. Chromium
-    and WebKit must; Firefox's Playwright build cannot emulate them."""
+    """Emulate forced colours, checking that the engine applies them: all
+    three do at the pinned Playwright (1.65.3), so no forced-colours check
+    can pass without them (#3239)."""
     page.emulate_media(color_scheme=scheme, forced_colors="active")
-    applied = page.evaluate("matchMedia('(forced-colors: active)').matches")
-    assert applied or page.context.browser.browser_type.name == "firefox"
-    return applied
+    assert page.evaluate("matchMedia('(forced-colors: active)').matches")
 
 
 # A refused group's outline: 2 px in the error colour, 1 px outside a box's
@@ -163,15 +162,15 @@ def test_a_refused_bare_field_is_marked_without_colour_alone(
     assert refused["shadow"] == f"{refused['border']} 0px 0px 0px 1px inset"
     assert refused["outline"][0] == "none"
 
-    if forced(page, scheme):
-        mark = look(field)
-        assert mark["outline"] == ["solid", "1px", "-2px"]
-        assert mark["box"] == refused["box"]
-        field.focus()
-        mark = look(field)
-        assert mark["focused"]
-        assert mark["outline"] == ["solid", "2px", "2px"]
-        rest(page)
+    forced(page, scheme)
+    mark = look(field)
+    assert mark["outline"] == ["solid", "1px", "-2px"]
+    assert mark["box"] == refused["box"]
+    field.focus()
+    mark = look(field)
+    assert mark["focused"]
+    assert mark["outline"] == ["solid", "2px", "2px"]
+    rest(page)
     page.emulate_media(color_scheme=scheme, forced_colors="none")
 
     # Focused, the edge stays and the ring stands outside it.
@@ -216,10 +215,10 @@ def test_a_refused_money_field_marks_its_dollar_box_too(page, component_origin, 
     assert (look(prefix)["border"], look(prefix)["shadow"]) == (edge, doubled)
     rest(page)
 
-    if forced(page, scheme):
-        mark = look(field)
-        assert mark["outline"] == ["solid", "1px", "-2px"]
-        assert (mark["box"], look(prefix)["box"]) == (box["box"], dollar["box"])
+    forced(page, scheme)
+    mark = look(field)
+    assert mark["outline"] == ["solid", "1px", "-2px"]
+    assert (mark["box"], look(prefix)["box"]) == (box["box"], dollar["box"])
     page.emulate_media(color_scheme=scheme, forced_colors="none")
 
     plain, plain_dollar = unrefused(page, "#pledge-min, #pledge-max", field, prefix)
@@ -249,10 +248,10 @@ def test_a_refused_choice_pair_is_marked_without_colour_alone(
     assert refused["border"] == error.evaluate("(node) => getComputedStyle(node).color")
     assert refused["outline"][0] == "none"
 
-    if forced(page, scheme):
-        mark = look(options)
-        assert mark["outline"] == ["solid", "1px", "-2px"]
-        assert (mark["box"], look(segment)["box"]) == (refused["box"], placed["box"])
+    forced(page, scheme)
+    mark = look(options)
+    assert mark["outline"] == ["solid", "1px", "-2px"]
+    assert (mark["box"], look(segment)["box"]) == (refused["box"], placed["box"])
     page.emulate_media(color_scheme=scheme, forced_colors="none")
 
     plain, plain_segment = unrefused(
@@ -286,15 +285,15 @@ def test_a_refused_content_editor_pane_is_marked_without_colour_alone(
     assert refused["outline"][0] == "none"
     assert refused["box"] == plain["box"]
 
-    if forced(page, scheme):
-        mark = look(pane)
-        assert mark["outline"] == ["solid", "1px", "-2px"]
-        assert mark["box"] == refused["box"]
-        pane.focus()
-        mark = look(pane)
-        assert mark["focused"]
-        assert mark["outline"] == ["solid", "2px", "2px"]
-        rest(page)
+    forced(page, scheme)
+    mark = look(pane)
+    assert mark["outline"] == ["solid", "1px", "-2px"]
+    assert mark["box"] == refused["box"]
+    pane.focus()
+    mark = look(pane)
+    assert mark["focused"]
+    assert mark["outline"] == ["solid", "2px", "2px"]
+    rest(page)
     page.emulate_media(color_scheme=scheme, forced_colors="none")
 
     # Focused, the edge stays and the ring stands outside it.
@@ -340,12 +339,10 @@ def test_a_refused_require_one_group_is_outlined(page, component_origin, scheme)
     days = look(page.locator("#report-weekdays > .repeat-days"))
     assert days["outline"] == refused["outline"]
 
-    if forced(page, scheme):
-        mark = look(group)
-        assert mark["outline"] == OUTLINE
-        assert same_place(
-            [mark["box"], look(box)["box"]], [refused["box"], placed["box"]]
-        )
+    forced(page, scheme)
+    mark = look(group)
+    assert mark["outline"] == OUTLINE
+    assert same_place([mark["box"], look(box)["box"]], [refused["box"], placed["box"]])
     page.emulate_media(color_scheme=scheme, forced_colors="none")
 
     # The summary's link for the group, followed from the keyboard (so the
@@ -479,12 +476,10 @@ def test_every_kind_of_require_one_group_is_outlined(
     assert refused["shadow"] == "none"
     assert clipped_by(group) == []
 
-    if forced(page, scheme):
-        mark = look(group)
-        assert mark["outline"] == OUTLINE
-        assert same_place(
-            [mark["box"], look(box)["box"]], [refused["box"], placed["box"]]
-        )
+    forced(page, scheme)
+    mark = look(group)
+    assert mark["outline"] == OUTLINE
+    assert same_place([mark["box"], look(box)["box"]], [refused["box"], placed["box"]])
     page.emulate_media(color_scheme=scheme, forced_colors="none")
 
     # The mark itself changes no size or place.
@@ -525,15 +520,15 @@ def test_a_refused_series_scope_is_marked_without_colour_alone(
     assert refused["border"] == look(page.locator("#id_series-scope_error"))["colour"]
     assert refused["outline"][0] == "none"
 
-    if forced(page, scheme):
-        mark = look(group)
-        assert mark["outline"] == ["solid", "1px", "-2px"]
-        assert same_place(
-            [mark["box"], look(chosen)["box"]], [refused["box"], placed["box"]]
-        )
-        chosen.focus()
-        assert look(group)["outline"] == ["solid", "1px", "-2px"]
-        rest(page)
+    forced(page, scheme)
+    mark = look(group)
+    assert mark["outline"] == ["solid", "1px", "-2px"]
+    assert same_place(
+        [mark["box"], look(chosen)["box"]], [refused["box"], placed["box"]]
+    )
+    chosen.focus()
+    assert look(group)["outline"] == ["solid", "1px", "-2px"]
+    rest(page)
     page.emulate_media(color_scheme=scheme, forced_colors="none")
 
     summary = page.locator("[data-error-summary]")

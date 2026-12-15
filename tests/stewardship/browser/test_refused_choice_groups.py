@@ -215,8 +215,8 @@ def test_a_refused_group_says_it_after_its_choices(
     group = page.locator(f"#{refused.group_id}")
     line = page.locator(f"#{refused.group_id}_error")
     says(page, group, line, refused.words)
-    if forced(page, scheme):
-        assert look(group)["outline"] == OUTLINE
+    forced(page, scheme)
+    assert look(group)["outline"] == OUTLINE
     page.emulate_media(color_scheme=scheme, forced_colors="none")
 
     choices = group.locator(CHOICES)

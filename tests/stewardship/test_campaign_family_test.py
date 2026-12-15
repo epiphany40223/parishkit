@@ -78,17 +78,25 @@ def test_expired_preview_is_rejected(monkeypatch):
         intake._binding(token)
 
 
-def test_acknowledgement_is_required_before_any_lookup():
-    """Confirming without the acknowledgement checkbox is a plain input error."""
-    with pytest.raises(ValueError, match="Acknowledge"):
-        intake.request_tests(
-            object(),
-            object(),
-            uuid4(),
-            uuid4(),
-            preview_token=binding(),
-            acknowledge=False,
-        )
+def test_confirm_takes_the_signed_review_and_refuses_an_acknowledgement():
+    """Send needs no acknowledgement checkbox (#3227), and refuses one.
+
+    Confirm posts only the signed review; the retired ``acknowledge`` field
+    is now an unexpected field, refused before any value is read.
+    """
+    from django.test import RequestFactory
+
+    from parishkit.stewardship.accounts import campaign_family_test_views as views
+    from parishkit.stewardship.web.refusals import UserFacingError
+
+    confirm = {"action": "confirm", "preview": binding()}
+    assert views._action(RequestFactory().post("/", confirm)) == "confirm"
+    assert views.FamilyTestConfirmForm(confirm).is_valid()
+    assert list(views.FamilyTestConfirmForm.base_fields) == ["preview"]
+    stray = RequestFactory().post("/", confirm | {"acknowledge": "on"})
+    with pytest.raises(UserFacingError) as raised:
+        views._action(stray)
+    assert raised.value.reason == "unexpected_fields"
 
 
 def test_sql_recovery_budget_mirrors_the_python_attempt_budget():
