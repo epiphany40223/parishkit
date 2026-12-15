@@ -333,9 +333,12 @@ table .nowrap, table td.numeric { white-space: nowrap; }
 
 /* A short filter form (form#table-filters.filter-bar): fields share rows,
    aligned at their foot, a short one narrower; on a phone each takes the
-   line. */
+   line. A field's least width (12rem) grows with the reader's text size,
+   so it is capped at the bar's own width: with larger text on a phone a
+   field shrinks with its panel rather than widen the page (UI-A-001, WCAG
+   Reflow; #3135). At normal text size the cap never binds. */
 .filter-bar { display: flex; flex-wrap: wrap; align-items: end; gap: var(--s3) var(--s4); }
-.filter-bar > div { flex: 0 1 26rem; min-width: 12rem; }
+.filter-bar > div { flex: 0 1 26rem; min-width: min(12rem, 100%); }
 .filter-bar > div.short { flex: 0 1 9rem; }
 .filter-bar > :is([data-complete-hint], .hint-row-messages) { flex: 0 1 100%; margin: 0; }
 @media (max-width: 40rem) { .filter-bar > div:is(*, .short) { flex: 1 1 100%; } }
@@ -350,12 +353,15 @@ table .nowrap, table td.numeric { white-space: nowrap; }
 /* Apply filters and Clear filters (filter-actions.html, #1651), placed by
    the steps of "Clear filters" (#1776): ui-v1.js places the pair beside
    the last field, Clear under Apply, or on a row of its own
-   (data-filter-place, data-filter-wide); it never wraps inside itself. An
-   unavailable Clear is the family's unavailable button, its reason the
-   floating .admin-tip, so its state moves nothing. */
+   (data-filter-place, data-filter-wide); at normal text size neither
+   button wraps inside itself. An unavailable Clear is the family's unavailable button, its reason the
+   floating .admin-tip, so its state moves nothing. A button's words wrap
+   only when the button alone is wider than its line, as with larger text
+   on a phone (#3135, UI-A-001): a button wraps to a line of its own before
+   it shrinks, so at normal text size its words keep one line. */
 .filter-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--s2); max-width: 100%; }
 #table-filters .filter-actions { flex: 0 0 auto; align-self: end; min-width: 0; margin: 0; }
-.filter-actions .btn { padding-inline: var(--s3); white-space: nowrap; }
+.filter-actions .btn { padding-inline: var(--s3); white-space: normal; }
 #table-filters .filter-actions[data-filter-wide] { grid-column: span 2; }
 #table-filters .filter-actions[data-filter-place=stacked] { flex-direction: column; align-items: stretch; }
 #table-filters .filter-actions[data-filter-place=row] { display: flex; width: max-content; flex-basis: 100%; grid-column: 1 / -1; justify-self: start; }
@@ -476,16 +482,17 @@ td > .live-changed:not([hidden]) + br { display: none; }
 
 /* ---- Disclosures: About this page, Show unchanged, a chart's Exact values,
    the Backup encryption key page's steps and cautions, System logs' Filter by
-   identifier (#3074) ----------------------------------------------------- */
+   identifier, Off-site backups' Google steps and the refresh schedule's Edit
+   as text (#3074) --------------------------------------------------------- */
 
 /* Home's All three parts (#3028) is a button disclosure (aria-expanded)
    with the same chevron; stewardship-overview.css draws the rest. */
 
 details.about-page { margin: 0 0 var(--s4); }
-details.about-page > summary, details.hub-unchanged > summary, details.chart-table > summary, details.backup-key-disclosure > summary, details.log-more-filters > summary { display: inline-flex; align-items: center; gap: var(--s2); min-height: 1.5rem; color: var(--accent-text); font-size: var(--text-md); font-weight: 600; list-style: none; cursor: pointer; }
-:is(details.about-page, details.hub-unchanged, details.chart-table, details.backup-key-disclosure, details.log-more-filters) > summary::-webkit-details-marker { display: none; }
-:is(details.about-page, details.hub-unchanged, details.chart-table, details.backup-key-disclosure, details.log-more-filters) > summary::before, .home-start-more::before { content: ""; flex: none; width: .4rem; height: .4rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); }
-:is(details.about-page, details.hub-unchanged, details.chart-table, details.backup-key-disclosure, details.log-more-filters)[open] > summary::before, .home-start-more[aria-expanded="true"]::before { transform: rotate(45deg); }
+details.about-page > summary, details.hub-unchanged > summary, details.chart-table > summary, details.backup-key-disclosure > summary, details.log-more-filters > summary, details.integration-disclosure > summary, details.schedule-text > summary { display: inline-flex; align-items: center; gap: var(--s2); min-height: 1.5rem; color: var(--accent-text); font-size: var(--text-md); font-weight: 600; list-style: none; cursor: pointer; }
+:is(details.about-page, details.hub-unchanged, details.chart-table, details.backup-key-disclosure, details.log-more-filters, details.integration-disclosure, details.schedule-text) > summary::-webkit-details-marker { display: none; }
+:is(details.about-page, details.hub-unchanged, details.chart-table, details.backup-key-disclosure, details.log-more-filters, details.integration-disclosure, details.schedule-text) > summary::before, .home-start-more::before { content: ""; flex: none; width: .4rem; height: .4rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); }
+:is(details.about-page, details.hub-unchanged, details.chart-table, details.backup-key-disclosure, details.log-more-filters, details.integration-disclosure, details.schedule-text)[open] > summary::before, .home-start-more[aria-expanded="true"]::before { transform: rotate(45deg); }
 .about-page-body { margin-top: var(--s2); padding: var(--s3) var(--s4); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface-subtle); font-size: var(--text-md); }
 .about-page-body > :last-child { margin-bottom: 0; }
 details.hub-unchanged { margin: var(--s3) 0; }
@@ -738,11 +745,19 @@ div.notice-body > :where(:not(.notice-title)) + * { margin-top: var(--s2); }
 /* The filter bar's labels (the bar is above): a label row holds a label and
    its "i" at the button's height, tip or not, so the cells beside it never
    move; a hint takes the row's whole width, not a help line's measure, so
-   a long one keeps the one line reserved for it. */
+   a long one keeps the one line reserved for it. A filter form's zone note
+   breaks its zone's name (America/Los_Angeles is one word) rather than
+   widen the page when it is longer than the line, as with larger text on
+   a phone (#3135, UI-A-001). The selector also matches Sent mail's From
+   toggletip (components/toggletip.html with tip_zone_note), whose floating
+   note inherits the break; that is meant and harmless: the note is as wide
+   as its text up to its cap (.tip-note), so it breaks only a word wider
+   than that cap. */
 .page .filter-bar :is(label, .label-row) { margin: 0 0 var(--s1); }
 .filter-bar .label-row { min-height: 1.5rem; }
 .filter-bar .label-row > label { margin: 0; }
 .filter-bar > .help, .hint-row-messages > .help { max-width: none; }
+#table-filters [data-browser-zone-note] { min-width: 0; overflow-wrap: anywhere; }
 
 /* Select all N matching shows its pressed state as the selection does. */
 .btn.toggle-button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-text); }
@@ -955,3 +970,20 @@ details[data-html-source][open] > summary { margin: 0 0 var(--s2); }
 .stage-boxes > .stage-uncertain { border-style: dashed; border-color: var(--text); }
 .stage-boxes > .stage-uncertain::before { content: "?"; color: var(--text); }
 .stage-boxes > .stage-waiting .stage-label { color: var(--text-muted); }
+
+/* ---- More shared partials, first drawn by an integration's settings (#3074) */
+
+/* A secret field and its Show/Hide (widgets/secret-input.html, SecretInput;
+   UX conventions, "Secret fields", #1475), which the setup wizard's
+   classic steps draw too: one row at a field's width. Both words share one
+   grid cell, the unused one invisible, so the button keeps the longer
+   word's width and pressing it moves nothing (UI-R-011). The field's
+   hidden name in the button and the status line keep to the row. The row
+   is 36rem wide at most, the family's text field width (.page inputs
+   above); ui-v1.css's classic twin is 40rem, its own text field width, so
+   each row matches the fields around it. */
+.secret-field { position: relative; display: flex; align-items: stretch; gap: var(--s2); max-width: 36rem; }
+.page .secret-field > input { flex: 1 1 auto; min-width: 0; max-width: none; }
+.secret-field > .secret-reveal { display: inline-grid; flex: none; place-content: center; margin: 0; }
+.secret-reveal > span { grid-area: 1 / 1; }
+.secret-reveal[data-shown="true"] > .secret-reveal-show, .secret-reveal:not([data-shown="true"]) > .secret-reveal-hide { visibility: hidden; }

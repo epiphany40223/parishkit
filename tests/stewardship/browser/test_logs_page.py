@@ -170,16 +170,14 @@ CHOICES = """() => {
 @pytest.mark.parametrize("width", [320, 375])
 def test_larger_text_on_a_phone_wraps_the_show_choices(page, component_origin, width):
     """With text half as large again the Show choices go one to a line, so
-    they never widen the page. At 320 px only the choices are checked: the
-    shared filter bar's 12rem least field width (stewardship-parts.css) still
-    widens the page there, on every converted page with a filter bar, which is
-    an issue of its own."""
+    they never widen the page (the shared filter bar's least field width no
+    longer does either, #3135; test_filter_bar_larger_text.py checks every
+    kind of filter bar at 150% and 200%)."""
     open_page(page, component_origin, "/logs-default", width=width)
     styled(page)
     page.evaluate("document.documentElement.style.fontSize = '150%'")
     found = page.evaluate(CHOICES)
-    assert found["past"] == 0
-    assert width == 320 or not found["sideways"]
+    assert found == {"past": 0, "sideways": False}
 
 
 @pytest.mark.parametrize("width", [641, 700, 1000, 1366, 1920])

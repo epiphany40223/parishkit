@@ -1,9 +1,12 @@
-{% load i18n %}{% comment %}
+{% load i18n static %}{% comment %}
   Plain-language setup help for off-site backup copies. The same steps are in
   the backup runbook; keep them in step.
+  Only the Off-site backups settings page draws it, on the converted base
+  (#3074): its caution is a family danger notice, and the Google steps a
+  disclosure with the shared chevron (stewardship-parts.css).
 {% endcomment %}<p>{% translate "Every backup is encrypted on the server and can only be opened with the private key your parish keeps off this server" %} ({% translate "see" %} <a href="{% url 'admin:integration_settings' 'backup_key' %}">{% translate "Backup encryption key" %}</a>). {% translate "Off-site copies put those encrypted files in a Google Drive folder too, so a lost or damaged server does not lose the backups." %}</p>
-{% if not workspace_configured %}<p class="notice notice-error">{% translate "Set up Google Workspace mail first: off-site copies use the same Google service account and delegated mailbox user." %}</p>{% endif %}
-<details class="panel"><summary>{% translate "One-time setup in Google (for your Google Workspace administrator)" %}</summary>
+{% if not workspace_configured %}<div class="notice notice-danger"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg><p class="notice-body">{% translate "Set up Google Workspace mail first: off-site copies use the same Google service account and delegated mailbox user." %}</p></div>{% endif %}
+<details class="panel integration-disclosure"><summary>{% translate "One-time setup in Google (for your Google Workspace administrator)" %}</summary>
 <ol>
 {% include 'stewardship/backup-google-steps.html' %}
 <li>{% translate "Create a folder for the backups, preferably in a shared drive so it does not belong to one person's account. Add the delegated mailbox user shown on the Google Workspace mail page as a member of that shared drive with Content manager access." %}</li>

@@ -2945,7 +2945,11 @@ the pair usually takes its own row. The two buttons have a narrower inline
 padding than other buttons, so side by side they fit one Filters panel cell
 even with wider fonts, and the pair is never wider than its line: on a
 screen too narrow for both, Clear wraps under Apply rather than widening
-the page. **Why.** The Administrator asked for the least vertical space
+the page, and a button too wide for the line on its own (larger text on a
+phone) wraps its words. A filter bar's field likewise never keeps a least
+width wider than its bar
+([#3135](https://github.com/epiphany40223/parishkit/issues/3135)).
+**Why.** The Administrator asked for the least vertical space
 above tables on every filter form, with one placement rule rather than
 each page's own (pk-local review R38, 2026-10-19,
 [#1776](https://github.com/epiphany40223/parishkit/issues/1776)).

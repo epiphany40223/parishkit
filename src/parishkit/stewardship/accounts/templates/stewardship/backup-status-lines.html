@@ -1,13 +1,22 @@
-{% load i18n %}{% comment %}
+{% load i18n static %}{% comment %}
   Off-site backup status lines: the viewer's latest access check and the
   newest off-site copy outcome.
-{% endcomment %}{% if probe %}<p class="notice{% if probe.kind == 'failed' or probe.kind == 'unanswered' %} notice-error{% endif %}">
-  {% if probe.kind == 'pending' %}{% include 'stewardship/live-running.html' with message=probe.message %}{% else %}<strong>{% translate "Test access:" %}</strong> {{ probe.message }}{% endif %}
+  On the converted settings page (#3074) each is a family notice of its
+  outcome's level, with that level's icon (UI-R-022): success for access
+  that works and a copy made, danger for a failed or unanswered check and
+  a failed copy, information otherwise (no copy yet, copies turned off, or
+  the folder a running check tests). A check still running is the shared
+  running line (live-running.html, UI-R-023) above its folder's notice, as
+  a key that installs is on the other integrations' pages: a paragraph
+  cannot hold it, so it was drawn outside its notice.
+{% endcomment %}{% if probe %}{% if probe.kind == 'pending' %}{% include 'stewardship/live-running.html' with message=probe.message %}{% endif %}
+{% if probe.kind != 'pending' or probe.folder_url %}{% if probe.kind == 'pending' %}{% firstof "info" as level %}{% firstof "i-info" as icon %}{% elif probe.kind == 'failed' or probe.kind == 'unanswered' %}{% firstof "danger" as level %}{% firstof "i-error" as icon %}{% else %}{% firstof "success" as level %}{% firstof "i-ok" as icon %}{% endif %}<div class="notice notice-{{ level }}"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#{{ icon }}"/></svg><p class="notice-body">
+  {% if probe.kind != 'pending' %}<strong>{% translate "Test access:" %}</strong> {{ probe.message }}{% endif %}
   {% if probe.folder_url %}{% translate "Folder tested:" %} <a href="{{ probe.folder_url }}" rel="noopener noreferrer" target="_blank">{{ probe.folder_url }}</a>{% endif %}
-</p>{% endif %}
-<p class="notice{% if offsite.kind == 'failed' %} notice-error{% endif %}">
+</p></div>{% endif %}{% endif %}
+{% if offsite %}{% if offsite.kind == 'failed' %}{% firstof "danger" as level %}{% firstof "i-error" as icon %}{% elif offsite.kind == 'uploaded' %}{% firstof "success" as level %}{% firstof "i-ok" as icon %}{% else %}{% firstof "info" as level %}{% firstof "i-info" as icon %}{% endif %}<div class="notice notice-{{ level }}"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#{{ icon }}"/></svg><p class="notice-body">
   {{ offsite.message }}
   {% if offsite.at %}<time datetime="{{ offsite.at|date:'c' }}" data-local-instant>{{ offsite.at|date:'c' }}</time>{% endif %}
   {% if offsite.kind != 'uploaded' and offsite.last_copy_at %}{% translate "Last successful copy:" %} <time datetime="{{ offsite.last_copy_at|date:'c' }}" data-local-instant>{{ offsite.last_copy_at|date:'c' }}</time>{% endif %}
-</p>
+</p></div>{% endif %}
 {# Once a check settles, the settings page re-reads its status line in place (data-in-place-quiet, #519), so a folder link typed but not yet saved is kept. #}{% if not pending and follow_url %}<a hidden data-live-follow data-in-place data-in-place-quiet href="{{ follow_url }}#integration-status">{% translate "Show the settled check" %}</a>{% endif %}
