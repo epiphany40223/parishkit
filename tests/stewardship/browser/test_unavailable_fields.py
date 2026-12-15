@@ -5,7 +5,8 @@ than the work area, so an unavailable field that kept its 3:1 control edge
 looked like one to type in; only a select's dimmer text told them apart.
 Its edge now fades to ``--border-unavailable`` (the divider in dark, the
 control edge in light, whose sunken fill already reads as unavailable), and
-an unavailable box's words take the unavailable label colour. One look on
+an unavailable box's words take the unavailable label colour, whether its
+label wraps the box or sits beside it (#3247). One look on
 every page (UI-R-013), its words still at 4.5:1 (UI-A-001). Two marks
 outrank the faded edge: a focused ``aria-disabled`` field keeps the focus
 edge (so Sync's focusable unavailable fields keep a whole ring), and a
@@ -24,6 +25,7 @@ import re
 import pytest
 
 from .campaign_settings_components import LIVE
+from .content_review_components import EDITOR
 from .report_email_editor_components import NEW
 from .test_family_pages import paged_form
 from .test_family_response import answer, expect, prepare, show
@@ -35,7 +37,10 @@ pytestmark = pytest.mark.parametrize(
 # A control's look: its edge, fill and words, and, for a box, its label's
 # words and the first painted background behind them.
 LOOK = """(node) => {
-  const words = node.type === "checkbox" ? node.closest("label") : node;
+  // A box's words: the label around it, or the one beside it (#3247).
+  const words = node.type === "checkbox"
+    ? node.closest("label") || document.querySelector(`label[for="${node.id}"]`)
+    : node;
   const clear = (colour) => /^rgba\\(.*, 0\\)$|transparent/.test(colour);
   let behind = words;
   while (behind && clear(getComputedStyle(behind).backgroundColor)) {
@@ -62,6 +67,19 @@ ADMIN = [
     (LIVE, "#id_timezone", "select"),
     (NEW, "#report-text", "textarea"),
     (LIVE, "#id_ministry_leader_roles_0", "checkbox"),
+    # A box whose label sits beside it, not around it (#3247), by arm of the
+    # selector (see BESIDE): the label row after the box, the label right
+    # after the box, and Django's field group (label, help line, the box).
+    (LIVE, "#id_census", "checkbox"),
+    (NEW, "#report-content_required", "checkbox"),
+    (EDITOR, "#id_show_banner", "checkbox"),
+]
+# Each beside-the-box case, with the markup that puts it on its arm of the
+# selector, so the structure cannot drift to another arm unseen.
+BESIDE = [
+    (LIVE, "#id_census", "#id_census + .label-row > label"),
+    (NEW, "#report-content_required", "#report-content_required + label"),
+    (EDITOR, "#id_show_banner", "label ~ .helptext + #id_show_banner"),
 ]
 
 
@@ -287,3 +305,43 @@ def test_a_refused_unavailable_field_keeps_its_whole_error_look(
         both = drawn(page, selector, "disabled", invalid=True)
         assert both["edge"] == refused["edge"], selector
         assert both["shadow"] == refused["shadow"], selector
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_an_unavailable_box_dims_the_label_beside_it(page, component_origin, scheme):
+    """A box with its label beside it, not around it (#3247), dims its words
+    for ``disabled`` and for ``aria-disabled``, as a wrapped label's do, so
+    in dark (where a browser may draw an unavailable unticked box like an
+    available one) the words still say so. Each arm of the selector is
+    measured: the label row after the box (Campaign settings' Census), the
+    label right after it (a report's checkbox), and a label before it with
+    a help line between (Django's field group, as on the Content page)."""
+    page.emulate_media(color_scheme=scheme)
+    found = {}
+    for path, selector, arm in BESIDE:
+        page.goto(component_origin + path)
+        box = page.locator(selector)
+        expect(box).to_be_visible()
+        # The label really is outside the box, so this is not the wrapped
+        # case, and the markup is the arm this case stands for.
+        assert box.evaluate("(node) => node.closest('label') === null"), selector
+        assert page.locator(arm).count() == 1, arm
+        for how in ("disabled", "aria"):
+            available, unavailable = looks(page, selector, how)
+            found[(selector, how)] = unavailable_problems(
+                available, unavailable, "checkbox", scheme
+            )
+    assert found == {(s, h): [] for _, s, _ in BESIDE for h in ("disabled", "aria")}
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_an_aria_disabled_box_dims_the_label_around_it(page, component_origin, scheme):
+    """A label that wraps the box dims for ``aria-disabled`` as for
+    ``disabled`` (#3247: the spec promises both states for both layouts)."""
+    page.emulate_media(color_scheme=scheme)
+    page.goto(component_origin + LIVE)
+    selector = "#id_ministry_leader_roles_0"
+    expect(page.locator(selector)).to_be_visible()
+    assert page.locator(selector).evaluate("(node) => node.closest('label') !== null")
+    available, unavailable = looks(page, selector, "aria")
+    assert unavailable_problems(available, unavailable, "checkbox", scheme) == []
