@@ -1738,20 +1738,29 @@ items 2 to 6, 9 and part of 10; the rest stay manual.
    needed job. The aggregates prove this themselves: Stewardship's three for
    theirs, `sync` (#2814) for Sync's.
 4. The aggregates are `success`, and every shard under them ran or was
-   filter-skipped. A run whose `CI_DATABASE_APPLY` line says `carriers only`
-   ran only shard jobs 1 and 2 by design; with `stewardship-postgresql`
-   passed it is complete merge evidence (`pr-ready` says so). Such a run
-   does not check the coverage floor, that every partition reported or
-   that the baseline split covers the whole baseline; the next full run of
-   `main` does
+   filter-skipped. A run whose `CI_DATABASE_APPLY` line says
+   `subset: N of M tests, J jobs` ran only its own diff's database test
+   selection, in shard jobs 1 to J, by design
+   ([Applied own-diff selection](#applied-own-diff-selection)); with
+   `stewardship-postgresql` passed it is complete merge evidence, and
+   `pr-ready` says so and checks that exactly jobs 1 to J ran. An
+   `all: reason` line means every shard job ran. With
+   `quality_select.APPLY_PULL_REQUESTS` off, `carriers only` means shard
+   jobs 1 and 2 ran by design
    ([Applied empty own-diff selection](#applied-empty-own-diff-selection)).
+   A narrowed run does not check the coverage floor, that every partition
+   reported or that the baseline split covers the whole baseline; the next
+   full run of `main` does.
 5. The run is on the current head; a cancelled, superseded or other-SHA run
    does not count.
 6. A green PR run that selected every relevant group is enough. A CI,
    workflow or tools change makes `affected.py` select every group. Stewardship
    PR runs test Chromium only, so label an engine-sensitive or shared UI
-   change `ci: all-engines` and push. Dispatched `jobs=all` runs are release
-   evidence, not merge evidence.
+   change `ci: all-engines` and push. A narrowed database selection
+   (item 4) is enough too; label a risky change, such as shared test
+   patching, fixtures or grants, `ci: all-database` and push or close and
+   reopen, so every database test runs. Dispatched `jobs=all` runs are
+   release evidence, not merge evidence.
 7. An independent review, plus the other product's review when its files are
    touched. Changes to `release.sh`, `release_evidence.py` or the evidence
    parts of the workflows need two.
