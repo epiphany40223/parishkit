@@ -636,7 +636,7 @@ disagree on a number.
 | Group | Tokens | Role |
 |---|---|---|
 | Surfaces | `--surface`, `--surface-subtle`, `--surface-sunken`, `--surface-hover` | Work area; sidebar and table headings; unavailable controls and skeletons; row hover |
-| Lines | `--border`, `--border-control` | Dividers; borders of inputs and secondary buttons (3:1) |
+| Lines | `--border`, `--border-control`, `--border-unavailable` | Dividers; borders of inputs and secondary buttons (3:1); borders of unavailable fields |
 | Text | `--text`, `--text-muted`, `--text-subtle` | Body; secondary text and help; placeholders and unavailable labels |
 | Status | `--success`, `--warning`, `--danger`, each with `-soft` and `-border`; `--danger-hover`, `--danger-on` | Status words, icons, notices and badges; destructive buttons. Information uses the product accent (see [the contract](#the-product-layer-contract)) |
 | Type | `--font`, `--font-mono`, `--text-xs` … `--text-2xl` | The device's interface font; a fixed seven-step size scale |
@@ -668,6 +668,22 @@ disagree on a number.
   dark it lies between `--surface-subtle` and `--surface`, so the chrome
   layer stays the darkest and no part turns near-black. Tests keep these
   orders.
+- An unavailable field (disabled or `aria-disabled`) has the sunken fill,
+  `--text-subtle` words and the `--border-unavailable` edge, and an
+  unavailable check box or radio's words are `--text-subtle` too
+  ([UI-R-013](#controls-and-saving),
+  [#3094](https://github.com/epiphany40223/parishkit/issues/3094)). In
+  dark the sunken fill is barely darker than the work area, so the edge
+  fades to the `--border` value, as an unavailable button's does; in light
+  it stays the control edge, since the sunken fill already reads as
+  unavailable there. The words still meet the 4.5:1 of
+  [UI-A-001](#accessibility) on the fill, although WCAG exempts unavailable
+  controls; the faded edge falls below its 3:1 for control borders, as
+  WCAG allows for an unavailable control. Two marks outrank the faded
+  edge: a focused `aria-disabled` field keeps the focus edge, and a refused
+  and unavailable field keeps its whole error look (the red edge and its
+  inset line, [UI-R-015](#controls-and-saving)), since the error line
+  beside it still asks the reader to act. Tests check both schemes.
 - Colours, type sizes, spacing, corner radii and control heights come
   from tokens only. Layout widths and small one-off offsets (a column's
   minimum width, a hairline nudge) may be literal values in `rem`.
@@ -754,7 +770,7 @@ rest on [common states](../sync/ui/prototypes/states.html).
 | Component | Classes | Required states and behaviour |
 |---|---|---|
 | Buttons | `.btn`, `-primary`, `-danger`, `-quiet`, `-sm`, `-icon` | Default, hover, focus, unavailable with a reason ([UI-R-013](#controls-and-saving)), working (`aria-busy`, spinner and words, keeps its look) |
-| Fields | `.field`, `.label`, `.help`, `.field-error`, `.input`, `.select`, `.textarea`, `.check`, `.search` | A visible label, at most one help line, a reserved error line ([UI-R-015](#controls-and-saving)), refused (`aria-invalid`: a doubled edge, and in forced colours an outline inside the border, so the mark is never colour alone and no field changes size; [UI-A-006](#accessibility), [UI-R-011](#controls-and-saving), [#2944](https://github.com/epiphany40223/parishkit/issues/2944)), unavailable with a reason, read-only |
+| Fields | `.field`, `.label`, `.help`, `.field-error`, `.input`, `.select`, `.textarea`, `.check`, `.search` | A visible label, at most one help line, a reserved error line ([UI-R-015](#controls-and-saving)), refused (`aria-invalid`: a doubled edge, and in forced colours an outline inside the border, so the mark is never colour alone and no field changes size; [UI-A-006](#accessibility), [UI-R-011](#controls-and-saving), [#2944](https://github.com/epiphany40223/parishkit/issues/2944)), unavailable with a reason (see [the unavailable field](#tokens)), read-only |
 | Segmented choice | `.segmented` | Native radios; one selected; for two to four short options |
 | Tabs | `.tabs` | ARIA tabs with arrow keys, for panels of one form or one view; the current tab in the URL; an unavailable tab greyed out, with its reason |
 | Section navigation | `.tabs` on a `<nav>` | Links styled as tabs, for sections that each have their own address (and, where they edit, their own Save); the `<nav>` named for what it navigates (for example aria-label "Settings sections"); the current one marked `aria-current="page"`; one line that scrolls sideways on a narrow screen, keeping the current link in view |

@@ -78,12 +78,17 @@
 @media (forced-colors: active) {
   .page :where(input:not([type=checkbox], [type=radio]), select, textarea)[aria-invalid="true"]:not(:focus-visible) { outline: 1px solid CanvasText; outline-offset: -2px; }
 }
-.page :where(input, select, textarea):disabled { background-color: var(--surface-sunken); color: var(--text-subtle); cursor: not-allowed; }
+.page :where(input, select, textarea):disabled { border-color: var(--border-unavailable); background-color: var(--surface-sunken); color: var(--text-subtle); cursor: not-allowed; }
+/* A refused control that is also unavailable keeps its whole error look, as
+   the family does: the refusal outranks the faded edge (UI-R-015). */
+.page :where(input:not([type=checkbox], [type=radio]), select, textarea)[aria-invalid="true"]:disabled { border-color: var(--danger); }
 /* A checkbox or radio in its label: the family's .check. */
 .page :where(label:has(> input[type=checkbox], > input[type=radio])) {
   display: flex; align-items: flex-start; gap: var(--s2); min-height: 1.5rem; margin: var(--s1) 0; font-size: var(--text-md); cursor: pointer;
 }
 .page :where(input[type=checkbox], input[type=radio]) { width: 1rem; height: 1rem; margin: .2rem 0 0; flex: none; accent-color: var(--accent); }
+/* An unavailable box's words: the family's unavailable .check (#3094). */
+.page :where(label:has(> input[type=checkbox]:disabled, > input[type=radio]:disabled)) { color: var(--text-subtle); cursor: not-allowed; }
 /* A field a partial draws (its label, control and help in one div): the
    family's .field spacing. */
 .page :where(.filters, .dialog-fields) div:not(.field):has(> label + :is(input, select, textarea)) { margin-bottom: var(--s4); }

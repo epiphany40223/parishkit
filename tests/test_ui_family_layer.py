@@ -451,6 +451,51 @@ def test_a_raised_dark_sunken_layer_is_caught():
     assert depth_inversions(old) == [("--surface-sunken", "dark")]
 
 
+def halves(css, name):
+    """The ``(light, dark)`` hex values of the colour token ``name``."""
+    return re.search(rf"{name}: light-dark\((#\w{{6}}), (#\w{{6}})\);", css).groups()
+
+
+def contrast(first, second):
+    """The WCAG contrast ratio of two hex colours."""
+    high, low = sorted((luminance(first), luminance(second)), reverse=True)
+    return (high + 0.05) / (low + 0.05)
+
+
+def unavailable_edge_problems(css):
+    """Name what is wrong with the unavailable field's edge (#3094): it must
+    be the control edge in light, whose sunken fill already reads as
+    unavailable, and the divider in dark, as an unavailable button's edge
+    is, since there the sunken fill is barely darker than the work area."""
+    light, dark = halves(css, "--border-unavailable")
+    problems = []
+    if light != halves(css, "--border-control")[0]:
+        problems.append("light")
+    if dark != halves(css, "--border")[1]:
+        problems.append("dark")
+    return problems
+
+
+def test_an_unavailable_field_fades_its_edge_in_dark_only():
+    """The unavailable edge keeps light as it was and fades in dark, where
+    the sunken fill alone left an unavailable field looking available."""
+    assert unavailable_edge_problems(FAMILY) == []
+    kept = FAMILY.replace(
+        "--border-unavailable: light-dark(#878e99, #2c313a);",
+        "--border-unavailable: light-dark(#878e99, #6c7481);",
+    )
+    assert kept != FAMILY
+    assert unavailable_edge_problems(kept) == ["dark"]
+
+
+def test_unavailable_text_meets_text_contrast_on_its_fill_in_both_schemes():
+    """WCAG exempts an unavailable control from text contrast, but UI-A-001
+    asks 4.5:1 of all text; unavailable words on the sunken fill meet it."""
+    text = halves(FAMILY, "--text-subtle")
+    fill = halves(FAMILY, "--surface-sunken")
+    assert min(contrast(t, f) for t, f in zip(text, fill, strict=True)) >= 4.5
+
+
 # The family's field classes, each of which marks a refused field (#2944).
 FIELD_CLASSES = (".input", ".select", ".textarea")
 FORCED = "@media (forced-colors: active)"

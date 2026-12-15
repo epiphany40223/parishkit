@@ -32,6 +32,12 @@
   --surface-hover: light-dark(#f2f4f7, #23272f);
   --border: light-dark(#e2e5ea, #2c313a);
   --border-control: light-dark(#878e99, #6c7481);
+  /* The edge of an unavailable field (#3094). In dark the sunken fill is
+     barely darker than the work area, so an unavailable field kept its 3:1
+     control edge and read as one to type in; its edge fades to the divider
+     instead, as an unavailable button's does. Light keeps the control edge:
+     its sunken fill already reads as unavailable. */
+  --border-unavailable: light-dark(#878e99, #2c313a);
 
   /* Text. */
   --text: light-dark(#111827, #e8eaee);
@@ -300,9 +306,19 @@ html.js .js-required { display: revert; }
   .input[aria-invalid="true"]:not(:focus-visible), .select[aria-invalid="true"]:not(:focus-visible), .textarea[aria-invalid="true"]:not(:focus-visible) { outline: 1px solid CanvasText; outline-offset: -2px; }
 }
 /* Unavailable fields look the same for disabled and aria-disabled (which
-   stays focusable, UI-R-013); background-color keeps the select's arrow. */
+   stays focusable, UI-R-013); background-color keeps the select's arrow.
+   The edge is --border-unavailable, which fades in dark (#3094). The rule
+   comes after :hover, so an unavailable field's edge does not answer the
+   pointer. Its text still meets 4.5:1 on the sunken fill (UI-A-001).
+   Two marks outrank that edge, each at higher specificity: a focused
+   aria-disabled field keeps the focus edge, so the ring is whole, and a
+   refused field keeps its error edge, so the doubled edge stays whole and
+   the refusal still reads (UI-R-015, UI-A-006). */
 .input:disabled, .select:disabled, .textarea:disabled,
-.input[aria-disabled="true"], .select[aria-disabled="true"], .textarea[aria-disabled="true"] { background-color: var(--surface-sunken); color: var(--text-subtle); cursor: not-allowed; }
+.input[aria-disabled="true"], .select[aria-disabled="true"], .textarea[aria-disabled="true"] { border-color: var(--border-unavailable); background-color: var(--surface-sunken); color: var(--text-subtle); cursor: not-allowed; }
+.input[aria-disabled="true"]:focus-visible, .select[aria-disabled="true"]:focus-visible, .textarea[aria-disabled="true"]:focus-visible { border-color: var(--focus); }
+.input[aria-invalid="true"]:disabled, .select[aria-invalid="true"]:disabled, .textarea[aria-invalid="true"]:disabled,
+.input[aria-invalid="true"][aria-disabled="true"], .select[aria-invalid="true"][aria-disabled="true"], .textarea[aria-invalid="true"][aria-disabled="true"] { border-color: var(--danger); }
 .input-sm { min-height: var(--control-h-sm); padding-block: var(--s1); }
 .input-mono { font-family: var(--font-mono); }
 .select { appearance: none; padding-inline-end: var(--s8); background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%); background-position: calc(100% - 1rem) 55%, calc(100% - .7rem) 55%; background-size: .3rem .3rem; background-repeat: no-repeat; }
@@ -311,6 +327,11 @@ html.js .js-required { display: revert; }
 .field > .check { margin-block: var(--s1); }
 .check { display: flex; align-items: flex-start; gap: var(--s2); font-size: var(--text-md); cursor: pointer; }
 .check input { width: 1rem; height: 1rem; margin: .2rem 0 0; accent-color: var(--accent); flex: none; }
+/* An unavailable box's words take the unavailable label colour (#3094): in
+   dark a browser may draw an unavailable unticked box just as an available
+   one, so the words carry the look. They still meet 4.5:1 (UI-A-001). */
+.check:has(> input:disabled), .check:has(> input[aria-disabled="true"]),
+.check > input:disabled, .check > input[aria-disabled="true"] { color: var(--text-subtle); cursor: not-allowed; }
 fieldset { margin: 0 0 var(--s5); padding: 0; border: 0; min-width: 0; }
 legend { padding: 0; margin-bottom: var(--s2); font-size: var(--text-md); font-weight: 600; }
 
