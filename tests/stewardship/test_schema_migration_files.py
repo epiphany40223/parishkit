@@ -752,6 +752,9 @@ FROZEN = {
     "0239_testing_pledge_edits.sql": (
         "0525bfaf35d34218d9d31b17b74a0810cdf20924fb6290b6c3f2a5077424dcb5"
     ),
+    "0240_optional_language.sql": (
+        "36d89bdb82c3a9f897b8ec7718d25454711b76c5b891e181408b33e4c3b70c54"
+    ),
 }
 
 

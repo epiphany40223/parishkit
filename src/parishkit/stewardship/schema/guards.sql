@@ -4503,7 +4503,8 @@ BEGIN
                 CONTINUE;
             END IF;
             IF field_value='null'::jsonb THEN
-                IF field_name IN ('first_name','last_name','gender','language')
+                -- The primary spoken language may be blank (#3258).
+                IF field_name IN ('first_name','last_name','gender')
                    OR (source_value->'available'='true'::jsonb AND source_value->'value'<>'null'::jsonb) THEN
                     RAISE EXCEPTION 'Member nullable field has no supported blank source' USING ERRCODE='23514';
                 END IF;
@@ -4515,7 +4516,7 @@ BEGIN
             IF length(display_value)>(CASE WHEN field_name='email' THEN 254 ELSE 100 END)
                OR display_value IS DISTINCT FROM public.stewardship_response_comparison_v1('first_name',to_jsonb(display_value))
                OR display_value ~ U&'[\0001-\001F\007F\0085\2028\2029]'
-               OR (field_name IN ('first_name','last_name','gender','language') AND display_value='') THEN
+               OR (field_name IN ('first_name','last_name','gender') AND display_value='') THEN
                 RAISE EXCEPTION 'Member text field is not normalized or complete' USING ERRCODE='23514';
             END IF;
             IF field_name='gender' AND display_value NOT IN ('Male','Female','Unspecified')

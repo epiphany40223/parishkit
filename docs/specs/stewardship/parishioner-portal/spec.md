@@ -551,8 +551,15 @@ shown to Families. For a non-terminal Member, census fields are:
 - home, mobile, and work phone, individually optional;
 - marital status: blank/Unknown, Annulled, Divorced, Married, Single,
   Separated, or Widowed; and
-- primary spoken language: English, Spanish, or Another language with
-  required text.
+- primary spoken language, optional: blank ("Not given"), English, Spanish,
+  or Another language with required text.
+
+The language is optional since ParishSoft has none for most Members, and
+asking every Family to answer it for every person held up their response
+(Administrator, 2026-12-15, on
+[#3258](https://github.com/epiphany40223/parishkit/issues/3258)). It follows
+the other optional fields: a blank that stays blank proposes nothing, and
+clearing a recorded language asks Staff to clear it.
 
 A Member's page groups these fields in panels, each with its heading
 ([#2668](https://github.com/epiphany40223/parishkit/issues/2668)): for an
@@ -635,10 +642,14 @@ starts open while one of its fields awaits a competing-value choice, and
 whatever moves focus to a field inside it (Next, Review, a refusal) opens
 it first. The Family's own opening or closing, and an opening to show a
 field, are kept when the form is redrawn; an opening by default lasts only
-while its reason does. The language is one drop-down (English, Spanish, Another
-language); "Which language?" appears directly under it, required, only
+while its reason does. The language is one drop-down (Not given, English,
+Spanish, Another language), marked optional; "Which language?" appears
+directly under it, required, only
 while Another language is chosen, and a recorded language that is neither
-English nor Spanish shows as Another language with its text.
+English nor Spanish shows as Another language with its text. Another language
+with nothing typed yet stays chosen when the form is redrawn, so Next and
+Review still stop on it; it never becomes "Not given" unless the Family
+chooses that.
 
 ParishSoft reads a Member's gender as a one-character code. The form shows `M`,
 `F` and `U` (any case, outer spaces ignored) as Male, Female and Unspecified,

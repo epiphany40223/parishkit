@@ -67,6 +67,11 @@
   // brings the date back. Never sent: only the confirming button makes a
   // request.
   const householdPending = new Map(), deathDates = new Map();
+  // The languages, by the field's path, whose drop-down is on Another
+  // language with nothing typed yet (#3258). The answer is then "", as it
+  // is for Not given, so a rebuilt form needs this to draw it the same and
+  // Next still stops on it. Never sent.
+  const languageTyping = new Set();
   // The Member whose household answer was just confirmed, so its redrawn
   // line is announced, and how long after the redraw (a live region drawn
   // already filled is silent).
@@ -359,6 +364,7 @@
     moreOpen.clear();
     householdPending.clear();
     deathDates.clear();
+    languageTyping.clear();
     cards.clear();
     renames.clear();
     // The expired screen empties the form without heading(); drop any height
@@ -568,7 +574,9 @@
     // facts did not change meanwhile: it confirmed other ones. For the
     // census card those are the Member's parish values; for the Ministry
     // card (#2998), the Member's Ministries (ministryRecord).
-    if (!preserve) { cardChoices.clear(); moreOpen.clear(); householdPending.clear(); deathDates.clear(); }
+    if (!preserve) {
+      cardChoices.clear(); moreOpen.clear(); householdPending.clear(); deathDates.clear(); languageTyping.clear();
+    }
     cardChoices.forEach((choice, key) => {
       const ministry = /^(.+)-ministry$/.exec(key);
       if (choice === "ok" && (ministry ?
@@ -1177,6 +1185,9 @@
             requests[terminal[1]] = structuredClone(value);
           } else if (value === undefined) delete answers.proposed_members[proposed[1]];
           else answers.proposed_members[proposed[1]] = structuredClone(value);
+          // The updated response's blank language is Not given, not this
+          // tab's Another language still to be typed.
+          if (proposed && index) languageTyping.delete(path + ".language");
           conflict.choice = index;
           edit();
         });
@@ -1588,11 +1599,12 @@
       // which shows "Which language?" directly under it (appearing below the
       // control, it moves nothing above). The answer stays the text box's
       // value (member-<id>-language); it is turned off and hidden, holding
-      // the chosen language, unless Another language is chosen.
+      // the chosen language, unless Another language is chosen. The language
+      // is optional (#3258): its blank choice uses the card's words for one.
       node("label", labelText, group, {for: id + "-choice"});
       language = node("select", null, group, {id: id + "-choice",
         "aria-describedby": id + "-choice-inline-error " + id + "-status"});
-      [["", "Choose an option"], ["English", "English"], ["Spanish", "Spanish"], ["other", "Another language"]].forEach(
+      [["", "Not given"], ["English", "English"], ["Spanish", "Spanish"], ["other", "Another language"]].forEach(
         ([value, label]) => node("option", label, language, {value}));
       language.required = definition.required;
       language.disabled = conflicts.has(path);
@@ -1626,7 +1638,7 @@
     // shares the drop-down's), so the line keeps room for every message and
     // status the field can show, and neither coming nor going moves anything.
     const line = errorLine(parent, id + "-inline-error", Object.values(fieldMessages({...definition,
-      required: definition.required || definition.kind === "date"}))).parentElement;
+      required: definition.required || definition.kind === "date" || Boolean(language)}))).parentElement;
     statusLine ||= line;
     const status = node("p", "", statusLine, {id: id + "-status", class: "muted family-status"});
     reserveError(statusLine, [definition.conflict ? AWAITING : "",
@@ -1654,7 +1666,7 @@
         validateField(input, {...definition, required: !unknown.checked});
       });
     }
-    // The language drop-down's own check: a choice is required.
+    // The language drop-down's own check, which also clears a refusal.
     const choiceDefinition = {...definition, choices: ["English"]};
     const validateChoice = () => validateField(language, choiceDefinition);
     if (language) {
@@ -1671,10 +1683,10 @@
       });
     }
     function languageState() {
-      // "Which language?" shows, and is asked, only for Another language.
+      // "Which language?" shows, and is required, only for Another language.
       other.hidden = language.value !== "other";
       input.disabled = language.value !== "other";
-      input.required = definition.required && !input.disabled;
+      input.required = !input.disabled;
     }
     function unknownState() {
       // A ticked Unknown greys the empty birth-date field (disabled, so it
@@ -1689,10 +1701,18 @@
         input.value = unknown.checked ? "" : value;
       } else input.value = definition.kind === "phone" ? Phone.format(value) : value;
       if (language) {
-        language.value = ["", "English", "Spanish"].includes(value) ? value : "other";
+        // Outer spaces never count, so a record of only spaces is Not given.
+        // A blank is Another language while its text is still to be typed.
+        const text = value.trim();
+        language.value = ["English", "Spanish"].includes(text) || (!text && !languageTyping.has(path)) ?
+          text : "other";
         languageState();
       }
     }
+    // A competing choice's "my edit" may be that unfinished language; kept
+    // with the choice, so going to the other value and back restores it.
+    const competing = language ? conflicts.get(path) : null;
+    if (competing) competing.typing ??= languageTyping.has(path);
     setValue(memberValues(member)[definition.name]);
     function update() {
       // A reformatted but unchanged phone keeps the parish record's exact
@@ -1704,6 +1724,8 @@
         definition.kind === "phone" && original !== undefined && Phone.same(input.value, original) ?
           original : input.value;
       memberValues(member)[definition.name] = value;
+      if (language?.value === "other" && !value.trim()) languageTyping.add(path);
+      else if (language) languageTyping.delete(path);
       if (["first_name", "last_name"].includes(definition.name)) {
         retitle("member-" + member.id, memberName(member, index));
         renames.get(member.id)?.();
@@ -1733,10 +1755,14 @@
     if (language) fields.push(validateChoice);
     fields.push(validate);
     conflictChoice(path, input, group, (value) => {
+      if (competing?.typing && !value.trim()) languageTyping.add(path);
       setValue(value);
       if (unknown) unknown.disabled = false;
       if (language) language.disabled = false;
     });
+    // The error that choosing Another language showed is drawn again, so the
+    // Member's card never says "Marked correct" over it.
+    if (languageTyping.has(path) && !input.disabled) validate();
   }
   function ministryChoices(member) {
     const group = member.proposed ? "proposed_members" : "members";

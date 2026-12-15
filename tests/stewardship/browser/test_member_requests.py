@@ -58,9 +58,6 @@ def fill_new(page):
     show(page, page.locator(f"#member-{identity}-last_name")).fill("Household")
     show(page, page.locator(f"#member-{identity}-birth_date-unknown")).check()
     show(page, page.locator(f"#member-{identity}-gender")).select_option("Unspecified")
-    show(page, page.locator(f"#member-{identity}-language-choice")).select_option(
-        "English"
-    )
     return identity
 
 

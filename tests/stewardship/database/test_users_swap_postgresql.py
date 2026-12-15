@@ -711,7 +711,9 @@ def test_the_swap_check_refuses_each_old_definition(tmp_path, name):
 # guards of those streams: handled the same way, after 0237.
 # 0239 (#3173) creates the scoped twins of the pledge Edits' two definers
 # (``SCOPED_PLEDGE_EDITS``), which read 0238's selection: handled the same
-# way, last of all.
+# way, after 0238.
+# 0240 (#3258) only replaces the submission guard, which 0231's rerun brings
+# back older: it runs again whole, last of all.
 # The columns 0185 (#2202) adds, by table.
 SERIES_IN_FORCE_COLUMNS = (
     ("stewardship_daily_fact_set", "pledge_edits"),
@@ -3119,13 +3121,15 @@ def swap_pending():
             ]
             cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
             # 0238 (#3151), after everything its closing check reads is
-            # back, with the functions it replaces, and 0239 (#3173) last,
-            # whose twins read 0238's selection.
+            # back, with the functions it replaces, then 0239 (#3173), whose
+            # twins read 0238's selection, and 0240 (#3258) last, whose
+            # submission guard 0231's rerun put back older.
             for function in (*SCOPED_STREAM_READS, *SCOPED_PLEDGE_EDITS):
                 cursor.execute(f"DROP FUNCTION IF EXISTS {function}")
             for key in (
                 ("stewardship_responses", "0035_testing_review_streams"),
                 ("stewardship_reports", "0065_testing_pledge_edits"),
+                ("stewardship_responses", "0036_optional_language"),
             ):
                 module = sys.modules[loader.disk_migrations[key].__module__]
                 cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))

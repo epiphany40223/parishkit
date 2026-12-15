@@ -490,10 +490,10 @@ def proposed_member(inputs, members):
     """One invented new household Member: (its local id, its form answers).
 
     The id is a UUID derived from the Family's DUID, so a resubmission after a
-    refreshed baseline proposes the same person, not a second one. Every
-    ordinary Member field is answered, as the form requires: a first name,
-    the household's surname, an adult's birth date (a new Member may join
-    a Ministry), a gender and a language.
+    refreshed baseline proposes the same person, not a second one. The
+    fields the form requires are answered: a first name, the household's
+    surname, an adult's birth date (a new Member may join a Ministry) and a
+    gender. So is the optional language (#3258); the rest stay blank.
     """
     from parishkit.stewardship.responses.member_census import MEMBER_FIELDS
 

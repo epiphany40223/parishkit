@@ -28,7 +28,11 @@ from .ministry import MinistryInputs
 from .service import TALENT_TEXT_LIMIT, configured_talent_options
 
 FORM_SCHEMA = "family-response-v1"
-PROJECTION_VERSION = "family-inputs-v9"
+# Raise this with any change to what definition_digest() reads from the code,
+# such as a field's required rule: a form already open then gets a fresh one
+# and keeps its edits. Otherwise its stored digest cannot be rebuilt, and its
+# submission fails. v10: the primary spoken language is optional (#3258).
+PROJECTION_VERSION = "family-inputs-v10"
 ADDITIONAL_MAX_LENGTH = 5000
 
 
