@@ -11,6 +11,7 @@ from django.db.models import F, Q
 from django.http import HttpResponseRedirect, JsonResponse, RawPostDataException
 from django.middleware.csrf import rotate_token
 from django.shortcuts import render
+from django.urls import reverse
 from django.utils.translation import gettext as _
 from django.views.decorators.http import (
     require_GET,
@@ -131,7 +132,7 @@ def _portal_title():
     return title
 
 
-def denied(kind="", *, status=403, retry=None, branding=None):
+def denied(kind="", *, status=403, retry=None, branding=None, assisted=False):
     """Unknown, inactive and non-parishioner credentials use identical responses.
 
     ``kind`` names only the denial category ("code" or "link"), never the
@@ -140,14 +141,18 @@ def denied(kind="", *, status=403, retry=None, branding=None):
     unavailability text instead: the status already distinguishes them, and a
     Family that is merely throttled must not be told its code is wrong.
     ``branding`` (``parish_branding``'s values) puts the parish in the header.
+    ``assisted`` is for Open form's hand-off alone, which only Staff post
+    (#3114): its page leads back to the Admin portal, and it leaves out the
+    parish's help for Families, which tells a Family how to sign in.
     """
     if status in {429, 503}:
         kind = "unavailable"
     response = login_denial(
         status=status,
-        public_content=optional_public_help("access_denied"),
+        public_content="" if assisted else optional_public_help("access_denied"),
         kind=kind,
         branding=branding,
+        admin_return=assisted,
     )
     response.stewardship_safe_error = True
     if retry:
@@ -736,7 +741,14 @@ def keepalive(request):
 
 @require_POST
 def logout(request):
-    """Keep the Admin cookie untouched while ending this Family's authority."""
+    """Keep the Admin cookie untouched while ending this Family's authority.
+
+    A Family goes to the Family code page. Staff signing out of a session
+    Open form started go to the Campaign Family directory instead, where
+    they open the next Family's form (#3114). Which it was comes only from
+    the session row's ``assisted_by_id``, which only SQL writes, read here
+    before the session ends; nothing the browser sends can choose it.
+    """
     from parishkit.stewardship.responses.baselines import cancel_session_baselines
 
     with work_transaction():
@@ -745,6 +757,10 @@ def logout(request):
             .filter(session_id=request.session.session_key)
             .first()
         )
+        # Read before anything below changes the row. A session that has
+        # already ended (in another tab, or by the server) still names its
+        # opener, so its sign-out leads Staff back all the same.
+        assisted = row is not None and row.assisted_by_id is not None
         if row is not None and row.revoked_at is None:
             FamilySession.objects.filter(pk=row.pk).update(
                 revoked_at=max(database_now(), row.last_activity_at),
@@ -756,4 +772,4 @@ def logout(request):
         if row is not None:
             cancel_session_baselines([row.pk])
     request.session = import_module(settings.SESSION_ENGINE).SessionStore()
-    return HttpResponseRedirect("/")
+    return HttpResponseRedirect(reverse("admin:family_directory") if assisted else "/")

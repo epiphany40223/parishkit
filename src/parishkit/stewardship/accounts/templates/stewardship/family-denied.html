@@ -13,7 +13,10 @@
   refused code or link is a danger, anything else a warning. As on the
   Family error pages (#3083, family-error.html) and in #3100's mapping, a
   danger notice has role="alert" and a warning role="status". The way back
-  is the page's one button.
+  is the page's one button. Open form's hand-off (``admin_return``, #3114)
+  is posted only by Staff, so its "too many attempts" and "unavailable"
+  answers lead back to the Admin portal, as its refused page does
+  (family-assist-refused.html), never to the Family code page.
 {% endcomment %}
 {% block title %}{% if kind == "code" %}{% translate "Family code not accepted" %}{% elif kind == "link" %}{% translate "Family link not accepted" %}{% elif kind == "unavailable" %}{% translate "Sign-in temporarily unavailable" %}{% elif kind == "unfinished" %}{% translate "Sign-in didn't finish" %}{% elif kind == "rate_limited" %}{% translate "Too many sign-in attempts" %}{% else %}{% translate "Access unavailable" %}{% endif %}{% endblock %}
 {% block content %}
@@ -37,5 +40,6 @@
   <div class="notice notice-warning" role="status"><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><div class="notice-body"><p>{% translate "Sign-in is unavailable. Please try again." %}</p></div></div>
   {% endif %}
   {% if public_content %}<div class="content-block">{{ public_content|safe }}</div>{% endif %}
-  <p>{% button href=retry_path class="fam-block" %}{% if kind == "code" %}{% translate "Try another Family code" %}{% elif kind == "link" %}{% translate "Enter your Family code instead" %}{% else %}{% translate "Try signing in again" %}{% endif %}{% endbutton %}</p>
+  {% if admin_return %}{% url 'admin:index' as admin_home %}<p>{% button variant="primary" href=admin_home class="fam-block" %}{% translate "Return to the Admin portal" %}{% endbutton %}</p>
+  {% else %}<p>{% button href=retry_path class="fam-block" %}{% if kind == "code" %}{% translate "Try another Family code" %}{% elif kind == "link" %}{% translate "Enter your Family code instead" %}{% else %}{% translate "Try signing in again" %}{% endif %}{% endbutton %}</p>{% endif %}
 {% endblock %}

@@ -122,6 +122,11 @@ def test_only_an_open_form_session_is_marked_on_every_page(
     check()
     # It never moves from page to page (UI-R-011).
     assert all(place == places[0] for place in places)
+    if assisted:
+        # Staff's way on from the thank-you page (#3114), below its words.
+        thanks = page.locator(".family-thanks")
+        link = back_button(page, page.locator("#family-flow"))
+        assert box(link)["y"] > box(thanks)["y"] + box(thanks)["height"]
 
 
 def test_the_testing_banner_stays_the_top_most_bar(page, component_origin):
@@ -207,13 +212,28 @@ def test_an_uncertain_submit_says_how_this_reader_checks(
 
 
 @pytest.mark.parametrize("width", [320, 390, 1366])
-def test_the_refused_page_leads_back_to_the_admin_portal(page, component_origin, width):
-    """Open form not available: one full-width button, under its words.
-    ``test_family_shell.py`` runs axe on the page in both schemes."""
+@pytest.mark.parametrize("refusal", ["refused", "unavailable"])
+def test_the_refused_page_leads_back_to_the_admin_portal(
+    page, component_origin, axe_source, refusal, width
+):
+    """Open form not available, or its hand-off throttled or unavailable
+    (#3114): one full-width button, under the words, and no way to the
+    Family sign-in. ``test_family_shell.py`` runs axe on the refused page in
+    both schemes; this runs it on the other."""
     page.set_viewport_size({"width": width, "height": 844})
-    page.goto(component_origin + "/family-assist-refused")
-    words = page.get_by_text("This Open form request did not work.")
-    link = back_button(page, words)
+    if refusal == "refused":
+        page.goto(component_origin + "/family-assist-refused")
+        words = page.get_by_text("This Open form request did not work.")
+    else:
+        page.goto(component_origin + "/denied-assisted")
+        words = page.get_by_role("status")
+        expect(words).to_have_text(
+            "Sign-in is temporarily unavailable. Please try again later."
+        )
+        expect(page.get_by_role("link", name="Try signing in again")).to_have_count(0)
+        assert axe_violations(page, axe_source) == []
+    # The card's full width, as its heading's.
+    link = back_button(page, page.get_by_role("heading", level=1))
     assert box(link)["y"] > box(words)["y"] + box(words)["height"]
     assert fits(page)
 

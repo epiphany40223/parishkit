@@ -32,6 +32,7 @@ from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.responses.models import Submission
 
 from .auth_builders import signed_in, unguarded
+from .response_builders import login
 from .task_logins import task_login
 from .test_report_workspace_postgresql import read as get
 from .test_response_submission_postgresql import form_and_answers, submit
@@ -190,6 +191,107 @@ def test_the_familys_own_response_is_not_marked(live_response_service):
     respond(harness)
     assert Submission.objects.get(mode="live").entered_by_id is None
     assert not AuditEvent.objects.filter(event_type="family_assisted_login")
+
+
+def sign_out(browser):
+    """POST Cancel and sign out from ``browser``'s Family form."""
+    return as_web(
+        browser.post,
+        "/family/logout",
+        {"csrfmiddlewaretoken": browser.cookies["pk_family_csrf"].value},
+    )
+
+
+def test_signing_out_leads_staff_back_to_the_directory(live_response_service, google):
+    """#3114: Cancel and sign out in a session Open form started goes to the
+    Campaign Family directory; a Family's own goes to the Family code page.
+    Which it was is the session row's alone, read before the session ends."""
+    harness = live_response_service
+    family = FamilyCampaign.objects.get(campaign=harness.campaign, family_duid=1)
+    own = FamilySession.objects.get(revoked_at__isnull=True)
+    admin, _ = signed_in()
+    _, secret = open_form(admin, family.pk)
+    assert redeem(admin, secret).status_code == 302
+    assert as_web(admin.get, "/family/").status_code == 200
+    assisted = FamilySession.objects.get(assisted_by_id__isnull=False)
+    out = sign_out(admin)
+    assert out.status_code == 302 and out["Location"] == "/admin/reports/families/"
+    assisted.refresh_from_db()
+    assert assisted.revoked_at is not None
+    assert AuditEvent.objects.filter(
+        event_type="family_logout", subject_id=assisted.pk
+    ).exists()
+    # Staff's sign-out ends only Open form's session; the Admin portal's own
+    # session and the Family's session are untouched.
+    assert PortalSession.objects.filter(revoked_at__isnull=True).exists()
+    own.refresh_from_db()
+    assert own.revoked_at is None
+    # The browser's Family session is a fresh, empty one now: signing out
+    # again (a second tab) has nothing to read and goes to the Family pages.
+    assert sign_out(admin)["Location"] == "/"
+    # A Family's own sign-out, even asking for the directory, is unchanged.
+    family_out = as_web(
+        harness.client.post,
+        "/family/logout?assisted=true&next=/admin/reports/families/",
+        {
+            "csrfmiddlewaretoken": harness.client.cookies["pk_family_csrf"].value,
+            "assisted": "true",
+        },
+    )
+    assert family_out.status_code == 302 and family_out["Location"] == "/"
+    own.refresh_from_db()
+    assert own.revoked_at is not None
+
+
+def test_signing_out_of_an_ended_open_form_session_leads_back(
+    live_response_service, google
+):
+    """#3114: a session the server has already ended (its opener lost Open
+    form, say) still names its opener, so its sign-out leads back too."""
+    harness = live_response_service
+    family = FamilyCampaign.objects.get(campaign=harness.campaign, family_duid=1)
+    admin, _ = signed_in()
+    _, secret = open_form(admin, family.pk)
+    assert redeem(admin, secret).status_code == 302
+    assert as_web(admin.get, "/family/").status_code == 200
+    row = FamilySession.objects.get(assisted_by_id__isnull=False)
+    with unguarded():
+        FamilySession.objects.filter(pk=row.pk).update(
+            revoked_at=row.last_activity_at, version=row.version + 1
+        )
+    # The ended tab's reload has no live session: the Family code page, as
+    # for any ended session (the parishioner-portal spec records why).
+    assert as_web(admin.get, "/family/")["Location"] == "/"
+    out = sign_out(admin)
+    assert out.status_code == 302 and out["Location"] == "/admin/reports/families/"
+    # Ending it again changed nothing: no second sign-out is recorded.
+    assert not AuditEvent.objects.filter(
+        event_type="family_logout", subject_id=row.pk
+    ).exists()
+
+
+def test_a_throttled_hand_off_leads_back_to_the_admin_portal(
+    live_response_service, google, monkeypatch
+):
+    """#3114: too many attempts from the browser's address (429) gives the
+    hand-off the refused page's way back; a Family's code entry, throttled
+    alike, keeps its own way on and names no Admin portal."""
+    harness = live_response_service
+    family = FamilyCampaign.objects.get(campaign=harness.campaign, family_duid=1)
+    admin, _ = signed_in()
+    _, secret = open_form(admin, family.pk)
+    limiter = type(harness.service.limiter)
+    monkeypatch.setattr(limiter, "counters", lambda self, counters, **_: 30)
+    sessions = FamilySession.objects.count()
+    throttled = redeem(admin, secret)
+    assert throttled.status_code == 429
+    assert throttled.content.count(BACK) == 1
+    assert b'href="/"' not in throttled.content
+    assert FamilySession.objects.count() == sessions
+    _, family_page = as_web(login, harness.code)
+    assert family_page.status_code == 429
+    assert b"Try signing in again" in family_page.content
+    assert b"/admin" not in family_page.content
 
 
 def test_a_hand_off_needs_a_live_admin_session(live_response_service, google):

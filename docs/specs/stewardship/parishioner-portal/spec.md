@@ -99,7 +99,14 @@ row shows a [short form](../ui-conventions/spec.md#stepper-button-row) of
 each label. When the form
 has unsaved answers it first asks the Family, in a dialog, to confirm
 discarding them ("Keep working" is the safe answer); it then clears client
-state, revokes the server session, and returns to `/`.
+state, revokes the server session, and returns to `/`. In a session
+[Open form](../reports/spec.md#open-form) started it returns instead to the
+Admin portal's [Campaign Family directory](../reports/spec.md#campaign-family-directory),
+where Staff open the next Family's form
+([#3114](https://github.com/epiphany40223/parishkit/issues/3114)). The server
+reads which it was from the session's own record of its opener
+(`assisted_by_id`) before it ends the session, never from anything the
+browser sends, so a Family's sign-out always returns to `/`.
 
 ### After the campaign ends
 
@@ -264,6 +271,20 @@ is the same but for these words:
 - how to go on: "To continue, choose Open form again in the Admin portal.",
   above a full-width **Return to the Admin portal** button to the Admin
   portal's Home.
+
+Reloading a tab whose Open form session has ended, or pressing Back to it
+after **Return to the Admin portal**, opens `/family/` with no live session,
+which leads to the Family code page as for any ended session
+([#3114](https://github.com/epiphany40223/parishkit/issues/3114)). This is
+deliberate. The server knows that Staff opened a session only from that
+session's own record, and a reloaded tab's request may carry no session
+(signing out gives the browser a fresh, empty one), the session of a later
+sign-in in the same browser (another Family's form), or one already purged,
+so the page treats every ended session alike rather than guess. A mark the
+browser kept (a query parameter, a cookie or stored state) is never used: a
+Family sent such a link, or using a browser that kept the mark, would be
+shown Staff's words and a link to the Admin portal. Staff's way back is the
+ended screen's button.
 
 The tab shows the screen when its own timer runs out, or as soon as
 the server answers one of its requests (a form load, Submit, keepalive, or
@@ -1063,7 +1084,13 @@ appropriate status page appears.
 On success, the response says "Your response was submitted. You are now
 signed out." in a success notice under the "Thank you!" heading, renders the
 campaign-versioned Thank You content below it,
-clears all client form state, and revokes the Family session. When a deliverable
+clears all client form state, and revokes the Family session. In a session
+[Open form](../reports/spec.md#open-form) started, the ended screen's
+full-width **Return to the Admin portal** button
+([above](#form-state-and-navigation)) follows the Thank You content, so
+Staff have a way back there too
+([#3114](https://github.com/epiphany40223/parishkit/issues/3114)); a
+Family's own thank-you page has none. When a deliverable
 eligible Family-head address exists, it queues the receipt defined by
 [background processing](../background-processing/spec.md#submission-confirmation).
 Having no deliverable recipient is a recorded non-error and never prevents the
