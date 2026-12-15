@@ -87,8 +87,23 @@
   display: flex; align-items: flex-start; gap: var(--s2); min-height: 1.5rem; margin: var(--s1) 0; font-size: var(--text-md); cursor: pointer;
 }
 .page :where(input[type=checkbox], input[type=radio]) { width: 1rem; height: 1rem; margin: .2rem 0 0; flex: none; accent-color: var(--accent); }
-/* An unavailable box's words: the family's unavailable .check (#3094). */
-.page :where(label:has(> input[type=checkbox]:disabled, > input[type=radio]:disabled)) { color: var(--text-subtle); cursor: not-allowed; }
+/* An unavailable box's words: the family's unavailable .check (#3094);
+   disabled or aria-disabled, as the beside-the-box rule below (#3247). */
+.page :where(label:has(> :is(input[type=checkbox], input[type=radio]):is(:disabled, [aria-disabled="true"]))) { color: var(--text-subtle); cursor: not-allowed; }
+/* The same words when the label sits beside the box, not around it (Campaign
+   settings' Census and Financial choices, an acknowledgement before a send):
+   the label or its label row follows the box (a field partial draws the
+   box first), or precedes it with other lines between (Django's own field
+   group draws label, help line and errors, then the box). The :not() keeps
+   a label that already follows its own box from answering to a later box in
+   the same parent. One rule for every converted Admin page, with no
+   page-only hook (#3247, UI-R-013). A disabled or aria-disabled box marks
+   its neighbour's words. */
+.page :where(
+  :is(input[type=checkbox], input[type=radio]):is(:disabled, [aria-disabled="true"]) + label,
+  :is(input[type=checkbox], input[type=radio]):is(:disabled, [aria-disabled="true"]) + .label-row > label,
+  label:not(:is(input[type=checkbox], input[type=radio]) + label):has(~ :is(input[type=checkbox], input[type=radio]):is(:disabled, [aria-disabled="true"]))
+) { color: var(--text-subtle); cursor: not-allowed; }
 /* A field a partial draws (its label, control and help in one div): the
    family's .field spacing. */
 .page :where(.filters, .dialog-fields) div:not(.field):has(> label + :is(input, select, textarea)) { margin-bottom: var(--s4); }

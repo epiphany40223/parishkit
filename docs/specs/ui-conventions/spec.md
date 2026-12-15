@@ -670,9 +670,12 @@ disagree on a number.
   orders.
 - An unavailable field (disabled or `aria-disabled`) has the sunken fill,
   `--text-subtle` words and the `--border-unavailable` edge, and an
-  unavailable check box or radio's words are `--text-subtle` too
+  unavailable check box or radio's words are `--text-subtle` too, whether
+  its label wraps the box or sits beside it, with one rule on every
+  converted Admin page
   ([UI-R-013](#controls-and-saving),
-  [#3094](https://github.com/epiphany40223/parishkit/issues/3094)). In
+  [#3094](https://github.com/epiphany40223/parishkit/issues/3094),
+  [#3247](https://github.com/epiphany40223/parishkit/issues/3247)). In
   dark the sunken fill is barely darker than the work area, so the edge
   fades to the `--border` value, as an unavailable button's does; in light
   it stays the control edge, since the sunken fill already reads as
