@@ -716,6 +716,27 @@ requests (see [Applied own-diff selection](#applied-own-diff-selection)),
 and the nightly full run catches such a miss before any release ships it.
 A failing shard still checks every shadow decision for would-be misses.
 
+A related gap follows every run, narrowed or not: a run tested the pull
+request on `main` as it was when the run started, and branches need not
+be up to date, so a pull request can merge after `main` changed code its
+run never tested it with (7 of 16 narrowed pull requests in
+[#3209](https://github.com/epiphany40223/parishkit/issues/3209)'s
+measurement). A whole-group run behind `main` is no safer in kind; a
+narrowed run is where this matters most, because fewer tests ran. So when
+the run's `CI_DATABASE_APPLY` line says `subset` or `carriers only`,
+`pr-ready` lists the files `main` changed since the run's base (Python and
+templates under `src/` and Python under `tests/stewardship/`, leaving out
+`src/parishkit/sync/`) and prints a `WARNING` naming up to ten and a count
+([#3211](https://github.com/epiphany40223/parishkit/issues/3211)); it does
+not check whole-group runs, to avoid noise. The warning never changes the
+verdict or exit status. To test them together, merge `main` in (a new run
+of the pull request's own selection on current `main`), or add the
+`ci: all-database` label and push or close and reopen (every database
+test; the label adds nothing to a `carriers only` run); or merge anyway
+when they cannot interact. The check needs merge-tree's fetch, so
+`--no-merge-tree` skips it; a failed fetch, a missing base or a failing
+`git diff` gives a short `not checked` note instead.
+
 A second gap is test state one file leaves behind for another. Since
 [#3159](https://github.com/epiphany40223/parishkit/issues/3159) narrowed the
 path check (`path_refusals`, see
