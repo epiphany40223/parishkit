@@ -1,10 +1,11 @@
 {% extends 'stewardship/admin-page.html' %}{% load i18n stewardship static %}
-{% block title %}{% translate "Send to chosen Families" %}{% endblock %}
+{% block title %}{% translate "Try this email as real Families" %}{% endblock %}
 {% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-content.css' %}"><script src="{% static 'stewardship/live-status-v1.js' %}" defer></script>{% endblock %}
-{% block heading %}{% translate "Send to chosen Families" %}{% endblock %}
+{% block heading %}{% translate "Try this email as real Families" %}{% endblock %}
 {% block data_line %}{{ campaign.active_configuration.name }} — {{ subject }}{% endblock %}
 {% block content %}{% comment %}
-Send to chosen Families (campaign_family_test_views). A converted page
+Try this email as real Families (campaign_family_test_views; named so by
+#3227, whose PR C redesigns it). A converted page
 (#2773, A5c part 3 of #2420): the family look on admin-page.html, which
 draws the heading and the campaign's name and the email's subject on its
 data line. Its notices are family notices; Find a Family to add, Check

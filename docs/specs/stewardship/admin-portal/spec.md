@@ -1827,7 +1827,7 @@ from the box to the results, Up and Down move between them, and Escape closes
 them and returns to the box. Because it is the directory's search, it also
 finds a Family by any active Member's name and by its envelope number
 ([#664](https://github.com/epiphany40223/parishkit/issues/664)). Its route
-(`find_family`) is a non-page action. Send this email to chosen Families
+(`find_family`) is a non-page action. Try this email as real Families
 uses the same route for its own Find a Family to add box, whose results add
 a Family's DUID instead of opening its Timeline (see
 [Production transition](#production-transition), #531). A current
@@ -2277,7 +2277,7 @@ which the access gate shows; "setup stepper" pages are the wizard's;
 | `content_revision` | _email name_ | Pages and emails | Administrator | _email template name_; Content revision | `/admin/campaign/content/email/<slot>/<revision>/` | (same) | Object-named (exception); links its own test page. |
 | `content_delete` | Delete email templates | Pages and emails | Administrator | (new, #879) | `/admin/campaign/content/deletion/` (POST only) | (same) | The email tables' confirmation dialog posts here. |
 | `campaign_mail` | Preview and test email | _email name_ | Administrator | Campaign email test | `/admin/campaign/content/test/<revision>/` | (same) | Returns to the page it was opened from (Go live, Pause and resume mail). |
-| `campaign_mail_families` | Send to chosen Families | Preview and test email | Administrator | Send this email to chosen Families | `/admin/campaign/content/test/<revision>/families/` | (same) |  |
+| `campaign_mail_families` | Try this email as real Families | Preview and test email | Administrator | Send this email to chosen Families; Send to chosen Families | `/admin/campaign/content/test/<revision>/families/` | (same) | Renamed by [#3227](https://github.com/epiphany40223/parishkit/issues/3227); Preview and test email links it as Choose Families to try. |
 | `artwork_settings` | Campaign images | Menu: Campaign images | Administrator | (same) | `/admin/campaign/images/` | (same) |  |
 | `artwork_upload` | Campaign images | Campaign images | Administrator | Campaign images (upload error); Campaign image upload | `/admin/campaign/images/<slot>/` (POST only) | (same) | POST-only: a staged upload answers with the review dialog's review of it (#750); a refused one re-renders Campaign images (status 400). Review campaign image is a review, and Remove campaign image a confirmation (#1356), in Campaign images' review dialog; their old addresses are gone. |
 | `schedule_settings` | Dates and mail schedules | Menu: Dates and mail schedules | Administrator | Mail schedules and campaign dates; Mail schedules | `/admin/campaign/schedules/` | (same) |  |
@@ -2448,8 +2448,8 @@ A view may place its page more precisely than its route can, so deep steps of
 multi-step flows keep their context: it may name a different parent, supply
 route arguments an ancestor link needs, and name an ancestor specifically.
 Preview and test email sits under the email it sends (Home › Campaign setup ›
-Pages and emails › Initial invitation › Preview and test email), with Send to
-chosen Families below it. An export's status page, opened directly, sits under the report it came
+Pages and emails › Initial invitation › Preview and test email), with Try
+this email as real Families below it. An export's status page, opened directly, sits under the report it came
 from. A configuration change's status page sits under the settings page the
 change was confirmed on: confirming remembers that page in the signed-in
 session (never in the URL), and the status page shows its trail and a "Return
@@ -5290,7 +5290,7 @@ recipient only, the same admission (a Testing draft, or Production with live
 email delivery paused), one pending test per campaign, the acknowledgment
 while an earlier test may have arrived, and the same record and audit. The
 record names the chosen email, the one the text started from, so the test
-is listed under that email's Recent test results and, in Testing, counts
+is listed under that email's Sample tests sent and, in Testing, counts
 as a test of that email on the Go live page's Check step. Nothing is
 saved (no change request, email or schedule change), and no Family's
 code, link or sealed credential is read or made. A reserved status line after the button says
@@ -6796,9 +6796,72 @@ test of the email it started from; saving any change afterwards changes the
 configuration, so the check then needs a new test. The Go live page's
 Check step says so beside the check.
 
-For staff validation, a Testing-mode draft campaign also offers a link from the
-test send, **Send this email to chosen real Families (Testing recipient only)**,
-to the page **Send this email to chosen Families**: an Administrator enters up to ten Family DUIDs (or finds them by name, below), reviews each Family's eligibility
+The page, **Preview and test email**, is laid out for a campaign leader
+([#3227](https://github.com/epiphany40223/parishkit/issues/3227)):
+
+- **A lead sentence and one notice.** "This is the invitation Families will
+  get. Read it over below, then send yourself a test." (the email's own
+  noun: invitation, reminder, confirmation email). Then one information
+  notice, "Tests come to you, never to Families", which gives the Testing
+  recipient's address and, in Testing, says no Family gets anything until
+  go-live. It is an information notice, not the warning other Testing and
+  sample notices are, since nothing in it is a caution (D3; see
+  [Notices](../ui-conventions/spec.md#shared-visual-style)).
+- **1. Send a sample test** (D1, D2): what it sends, a help line on what Go
+  live needs, **Send sample test** with its reserved status line, which
+  describes the button: "Requested _time_: delivered to the mail
+  service." (or "still sending.", "not sure it arrived.", "failed, not
+  sent.", "cancelled, not sent."; Send is unavailable while a test is still
+  sending), or, while another test is still sending, "A sample test is
+  still sending; send another once it settles." Nothing is
+  drawn above Send while a test is pending, so Send never moves under the
+  pointer ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving));
+  the line reserves two lines on a phone. Then the list **Sample tests
+  sent**, and a help line that Delivered means the mail service took the
+  email. In a Testing draft its header badge (D4) reads
+  **Needed to go live** (warning), **Done for go-live** (success) once a
+  test counts, or **Doesn't count for go-live** (neutral) for an email no
+  invitation or reminder schedule sends. Each listed test shows its time,
+  its state as a badge and, in a Testing draft, "Counts for go-live." or
+  "Doesn't count: sent before your last change." (or "… no invitation or
+  reminder sends its email."), by the same rule as the Check step. The
+  badge is its own in-place region, so it changes with the test.
+- **2. Try it as real Families** (Optional; D5): shown only when this
+  email can be tried as real Families (below), so otherwise the sample's
+  panel has no number. **Choose Families to try** opens the page below.
+  While no chosen-Family test can be sent for now (the Testing rehearsal
+  has not started, go-live is running, or the Family links are not made),
+  it is unavailable (`aria-disabled`, still focusable, described by the
+  reason beside it;
+  [UI-R-013](../../ui-conventions/spec.md#controls-and-saving)). Its
+  **Optional** badge has the information icon.
+- **The email, as a made-up Family gets it.** On the page only, each
+  value filled in for each Family (names, code, Family link, the sign-in
+  address, "I" or "We") and each parish contact detail that is a sample
+  because the parish has not set it is highlighted with `<mark>` and a
+  title, under a legend that says so (D19). The legend has one sentence
+  per kind of mark the sample holds, so each is true for what is shown:
+  values filled in for each Family (made-up here); the sign-in address
+  (this site's own, the same for every Family, or a made-up one while the
+  site's address is not set); parish contact details that are made-up
+  samples until they are set in Parish settings. A link is marked as a
+  whole only when its address holds a Family value. The marks are never
+  in an attribute, in the plain text, or in the test email that is sent,
+  and a sample whose content already holds one of the marks' private-use
+  characters is drawn unmarked. The editor's review, the schedule pages'
+  review and Content history draw their samples marked too; the editor's
+  review draws one legend above both its samples. The number of Families
+  responded is a real count, so it is never marked; its own note
+  ([#3261](https://github.com/epiphany40223/parishkit/issues/3261))
+  follows the legend.
+- **The sign-in address** (`{{ generic_family_url }}`) in every sample,
+  sent or shown, is this site's real Family sign-in address from
+  `STEWARDSHIP_PUBLIC_ORIGIN` when it is set, and the `.invalid` sample
+  otherwise (D20); the code and Family link stay samples.
+
+For staff validation, a Testing-mode draft campaign also offers the panel
+**Try it as real Families**, whose **Choose Families to try** opens the page
+**Try this email as real Families**: an Administrator enters up to ten Family DUIDs (or finds them by name, below), reviews each Family's eligibility
 (each reviewed row names the Family as the Campaign Family directory does, the
 surname then the heads of household), and sends. The page's TEST notice says once, plainly, that each chosen Family's email goes only to the Testing recipient, never to the Family; there is no acknowledgement checkbox to tick before sending ([#3227](https://github.com/epiphany40223/parishkit/issues/3227)). The confirm button names the send with its count, **Send 3 Family tests** (**Send 1 Family test**; [an accept label that names a send](../ui-conventions/spec.md#review-dialog)); while a reviewed Family cannot be sent a test it is unavailable, as **Send these Family tests**, with the reason beside it. The page has no **See the email** sample: Preview and test email, which links to it, shows the email. Each eligible
 Family's real message for a template its invitation or reminder schedules use is
@@ -7661,7 +7724,7 @@ later. The command line reaches the same controls through the page
   digests held from before them) and Ministry leader emails, and new
   Ministry leader emails are refused until resume. Administrator and
   security notices, and the test emails an Administrator sends (Preview and
-  test email, Send this email to chosen Families, report email tests),
+  test email, Try this email as real Families, report email tests),
   still go out. Every Testing email goes to the Testing recipient anyway;
   the pause changes when it goes, never where.
 - **Preparation goes on.** Unlike Production's, a Testing pause does not

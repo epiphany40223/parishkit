@@ -41,7 +41,7 @@ CATALOG = "Pages and emails"
 HISTORY = "Content history"
 EARLIER = "Earlier version"
 MAIL = "Preview and test email"
-FAMILIES = "Send to chosen Families"
+FAMILIES = "Try this email as real Families"
 # Each page state and its heading.
 PAGES = {
     catalog.CATALOG: CATALOG,

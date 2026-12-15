@@ -927,11 +927,13 @@ never scrolls to show it (Administrator, pk-local review of
   whose heading takes focus, and lists the state and recipient lines,
   history, forms and bounce panel to replace too. An export's Retry and
   Cancel swap its status panel and hand focus to the panel's heading.
-  Preview and test email's Send this test email posts in place too: its
-  notices and form are one region and Recent test results another, whose
-  heading takes focus. The list updates by itself while a test is on its
-  way, and once the test settles a quiet follow-up re-reads only the
-  form's region, so Send, the acknowledgement and a fresh preview come
+  Preview and test email's Send sample test posts in place too: its
+  notices, form and status line are one region and Sample tests sent
+  another, whose heading takes focus. The list updates by itself while a
+  test is on its way, and once the test settles a quiet follow-up re-reads
+  only the form's region and the go-live badge's
+  ([#3227](https://github.com/epiphany40223/parishkit/issues/3227)), so
+  Send, the acknowledgement, a fresh preview and Done for go-live come
   back without moving focus; the page has no manual refresh link. In
   Campaign setup the follow-up also re-reads the stepper and its action
   row, so the first accepted test marks the step completed and shows
@@ -4344,7 +4346,14 @@ The portal and the emails share one visual style
   notice-error`) says something failed or was refused; an information
   notice (`notice notice-info`) is neutral, with nothing to beware of, such
   as confirming what the reader just did. Testing and sample notices are
-  warnings, as the email notice is. A refusal is a warning only when
+  warnings, as the email notice is
+  ([#2999](https://github.com/epiphany40223/parishkit/issues/2999)), with
+  one exception: Preview and test email explains where its tests go in one
+  information notice, "Tests come to you, never to Families", since
+  nothing in it is a caution (Administrator, 2026-12-15,
+  [#3227](https://github.com/epiphany40223/parishkit/issues/3227) D3;
+  [UI-R-024](../../ui-conventions/spec.md#buttons-and-status) keeps the
+  warning look for cautions). A refusal is a warning only when
   waiting clears it
   ([UI-R-025](../../ui-conventions/spec.md#buttons-and-status)).
   All three share one shape and the ink

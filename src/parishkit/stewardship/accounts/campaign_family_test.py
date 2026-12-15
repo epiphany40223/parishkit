@@ -11,6 +11,7 @@ from dataclasses import dataclass, replace
 from uuid import UUID, uuid4, uuid5
 
 from django.urls import reverse
+from django.utils.translation import gettext_lazy as _
 
 from parishkit.stewardship.campaigns.credential_models import (
     CampaignCredentialState,
@@ -201,6 +202,48 @@ def families_link(runtime, campaign, revision_id):
     ):
         return None
     return reverse("admin:campaign_mail_families", args=[revision_id])
+
+
+# Why no chosen-Family test can be sent for now: the page's Send reason
+# (campaign_family_test_views._unavailable) and Preview and test email's
+# reason beside Choose Families to try (#3227 D5) say the same.
+NO_REHEARSAL = _(
+    "This campaign's Testing rehearsal has not started yet, so no Family "
+    "test can be sent."
+)
+NO_LINKS = _(
+    "This campaign's Family links are not made yet, so no Family test "
+    "can be sent. A full ParishSoft refresh makes them."
+)
+GO_LIVE_RUNNING = _("Go-live is in progress, so no Family test can be sent.")
+
+
+def families_offer(runtime, campaign, revision_id):
+    """``(url, reason)`` for Preview and test email's Try it as real Families.
+
+    ``url`` is ``families_link``'s: None hides the panel, since this email
+    can never be tried as real Families (#3227 D5, UI-R-014). ``reason``
+    says why no Family test can be sent for now (no rehearsal yet, go-live
+    running, Family links not made), so the panel shows Choose Families to
+    try unavailable with it (UI-R-013); None when one can. The page that
+    sends rechecks all of it.
+    """
+    from . import assisted_entry
+
+    url = families_link(runtime, campaign, revision_id)
+    if url is None:
+        return None, None
+    # The rehearsal as the send reads it: active, with the go-live gate
+    # open. While go-live runs the scheduler makes none (#3170).
+    refusal = assisted_entry.rehearsal_refusal(campaign.pk)
+    if refusal is not None:
+        running = refusal == assisted_entry.Refusal(
+            assisted_entry.StaffEntryRefusal.OTHER
+        )
+        return url, GO_LIVE_RUNNING if running else NO_REHEARSAL
+    if not links_current(campaign):
+        return url, NO_LINKS
+    return url, None
 
 
 def chosen_family_test_url(runtime, campaign):

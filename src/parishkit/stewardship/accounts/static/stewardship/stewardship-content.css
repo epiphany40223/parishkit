@@ -1,7 +1,7 @@
 /*
  * Pages and emails, the page and email editor, Content history, Preview and
- * test email and Send to chosen Families on the converted Admin base, in
- * the family look (#2773, A5c part 3 of #2420).
+ * test email and Try this email as real Families on the converted Admin
+ * base, in the family look (#2773, A5c part 3 of #2420).
  *
  * Each page wraps its content in .content-page, and every rule here is held
  * to it, so nothing reaches another converted page. The pages' own sections
@@ -35,9 +35,13 @@
 /* A list of pages, emails or tests: one to a line. */
 .content-page .content-items { margin: 0; padding-inline-start: var(--s5); font-size: var(--text-md); }
 .content-page .content-items > li + li { margin-top: var(--s1); }
-/* A form drawn as a panel (Send this test email, Check these Families)
-   starts at its panel's room: its hidden fields take none. */
+/* A form drawn as a panel (Check these Families) starts at its panel's
+   room: its hidden fields take none. */
 .content-page form.panel > input[type=hidden] + :not(input[type=hidden]) { margin-top: 0; }
+/* Send sample test's status line (#3227): its sentence wraps onto a second
+   line on a phone, so it reserves two there, and filling it or changing it
+   from pending to settled moves nothing below it (UI-R-011). */
+@media (max-width: 40rem) { .content-page .content-send-form .status-line { min-height: 2lh; } }
 /* A checkbox beside its label (an acknowledgement before a send). */
 .content-page p:has(> input[type=checkbox] + label) { display: flex; align-items: flex-start; gap: var(--s2); }
 .content-page p > input[type=checkbox] + label { margin: 0; font-weight: 400; }
@@ -99,7 +103,7 @@
 
 .content-page .panel-body > h3:has(+ .content-sample) { margin: 0 0 var(--s2); font-size: var(--text-base); }
 
-/* ---- Send to chosen Families ------------------------------------------------ */
+/* ---- Try this email as real Families ---------------------------------------- */
 
 /* Find a Family to add: the results open under the field's own positioned
    wrapper, which holds the Add status line at a reserved height (two

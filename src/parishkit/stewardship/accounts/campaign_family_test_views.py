@@ -24,6 +24,8 @@ from . import admin_navigation, assisted_entry
 from .admin_editing import form_action, summary_errors
 from .authentication import runtime
 from .campaign_family_test import (
+    NO_LINKS,
+    NO_REHEARSAL,
     SALT,
     duid_list_rules,
     parse_family_duids,
@@ -138,15 +140,9 @@ def _unavailable(preview):
     instead of leaving it out (#563).
     """
     if preview.epoch_id is None:
-        return _(
-            "This campaign's Testing rehearsal has not started yet, so no Family "
-            "test can be sent."
-        )
+        return NO_REHEARSAL
     if not preview.links_ready:
-        return _(
-            "This campaign's Family links are not made yet, so no Family test "
-            "can be sent. A full ParishSoft refresh makes them."
-        )
+        return NO_LINKS
     if preview.held:
         return _(
             "Campaign work is in progress. When it finishes, check these "

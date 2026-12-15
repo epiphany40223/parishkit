@@ -1208,6 +1208,7 @@ def component_responses():
                 "items": [
                     {
                         "id": uuid4(),
+                        "state": "accepted",
                         "label": "Delivered",
                         "created_at": NOW,
                         "current": True,
@@ -1237,6 +1238,7 @@ def component_responses():
                 "items": [
                     {
                         "id": uuid4(),
+                        "state": "delivery_unknown",
                         "label": "Not sure it arrived",
                         "created_at": NOW,
                         "current": False,
@@ -1266,7 +1268,8 @@ def component_responses():
                 "items": [
                     {
                         "id": uuid4(),
-                        "label": "Still sending (queued)",
+                        "state": "queued",
+                        "label": "Still sending",
                         "created_at": NOW,
                         "current": True,
                     }

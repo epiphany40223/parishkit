@@ -48,6 +48,6 @@ visit. Once the campaign closes, nothing here can change.
 
 - **Try the Family form as a chosen Family**: in Testing mode, once the
   Initial invitation has a schedule, this opens
-  [Send to chosen Families](help:pages-and-emails#chosen).
+  [Try this email as real Families](help:pages-and-emails#chosen).
 - **See Content history**: read-only samples of the campaign's pages and
   emails.

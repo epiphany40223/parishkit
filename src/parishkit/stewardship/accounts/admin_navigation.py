@@ -164,7 +164,7 @@ PAGES = {
     # revision's editor; the view supplies the kind and slot the route lacks.
     "campaign_mail": Page("campaign", _("Preview and test email"), "content_revision"),
     "campaign_mail_families": Page(
-        "campaign", _("Send to chosen Families"), "campaign_mail"
+        "campaign", _("Try this email as real Families"), "campaign_mail"
     ),
     "schedule_settings": Page("campaign", _("Dates and mail schedules")),
     # One schedule's page (#878): New, or Edit filled in from a saved one.
