@@ -3309,29 +3309,34 @@
     watchPresses(editor);
     const fields = [];
     // The wide campaign banner is for emails only; the Welcome page shows just
-    // its icon, below the Family heading (and any "last submitted" notice
-    // above it) and above the intro text.
-    const intro = addPage(editor, "intro", "Welcome", "welcome");
-    // The welcome text carries its own heading; keep "Welcome" only for
-    // screen readers and focus, so it isn't shown twice.
-    if (form.content.welcome) intro.element.querySelector("h1").classList.add("visually-hidden");
+    // its icon, above the Welcome heading, as the other pages do (below the
+    // Family heading and any "last submitted" notice above it).
+    //
+    // Welcome leads with its answer (#3091, UI-R-005: the page's data
+    // first): the heading, then the answer's panel and any household choice
+    // still to make, then the parish's text in full. "Welcome" is therefore
+    // always the visible heading: parish text that opens with its own
+    // heading draws it as a second-level heading after the panel
+    // (demoteHeadings).
+    const intro = addPage(editor, "intro", "Welcome", "welcome", "welcome");
     // The "last submitted" notice sits above the focused Welcome heading and
     // is inserted already filled, so a live region may stay silent; the
     // heading is described by it instead, and read when it takes focus.
     if (form.last_submitted_display) {
       intro.element.querySelector("h1").setAttribute("aria-describedby", "family-last-submitted");
     }
-    artwork("welcome", intro.element, "family-page-icon");
-    // Without welcome text the visible "Welcome" heading follows the icon, so
-    // the page reads icon, then heading or text, either way.
-    if (!form.content.welcome) intro.element.append(intro.element.querySelector("h1"));
-    block("welcome", intro.element);
-    const attend = node("label", null, intro.element, {for: "cannot-attend", class: "limitation"});
+    // The page's one answer, in a family panel like Financial's pledge, so
+    // it reads as the thing to do here; its heading names what the box is
+    // about now that the parish's text no longer comes first.
+    const worship = node("div", null, intro.element, {class: "panel welcome-panel"});
+    node("h2", "Attending Mass and prayer services", worship);
+    const attend = node("label", null, worship, {for: "cannot-attend", class: "limitation"});
     const attendBox = node("input", null, attend, {type: "checkbox", id: "cannot-attend"});
     attendBox.checked = answers.cannot_attend;
     attend.append(document.createTextNode(" Because of physical limitations, I/we cannot attend Mass or prayer services at this time."));
     attendBox.addEventListener("change", () => { answers.cannot_attend = attendBox.checked; });
     structuralConflicts(intro.element);
+    block("welcome", intro.element);
     if (form.household) {
       const household = addPage(editor, "household", "Family information", "census");
       familySummary(household.element);

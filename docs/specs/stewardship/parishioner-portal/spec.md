@@ -402,10 +402,19 @@ nothing.
 Help that every Family needs stays visible, including the birth-date Unknown
 explanation below and the pledge's "intention only" statement.
 
+Welcome leads with its one answer
+([UI-R-005](../../ui-conventions/spec.md#pages-and-navigation), the page's
+data first; [#3091](https://github.com/epiphany40223/parishkit/issues/3091)):
+it shows its heading, then the answer's panel, then the parish's text, in
+full, after it. The order is the same at every width, so nothing moves as
+the page is drawn or resized, and a screen reader meets the heading, the
+answer, then its context. On a 390×844 phone with the default text and no
+page icon or Testing banner, the "cannot attend" box is visible without
+scrolling.
+
 Optional campaign images appear when the Admin has set them for the current
-campaign: a small icon (about 96 CSS pixels) above the heading of the Member,
-financial and closing pages, and on the Welcome page above the parish's intro
-text or, when there is none, above the "Welcome" heading.
+campaign: a small icon (about 96 CSS pixels) above the heading of the
+Welcome, Member, financial and closing pages.
 The wide campaign banner is used in emails only, not on the Family pages. They are
 decorative (empty text alternatives), since the headings and text already carry
 their meaning, and scale down to fit a phone screen.
@@ -456,11 +465,14 @@ in the campaign's time zone, stand in. In Testing mode it reports
 the Testing submission from the current rehearsal; live submissions and other
 rehearsals never count. Families that have never submitted see no banner.
 
-Below the welcome text the Family may check "Because of physical limitations,
-I/we cannot attend Mass or prayer services at this time." The answer is
-recorded with every response (unchecked by default, prefilled on a repeat
-visit), shown on Review when checked, and reported to Staff; it is never
-written to ParishSoft.
+Under the "Welcome" heading, which always shows, a panel headed "Attending
+Mass and prayer services" holds the page's one answer, and the parish's
+welcome text follows it (text that opens with its own heading draws it as a
+second-level heading after the panel). In the panel the Family may check
+"Because of physical limitations, I/we cannot attend Mass or prayer services
+at this time." The answer is recorded with every response (unchecked by
+default, prefilled on a repeat visit), shown on Review when checked, and
+reported to Staff; it is never written to ParishSoft.
 
 The sign-in page shows only its title, the parish's short sign-in
 instructions, the code field and, under Continue, one fixed help line: "Can't
@@ -992,9 +1004,10 @@ and stays.
 
 ## Financial stewardship
 
-When enabled, the page shows the Admin's Financial text, then one panel
-headed "Your *year* pledge" (the commitment period's years, as on Review)
-that reads
+When enabled, the page shows the Admin's Financial text, always in full
+(Administrator, [#3091](https://github.com/epiphany40223/parishkit/issues/3091)),
+then one panel headed "Your *year* pledge" (the commitment period's years, as
+on Review) that reads
 ([#2681](https://github.com/epiphany40223/parishkit/issues/2681)):
 
 1. one read-only sentence of giving history from the latest promoted snapshot
