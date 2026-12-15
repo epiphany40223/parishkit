@@ -10193,6 +10193,31 @@
     });
   });
 
+  // An Initial invitation that uses families_responded (#3261,
+  // components/send-count-notice.html): its number is normally 0, so the
+  // page says so while the text uses it, and refuses nothing. Generated plain
+  // text follows the HTML and is not read. Where the page chooses the mail
+  // type (New and Edit scheduled email) only an Initial invitation is
+  // warned. Every edit, formatting button and fill fires one of these events;
+  // a fill's change event does not bubble, so the form listens in capture.
+  document.querySelectorAll("[data-send-count-notice]").forEach((notice) => {
+    const form = notice.closest("form");
+    if (!form) return;
+    const value = (name) => form.elements.namedItem(name)?.value || "";
+    const check = () => {
+      const kind = form.elements.namedItem("schedule-kind");
+      const typed = form.elements.namedItem("generate_text")?.checked ? "" : value("text");
+      notice.hidden = Boolean(kind && kind.value !== "initial")
+        || ![value("subject"), value("html"), typed]
+          .some((part) => /\{\{\s*families_responded\s*\}\}/.test(part));
+    };
+    ["input", "change", "stewardship:html-changed"].forEach((type) => {
+      form.addEventListener(type, check, true);
+    });
+    window.addEventListener("pageshow", check);
+    check();
+  });
+
   // New and Edit scheduled email's own email (#446, schedule-email.html):
   // ticking "Edit this schedule's email" shows its fields (data-show-when)
   // and fills them from the email chosen in Email to send (empties them

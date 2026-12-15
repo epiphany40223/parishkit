@@ -14,6 +14,7 @@ from parishkit.stewardship.jobs.campaign_mail_values import (
 )
 from parishkit.stewardship.web import dates
 from parishkit.stewardship.web.content import (
+    FAMILY_SEND_PLACEHOLDERS,
     PLACEHOLDERS,
     render_template,
     validate_template,
@@ -52,7 +53,7 @@ def public_values(parish, campaign):
     and request-rendered pages agree.
     """
     style = dates.normalized(parish.get("date_format"))
-    values = dict.fromkeys(PLACEHOLDERS, "")
+    values = dict.fromkeys(PLACEHOLDERS - FAMILY_SEND_PLACEHOLDERS, "")
     values.update(
         parish_name=parish["name"],
         parish_website=parish["website"],

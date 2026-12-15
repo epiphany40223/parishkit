@@ -25,7 +25,7 @@ from parishkit.stewardship.jobs.campaign_mail_values import document_parish
 from parishkit.stewardship.jobs.send_progress import owed_afresh
 from parishkit.stewardship.storage import StaleRecordError
 from parishkit.stewardship.web.content import (
-    PLACEHOLDERS,
+    offered_placeholders,
     prepare_content,
     removed_markup,
     sanitize_html,
@@ -56,6 +56,7 @@ from .content_defaults import default_initial, drawn_values
 from .content_forms import (
     OFFERED_EMAIL_LABELS,
     ContentForm,
+    counts_now,
     matches_default,
     page_slots,
     revision_patch,
@@ -505,7 +506,7 @@ def _page(
             # Names the page or email in the Admin breadcrumb trail.
             "breadcrumb_label": label,
             "visual": visual,
-            "placeholders": sorted(PLACEHOLDERS),
+            "placeholders": offered_placeholders(form.kind, form.slot),
             "default_url": default_url,
             "saved": saved,
             "started_from_default": started,
@@ -729,6 +730,8 @@ def review_change(
     return {
         "before": before,
         "after": after,
+        # Said once above both samples (content-review.html, #3261).
+        "counts_now": counts_now(previous["values"] if previous else None, values),
         "affected": upcoming,
         "already_sent": sent,
         "stays_stopped": stopped,
@@ -799,6 +802,7 @@ def _preview(
             "label": label,
             "before": result["before"],
             "after": result["after"],
+            "counts_now": result["counts_now"],
             "affected": result["affected"],
             "already_sent": result["already_sent"],
             "stays_stopped": result["stays_stopped"],

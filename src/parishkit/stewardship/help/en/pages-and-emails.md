@@ -34,6 +34,25 @@ preview and apply it again to store the cleaned version. A scheduled email
 marked Can't be sent until fixed blocks going live until its Family code or
 link is put back.
 
+## Say how many Families have responded {#responded}
+
+In an invitation or reminder, `families_responded` inside double braces shows
+how many campaign Families have responded, for example 212. It counts as the
+Response dashboard does and names nobody.
+
+The number is the count at the email's scheduled time, or when its first email
+was planned if that is later, such as when you go live after that time. Every
+Family gets the same number. If mail is paused, the number stays the same when
+it resumes, so it can be a few days old.
+
+Samples and tests show the count when you make them. In Testing, every count is
+of the Testing answers.
+
+The number can be 0 or 1, so write a sentence that reads well with any number,
+such as "Families who have already responded: 212". In an Initial invitation
+it is normally 0, and the editor warns you. Pages, the confirmation email and
+report emails can't use it.
+
 ## Send yourself a test {#test}
 
 **Preview and send test** shows a fictional sample with a TEST banner.

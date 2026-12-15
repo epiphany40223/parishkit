@@ -5972,6 +5972,20 @@ only.
 
 The editor of one page or email (a table's Edit, or a Family page's link)
 stays a full page with its visual editor, HTML source and plain-text panel.
+About this page lists the placeholders that page or email can use. While an
+Initial invitation's text uses `families_responded`, a warning says the
+number is normally 0 there
+([#3261](https://github.com/epiphany40223/parishkit/issues/3261)). It refuses
+nothing, and here and on New and Edit scheduled email it is drawn after the
+plain text, the last field that can show it, so no field the reader types in
+moves ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)). Every
+other editor that takes placeholders, report emails included, refuses
+`families_responded` at the field that uses it, naming it and saying it works
+only in an Initial invitation or a Reminder (a Share option's label keeps its
+own rule, which lists the placeholders it takes). Every sample that shows the
+number says, where it explains its values, that it is the count right now and
+that each send takes its own count when it starts; a test email says it is the
+count when the test was requested.
 Its **Preview changes** reviews in the shared
 [review dialog](../ui-conventions/spec.md#review-dialog)
 ([#750](https://github.com/epiphany40223/parishkit/issues/750)), a full

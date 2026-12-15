@@ -15,6 +15,21 @@ from .mail_layout import email_document
 from .sender_name import apply_sender_name, clean_sender_name
 from .web.content import prepare_content, validate_template, without_email_banner
 
+# What a test of an email that shows the number of Families responded says
+# about it (#3261). The stored test's fields are closed
+# (stewardship_campaign_mail_guard_v1), so the sentence is stored as the first
+# paragraph of its plain text (``counted_text``), and ``message`` repeats it in
+# the HTML version's notice.
+COUNT_NOTE = (
+    "The number of Families that have responded is the count when this test was "
+    "requested. Each send takes its own count when it starts."
+)
+
+
+def counted_text(text):
+    """``text``, the plain-text version of a test, with COUNT_NOTE in front."""
+    return COUNT_NOTE + "\n\n" + text
+
 
 @dataclass(frozen=True, repr=False)
 class ReadinessMail:
@@ -115,6 +130,8 @@ class ReadinessMail:
             f"Test message — sent only to {self.recipient}. "
             "Names, links and codes in this sample are fictional."
         )
+        if self.text.startswith(COUNT_NOTE):
+            notice += " " + COUNT_NOTE
         result = build_message(
             Email(
                 subject="[TEST] " + self.subject,
