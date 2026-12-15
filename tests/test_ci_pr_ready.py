@@ -351,6 +351,7 @@ def test_every_ci_job_is_modelled():
         pr_ready.AGGREGATES,
         pr_ready.AGGREGATED,
         pr_ready.UNGATED,
+        pr_ready.PULL_REQUEST_CHECKS,
         ("validate", "main-tree-evidence"),
     )
     named = [name for group in groups for name in group]
@@ -452,6 +453,74 @@ def test_help_check_line_is_reported_for_the_reviewer():
     assert "skipped     help-check  (not gated; skipped for a Sync-only change)" in (
         "\n".join(lines)
     )
+
+
+def created(responses, when):
+    """Set the creation time of every run on a fixture's head to WHEN."""
+    body = next(body for path, body in responses.items() if "/runs?head_sha=" in path)
+    for run in body["workflow_runs"]:
+        run["created_at"] = when
+
+
+def test_the_commit_message_check_must_pass():
+    """The commits job (#3241) runs on every pull request and the branch
+    ruleset requires it, so its failure, its skip, or its absence from a
+    finished run created since the check reached main is a reason, and a
+    running one is waited for."""
+    number, responses = load("green")
+    created(responses, pr_ready.COMMITS_CHECK_SINCE)
+    jobs = jobs_of(responses)
+    (commits,) = [job for job in jobs if job["name"] == "commits"]
+    lines, verdict = judge(responses=responses, number=number)
+    assert verdict == "READY"
+    assert "  success     commits" in lines
+    commits["conclusion"] = "failure"
+    assert judge(responses=responses, number=number)[1] == (
+        "NOT READY: commits failure"
+    )
+    commits["conclusion"] = "skipped"
+    lines, verdict = judge(responses=responses, number=number)
+    assert verdict == "NOT READY: commits skipped"
+    assert "  skipped     commits  (SKIPPED: it runs on every pull request)" in lines
+    commits.update(status="in_progress", conclusion=None)
+    assert judge(responses=responses, number=number)[1].startswith("WAIT: ")
+    jobs.remove(commits)
+    body = next(body for path, body in responses.items() if "/jobs?" in path)
+    body["total_count"] -= 1
+    assert judge(responses=responses, number=number)[1] == (
+        "NOT READY: commits missing"
+    )
+
+
+def test_a_run_from_before_the_commit_message_check_is_not_held_to_it():
+    """A run created before the commits job reached main (#3241 review A
+    P3-8) used a workflow without it, so its absence is reported but is
+    no reason: open pull requests need no new run just for it. A run from
+    then that has the job is still judged by it."""
+    number, responses = load("green")
+    created(responses, "2026-12-15T23:59:59Z")
+    jobs = jobs_of(responses)
+    (commits,) = [job for job in jobs if job["name"] == "commits"]
+    jobs.remove(commits)
+    body = next(body for path, body in responses.items() if "/jobs?" in path)
+    body["total_count"] -= 1
+    lines, verdict = judge(responses=responses, number=number)
+    assert verdict == "READY"
+    assert "  absent      commits  (the run predates this check)" in lines
+    jobs.append({**commits, "conclusion": "failure"})
+    body["total_count"] += 1
+    assert judge(responses=responses, number=number)[1] == (
+        "NOT READY: commits failure"
+    )
+
+
+def test_the_check_since_time_is_the_workflow_cut_over():
+    """pr_ready's COMMITS_CHECK_SINCE is ci.yml's grandfathering cut-over,
+    which the coordinator sets to the check's merge time: the two move
+    together."""
+    workflow = (ROOT / ".github/workflows/ci.yml").read_text()
+    assert f'GRANDFATHER_OPENED_BEFORE: "{pr_ready.COMMITS_CHECK_SINCE}"' in workflow
+    assert pr_ready.PULL_REQUEST_CHECKS == {"commits": pr_ready.COMMITS_CHECK_SINCE}
 
 
 def test_template_aware_shadow_selections_follow_the_others():

@@ -1691,6 +1691,19 @@ leaves its old required context unreported and blocks every PR until the
 ruleset is updated. Update the ruleset in the same change that renames a
 required job or matrix value.
 
+The commit message check, `commits` (#3241,
+[Commit messages](../specs/intro/spec.md#commit-messages)), is no
+aggregate's: it runs on every pull request whatever its paths, needs
+nothing, and nothing needs it, so a reworded message never waits for, or
+skips, a test job. A change to its own files under `tools/ci/commitlint/`
+runs only it and `validate`, none of the heavy jobs. Once it has been seen
+passing on a pull request, the Administrator adds `commits` to `main`'s
+required status checks; as with `sync`, an open pull request whose newest
+run predates the job then needs a new push, or a close and reopen, before
+the ruleset lets it merge (`tools/ci/pr-ready` does not require the job of
+such a run). Release evidence ignores it (`CI_JOBS` lists it as shared, and
+no dispatch runs it).
+
 ### Checking a pull request
 
 `tools/ci/pr-ready N` checks the mechanical part of the merge-readiness
@@ -1707,6 +1720,10 @@ report only: the aggregates, Stewardship's three and `sync` (#2814), judge
 their own jobs' skips, and a run without one of them (such as a run from
 before `sync` existed) is not ready; `sync-podman`, which no aggregate
 gates, may skip with Sync's jobs, and `help-check` for a Sync-only change.
+The commit message check, `commits`, must pass: its skip, or its absence
+from a finished run created since the check reached `main`
+(`COMMITS_CHECK_SINCE`), is a reason too. An older run, whose workflow had
+no such job, is reported without it and not held to it.
 It prints the help check's `CI_HELP_CHECK` line from that job's log; that
 job's failure is the reason. It reports the browser engines and the
 `ci: all-engines` label without judging them, and the

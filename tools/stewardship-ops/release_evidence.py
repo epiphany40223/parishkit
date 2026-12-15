@@ -215,6 +215,9 @@ CI_JOBS = {
     # The pull request help check (#3017): pull requests only, so no
     # dispatch that evidence reads ever runs it, and no product requires it.
     "help-check": "stewardship",
+    # The commit message check (#3241): pull requests only, like the help
+    # check, and every product's, so no dispatch evidence reads it either.
+    "commits": None,
 }
 # The jobs that must have run and passed for a run to count for a product:
 # the shared validate and the product's own aggregate jobs (#2208). Sync's

@@ -189,6 +189,7 @@ def test_stewardship_output_names_quality_paths_groups():
         ("tests/fixtures/a.json", "infrastructure"),
         (".github/workflows/ci.yml", "infrastructure"),
         ("tools/ci/affected.py", "infrastructure"),
+        ("tools/ci/commitlint/commitlint.config.mjs", "infrastructure"),
         ("pyproject.toml", "infrastructure"),
         ("requirements.txt", "infrastructure"),
         ("requirements/stewardship.txt", "infrastructure"),
@@ -515,6 +516,27 @@ def test_documentation_runs_only_stewardships_validate_steps():
     }
 
 
+def test_the_commit_message_check_runs_only_validate(cached_closure):
+    """A change to the commit message check's files (#3241) runs only
+    Stewardship's validate steps, whose non-database suite has
+    tests/test_commitlint.py, and the commits job, which runs on every pull
+    request anyway: no heavy group of either product. Both classifiers name
+    the same files, and release evidence still counts them as
+    infrastructure."""
+    assert affected.COMMIT_CHECK == paths.COMMIT_CHECK
+    changed = [
+        "tools/ci/commitlint/commitlint.config.mjs",
+        "tools/ci/commitlint/commitlint.test.mjs",
+        "tools/ci/commitlint/package-lock.json",
+    ]
+    assert affected.decide_paths(changed, ROOT) == {
+        **pinned.NONE,
+        "stewardship": True,
+        **dict.fromkeys(SYNC_OUTPUTS, False),
+    }
+    assert {affected.product_of(path) for path in changed} == {"infrastructure"}
+
+
 def no_stewardship_groups(changed, root):
     """A Stewardship classification that never runs a group: these tests
     judge Sync's outputs only."""
@@ -596,6 +618,9 @@ SYNC_CLASSES = [
     ("requirements.txt", True, True, True),
     (".github/workflows/ci.yml", True, True, True),
     ("tools/ci/affected.py", True, True, True),
+    # The commit message check's files (#3241): no Sync job reads them.
+    ("tools/ci/commitlint/commitlint.config.mjs", False, False, False),
+    ("tools/ci/commitlint/package-lock.json", False, False, False),
     # Shared Python outside Sync's closure: only the image ships it.
     ("src/parishkit/pk_print_ps_ministries.py", False, False, True),
     # Stewardship's own paths, its prototypes included (Stewardship's run

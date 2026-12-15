@@ -831,8 +831,10 @@ says how many), naming one is refused, and importing one fails
 
 Normal validation uses mocked tests for external systems and does not require
 real ParishSoft, Google, Constant Contact, Slack, or email-provider credentials.
-Pull-request CI also enforces DCO sign-off. CI must never require real
-service credentials.
+Pull-request CI also enforces DCO sign-off, and checks every commit message
+against the
+[Conventional Commits rules](docs/specs/intro/spec.md#commit-messages). CI
+must never require real service credentials.
 
 ### Smoke tests and credential-dependent behavior
 

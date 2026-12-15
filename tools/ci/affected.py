@@ -172,6 +172,13 @@ SYNC_DOCS_SUFFIXES = (".md", ".yaml", ".yml")
 # reads them, still asks a full Stewardship run again for a non-Markdown
 # change here (Administrator, #2208).
 SYNC_DOCS = ("docs/specs/sync/*", "docs/plans/sync/*", "docs/guides/sync-*")
+# The commit message check's pinned commitlint, configuration and samples
+# (#3241), which only CI's commits job (run on every pull request whatever
+# its paths) and validate's tests/test_commitlint.py read: they run none of
+# Sync's jobs, and quality_paths.COMMIT_CHECK, which tests hold equal, runs
+# none of Stewardship's groups. Not in OWNED, like SYNC_DOCS: product_of
+# and affects stay as they were, so release evidence is unchanged.
+COMMIT_CHECK = ("tools/ci/commitlint/*",)
 # Sync's host tooling (#2225): run on the host as zipapps under the host's
 # own Python, never by Sync's web application. Its changes run Sync's
 # tests. No browser root lies here, so host Python reaches the browser
@@ -473,9 +480,10 @@ def sync_needs(path, reachable):
     ``reachable`` is Sync's closure (``sync_modules``) or None when unknown.
     Documentation no Sync test reads never runs them (#2665); shared
     non-Python files (data, templates) and other infrastructure always do,
-    since Sync's run is a short step, so doubt costs little.
+    since Sync's run is a short step, so doubt costs little. The commit
+    message check's files (COMMIT_CHECK) never run them either.
     """
-    if sync_docs_safe(path):
+    if sync_docs_safe(path) or matches(path, COMMIT_CHECK):
         return False
     kind = product_of(path)
     if kind == "shared" and path.endswith(".py"):
@@ -505,13 +513,15 @@ def sync_browser_needs(path, closure):
     root, so the closure holds one only once the browser jobs import it).
     Any other path does unless it is the other product's, documentation
     (nothing under docs/ reaches a browser), a non-Python file of Sync's
-    host tooling or an image-only input. Callers also require ``sync``.
+    host tooling, an image-only input or the commit message check's
+    (COMMIT_CHECK). Callers also require ``sync``.
     """
     if (
         product_of(path) == "stewardship"
         or path.startswith("docs/")
         or sync_docs_safe(path)
         or matches(path, SYNC_IMAGE_INPUTS)
+        or matches(path, COMMIT_CHECK)
     ):
         return False
     if path.endswith(".py") and product_of(path) in ("sync", "shared"):
