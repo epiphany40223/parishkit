@@ -21,17 +21,17 @@
 //
 // Send this email to chosen Families has a second box, Find a Family to add
 // (#531; campaign-mail-families.html), marked data-find-family-pick with the
-// id of the page's Family IDs box. It runs the same search (its form carries
+// id of the page's Family DUIDs box. It runs the same search (its form carries
 // pick=1, so the answer is find-family-pick-results.html) and each answer's
 // Add button (data-family-pick, the DUID) puts that DUID on a new line of the
-// Family IDs box, as if typed, so the page's own checks run on it. Every box
+// Family DUIDs box, as if typed, so the page's own checks run on it. Every box
 // on the page is set up on its own.
 (() => {
   const PAUSE = 300;
   const MINIMUM = 2;
   // The least height, in rem, the chosen-Families results keep (fit, below).
   const FIT_MINIMUM = 7;
-  // The Family IDs box's own rules (its data-duid-list, as the server's
+  // The Family DUIDs box's own rules (its data-duid-list, as the server's
   // duid_list_rules sends them), or the page's usual ones if it has none.
   const listRules = (field) => {
     try {
@@ -56,7 +56,7 @@
       .filter((number) => number >= 1n && number < 2n ** 63n);
   };
 
-  // Put ``duid`` on a new line of ``field`` (the Family IDs box) unless it is
+  // Put ``duid`` on a new line of ``field`` (the Family DUIDs box) unless it is
   // there already or the box already holds its limit of DUIDs, and return
   // the short sentence that says which. The words name only the DUID, so
   // they fit the reserved status line (the Add button's hidden words name
@@ -119,7 +119,7 @@
       results.hidden = true;
     };
 
-    // The chosen-Families box's results end above its Family IDs box, so the
+    // The chosen-Families box's results end above its Family DUIDs box, so the
     // list being built stays in view: their height is capped at the space
     // between their top and that box, but never below FIT_MINIMUM rem (about
     // two results), and they scroll inside. Read again at each opening and
@@ -351,7 +351,7 @@
       }
     };
 
-    // Add (the chosen-Families box only): put the DUID in the Family IDs box,
+    // Add (the chosen-Families box only): put the DUID in the Family DUIDs box,
     // found again each time because Check replaces the region that holds it,
     // and say what happened in the box's reserved status line. The results
     // stay open and focus stays put, so several Families can be added in turn.

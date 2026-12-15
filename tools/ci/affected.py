@@ -16,12 +16,15 @@ CI observes: its own paths, shared paths and infrastructure can; the other
 product's paths cannot, because the import-boundary test
 (tests/test_import_boundary.py) keeps the products from importing each
 other, and tests/conftest.py runs each product's tests in its own process.
-Three deliberate exceptions, which both runs collect, read Stewardship's
+Five deliberate exceptions, which both runs collect, read Stewardship's
 files: tests/test_browser_pins.py reads tests/stewardship/browser/
 package*.json to keep the products' axe-core pins equal (#2458),
 tests/test_browser_floor.py reads every product's stylesheets to hold them
-to the browser floor (UI-B-001, #2660), and tests/test_prototypes.py checks
-both products' UI prototypes under docs/specs (#2617). A
+to the browser floor (UI-B-001, #2660), tests/test_prototypes.py checks
+both products' UI prototypes under docs/specs (#2617), and
+tests/test_ui_irreversible_caution.py and tests/test_ui_duid_wording.py
+read every product's templates and sources (UI-R-024, #3050; UI-R-050,
+#3233). A
 Stewardship-only change there skips Sync's run but cannot slip through:
 Stewardship's own run collects the same tests, so keep them collected in
 both runs.
@@ -169,6 +172,13 @@ SYNC_DOCS_SUFFIXES = (".md", ".yaml", ".yml")
 # reads them, still asks a full Stewardship run again for a non-Markdown
 # change here (Administrator, #2208).
 SYNC_DOCS = ("docs/specs/sync/*", "docs/plans/sync/*", "docs/guides/sync-*")
+# The commit message check's pinned commitlint, configuration and samples
+# (#3241), which only CI's commits job (run on every pull request whatever
+# its paths) and validate's tests/test_commitlint.py read: they run none of
+# Sync's jobs, and quality_paths.COMMIT_CHECK, which tests hold equal, runs
+# none of Stewardship's groups. Not in OWNED, like SYNC_DOCS: product_of
+# and affects stay as they were, so release evidence is unchanged.
+COMMIT_CHECK = ("tools/ci/commitlint/*",)
 # Sync's host tooling (#2225): run on the host as zipapps under the host's
 # own Python, never by Sync's web application. Its changes run Sync's
 # tests. No browser root lies here, so host Python reaches the browser
@@ -226,6 +236,7 @@ SYNC_ROOTS = (
     "tests/test_ui_shell.py",
     "tests/test_no_aria_element_reflection.py",
     "tests/test_ui_irreversible_caution.py",
+    "tests/test_ui_duid_wording.py",
 )
 # Where the browser closure starts (#2665): what Sync's browser jobs
 # (pytest tests/sync/browser) can load, which is the Sync package but its
@@ -469,9 +480,10 @@ def sync_needs(path, reachable):
     ``reachable`` is Sync's closure (``sync_modules``) or None when unknown.
     Documentation no Sync test reads never runs them (#2665); shared
     non-Python files (data, templates) and other infrastructure always do,
-    since Sync's run is a short step, so doubt costs little.
+    since Sync's run is a short step, so doubt costs little. The commit
+    message check's files (COMMIT_CHECK) never run them either.
     """
-    if sync_docs_safe(path):
+    if sync_docs_safe(path) or matches(path, COMMIT_CHECK):
         return False
     kind = product_of(path)
     if kind == "shared" and path.endswith(".py"):
@@ -501,13 +513,15 @@ def sync_browser_needs(path, closure):
     root, so the closure holds one only once the browser jobs import it).
     Any other path does unless it is the other product's, documentation
     (nothing under docs/ reaches a browser), a non-Python file of Sync's
-    host tooling or an image-only input. Callers also require ``sync``.
+    host tooling, an image-only input or the commit message check's
+    (COMMIT_CHECK). Callers also require ``sync``.
     """
     if (
         product_of(path) == "stewardship"
         or path.startswith("docs/")
         or sync_docs_safe(path)
         or matches(path, SYNC_IMAGE_INPUTS)
+        or matches(path, COMMIT_CHECK)
     ):
         return False
     if path.endswith(".py") and product_of(path) in ("sync", "shared"):

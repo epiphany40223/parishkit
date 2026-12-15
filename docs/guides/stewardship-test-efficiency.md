@@ -716,6 +716,27 @@ requests (see [Applied own-diff selection](#applied-own-diff-selection)),
 and the nightly full run catches such a miss before any release ships it.
 A failing shard still checks every shadow decision for would-be misses.
 
+A related gap follows every run, narrowed or not: a run tested the pull
+request on `main` as it was when the run started, and branches need not
+be up to date, so a pull request can merge after `main` changed code its
+run never tested it with (7 of 16 narrowed pull requests in
+[#3209](https://github.com/epiphany40223/parishkit/issues/3209)'s
+measurement). A whole-group run behind `main` is no safer in kind; a
+narrowed run is where this matters most, because fewer tests ran. So when
+the run's `CI_DATABASE_APPLY` line says `subset` or `carriers only`,
+`pr-ready` lists the files `main` changed since the run's base (Python and
+templates under `src/` and Python under `tests/stewardship/`, leaving out
+`src/parishkit/sync/`) and prints a `WARNING` naming up to ten and a count
+([#3211](https://github.com/epiphany40223/parishkit/issues/3211)); it does
+not check whole-group runs, to avoid noise. The warning never changes the
+verdict or exit status. To test them together, merge `main` in (a new run
+of the pull request's own selection on current `main`), or add the
+`ci: all-database` label and push or close and reopen (every database
+test; the label adds nothing to a `carriers only` run); or merge anyway
+when they cannot interact. The check needs merge-tree's fetch, so
+`--no-merge-tree` skips it; a failed fetch, a missing base or a failing
+`git diff` gives a short `not checked` note instead.
+
 A second gap is test state one file leaves behind for another. Since
 [#3159](https://github.com/epiphany40223/parishkit/issues/3159) narrowed the
 path check (`path_refusals`, see
@@ -1670,6 +1691,19 @@ leaves its old required context unreported and blocks every PR until the
 ruleset is updated. Update the ruleset in the same change that renames a
 required job or matrix value.
 
+The commit message check, `commits` (#3241,
+[Commit messages](../specs/intro/spec.md#commit-messages)), is no
+aggregate's: it runs on every pull request whatever its paths, needs
+nothing, and nothing needs it, so a reworded message never waits for, or
+skips, a test job. A change to its own files under `tools/ci/commitlint/`
+runs only it and `validate`, none of the heavy jobs. Once it has been seen
+passing on a pull request, the Administrator adds `commits` to `main`'s
+required status checks; as with `sync`, an open pull request whose newest
+run predates the job then needs a new push, or a close and reopen, before
+the ruleset lets it merge (`tools/ci/pr-ready` does not require the job of
+such a run). Release evidence ignores it (`CI_JOBS` lists it as shared, and
+no dispatch runs it).
+
 ### Checking a pull request
 
 `tools/ci/pr-ready N` checks the mechanical part of the merge-readiness
@@ -1686,6 +1720,10 @@ report only: the aggregates, Stewardship's three and `sync` (#2814), judge
 their own jobs' skips, and a run without one of them (such as a run from
 before `sync` existed) is not ready; `sync-podman`, which no aggregate
 gates, may skip with Sync's jobs, and `help-check` for a Sync-only change.
+The commit message check, `commits`, must pass: its skip, or its absence
+from a finished run created since the check reached `main`
+(`COMMITS_CHECK_SINCE`), is a reason too. An older run, whose workflow had
+no such job, is reported without it and not held to it.
 It prints the help check's `CI_HELP_CHECK` line from that job's log; that
 job's failure is the reason. It reports the browser engines and the
 `ci: all-engines` label without judging them, and the
@@ -1717,20 +1755,29 @@ items 2 to 6, 9 and part of 10; the rest stay manual.
    needed job. The aggregates prove this themselves: Stewardship's three for
    theirs, `sync` (#2814) for Sync's.
 4. The aggregates are `success`, and every shard under them ran or was
-   filter-skipped. A run whose `CI_DATABASE_APPLY` line says `carriers only`
-   ran only shard jobs 1 and 2 by design; with `stewardship-postgresql`
-   passed it is complete merge evidence (`pr-ready` says so). Such a run
-   does not check the coverage floor, that every partition reported or
-   that the baseline split covers the whole baseline; the next full run of
-   `main` does
+   filter-skipped. A run whose `CI_DATABASE_APPLY` line says
+   `subset: N of M tests, J jobs` ran only its own diff's database test
+   selection, in shard jobs 1 to J, by design
+   ([Applied own-diff selection](#applied-own-diff-selection)); with
+   `stewardship-postgresql` passed it is complete merge evidence, and
+   `pr-ready` says so and checks that exactly jobs 1 to J ran. An
+   `all: reason` line means every shard job ran. With
+   `quality_select.APPLY_PULL_REQUESTS` off, `carriers only` means shard
+   jobs 1 and 2 ran by design
    ([Applied empty own-diff selection](#applied-empty-own-diff-selection)).
+   A narrowed run does not check the coverage floor, that every partition
+   reported or that the baseline split covers the whole baseline; the next
+   full run of `main` does.
 5. The run is on the current head; a cancelled, superseded or other-SHA run
    does not count.
 6. A green PR run that selected every relevant group is enough. A CI,
    workflow or tools change makes `affected.py` select every group. Stewardship
    PR runs test Chromium only, so label an engine-sensitive or shared UI
-   change `ci: all-engines` and push. Dispatched `jobs=all` runs are release
-   evidence, not merge evidence.
+   change `ci: all-engines` and push. A narrowed database selection
+   (item 4) is enough too; label a risky change, such as shared test
+   patching, fixtures or grants, `ci: all-database` and push or close and
+   reopen, so every database test runs. Dispatched `jobs=all` runs are
+   release evidence, not merge evidence.
 7. An independent review, plus the other product's review when its files are
    touched. Changes to `release.sh`, `release_evidence.py` or the evidence
    parts of the workflows need two.

@@ -294,9 +294,7 @@ def test_the_family_test_guard_admits_a_command_session_of_any_age(
             patch.setattr(intake, "sign_in_instant", lambda request: signed_in)
             with web_login():
                 return post(
-                    browser,
-                    path,
-                    {"action": "confirm", "preview": token, "acknowledge": "on"},
+                    browser, path, {"action": "confirm", "preview": token}
                 ).status_code
 
     # Refused (503: the guard) for an instant no live session holds. Sign-in

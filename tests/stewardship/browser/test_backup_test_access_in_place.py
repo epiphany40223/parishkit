@@ -187,16 +187,19 @@ def test_save_opens_the_review_dialog_and_test_access_does_not(page, component_o
     assert page.evaluate(MARKED) == "kept"
 
 
-def test_a_refused_folder_link_is_shown_at_its_field(page, component_origin):
+@pytest.mark.parametrize("width", [320, 390, 1280])
+def test_a_refused_folder_link_is_shown_at_its_field(page, component_origin, width):
     """Test access with a Drive link that names no folder: the browser's
     pattern admits it, and the view draws the page again with the link's
     error and the error summary (400, #1330). In place, that error is shown
     at the field, in the line the field keeps for it (no list is inserted to
     push the buttons down), with the link the reader typed and one summary,
-    and the page is not reloaded."""
+    and the page is not reloaded. On a phone, where the refusal wraps, the
+    line already holds its height (UI-R-011)."""
     from playwright.sync_api import expect  # imported late: collection needs no browser
 
     open_marked(page, component_origin, BAD_LINK)
+    page.set_viewport_size({"width": width, "height": 320})
     link = page.get_by_label("Google Drive folder link")
     link.fill(BAD_FOLDER)
     button = page.get_by_role("button", name=NAME, exact=True)

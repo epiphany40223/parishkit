@@ -280,10 +280,12 @@ def _edit_refusal(error):
     return validation_response(fields, refusal=Refusal(str(error), EDIT_REFUSED))
 
 
-# A refused ParishSoft Member ID's fix (#1749), beside its static reason; a
+# A refused ParishSoft Member DUID's fix (#1749), beside its static reason; a
 # correction's (#1773) cannot be left blank.
-MEMBER_ID_REFUSED = "Correct the Member ID, or leave it blank, then record it again."
-MEMBER_ID_CORRECTION_REFUSED = "Correct the Member ID, then record it again."
+MEMBER_DUID_REFUSED = (
+    "Correct the Member DUID, or leave it blank, then record it again."
+)
+MEMBER_DUID_CORRECTION_REFUSED = "Correct the Member DUID, then record it again."
 
 
 def _add_refusal(error):
@@ -378,15 +380,15 @@ def _respond(request, campaign_id, *, export, render):
         except InvalidEdit as error:
             return _edit_refusal(error)
         except InvalidMemberId as error:
-            # A New Member's Member ID the mark cannot take, shown in place
+            # A New Member's Member DUID the mark cannot take, shown in place
             # at the dialog's field (#1749).
             return validation_response(
                 [FieldError(ErrorCode.INVALID, "value_member")],
                 refusal=Refusal(
                     str(error),
-                    MEMBER_ID_CORRECTION_REFUSED
+                    MEMBER_DUID_CORRECTION_REFUSED
                     if error.correcting
-                    else MEMBER_ID_REFUSED,
+                    else MEMBER_DUID_REFUSED,
                 ),
             )
         except ValueError:

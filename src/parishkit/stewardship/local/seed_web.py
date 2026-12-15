@@ -450,7 +450,7 @@ def family_tests(request, service, campaign_id, revision_id, duids):
     """Send chosen-Family Testing sends of one email, as that page does (#1413).
 
     The page's review (``campaign_family_test.prepare``, signed with its own
-    salt) followed by its confirmation (``request_tests``, acknowledged), so
+    salt) followed by its confirmation (``request_tests``), so
     each Family gets one ticket that the worker prepares with its code and
     link and mail-dispatch sends to the Testing recipient only. Returns
     the tickets.
@@ -478,7 +478,6 @@ def family_tests(request, service, campaign_id, revision_id, duids):
         campaign_id,
         revision_id,
         preview_token=signing.dumps(preview.binding(), salt=SALT),
-        acknowledge=True,
     )
 
 

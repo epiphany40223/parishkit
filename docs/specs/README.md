@@ -40,6 +40,13 @@ one place and is linked rather than duplicated. Each specification file is named
   that reach a kill. Product specs link to these rules rather than restate
   them.
 
+- **[host-tooling/spec.md](host-tooling/spec.md)** — ParishKit host
+  tooling: the one installer and one updater every product installed on
+  a VM shares (rule IDs such as `HT-R-001`): supported platforms,
+  delivery, release verification, host state, the update policy, logging,
+  and each product's module. A draft under review
+  ([#3216](https://github.com/epiphany40223/parishkit/issues/3216)).
+
 - **[automation/spec.md](automation/spec.md)** — ParishKit admin
   automation: the product-neutral rules (each with an ID such as
   `AUTO-R-001`) for reaching a product's admin pages from a command line

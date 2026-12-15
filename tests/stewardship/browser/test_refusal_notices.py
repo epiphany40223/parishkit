@@ -38,7 +38,12 @@ ICONS = {"warning": "i-warning", "danger": "i-error"}
 NOTICE = """(selector) => {
   const notices = [...document.querySelectorAll(selector)]
     .filter((n) => n.checkVisibility());
-  if (notices.length !== 1) return {count: notices.length};
+  // Not one: name each notice found, so a failure says which they were.
+  const named = (n) => n.className + ': '
+    + n.textContent.trim().replace(/\\s+/g, ' ').slice(0, 80);
+  if (notices.length !== 1) {
+    return {count: notices.length, found: notices.map(named)};
+  }
   const notice = notices[0];
   const icon = notice.querySelector(':scope > svg.icon');
   const body = notice.querySelector(':scope > .notice-body');
@@ -121,20 +126,21 @@ def test_a_classic_pages_refusal_looks_as_a_converted_pages(
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])
 @pytest.mark.parametrize("width", [320, 1366])
-def test_a_failed_reload_is_the_error_notice_on_a_classic_page(
+def test_a_failed_reload_is_the_error_notice_on_the_converted_settings_page(
     page, component_origin, axe_source, width, scheme
 ):
     """Integration settings' failed reload: the danger notice with the error
     icon beside its words and its Run a full refresh now button inside it,
-    in the same look as a converted page's danger notice."""
+    now that Integration settings is converted (A8 slice 5),
+    with the same look as another converted page's danger notice."""
     problems = open_page(
         page, component_origin, INTEGRATION, width=width, scheme=scheme
     )
     styled(page)
-    notice = read(page, "main .classic-body .notice-danger")
+    notice = read(page, "main .notice-danger")
     assert (notice["role"], notice["icon"]) == ("status", "i-error")
     assert notice["beside"], notice
-    failed = page.locator("main .classic-body .notice-danger")
+    failed = page.locator("main .notice-danger")
     assert "did not finish" in failed.inner_text()
     button = failed.get_by_role("button", name="Run a full refresh now")
     inside = failed.bounding_box()
@@ -155,21 +161,25 @@ def test_a_failed_reload_is_the_error_notice_on_a_classic_page(
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])
 @pytest.mark.parametrize("width", [320, 1366])
-def test_a_late_refresh_is_the_warning_notice_on_a_classic_page(
+def test_a_late_refresh_is_the_warning_notice_on_the_converted_settings_page(
     page, component_origin, axe_source, width, scheme
 ):
     """Integration settings' late full refresh: the warning notice with the
     warning icon beside its words and its Run a full refresh now button
-    inside it, in the same look as a converted page's warning notice."""
+    inside it, now that Integration settings is converted (A8 slice 5)."""
     problems = open_page(
         page, component_origin, INTEGRATION_LATE, width=width, scheme=scheme
     )
     styled(page)
-    notice = read(page, "main .classic-body .notice")
+    # The signed-in page's Testing mode banner is a warning notice too, in
+    # the page-wide notices (data-admin-chrome) at the top of main, so read
+    # the page's own warning: the refresh block's, outside that region.
+    own = "main .notice-warning:not([data-admin-chrome], [data-admin-chrome] *)"
+    notice = read(page, own)
     assert notice["classes"].split()[:2] == ["notice", "notice-warning"]
     assert (notice["role"], notice["icon"]) == ("status", "i-warning")
     assert notice["beside"], notice
-    late = page.locator("main .classic-body .notice-warning")
+    late = page.locator(own)
     assert "is 120 minutes late." in late.inner_text()
     visible(late.get_by_role("button", name="Run a full refresh now"))
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
@@ -190,10 +200,11 @@ def test_a_held_refresh_is_the_information_notice_on_both_kinds_of_page(
 ):
     """A full refresh held during a Family send is the information notice
     with the information icon beside its words, on Integration settings
-    (classic) in the same look as on Refresh from ParishSoft (converted)."""
+    in the same look as on Refresh from ParishSoft (both converted since
+    A8 slice 5)."""
     looks = []
     for path, selector in (
-        (INTEGRATION_HELD, "main .classic-body .notice"),
+        (INTEGRATION_HELD, "main .notice-info"),
         (REFRESH_HELD, "main .notice-info"),
     ):
         problems = open_page(page, component_origin, path, width=width, scheme=scheme)

@@ -439,13 +439,13 @@ def test_a_refused_form_load_gives_the_server_reason(page, component_origin):
 def test_the_warning_band_keeps_its_edge_in_forced_colours(page, component_origin):
     """In forced colours the band stays opaque with a solid top edge in a
     colour other than its background, so it stands apart from the page.
-    Checked where the engine emulates forced colours; Chromium and WebKit
-    must, so the check cannot be skipped quietly there."""
+    All three engines emulate forced colours at the pinned Playwright
+    (1.65.3), so the check asserts the emulation is on and cannot pass
+    without it (#3239)."""
     prepare(page, component_origin)
     first_name(page)
     page.emulate_media(forced_colors="active")
-    forced = page.evaluate("matchMedia('(forced-colors: active)').matches")
-    assert forced or page.context.browser.browser_type.name == "firefox"
+    assert page.evaluate("matchMedia('(forced-colors: active)').matches")
     warning = warned(page)
     background, edge, width, ink = warning.evaluate(
         "e => { const s = getComputedStyle(e); return [s.backgroundColor,"

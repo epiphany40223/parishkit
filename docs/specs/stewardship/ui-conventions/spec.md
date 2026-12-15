@@ -514,7 +514,19 @@ to reach it (Administrator, 2026-10-15, on
 [#1402](https://github.com/epiphany40223/parishkit/issues/1402): the
 setup wizard's bars were not clickable, unlike the Family portal's); a
 step that silently refuses a click, or a hover-only explanation, leaves
-touch and keyboard users guessing. **Shared code.** The Admin steppers'
+touch and keyboard users guessing. **Forced colours.** Forced colours
+(Windows High Contrast) repaint backgrounds as the window's Canvas, which
+would leave each segment an invisible target that still takes a click, so
+both bars keep system colours: a done step `CanvasText`, the current one
+`Highlight` (done or not) with a 2 px `CanvasText` outline and no shadow,
+a later one `GrayText`; each tooltip gets an edge and each segment keeps
+its focus ring. The Family form's comes from `stewardship-family-form.css`,
+the Admin steppers' from `stepper-v1.css` on a classic page and
+`stewardship-stepper.css` on a converted one
+([UI-A-001, UI-A-005, UI-A-006](../../ui-conventions/spec.md#accessibility);
+[#3093](https://github.com/epiphany40223/parishkit/issues/3093),
+[#3239](https://github.com/epiphany40223/parishkit/issues/3239)).
+**Shared code.** The Admin steppers'
 bar (`stepper-steps.html`, shared by the
 [setup wizard](../admin-portal/spec.md#bootstrap-and-first-admin-wizard)
 and the [Campaign setup stepper](../admin-portal/spec.md#create-the-campaign),
@@ -524,7 +536,8 @@ target, tooltip and anchoring (first, middle or last third) from
 one; the Family form's bar (drawn by `family-v1.js`, whose segments switch
 pages inside the one form) draws the same segments from
 `stewardship-family-form.css`. `ui-v1.js` focuses an unavailable Admin
-segment on click. **Step list.** Beside the bar, an Admin
+segment on click.
+**Step list.** Beside the bar, an Admin
 stepper's full ordered step list is shown open on screens 64rem wide or
 wider and is a collapsed disclosure on narrower ones
 ([#1404](https://github.com/epiphany40223/parishkit/issues/1404)). The page
@@ -1442,8 +1455,10 @@ confirmation dialog shows a refusal below its buttons
 scrollbar's space and every "i" toggletip opens a floating bubble that moves
 nothing ([page help](#page-help)); `data-complete-hint="reserve"`
 on a complete-gate hint keeps its one line's height while empty instead of
-hiding it (#959); a field that a choice makes inapplicable stays in
-place, greyed, rather than disappearing, through `data-enabled-when` (#959)
+hiding it (#959); a table's notice that an in-place answer adds or drops
+sits below its upper navigator, in a `data-grow-only` slot that keeps its
+room until the page next loads ([Admin tables](#admin-tables), #3134); a
+field that a choice makes inapplicable stays in place, greyed, rather than disappearing, through `data-enabled-when` (#959)
 or `data-locked-when` (open #957) ([conditional
 fields](#conditional-fields)); each Admin status count at the top of the page
 (Background work, Families on the form now; in the header before
@@ -2822,7 +2837,8 @@ the component's `.tabs-*` rules in `stewardship-parts.css` (every page that
 draws tabs is a
 [converted page](../ui/spec.md#which-pages-this-governs));
 `test_tabs.py` (the component, the helper and the guards) and the browser
-tests in `browser/test_tabs.py`. **Precedent.**
+tests in `browser/test_tabs.py` and
+`browser/test_tabs_forced_colours.py`. **Precedent.**
 [#1712](https://github.com/epiphany40223/parishkit/issues/1712)
 (Administrator, 2026-10-18), for the Family hub
 ([#1678](https://github.com/epiphany40223/parishkit/issues/1678)).
@@ -2943,7 +2959,11 @@ the pair usually takes its own row. The two buttons have a narrower inline
 padding than other buttons, so side by side they fit one Filters panel cell
 even with wider fonts, and the pair is never wider than its line: on a
 screen too narrow for both, Clear wraps under Apply rather than widening
-the page. **Why.** The Administrator asked for the least vertical space
+the page, and a button too wide for the line on its own (larger text on a
+phone) wraps its words. A filter bar's field likewise never keeps a least
+width wider than its bar
+([#3135](https://github.com/epiphany40223/parishkit/issues/3135)).
+**Why.** The Administrator asked for the least vertical space
 above tables on every filter form, with one placement rule rather than
 each page's own (pk-local review R38, 2026-10-19,
 [#1776](https://github.com/epiphany40223/parishkit/issues/1776)).
@@ -4206,6 +4226,8 @@ empty: the last entry, the Family sign-in abuse alert's title, which
 frozen SQL also renders, became "Sustained Family sign-in abuse" with
 frozen migration 0202. A new occurrence fails.
 **Precedent.** [#2330](https://github.com/epiphany40223/parishkit/issues/2330).
+Family ID and Member ID are retired ParishKit-wide by
+[UI-R-050](../../ui-conventions/spec.md#wording), with its own guard.
 
 | Retired | Use instead |
 | --- | --- |
@@ -5575,9 +5597,45 @@ branch of its own for it.
   wrap under the count; a table that becomes short in place then keeps the
   taller line until the page is next loaded, and one that becomes long grows
   it, below the filter or other control the reader just used.
+- The navigator keeps to its panel with larger text on a phone: where the
+  count and "Page N of M" do not share one line (larger text, or a long
+  count in a narrow window), "Page N of M" takes the next line whole
+  rather than break after "Page N", and the rows-per-page and page fields
+  wrap under their words. The line is no taller than before, so nothing
+  below it moves
+  ([#3210](https://github.com/epiphany40223/parishkit/issues/3210)).
 - When the paging control that had focus is gone after an in-place change,
   focus goes to the table's own scroll region, or to the table's in-place
   region where it has none, without scrolling.
+
+A notice about the table that an in-place answer can add or drop (System
+logs' paging limit and its note that a followed link's days are in another
+time zone; Sent mail's bulk result) sits directly below the upper navigator,
+inside the table's in-place region, never above the navigator, so a press on
+the navigator never moves it ([no layout shift](#no-layout-shift)). Its slot
+is marked `data-grow-only`: when an answer drops the notice, `ui-v1.js` keeps
+the slot's room until the page next loads, so the headings and rows below
+don't rise under the pointer either. The marker works only when:
+
+- the slot is drawn, with the same `id`, in every answer, empty when there
+  is no notice, inside a swapped in-place region (not the region itself and
+  not a `data-table-sync` part), since a slot drawn only with its notice has
+  no fresh copy to hold; and
+- no child's outer margin leaves the slot at its top or bottom edge, since
+  only the slot's own box is kept (the converted base's
+  `stewardship-parts.css` sets the first and last shown child flush; the
+  parts around the slot give the gaps).
+
+A notice that only a page load can change needs neither
+([#3134](https://github.com/epiphany40223/parishkit/issues/3134)).
+
+- Rejected: reserving the notices' room on every visit, two lines of blank
+  space for notices that are rare; and putting them after the table, where
+  a reader paging from the upper navigator would not see them.
+- Rejected: measuring the kept room again on a resize. The room is kept in
+  pixels, so a wider window or a phone turned sideways keeps the narrower
+  width's taller room until the page loads, a blank band but never a shift
+  (the navigator's kept height has the same trade-off).
 
 Column headings sort the table on the server. Each sortable heading is a
 control that sorts by that column; choosing the sorted column again reverses
@@ -5936,7 +5994,7 @@ inventory on #879 lists.
   An action that amends the mark in force rather than undoing it comes
   after the selected icon, is never a toggle (no `aria-pressed`), acts on
   one row at a time (no bulk), and returns focus to the selected icon; so
-  far only Census changes' Correct the ParishSoft Member ID
+  far only Census changes' Correct the ParishSoft Member DUID
   ([#1773](https://github.com/epiphany40223/parishkit/issues/1773)). **Shared
   code.** `components/review-worklist.html` and `web/review_worklist.py`
   ([#1681](https://github.com/epiphany40223/parishkit/issues/1681)).
@@ -6158,7 +6216,8 @@ Schedule-specific detail stays in [schedules](#schedules).
 8. actions last.
 
 **Which DUIDs show.** The Admin portal and its downloads show only two kinds
-of ParishSoft DUID:
+of ParishSoft DUID, named as
+[UI-R-050](../../ui-conventions/spec.md#wording) says:
 
 - **Family DUID:** wherever a Family is named, in its own column; staff
   search and match Families by it.

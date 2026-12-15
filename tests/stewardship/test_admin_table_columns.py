@@ -236,6 +236,10 @@ MEMBER_DUID_PAGES = {
     "update-parishsoft.html",
     # Census Add's dialog asks for the Member's DUID (#1710).
     "census-worklist-add.html",
+    # A census New Member's Entered by hand dialog and its correction ask
+    # for the ParishSoft Member DUID (#1749, #1773; UI-R-050, #3233).
+    "census-worklist-member.html",
+    "census-worklist-member-correct.html",
     "limitations-report.html",
     "ministries-leaders.html",
     "ministry-followup.html",

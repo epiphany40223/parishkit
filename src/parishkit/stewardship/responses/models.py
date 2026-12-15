@@ -527,7 +527,7 @@ class ProposalResolution(ImmutableRecord):
     request_key = models.UUIDField()
     action = models.CharField(max_length=12)
     note = models.TextField(default="", blank=True)
-    # The ParishSoft Member ID (DUID) Staff give when they mark a New Member
+    # The ParishSoft Member DUID Staff give when they mark a New Member
     # entered (#1749): the Member they added, which the refresh confirms the
     # change by (``refresh_checks``). Only on an ``entered`` row; SQL also
     # requires a New Member change and no Member the Family's response

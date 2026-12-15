@@ -192,6 +192,30 @@ def test_an_open_form_session_is_marked_and_leads_back_to_the_admin_portal():
     assert both.index("data-assisted") < both.index('id="family-title"')
 
 
+REGION = (
+    '<section class="family-notices" id="family-notices" aria-label="About this form">'
+)
+
+
+def test_the_standing_notices_share_one_labelled_region():
+    """#3115: the Testing banner and Open form's notice, alone or together,
+    in one "About this form" region whose paragraphs family-v1.js names in
+    the first heading's description; a Family's own live form has none."""
+    assert "family-notices" not in page()
+    for testing, assisted in ((True, False), (False, True), (True, True)):
+        html = page(testing=testing, assisted=assisted)
+        assert html.count(REGION) == 1
+        end = html.index("</section>", html.index(REGION))
+        words = re.findall(r'<p id="(family-[a-z]+-text)">', html)
+        assert (
+            words
+            == ["family-testing-text"] * testing + ["family-assisted-text"] * assisted
+        )
+        assert all(html.index(REGION) < html.index(i) < end for i in words)
+        # Above the screen's own title and the form.
+        assert end < html.index('id="family-title"')
+
+
 def test_open_form_refused_leads_back_to_the_admin_portal():
     """#3096: the Family-side refusal's one action, never the Family's."""
     html = render_to_string("stewardship/family-assist-refused.html")

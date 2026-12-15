@@ -7,7 +7,7 @@ behaviour (selected icons, bulk gates, the reopen note) is tested on its
 own fixture page (``test_review_worklist``); these tests check what Census
 changes adds: its filters and sorts, By hand rows reviewed like the rest,
 Entered by hand, Entered incorrectly's two fixes, the address editor and
-a refusal at its fields, and a New Member's ParishSoft Member ID (#1749)
+a refusal at its fields, and a New Member's ParishSoft Member DUID (#1749)
 and its correction (#1773).
 """
 
@@ -589,7 +589,7 @@ def test_a_new_members_entered_by_hand_asks_for_its_member_id(
     page, component_origin, axe_source
 ):
     """A New Member's Entered by hand opens its own dialog with an optional
-    ParishSoft Member ID (#1749); a refused ID is shown at the field, and
+    ParishSoft Member DUID (#1749); a refused ID is shown at the field, and
     the recorded mark answers with the row Entered by hand, naming the ID,
     in place, its ID correction added without widening the Actions column
     (#2768). A refresh Conflict row says why under its stage."""
@@ -604,15 +604,15 @@ def test_a_new_members_entered_by_hand_asks_for_its_member_id(
     refusal = {
         "errors": [{"code": "invalid", "field_id": "value_member", "message": "x"}],
         "refusal": {
-            "message": "Enter the ParishSoft Member ID as a whole number.",
-            "fix": "Correct the Member ID, or leave it blank, then record it again.",
+            "message": "Enter the ParishSoft Member DUID as a whole number.",
+            "fix": "Correct the Member DUID, or leave it blank, then record it again.",
             "link": None,
         },
     }
     sent = []
 
     def answer(route):
-        """Refuse the first mark at its Member ID; answer the next with the
+        """Refuse the first mark at its Member DUID; answer the next with the
         page after it."""
         if route.request.method != "POST":
             route.continue_()
@@ -640,14 +640,14 @@ def test_a_new_members_entered_by_hand_asks_for_its_member_id(
         "Record that you typed this into ParishSoft. Check ParishSoft first; "
         "choose Entered by hand again to undo the mark.",
     )
-    member_id = dialog.get_by_label("ParishSoft Member ID (optional)")
+    member_id = dialog.get_by_label("ParishSoft Member DUID (optional)")
     assert member_id.input_value() == ""
     assert_accessible(page, axe_source)
     member_id.fill("seven")
     dialog.get_by_role("button", name="Record").click()
     has_text(
         dialog.locator(".errorlist"),
-        "Enter the ParishSoft Member ID as a whole number. Correct the Member ID, "
+        "Enter the ParishSoft Member DUID as a whole number. Correct the Member DUID, "
         "or leave it blank, then record it again.",
     )
     assert member_id.get_attribute("aria-invalid") == "true"
@@ -660,14 +660,14 @@ def test_a_new_members_entered_by_hand_asks_for_its_member_id(
     hidden(dialog)
     assert "value_member=7" in sent[-1] and "item=4" in sent[-1]
     has_text(row(page, 4).locator(".stage-chip .status-word"), "Entered by hand")
-    has_text(row(page, 4).locator(".help"), "Accepted. ParishSoft Member ID 7.")
+    has_text(row(page, 4).locator(".help"), "Accepted. ParishSoft Member DUID 7.")
     assert page.evaluate(MARKED) == "kept"
     words = row(page, 4).locator(".decision-word").all_inner_texts()
     assert words[-1] == "Fix ID", words
     assert actions.evaluate("node => node.getBoundingClientRect().width") == width
 
 
-# Row 4's Entered by hand and its Member ID correction, which share a column
+# Row 4's Entered by hand and its Member DUID correction, which share a column
 # of the Actions cell's grid on these pages: each one's own width (drawn at
 # its start, not stretched to the column), and the column's width (the
 # correction's, stretched to it).
@@ -708,7 +708,7 @@ def test_the_member_id_correction_is_no_wider_than_entered(
 
 def test_correcting_a_new_members_member_id(page, component_origin, axe_source):
     """An entered New Member keeps Entered by hand selected and offers
-    Correct the ParishSoft Member ID after it (#1773): its own dialog asks
+    Correct the ParishSoft Member DUID after it (#1773): its own dialog asks
     for the ID, required and filled in with the mark's; the same ID is
     refused at the field; a new one answers with the row naming it, in
     place, focus back on the selected mark."""
@@ -718,23 +718,23 @@ def test_correcting_a_new_members_member_id(page, component_origin, axe_source):
     assert marks.count() == 2
     assert marks.nth(0).get_attribute("aria-pressed") == "true"
     label = (
-        "Correct the ParishSoft Member ID of New Member for New Member: Newly Sample"
+        "Correct the ParishSoft Member DUID of New Member for New Member: Newly Sample"
     )
     correct = row(page, 4).get_by_role("button", name=label)
     assert correct.get_attribute("aria-pressed") is None
     refusal = {
         "errors": [{"code": "invalid", "field_id": "value_member", "message": "x"}],
         "refusal": {
-            "message": "That is the ParishSoft Member ID already recorded. "
-            "Enter the corrected ID.",
-            "fix": "Correct the Member ID, then record it again.",
+            "message": "That is the ParishSoft Member DUID already recorded. "
+            "Enter the corrected DUID.",
+            "fix": "Correct the Member DUID, then record it again.",
             "link": None,
         },
     }
     sent = []
 
     def answer(route):
-        """Refuse the first correction at its Member ID; answer the next
+        """Refuse the first correction at its Member DUID; answer the next
         with the page after it."""
         if route.request.method != "POST":
             route.continue_()
@@ -756,10 +756,10 @@ def test_correcting_a_new_members_member_id(page, component_origin, axe_source):
     has_text(dialog.locator("h2"), f"{label}?")
     has_text(
         dialog.locator("[data-confirm-body]"),
-        "Record the ID of the Member you added. Check the Member in ParishSoft "
+        "Record the DUID of the Member you added. Check the Member in ParishSoft "
         "first: the next refresh checks the entry again.",
     )
-    member_id = dialog.get_by_label("ParishSoft Member ID", exact=True)
+    member_id = dialog.get_by_label("ParishSoft Member DUID", exact=True)
     assert member_id.input_value() == "7"
     assert member_id.get_attribute("required") is not None
     assert_accessible(page, axe_source)
@@ -767,8 +767,8 @@ def test_correcting_a_new_members_member_id(page, component_origin, axe_source):
     record.click()
     has_text(
         dialog.locator(".errorlist"),
-        "That is the ParishSoft Member ID already recorded. Enter the corrected "
-        "ID. Correct the Member ID, then record it again.",
+        "That is the ParishSoft Member DUID already recorded. Enter the corrected "
+        "DUID. Correct the Member DUID, then record it again.",
     )
     assert "value_member=7" in sent[0] and "decide=entered_by_hand" in sent[0]
     member_id.fill("9")
@@ -777,7 +777,7 @@ def test_correcting_a_new_members_member_id(page, component_origin, axe_source):
     hidden(dialog)
     assert "value_member=9" in sent[-1] and "item=4" in sent[-1]
     has_text(row(page, 4).locator(".stage-chip .status-word"), "Entered by hand")
-    has_text(row(page, 4).locator(".help"), "Accepted. ParishSoft Member ID 9.")
+    has_text(row(page, 4).locator(".help"), "Accepted. ParishSoft Member DUID 9.")
     focused = page.evaluate(
         "() => [document.activeElement.dataset.rowAction,"
         " document.activeElement.getAttribute('aria-pressed')]"

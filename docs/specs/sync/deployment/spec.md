@@ -103,7 +103,12 @@ guide gives a version-pinned URL, never
 the host command are written, delivered and tested, and the safety
 requirements (`R-…`) they meet, are in
 [host tooling](../host-tooling/spec.md); this section says what an
-administrator sees. It:
+administrator sees. The installer and updater shared with Stewardship,
+and the platforms they support, are in the ParishKit
+[host-tooling spec](../../host-tooling/spec.md) (a draft under review,
+[#3216](https://github.com/epiphany40223/parishkit/issues/3216)). This
+section still holds the shared parts until they move to that spec with
+the package; then it keeps only Sync's module. It:
 
 1. Checks, before anything else, that it runs on Linux under a supported
    Python as root (see [host tooling](../host-tooling/spec.md#runtime)),
@@ -131,8 +136,9 @@ administrator sees. It:
    the same way. The installer fills in the verified Sync digest, the Caddy
    digest from its label and the DNS name, and runs the release's
    `migrate` and `collectstatic` in one-off containers of its own. When
-   another Sync image replaces a running one (an upgrade or a rollback),
-   it first stops Sync, so nothing writes the database across the change,
+   another Sync image replaces a running one (today an upgrade or a
+   rollback; on the shared core only `--rollback`, see below), it first
+   stops Sync, so nothing writes the database across the change,
    and keeps one consistent snapshot of the database (SQLite's online
    backup API) in `/var/lib/parishkit-sync/snapshot.sqlite3`, with
    `snapshot.for` beside it naming the release whose database it holds
@@ -148,6 +154,13 @@ administrator sees. It:
    still write (R-LCK-12).
 6. Runs a health check through HTTPS, then prints the one-time setup URL and
    token (see [core](../core/spec.md#first-run-setup)).
+
+**One upgrade path.** Under the shared
+[HT-R-013](../../host-tooling/spec.md#re-runs) and P-24
+([HT-R-033](../../host-tooling/spec.md#host-state-and-locks)), once Sync
+is on the shared core its installer refuses a newer release: upgrades
+are the [updater's](#updater) (`parishkit-sync-update --now` by hand),
+and `--rollback` stays as a recovery tool.
 
 **The start hold.** Sync's unit carries
 `ConditionPathExists=!/var/lib/parishkit-sync/hold`. While the file exists
@@ -292,12 +305,17 @@ container socket. It is written like the installer, from the same package
 (see [host tooling](../host-tooling/spec.md)), and installed like the host
 command, from each release's verified image.
 
-- **Policy** comes from the portal through a local file or a localhost
-  endpoint: enabled (the default; disabling shows a strong warning), the
-  deferral window ("only install releases at least N days old") and a
-  maintenance window.
+- **Policy:** as the shared updater's
+  [Timer and policy](../../host-tooling/spec.md#timer-and-policy) says
+  (P-9, P-21), for Sync too: a policy file written from Sync's
+  Settings, the two settings for checking and installing, the deferral
+  and the window.
 - **Jitter:** each install checks at an offset derived from its install ID,
   so installations do not all pull at once.
+- **A failed release** is not tried again automatically: the shared
+  updater's
+  [HT-R-032](../../host-tooling/spec.md#resolution) (a draft under
+  review) applies to Sync too.
 - **The installer's protocol:** the updater changes an installation under
   the same rules as the [installer](#installer), so neither can undo
   the other's safety. It holds the deployment lock and the intent lock

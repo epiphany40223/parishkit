@@ -174,8 +174,15 @@ def test_slack_save_is_unavailable_while_its_key_cannot_be_stored():
     save = tag(html, r"<button[^>]*>(?=Save<)")
     assert " disabled data-server-disabled" in save
     assert 'aria-describedby="integration-key-unavailable"' in save
-    notice = tag(html, r'<p class="notice" id="integration-key-unavailable">[^<]*')
-    assert "Setting this up is temporarily unavailable" in notice
+    # A family warning notice on the converted base (#3074): the notice the
+    # button names holds the words, beside the warning icon.
+    notice = re.search(
+        r'<div class="notice notice-warning" id="integration-key-unavailable">'
+        r'<svg class="icon" aria-hidden="true"><use href="[^"]*#i-warning"/></svg>'
+        r'<p class="notice-body">([^<]*)</p></div>',
+        html,
+    ).group(1)
+    assert notice.startswith("Setting this up is temporarily unavailable")
     configured = settings_page(
         "slack", configured=True, credential_unavailable=True, change_gate=True
     )
