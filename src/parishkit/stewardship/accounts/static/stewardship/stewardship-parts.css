@@ -267,13 +267,24 @@ fieldset.schedule-series:has(input[type=radio][aria-invalid="true"]) { border-co
    with controls and the table under it never moves (UI-R-011). */
 .table-nav { min-height: var(--control-h-sm); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2) var(--s4); margin: var(--s3) 0; font-size: var(--text-sm); color: var(--text-muted); }
 .table-nav .table-count { margin: 0; }
+/* "Page N of M" moves whole: where the count and it do not fit one line
+   (larger text on a phone), it takes the next line rather than break
+   after "Page N", and it wraps inside itself only if it alone is wider
+   than the line (#3210, UI-A-001). Where they fit, nothing moves. ui-v1.css
+   repeats this rule and the label's flex-wrap below for the classic Hosted
+   files page until #3072 converts it; keep them equal
+   (tests/stewardship/test_pager_rules_static.py). */
+.table-count [data-page-position] { display: inline-block; }
 .table-nav-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
 .table-nav-controls form { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin: 0; }
 /* The page's field rules above give a label a margin under it and a select
    the field's full width. In the navigator the label and its select share
    one line, so neither applies: a full-width select took the label's room
-   and stacked "Rows per page" a word a line, pushing the table down. */
-.table-nav label { display: inline-flex; align-items: center; gap: var(--s2); margin: 0; color: var(--text); font-weight: 500; }
+   and stacked "Rows per page" a word a line, pushing the table down. Where
+   the words and their field do not fit one line, as with larger text on a
+   phone, the field wraps under its words rather than pass the panel's edge
+   (#3210, UI-A-001); at normal text size they always share the line. */
+.table-nav label { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin: 0; color: var(--text); font-weight: 500; }
 /* :where, so the select's own rule below keeps the arrow's room. */
 .table-nav :where(select, input[type=number]) { min-height: var(--control-h-sm); padding: 0 var(--s2); border: 1px solid var(--border-control); border-radius: var(--radius); background-color: var(--surface); color: var(--text); font: inherit; }
 /* The family's select arrow (parishkit.css .select). */

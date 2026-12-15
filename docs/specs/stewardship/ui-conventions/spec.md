@@ -5579,6 +5579,13 @@ branch of its own for it.
   wrap under the count; a table that becomes short in place then keeps the
   taller line until the page is next loaded, and one that becomes long grows
   it, below the filter or other control the reader just used.
+- The navigator keeps to its panel with larger text on a phone: where the
+  count and "Page N of M" do not share one line (larger text, or a long
+  count in a narrow window), "Page N of M" takes the next line whole
+  rather than break after "Page N", and the rows-per-page and page fields
+  wrap under their words. The line is no taller than before, so nothing
+  below it moves
+  ([#3210](https://github.com/epiphany40223/parishkit/issues/3210)).
 - When the paging control that had focus is gone after an in-place change,
   focus goes to the table's own scroll region, or to the table's in-place
   region where it has none, without scrolling.
