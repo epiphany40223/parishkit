@@ -468,13 +468,20 @@ that Member and links to their section.
 When census is enabled, show:
 
 - envelope number, read-only;
-- registration date, read-only;
+- registration date, read-only, only when there is one;
 - structured home address;
 - structured mailing address plus "same as home"; and
 - "opt out of all parish emails."
 
-The envelope number and registration date share a panel at the top of the
-page, followed by the parish's census text. The fields follow in three
+The envelope number has a panel at the top of the page, which also shows the
+registration date when there is one, followed by the parish's census text. No
+ParishSoft read ParishKit makes returns a registration date
+([API analysis](../../../parishsoft-api-analysis.md#4-what-parishkit-uses-today-vs-what-is-available)),
+so today the line is left out here and on Review rather than shown as "Not
+available" to every Family
+([#3260](https://github.com/epiphany40223/parishkit/issues/3260)); the form's
+data keeps the field as unavailable, so the line returns by itself if a date
+is ever read. The fields follow in three
 family panels, each with its heading, as on a Member's page
 ([#2690](https://github.com/epiphany40223/parishkit/issues/2690)):
 **Home address**; **Mailing address**, which starts with "same as home" and
@@ -1013,7 +1020,8 @@ is protected against double clicks.
 Each section is a panel whose heading row ends with its Edit button, which
 shows "Edit" and is named for its section ("Edit Family census")
 ([#2681](https://github.com/epiphany40223/parishkit/issues/2681)). The
-Family census panel lists the envelope number and registration date first.
+Family census panel lists the envelope number first, then the registration
+date when there is one.
 While "Mailing address is the same as home address" is checked and the two
 addresses match, the mailing address reads "Same as home address"; otherwise
 it shows the mailing address. It is marked Updated as any other value is (see

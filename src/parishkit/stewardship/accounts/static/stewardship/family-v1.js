@@ -787,13 +787,14 @@
   function familySummary(parent) {
     // The Family name is every page's heading, so this panel only carries the
     // parish record details the census shows; without them there is no panel.
-    // Family information only: Review lists the same two facts in its Family
-    // census panel (#2681).
+    // Family information only: Review lists the same facts in its Family
+    // census panel (#2681). The registration date shows only when there is
+    // one: no ParishSoft read ParishKit makes returns it (#3260).
     if (!form.household) return;
     const panel = node("div", null, parent, {class: "panel family-summary"});
     node("p", "Envelope number: " + (form.family.envelopeNumber ?? "Not available"), panel);
-    node("p", "Registration date: " + (form.family.registration_date ?
-      calendarDate(form.family.registration_date) : "Not available"), panel);
+    const registered = form.family.registration_date;
+    if (registered) node("p", "Registration date: " + calendarDate(registered), panel);
   }
   function submittedBanner(parent) {
     // A returning Family learns when they last submitted and that submitting
@@ -3574,13 +3575,13 @@
       node("p", "Because of physical limitations, I/we cannot attend Mass or prayer services at this time.", welcome, {class: "changed"});
     }
     if (form.household) {
-      // The parish record's envelope number and registration date lead the
-      // Family's facts, rather than a panel of their own without a heading.
+      // The parish record's envelope number and any registration date lead
+      // the Family's facts, rather than a panel of their own without a heading.
       const household = reviewPanel("Family census", "household-section");
       const householdList = node("dl", null, household);
       fact(householdList, "Envelope number", String(form.family.envelopeNumber ?? "Not available"));
-      fact(householdList, "Registration date", form.family.registration_date ?
-        calendarDate(form.family.registration_date) : "Not available");
+      const registered = form.family.registration_date;
+      if (registered) fact(householdList, "Registration date", calendarDate(registered));
       form.household.fields.forEach((definition) => {
         const value = answers.family[definition.name];
         // While "same as home" is checked, the mailing address is a copy of

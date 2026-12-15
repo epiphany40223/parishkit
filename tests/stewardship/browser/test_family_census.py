@@ -62,7 +62,8 @@ def test_household_addresses_and_untouched_opt_out_submit_once(
 
     prepare(page, component_origin, submit=submit)
     expect(show(page, page.locator("#family-email_opt_out"))).not_to_be_checked()
-    assert "Registration date: Not available" in page.locator("main").inner_text()
+    # Parish records hold no registration date, so no line names one (#3260).
+    expect(page.locator(".family-summary")).to_have_text("Envelope number: 123")
     home = address()
     mailing = address(country="GB", region="", postal_code="SW1A 1AA", city="London")
     fill_address(page, "home_address", home)
