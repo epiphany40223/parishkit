@@ -4,12 +4,16 @@
 A release needs a successful full CI run of its product (a
 workflow_dispatch of ci.yml titled as FULL_RUN_TITLES lists) on some commit
 X whose tree is identical to the tagged commit's, or differs only in
-docs-safe paths. X need not be an
-ancestor of the tag: a nightly train head that was tested once and then
-merged into main in the same order has main's tree under a different SHA.
+docs-safe paths and the version files a release pull request changes
+(#3241). So X is normally the tagged commit itself, on which release.yml
+starts a run when no other covers it, or main's head just before that pull
+request merged. X need not be an ancestor of the tag: a nightly train head
+that was tested once and then merged into main in the same order has main's
+tree under a different SHA.
 
 Both release.yml (independently, on every tag push) and release.sh (before
-it tags) ask this script which run decides, so the rule lives in one place.
+it merges the release pull request) ask this script which run decides, so
+the rule lives in one place.
 ci.yml's main-tree-evidence job (on every push to main, #158),
 nightly-evidence.yml (before it dispatches its nightly full run on main,
 #2787; both through tools/ci/main-evidence.sh) and merge-train.sh (before a
@@ -24,7 +28,8 @@ train merges) ask it the same question about main's head and a train head:
 - Runs are considered newest first, and the first whose commit qualifies
   decides, whatever its state: a pending run is waited for, a failed one
   refuses the release. Its commit qualifies when the two trees differ in no
-  path outside the docs-safe allowlist (or not at all), apart from paths
+  path outside the docs-safe allowlist (or not at all), apart from Release
+  Please's version files (#3241, see release_file) and paths
   that belong only to another product and cannot affect this one's jobs
   (#2208, see other_product_only: #2207's classifier, tools/ci/affected.py,
   decides, but only within the hard-coded PRODUCT_ROOTS).
@@ -35,8 +40,8 @@ train merges) ask it the same question about main's head and a train head:
   (validate), or a job CI_JOBS does not know, fails every product.
 - --product all is for landing a release train on main, not a release
   (merge-train.sh): every product's paths and jobs count, so only docs-safe
-  paths are ignored, only "CI (jobs: all)" counts and the run's own
-  conclusion stands, exactly the rule before products existed. ci.yml's
+  paths and the version files are ignored, only "CI (jobs: all)" counts and
+  the run's own conclusion stands, as before products existed. ci.yml's
   main-tree-evidence and the nightly check instead ask each product in turn.
 - A run whose commit cannot be read (not fetchable from the remote, such as
   a deleted train branch) and that is newer than any qualifying run decides
@@ -55,7 +60,10 @@ package metadata include it), the operator guide whose SQL send-report.sh
 runs, workflows, tools, src, tests, schema, deployment, or requirements.
 Documentation is still a test input (Markdown lint, traceability and
 documentation contracts), so release.yml re-runs those checks on the tagged
-tree whenever the deciding run's tree differs. Another product's own paths
+tree whenever the deciding run's tree differs. The version files are exact
+paths (tools/ci/affected.py's RELEASE_FILES), and those same checks hold them
+to nothing but version numbers (tests/test_release_please.py), so no other
+change can hide in them. Another product's own paths
 cannot affect the product's jobs, but the whole-tree checks (ruff, the
 import-boundary test) and that product's own tests never ran on them, so
 release.yml re-runs those too whenever such paths differ (recheck, #2208).
@@ -70,17 +78,14 @@ Usage:
         [--limit N] [--interval SECONDS] [--total-seconds SECONDS]
         [--appear-polls N]
     release_evidence.py docs-tests
-    release_evidence.py docs-checks [--checkout DIR] [--python PATH]
     release_evidence.py foreign-jobs [--product stewardship|sync]
-    release_evidence.py release-order --commit SHA [--checkout DIR]
-        [--remote NAME]
+    release_evidence.py release-order --commit SHA [--releasing TAG]
+        [--checkout DIR] [--remote NAME]
     release_evidence.py recheck --evidence SHA --commit SHA
         [--product stewardship|sync] [--checkout DIR] [--remote NAME]
         [--python PATH]
     release_evidence.py covers --evidence SHA --commit SHA
         [--product stewardship|sync|all] [--checkout DIR]
-    release_evidence.py previous-release --commit SHA [--checkout DIR]
-        [--remote NAME]
 
 prints "RUN_ID STATUS CONCLUSION HEAD_SHA DOCS_PATHS ATTEMPT" (tab
 separated; STATUS is "unreadable" for an unreadable run; CONCLUSION is the
@@ -98,13 +103,6 @@ qualifying run appeared within --appear-polls polls; and exits 3 when a git
 or gh call or --total-seconds runs out, logging what, the limit and the
 time spent.
 
-docs-checks (#2671) runs the Markdown lint and the docs-tests in the
-checkout, which holds the tagged tree, each under its own limit, for
-release.sh. It prints nothing and exits 0 when both pass, exits 1 when one
-fails or cannot run, and exits 3 past a limit, printing "timed out: " and
-what timed out, its limit and the time taken. Both run in recheck's
-scrubbed environment (#2839).
-
 foreign-jobs prints the job ids of every other product's own jobs, one per
 line, so release.sh's ci-watch.sh can ignore them (#2208).
 
@@ -118,7 +116,10 @@ PARISHKIT_CONTAINER_TESTS=1: elsewhere it refuses (#2839).
 
 release-order (#1834) checks the EARLIER_RELEASE_REQUIRED table against the
 remote's previous release tag: it prints each refusal on stderr and exits 1
-when the commit must not be tagged yet, and exits 0 silently otherwise.
+when the commit must not be released yet, and exits 0 silently otherwise.
+release.sh asks before it merges; release.yml asks again once the tag
+exists, and names that tag with --releasing so it is not its own
+predecessor.
 
 covers (#2659) asks select's tree rule alone, of two commits the checkout
 already holds (no remote is asked): whether a full run on the evidence
@@ -129,12 +130,6 @@ saying why on stderr, when git cannot compare the two commits (so a caller
 never mistakes a failed comparison for a change it does not tolerate).
 merge-train.sh asks it about commits that land on main beside a train and
 about the train's last merge commit.
-
-previous-release prints "TAG SHA" for the highest annotated release tag on
-the remote that the commit's history holds (the tag release-order judges
-against), or nothing when there is none; it exits 1 when the tags cannot be
-listed. release.sh asks it about main's head, so that a chosen release
-commit must descend from main's previous release (#2659).
 """
 
 import argparse
@@ -267,27 +262,16 @@ NOT_DOCS_SAFE = frozenset({"docs/guides/stewardship-mail-send-report.md"})
 
 # The tests that read documentation (guides, specs, the root instructions),
 # need no database, and run fast. When the evidence tree differs from the
-# tagged one, release.yml and release.sh run them, with Markdown lint, on
-# the tagged tree (`docs-tests` prints them).
+# tagged one, release.yml and sync-release.yml run them, with Markdown lint,
+# on the tagged tree (`docs-tests` prints them).
 DOCS_TESTS = (
     "tests/stewardship/test_traceability.py",
     "tests/stewardship/test_build.py",
     "tests/stewardship/test_ops_scripts.py",
     "tests/stewardship/test_local_script.py",
+    # The version files and changelogs a release pull request changed (#3241).
+    "tests/test_release_please.py",
 )
-# The DOCS_TESTS on tests/conftest.py's container_only list
-# (ContainerOnlyGate.FILES; test_release_evidence.py keeps the two in step).
-# Where isolated() fails, as on a releaser's Mac, that gate refuses a listed
-# file named on the command line (PS-R-018, #2890), so docs_checks leaves
-# these out there and only release.yml runs them.
-DOCS_CONTAINER_ONLY = frozenset(
-    {
-        "tests/stewardship/test_ops_scripts.py",
-        "tests/stewardship/test_local_script.py",
-    }
-)
-
-
 # The Django settings each product's tests run under.
 PRODUCT_SETTINGS = {
     "stewardship": "parishkit.stewardship.settings.test",
@@ -333,9 +317,9 @@ FAST_TESTS = {
 # run is the evidence, as releases normally do. Stewardship's own checks
 # (RECHECK) are not limited.
 CONTAINER_VARIABLE = "PARISHKIT_CONTAINER_TESTS"
-# The only variables recheck's and docs-checks' checks inherit (#2839):
-# enough to find the interpreter, the tagged tree's package (release.sh sets
-# PYTHONPATH), a home, a temporary directory and the locale. Nothing the
+# The only variables recheck's checks inherit (#2839):
+# enough to find the interpreter, the tagged tree's package (PYTHONPATH,
+# when set), a home, a temporary directory and the locale. Nothing the
 # operator happens to have set (PARISHKIT_RUN_SYNC_*, SYNC_IMAGE*, PYTEST_ADDOPTS,
 # PYTEST_PLUGINS, DJANGO_SETTINGS_MODULE, GITHUB_ACTIONS, ...) can start
 # containers, add test paths or plugins, or switch settings. child_env adds
@@ -371,15 +355,8 @@ REAP_SECONDS = 5
 # set, limited() and nap() cap each call and retry pause by the time left,
 # so a wait ends at its limit however its polls spend the time (#2209).
 DEADLINE = None
-# The limits of the documentation checks (docs-checks) that release.sh runs
-# on the tagged tree when the evidence tree differs: the Markdown lint and
-# DOCS_TESTS, each far above its usual run. release.sh bounds the whole above
-# their sum plus a git call and one stop (test_release_evidence.py checks
-# that), so a check's own limit, which stops its process group, fires first.
-DOCS_LINT_SECONDS = 600
-DOCS_TESTS_SECONDS = 1200
 # The limit of each recheck command; each finishes in well under a minute.
-# release.sh and release.yml's step bound the whole recheck at more than
+# release.yml's step bounds the whole recheck at more than
 # all of these plus its git calls (test_release_evidence.py computes that
 # worst case from these limits), so a check's own limit (which stops its
 # process group) fires first.
@@ -390,7 +367,7 @@ class TimedOut(Exception):
     """A git or gh call passed its limit (already logged).
 
     Its message is the logged description: what, the limit and the time
-    taken, which recheck prints for release.sh's persistent record.
+    taken, which recheck also prints.
     """
 
 
@@ -444,8 +421,11 @@ def other_product_only(product, path):
     All must hold: the classifier names another product as the path's owner
     and says it cannot affect product's jobs, and the path lies under that
     owner's PRODUCT_ROOTS. For ALL no product is another's, so nothing is.
+    Another product's version file (release_file) is not: its tests need no
+    re-check for a new version number, and Stewardship has no fast tests, so
+    a Stewardship release would otherwise cost Sync its evidence (#3241).
     """
-    if product == ALL:
+    if product == ALL or release_file(path):
         return False
     owner = classifier.product_of(path)
     return (
@@ -456,9 +436,17 @@ def other_product_only(product, path):
     )
 
 
+def release_file(path):
+    """Whether path is one a release pull request changes to set a version (#3241).
+
+    Its changelog is under docs/, so docs_safe covers that.
+    """
+    return path in classifier.RELEASE_FILES
+
+
 def ignorable(product, path):
     """Whether a difference at path leaves a full product run valid evidence."""
-    return docs_safe(path) or other_product_only(product, path)
+    return docs_safe(path) or release_file(path) or other_product_only(product, path)
 
 
 def note(message):
@@ -679,9 +667,9 @@ def stop(signum, _frame):
     """Exit with 128 plus signum (HUP, INT, TERM), stopping any command first.
 
     limited() starts each command in its own session, so neither a
-    terminal's Ctrl-C or hangup nor the TERM release.sh's ops_limited sends
-    this process reaches it; without this, a re-check's ruff or pytest would
-    keep running after release.sh had removed its worktree and exited. The
+    terminal's Ctrl-C or hangup nor the TERM that release.sh or a cancelled
+    workflow sends this process reaches it; without this, a re-check's ruff
+    or pytest would keep running after its caller had gone. The
     SystemExit this raises lands in limited()'s wait, which stops the
     command's group (stop_group()) and says so. While limited() is starting
     or stopping a command, the signal is only recorded, for limited() to act
@@ -1150,8 +1138,9 @@ def list_runs(repo, limit):
 # database that the report email conversion (0161 and `upgrade-reports`) has
 # not converted, and the upgrade host script refuses it before stopping
 # anything, so a release carrying both could never be deployed. release.sh
-# asks `release-order` before it tags. Add a row only for that kind of
-# cross-release dependency; ordinary migration order needs none.
+# asks `release-order` before it merges, and release.yml before it builds.
+# Add a row only for that kind of cross-release dependency; ordinary
+# migration order needs none.
 SCHEMA_MIGRATIONS = "src/parishkit/stewardship/schema/migrations"
 EARLIER_RELEASE_REQUIRED = {
     f"{SCHEMA_MIGRATIONS}/0171_retire_digests.sql": (
@@ -1195,15 +1184,17 @@ def tree_has(checkout, commit, path):
     return result.returncode == 0
 
 
-def previous_release(checkout, remote, commit):
-    """The highest annotated release tag on the remote that is commit's ancestor.
+def previous_release(checkout, remote, commit, releasing=None):
+    """The highest release tag on the remote that is commit's ancestor.
+
+    releasing, the tag of the release being made, is left out.
 
     Release tags are stewardship-vX.Y.Z, or vX.Y.Z up to v1.23.0
     (release_tags.py); both count, ranked by version, so the old tags stay
     the history after the switch (#2203). The remote's tags decide (release.sh
-    fetches main without tags), read peeled so that only annotated tags
-    count, as prepare-release.py counts them. Returns (tag, tagged commit),
-    or (None, None).
+    fetches main without tags). Annotated tags (to v1.48.0) and the
+    lightweight ones Release Please makes (#3241) both count. Returns (tag,
+    tagged commit), or (None, None).
     """
     patterns = [f"refs/tags/{glob}" for glob in release_tags.GLOBS]
     listing = limited(
@@ -1213,18 +1204,19 @@ def previous_release(checkout, remote, commit):
     )
     if listing.returncode != 0:
         raise RuntimeError(f"cannot list the release tags on {remote}")
-    # Only the peeled lines ("refs/tags/NAME^{}") name an annotated tag's
-    # commit; a lightweight tag has no peeled line, so it never counts.
-    peeled = {}
+    # A lightweight tag's line names its commit. An annotated tag's names the
+    # tag object, and the peeled line after it ("refs/tags/NAME^{}") its
+    # commit, which replaces it here.
+    commits = {}
     for line in listing.stdout.splitlines():
         sha, _, ref = line.partition("\t")
-        name = ref.removeprefix("refs/tags/")
-        if ref.startswith("refs/tags/") and name.endswith("^{}"):
-            peeled[name.removesuffix("^{}")] = sha
+        if ref.startswith("refs/tags/"):
+            commits[ref.removeprefix("refs/tags/").removesuffix("^{}")] = sha
+    commits.pop(releasing, None)
     # Every tag, not one per version: the first ancestor wins, so a stray
     # non-ancestor tag cannot hide an ancestor tag of the same version.
-    for tag in release_tags.newest_first(peeled, one_per_version=False):
-        sha = peeled[tag]
+    for tag in release_tags.newest_first(commits, one_per_version=False):
+        sha = commits[tag]
         ancestor = limited(
             f"git merge-base --is-ancestor {sha} {commit}",
             GIT_SECONDS,
@@ -1235,9 +1227,9 @@ def previous_release(checkout, remote, commit):
     return None, None
 
 
-def release_order(checkout, remote, commit):
-    """The order_refusals for tagging commit after the remote's last release."""
-    tag, tagged = previous_release(checkout, remote, commit)
+def release_order(checkout, remote, commit, releasing=None):
+    """The order_refusals for releasing commit after the remote's last release."""
+    tag, tagged = previous_release(checkout, remote, commit, releasing)
     return order_refusals(
         lambda path: tree_has(checkout, commit, path),
         tag,
@@ -1268,7 +1260,7 @@ def isolated(platform=sys.platform, environ=os.environ):
 
 
 def child_env(environ=None, platform=sys.platform):
-    """The environment recheck's and docs_checks' checks run in.
+    """The environment recheck's checks run in.
 
     CHILD_VARIABLES and LC_* from environ (default this process's), plus
     CONTAINER_VARIABLE where isolated() holds, so a re-check in CI keeps
@@ -1472,80 +1464,6 @@ def recheck(checkout, remote, evidence, commit, product, python):
     return ran, failed
 
 
-def docs_checks(checkout, python):
-    """Run the Markdown lint and DOCS_TESTS in checkout, the tagged tree.
-
-    release.sh runs these before it tags when the evidence tree differs
-    from the tagged one, as release.yml does on the tag. Each runs under
-    limited(): in a session of its own, stopped as a whole past its limit
-    (TERM, the grace, then KILL), with its output streamed to stderr. Under
-    release.sh's shell limit, which can stop only a process group whose
-    leader it has not reaped, pytest's children could outlive it (#2671 B4).
-    Both get child_env()'s environment, as recheck's checks do (#2839).
-    Where isolated() fails, the tests leave out DOCS_CONTAINER_ONLY.
-    Returns what ran; raises RuntimeError when a check fails or cannot run,
-    TimedOut past a limit.
-    """
-
-    def run(what, limit, command, **options):
-        """limited(), with a command that cannot start refused by name."""
-        try:
-            return limited(what, limit, command, **options)
-        except OSError as error:
-            raise RuntimeError(f"cannot run {what}: {error}") from None
-
-    listed = run(
-        "git ls-files of the Markdown files",
-        GIT_SECONDS,
-        ["git", "-C", checkout, "ls-files", "*.md"],
-    )
-    files = listed.stdout.splitlines()
-    if listed.returncode or not files:
-        raise RuntimeError(f"no Markdown files listed in {checkout}")
-    tests = [
-        test for test in DOCS_TESTS if isolated() or test not in DOCS_CONTAINER_ONLY
-    ]
-    # pytest with no paths runs the whole tests tree (testpaths), container-
-    # only scripts included, so an empty list must never reach it.
-    if not tests:
-        raise RuntimeError("no documentation tests left to run here")
-    log(f"documentation checks: Markdown lint and {' '.join(tests)}")
-    if len(tests) < len(DOCS_TESTS):
-        log(
-            "left out here, as container_only (release.yml runs them): "
-            + " ".join(test for test in DOCS_TESTS if test not in tests)
-        )
-    checks = (
-        (
-            "Markdown lint",
-            DOCS_LINT_SECONDS,
-            [
-                python,
-                "-m",
-                "pymarkdown",
-                "--config",
-                ".pymarkdown.json",
-                "scan",
-                *files,
-            ],
-        ),
-        (
-            "documentation tests",
-            DOCS_TESTS_SECONDS,
-            [
-                *(python, "-m", "pytest", *tests),
-                *("--ds=parishkit.stewardship.settings.test", "-p", "no:cacheprovider"),
-                "-q",
-            ],
-        ),
-    )
-    for what, limit, command in checks:
-        result = run(what, limit, command, cwd=checkout, stream=True, env=child_env())
-        if result.returncode:
-            raise RuntimeError(f"{what} failed")
-    return [what for what, _, _ in checks]
-
-
 def positive(text):
     """argparse type: a whole number of at least 1 (wait's bounds: a zero
     interval would poll gh in a tight loop)."""
@@ -1580,9 +1498,6 @@ def main(argv=None):
     poll.add_argument("--total-seconds", type=positive, default=85 * 60)
     poll.add_argument("--appear-polls", type=positive, default=5)
     sub.add_parser("docs-tests")
-    documentation = sub.add_parser("docs-checks")
-    documentation.add_argument("--checkout", default=".")
-    documentation.add_argument("--python", default=sys.executable)
     foreign = sub.add_parser("foreign-jobs")
     foreign.add_argument("--product", choices=PRODUCTS, default=DEFAULT_PRODUCT)
     again = sub.add_parser("recheck")
@@ -1594,12 +1509,9 @@ def main(argv=None):
     again.add_argument("--python", default=sys.executable)
     order = sub.add_parser("release-order")
     order.add_argument("--commit", required=True)
+    order.add_argument("--releasing")
     order.add_argument("--checkout", default=".")
     order.add_argument("--remote", default="origin")
-    previous = sub.add_parser("previous-release")
-    previous.add_argument("--commit", required=True)
-    previous.add_argument("--checkout", default=".")
-    previous.add_argument("--remote", default="origin")
     cover = sub.add_parser("covers")
     cover.add_argument("--evidence", required=True)
     cover.add_argument("--commit", required=True)
@@ -1608,19 +1520,6 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.command == "docs-tests":
         print("\n".join(DOCS_TESTS))
-        return 0
-    if args.command == "docs-checks":
-        # Prints nothing when every check passed; past a limit, "timed out: "
-        # and the logged description, for release.sh's persistent record,
-        # as recheck does.
-        try:
-            docs_checks(args.checkout, args.python)
-        except TimedOut as error:
-            print(f"timed out: {error}")
-            return TIMEOUT_STATUS
-        except RuntimeError as error:
-            log(str(error))
-            return 1
         return 0
     if args.command == "foreign-jobs":
         print(
@@ -1632,7 +1531,7 @@ def main(argv=None):
     if args.command == "recheck":
         # Prints, when anything ran, what ran and then the warning (empty
         # when every check passed); past a limit, "timed out: " and the
-        # logged description, for release.sh's persistent record.
+        # logged description.
         try:
             ran, failed = recheck(
                 args.checkout,
@@ -1654,7 +1553,9 @@ def main(argv=None):
         return 0
     if args.command == "release-order":
         try:
-            refusals = release_order(args.checkout, args.remote, args.commit)
+            refusals = release_order(
+                args.checkout, args.remote, args.commit, args.releasing
+            )
         except TimedOut:
             return TIMEOUT_STATUS
         except RuntimeError as error:
@@ -1663,17 +1564,6 @@ def main(argv=None):
         for refusal in refusals:
             log(refusal)
         return 1 if refusals else 0
-    if args.command == "previous-release":
-        try:
-            tag, tagged = previous_release(args.checkout, args.remote, args.commit)
-        except TimedOut:
-            return TIMEOUT_STATUS
-        except RuntimeError as error:
-            log(str(error))
-            return 1
-        if tag:
-            print(f"{tag} {tagged}")
-        return 0
     if args.command == "covers":
         try:
             count = covers(args.checkout, args.evidence, args.commit, args.product)
