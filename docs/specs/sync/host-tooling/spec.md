@@ -117,8 +117,10 @@ else of ParishKit is on the host; a later change should not "fix" them:
   with `--clobber`, `release.json` included), and only then publishes it;
   the attestation and the checksum are what an administrator checks.
   GitHub's immutable releases are a repository-wide setting that would
-  change Stewardship's release flow too, so turning them on needs a joint
-  decision and is out of scope here.
+  change Stewardship's release flow too, so turning them on needed a
+  joint decision: it was made on 2026-12-15, as the ParishKit
+  [host-tooling spec](../../host-tooling/spec.md#the-one-command)'s
+  P-23 records.
   The install guide's procedure: download both into a private directory
   (not `/tmp`), verify the attestation
   (`gh attestation verify … --signer-workflow
@@ -163,8 +165,8 @@ else of ParishKit is on the host; a later change should not "fix" them:
   (`installer.checked_run` is their one copy, with `installer.checksum`
   the check's, and a test holds this spec and the install guide's task
   to it, with the file name written `parishkit-sync-install-X.Y.Z.pyz`).
-  There is no `curl | sudo bash` form (R-OTH-20). **Proposed (awaiting
-  the Administrator):** this ban is superseded by the shared,
+  There is no `curl | sudo bash` form (R-OTH-20). *Decided
+  (2026-12-15):* this ban is superseded by the shared,
   version-pinned bootstrap of the ParishKit
   [host-tooling spec](../../host-tooling/spec.md#the-one-command) (its
   P-3); this checked procedure stays as the manual alternative.

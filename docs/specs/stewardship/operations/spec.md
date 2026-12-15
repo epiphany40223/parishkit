@@ -1339,7 +1339,10 @@ steps unattended
 [#3214](https://github.com/epiphany40223/parishkit/issues/3214)) are
 specified, with Stewardship's module, in the ParishKit
 [host-tooling spec](../../host-tooling/spec.md#stewardship), a draft
-under review.
+under review. Once the updater ships, it is the one upgrade path: the
+scripted upgrade retires, and a hand-run upgrade is the updater run by
+hand
+([HT-R-033](../../host-tooling/spec.md#host-state-and-locks)).
 
 A production upgrade pulls the pinned image while the site is up, then
 stops the background services and takes a backup, abandoning the upgrade

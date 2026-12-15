@@ -48,9 +48,9 @@ ParishKit contains reusable Python automation for Catholic parishes.
   [host tooling](docs/specs/sync/host-tooling/spec.md#departures-from-the-repositorys-conventions).
   The shared installer and updater of the draft
   [host-tooling spec](docs/specs/host-tooling/spec.md) are built from
-  them; whether that exception's fixed paths, and so its PARISHKIT_ROOT
-  part, extend to them is that spec's proposed P-13, still awaiting the
-  Administrator.
+  them, and that exception's fixed paths, and so its PARISHKIT_ROOT
+  part, extend to their own files (that spec's P-13, decided
+  2026-12-15).
 - Do not commit credentials, secrets, local logs, caches, generated reports, or
   local runtime configuration.
 - Put parish-specific mappings and operational settings in YAML configuration.

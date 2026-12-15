@@ -136,8 +136,9 @@ the package; then it keeps only Sync's module. It:
    the same way. The installer fills in the verified Sync digest, the Caddy
    digest from its label and the DNS name, and runs the release's
    `migrate` and `collectstatic` in one-off containers of its own. When
-   another Sync image replaces a running one (an upgrade or a rollback),
-   it first stops Sync, so nothing writes the database across the change,
+   another Sync image replaces a running one (today an upgrade or a
+   rollback; on the shared core only `--rollback`, see below), it first
+   stops Sync, so nothing writes the database across the change,
    and keeps one consistent snapshot of the database (SQLite's online
    backup API) in `/var/lib/parishkit-sync/snapshot.sqlite3`, with
    `snapshot.for` beside it naming the release whose database it holds
@@ -153,6 +154,13 @@ the package; then it keeps only Sync's module. It:
    still write (R-LCK-12).
 6. Runs a health check through HTTPS, then prints the one-time setup URL and
    token (see [core](../core/spec.md#first-run-setup)).
+
+**One upgrade path.** Under the shared
+[HT-R-013](../../host-tooling/spec.md#re-runs) and P-24
+([HT-R-033](../../host-tooling/spec.md#host-state-and-locks)), once Sync
+is on the shared core its installer refuses a newer release: upgrades
+are the [updater's](#updater) (`parishkit-sync-update --now` by hand),
+and `--rollback` stays as a recovery tool.
 
 **The start hold.** Sync's unit carries
 `ConditionPathExists=!/var/lib/parishkit-sync/hold`. While the file exists
@@ -297,13 +305,11 @@ container socket. It is written like the installer, from the same package
 (see [host tooling](../host-tooling/spec.md)), and installed like the host
 command, from each release's verified image.
 
-- **Policy** comes from the portal through a local file or a localhost
-  endpoint: enabled (the default; disabling shows a strong warning), the
-  deferral window ("only install releases at least N days old") and a
-  maintenance window. **Proposed (awaiting the Administrator):** the
-  shared updater's policy file, defaults and window of the ParishKit
-  [host-tooling spec](../../host-tooling/spec.md#timer-and-policy)
-  settle these for Sync too.
+- **Policy:** as the shared updater's
+  [Timer and policy](../../host-tooling/spec.md#timer-and-policy) says
+  (P-9, P-21), for Sync too: a policy file written from Sync's
+  Settings, the two settings for checking and installing, the deferral
+  and the window.
 - **Jitter:** each install checks at an offset derived from its install ID,
   so installations do not all pull at once.
 - **A failed release** is not tried again automatically: the shared
