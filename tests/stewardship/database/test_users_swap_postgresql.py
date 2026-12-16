@@ -725,7 +725,11 @@ def test_the_swap_check_refuses_each_old_definition(tmp_path, name):
 # brings back older: handled as 0242 is, after 0243.
 # 0245 (#3292) does the same for reports about a Member
 # (``REPORT_BACK_READS``), and replaces 0244's census guard and 0242's
-# completeness check: handled the same way, last of all.
+# completeness check: handled the same way, after 0244.
+# 0246 (#3300) creates the household order rule (``HOUSEHOLD_ORDER``) and
+# replaces every selection of a Family's name, whose older bodies the entries
+# and reruns above bring back: it is handled as 0242 is, last of all.
+HOUSEHOLD_ORDER = ("public.stewardship_household_order_v1(jsonb,bigint)",)
 HOME_ADDRESS_READS = ("public.stewardship_response_source_address_v1(jsonb)",)
 TAKEN_BACK_READS = (
     "public.stewardship_census_entry_taken_back_v1(uuid,text,text,text)",
@@ -2922,9 +2926,9 @@ def swap_pending():
             "DROP FUNCTION public.stewardship_review_record_retention_v1() CASCADE"
         )
         # 0233's, 0234's, 0235's, 0238's (#3151), 0239's (#3173), 0242's
-        # (#3257), 0244's (#3281) and 0245's (#3292), which a full migration
-        # in the test creates again too; ``finally`` runs their files again
-        # last.
+        # (#3257), 0244's (#3281), 0245's (#3292) and 0246's (#3300), which a
+        # full migration in the test creates again too; ``finally`` runs
+        # their files again last.
         for function in (
             *SCOPED_MINISTRY_READS,
             *SCOPED_PLEDGE_READS,
@@ -2934,6 +2938,7 @@ def swap_pending():
             *HOME_ADDRESS_READS,
             *TAKEN_BACK_READS,
             *REPORT_BACK_READS,
+            *HOUSEHOLD_ORDER,
         ):
             cursor.execute(f"DROP FUNCTION {function}")
         # 0236's and 0237's (#3151), for the same reason.
@@ -3155,14 +3160,16 @@ def swap_pending():
             # guard 0231's rerun put back older, 0242 (#3257), which
             # replaces 0238's completeness check, 0243 (#3273), which
             # replaces 0242's household source, 0244 (#3281), which replaces
-            # 0238's census guard, and 0245 (#3292) last, which replaces
-            # 0244's census guard and 0242's completeness check.
+            # 0238's census guard, 0245 (#3292), which replaces 0244's
+            # census guard and 0242's completeness check, and 0246 (#3300)
+            # last, which replaces every selection of a Family's name.
             for function in (
                 *SCOPED_STREAM_READS,
                 *SCOPED_PLEDGE_EDITS,
                 *HOME_ADDRESS_READS,
                 *TAKEN_BACK_READS,
                 *REPORT_BACK_READS,
+                *HOUSEHOLD_ORDER,
             ):
                 cursor.execute(f"DROP FUNCTION IF EXISTS {function}")
             for key in (
@@ -3173,6 +3180,7 @@ def swap_pending():
                 ("stewardship_responses", "0038_email_opt_out_prefill"),
                 ("stewardship_responses", "0039_census_taken_back"),
                 ("stewardship_responses", "0040_census_reports_taken_back"),
+                ("stewardship_reports", "0066_household_order_names"),
             ):
                 module = sys.modules[loader.disk_migrations[key].__module__]
                 cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))

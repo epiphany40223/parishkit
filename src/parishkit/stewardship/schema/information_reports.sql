@@ -99,13 +99,13 @@ BEGIN
           AND (f->>'start'='' OR (s.submitted_at AT TIME ZONE stewardship_timezone_name_v1(x.timezone))::date>=(f->>'start')::date)
           AND (f->>'end'='' OR (s.submitted_at AT TIME ZONE stewardship_timezone_name_v1(x.timezone))::date<=(f->>'end')::date)
     ), head_names AS MATERIALIZED (
-        -- Each Family's active heads as the shown name lists them, in DUID
+        -- Each Family's active heads as the shown name lists them, in household
         -- order (stewardship_family_head_part_v1), so search and sort match
         -- what the page shows (#960). One set-based join over each Family's
         -- heads, skipped when neither a search nor a name sort reads the name.
         SELECT r.family_duid,array_agg(
                 stewardship_family_head_part_v1(sm.canonical::jsonb,r.surname)
-                ORDER BY h.head::bigint) AS parts
+                ORDER BY stewardship_household_order_v1(sm.canonical::jsonb,h.head::bigint)) AS parts
         FROM (SELECT DISTINCT family_duid,surname,head_duids FROM rows) r
         CROSS JOIN selected x
         CROSS JOIN LATERAL jsonb_array_elements_text(r.head_duids) h(head)
@@ -168,7 +168,10 @@ BEGIN
                 WHERE r.item_id=page.id AND r.expected_version<page.version
             ),'[]'::jsonb) ELSE '[]'::jsonb END) AS value FROM page
     )
-    SELECT jsonb_build_object('metadata',to_jsonb(x),
+    SELECT jsonb_build_object(
+        -- The order of the heads in a Family's name (0246, #3300). A file
+        -- captured before has no such key and keeps the order it was sorted in.
+        'metadata',to_jsonb(x)||jsonb_build_object('heads_order','household'),
         'total',(SELECT count(*) FROM filtered),
         'rows',coalesce((SELECT jsonb_agg(value ORDER BY ordinal) FROM detached),'[]'::jsonb))
     INTO answer FROM selected x;

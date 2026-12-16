@@ -416,8 +416,7 @@ Steps are assembled from enabled modules:
 3. One Member page per current active Member when census or Ministry
    stewardship is enabled; its census and Ministry subsections appear only when
    their respective modules are enabled. The pages, and Review's panels, are in
-   [household order](../ui-conventions/spec.md#order-of-a-familys-members):
-   heads of household first, then other adults, then children, oldest first
+   [household order](../ui-conventions/spec.md#order-of-a-familys-members)
    ([#3259](https://github.com/epiphany40223/parishkit/issues/3259)). The order
    follows ParishSoft's records, never an edit on the form, and a page is
    found by its Member, so a refresh that reorders the pages keeps the Family

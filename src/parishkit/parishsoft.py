@@ -1951,16 +1951,27 @@ def household_order(member: dict[str, Any]) -> tuple[int, int, str, int]:
     other adults, then the children, oldest first; a child without a birth
     date follows the dated ones, and equal members are in member DUID order.
     Types are compared exactly, as ``get_family_heads`` compares them: any
-    other, unknown or differently spelled type is another adult's.
+    other, unknown or differently spelled type is another adult's. A type
+    that is not text counts as missing, and so does a birth date that is
+    neither text nor a date.
 
     The key is only for showing members. Nothing stored may depend on it: a
     member's type and birth date can change with any refresh.
+
+    Every list of one family's members, and every family name built from its
+    heads, is sorted by this function. Its one SQL twin, for what a database
+    searches or sorts by, is ``stewardship_household_order_v1`` (frozen
+    migration 0246); the database tests require the two to agree, so change
+    them together.
     """
     kind, duid = member.get("memberType"), int(member["memberDUID"])
+    if not isinstance(kind, str):
+        kind = ""
     if kind in HEAD_MEMBER_TYPES:
         return (0, HEAD_MEMBER_TYPE_ORDER.index(kind), "", duid)
     if kind in CHILD_MEMBER_TYPES:
-        born = str(member.get("birthdate") or "")
+        born = member.get("birthdate")
+        born = str(born) if isinstance(born, (str, dt.date)) else ""
         return (2, 0 if born else 1, born, duid)
     return (1, 0, "", duid)
 

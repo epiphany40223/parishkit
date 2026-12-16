@@ -272,6 +272,7 @@
 !src/parishkit/stewardship/schema/migrations/0243_email_opt_out_prefill.sql
 !src/parishkit/stewardship/schema/migrations/0244_census_taken_back.sql
 !src/parishkit/stewardship/schema/migrations/0245_census_reports_taken_back.sql
+!src/parishkit/stewardship/schema/migrations/0246_household_order_names.sql
 !src/parishkit/stewardship/schema/due_work_health.sql
 !src/parishkit/stewardship/schema/family_dispatch.sql
 !src/parishkit/stewardship/schema/production.sql

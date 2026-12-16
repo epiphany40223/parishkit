@@ -770,6 +770,9 @@ FROZEN = {
     "0245_census_reports_taken_back.sql": (
         "4017b512df28117b11fd825fbbe491278fac87052182f6a3b8dd37b55e1f61ba"
     ),
+    "0246_household_order_names.sql": (
+        "0cebc210da1f0787a5fe91dfabe71ebd48dcdb930effbf3eb46cdf285569532d"
+    ),
 }
 
 

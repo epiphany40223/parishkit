@@ -1173,6 +1173,8 @@ def test_live_selections_read_as_they_did_before_0238(response_service, google):
             for row in rows:
                 if isinstance(row, dict) and "metadata" in row:
                     row["metadata"].pop("observed_at", None)
+                    # 0246 (#3300) has said the order of the heads since.
+                    row["metadata"].pop("heads_order", None)
             results[call] = rows
         return results
 

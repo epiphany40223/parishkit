@@ -1,9 +1,12 @@
-"""The order in which one Family's Members are shown (#3259).
+"""The order in which one Family's Members are shown (#3259, #3300).
 
 ``parishsoft.household_order`` is the rule: heads of household, then other
 adults, then children, oldest first. Every page, email and file that lists
 one Family's Members sorts them by it, through this module where the list
-also holds the Family itself or Members the Family added on its form.
+also holds the Family itself or Members the Family added on its form. A
+Family's own name lists its heads by it too. The names SQL searches and sorts
+by use the rule's one SQL twin, ``stewardship_household_order_v1`` (frozen
+migration 0246).
 
 The order is for showing only. The Family form's projection, its digests and
 the stored response keep Member DUID order (``responses.inputs``), so the

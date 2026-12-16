@@ -239,14 +239,14 @@ WITH selected AS MATERIALIZED (
     LEFT JOIN stewardship_source_family p ON p.id=m.payload_id
     LEFT JOIN edits e ON e.family_id=i.id
 ), head_names AS MATERIALIZED (
-    -- Each Family's active heads as the shown name lists them, in DUID order
-    -- (stewardship_family_head_part_v1), so search and sort match what the
+    -- Each Family's active heads as the shown name lists them, in household
+    -- order (stewardship_family_head_part_v1), so search and sort match what the
     -- page shows (#960). One set-based join over every head, as in the
     -- directory selection, skipped when neither a search nor a name sort
     -- reads the name.
     SELECT r.family_duid,array_agg(
             stewardship_family_head_part_v1(sm.canonical::jsonb,r.surname)
-            ORDER BY h.head::bigint) AS parts
+            ORDER BY stewardship_household_order_v1(sm.canonical::jsonb,h.head::bigint)) AS parts
     FROM responses r CROSS JOIN source x
     CROSS JOIN LATERAL jsonb_array_elements_text(r.head_duids) h(head)
     JOIN stewardship_snapshot_member mm
@@ -374,7 +374,10 @@ SELECT CASE WHEN NOT z.values->'modules' OPERATOR(pg_catalog.?) 'financial'
         'source_as_of',x.source_as_of,'observed_at',x.observed_at,
         'comparison_start',x.values->'financial'->>'comparison_start',
         'comparison_end',x.values->'financial'->>'comparison_end',
-        'giving_through',x.giving_through,'giving_observed_at',x.giving_observed_at),
+        'giving_through',x.giving_through,'giving_observed_at',x.giving_observed_at,
+        -- The order of the heads in a Family's name (0246, #3300). A file
+        -- captured before has no such key and keeps the order it was sorted in.
+        'heads_order','household'),
     'summary',(SELECT jsonb_build_object('families',count(*),
         'annual_total',coalesce(sum(annual_pledge),0)::numeric(24,2)::text,
         'frequencies',coalesce((SELECT jsonb_object_agg(k,n) FROM (

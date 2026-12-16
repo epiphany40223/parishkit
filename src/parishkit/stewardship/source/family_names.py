@@ -7,7 +7,9 @@ name misleads staff and parishioners alike. The household surname
 precedence inline (see the ``family_name`` expressions in schema/*.sql), and
 ``stewardship_family_heads_name_v2`` (migration 0194) builds the same
 surname-and-heads string as ``family_heads_name``, so the Family codes
-directory and the report selections search and order by it.
+directory and the report selections search and order by it. Whoever builds a
+name passes the heads in household order (``parishsoft.household_order``; in
+SQL, its twin ``stewardship_household_order_v1``), and the rules here keep it.
 
 The salutation order (``heads_salutation_name``: "Andrew and Betty Test") has
 no SQL counterpart: nothing searches or sorts by it, so only Python builds it.
@@ -139,7 +141,8 @@ def family_last_name(values):
 def family_heads_name(surname, heads, *, surname_first=True, recorded=True):
     """The Family as staff recognize it: "Squyres, Tracy and Jeff".
 
-    The surname leads so the string sorts by it. When every head with a last
+    ``heads`` are in household order (``parishsoft.household_order``). The
+    surname leads so the string sorts by it. When every head with a last
     name shares the Family surname (ignoring letter case), the heads follow
     in their order as first names; a head without a last name, or captured
     before first and last names were kept separately, contributes its full

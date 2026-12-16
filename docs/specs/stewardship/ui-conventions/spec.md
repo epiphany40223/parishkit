@@ -6437,7 +6437,9 @@ Ministry requests). **Precedent.** #2124.
 **Rule.** Wherever one Family's Members are listed together (the Family form's
 pages and Review, the Family hub's tabs, the rows of one Family in a review
 table, the review wizard, the Timeline, an email's or page's name
-placeholders, an export grouped by Family), they are in household order:
+placeholders, an export grouped by Family), and wherever the Family's own
+[name](#family-and-member-names) lists its heads ("Squyres, Tracy and Jeff"),
+they are in household order:
 
 1. the heads of household: Head, then Husband, then Wife;
 2. the other adults, which is every ParishSoft Member type that is neither a
@@ -6449,31 +6451,44 @@ Equal Members are in Member DUID order. A type is compared exactly, as the
 rule that finds the heads of household compares it. A Member who moved out
 or died keeps their place, and one whose record ParishSoft no longer has is
 placed as another adult unless the page still holds the record the Family
-answered from. The Family itself, where it is listed too, comes before its
-Members, and the Members the Family added on its form come last, in the order
-added. The order never shows or names a Member's type. It changes neither
-which Families come first nor a column the reader sorts by.
+answered from. A type or a birth date that is not text counts as missing. The
+Family itself, where it is listed too, comes before its Members, and the
+Members the Family added on its form come last, in the order added. The order
+never shows or names a Member's type. It changes neither which Families come
+first nor a column the reader sorts by.
 **Order is only shown.** Nothing stored follows it: the form's projection, its
 digests, the answers and their keys stay in Member DUID order, a page or tab
 is found by its Member and never by its place, and so a type that changes in
 ParishSoft moves a Member in the list and no answer or link to another
-Member. **Exception.** A Family's own display name ("Squyres, Tracy and
-Jeff") keeps its heads in Member DUID order, in which SQL also builds,
-searches and sorts it. **Why.** Member DUID order is only the order the
+Member. What was already captured keeps the order it was captured in: sent
+email, saved files, and an export captured before frozen migration 0246 but
+rendered after it. **Why.** Member DUID order is only the order the
 records were created in, so a child whose record is older than the parents'
 was always listed first (Administrator, 2026-12-15,
-[#3259](https://github.com/epiphany40223/parishkit/issues/3259)).
-**Shared code.** `household_order` in `parishkit/parishsoft.py`, and
-`entity_order` in `source/household.py` for lists that also hold the Family
-or added Members. **Precedent.** #3259.
+[#3259](https://github.com/epiphany40223/parishkit/issues/3259)), and a page
+named a Family in one order while it listed the Members in another
+(Administrator, 2026-12-16,
+[#3300](https://github.com/epiphany40223/parishkit/issues/3300)).
+**Shared code.** One rule, never copied: `household_order` in
+`parishkit/parishsoft.py`, and `entity_order` in `source/household.py` for
+lists that also hold the Family or added Members. The names SQL searches,
+sorts and pages by use its one SQL twin, `stewardship_household_order_v1`
+(frozen migration 0246). Database tests require the two to agree, and guard
+tests (`test_household_order_guard.py`, `test_household_order_sql_postgresql.py`)
+fail when other code orders heads or Members by itself in one of the usual
+forms or lists the head types again, outside a short list of reasoned
+exceptions.
+**Precedent.** #3259, #3300.
 
 ### Family and Member names
 
 **Rule.** Everywhere a table shows a Family's name, it is the Family's heads
 of household with the surname first ("Squyres, Tracy and Jeff"), so the
 column sorts by surname, built by the shared helper rather than by each page.
-When the heads have more than one surname, the surnames lead, separated by
-" / ": the Family surname (`lastName`) first, then the others in head order.
+The heads are in [household order](#order-of-a-familys-members), here called
+head order (#3300). When they have more than one surname, the surnames lead,
+separated by " / ": the Family surname (`lastName`) first, then the others in
+head order.
 After a comma come each surname's first names in the same order, also
 separated by " / ", with the first names inside one surname joined naturally:
 "Kelly / Thieneman, Maureen / Linda", or "Kelly / Thieneman, Maureen and Bob /
@@ -6516,7 +6531,8 @@ SQL copies onto them. Migration 0194 (#2320) adds
 surname is the recorded `lastName`), replaces the head part with the
 mixed-surname form, makes `stewardship_family_heads_name_v1` call the new
 function, and moves the lookup and the Family codes directory's search and
-order (`schema/directory_reports.sql`) onto them.
+order (`schema/directory_reports.sql`) onto them. Migration 0246 (#3300) gives
+them the heads in household order.
 Salutations use `heads_salutation_name` ("Tracy and Jeff Squyres") from the
 same module; given the Family surname, its heads come first ("Maureen Kelly
 and Linda Thieneman", #2320). Where a table sorts in the database, the
