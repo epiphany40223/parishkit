@@ -493,9 +493,10 @@ not been shown:
    already holds this value." ([strict phase order](#baseline-refresh-re-evaluation),
    [#1895](https://github.com/epiphany40223/parishkit/issues/1895); before it, the item was Confirmed at once, as
    `resolved_upstream`, with no review or step). An earlier version already Entered by
-   hand or Updated in ParishSoft is not undone: it stays in history with
-   "Withdrawn by the Family after it was entered", shown on its stream's To
-   enter by hand report, so Staff can decide whether to undo the entry.
+   hand or Updated in ParishSoft is not undone: a census answer that sets it
+   back is a change To review of its own
+   ([Taken back after it was entered](#taken-back-after-it-was-entered)), so
+   Staff can decide whether to undo the entry.
 4. **New** (no earlier version): Submitted, To review.
 
    The financial stream places rules 3 and 4 differently for a pledge
@@ -590,9 +591,10 @@ state at submit. The rules apply in order:
 3. **Withdrawn** (the Family's new answer equals the baseline): the item is
    closed as withdrawn by the Family, whatever its stage, and leaves every
    list (also when ParishSoft already holds its earlier answer: withdrawn,
-   never Confirmed, [#1895](https://github.com/epiphany40223/parishkit/issues/1895)); an item already Entered by hand or Updated is left for the refresh
-   to judge, with the withdrawal noted so Staff can undo the entry. An item
-   added by the parish is never withdrawn by the Family
+   never Confirmed, [#1895](https://github.com/epiphany40223/parishkit/issues/1895)); a census item already Entered by hand or Updated stays in
+   history, and the answer that sets it back is a change To review of its own
+   ([Taken back after it was entered](#taken-back-after-it-was-entered)). An
+   item added by the parish is never withdrawn by the Family
    ([Ministry changes added by the parish](#what-the-reviewed-form-shows)).
 4. **New** (an item with no version in force: none before, or only
    Confirmed, withdrawn or replaced ones): Submitted, To review. The pledge
@@ -623,6 +625,110 @@ Staff member using Open form) and when. The same holds under
 [the rule before the reviewed form](#resubmission-before-the-reviewed-form):
 a decision recorded while the Family had the form open is kept for an
 unchanged item by its rule 1.
+
+### Taken back after it was entered
+
+ParishSoft's stored value is only as new as the last refresh. When Staff have
+entered a census answer since then, an answer equal to the stored value is not
+"no change": ParishSoft probably holds the entered value, and the Family has
+taken it back
+([#3281](https://github.com/epiphany40223/parishkit/issues/3281)). Before
+that issue such an answer made no row, and the next refresh confirmed the
+value the Family no longer wanted.
+
+**The rule.** An answer equal to ParishSoft's known value is a new change To
+review when it takes back an *unread entry*: the newest change of that field
+that Staff marked Entered by hand or an update run wrote, whose entered value
+differs from the answer and which no refresh has read. A withdrawal stored
+before this rule left no row, and is recorded at the Family's next submit if
+its entry is still unread. The rule covers every field whose ParishSoft value the form reads: the
+Member's fields, the home address and the email opt-out, for live and Testing
+answers, and for a form Staff filled in through Open form.
+
+An entry counts as unread until a refresh check of it confirms it or observes
+its value, or a refresh stores its value on a later change of the field. A
+removed value is stored as an empty text and read back as none: here they are
+one value. A refresh that finds another value in place of one an update run
+wrote settles it too (that change is then a Conflict), but not after Back to
+review, since a change open again gets no refresh check.
+
+A mark Staff have since undone still counts, as for a
+[pledge](#financial-stream), because the value may have been typed first. So
+does an update run's value after Back to review, which writes nothing to
+ParishSoft, one the run's preflight found there already, and one the run has
+queued when a Family's response closes it, since the write may still land. A
+change in a confirmed run that stopped before queueing it does not count, nor
+does an update that failed.
+
+The Family must have chosen to give the value up. A response that says a Member
+moved or died gives no answer for the Member's other fields, and closes an open
+change of them. After "still lives here" the form then shows ParishSoft's
+values, which the Family did not choose. So after such a response, the Family's
+latest change of the field decides:
+
+- It was the entered one, or gave the entered value again: the value stands,
+  whatever ParishSoft's values the form shows and the Family leaves.
+- It was to another value: the Family gave the entered value up, so its next
+  answer equal to ParishSoft's value takes it back, also when the form showed
+  that answer. A withdrawal that the move or death closed comes back this way.
+
+**The two rows.**
+
+- The entered change is replaced, so it is history: it stays Entered by hand,
+  gets no refresh check, is never Confirmed and takes no undo. Its row says
+  "Withdrawn by the Family after it was entered."
+- The new change has the Family's last answer, no decision, and the same note
+  with the entered value and what to do, until its own step: "Withdrawn by the
+  Family after it was entered: Yes. Check ParishSoft and correct it if
+  needed." The last sentence is left out once "ParishSoft already holds this
+  value." shows, once the change is Ignored, and when a reviewer gave the
+  entered value again. The page, the downloads, the Family hub and the review
+  wizard show the same note. The Ignore dialog says "If ParishSoft still shows
+  Yes, it stays there." The change is By hand whatever the field, because an
+  update run writes only over the value the Family saw. Its Baseline is
+  ParishSoft's stored value, so it equals the answer. It is replaced, kept and
+  withdrawn by later answers as any change is.
+
+| What happens next | What Staff see on the new change |
+| --- | --- |
+| No refresh yet | To review, with the note. It does not say that ParishSoft already holds the value, and the downloads leave ParishSoft now blank: nobody knows |
+| A refresh that started before the answer reads the old value | The same: it may have read ParishSoft before the entry |
+| A refresh reads the entered value | To review, with the note and ParishSoft now. Not a Conflict, since that value was expected, unless Staff edited the change |
+| A refresh reads the old value | To review, with the note and "ParishSoft already holds this value." |
+| A refresh reads a third value | To review, with the note and ParishSoft now |
+| Staff Accept it | To enter by hand: they put the Family's value back in ParishSoft, mark it, and a refresh confirms it |
+| Staff Ignore it | Ignored: the entered value stands, and the form shows ParishSoft's value |
+| The Family submits the same answer again | No change (rule 1) |
+| The Family answers with the entered value again | An ordinary change To review, which replaces it. Taking that back makes another |
+| A refresh reads the entered value before the Family submits | The form is stale, and on the fresh form the old value is an ordinary change |
+
+A change the parish added and entered is turned down in the same way
+([What the reviewed form shows](#what-the-reviewed-form-shows)). Both rows then
+say "Turned down by the Family after it was entered", since the change was
+never the Family's.
+
+Not covered: a move, a death, a death date and a New Member. A form that takes
+one of these back sends no answer for it, so there is nothing to compare, and
+an entered one is confirmed as before. The mailing address has no ParishSoft
+value to equal. A Member field ParishSoft had no value for is covered, but the
+same blank sent again after a refresh has read the entered value is recorded
+as an ordinary removal To review, which replaces the first row. A value a
+refresh read is forgotten once a later refresh stores another one on the same
+change, or when the Member was gone at that refresh and the change was closed:
+an answer equal to a later value can then make a needless row. A withdrawal
+stored before this rule, with the Member then said to be gone before the next
+answer, stays unrecorded.
+
+`stewardship_census_entry_taken_back_v1` (frozen file 0244) is the one reading
+of an unread entry: `responses/taken_back.py` makes the change from it, the
+derived guard admits the change by it, and Census changes and the Timeline read
+the note from it. The database admits the change and does not require it, so a
+fault here can never refuse a Family's submit.
+
+Rejected: putting the entered change itself back To review, which would give a
+final change two meanings (entered for the old answer, undecided for the new
+one) in every count, guard and undo; and a note on the entered change alone,
+which nobody looking at To review would see.
 
 ### Families see reviewed changes
 
@@ -1279,7 +1385,9 @@ The rules, in order:
    - any other open item becomes **Conflict** and returns to Review,
      keeping its decision visible but not in force, as an approved census
      change does today
-     ([Automatic census review](../reports/spec.md#automatic-census-review)).
+     ([Automatic census review](../reports/spec.md#automatic-census-review)),
+     except an unedited census answer that
+     [took back an entered value](#taken-back-after-it-was-entered).
      The reviewer then decides against R, and R becomes the item's new A.
      (An Updated in ParishSoft item instead goes back to To review:
      [refresh checks](#refresh-checks).)
@@ -1831,7 +1939,8 @@ undone with Back to review, since the amount may have been typed before the
 undo), the new answer does not say ParishSoft holds it at the submit (its
 row says the Family changed its pledge), so Staff see it and can undo the
 entry, and the refresh judges it; rule 3's
-"Withdrawn by the Family after it was entered" note is not shown. Without a
+"Withdrawn by the Family after it was entered" note
+([census](#taken-back-after-it-was-entered)) is not shown. Without a
 recorded amount the pledge is To review, as before. Pledges and funds are
 read-only in ParishSoft's API, so the stream never has Ready to update.
 

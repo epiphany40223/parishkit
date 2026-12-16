@@ -20,6 +20,7 @@ from parishkit.stewardship.reports.census_changes import (
     census_pdf,
     census_xlsx,
     display,
+    export_rows,
     family_answer,
     select,
     shape,
@@ -154,6 +155,122 @@ def test_an_opt_out_shows_parishsofts_beside_the_answer(old, asked):
     assert shape(row(**values, current_value=asked))["already_held"]
     ignored = shape(row(**values, current_value=asked, decision="ignored"))
     assert ignored["now_matches"] and not ignored["already_held"]
+
+
+TAKEN = {
+    "entity_kind": "family",
+    "field": "email_opt_out",
+    "handling": "manual",
+    "baseline_available": True,
+    "baseline_value": False,
+    "submitted_value": False,
+    "current_available": True,
+    "current_value": False,
+    "taken_change": "c",
+    "taken_addition": None,
+    "taken_value": True,
+    "refreshed_since": False,
+}
+WITHDRAWN = "Withdrawn by the Family after it was entered"
+CHANGE = "Check ParishSoft and correct it if needed."
+BIRTH_DATES = ("baseline_value", "submitted_value", "current_value")
+
+
+def test_a_change_that_takes_back_an_entry_names_the_entered_value():
+    """Before a refresh, ParishSoft's stored value says nothing about it (#3281);
+    after one, the row shows that value and says when it is the answer."""
+    waiting = shape(row(**TAKEN))
+    assert waiting["entry_note"] == f"{WITHDRAWN}: Yes. {CHANGE}"
+    assert not waiting["already_held"] and not waiting["now_in_question"]
+    assert (waiting["parishsoft_read"], waiting["parishsoft_now"]) == (False, "")
+    read = TAKEN | {"refreshed_since": True}
+    held = shape(row(**read))
+    assert held["already_held"] and held["now_in_question"]
+    assert (held["entry_note"], held["parishsoft_now"]) == (f"{WITHDRAWN}: Yes.", "No")
+    # A refresh that started before the answer but read the entered value
+    # (``refreshed_since`` False) shows it too.
+    for since in (False, True):
+        kept = shape(row(**TAKEN | {"refreshed_since": since, "current_value": True}))
+        assert not kept["already_held"] and kept["now_in_question"]
+        assert (kept["parishsoft_now"], kept["family_answer"]) == ("Yes", "No")
+        assert kept["entry_note"] == f"{WITHDRAWN}: Yes. {CHANGE}"
+
+
+def test_an_ignored_one_waits_for_a_refresh_to_say_parishsoft_matches():
+    """Ignore keeps the entered value, which ParishSoft's stored one is not."""
+    ignored = TAKEN | {"decision": "ignored"}
+    assert not shape(row(**ignored))["now_matches"]
+    assert shape(row(**ignored | {"refreshed_since": True}))["now_matches"]
+    # Ignore leaves the entered value, so the line asks for nothing.
+    assert shape(row(**ignored))["entry_note"] == f"{WITHDRAWN}: Yes."
+
+
+def test_what_ignore_leaves_in_parishsoft():
+    """Said for the Ignore dialog unless ParishSoft already holds the answer."""
+    keeps = "If ParishSoft still shows Yes, it stays there."
+    assert shape(row(**TAKEN))["ignore_note"] == keeps
+    assert shape(row(**TAKEN | {"refreshed_since": True}))["ignore_note"] == ""
+    assert shape(row())["ignore_note"] == ""
+
+
+@pytest.mark.parametrize(
+    ("values", "expected"),
+    [
+        ({"taken_value": None}, f"{WITHDRAWN}: (blank). {CHANGE}"),
+        ({"taken_value": "Dr."}, f"{WITHDRAWN}: Dr. {CHANGE}"),
+        # A birth date given as Unknown is stored as None.
+        (
+            {"entity_kind": "member", "field": "birth_date", "taken_value": None}
+            | dict.fromkeys(BIRTH_DATES, "1980-01-02"),
+            f"{WITHDRAWN}: Unknown. {CHANGE}",
+        ),
+        (
+            {"taken_change": None, "taken_addition": "a"},
+            f"Turned down by the Family after it was entered: Yes. {CHANGE}",
+        ),
+        ({"decision": "approved"}, f"{WITHDRAWN}: Yes. {CHANGE}"),
+        # A reviewer who gave the entered value again wants it left there.
+        (
+            {"decision": "approved", "admin_value_set": True, "admin_value": True},
+            f"{WITHDRAWN}: Yes.",
+        ),
+        # After its own step the words would seem to be about that step.
+        ({"decision": "approved", "execution": "resolved_external"}, ""),
+        ({"execution": "superseded"}, ""),
+        ({"taken_change": None}, ""),
+        ({"taken_change": None, "withdrawn_entered": True}, f"{WITHDRAWN}."),
+    ],
+)
+def test_the_line_about_a_withdrawn_entry(values, expected):
+    """On the change To review, and on the entered change itself."""
+    assert shape(row(**TAKEN | values))["entry_note"] == expected
+
+
+def test_the_downloads_add_the_line_to_the_stage():
+    """Every format shares these rows; a row with no line keeps its bare stage."""
+    rows = [shape(row(**TAKEN)), shape(row())]
+    lines = list(export_rows({"rows": rows}, ZoneInfo("UTC")))
+    stages = [line[11] for line in lines]
+    assert stages == [f"To review. {WITHDRAWN}: Yes. {CHANGE}", "To review"]
+
+
+def test_the_downloads_leave_parishsoft_now_blank_until_it_is_read_again():
+    """ParishSoft's stored value is from before the entry (#3281), so someone
+    typing from the printed list must not read it as ParishSoft's now. On the
+    entered change too, whose stored value never moves again."""
+    read = TAKEN | {"refreshed_since": True}
+    withdrawn = {"taken_change": None, "withdrawn_entered": True}
+    rows = [
+        TAKEN | {"decision": "approved"},
+        TAKEN | withdrawn | {"submitted_value": True},
+        read,
+        TAKEN | {"current_value": True},
+        TAKEN | {"taken_change": None},
+    ]
+    lines = export_rows(
+        {"rows": [shape(row(**values)) for values in rows]}, ZoneInfo("UTC")
+    )
+    assert [line[7] for line in lines] == ["", "", "No", "Yes", "No"]
 
 
 def test_shape_names_who_and_hides_unread_family_values():

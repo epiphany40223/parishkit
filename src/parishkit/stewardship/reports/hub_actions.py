@@ -106,12 +106,14 @@ def attach(row, items):
     """``row`` with its item's decorated worklist row, if the worklist has it.
 
     The stage is then the worklist row's, so a hub row's chip always names
-    the stage its icons act on (a refresh check's Conflict, for one).
+    the stage its icons act on (a refresh check's Conflict, for one). So is
+    the line about an entered value the Family withdrew (#3281).
     """
     item = items.get(row.item_id) if row and row.item_id else None
     if item is None:
         return row
-    return replace(row, item=item, placement=item["placement"])
+    note = row.note or item.get("entry_note", "")
+    return replace(row, item=item, placement=item["placement"], note=note)
 
 
 def shown(worklist, rows):

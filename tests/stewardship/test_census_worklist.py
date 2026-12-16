@@ -38,6 +38,7 @@ from parishkit.stewardship.responses.comparison import ADDRESS_COMPONENTS
 from parishkit.stewardship.responses.refresh_checks import CheckState
 from parishkit.stewardship.web.review_worklist import (
     BODIES,
+    DECIDE_BODY,
     IGNORE_SEEN,
     INCORRECT_BODIES,
     WORDS,
@@ -300,6 +301,27 @@ def test_ignoring_a_family_field_says_what_the_family_will_see(values, shown):
         icon for icon in worklist.rows[0]["icons"] if icon["action"] == "ignore"
     ]
     assert ignore["body"].endswith(IGNORE_SEEN) is shown
+
+
+def test_ignore_says_what_stays_in_parishsoft():
+    """On an answer that takes back an entered value (#3281), in the dialog of
+    its own row only."""
+    taken = {"taken_change": "c", "taken_value": True, "refreshed_since": False}
+    opted = {"field": "email_opt_out", "handling": "manual", "entity_kind": "family"}
+    opted |= {"baseline_value": False, "submitted_value": False}
+    opted |= {"baseline_available": True, "current_available": True}
+    opted |= {"current_value": False}
+    worklist, html = page([shaped(**opted | taken), shaped(**opted)])
+    bodies = [
+        next(icon["body"] for icon in shown["icons"] if icon["action"] == "ignore")
+        for shown in worklist.rows
+    ]
+    keeps = "If ParishSoft still shows Yes, it stays there."
+    assert bodies == [
+        f"{DECIDE_BODY} {keeps} {IGNORE_SEEN}",
+        f"{DECIDE_BODY} {IGNORE_SEEN}",
+    ]
+    assert html.count(keeps) == 1
 
 
 def test_decisions_in_force_show_on_the_icons_and_the_last_decision():

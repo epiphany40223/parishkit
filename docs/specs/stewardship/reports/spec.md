@@ -1818,7 +1818,9 @@ at its response's submission time, listed just after that response's
 - **Asked for a census change**, with Details naming the field and whom it
   is about as a census [review line](#timeline-review-lines) does ("Email
   address for Smith, Anne", "Home address for the Family", "New Member:
-  Smith, Anne");
+  Smith, Anne"). An answer that
+  [took back an entered value](../review-pipeline/spec.md#taken-back-after-it-was-entered)
+  says so after that, without the value;
 - **Asked for a Ministry change**, with Details naming Join or Leave, the
   Ministry and the Member ("Join Altar Servers for Smith, Anne").
 
@@ -3501,9 +3503,11 @@ badge), with its Family DUID on the line under it, then:
   Family answered; blank where no verified ParishSoft read exists for the
   field, today the mailing address, or ParishSoft has no value; a home
   address with no country, since ParishSoft gives none), **Family's answer**,
-  **Reviewer's value** (an Edit's value), **ParishSoft now** (on Conflict
-  rows only), **Stage** (with the decision behind it, an earlier decision a
-  Conflict holds but that is not in force, and a failed update), **Submitted**
+  **Reviewer's value** (an Edit's value), **ParishSoft now** (on rows whose
+  value is in question, such as a Conflict), **Stage** (with the decision
+  behind it, an earlier decision a Conflict holds but that is not in force, a
+  failed update, and the note on a value the Family
+  [took back after it was entered](../review-pipeline/spec.md#taken-back-after-it-was-entered)), **Submitted**
   and **Last decision** (who, when and the note of the latest review or
   mark), then the row's action icons, sharing cells as the
   [review work tables](../ui-conventions/spec.md#review-work-tables) do.
@@ -3569,8 +3573,12 @@ living Member of its Family; blank otherwise,
 [#1752](https://github.com/epiphany40223/parishkit/issues/1752)), Member
 DUID worded as on the page (the DUID, "New Member", or blank for a
 household change), What
-changed, ParishSoft now, Family's answer, Reviewer's value, How it reaches
-ParishSoft, Stage (the page's stage word), Submitted, then Recorded by,
+changed, ParishSoft now (blank where ParishSoft's value is not known, also on
+a value the Family
+[took back after it was entered](../review-pipeline/spec.md#taken-back-after-it-was-entered)
+until a refresh has read ParishSoft since), Family's answer, Reviewer's value,
+How it reaches ParishSoft, Stage (the page's stage word, then that value's
+note), Submitted, then Recorded by,
 Recorded at and Note, the latest review or mark
 ([#932](https://github.com/epiphany40223/parishkit/issues/932),
 [#528](https://github.com/epiphany40223/parishkit/issues/528)). Until

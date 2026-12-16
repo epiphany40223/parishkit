@@ -5004,6 +5004,7 @@ DECLARE
     expected_submitted jsonb;
     expected_handling text;
     active_base boolean;
+    takes_back boolean;
 BEGIN
     IF TG_OP='DELETE' THEN
         SELECT * INTO response FROM public.stewardship_submission WHERE id=OLD.submission_id;
@@ -5071,6 +5072,19 @@ BEGIN
                     response.validation_source_id,response.family_id,NEW.entity_key,NEW.field);
             ELSE
                 RAISE EXCEPTION 'Proposal field has no admitted response owner' USING ERRCODE='23514';
+            END IF;
+            -- An answer set back to ParishSoft's value over one Staff entered
+            -- there since it was read (#3281): ParishSoft may hold the entered
+            -- value by now, so the answer is a change To review, not an
+            -- unchanged value (below). It is By hand, as the entry was.
+            -- responses/proposals.py makes the same row.
+            takes_back := source_field->'available'='true'::jsonb
+                AND public.stewardship_response_comparison_v1(NEW.field,expected_submitted)
+                    IS NOT DISTINCT FROM public.stewardship_response_comparison_v1(NEW.field,source_field->'value')
+                AND EXISTS (SELECT 1 FROM public.stewardship_census_entry_taken_back_v1(
+                    response.id,NEW.entity_kind,NEW.entity_key,NEW.field));
+            IF takes_back THEN
+                expected_handling := 'manual';
             END IF;
             IF coalesce(NEW.submitted_value,'null'::jsonb) IS DISTINCT FROM expected_submitted
                 OR NEW.actor_id IS DISTINCT FROM response.family_id
@@ -5219,6 +5233,8 @@ BEGIN
                          WHERE step.addition_id=addition.id AND step.action='withdrawn')
                      AND public.stewardship_response_comparison_v1(NEW.field,addition.value)
                          IS DISTINCT FROM submitted_key))
+               -- And except an answer that takes back an entered one (above).
+               AND NOT coalesce(takes_back,false)
             THEN
                 RAISE EXCEPTION 'Unchanged values cannot create actionable proposals' USING ERRCODE='23514';
             END IF;

@@ -764,6 +764,9 @@ FROZEN = {
     "0243_email_opt_out_prefill.sql": (
         "880d692bb7bc1ada88deb77eb5d5baaa4a25f7aca04ec87e9a3856db70fe9c8a"
     ),
+    "0244_census_taken_back.sql": (
+        "d0a496c1c9c09b75ef361dec5b62acb11285b3a13ecb2f0f4c84cb507e191466"
+    ),
 }
 
 
