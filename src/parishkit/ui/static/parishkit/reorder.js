@@ -5,7 +5,8 @@
  * <script src defer>, beside reorder.css. The markup is the interface
  * (docs/specs/ui-conventions/spec.md, Family components): a list with
  * data-reorder, its rows with data-reorder-item, and in each row that may
- * move a handle with data-reorder-handle.
+ * move a handle with data-reorder-handle. A row that must stay last has
+ * data-reorder-last and no handle: no drop and no move() goes past it.
  *
  * Dragging is an extra for a mouse or a pen. Each row must also have a
  * control that moves it by keyboard, touch or a single press (a Position
@@ -40,6 +41,11 @@
     return Array.from(list.children).filter((row) => row.matches("[data-reorder-item]") && !row.hidden);
   }
 
+  /** Whether ``row`` stays last in its list, so that no other goes after it. */
+  function staysLast(row) {
+    return row.hasAttribute("data-reorder-last");
+  }
+
   /** The element whose scrolling moves ``node``: the nearest that scrolls, else the page. */
   function scrollerOf(node) {
     for (let at = node.parentElement; at && at !== document.body; at = at.parentElement) {
@@ -50,12 +56,17 @@
 
   /**
    * Moves ``row`` before ``before`` (a child of its list), or to the end with
-   * null. Moving an element takes focus from what is in it, so a row that
-   * holds focus stays where it is and the rows between move past it: the
-   * order is the same and focus, with its caret, is never lost.
+   * null; a row that stays last is the end, and stays after it. Moving an
+   * element takes focus from what is in it, so a row that holds focus stays
+   * where it is and the rows between move past it: the order is the same and
+   * focus, with its caret, is never lost.
    */
   function move(row, before) {
     const list = row.parentElement;
+    const last = rowsOf(list).find(staysLast);
+    if (last && !(before && before.compareDocumentPosition(last) & Node.DOCUMENT_POSITION_FOLLOWING)) {
+      before = last;
+    }
     if (before === row) return;
     if (!row.contains(document.activeElement)) {
       list.insertBefore(row, before);
@@ -76,13 +87,15 @@
 
   /**
    * Works out where a drop would put the row, from the pointer's height
-   * against the middle of each other row, and draws the line there. A drop
-   * that would change nothing draws none.
+   * against the middle of each other row, and draws the line there: at the
+   * lowest, before a row that stays last. A drop that would change nothing
+   * draws none.
    */
   function aim() {
     const rows = rowsOf(drag.list);
     const others = rows.filter((row) => row !== drag.item);
     const next = others.find((row) => {
+      if (staysLast(row)) return true;
       const box = row.getBoundingClientRect();
       return drag.y < box.top + box.height / 2;
     });
