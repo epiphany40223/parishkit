@@ -17,7 +17,14 @@ from .effective import (
 from .inputs import FieldInput
 from .merge import KnownValue, MergeState, PriorChange, merge_value
 from .models import ProposedChange
-from .taken_back import entries_taken_back
+from .taken_back import (
+    NO_REPORT,
+    entries_taken_back,
+    reports_taken_back,
+    says_no_report,
+    still_taken_back,
+    takes_report_back,
+)
 
 # Terminal Member requests, whose latest row outlives later responses.
 TERMINAL_FIELDS = frozenset({"moved_household", "deceased_status", "death_date"})
@@ -164,6 +171,9 @@ def derive_proposals(submission, validated):
     # Omitted ordinary edits are withdrawn, but source scope changes alone
     # must not discard independent household-status or death-date requests.
     for old in previous.values():
+        if still_taken_back(old, submission.answers):
+            # Still not reported, so it stays as it is (#3292).
+            continue
         if old.entity_kind == "member" and old.field in {
             "moved_household",
             "deceased_status",
@@ -268,6 +278,11 @@ def _derive_reviewed(submission, validated):
        value Staff entered since ParishSoft was read makes it a change To
        review (``taken_back``, #3281);
     4. new: a change To review.
+
+    A report (a Member moved or deceased, a death date, a New Member) that the
+    form showed and the response leaves out has no answer to compare. It is
+    withdrawn as rule 3 says, and is a change To review when Staff entered it
+    (``_take_reports_back``, #3292).
 
     A field whose form showed a change the parish added (#2008) is left as
     shown when the answer is the added value: no row, and the addition and
@@ -394,7 +409,96 @@ def _derive_reviewed(submission, validated):
     hidden = {
         identity for identity, entry in entries.items() if entry["shown"] == "baseline"
     }
+    previous = {
+        identity: old
+        for identity, old in previous.items()
+        if not _edited_date_stays(old, identity, entries)
+    }
+    created += _take_reports_back(submission, validated, previous)
+    # With a date Staff ignored the form shows ParishSoft's. A death sent with a
+    # blank date then removes that one: the change is withdrawn, not left as
+    # shown, which the submission check would refuse (#3292).
+    hidden -= {
+        identity
+        for identity in hidden
+        if identity[2] == "death_date"
+        and "death_date" in submission.answers["members"].get(identity[1], {})
+        and shown_sources.get(identity, KnownValue(False)).value
+    }
+    # A form that showed the death showed its date with it, so no date is the
+    # Family's answer, not a date the form could not ask about (#3292).
+    resolved_semantics -= {
+        key for (_, key, name) in entries.keys() - hidden if name == "deceased_status"
+    }
     _withdraw_unanswered(submission, previous, hidden, resolved_semantics)
+    return created
+
+
+def _edited_date_stays(old, identity, entries):
+    """Whether a removed death date that Staff then gave another date (Edit)
+    stays as it is, under a response that gives no date (#3292).
+
+    It does, as any decision stands on an item left as shown, unless the form
+    showed the Family that date, which it does only with the death: then the
+    response removes it. ``entries`` are the form's census entries, by identity.
+    """
+    from parishkit.stewardship.pipeline import Shown
+
+    entity, key, name = identity
+    if (
+        name != "death_date"
+        or old.execution in CLOSED_EXECUTIONS
+        or takes_report_back(old)
+        or not says_no_report(entity, name, old.submitted_value)
+    ):
+        return False
+    date, death = entries.get(identity), entries.get((entity, key, "deceased_status"))
+    return not (
+        date
+        and date["shown"] == Shown.REVIEWER
+        and death
+        and death["shown"] != Shown.BASELINE
+    )
+
+
+def _take_reports_back(submission, validated, previous):
+    """Make the change of each entered report the response takes back (#3292).
+
+    ``previous`` are the Family's earlier changes the response does not answer.
+    Each change made here takes its own out of it and replaces it, if it is open
+    still: the census guard (frozen file 0245) admits it only for a report that
+    Staff entered. It is By hand, as the entry was. A report nobody entered makes
+    none and is withdrawn with the others.
+    """
+    sources = {
+        (field.entity, str(field.identity), field.field): field.source
+        for field in validated.current.fields
+    }
+    created = []
+    for identity in reports_taken_back(submission, previous):
+        entity, key, name = identity
+        source = sources.get(identity, KnownValue(False))
+        new = ProposedChange.objects.create(
+            submission=submission,
+            entity_kind=entity,
+            entity_key=key,
+            field=name,
+            baseline_available=source.available,
+            baseline_value=source.value,
+            submitted_value=NO_REPORT[entity, name],
+            current_available=source.available,
+            current_value=source.value,
+            current_source_id=validated.validation_snapshot_id,
+            handling=Handling.MANUAL.value,
+            execution="pending",
+            actor_id=submission.family_id,
+        )
+        created.append(new)
+        old = previous.pop(identity)
+        if old.execution not in CLOSED_EXECUTIONS:
+            ProposedChange.objects.filter(pk=old.pk).update(
+                execution="superseded", superseded_by=new, version=F("version") + 1
+            )
     return created
 
 
@@ -407,11 +511,18 @@ def _withdraw_unanswered(submission, previous, hidden, resolved_semantics):
     baseline by leaving them out (an Ignored New Member, an Ignored move
     or death shown as ParishSoft has the Member): their absence is rule 1,
     so they stay Ignored. ``resolved_semantics`` are the Members whose
-    deceased request is already resolved, whose separate death date work
-    an answer without a date keeps.
+    deceased request is already resolved and whom the form did not show as
+    deceased, whose separate death date work
+    an answer without a date keeps. A change that took an entered report back
+    stays too, while the Family does not give the report (#3292), but not a
+    move's once it reports a death (``still_taken_back``).
     """
     for identity, old in previous.items():
-        if identity in hidden or old.execution in CLOSED_EXECUTIONS:
+        if (
+            old.execution in CLOSED_EXECUTIONS
+            or still_taken_back(old, submission.answers)
+            or (identity in hidden and not takes_report_back(old))
+        ):
             continue
         if old.entity_kind == "member" and old.field in TERMINAL_FIELDS:
             answer = submission.answers["members"].get(old.entity_key)

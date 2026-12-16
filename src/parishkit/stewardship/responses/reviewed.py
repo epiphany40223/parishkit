@@ -41,6 +41,7 @@ from .member_census import MEMBER_FIELDS
 from .member_requests import REQUEST_FIELDS
 from .merge import EffectiveValue, KnownValue, MergeState
 from .models import CensusAddition, ProposalReview, ProposedChange
+from .taken_back import NO_REPORT, takes_report_back
 
 CENSUS = Stream.CENSUS.value
 MINISTRY = Stream.MINISTRY.value
@@ -137,6 +138,8 @@ def census_entries(inputs, prior, family=None):
     An Ignored item shows the baseline where the form shows it as an answer
     (a Member's field, request or New Member, or the home address or email
     opt-out ParishSoft has, #3257, #3273), else the Family's own answer.
+    So does a change that took an entered report back (#3292): the Member as
+    ParishSoft has them, and no New Member.
     With ``family`` (the ``FamilyCampaign``), a field with a standing change
     the parish added has one more entry (``parish_entries``).
     """
@@ -198,6 +201,8 @@ def census_entries(inputs, prior, family=None):
         if found is None:
             continue
         shown, decision = found.shown, None
+        if takes_report_back(row):
+            shown = Shown.BASELINE
         if shown is Shown.REVIEWER:
             review = edit_review(row)
             # A reviewer's value with no review row behind it cannot be read
@@ -385,13 +390,16 @@ def left_as_shown(entry, row, review, source, answer):
 
     An item the form did not show (``census_shown`` ``ABSENT``) is left as
     shown by an absent answer, or, for a Member's move or death request
-    shown as ParishSoft has the Member, by the baseline's own answer.
+    shown as ParishSoft has the Member, by the baseline's own answer. But a
+    death date the Family took back was drawn blank unless Staff ignored that
+    (``census_draw``), so a date, even ParishSoft's, is a new answer (#3292).
     """
     shown = census_shown(entry, row, review, source)
     kind = KINDS[census_key(entry)[0], entry["field"]]
     if shown is ABSENT:
         return answer is ABSENT or (
             entry["entity"] == "member"
+            and (row.decision == "ignored" or not takes_report_back(row))
             and source.available
             and same(kind, answer, source.value)
         )
@@ -406,7 +414,9 @@ def census_draw(field, entry, row, review):
     form, so its change and conflict markers are today's (none when
     Ignored); a reviewer's value, and a change the parish added (``row`` is
     then the ``CensusAddition``), is marked changed when it differs from
-    the baseline; a baseline is never marked.
+    the baseline; a baseline is never marked. A death date the Family took back
+    (#3292) is drawn blank, whatever ParishSoft has by now, unless Staff ignored
+    that and the date stands.
     """
     from .merge import PriorChange, merge_value
 
@@ -466,6 +476,9 @@ def census_draw(field, entry, row, review):
             changed,
             False,
         )
+    if row is not None and takes_report_back(row) and row.decision != "ignored":
+        blank = KnownValue(True, NO_REPORT[field.entity, field.field])
+        return EffectiveValue(blank, MergeState.CURRENT, False, False)
     return merge_value(field.kind, field.source)
 
 

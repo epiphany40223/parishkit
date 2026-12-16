@@ -646,6 +646,7 @@ sections:
     "Resubmission before the reviewed form": [FAM-06, DAT-08]
     "Family resubmission": [FAM-06, DAT-08]
     "Taken back after it was entered": [FAM-06, DAT-08, RPT-08]
+    "Reports taken back after they were entered": [FAM-06, DAT-08, RPT-08]
     "Families see reviewed changes": [DOM-01, FAM-06]
     "Reviewed Family form": [FAM-06, DAT-06]
     "What the reviewed form shows": [FAM-06, FAM-05]

@@ -1706,7 +1706,11 @@ none, even with the same answer as the change it replaced (#2028). **Details** n
 
 - a census change: the field and whom it is about ("Email address for Smith, Anne",
   "Home address for the Family"), the Member named as the Family answered,
-  else as ParishSoft has them;
+  else as ParishSoft has them. A change that took back a
+  [report about a Member](../review-pipeline/spec.md#reports-taken-back-after-they-were-entered)
+  says so on every line ("Deceased (taken back by the Family) for Smith, Anne",
+  "New Member (removed by the Family): Smith, Anne"), since the report's own
+  lines have the same steps;
 - a Ministry request: Join or Leave, the Ministry and the Member, and a
   decided request's outcome in Ministry requests' words;
 - Additional information: "Additional information";
@@ -3512,7 +3516,8 @@ badge), with its Family DUID on the line under it, then:
   value is in question, such as a Conflict), **Stage** (with the decision
   behind it, an earlier decision a Conflict holds but that is not in force, a
   failed update, and the note on a value the Family
-  [took back after it was entered](../review-pipeline/spec.md#taken-back-after-it-was-entered)), **Submitted**
+  [took back after it was entered](../review-pipeline/spec.md#taken-back-after-it-was-entered),
+  or a [report](../review-pipeline/spec.md#reports-taken-back-after-they-were-entered)), **Submitted**
   and **Last decision** (who, when and the note of the latest review or
   mark), then the row's action icons, sharing cells as the
   [review work tables](../ui-conventions/spec.md#review-work-tables) do.
@@ -3580,7 +3585,8 @@ DUID worded as on the page (the DUID, "New Member", or blank for a
 household change), What
 changed, ParishSoft now (blank where ParishSoft's value is not known, also on
 a value the Family
-[took back after it was entered](../review-pipeline/spec.md#taken-back-after-it-was-entered)
+[took back after it was entered](../review-pipeline/spec.md#taken-back-after-it-was-entered),
+or a [report](../review-pipeline/spec.md#reports-taken-back-after-they-were-entered),
 until a refresh has read ParishSoft since), Family's answer, Reviewer's value,
 How it reaches ParishSoft, Stage (the page's stage word, then that value's
 note), Submitted, then Recorded by,

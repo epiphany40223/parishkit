@@ -22,7 +22,6 @@ from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.responses.census_review import (
     BulkStale,
     InvalidEdit,
-    decide_census_changes,
 )
 from parishkit.stewardship.responses.models import (
     ProposalResolution,
@@ -33,6 +32,11 @@ from parishkit.stewardship.responses.models import (
 from ..census_factory import address
 from ..policy_factory import address as rule
 from .campaign_builders import change
+from .census_decisions import (  # noqa: F401 (other tests import mark here)
+    decide,
+    fresh,
+    mark,
+)
 from .response_builders import (
     activate_response_service,
     answers_for,
@@ -44,7 +48,6 @@ from .role_grants import web_login
 from .task_logins import task_login
 from .test_census_conflict_postgresql import conflicted
 from .test_census_resolution_postgresql import leader
-from .test_census_review_postgresql import fresh
 from .test_policy_postgresql import user
 from .test_publication_plans_postgresql import owner
 from .test_publication_worker_postgresql import _replaced
@@ -86,48 +89,6 @@ def prepared(harness):
     )
     rows = {row.field: row for row in ProposedChange.objects.all()}
     return harness, admin.pk, user("staff@example.org").pk, rows
-
-
-def decide(harness, actor, rows, action, *, note="", value=None, bulk=None, key=None):
-    """One worklist decision through the service on the restricted web login."""
-    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
-        return decide_census_changes(
-            harness.service.store,
-            actor,
-            action,
-            {row.pk: row.version for row in rows},
-            note=note,
-            request_key=key or uuid4(),
-            bulk=len(rows) > 1 if bulk is None else bulk,
-            value=value,
-        )
-
-
-def mark(harness, actor, rows, *, note="", key=None, **options):
-    """Entered by hand on ``rows``, accepting each still To review first.
-
-    Entered by hand follows an Accept (strict phase order, #1890): the old
-    one-step mark of a To review By hand change is refused, so a test that
-    only needs a change marked accepts it first, as Staff now do. A change
-    already accepted, or Entered by hand (marked again over Entered
-    incorrectly), is marked as it is. Returns the mark's result.
-    """
-    waiting = [
-        fresh(row)
-        for row in rows
-        if fresh(row).decision == "unreviewed" and fresh(row).execution == "pending"
-    ]
-    if waiting:
-        decide(harness, actor, waiting, "accept")
-    return decide(
-        harness,
-        actor,
-        [fresh(row) for row in rows],
-        "entered_by_hand",
-        note=note,
-        key=key,
-        **options,
-    )
 
 
 def state(row):

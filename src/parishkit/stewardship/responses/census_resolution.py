@@ -103,7 +103,12 @@ def member_id(proposal, raw):
     text = (raw or "").strip()
     if not text:
         return None
-    if proposal.entity_kind != "proposed_member" or proposal.field != "new_member":
+    if (
+        proposal.entity_kind != "proposed_member"
+        or proposal.field != "new_member"
+        # One the Family took back (#3292) names nobody to look for.
+        or proposal.submitted_value is None
+    ):
         raise ValueError("Only a New Member takes a ParishSoft Member DUID.")
     # A New Member already entered is having its ID corrected (#1773).
     correcting = proposal.execution == "resolved_external"
@@ -172,6 +177,7 @@ def member_correctable(proposal):
     if (
         proposal.entity_kind != "proposed_member"
         or proposal.field != "new_member"
+        or proposal.submitted_value is None
         or proposal.execution != "resolved_external"
         or replaced(proposal)
     ):

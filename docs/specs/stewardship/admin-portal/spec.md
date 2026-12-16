@@ -12042,7 +12042,13 @@ longer does; and each Member the Family added. The tabs are in
 whatever their marks, with the added Members last in the order added
 (#3259). A current Member who is a Member the Family added, because staff
 marked that addition Entered by hand with the Member's ParishSoft Member DUID
-(#1749), is not a second tab: the New Member tab stands for them (#2321). A Member's tab is
+(#1749), is not a second tab: the New Member tab stands for them (#2321). A
+Member the Family added and
+[took back after that](../review-pipeline/spec.md#reports-taken-back-after-they-were-entered)
+keeps a New Member tab, named from the Family's last answer for them, with only
+the change that waits for review (#3292). While ParishSoft still lists them by
+that Member DUID they get no Joined in ParishSoft tab either; once the Family
+answers for them as a current Member, that answer has a tab of its own. A Member's tab is
 labelled with the Member's name, "Last, first"
 ([Family and Member names](../ui-conventions/spec.md#family-and-member-names)),
 from the Family's answer, else the ParishSoft record the Family answered

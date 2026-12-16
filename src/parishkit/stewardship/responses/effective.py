@@ -271,6 +271,8 @@ def effective_household(member_duids, submission):
         entity == "proposed_member"
         and field == "new_member"
         and row.execution not in inactive
+        # Not one that says the Family took its New Member back (#3292).
+        and row.submitted_value is not None
         for (entity, _, field), row in proposals.items()
     )
     members = frozenset(map(str, member_duids))
