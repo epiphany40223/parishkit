@@ -2688,12 +2688,33 @@ required for this review. Missing/expired or mismatched baseline references
 cannot be accepted; they require a fresh authorized form instead. Loading the
 form again in the same session replaces the session's earlier open baseline,
 and a deploy that changes the form schema or projection version invalidates
-it. A release that changes what the form's definition takes from the code, such
-as a field's label, choices or whether it is required, therefore raises the
-projection version; without that, an open form's stored digests cannot be
-rebuilt and its submission fails. After such a refusal the tab fetches a fresh
-authorized form itself and follows the same review path, so its unsaved edits
-survive.
+it. After such a refusal the tab fetches a fresh authorized form itself and
+follows the same review path, so its unsaved edits survive.
+
+A form whose definition has changed under it is out of date in the same way,
+even when the release did not raise the projection version
+([#3265](https://github.com/epiphany40223/parishkit/issues/3265)). The
+definition digest covers what the form takes from the code (the telephone
+library's version, the version of the comparison rules, and each field's label,
+choices, limit and whether it is required) as well as the campaign's
+configuration, so a release that only upgrades that library changes it. Submit
+rebuilds the form's inputs from its own retained snapshot and configuration and
+compares both stored digests. The projection digest includes the definition
+digest, so a real change of definition moves both: Submit answers 409
+`reload_required`, stores nothing, and leaves the baseline open until the fresh
+form replaces it. Retained inputs the new release can no longer read are out of
+date too.
+
+A release that reads or compares values differently under an unchanged
+definition must still raise a version: the comparison version, which is part of
+the definition, for a comparison rule, and the projection version for anything
+else. A unit test pins the projection of fixed inputs to both versions. One
+digest that differs alone is a fault, either in the stored baseline or in a
+release that raised neither version, and stays an internal error that stores
+nothing.
+
+A response accepted before the upgrade is not affected: its session ended with
+it, so a retry gets the signed-out answer, not a reload.
 
 Under the shared source-promotion and Family submission locks, repeat the
 effective-version comparison, relevant-source comparison, complete validation,

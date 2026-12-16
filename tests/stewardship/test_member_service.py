@@ -109,16 +109,16 @@ PINNED = {
 
 
 def test_definition_digest_is_pinned_across_the_talent_retirement():
-    """The digests equal those computed before #970 for the same configuration.
+    """The digests of a fixed configuration, unchanged by #970.
 
     A Family's open form holds its definition digest; if a later change to
     configured_talent_options (or the digest) altered it for an unchanged
-    configuration, that Family's submission would be refused as
-    unverifiable. Change these values only with a deliberate form-definition
-    change.
+    configuration, that Family's form would reload for nothing. Change these
+    values only with a deliberate form-definition change. #3265 was one: the
+    comparison version joined the definition, so raising it changes them too.
     """
     assert definition_digest(PINNED) == (
-        "fa0c1d0de638b21f2475290c888fcc9207965feb63419e4b0395f17957944b8d"
+        "a8f53ce86242eaf319a90d4130a0eeb6ff6065558bf0c4a1e5db67a5f177b2b2"
     )
     edited = PINNED | {
         "talent_options": [
@@ -130,7 +130,7 @@ def test_definition_digest_is_pinned_across_the_talent_retirement():
         ]
     }
     assert definition_digest(edited) == (
-        "a57514d5dd9e2f402ccb2919c38d8cbe32b4156c5956f0c80c050735bea13b63"
+        "05849f560da8be51dc9bae35fd2fd62bedbfecf90a2c7f8133965b8b60c3ca12"
     )
 
 
