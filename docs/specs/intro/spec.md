@@ -773,8 +773,13 @@ is the pull request's title. Therefore:
   whose title the block would then replace.
 - **Never write either marker's name in a description's prose.** Release
   Please takes whatever follows the first mention as the block.
-- A change can appear more than once in a changelog: by its pull request and
-  by its commits.
+- **A change can appear twice in a changelog**, by its pull request's merge
+  commit and by its own commit. That is accepted (#3309): Release Please has
+  no setting that leaves out either one. Never avoid it with an empty merge
+  commit body. The repository's default merge message must stay the pull
+  request's title (`merge_commit_message`: `PR_TITLE`): without it,
+  Stewardship `1.50.0` would have lost three of the six pull requests it
+  lists, whose commits were older than `1.49.0`.
 
 `ci.yml`'s `commits` job holds every pull request to these rules
 (`tools/ci/release_please.py title`), and
