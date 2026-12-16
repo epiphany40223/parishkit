@@ -31,6 +31,7 @@ from parishkit.stewardship.responses.models import (
 
 from ..census_factory import address
 from ..test_home_address import ADDRESSES
+from .earlier_guards import definition_before
 from .response_builders import answers_for, load_form, post, response_source
 from .role_grants import web_login
 from .source_builders import prepare, promote
@@ -550,12 +551,13 @@ def before_the_change(monkeypatch):
     from parishkit.stewardship.responses import baselines, inputs, validation
     from parishkit.stewardship.responses.merge import KnownValue
 
+    names = (
+        "stewardship_response_household_source_v1",
+        "stewardship_submission_effects_v1",
+        "stewardship_refresh_census_source_v1",
+    )
     with connection.cursor() as cursor:
-        for name in (
-            "stewardship_response_household_source_v1",
-            "stewardship_submission_effects_v1",
-            "stewardship_refresh_census_source_v1",
-        ):
+        for name in names:
             cursor.execute(older(name))
         cursor.execute(
             "DROP FUNCTION public.stewardship_response_source_address_v1(jsonb)"
@@ -567,7 +569,8 @@ def before_the_change(monkeypatch):
 
     def upgrade():
         """Install 0242 itself and 0243 (#3273), which replaces its household
-        source, then run this release's code."""
+        source, then the newest body of each function a later file replaces
+        again, and run this release's code."""
         done.append(True)
         monkeypatch.undo()
         with transaction.atomic(), connection.cursor() as cursor:
@@ -577,6 +580,8 @@ def before_the_change(monkeypatch):
                     encoding="utf-8"
                 )
             )
+            for name in names:
+                cursor.execute(definition_before("9999", name))
 
     yield upgrade
     if not done:
