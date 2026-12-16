@@ -231,13 +231,18 @@
     document.querySelectorAll("[data-browser-zone-field]").forEach(zoneValidity);
   });
 
-  // An error summary's links move focus to their field. Wired for the page
-  // and again for any summary a refused in-place save swaps in (#562).
+  // An error summary's links move focus to their field, opening the fold it
+  // is in (the content editor's plain text, #3268). Wired for the page and
+  // again for any summary a refused in-place save swaps in (#562).
   const wireSummaryLinks = (root) => {
     root.querySelectorAll('[data-error-summary] a[href^="#"]').forEach((link) => {
       link.addEventListener("click", (event) => {
         const target = document.getElementById(link.hash.slice(1));
-        if (target) { event.preventDefault(); target.focus(); }
+        if (!target) return;
+        event.preventDefault();
+        const fold = target.closest("details:not([open])");
+        if (fold) fold.open = true;
+        target.focus();
       });
     });
   };
@@ -3605,6 +3610,20 @@
     // The safe choice takes focus first.
     dialog.querySelector("[data-confirm-cancel]")?.focus();
   };
+  // A link that replaces what a form holds (the content editor's Reset to
+  // the default text, #3268) asks the same way: data-discard-form names the
+  // form, and data-discard-dialog the dialog that asks while it holds typing.
+  document.addEventListener("click", (event) => {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey
+      || event.shiftKey || event.altKey || !(event.target instanceof Element)) return;
+    const link = event.target.closest("a[href][data-discard-form]");
+    const form = link && document.getElementById(link.dataset.discardForm);
+    const dialog = link && document.getElementById(link.dataset.discardDialog);
+    if (!form || !(dialog instanceof HTMLDialogElement)
+      || !changedNames(form, formState(form, true)).size) return;
+    event.preventDefault();
+    askBeforeDiscard(dialog, link);
+  });
   document.addEventListener("click", (event) => {
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey
       || event.shiftKey || event.altKey || !(event.target instanceof Element)) return;
@@ -9963,7 +9982,7 @@
   // built-in default of the mail type shown (Edit's is fixed; the select is
   // disabled but still holds it). A refused page keeps what was posted. The
   // texts are the server's (data-schedule-email-sources); each is set as a
-  // field value, never as markup. "Generate plain text from HTML" is the
+  // field value, never as markup. "Make the plain text from the email text" is the
   // content editors' panel below, told of every fill by its change event.
   // On New the section shows only once a mail type is chosen (#2022,
   // Mail type first): while none is, it is hidden and the box is unticked,
@@ -10218,10 +10237,12 @@
     });
   });
 
-  // "Generate plain text from HTML": while it is checked the plain-text field
-  // is read-only and shows the server's own generated text for the current
-  // HTML, so the Admin sees exactly what a save stores. "Edit plain text" (or
-  // unchecking the box) keeps that text and makes it editable; typed text is
+  // "Make the plain text from the email text": while it is checked the
+  // plain-text field is read-only and shows the server's own generated text
+  // for the current HTML, so the Admin sees exactly what a save stores.
+  // Unchecking the box, typing in the text, or "Edit plain text" where the
+  // page has one (New and Edit scheduled email) keeps that text and makes it
+  // editable; typed text is
   // never replaced unless the Admin checks the box again. A checked box
   // submits no plain text (it is left out of the form's data), so
   // a slightly stale preview cannot conflict with the server's generation;
@@ -10234,7 +10255,7 @@
     const note = panel.querySelector("[data-generated-note]");
     const unavailable = panel.querySelector("[data-generated-unavailable]");
     const csrf = form?.querySelector('input[name="csrfmiddlewaretoken"]');
-    if (!form || !box || !text || !source || !note || !unavailable || !csrf) return;
+    if (!form || !box || !text || !source || !unavailable || !csrf) return;
     let timer = null;
     let controller = null;
     const refresh = async () => {
@@ -10270,7 +10291,7 @@
       text.readOnly = box.checked;
       // Generated text is not sent, so the change gate does not count it.
       text.toggleAttribute("data-change-ignore", box.checked);
-      note.hidden = !box.checked;
+      if (note) note.hidden = !box.checked;
       if (!box.checked) unavailable.hidden = true;
     };
     const edit = () => {
@@ -10279,18 +10300,7 @@
       text.focus();
     };
     box.addEventListener("change", () => { show(); if (box.checked) refresh(); });
-    const editButton = panel.querySelector("[data-edit-plain-text]");
-    editButton?.addEventListener("click", edit);
-    // While "Remove this selected content" is ticked the generated-text box
-    // and the plain text are greyed (data-enabled-when), so "Edit plain
-    // text" is unavailable with them; unticking gives it back (#563, #750).
-    const clear = form.elements.namedItem("clear");
-    if (editButton && clear instanceof HTMLInputElement) {
-      const lockEdit = () => { editButton.disabled = clear.checked && !clear.disabled; };
-      clear.addEventListener("change", lockEdit);
-      window.addEventListener("pageshow", lockEdit);
-      lockEdit();
-    }
+    panel.querySelector("[data-edit-plain-text]")?.addEventListener("click", edit);
     // Typing into the read-only generated text means "let me edit it".
     text.addEventListener("keydown", (event) => {
       if (!box.checked || event.ctrlKey || event.metaKey || event.altKey) return;

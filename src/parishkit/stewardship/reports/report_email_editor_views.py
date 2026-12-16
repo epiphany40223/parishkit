@@ -129,6 +129,8 @@ CONFIRM_FIELDS = frozenset({"action", "csrfmiddlewaretoken", "preview"})
 # Where an error summary's link for a field leads: a choice group's first
 # choice, or the control that adds to a list.
 ERROR_TARGETS = {
+    # The introduction's HTML is shown as the content editor's writing area.
+    "html": "content-editor-pane",
     "sends": "report-sends_0",
     "as_of": "report-as_of_0",
     "preset": "report-preset_0",

@@ -1,6 +1,7 @@
 /*
  * The HTML content editor (#3268; components/html-content-editor.html): its
- * toolbar, its writing area and the Placeholder list. Linked by the pages
+ * toolbar, its writing area, the Placeholder list, what the text must include
+ * and the two folded copies of it. Linked by the pages
  * that draw it (Pages and emails' editor, New and Edit report email), after
  * stewardship-parts.css, which marks a refused writing area. Specification:
  * docs/specs/stewardship/admin-portal/spec.md, "The content editor".
@@ -109,11 +110,53 @@
 
 /* Not editable just now: while the server's copy of an edited HTML source is
    awaited it fades in place. */
-.editor-sheet[aria-disabled="true"] { background: var(--surface-sunken); color: var(--text-subtle); cursor: not-allowed; }
 [data-visual-content][aria-busy="true"] .editor-sheet { opacity: .55; }
-/* A line for a tool's reason or result, always there (UI-R-011): two on a
-   phone, where its sentences wrap. */
-.editor-status { max-width: none; min-height: 1lh; }
+
+/* ---- Under the sheet ------------------------------------------------------ */
+
+/* What the text must include: each with its mark and its words, "(missing)"
+   included in the room it takes, so nothing moves as it comes and goes
+   (UI-R-011). */
+.editor-needs { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s4); max-width: none; margin: var(--s2) 0 0; color: var(--text-muted); font-size: var(--text-sm); }
+.editor-need { display: inline-flex; align-items: center; gap: var(--s1); }
+.editor-need > .icon { color: var(--success); }
+.editor-need:not([data-missing]) > .icon + .icon, .editor-need[data-missing] > .icon:first-child { display: none; }
+.editor-need[data-missing] > .icon { color: var(--danger); }
+.editor-need-words, .editor-fold-state { display: inline-grid; }
+.editor-need-words > *, .editor-fold-state > * { grid-area: 1 / 1; }
+.editor-need-words > span + span { color: var(--danger); font-weight: 600; }
+.editor-need:not([data-missing]) .editor-need-words > span + span, .editor-need[data-missing] .editor-need-words > span:first-child { visibility: hidden; }
+/* A line for a tool's reason or result, or a refusal, always there
+   (UI-R-011): two on a phone, where its sentences wrap. While the text is
+   refused its words take the line, so a tool's wait until it is fixed. */
+.editor-below { min-height: 1.25rem; margin: var(--s1) 0 0; }
+.editor-below > .errorlist { margin: 0; }
+.editor-status { max-width: none; margin: 0; }
+.editor-below > .errorlist + .editor-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+/* ---- The two copies, folded ------------------------------------------------ */
+
+.editor-fold { border-top: 1px solid var(--border); }
+.editor-fold + .editor-fold { margin-top: 0; }
+.editor-fold > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s2); padding: var(--s3) 0; font-size: var(--text-md); cursor: pointer; list-style: none; }
+.editor-fold > summary::-webkit-details-marker { display: none; }
+.editor-fold > summary > .icon { align-self: center; color: var(--accent-text); transition: transform .15s var(--ease); }
+.editor-fold[open] > summary > .icon { transform: rotate(90deg); }
+.editor-fold > summary strong { color: var(--accent-text); font-weight: 600; }
+.editor-fold-state { color: var(--text-muted); font-size: var(--text-sm); }
+.editor-fold:has(input[type=checkbox]:checked) [data-written], .editor-fold:not(:has(input[type=checkbox]:checked)) [data-made] { visibility: hidden; }
+/* Django's field groups: the box beside its label, each text box the fold's
+   width. The fold's own line names the box, so its label is only heard. */
+.editor-fold-body { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s1) var(--s2); align-items: start; padding: var(--s1) 0 var(--s4) var(--s6); }
+.editor-fold-body > * { grid-column: 1 / -1; margin: 0; }
+.editor-fold-body > input[type=checkbox] { grid-row: 1; grid-column: 1; margin-top: .2rem; }
+.editor-fold-body > label:has(+ input[type=checkbox]) { grid-row: 1; grid-column: 2; font-weight: 400; }
+.editor-fold-body > label:not(:has(+ input[type=checkbox])) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.editor-fold-body textarea { max-width: none; font-family: var(--font-mono); font-size: var(--text-sm); }
+.editor-fold-body textarea[readonly] { background: var(--surface-subtle); }
+.editor-fold-body :is(.help, .helptext) { max-width: 75ch; color: var(--text-muted); font-size: var(--text-sm); }
+.editor-source-status { min-height: 1lh; }
+@media (prefers-reduced-motion: reduce) { .editor-fold > summary > .icon { transition: none; } }
 
 @media (max-width: 40rem) {
   /* Under the shell's top bar, which stays in view there. */
@@ -123,5 +166,6 @@
   .editor-mat { padding: var(--s2); }
   .editor-sheet-email, .editor-sheet-report { padding: 20px 16px; }
   .editor-group + .editor-group:not(.editor-history) { padding: 0; border: 0; }
-  .editor-status { min-height: 2lh; }
+  .editor-below { min-height: 2.5rem; }
+  .editor-fold-body { padding-inline-start: 0; }
 }

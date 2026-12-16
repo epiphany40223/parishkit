@@ -18,8 +18,13 @@ is kept for past campaigns. Schedules that send the email switch to the new
 text. Families who already got it don't get it again, and a
 [stopped send](help:mail-queue#stop) stays stopped.
 
-**Reset to the default text** fills in the default. Nothing changes until you
-apply it.
+**Reset to the default text** fills in the default, asking first if you have
+typed something. Nothing changes until you apply it.
+
+To take an email away, choose Delete this email at the end of its page; on a
+Family page it is Remove this page's text. You see what goes before anything
+changes. An email that a mail schedule sends can't be deleted until the
+schedule sends another.
 
 ## Write the text {#write}
 
@@ -35,7 +40,18 @@ the buttons above it:
 
 The green button in an invitation or reminder is a link to that Family's own
 form. You can change its words, but not its style. If it is lost, choose
-**Placeholder**, then Button to the Family's form.
+**Placeholder**, then Button to the Family's form. Must include, under the
+text, shows whether an invitation or reminder still has the Family's link and
+code.
+
+If Preview changes finds a mistake, the message at the top says which
+placeholder is wrong and what you probably meant. Choose the message to go to
+it.
+
+A few email programs show only plain text. The Plain-text version under the
+text is made for you; untick its box to write your own, and changes to the
+email text then no longer reach it. HTML source is for someone who knows HTML:
+you need it only to add a link or a picture of your own.
 
 These keys work too, with Ctrl (Command on a Mac): B for Bold, I for Italic,
 Z for Undo, Shift and Z for Redo, Shift and 8 for a bulleted list, and Shift

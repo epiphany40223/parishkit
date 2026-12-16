@@ -493,14 +493,29 @@
   prepare();
   let drawn = {text: serialize(), source: source.value};
   const refusalList = () => visual.querySelector("#visual-content-error");
-  const clearRefusal = () => {
-    if (source.hasAttribute("data-field-error")) window.ParishFields.clear(source);
-    if (pane.getAttribute("aria-invalid") !== "true") return;
+  const unmark = () => {
     refusalList()?.remove();
     pane.removeAttribute("aria-invalid");
     pane.setAttribute("aria-describedby", pane.dataset.describedby);
   };
-  const changed = () => form.dispatchEvent(new Event("stewardship:html-changed"));
+  // An edit in either place clears the refusal from both, and its items from
+  // the error summary, which link to the writing area.
+  const clearRefusal = () => {
+    if (source.hasAttribute("data-field-error")) window.ParishFields.clear(source);
+    if (pane.getAttribute("aria-invalid") !== "true") return;
+    window.ParishFields.clear(pane);
+    unmark();
+  };
+  // Whether each thing the text must include is in it, as the server checks
+  // it: anywhere in the HTML, a link's address included.
+  const needs = () => visual.querySelectorAll("[data-editor-need]").forEach((node) => {
+    const name = new RegExp(`\\{\\{\\s*${node.dataset.editorNeed}\\s*\\}\\}`);
+    node.toggleAttribute("data-missing", !name.test(source.value));
+  });
+  const changed = () => {
+    needs();
+    form.dispatchEvent(new Event("stewardship:html-changed"));
+  };
   const write = () => {
     const text = serialize();
     source.value = text === drawn.text ? drawn.source : text;
@@ -1202,8 +1217,6 @@
   const tools = [...toolbar.querySelectorAll("[data-editor-tool]")];
   const tool = (name) => tools.find((button) => button.dataset.editorTool === name);
   const busy = () => visual.getAttribute("aria-busy") === "true";
-  const clear = form.elements.namedItem("clear");
-  const removing = () => clear instanceof HTMLInputElement && clear.checked && !clear.disabled;
   const locked = () => pane.getAttribute("contenteditable") === "false";
   // An unavailable tool keeps its place and its focus, with its reason as
   // its description; pressing it says the reason on the status line
@@ -1311,11 +1324,17 @@
   const menu = toolbar.querySelector("[data-editor-menu]");
   const entries = [...menu.querySelectorAll("[role=menuitem]")];
   const opener = tool("placeholder");
+  // The entry the reader is at is the list's one Tab stop, as a tool is the
+  // toolbar's.
+  const goTo = (entry) => {
+    entries.forEach((node) => { node.tabIndex = node === entry ? 0 : -1; });
+    entry?.focus();
+  };
   function openMenu() {
     menu.hidden = false;
     opener.setAttribute("aria-expanded", "true");
     menu.scrollTop = 0;
-    entries[0]?.focus();
+    goTo(entries[0]);
   }
   function closeMenu(back) {
     if (menu.hidden) return;
@@ -1347,7 +1366,7 @@
     const next = to === undefined ? typed : entries[to];
     if (!next) return;
     event.preventDefault();
-    next.focus();
+    goTo(next);
   });
   menu.addEventListener("pointerdown", (event) => event.preventDefault());
   menu.addEventListener("click", (event) => {
@@ -1585,17 +1604,30 @@
   // plain-text panel as "stewardship:source-preview", and the removed markup
   // in plain words, shown as text.
   const csrf = form.querySelector('input[name="csrfmiddlewaretoken"]');
-  const updating = visual.querySelector("[data-visual-updating]");
-  const unavailable = visual.querySelector("[data-visual-unavailable]");
-  const removedNotice = visual.querySelector("[data-visual-removed]");
-  const removedList = visual.querySelector("[data-visual-removed-list]");
+  // Its status line, under the source's own box so nothing typed in moves.
+  const sourceLine = form.querySelector("[data-source-status]");
+  const report = (state, more = "") => {
+    sourceLine.textContent = `${sourceLine.dataset[state]}${more && " "}${more}`;
+  };
   const lock = () => {
-    const held = busy() || removing();
-    pane.contentEditable = held ? "false" : "true";
-    if (removing()) pane.setAttribute("aria-disabled", "true");
-    else pane.removeAttribute("aria-disabled");
+    pane.contentEditable = busy() ? "false" : "true";
     closeMenu(false);
     show();
+  };
+  // Redraw the text above the source's box without moving the box: the page
+  // scrolls by what the text grew or shrank (UI-R-011). The browser's own
+  // scroll anchoring, which Safari lacks, stands aside meanwhile.
+  const redraw = (html) => {
+    const root = document.documentElement;
+    const before = source.getBoundingClientRect().top;
+    root.style.overflowAnchor = "none";
+    pane.innerHTML = html;
+    prepare();
+    paint();
+    window.scrollBy({top: source.getBoundingClientRect().top - before, behavior: "instant"});
+    window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
+      root.style.overflowAnchor = "";
+    }));
   };
   let timer = null;
   let controller = null;
@@ -1621,33 +1653,28 @@
       if (!fresh()) return;
       // Server-sanitized markup only: the same allowlist the stored content
       // passed, so this is as safe as the page's initial render.
-      pane.innerHTML = data.html;
-      prepare();
+      redraw(data.html);
       last = null;
       pending = null;
       drawn = {text: serialize(), source: posted};
-      paint();
       record("");
-      removedList.textContent = data.removed.filter((item) => typeof item === "string").join("; ");
-      removedNotice.hidden = !data.removed.length;
-      unavailable.hidden = true;
-      updating.hidden = true;
+      report(data.removed.length ? "removed" : "matches",
+        data.removed.filter((item) => typeof item === "string").join("; "));
       visual.setAttribute("aria-busy", "false");
       lock();
       relay(data.text);
     } catch (error) {
       if (error.name === "AbortError" || !fresh()) return;
       // Keep the area read-only: it no longer matches the source.
-      updating.hidden = true;
-      unavailable.hidden = false;
+      report("unavailable");
       relay(null);
     }
   };
   source.addEventListener("input", () => {
     clearRefusal();
+    needs();
     visual.setAttribute("aria-busy", "true");
-    updating.hidden = false;
-    unavailable.hidden = true;
+    report("updating");
     lock();
     // Invalidate any request in flight now, not when the next one starts.
     controller?.abort();
@@ -1655,25 +1682,67 @@
     window.clearTimeout(timer);
     timer = window.setTimeout(refresh, 800);
   });
-  if (clear instanceof HTMLInputElement) clear.addEventListener("change", lock);
   window.addEventListener("pageshow", lock);
 
   // A Preview refused for the values (the review dialog, #750) marks the
   // HTML source, which is folded away, so its message is shown here too, as
   // the page draws it on a load (#563), until the next edit.
   form.addEventListener("review-refused", (event) => {
-    const fresh = event.detail?.getElementById?.("visual-content-error");
-    refusalList()?.remove();
-    pane.removeAttribute("aria-invalid");
-    pane.setAttribute("aria-describedby", pane.dataset.describedby);
+    const answer = event.detail;
+    // A refusal of the folded plain text opens it.
+    const text = form.elements.namedItem("text");
+    if (text && answer?.getElementById?.(text.id)?.getAttribute("aria-invalid") === "true") {
+      text.closest("details").open = true;
+    }
+    const fresh = answer?.getElementById?.("visual-content-error");
+    unmark();
     if (!fresh) return;
-    frame.after(document.importNode(fresh, true));
+    visual.querySelector("[data-editor-below]").prepend(document.importNode(fresh, true));
     pane.setAttribute("aria-invalid", "true");
     pane.setAttribute("aria-describedby", `visual-content-error ${pane.dataset.describedby}`);
   });
 
+  // The error summary's link to a refused text goes to the mistake itself:
+  // the placeholder its words name, or the link whose address holds it, is
+  // chosen, ready to be typed over or replaced from the Placeholder list.
+  // Something missing has no place, so the caret goes to the text's end.
+  document.addEventListener("click", (event) => {
+    const link = event.target instanceof Element
+      && event.target.closest(`[data-error-summary] a[href="#${pane.id}"]`);
+    if (!link) return;
+    event.preventDefault();
+    const named = (words) => link.textContent.includes(words.replace(/\s+/g, " "));
+    const wrong = placeholders().find((found) => !found.known
+      && named(found.node.data.slice(found.from, found.to)));
+    const address = [...pane.querySelectorAll("a[href]")].find((node) => (
+      [...node.getAttribute("href").matchAll(PLACEHOLDER)].some(([words]) => named(words))));
+    const range = document.createRange();
+    if (wrong) {
+      range.setStart(wrong.node, wrong.from);
+      range.setEnd(wrong.node, wrong.to);
+    } else if (address) range.selectNodeContents(address);
+    const at = wrong || address ? range : atEnd();
+    pane.focus({preventScroll: true});
+    select(at);
+    ownLine(at.startContainer)?.scrollIntoView({block: "center"});
+  });
+
+  // The email subject's live check says which placeholder is wrong, where its
+  // format rule (web/field_rules.py) can only say that one is.
+  const subject = form.elements.namedItem("subject");
+  if (subject instanceof HTMLInputElement && subject.dataset.missingHint) {
+    const general = subject.dataset.missingHint;
+    const name = () => {
+      const wrong = [...subject.value.matchAll(PLACEHOLDER)].find(([words]) => !isKnown(words));
+      subject.dataset.missingHint = wrong
+        ? `${wrong[0]} isn't a placeholder. Check its spelling, or remove it.` : general;
+    };
+    subject.addEventListener("input", name);
+    name();
+  }
+
   visual.hidden = false;
-  form.querySelector("[data-html-source]").open = false;
+  needs();
   paint();
   lock();
 })();

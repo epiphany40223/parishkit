@@ -2128,9 +2128,9 @@ plain text. Generated
 plain text separates paragraphs with a blank line, starts list items with a
 hyphen (or a number), writes each link as `label: URL`, and drops lines that
 hold only spaces or tabs (such as those left by indented HTML source). While
-"Generate plain text from HTML" is checked, the editor shows the server's
-generated plain text read-only; editing it (or "Edit plain text") unchecks
-the box and keeps the text, a saved revision whose plain text was edited
+"Make the plain text from the email text" is checked, the editor shows the
+server's generated plain text read-only; editing it (or, on New and Edit
+scheduled email, "Edit plain text") unchecks the box and keeps the text, a saved revision whose plain text was edited
 opens unchecked, and the server refuses typed plain text that differs from
 the generated text while the box is checked instead of silently dropping it. Previews and
 setup email tests fill Family placeholders with realistic but plainly

@@ -11,7 +11,6 @@ import pytest
 from django.template.loader import render_to_string
 
 from parishkit.stewardship.accounts.content_forms import (
-    BOUNDED_MESSAGE,
     ContentForm,
     counts_now,
     sample_render,
@@ -98,10 +97,10 @@ def test_a_page_and_a_receipt_refuse_it_at_the_field_by_name(identity):
     form = editor(*identity)
     assert not form.is_valid()
     assert form.errors == {"html": [REFUSED]}
-    # A placeholder nothing documents keeps the general words.
+    # A placeholder that does not exist is named by its own refusal.
     form = editor(*identity, html="<p>{{ nothing }}</p>")
     assert not form.is_valid()
-    assert form.errors == {"html": [BOUNDED_MESSAGE]}
+    assert "{{ nothing }} isn't a placeholder" in form.errors["html"][0]
 
 
 @pytest.mark.parametrize("field", ["subject", "html", "text"])

@@ -1,5 +1,6 @@
 """Safe samples, plain-text generation and independent mail revision references."""
 
+from html import unescape
 from types import SimpleNamespace
 from uuid import UUID
 
@@ -11,6 +12,7 @@ from parishkit.stewardship.accounts.content_forms import (
     PAGE_LABELS,
     ContentForm,
     applicable_slots,
+    family_access_message,
     page_slots,
     revision_patch,
     sample_render,
@@ -116,12 +118,12 @@ def test_family_access_contract_is_enforced_by_the_editor(slot, defect):
     form = ContentForm(payload, kind="email", slot=slot)
     assert not form.is_valid()
     expected = {
-        "html": "The HTML version is missing {{ family_url }}.",
-        "text": "The plain-text version is missing {{ family_url }}.",
+        "html": "This text needs the Family's link ({{ family_url }}).",
+        "text": "This text needs the Family's link ({{ family_url }}).",
         "code_subject": "The email subject contains {{ family_code }}.",
         "link_subject": "The email subject contains {{ family_url }}.",
     }[defect]
-    assert expected in str(form.errors)
+    assert expected in unescape(str(form.errors))
     # Each problem is shown at the field it is about (#563), never above.
     field = "subject" if defect.endswith("_subject") else defect
     assert {error.code for error in form.errors.as_data()[field]} == {"family_access"}
@@ -129,8 +131,8 @@ def test_family_access_contract_is_enforced_by_the_editor(slot, defect):
 
 
 @pytest.mark.parametrize("slot", ["initial", "reminder"])
-def test_generated_text_problem_names_the_generator_and_the_fix(slot):
-    """A placeholder lost only from generated text says how to fix it."""
+def test_a_missing_link_is_said_once_where_it_is_fixed(slot):
+    """Plain text made from the email text lacks what that lacks (#3268)."""
     form = ContentForm(
         fields(
             subject="Invitation",
@@ -143,14 +145,21 @@ def test_generated_text_problem_names_the_generator_and_the_fix(slot):
         slot=slot,
     )
     assert not form.is_valid()
-    # Generated text is fixed in the HTML source, so both are shown there.
-    assert list(form.errors) == ["html"]
-    messages = [str(error.message) for error in form.errors.as_data()["html"]]
-    assert messages[0].startswith("The HTML version is missing {{ family_url }}.")
-    assert messages[1].startswith(
-        "The plain text generated from the HTML version is missing {{ family_url }}."
+    assert form.errors == {
+        "html": [
+            "This text needs the Family's link ({{ family_url }}). Add it where the "
+            "Family should see it."
+        ]
+    }
+
+
+def test_generated_text_problem_names_the_generator_and_the_fix():
+    """A placeholder lost only from generated text says how to fix it."""
+    message = family_access_message("text", "missing", ["family_url"], generated=True)
+    assert message.startswith(
+        "The plain text made from the email text needs the Family's link"
     )
-    assert "uncheck “Generate plain text from HTML”" in messages[1]
+    assert "untick “Make the plain text from the email text”" in message
 
 
 def test_checked_generation_refuses_typed_plain_text_instead_of_dropping_it():
@@ -692,17 +701,7 @@ def test_placeholder_problems_are_shown_at_their_field(kind, changes, field):
     form = ContentForm(payload, kind=kind, slot="welcome" if kind == "page" else None)
     assert not form.is_valid()
     assert list(form.errors) == [field]
-    assert "placeholders" in str(form.errors[field])
-
-
-def test_an_unavailable_removal_is_drawn_disabled_with_its_reason():
-    """The box stays in place, disabled and named by its reason (#563)."""
-    reason = "Nothing is saved here yet, so there is nothing to remove."
-    form = ContentForm(kind="page", slot="welcome", clear_unavailable=reason)
-    box = str(form["clear"])
-    assert " disabled" in box and 'aria-describedby="id_clear_helptext"' in box
-    assert reason in form["clear"].as_field_group()
-    assert " disabled" not in str(ContentForm(kind="page", slot="welcome")["clear"])
+    assert "{{ unknown_name }}" in str(form.errors[field])
 
 
 def test_an_html_source_error_is_shown_at_the_visual_editor_too():
@@ -720,27 +719,22 @@ def test_an_html_source_error_is_shown_at_the_visual_editor_too():
     assert 'aria-describedby="visual-content-error content-editor-status"' in editor
     assert 'aria-invalid="true"' in editor
     error = page[page.index('id="visual-content-error"') :]
-    assert "placeholders" in error[: error.index("</ul>")]
+    assert "{{ unknown_name }}" in error[: error.index("</ul>")]
     valid = ContentForm(fields(), kind="page", slot="welcome")
     assert valid.is_valid()
     shown = render_to_string("stewardship/content-fields.html", {"form": valid})
     assert "visual-content-error" not in shown
 
 
-def test_the_content_is_greyed_and_the_subject_optional_while_removing():
-    """While "Remove this selected content" is ticked the content's fields
-    are greyed in place (data-enabled-when), the banner box excepted, and a
-    removal posted without the greyed (unsent) subject is accepted (#563
-    item 6, #750). An unavailable box needs no marks; without the tick the
-    subject is required as before."""
-    form = ContentForm(kind="email", slot="initial", banner=True)
-    for name in ("subject", "html", "generate_text", "text"):
-        assert 'data-enabled-when="clear!=on"' in str(form[name]), name
-    assert "data-enabled-when" not in str(form["show_banner"])
-    unavailable = ContentForm(kind="email", slot="initial", clear_unavailable="Why.")
-    assert "data-enabled-when" not in str(unavailable["subject"])
+def test_a_removal_posts_nothing_but_itself():
+    """Delete this email has a form of its own (#3268): it needs no subject,
+    while an edit still does, and the fields form never draws the control."""
     removal = ContentForm({"base_digest": "a" * 64, "clear": "on"}, kind="email")
     assert removal.is_valid(), removal.errors
     assert removal.values(campaign_id=UUID(int=1), slot="initial") is None
     edit = ContentForm(fields(), kind="email")
     assert not edit.is_valid() and list(edit.errors) == ["subject"]
+    from django.template.loader import render_to_string
+
+    drawn = render_to_string("stewardship/content-fields.html", {"form": edit})
+    assert 'name="clear"' not in drawn

@@ -42,10 +42,10 @@ _FAMILY = (
     ("pronoun", _("“I” or “We”"), _("by the size of the Family")),
 )
 _ACCESS = (
-    ("family_code", _("Family’s code"), _("ABCDEFGH")),
+    ("family_code", _("Family's code"), _("ABCDEFGH")),
     (
         "family_url",
-        _("Family’s link, written out"),
+        _("Family's link, written out"),
         _("the address that opens their form"),
     ),
     (
@@ -62,7 +62,7 @@ _PARISH = (
     (
         "online_giving_url",
         _("Online giving page"),
-        _("its address, or the website’s if none is set"),
+        _("its address, or the website's if none is set"),
     ),
 )
 _CAMPAIGN = (
@@ -79,8 +79,8 @@ _CAMPAIGN = (
 )
 _FINANCIAL = (
     ("financial_period", _("Commitment period"), _("its first and last day")),
-    ("financial_start", _("Period’s first day"), _("for example January 1, 2055")),
-    ("financial_end", _("Period’s last day"), _("for example December 31, 2055")),
+    ("financial_start", _("Period's first day"), _("for example January 1, 2055")),
+    ("financial_end", _("Period's last day"), _("for example December 31, 2055")),
 )
 _GROUPS = (
     ("family", _("This Family"), _FAMILY + _ACCESS),
@@ -158,8 +158,8 @@ def editor_tools(kind, slot):
         groups=groups,
         known=tuple(sorted(_accepted(kind, slot))),
         needs=(
-            ("family_url", _("Family’s link")),
-            ("family_code", _("Family’s code")),
+            ("family_url", _("Family's link")),
+            ("family_code", _("Family's code")),
         )
         if access
         else (),

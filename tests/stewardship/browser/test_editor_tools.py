@@ -499,7 +499,7 @@ def test_the_button_to_the_form_can_be_put_back(page, component_origin):
     editor = open_editor(page, component_origin, "<p>One</p><ul><li>Two</li></ul>")
     editor.caret("Two")
     editor.press("Placeholder")
-    page.get_by_role("menuitem", name="Button to the Family’s form").click()
+    page.get_by_role("menuitem", name="Button to the Family's form").click()
     assert editor.selected() == "Open your household’s form"
     editor.type("Begin your renewal")
     assert editor.stored() == "<p>One</p><ul><li>Two</li></ul>" + BUTTON
@@ -509,16 +509,16 @@ def test_the_button_to_the_form_can_be_put_back(page, component_origin):
 @pytest.mark.parametrize(
     ("options", "offered", "missing"),
     [
-        ({}, ["Family’s code", "Families who have responded"], []),
+        ({}, ["Family's code", "Families who have responded"], []),
         (
             {"slot": "confirmation"},
             ["Family name", "Sign-in page address"],
-            ["Family’s code", "Button to the", "Families who have responded"],
+            ["Family's code", "Button to the", "Families who have responded"],
         ),
         (
             {"kind": "page", "slot": "welcome"},
             ["Family name", "Parish name", "Commitment period"],
-            ["Family’s code", "Family’s link", "Sign-in page", "Button to the"],
+            ["Family's code", "Family's link", "Sign-in page", "Button to the"],
         ),
         (
             {"kind": "page", "slot": "pre_start"},
@@ -600,7 +600,7 @@ def test_an_edited_source_redraws_the_text_and_undo_goes_back(page, component_or
     """After an HTML source edit the tools work on the new text, and Undo
     takes both back to what they were."""
     editor = open_editor(page, component_origin, LINES)
-    page.locator("[data-html-source] summary").click()
+    page.locator("[data-html-source] > summary").click()
     page.locator('textarea[name="html"]').fill("<p>New <b>words</b></p>")
     has_attribute(editor.tool("Bold"), "aria-disabled", "true")
     has_attribute(page.locator("[data-visual-content]"), "aria-busy", "false")

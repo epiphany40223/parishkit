@@ -1,0 +1,16 @@
+{% load i18n stewardship %}{% comment %}
+The review of Delete this email or Remove this page's text (#3268;
+content_views._preview), drawn in the editor's own review dialog for it
+(content-settings.html, content-remove), in the campaign wizard too. It shows
+the text that goes, as content-review.html shows a changed one, then what is
+left: for a confirmation email the built-in text Families get instead
+(``after``), otherwise one sentence. The accept button says what it does. No
+schedule sends the email, or the server would have refused.
+{% endcomment %}{% if email %}{% blocktranslate asvar done %}{{ label }} deleted.{% endblocktranslate %}{% translate "Delete" as accept %}{% else %}{% blocktranslate asvar done %}{{ label }}: its text was removed.{% endblocktranslate %}{% translate "Remove" as accept %}{% endif %}<div data-review-answer data-review-done="{{ done }}" data-review-accept="{{ accept }}">
+<p>{% if after %}{% translate "Families then get the built-in confirmation, shown last." %}{% elif email %}{% translate "Deleting removes the email from this campaign's email templates. A past campaign still shows the text it actually used." %}{% else %}{% translate "Families will see nothing here. You can start again from the default text at any time." %}{% endif %}</p>
+{% if legend %}{% include 'stewardship/content-sample-legend.html' with marks=legend email=email %}{% endif %}
+{% if counts_now %}<p class="help content-sample-legend">{% include 'stewardship/content-sample-count.html' %}</p>{% endif %}
+<section aria-labelledby="content-remove-current"><h3 id="content-remove-current">{% translate "What goes" %}</h3>{% include 'stewardship/content-sample.html' with sample=before legend=False %}</section>
+{% if after %}<section aria-labelledby="content-remove-left"><h3 id="content-remove-left">{% translate "What Families get instead" %}</h3>{% include 'stewardship/content-sample.html' with sample=after legend=False %}</section>{% endif %}
+{% reviewapply id="content-remove-apply" %}<input type="hidden" name="preview" value="{{ preview }}" data-review-preview>{% endreviewapply %}
+</div>
