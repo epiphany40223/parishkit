@@ -194,7 +194,8 @@ v2 (see `parishsoft.py` loaders):
 `members/contact/list`, `members/workgroup/lookup/list` + `/{id}/list`,
 `ministry/type/list`, `ministry/{id}/minister/list`,
 `offering/{org}/funds`, `offering/pledge/list`,
-`offering/contributiondetail/list`.
+`offering/contributiondetail/list` and, for the registration date alone,
+`offering/{org}/contribution/summary/list`.
 
 **Organization fields and keys that reach several organizations**
 ([#1554](https://github.com/epiphany40223/parishkit/issues/1554)). One API key
@@ -227,17 +228,28 @@ fills these fields for a key that reaches several organizations; that
 assumption to confirm with such a key if one becomes available.
 
 **Family registration date**
-([#3260](https://github.com/epiphany40223/parishkit/issues/3260)). In both
-published documents as fetched on 2026-12-15, no response field is a Family's
-registration date. The Family reads (`families/search`,
-`families/quick-search`, `families/{id}`, and v1's equivalents) return only
-`dateModified`; the `families/search` request can filter by
-`registrationDateFrom` and `registrationDateTo` but does not return the date;
-and Member reads return only a registration status. The one
-candidate is `membership_Date` ("The membership date") in
-`offering/{org}/contribution/summary/list`, a giving report ParishKit does not
-call. Whether it holds the registration date, and for which Families, is
-untested.
+([#3306](https://github.com/epiphany40223/parishkit/issues/3306)). It is
+`membership_Date` in `offering/{org}/contribution/summary/list`: the
+Administrator compared it with ParishSoft's own screens on 2026-12-16, which
+call it the Registration date. The Family reads (`families/search`,
+`families/quick-search`, `families/{id}`, and v1's equivalents) do not return
+it: they return only `dateModified`, and the `families/search` request can
+filter by `registrationDateFrom` and `registrationDateTo` without returning
+the date. Member reads return only a registration status. A live read of one
+parish (2026-12-16, counts only) showed:
+
+- `startRowIndex` is a page number from 1, despite its name, and
+  `maximumRows` takes 500. `recordCount` on every row is the total.
+- There is one row for each Family, 2,719 in 6 pages, with or without a
+  giving filter, so Families that never gave are included.
+- 2,392 rows hold a date, and 1,234 of the 1,273 registered Families do. No
+  date comes as an empty value or as a date starting `0001` or `1900-01-01`.
+- The date is a midnight timestamp with no zone (`1997-01-01T00:00:00`): a
+  calendar date. 49 are January 1, which may stand for the year alone.
+
+Stewardship keeps only the Family DUID and this date of each row
+([background processing](specs/stewardship/background-processing/spec.md#parishsoft-refresh)).
+That a key for another parish gets it too is to be checked there.
 
 Additional v2 capabilities, in priority order:
 
@@ -264,7 +276,8 @@ Additional v2 capabilities, in priority order:
    reporting need.
 4. **`offering/{org}/contribution/summary/list`** — pre-aggregated giving
    summaries. Its totals are `int32`, so cents are lost
-   ([section 7](#7-2024-2026-additions-and-decisions-2087)).
+   ([section 7](#7-2024-2026-additions-and-decisions-2087)); only its
+   registration date is read (above).
 
 ## 5. Recommendation
 
@@ -403,7 +416,7 @@ contacts are the only full-table scans a change filter could replace.
 | Pledges and Contribution Detail (5.0.40, 2025-01-16) | Adopted | `load_pledges`, `load_contribution_details`, `source/giving.py`. |
 | Ministers in a ministry; Families or Members in a WorkGroup (5.0.23/24, 2024-05-08); member WorkGroup lookup (5.0.28.1, 2024-06-10) | Adopted | The roster and lookup loaders. |
 | `offering/{org}/givers` returns every donor Family (5.0.40, fixed in 5.0.41) | Skip | Lifetime totals per Family, with no date or fund filter. |
-| `offering/{org}/contribution/summary/list` | Skip | `totalContributions` and `averageContribution` are `int32`, so cents are lost. |
+| `offering/{org}/contribution/summary/list` | Skip for giving | `totalContributions` and `averageContribution` are `int32`, so cents are lost. Read for `membership_Date` alone ([section 4](#4-what-parishkit-uses-today-vs-what-is-available)). |
 | Faster `GET members/{id}`; not-found message (5.0.42.1) | No change | Only the human-run contact smoke probe and the local fake call it. A 404 maps to not found and any other failure to `read_unavailable`, which fails closed. |
 | Canadian postal codes (5.0.46, 2025-04-09) | Skip | ParishKit does not write addresses. |
 | API Family updates no longer blank City/State/Zip in IQ (5.0.63, 5.0.65.1) | Note | Removes one argument against Family address write-back, which is still out of scope. |

@@ -402,8 +402,10 @@ def census_inputs(
             )
         )
     active, seen = [], set()
-    # Registration date is read-only but the current verified loader does not
-    # supply it. Its explicit unknown still belongs to the displayed projection.
+    # The Registration date is read-only and only in the records of Families
+    # that have one (source.registration_dates, #3306). Records stored before
+    # it was read lack it, so they read as they always did and a form open
+    # across the upgrade needs no new PROJECTION_VERSION.
     if census:
         fields.append(
             FieldInput(
@@ -411,7 +413,9 @@ def census_inputs(
                 family_duid,
                 "registration_date",
                 ValueKind.DATE,
-                KnownValue(False),
+                KnownValue(
+                    "registrationDate" in family, family.get("registrationDate")
+                ),
             )
         )
         fields.extend(

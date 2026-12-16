@@ -369,6 +369,10 @@ def test_administrator_page_shows_summary_and_timeline():
         '<p class="data-line">Family DUID 1234 · Envelope number 101 · Last '
         f'portal action: Submitted a response, <time datetime="{SECOND.at.isoformat()}"'
     ) in page
+    # With a Registration date (#3306), after the envelope number.
+    assert "Registration date" not in page
+    dated = render(TIMELINE, identity=replace(IDENTITY, registered=date(2001, 5, 6)))
+    assert "Envelope number 101 · Registration date May 6, 2001 · Last portal" in dated
     strip = page.split('<p class="data-line">')[1].split("</p>")[0]
     assert "</time><br>" in strip and " · Counted at <time " in strip.split("<br>")[1]
     # One shared table region: the filter bar and the When heading both

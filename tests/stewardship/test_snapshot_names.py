@@ -1,5 +1,6 @@
 """Family names from one source snapshot: surname, then active heads."""
 
+from datetime import date
 from types import SimpleNamespace
 
 from parishkit.stewardship.source import snapshot_names
@@ -123,14 +124,19 @@ def test_presence_words_a_nameless_family_as_name_not_recorded(monkeypatch):
     }
 
 
-def test_facts_add_the_envelope_number_and_mailing_name(monkeypatch):
-    """The response lists read the envelope and mailing name with the name."""
+def test_facts_add_the_envelope_number_mailing_name_and_date(monkeypatch):
+    """The envelope, mailing name and Registration date come with the name."""
     _install(
         monkeypatch,
         {
             "1": {"lastName": "Lee", "mailingName": " Ann Lee ", "envelopeNumber": 0},
             "2": {"lastName": "Ray", "envelopeNumber": True},
-            "3": {"lastName": "Fox", "mailingName": 7, "envelopeNumber": 42},
+            "3": {
+                "lastName": "Fox",
+                "mailingName": 7,
+                "envelopeNumber": 42,
+                "registrationDate": "2001-05-06",
+            },
         },
         {},
     )
@@ -139,7 +145,7 @@ def test_facts_add_the_envelope_number_and_mailing_name(monkeypatch):
         1: snapshot_names.FamilyFacts("Lee", 0, "Ann Lee"),
         # A missing or non-integer envelope is None; a non-text name is blank.
         2: snapshot_names.FamilyFacts("Ray", None, ""),
-        3: snapshot_names.FamilyFacts("Fox", 42, ""),
+        3: snapshot_names.FamilyFacts("Fox", 42, "", date(2001, 5, 6)),
     }
 
 

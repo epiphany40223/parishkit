@@ -252,14 +252,40 @@ def pages(**options):
     return values
 
 
-def fake_provider(monkeypatch, values):
-    """Every actual transport preflight still runs, including closed-SQL checks."""
+# The contribution summary of a parish whose only dated Family is not loaded,
+# so a scripted load stores no Registration date (#3306).
+SUMMARY = [
+    {
+        "recordCount": 1,
+        "organizationID": 5,
+        "family_DUID": 999,
+        "membership_Date": "2001-05-06T00:00:00",
+    }
+]
+
+
+def summary_reply(summary=SUMMARY):
+    """The contribution summary's reply: rows, or ``bytes`` as they are."""
+    if type(summary) is bytes:
+        return summary
+    return b"200\n" + json.dumps(summary).encode()
+
+
+def fake_provider(monkeypatch, values, *, summary=SUMMARY):
+    """Every actual transport preflight still runs, including closed-SQL checks.
+
+    The contribution summary is answered with ``summary``, apart from the
+    scripted ``values`` and the calls; a ``bytes`` summary is the whole reply.
+    """
     remaining, calls = list(values), []
 
     def exchange(payload, **kwargs):
         """Only this private pipe exchange is faked; no real API credential is used."""
         assert connection.connection is None and not connection.in_atomic_block
-        calls.append(json.loads(payload)["url"])
+        url = json.loads(payload)["url"]
+        if url.endswith("/contribution/summary/list"):
+            return summary_reply(summary)
+        calls.append(url)
         return b"200\n" + json.dumps(remaining.pop(0)).encode()
 
     monkeypatch.setattr(parishsoft_transport, "_exchange", exchange)

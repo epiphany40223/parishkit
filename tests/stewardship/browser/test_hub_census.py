@@ -147,6 +147,26 @@ def test_member_tabs_are_named_and_show_marks_and_values(page, component_origin)
     assert_clean(page, errors)
 
 
+@pytest.mark.parametrize("width", [1280, 390, 320])
+def test_the_registration_date_is_a_record_fact_when_there_is_one(
+    page, component_origin, width
+):
+    """It follows the envelope number on the heading's line (#3306); a Family
+    without one has no words for it. The panels' tests fit the same line."""
+    errors = watch(page)
+    page.set_viewport_size({"width": width, "height": 844})
+    for path, shown in ((TAB["family"], True), (ADMIN, False)):
+        page.goto(component_origin + path)
+        line = page.locator(".data-line")
+        visible(line)
+        text = " ".join(line.inner_text().split())
+        fact = " · Registration date May 6, 2001" if shown else ""
+        assert f"Envelope number 101{fact} · Last portal action:" in text
+        assert ("Registration date" in text) is shown
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    assert_clean(page, errors)
+
+
 @pytest.mark.parametrize("key", ["family", "member-1", "member-2", "member-7"])
 def test_census_panels_are_accessible_and_fit_a_phone(
     page, component_origin, axe_source, key

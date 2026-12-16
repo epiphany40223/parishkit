@@ -94,7 +94,9 @@ def test_removed_quick_update_reads_are_refused(path):
         helper.validate_request(request(url=DEFAULT_API_BASE_URL + "/" + path))
 
 
-@pytest.mark.parametrize("path", sorted(helper.READ_POSTS))
+@pytest.mark.parametrize(
+    "path", [*sorted(helper.READ_POSTS), "offering/5/contribution/summary/list"]
+)
 def test_search_post_vocabulary_does_not_enable_provider_writes(path):
     """POST is a read only for the explicit known search endpoints."""
     assert helper.validate_request(
@@ -107,6 +109,7 @@ def test_search_post_vocabulary_does_not_enable_provider_writes(path):
     [
         {"url": "https://other.example/api/v2/families/search"},
         {"url": DEFAULT_API_BASE_URL + "/families/5?private=value"},
+        {"url": DEFAULT_API_BASE_URL + "/offering/5/contribution/summary/list"},
         {"url": DEFAULT_API_BASE_URL + "/families/../members/search"},
         {"method": "PUT"},
         {"method": "POST"},

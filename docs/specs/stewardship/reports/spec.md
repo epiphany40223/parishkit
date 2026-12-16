@@ -1461,7 +1461,9 @@ Data comes first: the heading with the Family's name (the directory's
 surname-and-heads name from the latest ParishSoft data; "Timeline" alone when
 that data no longer has the Family, whose line then starts with the shared
 [Not in ParishSoft](../ui-conventions/spec.md#members-and-families-no-longer-in-parishsoft)
-badge), a line with its DUID and envelope number (and the hub's
+badge), a line with its DUID, its envelope number, its Registration date when
+ParishSoft has one
+([#3306](https://github.com/epiphany40223/parishkit/issues/3306)) (and the hub's
 [Last portal action](../admin-portal/spec.md#hub-header-strip), for both
 roles), with no link to the directory (the Admin menu has it), a line with
 the campaign's name and Counted at, then, in the Timeline tab, a summary that both roles see:
@@ -2124,8 +2126,9 @@ oldest first; the Family's identity line and the Summary panel are its report
 information, with the page's words in the page's order (Family, Family DUID,
 Envelope number, the mode, Counted at, Submitted, Last email, Family code,
 Reminders, Campaign email can reach this Family, Furthest step reached, Last
-seen). The mode detail is there only for a Testing capture; a Production
-file states no mode, as the directory exports (#1841). The report
+seen). The file leaves out the identity line's Registration date
+([#3306](https://github.com/epiphany40223/parishkit/issues/3306)). The mode
+detail is there only for a Testing capture; a Production file states no mode, as the directory exports (#1841). The report
 information also names the campaign, from the request's configuration, so
 the PDF's frame shows it above the title as every Admin PDF does. The XLSX's
 Timeline sheet opens with [title rows](#file-design): Family, Family code,

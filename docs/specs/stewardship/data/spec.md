@@ -983,6 +983,11 @@ organizations and that ParishKit drops all but the configured one). The rules:
   | Pledges (`offering/pledge/list`) | `organizationID` |
   | Contributions (`offering/contributiondetail/list`) | `organizationId` |
 
+  The contribution summary's rows (`offering/{id}/contribution/summary/list`,
+  read only for the Registration date) are kept on `organizationID` too, but
+  are not counted, and one without the field is only dropped: that read is
+  [optional](../background-processing/spec.md#parishsoft-refresh).
+
   Members are kept on `organizationID`, never `ownerOrganizationID` or
   `registeredOrganizationID`: on a real key `organizationID` matched the
   requested organization on every Member, while the other two name other

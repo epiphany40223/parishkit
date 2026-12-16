@@ -49,6 +49,7 @@ from .loading import (
     shift_reread_reporter,
     valid_derived_counts,
 )
+from .registration_dates import add_registration_dates
 from .requests import _window
 from .snapshot_models import SourceCurrent, SourceSnapshot
 from .snapshots import (
@@ -457,6 +458,13 @@ def load_and_stage_attempt(execution, claim, credential):
                 families=loaded.corpus["family"],
             ),
             inputs.base_workgroup,
+        )
+        # Last, so a slow or failed read takes nothing from the others (#3306).
+        add_registration_dates(
+            client,
+            loaded.corpus["family"],
+            base_id=attempt.snapshot.base_id,
+            task_id=execution.claim.run_id,
         )
     finally:
         session.close()

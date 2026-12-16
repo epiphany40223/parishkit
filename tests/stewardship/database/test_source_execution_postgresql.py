@@ -52,6 +52,7 @@ from .source_builders import (
     permit,
     run,
     running_source_task,
+    summary_reply,
 )
 from .test_source_attempts_postgresql import setup, stage
 from .test_source_refreshing_postgresql import seed_full
@@ -397,6 +398,8 @@ def window_provider(monkeypatch, store, *, closes_after):
         if not calls:
             window.enter_context(activation_window(store, closes_after=closes_after))
         calls.append(json.loads(payload)["url"])
+        if calls[-1].endswith("/contribution/summary/list"):
+            return summary_reply()
         return b"200\n" + json.dumps(remaining.pop(0)).encode()
 
     monkeypatch.setattr(parishsoft_transport, "_exchange", exchange)

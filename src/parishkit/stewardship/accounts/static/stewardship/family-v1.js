@@ -806,12 +806,15 @@
     // parish record details the census shows; without them there is no panel.
     // Family information only: Review lists the same facts in its Family
     // census panel (#2681). The registration date shows only when there is
-    // one: no ParishSoft read ParishKit makes returns it (#3260).
+    // one (#3260, #3306), and moves to the next line whole on a narrow phone.
     if (!form.household) return;
     const panel = node("div", null, parent, {class: "panel family-summary"});
     node("p", "Envelope number: " + (form.family.envelopeNumber ?? "Not available"), panel);
     const registered = form.family.registration_date;
-    if (registered) node("p", "Registration date: " + calendarDate(registered), panel);
+    if (registered) {
+      const line = node("p", "Registration date: ", panel);
+      node("span", calendarDate(registered), line, {class: "nowrap"});
+    }
   }
   function submittedBanner(parent) {
     // A returning Family learns when they last submitted and that submitting

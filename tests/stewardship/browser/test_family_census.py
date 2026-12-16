@@ -62,7 +62,7 @@ def test_household_address_and_untouched_opt_out_submit_once(
 
     prepare(page, component_origin, submit=submit)
     expect(show(page, page.locator("#family-email_opt_out"))).not_to_be_checked()
-    # Parish records hold no registration date, so no line names one (#3260).
+    # This Family has no registration date, so no line names one (#3260).
     expect(page.locator(".family-summary")).to_have_text("Envelope number: 123")
     home = address(country="GB", region="", postal_code="SW1A 1AA", city="London")
     fill_address(page, "home_address", home)
@@ -231,6 +231,39 @@ def test_stale_household_values_require_explicit_field_choices(page, component_o
             ),
         )
     ).to_be_visible()
+
+
+def test_a_date_a_refresh_brings_shows_and_the_edits_stay(page, component_origin):
+    """The Registration date arrived while the form was open (#3306): the fresh
+    form shows it and keeps this tab's edit, and the Family submits again."""
+    fresh = form_payload()
+    fresh["family"]["registration_date"] = "2001-05-06"
+    replies = [{"status": 409, "json": {"error": "review_required", "form": fresh}}]
+    sent = []
+
+    def submit(route):
+        """Ask for a review once, then accept."""
+        sent.append(route.request.post_data_json)
+        route.fulfill(**(replies.pop() if replies else {"json": {"accepted": True}}))
+
+    prepare(page, component_origin, submit=submit)
+    fill_address(page, "home_address", address(line1="My edited home"))
+    review(page)
+    button = page.get_by_role("button", name="Submit to Sample Parish")
+    button.click()
+    expect(show(page, page.locator(".family-summary"))).to_contain_text(
+        "Registration date: May 6, 2001"
+    )
+    expect(page.locator("#family-home_address-line1")).to_have_value("My edited home")
+    review(page)
+    expect(page.locator(".review-panel", has_text="Family census")).to_contain_text(
+        "May 6, 2001"
+    )
+    button.click()
+    expect(page.get_by_role("heading", name="Thank you")).to_be_visible()
+    assert len(sent) == 2
+    assert sent[1]["answers"]["family"]["home_address"]["line1"] == "My edited home"
+    assert "registration_date" not in sent[1]["answers"]["family"]
 
 
 def test_household_blur_has_visible_linked_error_and_country_change_clears_it(

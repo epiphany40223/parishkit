@@ -535,14 +535,16 @@ When census is enabled, show:
 - "opt out of regular parish emails."
 
 The envelope number has a panel at the top of the page, which also shows the
-registration date when there is one, followed by the parish's census text. No
-ParishSoft read ParishKit makes returns a registration date
-([API analysis](../../../parishsoft-api-analysis.md#4-what-parishkit-uses-today-vs-what-is-available)),
-so today the line is left out here and on Review rather than shown as "Not
-available" to every Family
-([#3260](https://github.com/epiphany40223/parishkit/issues/3260)); the form's
-data keeps the field as unavailable, so the line returns by itself if a date
-is ever read. The fields follow in two
+registration date when there is one, followed by the parish's census text. The date
+is ParishSoft's, read in each refresh
+([background processing](../background-processing/spec.md#parishsoft-refresh),
+[#3306](https://github.com/epiphany40223/parishkit/issues/3306)), and shows
+as a calendar date, never moved by a time zone. A Family without one gets no
+line, here or on Review, rather than "Not available"
+([#3260](https://github.com/epiphany40223/parishkit/issues/3260)). A date
+that a refresh brings or changes while a form is open is a source change like
+any other ([Review and submission](#review-and-submission)).
+The fields follow in two
 family panels, each with its heading, as on a Member's page
 ([#2690](https://github.com/epiphany40223/parishkit/issues/2690)):
 **Home address** and **Parish email**, the opt-out. The home address's

@@ -11775,8 +11775,10 @@ header lines. The heading is the Family's name in the shared surname-and-heads
 form ([Family and Member names](../ui-conventions/spec.md#family-and-member-names)),
 or "Timeline" alone when the latest ParishSoft data no longer has the Family;
 the browser title stays "Timeline", so browser history never keeps the name.
-Below it, on one line: the Family DUID, the envelope number when ParishSoft
-has one and the **Last portal action** (below). The strip has no link to the
+Below it, on one line: the Family DUID, the envelope number and the
+Registration date
+([#3306](https://github.com/epiphany40223/parishkit/issues/3306)) when
+ParishSoft has them, and the **Last portal action** (below). The strip has no link to the
 Campaign Family directory: the Admin menu already has it
 (Administrator, 2026-10-19). The campaign's name and Counted at follow on
 the next line, as on the Timeline today. On the

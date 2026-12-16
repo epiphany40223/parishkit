@@ -33,7 +33,7 @@ from .runtime_models import SystemConfiguration
 
 # When the pages' wording last changed. Change it in the same commit as the
 # text (the pages show it as "Last updated"), never for an unrelated edit.
-UPDATED = date(2026, 12, 15)
+UPDATED = date(2026, 12, 16)
 
 TEMPLATES = {
     "about": "stewardship/public-about.html",

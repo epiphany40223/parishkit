@@ -39,7 +39,7 @@ from parishkit.stewardship.deployment import DeploymentProfile, load_deployment
 from . import LOCAL_PARISHSOFT_KEY
 from .fake_contact import contact_edit
 from .fake_edits import MAXIMUM_EDITS, EditError, apply_edit, apply_edits, rederive
-from .synthetic_parish import MAXIMUM_FAMILIES, generate
+from .synthetic_parish import MAXIMUM_FAMILIES, generate, membership_date
 
 LOGGER = logging.getLogger(__name__)
 BASE_PATH = "/api/v2/"
@@ -527,6 +527,10 @@ class FakeParishSoft:
             (f"offering/{_IDENTIFIER}/funds", {"GET": self._funds}),
             ("offering/pledge/list", {"GET": self._pledges}),
             ("offering/contributiondetail/list", {"GET": self._contributions}),
+            (
+                f"offering/{_IDENTIFIER}/contribution/summary/list",
+                {"POST": self._contribution_summary},
+            ),
             (f"members/{_IDENTIFIER}", {"GET": self._member}),
             (f"members/{_IDENTIFIER}/contact", {"PUT": self._contact_put}),
         ]
@@ -706,6 +710,38 @@ class FakeParishSoft:
                 )
             ]
         return _envelope(rows, *_paging(query, "PageSize", "PageNumber"))
+
+    def _contribution_summary(self, body, organization):
+        """One row for each Family of the named organization, givers or not.
+
+        Read for ``membership_Date`` alone (#3306); the name and the total
+        are there because the real rows hold them. In multi-organization
+        mode each other organization adds a row of its own for the parish's
+        first Family, with another date, which a load must drop.
+        """
+        other = self._tenant(organization)
+        size, number = _paging(body, "maximumRows", "startRowIndex", zero_origin=True)
+        families = self.view().families if other is None else other.families
+        anchor = date.fromisoformat(self.parish.anchor_date)
+        rows = [
+            {
+                "organizationID": organization,
+                "family_DUID": family["familyDUID"],
+                "lastName": family["lastName"],
+                "membership_Date": membership_date(family["familyDUID"], anchor),
+                "totalContributions": 1250,
+            }
+            for family in families
+        ]
+        if other is None and self.others is not None:
+            rows += [
+                rows[0] | {"membership_Date": "1950-01-01T00:00:00"} | named
+                for named in (
+                    {"organizationID": row["organizationID"]}
+                    for row in self.others.organizations
+                )
+            ]
+        return _counted(rows, size, number, "recordCount", "rowNum")
 
     def _member(self, query, identifier):
         """One Member by identity, the parish's or another organization's."""
