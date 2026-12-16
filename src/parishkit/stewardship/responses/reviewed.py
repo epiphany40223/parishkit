@@ -416,6 +416,23 @@ def census_draw(field, entry, row, review):
         # The Family's own answer, merged without the row's reviewer's value:
         # the entry showed the Family's answer, so the form never draws an
         # Edit recorded since (``effective_field`` would, once entered).
+        if row.baseline_available and same(
+            field.kind, row.baseline_value, row.submitted_value
+        ):
+            # The Family took a value back to ParishSoft's (#2008, #3281). The
+            # merge reads such an answer as unchanged, so once a refresh reads
+            # the entered value it would draw that one over the Family's. An
+            # Ignored one is never marked, as below.
+            changed = row.decision != "ignored" and not (
+                field.source.available
+                and same(field.kind, field.source.value, row.submitted_value)
+            )
+            return EffectiveValue(
+                KnownValue(True, row.submitted_value),
+                MergeState.FAMILY_CHANGED if changed else MergeState.CURRENT,
+                changed,
+                False,
+            )
         prior = PriorChange(
             KnownValue(row.baseline_available, row.baseline_value),
             row.submitted_value,

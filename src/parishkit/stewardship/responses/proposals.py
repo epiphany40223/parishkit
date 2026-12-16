@@ -5,7 +5,7 @@ from django.db.models import F
 from parishkit.stewardship.campaigns.work_locks import require_work_order
 
 from .accepted_base import has_active_base
-from .capabilities import proposal_handling
+from .capabilities import Handling, proposal_handling
 from .census import HOUSEHOLD_FIELDS
 from .comparison import ValueKind, canonical_value
 from .effective import (
@@ -17,6 +17,7 @@ from .effective import (
 from .inputs import FieldInput
 from .merge import KnownValue, MergeState, PriorChange, merge_value
 from .models import ProposedChange
+from .taken_back import entries_taken_back
 
 # Terminal Member requests, whose latest row outlives later responses.
 TERMINAL_FIELDS = frozenset({"moved_household", "deceased_status", "death_date"})
@@ -32,7 +33,9 @@ def derive_proposals(submission, validated):
     except the same answer again for a change already entered or published,
     which keeps that change and makes none (#1683), and the same answer again
     for an open change ParishSoft already holds, which also keeps it as it is
-    (#1895). No immutable Family answer is edited, including to an
+    (#1895). An answer set back to ParishSoft's value over one Staff entered
+    there since it was read is a new change To review (``taken_back``,
+    #3281). No immutable Family answer is edited, including to an
     Admin-corrected value, and no Family response resolves a change upstream.
     """
     require_work_order()
@@ -50,6 +53,7 @@ def derive_proposals(submission, validated):
         and row.execution in RESOLVED_EXECUTIONS
     }
     created = []
+    taken = entries_taken_back(submission, _answered_fields(submission, validated))
     fields = list(validated.current.fields)
     fields.extend(
         FieldInput(
@@ -103,13 +107,13 @@ def derive_proposals(submission, validated):
             and old.execution in ENTERED_EXECUTIONS
             and canonical_value(field.kind, old.submitted_value) == key
         )
-        if not unchanged and not entered:
-            same_intent = (
-                old is not None
-                and old.execution
-                not in RESOLVED_EXECUTIONS | {"cancelled", "superseded"}
-                and canonical_value(field.kind, old.submitted_value) == key
-            )
+        same_intent = (
+            old is not None
+            and old.execution not in CLOSED_EXECUTIONS
+            and canonical_value(field.kind, old.submitted_value) == key
+        )
+        taken_back = identity in taken
+        if (not unchanged or (taken_back and not same_intent)) and not entered:
             baseline = (
                 KnownValue(old.baseline_available, old.baseline_value)
                 if same_intent
@@ -138,8 +142,9 @@ def derive_proposals(submission, validated):
                 current_value=field.source.value,
                 current_source_id=validated.validation_snapshot_id,
                 # Per field and per value: an answer that clears a value is
-                # By hand, as the API cannot clear (#1596); SQL checks it.
-                handling=proposal_handling(field.entity, field.field, submitted).value,
+                # By hand, as the API cannot clear (#1596), and so is one
+                # that takes back an entered value (#3281); SQL checks it.
+                handling=_handling(field, submitted, taken_back),
                 decision=decision,
                 admin_value_set=old.admin_value_set if carry_decision else False,
                 admin_value=old.admin_value if carry_decision else None,
@@ -179,6 +184,17 @@ def derive_proposals(submission, validated):
                 execution="cancelled", version=F("version") + 1
             )
     return created
+
+
+def _handling(field, submitted, taken_back):
+    """How a new change reaches ParishSoft, as the census guard derives it.
+
+    Taking back an entered value is By hand, as the entry was: an update run
+    writes only over the value the Family saw, which the entry replaced.
+    """
+    if taken_back:
+        return Handling.MANUAL.value
+    return proposal_handling(field.entity, field.field, submitted).value
 
 
 def _replacement(old, new, held, kind, key):
@@ -248,7 +264,9 @@ def _derive_reviewed(submission, validated):
        this submit; an open earlier change is replaced, an entered or
        updated one stays in history for the refresh to judge;
     3. set back to ParishSoft's value: no row, and an open earlier change is
-       withdrawn, also when ParishSoft already holds its answer (#1895);
+       withdrawn, also when ParishSoft already holds its answer (#1895). But a
+       value Staff entered since ParishSoft was read makes it a change To
+       review (``taken_back``, #3281);
     4. new: a change To review.
 
     A field whose form showed a change the parish added (#2008) is left as
@@ -304,7 +322,9 @@ def _derive_reviewed(submission, validated):
         for field in validated.reviewed.fields
     }
     created = []
-    for field, submitted in _answered_fields(submission, validated):
+    answered = list(_answered_fields(submission, validated))
+    taken = entries_taken_back(submission, answered)
+    for field, submitted in answered:
         identity = (field.entity, str(field.identity), field.field)
         old = previous.pop(identity, None)
         added = parish.get(identity)
@@ -339,7 +359,8 @@ def _derive_reviewed(submission, validated):
         # see the Family turned the added value down. The derived guard
         # (frozen file 0170) admits that row, and the submission check
         # requires it.
-        if not unchanged or addition is not None:
+        taken_back = identity in taken
+        if not unchanged or addition is not None or taken_back:
             merge = merge_value(
                 field.kind, field.source, PriorChange(field.source, submitted)
             )
@@ -354,7 +375,7 @@ def _derive_reviewed(submission, validated):
                 current_available=field.source.available,
                 current_value=field.source.value,
                 current_source_id=validated.validation_snapshot_id,
-                handling=proposal_handling(field.entity, field.field, submitted).value,
+                handling=_handling(field, submitted, taken_back),
                 execution="conflict"
                 if merge.state is MergeState.CONFLICT
                 else "pending",

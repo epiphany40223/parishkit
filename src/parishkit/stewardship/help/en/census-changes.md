@@ -85,6 +85,29 @@ A refresh looks for what you entered.
   Member. A home address also stays here where a mailing address was typed as
   the Home address in ParishSoft.
 
+## When a Family takes back an entered change {#taken-back}
+
+A Family may change its mind after you type its answer into ParishSoft. Its
+new answer then comes back to **To review**, with the line “Withdrawn by the
+Family after it was entered”, the value you entered, and “Check ParishSoft and
+correct it if needed”.
+
+The old and new values can look the same, because ParishSoft has not been read
+again yet.
+
+1. Choose **Accept** on that row.
+2. In ParishSoft, put the Family's answer back in place of the value you
+   entered. If the row says “ParishSoft already holds this value”, there is
+   nothing to type.
+3. Choose **Entered by hand** on the row.
+
+To keep the value you entered, choose **Ignore** instead. It then stays in
+ParishSoft, against the Family's last answer.
+
+The row you marked before stays at Entered by hand with the same line. Leave it
+as it is. For a change the parish added, both lines say “Turned down by the
+Family after it was entered”.
+
 ## Changes sent automatically {#automatic}
 
 Some accepted changes wait at **Ready to update** instead. These are Members'

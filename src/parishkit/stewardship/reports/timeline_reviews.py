@@ -71,7 +71,7 @@ from parishkit.stewardship.pipeline import (
 from parishkit.stewardship.source.catalog_names import ministry_display_name
 from parishkit.stewardship.source.household import entity_order
 
-from .census_changes import LABELS
+from .census_changes import LABELS, TURNED_DOWN_ENTERED, WITHDRAWN_ENTERED
 from .financial import (
     FREQUENCY_LABELS,
     UNAVAILABLE_SHARE,
@@ -156,7 +156,13 @@ WITH subs AS (
                         AND u.decision<>'approved'))
             THEN 'unreviewed' ELSE pp.decision END AS seed_decision,
         pp.admin_value_set::text AS seed_set, pp.admin_value::text AS seed_value,
-        pp.id AS carried_from
+        pp.id AS carried_from,
+        CASE WHEN p.handling='manual' AND p.baseline_available
+                AND p.entity_kind IN ('family','member')
+            THEN stewardship_response_comparison_v1(p.field, p.baseline_value)
+                IS NOT DISTINCT FROM
+                stewardship_response_comparison_v1(p.field, p.submitted_value)
+            ELSE false END AS returned
     FROM subs JOIN stewardship_proposed_change p ON p.submission_id=subs.id
     LEFT JOIN stewardship_proposed_change pp ON pp.superseded_by_id=p.id
         AND NOT subs.reviewed_view
@@ -248,8 +254,16 @@ WITH subs AS (
     UNION ALL
     SELECT 'census_asked', p.id::text, 0, subs.submitted_at, NULL,
         p.submission_id, p.entity_kind, p.entity_key, p.field,
-        NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
+        CASE WHEN taken.change_id IS NOT NULL THEN 'withdrawn'
+            WHEN taken.addition_id IS NOT NULL THEN 'turned_down' END,
+        NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
     FROM props p JOIN subs ON subs.id=p.submission_id
+    -- An answer that takes back an entered value (#3281).
+    LEFT JOIN LATERAL (
+        SELECT t.* FROM stewardship_census_entry_taken_back_v1(
+            p.submission_id, p.entity_kind, p.entity_key, p.field) t
+        WHERE p.returned
+    ) taken ON true
     WHERE p.carried_from IS NULL
     UNION ALL
     SELECT 'ministry_asked', q.id::text, 0, subs.submitted_at, NULL,
@@ -383,6 +397,9 @@ ASKED = {
     "census_asked": _("Asked for a census change"),
     "ministry_asked": _("Asked for a Ministry change"),
 }
+# What a census request line adds when the answer took back a value entered in
+# ParishSoft (#3281), by ``_HISTORY``'s ``a``. The value is never shown.
+ENTRY_NOTES = {"withdrawn": WITHDRAWN_ENTERED, "turned_down": TURNED_DOWN_ENTERED}
 # A step that finishes an item's work, and the word for undoing it.
 DONE = {"entered": _("Entered by hand"), "handled": _("Handled")}
 CLEARED = {"entered": _("Entered by hand cleared"), "handled": _("Handled cleared")}
@@ -621,8 +638,11 @@ def item_words(row, names):
         if row["subject"] == "new_member":
             return str(_("New Member: %(name)s") % {"name": subject})
         field = LABELS.get(row["subject"], row["subject"])
-        words = _("%(field)s for %(subject)s")
-        return str(words % {"field": field, "subject": subject})
+        words = str(
+            _("%(field)s for %(subject)s") % {"field": field, "subject": subject}
+        )
+        taken = ENTRY_NOTES.get(row["a"]) if stream == "census_asked" else None
+        return f"{words}; {taken}" if taken else words
     action = row["c"]
     words = str(
         _("%(action)s %(ministry)s for %(member)s")

@@ -42,6 +42,10 @@ def test_a_change_is_given_its_items_row_and_stage():
     # The stage is the worklist's (a refresh check's Conflict, here).
     assert acted.placement.stage is Stage.CONFLICT
     assert acted.stage_label == "Conflict"
+    # The line about an entered value the Family withdrew (#3281) comes too.
+    assert acted.note == ""
+    items[HOME_ID]["entry_note"] = "Withdrawn."
+    assert attach(hub_row, items).note == "Withdrawn."
     unknown = FieldRow("Nickname", "B", True, item_id="none")
     assert attach(unknown, items) is unknown
     assert attach(None, items) is None

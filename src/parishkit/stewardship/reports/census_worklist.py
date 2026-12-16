@@ -259,9 +259,15 @@ def _last_decision(row):
 
 
 def _stage_note(row):
-    """The census line under a row's stage (``REFRESH_CONFLICT``,
-    ``ALREADY_HELD`` for a change ParishSoft already holds before its step,
-    #1890, ``MEMBER_DUID``), or empty."""
+    """The census line under a row's stage: what a Family's answer did to a
+    value entered in ParishSoft (``census_changes.entry_note``, #3281), then
+    ``_source_note``."""
+    return f"{row.get('entry_note', '')} {_source_note(row)}".strip()
+
+
+def _source_note(row):
+    """``REFRESH_CONFLICT``, ``ALREADY_HELD`` for a change ParishSoft already
+    holds before its step (#1890), or ``MEMBER_DUID``; else empty."""
     if row.get("refresh_conflict"):
         return REFRESH_CONFLICT
     if row.get("already_held"):

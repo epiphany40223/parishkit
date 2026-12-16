@@ -1864,7 +1864,11 @@ creates none: the change keeps its stage and decision on its earlier
 response, and the completeness check, the effective-value index and the
 census guard's predecessor lookup find it there the same way, so a later
 different answer replaces it
-([#1895](https://github.com/epiphany40223/parishkit/issues/1895)). A Family response never
+([#1895](https://github.com/epiphany40223/parishkit/issues/1895)). An answer equal to ParishSoft's known value
+creates a By hand record only when it takes back a value entered there since
+ParishSoft was read
+([Taken back after it was entered](../review-pipeline/spec.md#taken-back-after-it-was-entered)),
+or turns down a change the parish added. A Family response never
 resolves a census change upstream.
 
 A Member the Family added on the form has only the form's local UUID, and
