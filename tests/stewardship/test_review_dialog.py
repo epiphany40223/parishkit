@@ -702,10 +702,10 @@ def test_share_options_mark_only_what_changed():
         (str(line["label"]), line["before"], str(line["after"]))
         for line in option_changes(before, after)
     ] == [
-        ("Label", "IRA", "IRA gift"),
+        ("Full label", "IRA", "IRA gift"),
         ("Position of “IRA gift”", "4", "1"),
-        ("Free-text response for “Other”", "Yes", "No"),
-        ("Added", None, "Envelopes (with a free-text response)"),
+        ("Asks for details, for “Other”", "Yes", "No"),
+        ("Added", None, "Envelopes (asks for details)"),
         ("Removed", None, "Online"),
     ]
     assert option_changes(before, before) == []

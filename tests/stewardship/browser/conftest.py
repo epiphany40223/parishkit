@@ -2460,6 +2460,7 @@ def component_responses():
         ("session-v1.css", "text/css"),
         ("setup-v1.css", "text/css"),
         ("help-centre-v1.js", "application/javascript"),
+        ("share-options-v1.js", "application/javascript"),
         ("stepper-v1.css", "text/css"),
         ("select-arrow-v1.svg", "image/svg+xml"),
         ("select-arrow-dark-v1.svg", "image/svg+xml"),
@@ -2494,6 +2495,9 @@ def component_responses():
         # loads (#3196), and the classic bridge imports.
         ("help.css", "text/css"),
         ("help.js", "application/javascript"),
+        # Drag to reorder, which Share options loads (#2995, UI-R-019).
+        ("reorder.css", "text/css"),
+        ("reorder.js", "application/javascript"),
     ):
         asset = f"parishkit/{filename}"
         responses[f"/static/{asset}"] = (kind, shipped(asset))

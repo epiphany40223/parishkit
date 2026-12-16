@@ -125,7 +125,8 @@ def test_every_rule_has_examples_and_a_guarded_field():
 @pytest.mark.parametrize(("name", "value", "accepted"), EXAMPLES)
 def test_the_server_refuses_exactly_what_the_rule_refuses(name, value, accepted):
     """The rule's verdict is the form's, and a refusal is in the rule's words
-    and carries its one code, even when the field's own format check (a URL
+    (which may name a misspelled placeholder, ``FieldRule.refusal``) and
+    carries its one code, even when the field's own format check (a URL
     field's) refuses the value first."""
     assert RULES[name].matches(value) is accepted
     form_class, field, data = GUARDS[name]
@@ -136,7 +137,7 @@ def test_the_server_refuses_exactly_what_the_rule_refuses(name, value, accepted)
     if accepted:
         assert field not in form.errors, form.errors
     else:
-        assert form.errors[field] == [str(rule.message)]
+        assert form.errors[field] == [str(rule.refusal(value))]
         (error,) = form.errors.as_data()[field]
         assert error.code == rule.code
 
@@ -148,6 +149,33 @@ def test_space_is_exactly_pythons_whitespace():
     spaces = [char for char in every if re.fullmatch(f"[{SPACE}]", char)]
     assert spaces == [char for char in every if char.isspace()]
     assert spaces == [char for char in every if re.fullmatch(r"\s", char)]
+
+
+# Labels with a word that is not in the list, and the word a refusal names:
+# the first such word, or none when the trouble is something else or the word
+# is too long to repeat. browser/test_field_rules.py runs the same labels
+# through the page's check.
+NAMED_WORDS = [
+    ("Code {{ family_code }}", "family_code"),
+    ("{{ pronoun }} by {{parish}} for {{ year }}", "parish"),
+    ("{{\u2003file.form\t}}", "file.form"),
+    ("{{ " + "x" * 20 + " }}", "x" * 20),
+    ("{{ " + "x" * 21 + " }}", None),
+    ("stray }} and {{ pronoun }}", None),
+    ("{{ }}", None),
+]
+
+
+@pytest.mark.parametrize(("label", "word"), NAMED_WORDS)
+def test_a_refused_share_label_names_the_unknown_word(label, word):
+    """#2995: the refusal says which word does not fill itself in."""
+    assert not SHARE_LABEL.matches(label)
+    expected = (
+        SHARE_LABEL.message if word is None else SHARE_LABEL.unknown % {"word": word}
+    )
+    assert str(SHARE_LABEL.refusal(label)) == str(expected)
+    form = ShareOptionForm(data={"label": label})
+    assert form.errors["label"] == [str(expected)]
 
 
 @pytest.mark.parametrize("value", CASES[PHONE.name]["accept"])

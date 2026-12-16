@@ -67,7 +67,7 @@ def test_share_option_apply_preserves_ids_and_produces_idempotent_receipt(
     text = preview.content.decode()
     lines = re.findall(r"<li>(.*?)</li>", text, flags=re.S)
     assert len(lines) == 2, lines
-    assert lines[0].startswith('<span class="compact-review-field">Label:</span>')
+    assert lines[0].startswith('<span class="compact-review-field">Full label:</span>')
     assert lines[0].endswith(" Updated option")
     assert lines[1].startswith(
         '<span class="compact-review-field">Position of “Updated option”:</span> 1 '
@@ -128,6 +128,42 @@ def test_share_editor_rejects_invalid_and_hidden_values(auth_service, google, ch
     )
     assert response.status_code == 400
     assert ConfigurationChangeRequest.objects.count() == before
+
+
+def test_the_table_lists_its_words_and_ignores_a_blank_new_row(auth_service, google):
+    """#2995: the page shows what each word a label may hold stands for in
+    this campaign, and one hidden blank row; a post with that row left blank,
+    and no order number in it, saves the rest, and one filled in is added
+    where its position says."""
+    store = auth_service.store
+    row, previous, path = setup(store)
+    browser, _ = signed_in()
+    text = browser.get(path).content.decode()
+    parish = store.active().document()["sections"]["parish"][0]["values"]["name"]
+    assert f"<dt>{{{{ parish_name }}}}</dt><dd>{parish}</dd>" in text
+    assert text.count("data-reorder-item") == len(previous) + 1
+    assert text.count("data-share-new") == 1
+    new = {"label": "", "short_label": "", "ORDER": ""}
+    blank = data_for(previous, extra=new) | {
+        "base_digest": store.active().digest,
+        "options-0-label": "Changed",
+    }
+    review = post(browser, path, blank).content.decode()
+    lines = re.findall(r"<li>(.*?)</li>", review, flags=re.S)
+    assert len(lines) == 1 and "Changed" in lines[0]
+    filled = blank | {
+        f"options-{len(previous)}-label": "A gift card",
+        f"options-{len(previous)}-ORDER": "1",
+        "options-0-DELETE": "on",
+    }
+    proposal = token(post(browser, path, filled))
+    apply(store, post(browser, path, {"action": "confirm", "preview": proposal}))
+    row.refresh_from_db()
+    saved = row.active_configuration.values["share_options"]
+    assert [option["label"] for option in saved] == [
+        "A gift card",
+        *(option["label"] for option in previous[1:]),
+    ]
 
 
 def test_share_preview_and_direct_mutation_are_rejected_after_live_lock(

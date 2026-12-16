@@ -4422,11 +4422,48 @@ The campaign editor includes:
 - campaign Ministry multi-select, initially all active Ministries;
 - Ministry leader roles (see [Ministry leader roles](#ministry-leader-roles));
 - editable/reorderable share options with stable IDs and placeholders, on
-  Share options, whose **Save** opens a
+  Share options, a table editor
+  ([#2995](https://github.com/epiphany40223/parishkit/issues/2995), the
+  Administrator's decisions of 2026-12-15), whose **Save** opens a
   [compact review](../ui-conventions/spec.md#review-dialog) (#1356) that
-  marks only what changed, one line each (an option added, removed,
-  relabelled, given or losing its free-text response, given a new short
-  label, or moved, with its old and new position), never both whole lists.
+  marks only what changed, one line each (an option added, removed, with a
+  new full or short label, now asking or no longer asking for details, or
+  moved, with its old and new position), never both whole lists. Inside the
+  campaign wizard, Save and continue saves directly instead
+  ([guided steps](#create-the-campaign)).
+  - **The table.** One row an option, in the order Families see them, with
+    these columns, each heading saying who reads it: **Position** (a menu,
+    with a drag handle beside it), **Full label** ("Families read this on
+    their form."), **Short label** ("For Admin tables and charts. Up to 12
+    characters."), **Asks for details** ("The Family types a note.", a
+    checkbox) and Delete. The full label's box wraps and grows to show all
+    of it; Enter does nothing in it, and a pasted line break becomes a
+    space. Where the panel is too narrow for the columns, by its own width
+    and not the window's, each row stacks under its own labels, so the full
+    label's box is never narrower than on a phone.
+  - **Above it,** one line says what the list is, and **Words that fill
+    themselves in** opens the placeholders, each with what this campaign's
+    Families read for it.
+  - **Order** follows the family's reordering rule
+    ([UI-R-019](../../ui-conventions/spec.md#controls-and-saving)): the
+    Position menu, and in addition the drag handle.
+  - **Add an option**, below the table, shows one blank row with the cursor
+    in its full label; pressed again, it returns to a row still blank. A
+    blank row is ignored on Save, so it is sent with no order number. At 100
+    options, counting those marked for deletion, the button is unavailable
+    and says why.
+  - **Delete** asks nothing and waits for Save: the row stays, struck
+    through and unavailable, with "Removed when you save." and **Undo**. So
+    does a new row with anything in it; deleted, it is sent as if it had
+    never been added, and is no change by itself. Only a blank new row goes
+    at once, and focus goes to Add an option.
+  - **Refusals** stand under their own field, live and after a refused Save,
+    and go with their row when it moves. A placeholder that is not in the
+    list is named ("{{ stock }} is not in the list of words above."); a
+    label past its limit is marked, never cut short without a word.
+  - Rejected: full labels in one-line boxes, which hid the end of a default
+    label; and a fully read-only page on a locked campaign (#1569, below).
+
   Each option also has an optional **Short label**
   ([#1569](https://github.com/epiphany40223/parishkit/issues/1569)): plain
   text (no placeholders), at most 12 characters, unique among the
@@ -4442,10 +4479,9 @@ The campaign editor includes:
   waits with those words as its reason, in a line kept below it so nothing
   moves, while any repeat stands. Resolving it
   takes the marks off every box at once and gives Save back. A deleted
-  option (Delete ticked) does not count. The server refuses the same
-  values in the same words at the same boxes. Its help says "Shown in the Admin
-  tables and charts instead of the long label. Families still see the full
-  label." Admin screens that list share methods compactly use it (see
+  option does not count. The server refuses the same values in the same
+  words at the same boxes. Admin screens that list share methods compactly
+  use it (see
   [Financial stewardship detail](../reports/spec.md#financial-stewardship-detail));
   blank means the full label, so a campaign without short labels reads as
   before. Those screens take each short label from the current settings, so
@@ -4453,27 +4489,25 @@ The campaign editor includes:
   row, also for answers given earlier; the full label stays the one each
   Family saw. The Family portal, the form definition digest (so changing a
   short label never makes an open Family form stale) and downloads keep the
-  full label. It greys with its row's Delete box like the row's other
-  fields, and is stored only when set (the option's `short_label` key). On a locked campaign (the current,
-  unarchived campaign whose settings cannot be edited: it is outside Testing
-  mode, structurally locked or has been live, and no background work holds
-  its settings) Share options still opens, for the short labels only: the
-  Administrator decided on 2026-10-17 that the live campaign's Financial
-  stewardship table must be able to use them. Every other field (label,
-  free-text choice, order, Delete) stays where it is, disabled, with the
-  reason in its tip ("This campaign is locked, so only the short
-  labels can change."), as
-  [Campaign settings](#campaign-settings-page) does; there
-  is no blank row and no placeholders paragraph, since no label can change;
-  the page says "This campaign is locked, so only the short labels can
-  change. Admin tables and charts show them, and Families always see the
-  full label."; and Save's hint is "Change a short label to save it." The
-  change goes through the same review dialog, validation and audited
-  settings request as any other. A post naming any other field (a form
-  drawn before the campaign was locked, or one built by hand) is refused in
-  the dialog with "This campaign is locked, so only the short labels can
-  change." The installer's
-  structure lock (`campaigns/admission.py`) and SQL's
+  full label. It is stored only when set (the option's `short_label` key).
+  On a locked campaign (the current, unarchived campaign whose settings
+  cannot be edited: it is outside Testing mode, structurally locked or has
+  been live, and no background work holds its settings) Share options still
+  opens, for the short labels only: the Administrator decided on
+  2026-10-17 that the live campaign's Financial stewardship table must be
+  able to use them. Every other control (position,
+  full label, Asks for details, Delete, Add an option) stays where it is,
+  unavailable, described by the page's one notice: "This campaign is locked,
+  so only the short labels can change. Admin tables and charts show them,
+  and Families always see the full label." One notice takes the place of a
+  tip on each field, which put four "i" buttons in every row (#2995). There
+  is no drag handle, no blank row and no list of the words that fill
+  themselves in, since no full label can change; and Save's hint is "Change
+  a short label to save it." The change goes through the same review
+  dialog, validation and audited settings request as any other. A post
+  naming any other field (a form drawn before the campaign was locked, or
+  one built by hand) is refused in the dialog with "This campaign is locked,
+  so only the short labels can change." The installer's structure lock (`campaigns/admission.py`) and SQL's
   `stewardship_campaign_pointer_v1` (frozen migration 0166) compare a
   locked campaign's share options without their short labels, so nothing
   else about them can change; since the Family form and its digest leave

@@ -886,8 +886,12 @@ pk-admin post --from shares.json --form FORM_ID \
 pk-admin post --from review.json --form share-options-review-apply
 ```
 
-Its form lists every option as the page's rows (label, short label, free
-text and Delete); its Save is the review, whose Apply form is
+Its form lists every option as the page's rows: `ORDER` (its position),
+`label`, `short_label`, `free_text` (Asks for details) and `DELETE`, each as
+`options-N-NAME`. To move an option, give each option whose position changes
+its new `ORDER`, since two with one position keep their old order. The last
+row is blank: fill in its `label` to add an option, and its `ORDER` to place
+it anywhere but last. Its Save is the review, whose Apply form is
 `share-options-review-apply`, and inside the campaign wizard a Testing
 draft's Save records the change directly. A label or short label the page
 refuses is the page's refusal at that field.

@@ -320,16 +320,22 @@
   // required field. The message follows the value while the mark stands and
   // goes once the value is valid. A server's message in the same line is
   // cleared on the first edit, as for any field.
+  //
+  // OWN_WORDS are the fields whose page check (a custom validity) says its
+  // own words instead of the rule's: a short label another option has
+  // (data-distinct), a text past its limit (data-limit-message) and a
+  // placeholder with a word not in the list (data-unknown-word).
+  const OWN_WORDS = "[data-distinct], [data-limit-message], [data-unknown-word]";
   const ruleLine = (field) => field.hasAttribute("data-field-rule") && field.id
     && document.getElementById(`${field.id}_error`);
   const sayRule = (field, invalid) => {
     const line = ruleLine(field);
     if (!line) return;
-    // A page check's own refusal (a short label another option has,
-    // data-distinct) says its own words, not the format rule's.
+    // A page check's own refusal (OWN_WORDS) says its own words, not the
+    // format rule's.
     const message = !invalid ? ""
       : (field.validity.valueMissing && field.dataset.emptyHint)
-        || (field.hasAttribute("data-distinct") && field.validity.customError
+        || (field.matches(OWN_WORDS) && field.validity.customError
           && field.validationMessage)
         || field.dataset.missingHint || field.validationMessage;
     // Unchanged words stay untouched: rewriting the live region on every
@@ -5074,12 +5080,12 @@
           // could wrap onto more lines on a phone and move what follows the
           // hint as the Admin types (#2082). The fixed words keep the hint
           // to one line at 320 px. A time field's other refusal (its
-          // browser zone, data-browser-zone-field), a DUID list (#1577) and
-          // a field with refusals of its own (data-refusals, #2548) say why
-          // themselves.
+          // browser zone, data-browser-zone-field), a DUID list (#1577), a
+          // field with refusals of its own (data-refusals, #2548) and one
+          // of OWN_WORDS say why themselves.
           || (missing.matches("[data-time-entry]") && readTimeField(missing).invalid
             && TIME_HINT)
-          || (missing.matches("[data-time-entry], [data-duid-list], [data-distinct], [data-refusals]")
+          || (missing.matches(`[data-time-entry], [data-duid-list], [data-refusals], ${OWN_WORDS}`)
             && missing.validity.customError && missing.validationMessage)
           // So does a send date outside the campaign (#1787, on New and
           // Edit scheduled email's gate, #2025), once the window check
@@ -5369,6 +5375,33 @@
     const item = line.querySelector("li") || line.appendChild(document.createElement("li"));
     if (item.textContent !== message) item.textContent = message;
   };
+  //
+  // A text marked data-limit-message (Share options' labels, #2995) may be
+  // typed or pasted past its maxlength: a browser cuts the rest off without
+  // a word, so the limit moves to data-limit and a longer text is invalid
+  // with those words instead. Characters are counted as the server counts
+  // them: around the text no spaces, and each whole character once.
+  const overLimit = (field) => {
+    if (!field.dataset.limitMessage) return "";
+    if (field.hasAttribute("maxlength")) {
+      field.dataset.limit = field.getAttribute("maxlength");
+      field.removeAttribute("maxlength");
+    }
+    return [...field.value.replace(SERVER_STRIP, "")].length > Number(field.dataset.limit)
+      ? field.dataset.limitMessage : "";
+  };
+  // The refusal that names the first {{ word }} of ``field`` that is none of
+  // its data-known-words (a misspelled placeholder), as the server's
+  // FieldRule.refusal does, or "".
+  const NAMED_WORD = new RegExp(String.raw`\{\{${SERVER_SPACE.source.slice(1, -1)}([A-Za-z0-9_.]{1,20})${
+    SERVER_SPACE.source.slice(1, -1)}\}\}`, "g");
+  const unknownWord = (field) => {
+    const known = (field.dataset.knownWords || "").split(" ");
+    const word = field.dataset.unknownWord
+      && [...field.value.matchAll(NAMED_WORD)].map((match) => match[1])
+        .find((found) => !known.includes(found));
+    return word ? field.dataset.unknownWord.replace("%(word)s", () => word) : "";
+  };
   const wirePattern = (root) => {
     within(root, "textarea[data-pattern], textarea[data-refusals]").forEach((field) => {
       const whole = (pattern) => new RegExp(`^(?:${pattern})$`, "v");
@@ -5378,9 +5411,9 @@
       const atOnce = field.hasAttribute("data-refuse-at-once");
       const check = () => {
         const refused = refusals.find(({pattern}) => pattern.test(field.value));
-        field.setCustomValidity(refused ? refused.words
+        field.setCustomValidity(overLimit(field) || (refused ? refused.words
           : !rule || rule.test(field.value) ? ""
-            : (field.closest("[data-missing-hint]")?.dataset.missingHint || "Check this field."));
+            : unknownWord(field) || field.closest("[data-missing-hint]")?.dataset.missingHint || "Check this field."));
         if (atOnce) sayAtOnce(field);
       };
       patternCheck.set(field, check);
@@ -5480,6 +5513,7 @@
   // and shows at once when a box is left; a mark that no longer applies
   // goes at once, from every box it was on. A server refusal in the same
   // words on a box the Admin did not edit goes too once it no longer holds.
+  // A box over its limit (overLimit, above) is marked the same way.
   const SERVER_STRIP = new RegExp(`^${SERVER_SPACE.source.slice(1, -1)}|${
     SERVER_SPACE.source.slice(1, -2)}+$`, "g");
   const distinctKey = (value) => value.replace(SERVER_STRIP, "").toUpperCase().toLowerCase();
@@ -5499,7 +5533,8 @@
     boxes.forEach((box) => {
       const key = keyOf(box);
       const repeated = Boolean(key) && groups.get(box.dataset.distinct).get(key) > 1;
-      box.setCustomValidity(repeated ? box.dataset.distinctMessage || "Use a different value." : "");
+      box.setCustomValidity(repeated ? box.dataset.distinctMessage || "Use a different value."
+        : box.disabled ? "" : overLimit(box));
     });
     return boxes;
   };

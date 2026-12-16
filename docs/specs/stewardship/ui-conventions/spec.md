@@ -483,6 +483,13 @@ button, still open the equivalent. The
 first user is
 [Campaign calendar editing](../admin-portal/spec.md#editing-from-the-calendar)
 ([#1521](https://github.com/epiphany40223/parishkit/issues/1521)).
+Dragging a row to put a list in order is the family's rule and shared code,
+[UI-R-019](../../ui-conventions/spec.md#controls-and-saving), on every Admin
+page; its first user is
+[Share options](../admin-portal/spec.md#campaign-configuration)
+([#2995](https://github.com/epiphany40223/parishkit/issues/2995)). The report
+email editor's blocks are not converted yet
+([exceptions](../ui/spec.md#exceptions)).
 
 A checkbox or radio button sits on the same line as its own label, the
 box or circle first and the words beside it, and any help or reason for
@@ -1114,8 +1121,8 @@ never scrolls to show it (Administrator, pk-local review of
   the anchoring itself, since a notice that appears above the reader, such
   as the delivery warning, would otherwise push the page down.
   Share options' form, a region of its own, is redrawn after Apply with the
-  applied list and a fresh blank row, which is then the saved list its Save
-  compares with ("Change an option to save it.").
+  applied list, which is then the saved list its Save compares with ("Change
+  an option to save it.").
 - **Selection tables keep their ticks (#750).** Ministries once reviewed an
   activity change of its row selection in place; it lists the catalog and
   changes nothing now (#1267), so no page reviews a table selection in
@@ -1976,7 +1983,12 @@ compared as the server compares them (#1569): every box whose value another
 enabled box has is marked at its own reserved line with the server's words,
 a new mark after a pause in typing or at once when the box is left, and the
 form's button waits with those words while any repeat stands; a mark goes
-from every box at once when the repeat is resolved. A rule only the server
+from every box at once when the repeat is resolved. A text whose paste a
+browser would cut short without a word, such as those labels, is not cut: past
+its `maxlength` it is marked with the server's words (`data-limit-message`),
+counted as the server counts it. A refusal of a placeholder names the word
+that is wrong, on both sides (`FieldRule.unknown`,
+[#2995](https://github.com/epiphany40223/parishkit/issues/2995)). A rule only the server
 can decide stays the server's,
 shown at the field after Save: a mail schedule's send date, typed in the
 browser's time zone and judged on the campaign's days
@@ -2725,10 +2737,13 @@ Recorded exception: the hidden Advanced panel of an editor with
 [Basic and Advanced modes](#basic-and-advanced-modes) is still sent, with
 the rules that section gives (#1121).
 
-A Share options row ticked Delete greys its label, free-text box and order
-in place (`data-enabled-when` on the row's own Delete box), so the rows below
-never move; a redrawn form shows a deleted row's saved values, still greyed,
-and unticking Delete gives them back (#563).
+A deleted Share options row stays in its place until Save, its fields greyed
+and struck through (`data-enabled-when` on the row's own hidden Delete box,
+which its **Delete** and **Undo** button ticks), so the rows below never
+move; a redrawn form shows a deleted row's saved values, still greyed, and
+Undo gives them back (#563,
+[#2995](https://github.com/epiphany40223/parishkit/issues/2995)). A new row
+with nothing in it has nothing to give back, so it goes at once.
 
 In the Pages and emails editor, ticking "Remove this selected content" greys
 the email subject, the HTML source, "Generate plain text from HTML" and the
@@ -3210,6 +3225,12 @@ the reason in its tip, never a line under it or a line for its section;
 the page shows each setting once, in the same place whatever can change.
 First use: [Campaign settings](../admin-portal/spec.md#campaign-settings-page)
 for a live or locked campaign (#1119).
+Exception: where every row of an editable table would repeat the same tip on
+each field, the page's one notice gives the reason and describes each locked
+control, with no tips:
+[Share options](../admin-portal/spec.md#campaign-configuration) on a locked
+campaign ([#2995](https://github.com/epiphany40223/parishkit/issues/2995)),
+from the mock-up the Administrator took as the reference on 2026-12-15.
 
 ### Choices that fill a form
 
