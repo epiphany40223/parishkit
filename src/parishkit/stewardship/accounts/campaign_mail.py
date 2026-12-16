@@ -42,13 +42,19 @@ class MailPreview:
     row: CampaignMailTest
     sample: ReadinessMail
     digest: str
-    # Where chosen-Family tests of this template are offered, if anywhere.
+    # Where chosen-Family tests of this template are offered, if anywhere,
+    # and why they cannot be sent for now, if they cannot (#3227 D5).
     families_url: str | None = None
-    # The sample's plain text as the page shows it, and whether the sample
-    # shows the count of Families responded now (#3261), which the page says.
-    # The test's own plain text then starts with that note.
-    text: str = ""
+    families_reason: str | None = None
+    # The sample as the page draws it, its Family values marked (#3227 D19).
+    shown: dict | None = None
+    # Whether the sample shows the count of Families responded now (#3261),
+    # which the page says. The test's own plain text then starts with that
+    # note; the page's (``shown``) does not.
     counts_now: bool = False
+    # The invitations and reminders whose sample test counts for Go live,
+    # or None when the campaign is not a Testing draft (#3227 D4).
+    go_live_templates: frozenset | None = None
 
     def binding(self):
         """A changed configuration, recipient or key invalidates an unsent preview.
@@ -190,17 +196,21 @@ def prepare(request, service, campaign_id, revision_id, *, request_key=None, tex
             if not admits_test_mail(runtime.mode, campaign):
                 raise not_open_refusal()
             raise StaleRecordError("Campaign test preview is not currently available.")
+        options = {
+            "parish": document_parish(version.canonical_document),
+            "campaign": campaign.active_configuration.values,
+            "confirmation": template.slot == "confirmation",
+            "receipt_block": confirmation_block(
+                version.canonical_document, campaign_id
+            ),
+            "banner": sample_banner(
+                campaign.active_configuration.values, template.slot
+            ),
+        }
         content = text or {
             key: getattr(template, key) for key in ("subject", "html", "text")
         }
-        rendered = sample_render(
-            content,
-            parish=document_parish(version.canonical_document),
-            campaign=campaign.active_configuration.values,
-            confirmation=template.slot == "confirmation",
-            receipt_block=confirmation_block(version.canonical_document, campaign_id),
-            banner=sample_banner(campaign.active_configuration.values, template.slot),
-        )
+        rendered = sample_render(content, **options)
         counted = counts_now(content)
         sample = ReadinessMail(
             delivery_id=row.pk,
@@ -217,42 +227,127 @@ def prepare(request, service, campaign_id, revision_id, *, request_key=None, tex
             banner_origin=_public_origin(),
         )
         row.mail = sample.payload()
+        families_url, families_reason = _families_link(runtime, campaign, revision_id)
         # Structural configuration may be unchanged after withdrawal, but that
         # must not revive an earlier signed test preview for a new go-live cycle.
         return MailPreview(
             row,
             sample,
             f"{version.digest}:{campaign.readiness_revision}",
-            _families_link(runtime, campaign, revision_id),
-            text=rendered["text"],
+            families_url,
+            families_reason=families_reason,
+            # The page's copy of the sample, its Family values marked (#3227
+            # D19); the test that is sent (``sample``) stays unmarked.
+            shown=sample_render(content, **options, mark=True),
             counts_now=counted,
+            # Go live's sample test applies only to a Testing draft (#3227
+            # D4); a paused Production campaign's test is for its delivery.
+            go_live_templates=family_templates(version.canonical_document, campaign_id)
+            if runtime.mode == "testing" and campaign.state == "draft"
+            else None,
         )
 
 
-def recent_tests(campaign_id, row):
+def family_templates(document, campaign_id):
+    """The invitations and reminders the campaign's schedules send, by revision.
+
+    A sample test of one of these, after the last change, is the test Go live
+    needs (go_live_inputs; go_live_configuration.family_templates names the
+    same emails once each schedule's email is checked to exist).
+    """
+    owner = str(campaign_id)
+    return frozenset(
+        row["values"]["template_version"]
+        for row in document["sections"].get("schedules", [])
+        if row["values"]["campaign_id"] == owner
+        and row["values"]["kind"] in {"initial", "reminder"}
+        and row["values"].get("template_version")
+    )
+
+
+def counting_tests(campaign_id, configuration_id, templates, fingerprint):
+    """The sample tests that count for Go live (its readiness check, #3227).
+
+    Only a test the mail service accepted counts: of an invitation or
+    reminder in ``templates``, made with the current configuration and
+    Google Workspace key, and sent since the last Cancel go-live. Go live's
+    Check reads it, and Preview and test email marks each test by it.
+    """
+    from parishkit.stewardship.campaigns.withdrawal_models import (
+        ProductionWithdrawal,
+    )
+
+    rows = CampaignMailTest.objects.filter(
+        campaign_id=campaign_id,
+        configuration_id=configuration_id,
+        template__record_id__in=templates,
+        fingerprint=fingerprint,
+        state="accepted",
+    )
+    withdrawal = (
+        ProductionWithdrawal.objects.filter(
+            confirmation__request__campaign_id=campaign_id
+        )
+        .order_by("-created_at")
+        .first()
+    )
+    if withdrawal:
+        rows = rows.filter(created_at__gt=withdrawal.created_at)
+    return rows
+
+
+def recent_tests(campaign_id, row, templates=None):
     """The page's test list: pending and unknown flags and the 25 newest tests.
 
     ``row`` is the preview's ``CampaignMailTest``; a test is ``current`` when
-    it used the same configuration and template. The Preview and test email
-    page reads this.
+    it used the same configuration and template. With ``templates`` (the
+    preview's ``go_live_templates``, a Testing draft's), each test also says
+    whether it ``counts`` for Go live and why not (``why``: ``changed`` when
+    it was sent before the last change, ``other`` when no invitation or
+    reminder sends its email), and ``done`` whether any test counts (#3227
+    D4); otherwise ``done`` is None. The Preview and test email page reads
+    this.
     """
     rows = CampaignMailTest.objects.filter(campaign_id=campaign_id)
-    newest = rows.order_by("-created_at", "-id").only(
-        "id", "state", "created_at", "configuration_id", "template_id"
+    newest = rows.order_by("-created_at", "-id").values(
+        "id",
+        "state",
+        "created_at",
+        "configuration_id",
+        "template_id",
+        "template__record_id",
     )[:25]
+    counting = set()
+    if templates is not None:
+        counting = set(
+            counting_tests(
+                campaign_id, row.configuration_id, templates, row.fingerprint
+            ).values_list("id", flat=True)
+        )
+    items = []
+    for test in newest:
+        item = {
+            "id": test["id"],
+            "state": test["state"],
+            "created_at": test["created_at"],
+            "current": test["configuration_id"] == row.configuration_id
+            and test["template_id"] == row.template_id,
+            "counts": test["id"] in counting,
+            "why": None,
+        }
+        if templates is not None and test["state"] == "accepted" and not item["counts"]:
+            item["why"] = (
+                "other"
+                if str(test["template__record_id"]) not in templates
+                and test["configuration_id"] == row.configuration_id
+                else "changed"
+            )
+        items.append(item)
     return {
         "pending": rows.filter(state__in=["queued", "submitting"]).exists(),
         "unknown": rows.filter(state="delivery_unknown").exists(),
-        "items": [
-            {
-                "id": test.pk,
-                "state": test.state,
-                "created_at": test.created_at,
-                "current": test.configuration_id == row.configuration_id
-                and test.template_id == row.template_id,
-            }
-            for test in newest
-        ],
+        "items": items,
+        "done": bool(counting) if templates is not None else None,
     }
 
 
@@ -266,21 +361,24 @@ def _public_origin():
 def _families_link(runtime, campaign, revision_id):
     """Offer chosen-Family tests within the same snapshot; never fail the sample.
 
-    The link is a convenience read inside the sample's work transaction. Its
-    own savepoint keeps a failed query from aborting the caller's transaction,
-    and only database/configuration failures are absorbed.
+    ``(url, reason)``: where Try it as real Families leads, or None when this
+    email can never be tried that way, and why it cannot be for now, or None
+    (``campaign_family_test.families_offer``, #3227 D5). The offer is a
+    convenience read inside the sample's work transaction. Its own savepoint
+    keeps a failed query from aborting the caller's transaction, and only
+    database/configuration failures are absorbed.
     """
     from django.db import DatabaseError, transaction
 
     from parishkit.config import ConfigError
 
-    from .campaign_family_test import families_link
+    from .campaign_family_test import families_offer
 
     try:
         with transaction.atomic():
-            return families_link(runtime, campaign, revision_id)
+            return families_offer(runtime, campaign, revision_id)
     except (DatabaseError, ConfigError):
-        return None
+        return None, None
 
 
 def request_sample(

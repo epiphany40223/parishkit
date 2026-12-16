@@ -258,7 +258,7 @@ def test_campaign_mail_preview_is_passive_and_shows_uncertainty(page, component_
     page.reload()
     assert not page.get_by_role("checkbox").is_checked()
     page.goto(component_origin + "/campaign-mail-pending")
-    assert page.get_by_role("button", name="Send this test email").is_disabled()
+    assert page.get_by_role("button", name="Send sample test").is_disabled()
     assert not sends
 
 

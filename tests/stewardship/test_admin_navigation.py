@@ -785,6 +785,15 @@ def test_every_campaign_entry_is_greyed_out_without_a_current_campaign():
             "go_live",
             "Only a draft campaign can go live; this one already has",
         ),
+        # Gone live but not started: Cancel go-live still returns it to
+        # Testing, so the reason says where (#3226).
+        (
+            "scheduled",
+            "production",
+            "go_live",
+            "This campaign has gone live and is waiting for its start; until "
+            "then, Cancel go-live on Production activation returns it to Testing",
+        ),
         # A live campaign's Share options edit only short labels (#1569);
         # only archiving closes the page.
         ("archived", "production", "share_settings", "The campaign is archived"),
@@ -840,6 +849,7 @@ REASONS = (
     navigation.MINISTRY_MISSING,
     navigation.CENSUS_MISSING,
     navigation.ALREADY_LIVE,
+    navigation.CANCEL_GO_LIVE_FIRST,
     navigation.NOT_CONFIRMED,
     navigation.NO_SOURCE_DATA,
 )
@@ -907,6 +917,12 @@ def test_way_forward_links_only_entries_the_viewer_is_offered():
     assert navigation.greyed_entry("delivery_control", draft) is None
     live = _menu("administrator", CAMPAIGNS["active"], "production")
     assert navigation.greyed_entry("go_live", live).forward == (
+        "Production activation",
+        reverse("admin:production_progress"),
+    )
+    # A scheduled one leads there too, where Cancel go-live is (#3226).
+    scheduled = _menu("administrator", CAMPAIGNS["scheduled"], "production")
+    assert navigation.greyed_entry("go_live", scheduled).forward == (
         "Production activation",
         reverse("admin:production_progress"),
     )

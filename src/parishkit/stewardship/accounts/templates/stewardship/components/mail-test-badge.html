@@ -1,0 +1,8 @@
+{% load static %}{% comment %}
+  A sample test's state as the family's badge (UI-R-022): its words
+  (``label``, Sent mail's outcome words), an icon only that state has, and
+  its colour. Delivered is success; Failed, which waits for a person, is
+  red; Not sure it arrived is a warning, as Sent mail draws it; Still
+  sending shows the one spinner (UI-R-023); a cancelled test is neutral.
+  ``state`` is the CampaignMailTest state (Preview and test email, #3227).
+{% endcomment %}<span class="badge badge-{% if state == 'accepted' %}success{% elif state == 'not_sent' %}danger{% elif state == 'delivery_unknown' %}warning{% elif state == 'queued' or state == 'submitting' %}info{% else %}neutral{% endif %}">{% if state == 'queued' or state == 'submitting' %}{% include "stewardship/components/spinner.html" %}{% else %}<svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-{% if state == 'accepted' %}check{% elif state == 'not_sent' %}error{% elif state == 'delivery_unknown' %}warning{% else %}stop{% endif %}"/></svg>{% endif %}{{ label }}</span>

@@ -757,9 +757,18 @@ div.notice-body > :where(:not(.notice-title)) + * { margin-top: var(--s2); }
    whatever the page's: light-dark() resolves to its light half inside it. */
 .content-sample { padding: var(--s4); border: 1px dashed var(--border-control); border-radius: var(--radius); color-scheme: light; background: var(--surface); color: var(--text); overflow-wrap: anywhere; white-space: pre-wrap; }
 .content-sample img { max-width: 100%; height: auto; }
-/* What a sample's values are (content-sample.html, #3261): help about the
-   sample, set apart from the subject below it, which it would otherwise
-   touch. */
+/* The values filled in for each Family, marked on the page only (#3227
+   D19), and the legend's word that names the mark: one fixed light
+   highlight, in the sample's light scheme even on a dark page, so the two
+   always look alike. The legend says in words what the mark means, so it
+   is never colour alone; forced colours draw it as the system's Mark
+   (UI-A-006). */
+.content-sample mark, .content-sample-legend mark { color-scheme: light; padding: 0 .1em; border-radius: 2px; background: var(--warning-border); color: var(--text); }
+@media (forced-colors: active) {
+  .content-sample mark, .content-sample-legend mark { forced-color-adjust: none; background: Mark; color: MarkText; }
+}
+/* The legend is help about the sample, set apart from the subject below it,
+   which it would otherwise touch. */
 .content-sample-legend { margin-bottom: var(--s3); }
 
 /* ---- More shared partials, first drawn by the Sent mail pages (#2770) --- */

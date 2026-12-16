@@ -316,6 +316,8 @@ CONVERTED_PARTS_GROUPS = {
         "go-live-start-review.html",
         "go-live-confirm-review.html",
         "production-cancel-review.html",
+        # Preview and test email's test states as badges (#3227).
+        "components/mail-test-badge.html",
     },
     # A7: Automation access's notices region (part 2); the leader reviews
     # are answers the dialog draws, not includes (#3073). The Users page's

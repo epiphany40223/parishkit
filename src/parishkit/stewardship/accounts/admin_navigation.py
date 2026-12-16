@@ -164,7 +164,7 @@ PAGES = {
     # revision's editor; the view supplies the kind and slot the route lacks.
     "campaign_mail": Page("campaign", _("Preview and test email"), "content_revision"),
     "campaign_mail_families": Page(
-        "campaign", _("Send to chosen Families"), "campaign_mail"
+        "campaign", _("Try this email as real Families"), "campaign_mail"
     ),
     "schedule_settings": Page("campaign", _("Dates and mail schedules")),
     # One schedule's page (#878): New, or Edit filled in from a saved one.
@@ -401,6 +401,12 @@ FINANCIAL_MISSING = _("This campaign does not include Financial stewardship")
 MINISTRY_MISSING = _("This campaign does not include Ministry stewardship")
 CENSUS_MISSING = _("This campaign does not include the census")
 ALREADY_LIVE = _("Only a draft campaign can go live; this one already has")
+# A campaign that went live but has not started can still return to Testing
+# (#3226): its greyed Go live entry says where that is done.
+CANCEL_GO_LIVE_FIRST = _(
+    "This campaign has gone live and is waiting for its start; until then, "
+    "Cancel go-live on Production activation returns it to Testing"
+)
 NOT_CONFIRMED = _(
     "Production has not been confirmed for this campaign; start at Go live"
 )
@@ -481,9 +487,15 @@ def _structural(module_reason):
 
 
 def _draft(state):
-    """Go live: only a draft campaign can go live."""
+    """Go live: only a draft campaign can go live.
+
+    A scheduled campaign (live, not started) names Cancel go-live, which
+    returns it to a Testing draft until its start (#3226).
+    """
     if not state.campaign:
         return NO_CAMPAIGN
+    if state.campaign.state == "scheduled":
+        return CANCEL_GO_LIVE_FIRST
     if state.campaign.state != "draft":
         return ALREADY_LIVE
     return None
@@ -624,7 +636,8 @@ PAGE_REASONS = {"source_form": _downloaded()}
 # changes what the reason names, linked only while the viewer's menu offers
 # it. A module is chosen on Campaign settings; Production starts at Go-live
 # readiness; a campaign that has gone live is followed on Production
-# activation. Missing ParishSoft data is fetched on Refresh from ParishSoft.
+# activation, whose Cancel go-live returns one that has not started to
+# Testing (#3226). Missing ParishSoft data is fetched on Refresh from ParishSoft.
 # Other reasons (no current campaign, an archived campaign, a
 # structure fixed once the campaign went live) have no page that undoes them,
 # so their page offers only the usual way back and Home.
@@ -634,6 +647,7 @@ FORWARD = (
     (CENSUS_MISSING, "campaign_settings"),
     (NOT_CONFIRMED, "go_live"),
     (ALREADY_LIVE, "production_progress"),
+    (CANCEL_GO_LIVE_FIRST, "production_progress"),
     (NO_SOURCE_DATA, "source_refresh"),
 )
 

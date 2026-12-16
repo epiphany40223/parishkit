@@ -393,6 +393,9 @@ def test_each_notice_kind_meets_the_contrast_minimums(kind, scheme):
 # template and a fragment of their text, so a later edit cannot quietly turn
 # them back into warnings.
 INFO_NOTICES = {
+    # Where test emails go, explained once (#3227 D3): information, not a
+    # caution, so not the warning Testing notices take elsewhere.
+    "campaign-mail.html": ("Tests come to you, never to Families",),
     "campaign-mail-families.html": ('id="family-test-sent"',),
     "hosted-files.html": ("Uploaded {{ name }}",),
     # The comparison's Updating notice lives in the shared figures status
@@ -416,7 +419,6 @@ TESTING_NOTICES = {
     "family-send-progress.html": ("these emails go only to the Testing recipient",),
     "directory.html": ("data-testing-responses",),
     "response-dashboard.html": ("responses and test emails from the campaign",),
-    "campaign-mail.html": ("TEST — a fictional sample",),
     "campaign-mail-families.html": ("TEST — each chosen Family",),
     "content-history.html": ("Read-only fictional sample",),
     "content-review.html": ("Fictional sample preview",),

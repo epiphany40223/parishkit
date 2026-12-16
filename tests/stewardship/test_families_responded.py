@@ -207,6 +207,26 @@ def test_a_sample_without_it_reads_no_count(monkeypatch):
     )
 
 
+def test_the_count_is_never_marked_and_its_note_follows_the_legend(monkeypatch):
+    """On a page the values filled in for each Family are marked (#3227 D19);
+    the count is real, so it is not, and each has its own explanation."""
+    monkeypatch.setattr(responded, "responded_now", lambda owner=None: 212)
+    text = "{{ family_name }}: {{ families_responded }}"
+    sample = sample_render(
+        {"subject": text, "html": f"<p>{text}</p>", "text": text},
+        parish={"name": "Sample Parish"},
+        campaign=campaign()["values"],
+        mark=True,
+    )
+    for marked in (sample["html"], sample["marked_subject"]):
+        assert marked.count("<mark") == 1 and "</mark>: 212" in marked
+    drawn = render_to_string(
+        "stewardship/content-sample.html", {"sample": sample, "counts_now": True}
+    )
+    assert drawn.count(NOTE) == 1
+    assert drawn.index("Highlighted") < drawn.index(NOTE) < drawn.index("<h3>")
+
+
 def test_a_page_says_what_the_number_in_its_sample_is():
     """Once, above the subject or above both of a review's samples, and only
     when a sample shows the number."""
@@ -261,10 +281,10 @@ def test_a_test_email_says_what_its_number_is():
         return [part.get_content() for part in message.iter_parts()]
 
     plain, html = sent(counted_text("Responded: 212"))
-    assert plain.index("fictional.") < plain.index(COUNT_NOTE)
+    assert plain.index("made up.") < plain.index(COUNT_NOTE)
     assert plain.index(COUNT_NOTE) < plain.index("Responded: 212")
     notice = html.split(f'<td style="{NOTICE_STYLE}">')[1].split("</td>")[0]
-    assert notice.endswith("in this sample are fictional. " + COUNT_NOTE)
+    assert notice.endswith("in this sample are made up. " + COUNT_NOTE)
     assert COUNT_NOTE not in "".join(sent("Responded: 212"))
 
 

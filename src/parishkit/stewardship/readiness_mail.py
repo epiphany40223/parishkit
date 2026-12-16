@@ -122,13 +122,15 @@ class ReadinessMail:
         banner = (
             "TEST — readiness sample, not a live Family message. "
             + f"Sent only to {self.recipient}. "
-            + "Family names and access values are fictional."
+            + "The Family's names, code and own link are made up."
         )
         # One small notice line above the sample, not a large heading that
-        # pushes the content being tested out of view.
+        # pushes the content being tested out of view. Only the Family's own
+        # values are made up: the sign-in address is this site's real one
+        # (#3227 D20).
         notice = (
             f"Test message — sent only to {self.recipient}. "
-            "Names, links and codes in this sample are fictional."
+            "The Family's names, code and own link in this sample are made up."
         )
         if self.text.startswith(COUNT_NOTE):
             notice += " " + COUNT_NOTE

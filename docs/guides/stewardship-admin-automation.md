@@ -563,7 +563,7 @@ reports.
 
 ## Sample test emails
 
-**Preview and test email** and its **Send this test email**
+**Preview and test email** and its **Send sample test**
 (`campaign_mail`, for one email revision) send one fictional message, only
 to the Testing recipient, never to a Family. The page signs its preview
 into the send form's hidden `preview_token`, so posting that form sends
@@ -584,7 +584,9 @@ the page again.
 
 ## Chosen-Family tests
 
-**Send to chosen Families** (`campaign_mail_families`) renders the current
+**Try this email as real Families** (`campaign_mail_families`, named Send to
+chosen Families before
+[#3227](https://github.com/epiphany40223/parishkit/issues/3227)) renders the current
 Testing draft's invitation or reminder for up to ten real Families, with
 their real codes and links, and sends it only to the Testing recipient,
 never to the Families. Its Check form (`preview`) takes the DUIDs, one

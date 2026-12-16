@@ -1,4 +1,4 @@
-"""Preview and test email's Send this test email acts in place (#519).
+"""Preview and test email's Send sample test acts in place (#519).
 
 The page is served at its real address (campaign_test_components), and the
 fixture server answers Send with its view's 303 back to the page. The test
@@ -31,12 +31,17 @@ pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
 )
 
-NAME = "Send this test email"
+NAME = "Send sample test"
+
+
+def sent_at(button):
+    """Send's top in the document, whatever the page's scroll."""
+    return button.evaluate("(node) => node.getBoundingClientRect().top + scrollY")
 
 
 def test_send_shows_the_test_and_its_result_in_place(page, component_origin):
     """Send posts once (a double click included) and follows the view's
-    redirect back to the page: Recent test results shows the new test as
+    redirect back to the page: Sample tests sent shows the new test as
     pending and its heading takes focus. The list then settles by itself,
     and its quiet follow-up re-reads the form's region, so Send is offered
     again, all without a reload, a jump to the top or a focus move."""
@@ -59,23 +64,40 @@ def test_send_shows_the_test_and_its_result_in_place(page, component_origin):
 
     page.route(lambda url: url.split("#")[0] == component_origin + SENT, settle)
     posts = count_requests(page, "POST", PAGE)
+    expect(page.locator("#campaign-test-go-live")).to_have_text("Needed to go live")
     button = page.get_by_role("button", name=NAME, exact=True)
     offset = wheel_to(page, button)
+    where = sent_at(button)
     button.dblclick()
-    announced(page, "Test email requested.")
+    announced(page, "Sample test requested.")
     stayed(page, offset)
-    heading = page.get_by_role("heading", name="Recent test results")
+    heading = page.get_by_role("heading", name="Sample tests sent")
     focused(heading)
-    visible(page.locator("#campaign-test-pending"))
+    # The pending sentence is Send's status line, after it: nothing is
+    # drawn above Send, so it never moves under the pointer (UI-R-011).
+    status = page.locator("#campaign-test-status")
+    expect(status).to_contain_text(": still sending.")
     assert page.get_by_role("button", name=NAME, exact=True).is_disabled()
+    assert sent_at(button) == pytest.approx(where, abs=1)
     assert page.url == component_origin + SENT + "#campaign-tests"
     # live-status-v1.js polls after its first delay (2 s), then the settled
     # list's follow-up re-reads the bare page's form region.
     expect(page.locator("#campaign-tests li").first).to_contain_text(
         "Delivered", timeout=10000
     )
-    expect(page.locator("#campaign-test-pending")).to_have_count(0, timeout=10000)
-    expect(page.get_by_role("button", name=NAME, exact=True)).to_be_enabled()
+    expect(page.get_by_role("button", name=NAME, exact=True)).to_be_enabled(
+        timeout=10000
+    )
+    assert sent_at(button) == pytest.approx(where, abs=1)
+    # The settled re-read also brings the go-live badge and Send's status
+    # line up to date, in place (#3227 D4, UI-R-010).
+    expect(page.locator("#campaign-test-go-live")).to_have_text("Done for go-live")
+    expect(page.locator("#campaign-test-status")).to_contain_text(
+        ": delivered to the mail service."
+    )
+    expect(page.locator("#campaign-tests li").first).to_contain_text(
+        "Counts for go-live."
+    )
     focused(heading)
     assert polls
     assert posts == [component_origin + PAGE]
@@ -114,15 +136,13 @@ def test_first_settled_test_shows_continue_in_place(page, component_origin):
     before = count.text_content()
     button = page.get_by_role("button", name=NAME, exact=True)
     button.click()
-    announced(page, "Test email requested.")
-    visible(page.locator("#campaign-test-pending"))
+    announced(page, "Sample test requested.")
+    expect(page.locator("#campaign-test-status")).to_contain_text("still sending")
     # Send's answer: the test is queued, so the step is not done yet.
     expect(continuing).to_have_count(0)
-    # Where Back sits in the row, and the row's height: the pending notice
-    # above leaves as the test settles, so the row as a whole may move up.
+    # Where Back sits in the row, and the row's height.
     row = actions.bounding_box()
     spot = (back.bounding_box()["y"] - row["y"], row["height"])
-    expect(page.locator("#campaign-test-pending")).to_have_count(0, timeout=10000)
     expect(continuing).to_have_text("Continue to Go live", timeout=10000)
     # The step now counts as completed (one more than before).
     expect(count).not_to_have_text(before)
