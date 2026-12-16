@@ -2,7 +2,7 @@
 
 import json
 from collections import Counter
-from datetime import date, timedelta
+from datetime import date
 from uuid import uuid4
 
 from django import forms
@@ -21,7 +21,6 @@ from parishkit.stewardship.web.presentation import parish_date
 from parishkit.stewardship.web.time_entry_fields import FlexibleTimeField
 
 from . import field_tips, schedule_local
-from .campaign_forms import COMMITMENT_AFTER_END, starts_after_campaign
 from .content_forms import EMAIL_LABELS
 from .timezone_field import TimezoneField
 
@@ -70,16 +69,6 @@ ZONE_MISSING = _(
     "Your browser didn't report a time zone, so this send time can't be "
     "read. Check your computer's time zone setting, then try again."
 )
-
-
-def commitment_overlap(start):
-    """The refusal of a campaign end on or after its commitment period's
-    ``start`` (a date, #2293): clean()'s words, and the browser's hint for
-    the end date's max (ScheduleWindow._bound_end_date)."""
-    return _(
-        "The campaign must end before its commitment period starts on "
-        "%(start)s: choose an earlier end date."
-    ) % {"start": parish_date(start)}
 
 
 def send_window_attrs():
@@ -198,37 +187,6 @@ class ScheduleWindow(AdminForm):
         # proposal and unavailable again once it is reverted (#750).
         for name in proposed or {}:
             self.fields[name].widget.attrs["data-saved-value"] = str(previous[name])
-        self._bound_end_date()
-
-    def _bound_end_date(self):
-        """Let the browser hold an end date in the commitment period (#2293).
-
-        Only for a campaign with a commitment period and an editable end
-        date: the day before the period starts is the end's max, so the
-        browser marks a later day as it is left, in the field's reserved
-        error line with clean()'s words (data-field-rule, ui-v1.js
-        sayRule), and the Review dialog waits. A campaign saved before
-        #2293 with a confirmed overlap ends on or after that day already;
-        its end gets no max, so its unchanged end date never holds the page
-        (clean() judges only a changed end date).
-        """
-        financial = self.previous["financial"]
-        field = self.fields["end_date"]
-        if financial is None or field.disabled:
-            return
-        start = date.fromisoformat(financial["start"])
-        last = start - timedelta(days=1)
-        if date.fromisoformat(self.previous["end_date"]) > last:
-            return
-        field.widget.attrs.update(
-            {
-                "max": last.isoformat(),
-                "data-missing-hint": str(commitment_overlap(start)),
-                "data-empty-hint": str(_("Enter the campaign end date.")),
-                "data-field-rule": "commitment_period",
-            }
-        )
-        field.template_name = ERROR_LINE_TEMPLATE
 
     @property
     def open_fields(self):
@@ -239,25 +197,6 @@ class ScheduleWindow(AdminForm):
         """Validate the whole resulting campaign, not dates in isolation."""
         values = super().clean()
         if self.errors:
-            return values
-        financial = self.previous["financial"]
-        if (
-            financial is not None
-            # Judged only when the end date changes: a campaign saved before
-            # #2293 with a confirmed overlap still saves its other schedule
-            # changes, and a locked window (posted as saved) never refuses.
-            and values["end_date"].isoformat() != self.previous["end_date"]
-            and not starts_after_campaign(values["end_date"], financial["start"])
-        ):
-            # The commitment period is fixed here, so the end date moves
-            # (#2293; it replaced the overlap acknowledgement).
-            self.add_error(
-                "end_date",
-                forms.ValidationError(
-                    commitment_overlap(date.fromisoformat(financial["start"])),
-                    code=COMMITMENT_AFTER_END,
-                ),
-            )
             return values
         if self.live_at is not None and values["end_date"] <= values["start_date"]:
             # A live campaign's start is locked, so name it rather than the

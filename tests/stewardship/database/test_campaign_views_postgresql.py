@@ -16,7 +16,7 @@ from parishkit.stewardship.campaigns.lifecycle import Action
 from parishkit.stewardship.campaigns.models import Campaign
 from parishkit.stewardship.deployment import ServiceRole
 
-from ..campaign_factory import campaign, financial
+from ..campaign_factory import campaign, financial, schedule
 from ..policy_factory import address
 from ..source_samples import source
 from .auth_builders import signed_in
@@ -165,6 +165,36 @@ def test_signed_creation_preview_is_refused_by_campaign_settings(auth_service, g
     row.refresh_from_db()
     assert row.active_configuration.name == "Renamed campaign"
     assert Campaign.objects.count() == 1
+
+
+def test_a_draft_moves_its_commitment_period_over_the_campaign(auth_service, google):
+    """A Testing draft whose period was entered to start after its campaign
+    (2027-02-08) takes the calendar year it pledges for instead (#3256)."""
+    store = auth_service.store
+    record = campaign(
+        start_date="2027-01-05",
+        end_date="2027-02-07",
+        modules=["census", "financial"],
+        financial=financial(start="2027-02-08", end="2028-02-07"),
+    )
+    mail = schedule(record["id"], date="2027-01-05")
+    added = [
+        {"operation": "add", "section": "campaigns", **record},
+        {"operation": "add", "section": "schedules", **mail},
+    ]
+    assert change(store, store.active(), uuid4(), added).state == "applied"
+    row = Campaign.objects.get()
+    browser, _ = signed_in()
+    data = fields(store, row, financial_start="2027-01-01", financial_end="2027-12-31")
+    proposal = token(post(browser, url(row), data))
+    apply(store, post(browser, url(row), {"action": "confirm", "preview": proposal}))
+    row.refresh_from_db()
+    values = row.active_configuration.values
+    assert values["financial"] == record["values"]["financial"] | {
+        "start": "2027-01-01",
+        "end": "2027-12-31",
+    }
+    assert (values["start_date"], values["end_date"]) == ("2027-01-05", "2027-02-07")
 
 
 def test_disabling_financial_preview_warns_before_discarding_custom_sharing(

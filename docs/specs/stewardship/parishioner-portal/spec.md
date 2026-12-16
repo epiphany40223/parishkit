@@ -1012,10 +1012,8 @@ repeat the giving history, and neither Review nor its default text adds a
 On the Financial page the [commitment period](../data/spec.md#commitment-period)
 appears only in the "This pledge is for the stewardship period of …"
 sentence, which states its dates without claiming the start is in the
-future: a new period starts after the campaign ends, but a campaign saved
-with an overlapping period before that rule
-([#2293](https://github.com/epiphany40223/parishkit/issues/2293)) keeps it,
-and is still displayed accurately.
+future, since a period may start before, during or after the campaign
+([#3256](https://github.com/epiphany40223/parishkit/issues/3256)).
 
 Share methods are a multi-select of campaign-versioned options. Default content
 is based on:

@@ -21,8 +21,10 @@ financial/comparison periods, ordered share options with stable IDs, content
 version references, additional-information settings and resolved boundaries.
 Content/template existence and source eligibility are future readiness checks,
 not implied by valid UUIDs. Drafts may omit financial periods or schedules;
-supplied values must be valid and module-applicable. Overlap requires explicit
-confirmation. UI defaulting, including comparison periods, belongs to ADM-04.
+supplied values must be valid and module-applicable. The
+[commitment period](../specs/stewardship/data/spec.md#commitment-period) may
+overlap the campaign. UI defaulting, including comparison periods, belongs to
+ADM-04.
 
 Preparation writes history only. Activation atomically creates/updates the sole
 Testing draft, selects the global pointer and records parish-owned audit evidence.

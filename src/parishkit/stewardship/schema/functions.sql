@@ -1339,7 +1339,7 @@ BEGIN
                FROM (SELECT DISTINCT value
                      FROM jsonb_array_elements_text(expected->'modules')) canonical
            )
-           OR NOT expected->'modules' <@ '["census", "ministry", "financial"]'::jsonb THEN
+           OR NOT expected->'modules' OPERATOR(pg_catalog.<@) '["census", "ministry", "financial"]'::jsonb THEN
             RAISE EXCEPTION 'Invalid indexed campaign projection' USING ERRCODE = '23514';
         END IF;
         IF NEW.starts_at IS DISTINCT FROM public.stewardship_resolve_local_v1(
@@ -1356,12 +1356,8 @@ BEGIN
         ) THEN
             RAISE EXCEPTION 'Invalid financial period' USING ERRCODE = '23514';
         END IF;
-        IF expected->'financial' <> 'null'::jsonb
-           AND (expected->'financial'->>'start')::date <= NEW.end_date
-           AND (expected->'financial'->>'end')::date >= NEW.start_date
-           AND expected->'financial'->'overlap_confirmed' IS DISTINCT FROM 'true'::jsonb THEN
-            RAISE EXCEPTION 'Financial overlap requires confirmation' USING ERRCODE = '23514';
-        END IF;
+        -- The commitment period may start before, during or after the
+        -- campaign (#3256), so nothing compares their dates.
     ELSE
         IF NEW.campaign_id::text IS DISTINCT FROM expected->>'campaign_id'
            OR NEW.kind IS DISTINCT FROM expected->>'kind'

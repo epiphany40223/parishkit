@@ -4416,8 +4416,8 @@ The campaign editor includes:
 - campaign IANA timezone plus modules and whole-campaign-local-day start/end
   dates;
 - the [commitment period](../data/spec.md#commitment-period)
-  (**Commitment period start** and **Commitment period end**, starting
-  after the campaign ends) with its explicit **Pledge funds**
+  (**Commitment period start** and **Commitment period end**, which may
+  start before, during or after the campaign) with its explicit **Pledge funds**
   multi-select, and the comparison period with its funds;
 - campaign Ministry multi-select, initially all active Ministries;
 - Ministry leader roles (see [Ministry leader roles](#ministry-leader-roles));
@@ -4550,9 +4550,8 @@ review is the Dates and mail schedules review of the same change, built from
 the saved schedules left as they are; it names the end date before and
 after and every report email re-planned for the new dates, and notes that Family
 codes and links already sent keep working until the new end date. A date
-that has passed, falls on or before the campaign's start date, or
-falls on or after the commitment period start is refused, at the
-field. When the new date would leave an invitation or
+that has passed or falls on or before the campaign's start date is
+refused, at the field. When the new date would leave an invitation or
 Reminder outside the campaign, the review is refused at the field, naming
 the combined date-change review above, on Dates and mail schedules, which
 the live check below links, with the proposed date filled in and only the
@@ -4903,17 +4902,6 @@ read-only editors still post their saved values, so the posted form, its
 validation, the review and reminder planning are unchanged. When the browser
 restores a value into a closed editor (Back), `pageshow` opens that editor
 again; a value restored into a read-only editor is put back to its saved value.
-
-For a campaign with a [commitment period](../data/spec.md#commitment-period),
-the campaign end date, while it can change, has the day before the period
-starts as its latest day
-([#2293](https://github.com/epiphany40223/parishkit/issues/2293)): a later
-day is marked as the field is left, with the server's refusal ("The campaign
-must end before its commitment period starts on …") in the field's reserved
-error line, and Review changes is not sent. The server judges the rule only
-when the end date changes, so a campaign saved with an overlapping period
-before the rule keeps saving its other changes; its end date gets no latest
-day, since the saved date is already past it.
 
 The date-change review shows and takes send dates and times in the browser's
 time zone ([#558](https://github.com/epiphany40223/parishkit/issues/558)), as
@@ -6070,7 +6058,12 @@ no-campaign text instead.
 **First page.** It collects the campaign's basics in the ordinary campaign
 form: name, modules, start and end dates, Ministries (from the loaded catalog,
 initially all active ones) and, for Financial stewardship, the commitment
-and comparison periods and their funds, and [Families in this campaign](#families-in-this-campaign) (below). As step 1 it
+and comparison periods and their funds, and [Families in this campaign](#families-in-this-campaign) (below).
+Ticking Financial stewardship the first time fills the two empty period
+starts with suggestions, the next calendar year's January 1 and, for the
+comparison period, this year's (in the Parish zone), and each end follows
+its start; any of them can be changed
+([#3256](https://github.com/epiphany40223/parishkit/issues/3256)). As step 1 it
 is the Campaign settings form itself, so it also asks the
 [Ministry leader roles](#ministry-leader-roles), starting on the configured
 list, and every Campaign settings question is asked here once; leaving the

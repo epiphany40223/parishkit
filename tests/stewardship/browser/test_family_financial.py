@@ -64,6 +64,30 @@ def final_submit(page):
     page.get_by_role("button", name="Submit to Sample Parish").click()
 
 
+def test_review_says_a_period_already_begun_began(page, component_origin):
+    """A pledge for a period that began before the Family answers (#3256):
+    Review says it began, with the period's own first day, and the Financial
+    page states the same dates and the comparison year's history."""
+    from playwright.sync_api import expect
+
+    form = financial_form()
+    form["today"] = "2055-01-20"
+    # Nothing is submitted here.
+    begin(page, component_origin, form, lambda request: None)
+    main = page.locator("main")
+    expect(
+        show(page, page.get_by_text("This pledge is for the stewardship period of"))
+    ).to_contain_text("January 1, 2055 – December 31, 2055")
+    expect(main).to_contain_text("towards your 2026 pledge of $1,200.")
+    show(page, page.get_by_label("Annual pledge in dollars")).fill("1200")
+    show(page, page.get_by_label("Pledge frequency")).select_option("monthly")
+    show(page, page.get_by_label("I will send a check", exact=True)).check()
+    review(page)
+    began = page.get_by_text("This pledge began on", exact=False)
+    expect(began.locator("strong")).to_contain_text("January 1, 2055")
+    assert page.get_by_text("This pledge starts on", exact=False).count() == 0
+
+
 @pytest.mark.parametrize("stale_edit", [False, True])
 def test_retained_terminal_ministry_eligibility_without_census(
     page, component_origin, stale_edit

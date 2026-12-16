@@ -267,6 +267,7 @@
 !src/parishkit/stewardship/schema/migrations/0238_testing_review_streams.sql
 !src/parishkit/stewardship/schema/migrations/0239_testing_pledge_edits.sql
 !src/parishkit/stewardship/schema/migrations/0240_optional_language.sql
+!src/parishkit/stewardship/schema/migrations/0241_commitment_overlap.sql
 !src/parishkit/stewardship/schema/due_work_health.sql
 !src/parishkit/stewardship/schema/family_dispatch.sql
 !src/parishkit/stewardship/schema/production.sql

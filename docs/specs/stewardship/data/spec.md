@@ -270,20 +270,26 @@ The stored configuration keeps its keys: the period is still
 rewrote no data and every emailed Family code and link keeps working. The
 period still exists only while Financial stewardship is enabled.
 
-- **Validation.** The commitment period starts after the campaign ends: a
-  start on or before the campaign end date is refused, at the field, on
-  Campaign settings, on Dates and mail schedules (including a live
-  campaign's end date) and so from the command line. The pages' form error
-  carries the code `commitment_before_campaign_end`, which the command line
-  reports as `invalid` at the field. The rule is judged only when the campaign end date or the
-  commitment period start changes. This replaced the overlap confirmation,
-  which let a period that overlapped the campaign be saved once confirmed.
-  Configurations saved before keep their stored `overlap_confirmed` value
-  (so a campaign saved with a confirmed overlap still saves its other
-  changes), and new saves store `false`; the deprecated commands' documents
-  that still carry the retired member are accepted and it is ignored.
+- **Validation.** The commitment period is exactly one year long, and it may
+  start before, during or after the campaign (the Administrator,
+  [#3256](https://github.com/epiphany40223/parishkit/issues/3256),
+  2026-12-15): a parish that pledges for calendar 2027 may ask in January
+  and February 2027. Nothing compares the two, on any page, from the
+  command line or in the database (migration 0241). This replaced the rule
+  that the period starts after the campaign ends (#2293), which had
+  replaced an overlap confirmation. The stored `overlap_confirmed` key
+  stays and is read by nothing: a saved value is kept and new saves store
+  `false`; the deprecated commands' documents that still carry the retired
+  member are accepted and it is ignored.
+- **Suggested dates.** Create the campaign suggests the next calendar year,
+  with this one as the comparison period
+  ([first page](../admin-portal/spec.md#create-the-campaign)).
 - **Pledges** are matched by `pledgeStartDate` inside the commitment
   period, as before ([Financial stream](../review-pipeline/spec.md#financial-stream)).
+- **Giving history** is the comparison period's alone. Once the commitment
+  period has begun, a refresh also reads the gifts dated in it, and no
+  figure counts them: the Family form, Financial stewardship and the
+  statistics each total only records dated in the comparison period.
 - **Ministry hand-entry checks** read ParishSoft's Ministry memberships as
   of the later of the refresh's own date and the commitment period start
   ([Ministry roster date](../review-pipeline/spec.md#ministry-roster-date)).

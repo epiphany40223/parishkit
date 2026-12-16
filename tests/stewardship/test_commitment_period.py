@@ -68,6 +68,27 @@ def test_the_roster_date_is_the_later_of_the_refresh_and_the_start():
     assert roster_date(None, date(2055, 3, 1)) is None
 
 
+def test_a_calendar_year_period_around_a_winter_campaign():
+    """A campaign of 2027-01-05 to 2027-02-07 for calendar 2027 (#3256): while
+    it is prepared the checks read January 1, and from then on the refresh's
+    own day, on which a join dated January 1 is held and a leave ending
+    December 31 is not."""
+    start = date(2027, 1, 1)
+    assert roster_date(start, date(2026, 12, 15)) == start
+    corpus = {
+        "roster": {
+            "left": row("3", "4", "2026-01-01", "2026-12-31", current=False),
+            "joined": row("3", "9", "2027-01-01", None, current=True),
+            "later": row("5", "9", "2027-01-20", None, current=False),
+        }
+    }
+    assert roster_held(corpus, roster_date(start, date(2027, 1, 10))) == {("3", "9")}
+    assert roster_held(corpus, roster_date(start, date(2027, 1, 25))) == {
+        ("3", "9"),
+        ("5", "9"),
+    }
+
+
 def test_the_refresh_date_is_the_load_as_of_date():
     """Only a YYYY-MM-DD string naming a real day counts, as the SQL read
     has it; anything else is no refresh date."""
