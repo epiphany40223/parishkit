@@ -812,6 +812,8 @@ def _preview(
             "label": label,
             "before": result["before"],
             "after": result["after"],
+            "legend": result["legend"],
+            "legend_email": result["legend_email"],
             "counts_now": result["counts_now"],
             "affected": result["affected"],
             "already_sent": result["already_sent"],
