@@ -1136,13 +1136,17 @@ def test_admin_sidebar_groups_are_headings_that_name_their_lists(
             list(names),
         )
 
-    # Titles are smaller and muted, set apart from the links; the current
-    # page is bolder than the other links.
+    # Titles are smaller and bolder than the links, in their colour, and each
+    # group stands in a box (#3263); the current page is bolder than the
+    # other links.
     link = sidebar.get_by_role("link", name="Campaign settings")
-    title_size, title_colour = style(titles, "fontSize", "color")
+    title_size, title_weight, title_colour = style(
+        titles, "fontSize", "fontWeight", "color"
+    )
     link_size, link_weight, link_colour = style(link, "fontSize", "fontWeight", "color")
     assert float(title_size[:-2]) < float(link_size[:-2])
-    assert title_colour != link_colour
+    assert int(title_weight) > int(link_weight)
+    assert title_colour == link_colour
     current = sidebar.locator('a[aria-current="page"]')
     assert int(style(current, "fontWeight")[0]) > int(link_weight)
     # Each group after the first is spaced from the one before.
@@ -1152,6 +1156,10 @@ def test_admin_sidebar_groups_are_headings_that_name_their_lists(
         ".map(node => parseFloat(getComputedStyle(node).marginTop))"
     )
     assert gaps and all(gap > 0 for gap in gaps)
+    edges = groups.evaluate_all(
+        "nodes => nodes.map(node => getComputedStyle(node).borderTopWidth)"
+    )
+    assert edges == ["1px"] * 3
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     assert axe_violations(page, axe_source) == []
 

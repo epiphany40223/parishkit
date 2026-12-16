@@ -98,12 +98,28 @@
 .nav { padding: var(--s2) var(--s3) var(--s4); flex: 1; }
 /* A group is spaced from what comes before it: another group, or an
    ungrouped list (such as Home) above the first group. */
-.nav > * + .nav-group { margin-top: var(--s4); }
+.nav > * + .nav-group { margin-top: var(--s3); }
+/* Each group with a heading stands in a box of its own, so the eye can tell
+   where one ends in a tall menu (the Administrator's choice, #3263). The
+   page's surface on the sidebar's subtle one, as a card (#2802), and no
+   shadow, which is for floating layers. A group with no heading (Home)
+   stays unboxed. The box never clips, so the focus ring of an entry at its
+   edge is whole. It reaches past the entries by its own padding and border,
+   so they keep the width and the place they had without it, level with
+   Home: in the 15rem sidebar an entry has little width to spare, above all
+   where a scroll bar takes some. */
+.nav-group:has(> .nav-heading) {
+  margin-inline: calc(-1 * (var(--s1) + 1px));
+  padding: var(--s2) var(--s1);
+  border: 1px solid var(--border); border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+/* A heading is stronger than the entries it leads, though a size smaller. */
 .nav-heading {
   margin: 0 0 var(--s1);
   padding: 0 var(--s3);
-  font-size: var(--text-xs); font-weight: 600;
-  color: var(--text-muted);
+  font-size: var(--text-sm); font-weight: 650;
+  color: var(--text);
 }
 .nav ul, .nav-foot ul { list-style: none; margin: 0; padding: 0; }
 .nav a, .nav-foot a {
