@@ -84,7 +84,7 @@ def test_the_family_tab_loads_in_place_with_its_stage(page, component_origin):
     assert "1 Old Road" in row.inner_text() and "9 Census Way" in row.inner_text()
     visible(row.locator(".stage-chip", has_text="To review"))
     # Unchanged fields wait, closed, behind Show unchanged.
-    summary = panel.get_by_text("Show unchanged (2 fields)")
+    summary = panel.get_by_text("Show unchanged (1 field)")
     visible(summary)
     assert panel.locator("details.hub-unchanged").evaluate("node => !node.open")
     assert page.evaluate(MARKED) == "kept"

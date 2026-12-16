@@ -1108,7 +1108,9 @@ def build(
     (a ``Remark``: the row may make its Entered by hand mark again, in that
     dialog), ``withheld`` (actions this item cannot take) and
     ``shown_baseline`` (a Family that signs in again sees ParishSoft's value
-    for it once it is Ignored, #1705, which its Ignore dialog says). ``roles``
+    for it once it is Ignored, #1705, which its Ignore dialog says) and
+    ``unshown`` (the Family's form does not show the row, such as an earlier
+    mailing change, so its dialogs do not promise the Family anything). ``roles``
     is the reader's role set. ``add_body`` is what Add's dialog says.
     ``stage`` is the Stage filter's value and ``fields`` the stream's other
     filters, posted by every form; ``baseline`` and ``reviewer`` say whether

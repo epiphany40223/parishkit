@@ -159,18 +159,14 @@ def revisit(harness):
         form,
         {
             "family": {
-                **{
-                    field.field: (
-                        form_address(field.effective.value.value)
-                        if field.field.endswith("_address")
-                        else field.effective.value.value
-                    )
-                    for field in fields
-                    if field.entity == "family"
-                    and field.field
-                    in {"home_address", "mailing_address", "email_opt_out"}
-                },
-                "mailing_same_as_home": False,
+                field.field: (
+                    form_address(field.effective.value.value)
+                    if field.field.endswith("_address")
+                    else field.effective.value.value
+                )
+                for field in fields
+                if field.entity == "family"
+                and field.field in {"home_address", "email_opt_out"}
             },
             "members": members,
             "proposed_members": {},

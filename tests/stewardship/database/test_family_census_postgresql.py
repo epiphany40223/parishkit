@@ -21,17 +21,18 @@ pytestmark = pytest.mark.django_db(transaction=True)
 
 # The rule before the reviewed Family form (#1705): forms drawn before
 # its release, as one open across the deploy is.
-@pytest.mark.usefixtures("earlier_rule")
+@pytest.mark.usefixtures("earlier_rule", "mailing_asked")
 @pytest.mark.parametrize("opt_out", [False, True])
 def test_household_http_complete_response_and_revisit(live_response_service, opt_out):
-    """A Family request remains pending, complete and visible only as effective data."""
+    """A Family request remains pending, complete and visible only as effective
+    data; a mailing one, given before #3274, is kept but not shown."""
     harness = live_response_service
     with web_login():
         form = load_form(harness)
         assert form["family"]["registration_date"] is None
-        assert {f["name"]: f["available"] for f in form["household"]["fields"]} == {
+        asked = [f for f in form["household"]["fields"] if not f.get("retired")]
+        assert {f["name"]: f["available"] for f in asked} == {
             "home_address": True,
-            "mailing_address": False,
             "email_opt_out": False,
         }
         answers = answers_for(form)
@@ -54,8 +55,14 @@ def test_household_http_complete_response_and_revisit(live_response_service, opt
         harness.client, result = login(harness.code, harness.client)
         assert result.status_code == 302
         revisited = load_form(harness)
+        del answers["family"]["mailing_address"]
+        del answers["family"]["mailing_same_as_home"]
         assert answers_for(revisited) == answers
-        assert all(field["changed"] for field in revisited["household"]["fields"])
+        assert all(
+            field["changed"]
+            for field in revisited["household"]["fields"]
+            if not field.get("retired")
+        )
         response = post(
             harness.client,
             "/family/submit",
@@ -88,6 +95,7 @@ def test_household_http_complete_response_and_revisit(live_response_service, opt
     }
 
 
+@pytest.mark.usefixtures("mailing_asked")
 @pytest.mark.parametrize("inactive", [False, True])
 def test_source_refresh_never_invents_household_values(live_response_service, inactive):
     """Preserve household intent, including an inactive Family's history."""

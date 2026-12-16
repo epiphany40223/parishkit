@@ -11703,7 +11703,10 @@ an Entered incorrectly chip takes the Error look
 failed update attempt adds "Last update failed". A change whose stored
 state has no stage (one the SQL guards never store) shows no chip and is
 logged, so one bad row never takes down the page. Unchanged fields follow in
-a closed **Show unchanged** disclosure with **Field** and **Value**. A New
+a closed **Show unchanged** disclosure with **Field** and **Value**. A blank
+mailing address is left out, since no form asks for one
+([#3274](https://github.com/epiphany40223/parishkit/issues/3274)); one given
+before shows. A New
 Member's tab shows the addition's stage once, above a table of **Field** and
 **Family's answer**. The Not seen in ParishSoft flag is shown once the
 census stream records it

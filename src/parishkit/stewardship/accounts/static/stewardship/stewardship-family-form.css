@@ -300,7 +300,7 @@ label.limitation { margin-block: var(--s4); font-weight: 600; }
 
 /* ---- Family information (#2690) ----------------------------------------- */
 
-/* Home address, Mailing address and Parish email: one family panel each.
+/* Home address and Parish email: one family panel each.
    A field's group adds no space of its own (its heading is the panel's and
    its legend is for screen readers), so its labels keep the form's spacing,
    and the opt-out's box sits under the heading, not a field's gap below. */
@@ -314,8 +314,6 @@ label.limitation { margin-block: var(--s4); font-weight: 600; }
    empty, so the Updated mark that typing brings moves nothing below it
    (UI-R-011). The opt-out's ends its panel: nothing follows it to move. */
 .fam-form .household-panel > p.household-status { min-height: 1.5rem; }
-/* Keeps the used Restore button's room (family-v1.js), margins included. */
-.restore-slot { display: flow-root; }
 
 /* ---- Financial, Review and Thank you (#2681) ---------------------------- */
 

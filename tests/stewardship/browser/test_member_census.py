@@ -264,18 +264,6 @@ def test_short_national_phone_is_invalid_but_short_international_is_not(
     expect(page.locator("#member-3-home_phone-inline-error")).to_be_hidden()
 
 
-def test_empty_same_as_home_shows_an_inline_error(page, component_origin):
-    start(page, component_origin)
-    show(page, page.locator("#family-mailing_same_as_home")).check()
-    assert not review(page)
-    expect(page.locator("#family-mailing_same_as_home")).to_be_focused()
-    expect(page.locator("#family-mailing_same_as_home-constraint")).to_contain_text(
-        "Provide a home address"
-    )
-    show(page, page.locator("#family-mailing_same_as_home")).uncheck()
-    expect(page.locator("#family-mailing_same_as_home-constraint")).to_be_hidden()
-
-
 @pytest.mark.parametrize(
     "value", ["before\u0085after", "before\u2028after", "before\u2029after"]
 )

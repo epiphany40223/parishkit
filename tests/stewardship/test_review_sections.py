@@ -22,10 +22,20 @@ from parishkit.stewardship.reports import review_sections
 from parishkit.stewardship.reports.hub_census import shape as hub_shape
 from parishkit.stewardship.reports.review_sections import Part, Section, read_section
 
-from .hub_samples import ANSWERS, HOME_ID, NAMES, census_worklist, change, hub_rows
+from .hub_samples import (
+    ANSWERS,
+    HOME,
+    HOME_ID,
+    NAMES,
+    census_worklist,
+    change,
+    hub_rows,
+)
 
 CAMPAIGN = SimpleNamespace(pk="campaign")
 FAMILY = SimpleNamespace(pk="family", family_duid=1234, campaign_id="campaign")
+# With a mailing address given before #3274, the one unchanged field here.
+GIVEN = ANSWERS | {"family": ANSWERS["family"] | {"mailing_address": HOME}}
 # A second household change (the email opt-out) beside the home address.
 OPT_ID = "11111111-0000-4000-8000-000000000099"
 
@@ -51,7 +61,7 @@ def census_page(monkeypatch, stored, listed):
     monkeypatch.setattr(
         review_sections,
         "read_hub_census",
-        lambda *args, **kwargs: hub_shape(ANSWERS, NAMES, rows()),
+        lambda *args, **kwargs: hub_shape(GIVEN, NAMES, rows()),
     )
     monkeypatch.setattr(
         review_sections,

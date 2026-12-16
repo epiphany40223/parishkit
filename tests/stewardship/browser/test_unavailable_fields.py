@@ -16,19 +16,21 @@ Each control is measured available and unavailable in place, on the Family
 form (the family's .input, .select, .textarea and .check) and on converted
 Admin form pages (plain controls, which stewardship-parts.css draws): the
 Live campaign settings, whose locked settings are disabled where they stand,
-and the report editor for a plain textarea. The Family form's mailing
-address, disabled by its "same as home" box, is checked as it is drawn.
+and the report editor for a plain textarea. The Family form's home address,
+disabled while a changed record waits for a choice, is checked as it is
+drawn.
 """
 
 import re
 
 import pytest
 
+from ..census_factory import address
 from .campaign_settings_components import LIVE
 from .content_review_components import EDITOR
 from .report_email_editor_components import NEW
 from .test_family_pages import paged_form
-from .test_family_response import answer, expect, prepare, show
+from .test_family_response import expect, form_payload, prepare, review, show
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -198,25 +200,42 @@ def test_family_form_fields_look_unavailable(page, component_origin, scheme):
 
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])
-def test_a_same_as_home_mailing_address_looks_unavailable(
+def test_a_home_address_waiting_for_a_choice_looks_unavailable(
     page, component_origin, scheme
 ):
-    """The mailing address, disabled by "same as home", is drawn as an
-    unavailable home address field is, and unlike an available one."""
-    family_form(page, component_origin, scheme)
-    same = show(page, page.get_by_label("Mailing address is the same as home address"))
-    if not same.is_checked():
-        same.check()
-        if page.locator("#family-dialog").is_visible():
-            answer(page)
+    """The home address, disabled by its group until the Family chooses
+    between its edit and a changed record, is drawn as a field disabled by
+    itself is, and unlike an available one."""
+    page.emulate_media(color_scheme=scheme)
+    page.set_viewport_size({"width": 390, "height": 844})
+    fresh = form_payload()
+    fresh["household"]["fields"][0]["value"] = address(line1="Other home")
+    prepare(
+        page,
+        component_origin,
+        submit=lambda route: route.fulfill(
+            status=409, json={"error": "review_required", "form": fresh}
+        ),
+    )
+    show(page, page.locator("#family-home_address-line1")).fill("My edit")
+    page.locator("#family-home_address-city").fill("Louisville")
+    page.locator("#family-home_address-region").select_option("KY")
+    page.locator("#family-home_address-postal_code").fill("40223")
+    assert review(page)
+    page.get_by_role("button", name="Submit to Sample Parish").click()
+    choice = page.locator('[data-conflict="family.home_address"]')
+    expect(choice).to_be_visible()
+    waiting = {}
     for part in ("line1", "country"):
-        mailing = page.locator(f"#family-mailing_address-{part}")
-        expect(mailing).to_be_disabled()
-        available, unavailable = looks(page, f"#family-home_address-{part}")
+        control = page.locator(f"#family-home_address-{part}")
+        expect(control).to_be_disabled()
         page.mouse.move(0, 0)
-        drawn = mailing.evaluate(LOOK)
-        assert drawn == unavailable, part
-        assert drawn != available, part
+        waiting[part] = control.evaluate(LOOK)
+    choice.get_by_role("radio", name="Use my edit:").check()
+    for part, found in waiting.items():
+        available, unavailable = looks(page, f"#family-home_address-{part}")
+        assert found == unavailable, part
+        assert found != available, part
 
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])

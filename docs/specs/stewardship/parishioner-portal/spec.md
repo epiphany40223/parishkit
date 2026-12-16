@@ -523,8 +523,7 @@ When census is enabled, show:
 
 - envelope number, read-only;
 - registration date, read-only, only when there is one;
-- structured home address;
-- structured mailing address plus "same as home"; and
+- structured home address; and
 - "opt out of regular parish emails."
 
 The envelope number has a panel at the top of the page, which also shows the
@@ -535,24 +534,51 @@ so today the line is left out here and on Review rather than shown as "Not
 available" to every Family
 ([#3260](https://github.com/epiphany40223/parishkit/issues/3260)); the form's
 data keeps the field as unavailable, so the line returns by itself if a date
-is ever read. The fields follow in three
+is ever read. The fields follow in two
 family panels, each with its heading, as on a Member's page
 ([#2690](https://github.com/epiphany40223/parishkit/issues/2690)):
-**Home address**; **Mailing address**, which starts with "same as home" and
-also holds the mailing address's choices after a refresh and "Restore
-separate mailing draft"; and **Parish email**, the opt-out. An address's
+**Home address** and **Parish email**, the opt-out. The home address's
 status (Updated, "Not available in parish records.", "Please complete this
 address." or "Your requested
 change is awaiting parish review.") sits under its heading and keeps its
 room while empty, so typing that brings the Updated mark moves nothing
-below it; a used Restore button leaves its room behind for the same
-reason.
+below it.
+
+**There is no mailing address on the form**
+([#3274](https://github.com/epiphany40223/parishkit/issues/3274);
+Administrator, 2026-12-15). ParishSoft's API returns a Family's home address
+and never its mailing one, so the form could only show an empty block and
+could not tell a Family what the parish has on file. *Rejected:* explaining
+that on the form, which asks every Family to read about a limit of the
+parish's software. The rules for what remains:
+
+- **An earlier mailing change stays as Staff left it**, whatever its stage,
+  when the Family submits again. The form shows no sign of it, so the Family
+  can neither change it nor take it back; Staff work it as before
+  ([Census changes](../reports/spec.md#pending-census-changes)).
+- **Every stored response still has a mailing answer**, which the database
+  requires. The server supplies it: the value of the Family's mailing change
+  in force (the Reviewer's value once Staff edited it), so that the change is
+  [left as shown](../review-pipeline/spec.md#family-resubmission), and blank
+  when there is none. The Family's previous answer is not copied forward: it
+  is not the value in force once Staff edited the change, so copying it would
+  put their accepted change back To review.
+- **"Same as home"** is a stored flag of earlier answers only. It stays while
+  the two addresses match. A Family that then changes its home address keeps
+  its earlier mailing change, at the old address, for Staff to decide beside
+  the new home address.
+- **A form open across the upgrade** is refused with `reload_required` as for
+  any other change of the form, and keeps its other edits; a mailing address
+  typed in it is not an answer. Its tab still runs the script of the release
+  before, which cannot draw a form without the field, so the form's data
+  still carries it, blank, marked `retired` and headed "Mailing address (no
+  longer used)". The present script drops a retired field and the server
+  ignores its answer.
 
 The home address starts as ParishSoft's primary address of the Family
 ([#3257](https://github.com/epiphany40223/parishkit/issues/3257)), which the
 [write test](../review-pipeline/spec.md#family-addresses) showed to be its
-home one. No ParishSoft read returns a mailing address, so that one starts
-blank, with "same as home" offered. The rules:
+home one. The rules:
 
 - **Tidied, not changed.** Runs of white space become one space, ParishSoft's
   second and third lines are joined, a US state's name becomes its code, and
@@ -574,8 +600,8 @@ blank, with "same as home" offered. The rules:
   A part longer than its field takes is left blank, never cut. No address
   ever keeps the form from opening.
 - **"Not available in parish records."** shows only where ParishSoft has no
-  address record for the Family, and on the mailing address. A record with
-  every part blank is a known blank: the fields are simply empty.
+  address record for the Family. A record with every part blank is a known
+  blank: the fields are simply empty.
 
 Addresses contain country, line 1, optional line 2, city/locality,
 region/state, and postal code, in that order (#1777). Country comes first and
@@ -1130,11 +1156,6 @@ shows "Edit" and is named for its section ("Edit Family census")
 ([#2681](https://github.com/epiphany40223/parishkit/issues/2681)). The
 Family census panel lists the envelope number first, then the registration
 date when there is one.
-While "Mailing address is the same as home address" is checked and the two
-addresses match, the mailing address reads "Same as home address"; otherwise
-it shows the mailing address. It is marked Updated as any other value is (see
-[Repeat visits and source changes](#repeat-visits-and-source-changes))
-([#3084](https://github.com/epiphany40223/parishkit/issues/3084)).
 A Member's facts follow their page's groups and order under small headings:
 Name (with prefix, suffix, nickname and maiden name after the last name),
 About, Contact, then Ministries. An optional Member field is left out when

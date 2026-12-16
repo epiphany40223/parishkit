@@ -41,8 +41,9 @@ FORM_SCHEMA = "family-response-v1"
 # already open then gets a fresh one and keeps its edits. Otherwise its stored
 # digest cannot be rebuilt, and its submission fails. v10: the primary spoken
 # language is optional (#3258). v11: the home address is ParishSoft's (#3257).
-# v12: so is the email opt-out (#3273).
-PROJECTION_VERSION = "family-inputs-v12"
+# v12: so is the email opt-out (#3273). v13: the form no longer asks for the
+# mailing address (#3274).
+PROJECTION_VERSION = "family-inputs-v13"
 ADDITIONAL_MAX_LENGTH = 5000
 
 
