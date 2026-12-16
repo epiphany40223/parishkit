@@ -28,7 +28,11 @@ from uuid import UUID
 from django.template.loader import render_to_string
 
 from parishkit.stewardship.accounts.admin_editing import summary_errors
-from parishkit.stewardship.accounts.option_editing import label_words, option_changes
+from parishkit.stewardship.accounts.option_editing import (
+    label_words,
+    option_changes,
+    preview_words,
+)
 from parishkit.stewardship.accounts.parish_views import TIMEZONE_NOTE, ParishForm
 from parishkit.stewardship.accounts.share_forms import (
     OPTION_LIMIT,
@@ -124,6 +128,12 @@ def _steps(current):
     ]
 
 
+def share_preview_words():
+    """The sample campaign's words, as any page that draws Share options
+    gives them to What Families will see (#2995)."""
+    return preview_words(label_words("Sample Parish", PERIOD))
+
+
 def components(context, admin):
     """Every page above, keyed by the exact path and query it is fetched at."""
 
@@ -158,6 +168,7 @@ def components(context, admin):
     refused_parish.is_valid()
 
     options = default_share_options()
+    words = label_words("Sample Parish", PERIOD)
     table = [
         {
             "id": str(UUID(int=2995 + number)),
@@ -196,7 +207,8 @@ def components(context, admin):
                     },
                     "formset": formset,
                     "short_only": short_only,
-                    "words": label_words("Sample Parish", PERIOD),
+                    "words": words,
+                    "preview_words": share_preview_words(),
                     "base_digest": digest,
                     "page_url": SHARE,
                     "refresh_url": SHARE_SETTLED,

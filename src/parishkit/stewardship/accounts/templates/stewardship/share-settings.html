@@ -1,6 +1,6 @@
 {% extends 'stewardship/admin-page.html' %}{% load i18n static stewardship %}
 {% block title %}{% translate "Share options" %}{% endblock %}
-{% block head %}<link rel="stylesheet" href="{% static 'parishkit/reorder.css' %}"><link rel="stylesheet" href="{% static 'stewardship/stewardship-options.css' %}"><script src="{% static 'parishkit/reorder.js' %}" defer></script><script src="{% static 'stewardship/share-options-v1.js' %}" defer></script>{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'parishkit/comfortable.css' %}"><link rel="stylesheet" href="{% static 'parishkit/reorder.css' %}"><link rel="stylesheet" href="{% static 'stewardship/stewardship-options.css' %}"><script src="{% static 'parishkit/reorder.js' %}" defer></script><script src="{% static 'stewardship/share-options-v1.js' %}" defer></script><script src="{% static 'stewardship/share-preview-v1.js' %}" defer></script>{% endblock %}
 {% block heading %}{% translate "Share options" %}{% endblock %}
 {% block data_line %}{{ campaign.active_configuration.name }}{% endblock %}
 {% block content %}{% comment %}
@@ -35,6 +35,11 @@ data-distinct) or one too long, marked as it is typed. A browser must not
 put back field values on a reload (autocomplete="off"): it knows nothing of
 the rows added or moved. The hint keeps its line while empty
 (data-complete-hint="reserve"), so its words coming and going move nothing.
+
+What Families will see (share-preview.html) comes last, after the form and
+its status line and outside the form's region: it changes height as the
+options change, so nothing the person is using may stand under it (UI-R-011),
+and a redraw of the form leaves the chosen household alone.
 {% endcomment %}<div class="options-page">
 <div id="settings-editor" data-in-place-region data-refresh-url="{{ refresh_url }}">{% with wizard=admin_chrome.campaign_wizard %}<form id="settings-form" method="post" action="{{ page_url }}" class="panel options-form share-editor{% if short_only %} is-locked{% endif %}" data-share-editor autocomplete="off" {% if wizard.direct %}data-direct-save data-direct-saved="{% translate 'Share options saved.' %}"{% else %}data-review-open="share-review"{% endif %} data-require-change="base_digest" data-require-complete data-missing-hint="{% translate 'Check the option labels to save.' %}">{% csrf_token %}{% if wizard.direct %}<input type="hidden" name="action" value="save"><input type="hidden" name="request_key" value="{{ wizard.save_key }}">{% else %}<input type="hidden" name="action" value="preview">{% endif %}<input type="hidden" name="base_digest" value="{{ base_digest }}">
 <div class="panel-body">{% include 'stewardship/share-fields.html' %}
@@ -42,4 +47,5 @@ the rows added or moved. The hint keeps its line while empty
 {% if not wizard.direct %}<div class="panel-footer options-save">{% if short_only %}{% translate "Change a short label to save it." as option_hint %}{% else %}{% translate "Change an option to save it." as option_hint %}{% endif %}<p>{% translate "Save" as save_label %}{% include 'stewardship/components/review-changes-button.html' with describedby="share-complete-hint" hint=option_hint label=save_label %}</p><p class="help" id="share-complete-hint" data-complete-hint="reserve"></p></div>{% endif %}</form>{% endwith %}</div>
 {% include 'stewardship/components/review-outcome.html' with outcome_id="share-outcome" %}
 {% translate "Save the share options?" as review_title %}{% include "stewardship/components/confirm-dialog.html" with review=True dialog_id="share-review" title=review_title apply_url=page_url outcome_id="share-outcome" fallback="settings-form" describedby="share-review-summary" %}
+{% include "stewardship/share-preview.html" %}
 </div>{% endblock %}

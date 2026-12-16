@@ -315,6 +315,7 @@ CONVERTED_PARTS_GROUPS = {
         "share-fields.html",
         "share-row.html",
         "share-error.html",
+        "share-preview.html",
         "go-live-steps.html",
         "go-live-start-review.html",
         "go-live-confirm-review.html",
@@ -489,6 +490,10 @@ def test_only_a_new_base_loads_the_family_layer_and_its_sheets(name):
             "reorder.js",
         ):
             text = text.replace("{% static 'parishkit/" + shared + "' %}", "")
+    if name == "share-settings.html":
+        # What Families will see draws a part of a Family page at the Family
+        # pages' size (UI-V-004, #2995).
+        text = text.replace("{% static 'parishkit/comfortable.css' %}", "")
     if name == "admin-shell.html":
         # The sidebar loads the shared menu groups' script (UI-R-008, #2685).
         text = text.replace("{% static 'parishkit/nav-groups.js' %}", "")

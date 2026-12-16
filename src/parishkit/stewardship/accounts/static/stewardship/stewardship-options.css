@@ -164,6 +164,25 @@
 /* On a phone, or a window as narrow, the menu alone moves a row. */
 @media (max-width: 48rem) { .share-row .reorder-handle { display: none; } }
 
+/* ---- Share options: what Families will see ----------------------------------- */
+
+.share-seen-household { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); color: var(--text-muted); font-size: var(--text-sm); }
+/* The share group of the Family form (stewardship-family-form.css), in its
+   reading column: the sizes are comfortable.css's, on this region, and the
+   rules down to the notes are the form's own for the same parts, which
+   test_share_options_preview.py holds equal. */
+.share-seen { max-width: 38rem; font-size: var(--text-base); overflow-wrap: anywhere; }
+.share-seen ul { margin: 0; padding: 0; list-style: none; }
+.share-seen-question { margin: 0 0 var(--s2); font-size: var(--text-md); font-weight: 600; }
+.share-seen .check { align-items: flex-start; margin-block: var(--s1); padding-block: calc((var(--control-h) - 1.5em) / 2); line-height: 1.5; cursor: auto; }
+.share-seen .check input { margin-top: .05rem; }
+.share-seen .label { display: flex; margin: var(--s4) 0 var(--s1); }
+.share-seen .textarea { display: block; max-width: 36rem; min-height: 8rem; resize: none; }
+/* What the page says about the picture, in the quiet look of help. */
+.share-seen-note { margin: var(--s2) 0; color: var(--text-muted); font-size: var(--text-sm); }
+/* A note in an option's place keeps the room of a one-line option. */
+.share-seen li > .share-seen-note { display: grid; align-items: center; min-height: var(--control-h); margin: var(--s1) 0; }
+
 /* ---- Save ------------------------------------------------------------------ */
 
 /* The footer keeps Save at its end, as the stepper's action row keeps its

@@ -25,6 +25,15 @@ Choose **Save** to review the changes, then choose Apply.
 Once the campaign goes live or is scheduled to, only the short labels can
 change.
 
+## See what Families will read {#preview}
+
+**What Families will see**, below the table, shows the question as it will
+look on the Family form. It changes as you type, before you save. Choose
+**One** or **Two or more** to read it as that size of household would.
+
+Nothing in it can be ticked. If an option shows only a note, fix its full
+label in the table first.
+
 ## Move or delete an option {#order}
 
 To move an option, choose its new number under **Position**. With a mouse you

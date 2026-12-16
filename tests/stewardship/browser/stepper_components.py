@@ -120,6 +120,7 @@ from parishkit.stewardship.web.tables import whole_table
 
 from . import schedule_list_components as schedule_pages
 from .campaign_settings_components import NOT_APPLIED, VALUES, _form
+from .settings_components import share_preview_words
 
 PATH = "/campaign-stepper"
 REVIEW = "/campaign-stepper-review"
@@ -287,6 +288,7 @@ def components(context, admin):
                     },
                     "base_digest": digest,
                     "formset": ShareOptions(prefix="options", previous=previous),
+                    "preview_words": share_preview_words(),
                     "page_url": page,
                     "refresh_url": page if direct else SETTLED,
                 },

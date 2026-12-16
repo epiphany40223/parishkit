@@ -1,6 +1,8 @@
 """Financial share-option changes pass through the real installer and web grants."""
 
+import json
 import re
+from html import unescape
 from uuid import uuid4
 
 import pytest
@@ -141,6 +143,10 @@ def test_the_table_lists_its_words_and_ignores_a_blank_new_row(auth_service, goo
     text = browser.get(path).content.decode()
     parish = store.active().document()["sections"]["parish"][0]["values"]["name"]
     assert f"<dt>{{{{ parish_name }}}}</dt><dd>{parish}</dd>" in text
+    # What Families will see fills the same words in (share-preview.html).
+    words = json.loads(unescape(re.search(r'data-words="([^"]*)"', text)[1]))
+    assert words["one"]["parish_name"] == words["many"]["parish_name"] == parish
+    assert (words["one"]["pronoun"], words["many"]["pronoun"]) == ("I", "We")
     assert text.count("data-reorder-item") == len(previous) + 1
     assert text.count("data-share-new") == 1
     new = {"label": "", "short_label": "", "ORDER": ""}

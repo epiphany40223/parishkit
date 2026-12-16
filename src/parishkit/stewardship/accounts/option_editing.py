@@ -29,6 +29,7 @@ once by ``campaign_wizard.save_step`` and answered with the change's
 status, which the page follows before it opens the next step.
 """
 
+import json
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
@@ -45,6 +46,7 @@ from parishkit.stewardship.campaigns.work_locks import (
     read_transaction,
     work_transaction,
 )
+from parishkit.stewardship.responses.financial import household_pronoun
 from parishkit.stewardship.storage import StaleRecordError
 from parishkit.stewardship.web.contracts import filters
 from parishkit.stewardship.web.presentation import campaign_year, parish_date
@@ -158,6 +160,22 @@ def label_words(parish_name, values):
     ]
 
 
+def preview_words(words):
+    """``label_words`` as What Families will see fills them in (#2995).
+
+    JSON for ``share-preview-v1.js``: each word's value for a household of
+    ``one`` and for one of ``many``. Only the pronoun differs, and it is the
+    one the Family form gives that household (``household_pronoun``).
+    """
+    values = {item["word"]: str(item["meaning"]) for item in words}
+    return json.dumps(
+        {
+            household: values | {"pronoun": household_pronoun(count)}
+            for household, count in (("one", 1), ("many", 2))
+        }
+    )
+
+
 def _parish_name(configuration):
     """The applied parish's name, as its Families read it."""
     sections = configuration.active_configuration.canonical_document["sections"]
@@ -171,6 +189,9 @@ def _page(request, editor, configuration, campaign, formset, *, status=200):
     only after its posted version was found to be that one.
     """
     admin_navigation.place(request, flow="change", step="edit")
+    words = label_words(
+        _parish_name(configuration), campaign.active_configuration.values
+    )
     response = render(
         request,
         editor.template,
@@ -179,9 +200,8 @@ def _page(request, editor, configuration, campaign, formset, *, status=200):
             "campaign": campaign,
             "formset": formset,
             "short_only": formset.short_only,
-            "words": label_words(
-                _parish_name(configuration), campaign.active_configuration.values
-            ),
+            "words": words,
+            "preview_words": preview_words(words),
             "base_digest": configuration.active_configuration.digest,
             # Review and the review dialog's Apply post here.
             "page_url": request.path,

@@ -205,6 +205,7 @@ from .send_history_components import components as send_history_components
 from .send_progress_components import components as send_progress_components
 from .settings_components import POSTS as SETTINGS_POSTS
 from .settings_components import components as settings_components
+from .settings_components import share_preview_words
 from .setup_back_path_components import components as setup_back_path_components
 from .setup_backup_components import POSTS as SETUP_BACKUP_POSTS
 from .setup_backup_components import components as setup_backup_components
@@ -2020,6 +2021,7 @@ def component_responses():
                 "formset": ShareOptions(
                     prefix="options", previous=default_share_options()
                 ),
+                "preview_words": share_preview_words(),
             },
         ),
         (
@@ -2486,6 +2488,7 @@ def component_responses():
         ("setup-v1.css", "text/css"),
         ("help-centre-v1.js", "application/javascript"),
         ("share-options-v1.js", "application/javascript"),
+        ("share-preview-v1.js", "application/javascript"),
         ("stepper-v1.css", "text/css"),
         ("select-arrow-v1.svg", "image/svg+xml"),
         ("select-arrow-dark-v1.svg", "image/svg+xml"),

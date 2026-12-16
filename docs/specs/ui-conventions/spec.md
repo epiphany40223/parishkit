@@ -771,7 +771,10 @@ sidebar).
   - The values live only in the family's `comfortable.css`, which changes
     sizes and spacing, never a colour. A product switches it on with
     `data-density="comfortable"` and sets no sizes of its own.
-  - Admin pages keep the family's standard size.
+  - Admin pages keep the family's standard size. A region of one that shows
+    how a public page will look may take the switch on its own element
+    ([#2995](https://github.com/epiphany40223/parishkit/issues/2995)), so the
+    two cannot differ in size.
   - Approved 2026-12-03
     ([#2420](https://github.com/epiphany40223/parishkit/issues/2420)).
 

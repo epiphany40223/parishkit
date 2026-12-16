@@ -2803,7 +2803,11 @@ Testing rehearsal.
   [Families counted](#population-of-report-figures), the
   [Campaign calendar](../admin-portal/spec.md#campaign-calendar)'s
   Show (Upcoming emails | Include past emails), above Every email by date,
-  and its View (Month | Week, #1808), before its Previous and Next.
+  and its View (Month | Week, #1808), before its Previous and Next. The
+  household of Share options' What Families will see
+  ([#2995](https://github.com/epiphany40223/parishkit/issues/2995)) picks
+  words in a picture, not a view of the page, so its segments are buttons
+  (`aria-pressed`) and the address keeps no record of it.
 - **Links.** Each segment is a link to the page's own address with that
   choice (`a[data-in-place]`, marked `aria-current="page"` when chosen), so
   each view has a real address that a reload or bookmark keeps. The link

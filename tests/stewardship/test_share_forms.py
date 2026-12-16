@@ -1,12 +1,13 @@
 """Share-option forms keep IDs stable and treat management data as untrusted."""
 
+import json
 import re
 from uuid import uuid4
 
 import pytest
 from django.http import QueryDict
 
-from parishkit.stewardship.accounts.option_editing import label_words
+from parishkit.stewardship.accounts.option_editing import label_words, preview_words
 from parishkit.stewardship.accounts.share_forms import (
     DUPLICATE_SHORT_LABEL,
     LOCKED_NOTE,
@@ -21,7 +22,11 @@ from parishkit.stewardship.campaigns.configuration import (
     SHORT_LABEL_LIMIT,
     short_label_key,
 )
+from parishkit.stewardship.responses.financial_inputs import financial_definition
+from parishkit.stewardship.responses.financial_presentation import option_labels
 from parishkit.stewardship.web.content import SHARE_PLACEHOLDERS
+
+from .financial_factory import CAMPAIGN, configuration
 
 
 def data_for(previous, *, extra=None):
@@ -399,6 +404,29 @@ def test_the_page_lists_every_word_a_label_may_hold():
         f"{words['financial_start']} – {words['financial_end']}"
     )
     assert "This household" in words["pronoun"]
+
+
+def test_the_panel_fills_words_in_as_the_family_form_does():
+    """What Families will see (#2995) gets, for each household, every word's
+    value as the Family form's own labels are rendered with it."""
+    values = configuration() | {
+        "share_options": [
+            {
+                "id": "00000000-0000-4000-8000-000000000001",
+                "label": "|".join(f"{{{{ {word} }}}}" for word in SHARE_PLACEHOLDERS),
+                "free_text": False,
+            }
+        ]
+    }
+    definition = financial_definition(values, campaign_id=CAMPAIGN)
+    name = "St. Example's & <Sample> Parish"
+    labels = option_labels(definition.options[0], definition, parish_name=name)
+    words = json.loads(preview_words(label_words(name, values)))
+    assert set(words) == {"one", "many"}
+    for household, value in words.items():
+        assert (
+            "|".join(value[word] for word in SHARE_PLACEHOLDERS) == (labels[household])
+        )
 
 
 def test_each_field_is_described_by_its_column_and_then_its_error():
