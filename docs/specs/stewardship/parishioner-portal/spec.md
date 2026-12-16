@@ -522,13 +522,20 @@ that Member and links to their section.
 When census is enabled, show:
 
 - envelope number, read-only;
-- registration date, read-only;
+- registration date, read-only, only when there is one;
 - structured home address;
 - structured mailing address plus "same as home"; and
 - "opt out of all parish emails."
 
-The envelope number and registration date share a panel at the top of the
-page, followed by the parish's census text. The fields follow in three
+The envelope number has a panel at the top of the page, which also shows the
+registration date when there is one, followed by the parish's census text. No
+ParishSoft read ParishKit makes returns a registration date
+([API analysis](../../../parishsoft-api-analysis.md#4-what-parishkit-uses-today-vs-what-is-available)),
+so today the line is left out here and on Review rather than shown as "Not
+available" to every Family
+([#3260](https://github.com/epiphany40223/parishkit/issues/3260)); the form's
+data keeps the field as unavailable, so the line returns by itself if a date
+is ever read. The fields follow in three
 family panels, each with its heading, as on a Member's page
 ([#2690](https://github.com/epiphany40223/parishkit/issues/2690)):
 **Home address**; **Mailing address**, which starts with "same as home" and
@@ -598,8 +605,15 @@ shown to Families. For a non-terminal Member, census fields are:
 - home, mobile, and work phone, individually optional;
 - marital status: blank/Unknown, Annulled, Divorced, Married, Single,
   Separated, or Widowed; and
-- primary spoken language: English, Spanish, or Another language with
-  required text.
+- primary spoken language, optional: blank ("Not given"), English, Spanish,
+  or Another language with required text.
+
+The language is optional since ParishSoft has none for most Members, and
+asking every Family to answer it for every person held up their response
+(Administrator, 2026-12-15, on
+[#3258](https://github.com/epiphany40223/parishkit/issues/3258)). It follows
+the other optional fields: a blank that stays blank proposes nothing, and
+clearing a recorded language asks Staff to clear it.
 
 A Member's page groups these fields in panels, each with its heading
 ([#2668](https://github.com/epiphany40223/parishkit/issues/2668)): for an
@@ -682,10 +696,14 @@ starts open while one of its fields awaits a competing-value choice, and
 whatever moves focus to a field inside it (Next, Review, a refusal) opens
 it first. The Family's own opening or closing, and an opening to show a
 field, are kept when the form is redrawn; an opening by default lasts only
-while its reason does. The language is one drop-down (English, Spanish, Another
-language); "Which language?" appears directly under it, required, only
+while its reason does. The language is one drop-down (Not given, English,
+Spanish, Another language), marked optional; "Which language?" appears
+directly under it, required, only
 while Another language is chosen, and a recorded language that is neither
-English nor Spanish shows as Another language with its text.
+English nor Spanish shows as Another language with its text. Another language
+with nothing typed yet stays chosen when the form is redrawn, so Next and
+Review still stop on it; it never becomes "Not given" unless the Family
+chooses that.
 
 ParishSoft reads a Member's gender as a one-character code. The form shows `M`,
 `F` and `U` (any case, outer spaces ignored) as Male, Female and Unspecified,
@@ -1073,7 +1091,8 @@ is protected against double clicks.
 Each section is a panel whose heading row ends with its Edit button, which
 shows "Edit" and is named for its section ("Edit Family census")
 ([#2681](https://github.com/epiphany40223/parishkit/issues/2681)). The
-Family census panel lists the envelope number and registration date first.
+Family census panel lists the envelope number first, then the registration
+date when there is one.
 While "Mailing address is the same as home address" is checked and the two
 addresses match, the mailing address reads "Same as home address"; otherwise
 it shows the mailing address. It is marked Updated as any other value is (see

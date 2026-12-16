@@ -29,6 +29,8 @@ from .test_family_response import (
     unseen,
     visit_every_page,
 )
+from .test_family_service import SERVE, service_form
+from .test_member_requests import fill_new
 from .waits import eventually, painted
 
 pytestmark = pytest.mark.parametrize(
@@ -467,7 +469,10 @@ def test_one_language_control(page, component_origin):
     sent = []
     prepare(page, component_origin, form=form_payload(), submit=recorder(sent))
     choice = show(page, page.locator("#member-3-language-choice"))
-    expect(page.get_by_label("Primary spoken language (required)")).to_have_count(1)
+    expect(page.get_by_label("Primary spoken language (optional)")).to_have_count(1)
+    expect(choice.locator("option")).to_have_text(
+        ["Not given", "English", "Spanish", "Another language"]
+    )
     typed = page.locator("#member-3-language")
     expect(page.locator("#member-3-language-other")).to_be_hidden()
     expect(typed).to_be_disabled()
@@ -482,23 +487,305 @@ def test_one_language_control(page, component_origin):
     assert sent[0]["members"]["3"]["language"] == "Spanish"
 
 
-def test_a_recorded_other_language_and_a_missing_one(page, component_origin):
-    """Another language keeps its text; no language asks for a choice."""
-    form = form_payload()
+def test_a_recorded_other_language_may_be_cleared(page, component_origin):
+    """Another language keeps its text and asks for one; "Not given" clears
+    it, which Review marks as a change (#3258)."""
+    form, sent = form_payload(), []
     member_field(form, "language")["value"] = "French"
-    prepare(page, component_origin, form=form)
+    prepare(page, component_origin, form=form, submit=recorder(sent))
     choice = show(page, page.locator("#member-3-language-choice"))
     expect(choice).to_have_value("other")
     expect(page.locator("#member-3-language")).to_have_value("French")
     expect(page.locator("#member-3-language")).to_be_visible()
+    # Blank, the text box is asked for, whatever the drop-down's own rule.
+    page.locator("#member-3-language").fill("")
+    page.locator("[data-page-next]").click()
+    expect(page.locator("#member-3-language")).to_be_focused()
+    expect(page.locator("#member-3-language-inline-error")).to_have_text(
+        "Enter a primary spoken language."
+    )
     choice.select_option("")
     expect(page.locator("#member-3-language-other")).to_be_hidden()
-    expect(page.locator("#member-3-language-choice-inline-error")).to_have_text(
-        "Choose a primary spoken language."
+    expect(page.locator("#member-3-language-choice-inline-error")).to_be_hidden()
+    assert review(page)
+    fact = page.locator("dt", has_text="Primary spoken language").locator("+ dd")
+    expect(fact).to_have_text(re.compile("^Not provided.*Updated"))
+    page.get_by_role("button", name="Submit to Sample Parish").click()
+    expect(page.get_by_role("heading", name="Thank you!")).to_be_visible()
+    assert sent[0]["members"]["3"]["language"] == ""
+
+
+@pytest.mark.parametrize("available", [True, False])
+def test_all_correct_passes_a_member_whose_only_gap_is_the_language(
+    page, component_origin, axe_source, available
+):
+    """Nothing is asked for a language parish records lack (#3258)."""
+    form, sent = form_payload(), []
+    member_field(form, "language").update(value="", available=available)
+    prepare(page, component_origin, form=form, submit=recorder(sent))
+    show(page, page.locator("#member-3-card"))
+    # The card asks, rather than starting on Change details as for a gap.
+    expect(page.locator("#member-3-details")).to_be_hidden()
+    language = page.locator("#member-3-card dt", has_text="Language").locator("+ dd")
+    expect(language).to_have_text(
+        "Not given" if available else "Not available in parish records."
     )
+    page.locator("#member-3-card-ok").check()
+    expect(page.locator("#member-3-card-status")).to_contain_text("Marked correct")
+    assert axe_violations(page, axe_source) == []
+    assert review(page)
+    # Left out while blank and untouched, unless the parish does not have it.
+    expect(page.locator("dt", has_text="Primary spoken language")).to_have_count(
+        0 if available else 1
+    )
+    page.get_by_role("button", name="Submit to Sample Parish").click()
+    expect(page.get_by_role("heading", name="Thank you!")).to_be_visible()
+    assert sent[0]["members"]["3"]["language"] == ""
+
+
+def test_an_added_member_may_have_no_language(page, component_origin):
+    """A new person's language starts blank and is not asked for (#3258)."""
+    sent = []
+    prepare(page, component_origin, form=form_payload(), submit=recorder(sent))
+    identity = fill_new(page)
+    expect(page.locator(f"#member-{identity}-language-choice")).to_have_value("")
+    expect(page.get_by_label("Primary spoken language (optional)")).to_have_count(2)
+    submit_all(page)
+    assert sent[0]["proposed_members"][identity]["language"] == ""
+
+
+def redraw(page, how):
+    """Make the form rebuild itself the way ``how`` names, then return to
+    the Member's page with its fields shown."""
+    if how == "add a member":
+        fill_new(page)
+    elif how == "cannot participate":
+        show(page, page.get_by_label(SERVE)).check()
+    elif how == "household":
+        household(page, "moved_household")
+        expect(page.locator("#member-3-language-choice")).to_have_count(0)
+        household(page, "current")
+    show(page, page.locator("#member-3-language-choice"))
+
+
+@pytest.mark.parametrize("recorded", ["", "English"])
+@pytest.mark.parametrize("how", ["add a member", "cannot participate", "household"])
+def test_another_language_waits_for_its_text_across_a_redraw(
+    page, component_origin, how, recorded
+):
+    """Chosen but not typed, it never turns into "Not given" (#3258).
+
+    Next stops on "Which language?" after the redraw as before it, until the
+    Family types one.
+    """
+    form, sent = service_form(), []
+    member_field(form, "language")["value"] = recorded
+    prepare(page, component_origin, form=form, submit=recorder(sent))
+    choice = show(page, page.locator("#member-3-language-choice"))
+    choice.select_option("other")
+    error = page.locator("#member-3-language-inline-error")
+    expect(error).to_have_text("Enter a primary spoken language.")
+    redraw(page, how)
+    expect(choice).to_have_value("other")
+    typed = page.locator("#member-3-language")
+    expect(typed).to_be_visible()
+    expect(typed).to_have_value("")
+    expect(error).to_have_text("Enter a primary spoken language.")
     page.locator("[data-page-next]").click()
-    expect(choice).to_be_focused()
-    expect(choice).to_have_attribute("aria-invalid", "true")
+    expect(typed).to_be_focused()
+    # All correct does not pass it either: the card names the error, and
+    # the step to Review stops on the same box.
+    page.locator("#member-3-card-ok").check()
+    expect(page.locator("#member-3-card-status")).to_contain_text("needs a fix")
+    review(page)
+    expect(page.get_by_role("button", name="Submit to Sample Parish")).to_have_count(0)
+    expect(typed).to_be_focused()
+    typed.fill("French")
+    submit_all(page)
+    assert sent[0]["members"]["3"]["language"] == "French"
+
+
+@pytest.mark.parametrize("how", ["add a member", "cannot participate", "household"])
+def test_not_given_chosen_after_another_language_stands(page, component_origin, how):
+    """A Family that really chooses "Not given" is not asked again (#3258)."""
+    sent = []
+    prepare(page, component_origin, form=service_form(), submit=recorder(sent))
+    choice = show(page, page.locator("#member-3-language-choice"))
+    choice.select_option("other")
+    choice.select_option("")
+    redraw(page, how)
+    expect(choice).to_have_value("")
+    expect(page.locator("#member-3-language-other")).to_be_hidden()
+    submit_all(page)
+    assert sent[0]["members"]["3"]["language"] == ""
+
+
+def test_an_emptied_recorded_language_still_waits_after_a_redraw(
+    page, component_origin
+):
+    """Emptying "Which language?" does not choose "Not given" (#3258)."""
+    form = service_form()
+    member_field(form, "language")["value"] = "French"
+    prepare(page, component_origin, form=form)
+    show(page, page.locator("#member-3-language")).fill("")
+    redraw(page, "cannot participate")
+    expect(page.locator("#member-3-language-choice")).to_have_value("other")
+    page.locator("[data-page-next]").click()
+    expect(page.locator("#member-3-language")).to_be_focused()
+
+
+def test_an_added_members_untyped_language_survives_a_redraw(page, component_origin):
+    """The same for a person the Family adds (#3258)."""
+    prepare(page, component_origin, form=form_payload())
+    first = fill_new(page)
+    choice = page.locator(f"#member-{first}-language-choice")
+    choice.select_option("other")
+    fill_new(page)
+    show(page, choice)
+    expect(choice).to_have_value("other")
+    # Added people's pages follow their random ids, so this Next may be the
+    # last page's; either stops here.
+    page.get_by_role("button", name="Next", exact=True).click()
+    expect(page.locator(f"#member-{first}-language")).to_be_focused()
+
+
+def test_a_refresh_keeps_an_untyped_language_as_the_familys_edit(
+    page, component_origin
+):
+    """Against a language the parish recorded meanwhile, "my edit" is still
+    Another language to type, not "Not given" (#3258)."""
+    form, sent = form_payload(), []
+    member_field(form, "language")["value"] = "English"
+    fresh = deepcopy(form)
+    member_field(fresh, "language")["value"] = "Spanish"
+
+    def submit(route):
+        """Refuse the first Submit with the refreshed records."""
+        sent.append(route.request.post_data_json["answers"])
+        if len(sent) == 1:
+            route.fulfill(status=409, json={"error": "review_required", "form": fresh})
+        else:
+            route.fulfill(json={"accepted": True})
+
+    prepare(page, component_origin, form=form, submit=submit)
+    # A waiting language never reaches Submit from its own page, so the
+    # Member is moved out for the Submit that the parish's change refuses.
+    choice = show(page, page.locator("#member-3-language-choice"))
+    choice.select_option("other")
+    household(page, "moved_household")
+    assert review(page)
+    page.get_by_role("button", name="Submit to Sample Parish").click()
+    expect(page.locator("#family-flow-message")).to_contain_text("Parish records")
+    household(page, "current")
+    conflict = page.locator('[data-conflict="members.3.language"]')
+    show(page, conflict)
+    conflict.get_by_role("radio", name="Use updated records: Spanish").check()
+    expect(choice).to_have_value("Spanish")
+    conflict.get_by_role("radio", name="Use my edit: Blank").check()
+    expect(choice).to_have_value("other")
+    page.locator("[data-page-next]").click()
+    expect(page.locator("#member-3-language")).to_be_focused()
+    conflict.get_by_role("radio", name="Use updated records: Spanish").check()
+    submit_all(page)
+    assert sent[1]["members"]["3"]["language"] == "Spanish"
+
+
+def test_an_updated_responses_blank_language_is_not_given(page, component_origin):
+    """Taking another response's version of an added person drops this tab's
+    Another language still to be typed (#3258)."""
+    form = form_payload()
+    identity = "7f000000-0000-4000-8000-000000000001"
+    person = {
+        "id": identity,
+        "fields": [
+            {**field, "value": member_field(form, field["name"])["value"]}
+            for field in form["new_member_fields"]
+        ],
+    }
+    form["proposed_members"] = [person]
+    person["fields"][-1]["value"] = ""
+    fresh = deepcopy(form)
+    for field in fresh["proposed_members"][0]["fields"]:
+        if field["name"] == "first_name":
+            field["value"] = "Theirs"
+
+    def refuse(route):
+        """Answer Submit with the other response's version of the person."""
+        route.fulfill(status=409, json={"error": "review_required", "form": fresh})
+
+    prepare(page, component_origin, form=form, submit=refuse)
+    show(page, page.locator(f"#member-{identity}-first_name")).fill("Mine")
+    assert review(page)
+    page.get_by_role("button", name="Submit to Sample Parish").click()
+    conflict = page.locator(f'[data-conflict="proposed_members.{identity}"]')
+    expect(conflict).to_be_visible()
+    choice = show(page, page.locator(f"#member-{identity}-language-choice"))
+    choice.select_option("other")
+    show(page, conflict)
+    conflict.get_by_role("button", name="Use the updated response: Theirs").click()
+    show(page, choice)
+    expect(page.locator(f"#member-{identity}-first_name")).to_have_value("Theirs")
+    expect(choice).to_have_value("")
+
+
+def test_a_recorded_language_of_only_spaces_is_not_given(page, component_origin):
+    """The card says "Not given", and so does the field; Next passes (#3258)."""
+    form, sent = form_payload(), []
+    member_field(form, "language")["value"] = "  "
+    prepare(page, component_origin, form=form, submit=recorder(sent))
+    show(page, page.locator("#member-3-card"))
+    language = page.locator("#member-3-card dt", has_text="Language").locator("+ dd")
+    expect(language).to_have_text("Not given")
+    page.locator("#member-3-card-ok").check()
+    expect(page.locator("#member-3-language-choice")).to_have_value("")
+    submit_all(page)
+    # Untouched, so sent as recorded: the server sees no change.
+    assert sent[0]["members"]["3"]["language"] == "  "
+
+
+def test_a_form_opened_before_the_language_was_optional_keeps_its_edits(
+    page, component_origin
+):
+    """The upgrade's refusal brings a fresh form, where the edits stand (#3258).
+
+    The old form required a language; the fresh one does not.
+    """
+    old, loads, sent = form_payload(), [], []
+    for field in (member_field(old, "language"), old["new_member_fields"][-1]):
+        assert field["name"] == "language"
+        field["required"] = True
+    fresh = form_payload()
+
+    def load(route):
+        """The old form, then, after the refusal, the upgraded server's."""
+        loads.append(old if not loads else fresh)
+        route.fulfill(json={"form": loads[-1]})
+
+    def submit(route):
+        """Refuse the old baseline as the upgraded server does."""
+        sent.append(route.request.post_data_json)
+        if sent[-1]["baseline"] != fresh["baseline"]:
+            route.fulfill(status=409, json={"error": "reload_required"})
+        else:
+            route.fulfill(json={"accepted": True})
+
+    prepare(page, component_origin, load=load, submit=submit)
+    show(page, page.locator("#member-3-first_name")).fill("My edit")
+    page.locator("#member-3-language-choice").select_option("other")
+    page.locator("#member-3-language").fill("French")
+    assert review(page)
+    page.get_by_role("button", name="Submit to Sample Parish").click()
+    expect(page.locator("#family-flow-message")).to_contain_text(
+        "the site was updated. Your edits are preserved."
+    )
+    assert loads == [old, fresh]
+    expect(show(page, page.locator("#member-3-first_name"))).to_have_value("My edit")
+    expect(page.locator("#member-3-language")).to_have_value("French")
+    expect(page.get_by_label("Primary spoken language (optional)")).to_have_count(1)
+    submit_all(page)
+    assert [body["baseline"] for body in sent] == [old["baseline"], fresh["baseline"]]
+    kept = sent[1]["answers"]["members"]["3"]
+    assert (kept["first_name"], kept["language"]) == ("My edit", "French")
 
 
 # The household answer's words (#3051), with the Member's name as typed.

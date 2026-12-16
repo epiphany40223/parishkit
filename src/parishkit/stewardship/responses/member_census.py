@@ -73,7 +73,8 @@ MEMBER_FIELDS = (
         ValueKind.ENUM,
         choices=MARITAL_STATUSES,
     ),
-    CensusField("language", "language", "Primary spoken language", required=True),
+    # Optional (#3258): ParishSoft has no language for most Members.
+    CensusField("language", "language", "Primary spoken language"),
 )
 
 
@@ -89,7 +90,8 @@ def source_value(field, value):
     """Normalize only documented shapes while retaining unsupported source text.
 
     Presence remains the caller's responsibility. Blank gender is not a silent
-    Unspecified answer, and blank language is not a fabricated English choice.
+    Unspecified answer, and blank language stays blank, never a fabricated
+    English choice.
     """
     if value is None:
         return None

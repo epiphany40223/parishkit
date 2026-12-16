@@ -1782,6 +1782,15 @@ frequency, share-option stable IDs and optional Other text, and additional
 information. Share-option labels are snapshotted so later edits cannot change
 the meaning of prior answers.
 
+The submission guard (`stewardship_submission_guard_v1`) checks a Member's
+answers again in SQL, for existing and proposed Members alike. First name,
+last name and gender are never blank. Every other Member field may be:
+`null` where the parish record holds no value, `""` where it holds one that
+is blank or that the Family cleared (a birth date of Unknown is always
+`null`). The primary spoken language joined them with forward migration 0240
+([#3258](https://github.com/epiphany40223/parishkit/issues/3258)), which only
+widens the rule, so responses stored before it stay valid.
+
 ### Proposed changes
 
 After submission, reconciliation derives one `ProposedChange` per atomic field
@@ -2640,8 +2649,12 @@ required for this review. Missing/expired or mismatched baseline references
 cannot be accepted; they require a fresh authorized form instead. Loading the
 form again in the same session replaces the session's earlier open baseline,
 and a deploy that changes the form schema or projection version invalidates
-it. The tab then fetches a fresh authorized form itself and follows the same
-review path, so its unsaved edits survive.
+it. A release that changes what the form's definition takes from the code, such
+as a field's label, choices or whether it is required, therefore raises the
+projection version; without that, an open form's stored digests cannot be
+rebuilt and its submission fails. After such a refusal the tab fetches a fresh
+authorized form itself and follows the same review path, so its unsaved edits
+survive.
 
 Under the shared source-promotion and Family submission locks, repeat the
 effective-version comparison, relevant-source comparison, complete validation,
