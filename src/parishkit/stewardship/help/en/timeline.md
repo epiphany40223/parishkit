@@ -10,6 +10,9 @@ phase: during
 Choose a Family's name in any list to open its page: everything about one
 Family in this campaign, in tabs. Times are in your computer's time zone.
 
+The line under the name gives its DUID, its envelope number and, when
+ParishSoft has one, its Registration date.
+
 ## Last portal action {#last-action}
 
 Under the name, Last portal action is the Family's newest submission,

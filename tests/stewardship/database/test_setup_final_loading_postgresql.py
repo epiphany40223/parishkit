@@ -30,12 +30,13 @@ from parishkit.stewardship.source.setup_final_tasks import (
     finalization_admission,
 )
 from parishkit.stewardship.source.snapshot_models import SourceCurrent, SourceSnapshot
+from parishkit.stewardship.source.version_models import SnapshotFamily
 from parishkit.stewardship.storage import StorageInvariantError
 
 from .role_grants import web_login
 from .setup_builders import pages, wait_for_source
 from .setup_request_budgets import short_request_budgets
-from .source_builders import fake_provider
+from .source_builders import SUMMARY, fake_provider
 from .task_logins import task_login
 from .test_bootstrap_postgresql import bootstrapped  # noqa: F401
 from .test_configuration_service_postgresql import (
@@ -130,6 +131,16 @@ def load(service, task, credential_path, *, finalize=None):
             return snapshot
 
 
+def staged_families(snapshot):
+    """The staged Family records of ``snapshot``."""
+    return [
+        row.payload.payload
+        for row in SnapshotFamily.objects.filter(snapshot=snapshot).select_related(
+            "payload"
+        )
+    ]
+
+
 @pytest.mark.parametrize("financial", [False, True])
 def test_final_load_has_new_fences_and_exact_selected_financial_coverage(
     setup_service, monkeypatch, tmp_path, config_role, financial
@@ -138,6 +149,7 @@ def test_final_load_has_new_fences_and_exact_selected_financial_coverage(
 
     Its parish data was only checked, so no earlier snapshot can be mistaken
     for coverage of the selected giving (one bound before #2201 never is).
+    It reads the Registration date too, and goes on without it (#3306).
     """
     _, attempt, identifier = prepared(
         setup_service, monkeypatch, tmp_path, financial=financial
@@ -158,9 +170,12 @@ def test_final_load_has_new_fences_and_exact_selected_financial_coverage(
             page([pledge(organizationID=1)]),
             page([contribution(organizationId=1, memberId=1)]),
         ]
-    remaining, calls = fake_provider(monkeypatch, responses)
+    summary = [SUMMARY[0] | {"family_DUID": 1}] if financial else b"401\n"
+    remaining, calls = fake_provider(monkeypatch, responses, summary=summary)
     snapshot = load(setup_service, task, tmp_path / "parishsoft" / "credential")
     assert not remaining and len(calls) == len(responses)
+    (family,) = staged_families(snapshot)
+    assert family.get("registrationDate") == ("2001-05-06" if financial else None)
     assert snapshot.task_id == task.run_id and snapshot.pk not in earlier
     assert snapshot.cursor["window_digest"] == scope.window.digest
     assert (

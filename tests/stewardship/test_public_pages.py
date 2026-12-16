@@ -73,7 +73,7 @@ def test_before_setup_the_pages_name_the_parish_generically(client, name, url, h
     assert (
         "Questions about this site or your information go to the parish office." in html
     )
-    assert "Last updated: December 15, 2026" in html
+    assert "Last updated: December 16, 2026" in html
 
 
 def test_no_page_says_which_year_a_pledge_is_for(client):
@@ -217,6 +217,7 @@ def test_the_privacy_policy_follows_the_campaigns_modules(
         assert text not in html, text
     # The rosters and the household records are read for every campaign.
     assert "the parish's ministries and who serves in them" in html
+    assert "family group, registration date, registration and" in html
     assert "No other ParishSoft family or member data is used." in html
     assert "It does not copy Social Security numbers" not in html
 

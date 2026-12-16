@@ -1683,6 +1683,31 @@ name), and shows a notice on
 [System health](../admin-portal/spec.md#system-health-page). Refreshes held
 for a bulk send read nothing until they run.
 
+Last of all, every full load (first setup's too) reads ParishSoft's
+contribution summary for each Family's Registration date
+([#3306](https://github.com/epiphany40223/parishkit/issues/3306);
+[API analysis](../../../parishsoft-api-analysis.md#4-what-parishkit-uses-today-vs-what-is-available)):
+
+- Each page is cut to the Family DUID and the date, with the row's
+  organization and the total that check the read, as soon as it arrives. No
+  giving figure, name or address from it is held, stored or logged.
+- The date is stored with the Family's record as a calendar date. An empty
+  value, year 1 and January 1, 1900 mean no date, and a Family without a date
+  stores nothing, so a date that did not change makes no new version of the
+  record. The first refresh after the upgrade changes the record of every
+  Family that has one.
+- A Family the answer does not name, or names with an unreadable date, keeps
+  the date it had. With a key that reaches several organizations, another
+  organization's rows are dropped.
+- The read is optional. A request that fails, a repeated page, a total that
+  changes or is not reached, more than 200 pages, or an answer without a
+  single date keeps every known date, and logs a `task_started` WARNING with
+  the failure category `registration_dates_unread` and the last error's type.
+  The refresh goes on. When the load's own time bound stopped the read, the
+  log also has its
+  [timeout entry](../operations/spec.md#observability-and-health). Lost
+  ownership or changed scope stops it as in any other read.
+
 The cycle:
 
 1. Validates the expected ParishSoft organization without cache: the key

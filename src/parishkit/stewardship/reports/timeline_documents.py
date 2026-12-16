@@ -138,11 +138,11 @@ def timeline_document(
         else "Not yet"
     )
     # The page's own lines, in its order and words: the identity line
-    # (Family, any ParishSoft status, Family DUID, Envelope number), the mode
-    # line (Testing only), Counted at, then the Summary panel (Submitted,
-    # Last email, Family code, Reminders when the Family is in the Reminder
-    # WorkGroup, Campaign email can reach this Family, Furthest step reached,
-    # Last seen).
+    # (Family, any ParishSoft status, Family DUID, Envelope number; the
+    # Registration date is on the page alone, #3306), the mode line (Testing
+    # only), Counted at, then the Summary panel (Submitted, Last email,
+    # Family code, Reminders when the Family is in the Reminder WorkGroup,
+    # Campaign email can reach this Family, Furthest step reached, Last seen).
     workgroup = family.get("reminder_workgroup")
     status = source_status_label(family_status(family["name"]))
     metadata = (

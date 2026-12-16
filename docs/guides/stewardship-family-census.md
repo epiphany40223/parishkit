@@ -35,9 +35,11 @@ enabling real source writes, delivery, deployment or release.
 ## Source and validation constraints
 
 The current verified loader retains a primary contact address but does not
-establish separate home/mailing values, country or registration date. Do not
-invent home/mailing equivalence, a default source country, or a blank source
-registration date. Unsupported source values retain explicit availability;
+establish separate home/mailing values or country. Do not invent home/mailing
+equivalence or a default source country. The registration date comes from
+ParishSoft's contribution summary, not from its Family reads
+([#3306](https://github.com/epiphany40223/parishkit/issues/3306)); a Family
+without one has none, never a blank one. Unsupported source values retain explicit availability;
 untouched unavailable fields must not manufacture proposed updates.
 
 The source's `sendNoMail` flag is the Family's opt-out of regular parish

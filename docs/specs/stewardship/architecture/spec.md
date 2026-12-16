@@ -1225,7 +1225,8 @@ deployment's `parishsoft_publication` setting (see the
 paragraph about a form step, the pledge and giving history read, the
 Ministry leaders' view, or writing back to ParishSoft shows only when the
 setting it describes is on; reads the source refresh makes for every campaign
-(Family and Member records, ministry rosters) always show. With no current
+(Family and Member records, ministry rosters, and the contribution summary,
+for each Family's Registration date alone) always show. With no current
 campaign to read (before setup, during a restore review, or before the first
 campaign), the page describes everything the site can collect and says so.
 The Terms of use shows its "Pledges" section on the same rule. The first

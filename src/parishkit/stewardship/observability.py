@@ -231,6 +231,10 @@ class FailureKind(StrEnum):
     # reviewed task_started event; the group's name stays in the load
     # evidence, never in the log line.
     CAMPAIGN_FAMILY_GROUP_MISSING = "campaign_family_group_missing"
+    # A full load could not read the Families' Registration dates (#3306), so
+    # each Family keeps the one it had. The load goes on; the line rides on
+    # its reviewed task_started event and names the error's type.
+    REGISTRATION_DATES_UNREAD = "registration_dates_unread"
     # ``pk-stewardship load-check`` stopped because something it measures
     # changed under it (#633): the ParishSoft data, the Testing Family
     # portal, or the campaign. Each says to run the check again.

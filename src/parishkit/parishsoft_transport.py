@@ -371,7 +371,7 @@ class BoundedSourceSession:
         return self._request("GET", url, params, timeout)
 
     def post(self, url, *, json=None, timeout):
-        """POST is restricted to the four documented read/search endpoints."""
+        """POST is restricted to the documented read/search endpoints."""
         return self._request("POST", url, json, timeout)
 
     def close(self):

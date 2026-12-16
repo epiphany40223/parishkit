@@ -1239,8 +1239,8 @@ def test_operation_registry_lists_every_endpoint_the_client_calls():
     (f-string parameters read as ``{}``) must be in the registry with its
     method: ``get*`` calls are GET and ``post*`` calls POST. The registry
     must also match the Stewardship HTTP worker's allowlist: its POSTs are
-    exactly READ_POSTS, and each GET and PUT, with 1 for every parameter,
-    is admitted by READ_GETS or CONTACT_WRITES.
+    exactly READ_POSTS and the READ_SUMMARY one, and each GET and PUT, with
+    1 for every parameter, is admitted by READ_GETS or CONTACT_WRITES.
     """
     import ast
     import re
@@ -1251,6 +1251,7 @@ def test_operation_registry_lists_every_endpoint_the_client_calls():
         CONTACT_WRITES,
         READ_GETS,
         READ_POSTS,
+        READ_SUMMARY,
     )
 
     endpoint = re.compile(r"[A-Za-z0-9-]+(?:/(?:[A-Za-z0-9-]+|\{\}))+")
@@ -1282,7 +1283,10 @@ def test_operation_registry_lists_every_endpoint_the_client_calls():
     registry = module.PARISHKIT_V2_OPERATIONS
     assert {("POST", "organizations/search"), ("GET", "offering/{}/funds")} <= called
     assert called <= registry
-    assert {path for method, path in registry if method == "POST"} == READ_POSTS
+    summary = "offering/{}/contribution/summary/list"
+    assert READ_SUMMARY.fullmatch(summary.replace("{}", "1"))
+    posts = {path for method, path in registry if method == "POST"}
+    assert posts == READ_POSTS | {summary}
     for method, path in registry:
         concrete = path.replace("{}", "1")
         if method == "GET":

@@ -78,7 +78,6 @@ def test_household_fields_preserve_explicit_unavailable_source(inputs):
     inputs["family"].update(
         primaryAddress1="Private source contact",
         primaryCity="A locality",
-        registrationDate="2020-01-01",
         homeAddressLine1="unverified",
     )
     assert digest(inputs) == before
@@ -89,6 +88,23 @@ def test_household_fields_preserve_explicit_unavailable_source(inputs):
     }
     for name in [*(field.name for field in FAMILY_FIELDS), "registration_date"]:
         assert not fields[name].source.available and fields[name].source.value is None
+
+
+def test_the_registration_date_is_shown_and_a_dependency(inputs):
+    """A record without one reads as it did before the date was read (#3306):
+    a form open across the upgrade needs no new version, and one open while
+    the date appears or changes is reviewed again."""
+    seen = [digest(inputs)]
+    for day in ("2001-05-06", "2001-05-07"):
+        inputs["family"]["registrationDate"] = day
+        (shown,) = [
+            field.source
+            for field in census_inputs(**inputs).fields
+            if field.field == "registration_date"
+        ]
+        assert shown.available and shown.value == day
+        seen.append(digest(inputs))
+    assert len(set(seen)) == 3
 
 
 def test_the_opt_out_flag_is_a_dependency(inputs):

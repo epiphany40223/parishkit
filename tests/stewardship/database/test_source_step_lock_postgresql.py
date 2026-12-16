@@ -192,7 +192,8 @@ def test_fetch_and_staging_run_while_another_session_holds_the_work_order(
     assert not remaining and result.state == "ready"
     fetches = [entry for entry in seen if entry[0] == "fetch"]
     batches = [entry for entry in seen if entry[0] == "stage"]
-    assert len(fetches) == len(calls) and len(batches) >= 4
+    # The scripted requests, and the Registration dates' (#3306).
+    assert len(fetches) == len(calls) + 1 and len(batches) >= 4
     # The competing session held the lock throughout every step, so no step
     # waited for it; and no step's own transaction ever held it.
     assert all(competing and not own for _, competing, own in seen)

@@ -64,8 +64,9 @@ ORGANIZATION_FIELDS = {
 # operations, and to the schemas they reference, first. A test checks that
 # every endpoint this module calls is listed with its method, and that the
 # list matches the Stewardship HTTP worker's allowlist, so add new calls
-# here too. The last two are Stewardship's Member read and Census contact
-# write, which go through its HTTP worker rather than this module.
+# here too. The last three are Stewardship's: the contribution summary it
+# takes Registration dates from (#3306), its Member read and its Census
+# contact write, which go through its HTTP worker rather than this module.
 PARISHKIT_V2_OPERATIONS = frozenset(
     {
         ("POST", "organizations/search"),
@@ -82,6 +83,7 @@ PARISHKIT_V2_OPERATIONS = frozenset(
         ("GET", "offering/{}/funds"),
         ("GET", "offering/pledge/list"),
         ("GET", "offering/contributiondetail/list"),
+        ("POST", "offering/{}/contribution/summary/list"),
         ("GET", "members/{}"),
         ("PUT", "members/{}/contact"),
     }
