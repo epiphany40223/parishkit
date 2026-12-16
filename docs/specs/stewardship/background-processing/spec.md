@@ -3796,6 +3796,58 @@ been taken in yet. A web server that keeps failing and recovering opens and
 alerts again each time; there is no cooldown unless the Administrator asks
 for one.
 
+### A Family's submit that failed
+
+When a Family's Submit ends in an internal error, such as the database
+refusing the response, the Family sees that it did not go through and
+nothing is saved, so Administrators are told
+([#3317](https://github.com/epiphany40223/parishkit/issues/3317)). A stale
+form, a validation error, an ended session and a closed campaign are
+ordinary refusals and record nothing. Neither does a browser that goes away
+while sending its answers, nor a Member the form cannot use, which has its
+own entry (`source_member_unusable`).
+
+Web records the failure after the submit's own transaction has rolled back
+(`responses/submit_failures.py`):
+
+- one ERROR `family_submit_failed` line in the process log for every failed
+  submit: the route, the failure's category, the error's class, the
+  database's error code (SQLSTATE), the Family DUID and the mode;
+- one CRITICAL `family_submit_failed` entry with the same facts (schema
+  `family_submit`), the one entry web may write at CRITICAL (frozen
+  migration `0248_family_submit_failure.sql`).
+
+Neither holds an answer, a name, an address or the error's own text. A
+Family has one entry for each mode while its failure is current, however
+often it tries, so no Family can flood the log, the incident or Slack. A
+failure with no admitted Family has its line only. Recording never changes
+the Family's answer or the first error: a fault in it, or its 2-second
+statement and 1-second lock limits (`submit_log_write`), is logged to the
+process log, and a database that is not available is not asked again.
+
+Operational intake maps the entry to the `family_submit_failed` incident ("A
+Family could not submit their response"), which follows the
+[critical error and notification](#critical-errors-and-notification) path.
+The alert says what to do and names no Family; its subject and its Deployment
+mode line say when the deployment is in Testing. Home's critical-problems
+banner and [System health](../admin-portal/spec.md#system-health-page) show
+the problem, and System health names the Family. The deployment has one such
+incident at a time: its occurrences count entries, not tries.
+
+A failure is current until the first of: the Family submits successfully in
+the same mode, an Administrator acknowledges its entry in the banner, or the
+entry is a day old (the banner's window). Intake ends the incident when no
+failure is current, and an entry whose incident has ended is never current
+again, even when go-live removes the test response that settled it. A Family
+that fails again after that is recorded again.
+
+One SQL function holds that rule for web (System health, and whether a Family
+already has a current entry) and for intake:
+`stewardship_current_submit_failures_v1`, a narrow definer function that only
+the web and general worker logins may call. It returns each current failure's
+Family DUID, mode and time, and nothing else, since the worker cannot read the
+log's context.
+
 ### Late work during a bulk Family send
 
 The scheduler's due-work check (`SCHEDULER_LAG`) calls a task late when it is

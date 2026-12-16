@@ -30,6 +30,7 @@ from .phases import TaskPhase
 from .queues import WorkQueue
 from .scheduler import SchedulerGuard
 from .storage import enqueue
+from .submit_health import needs_submit_observation, observe_submit_health
 from .web_health import needs_web_observation, observe_web_health
 
 TASK_TYPE = "operational_collect"
@@ -45,6 +46,7 @@ HEALTH_CHECKS = {
     "due_work_health_check": (Event.TASK_FAILED, "ERROR"),
     "backup_health_check": (Event.TASK_FAILED, "ERROR"),
     "web_health_check": (Event.TASK_FAILED, "ERROR"),
+    "submit_health_check": (Event.TASK_FAILED, "ERROR"),
 }
 
 
@@ -88,6 +90,7 @@ def produce_collection(guard):
             and not needs_due_work_observation()
             and not needs_backup_observation()
             and not needs_web_observation()
+            and not needs_submit_observation()
         ):
             return ()
         key = _minute_key(database_now())
@@ -196,6 +199,7 @@ def _execute(execution):
             ("due_work_health_check", observe_due_work_health),
             ("backup_health_check", observe_backup_health),
             ("web_health_check", observe_web_health),
+            ("submit_health_check", observe_submit_health),
         ):
             event, level = HEALTH_CHECKS[check]
             try:

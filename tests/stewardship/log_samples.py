@@ -118,6 +118,17 @@ SAMPLES = {
             "page": "delivery_control",
         },
     ),
+    Event.FAMILY_SUBMIT_FAILED: (
+        ContextKind.FAMILY_SUBMIT,
+        {
+            "route": "family:submit",
+            "failure_kind": FailureKind.DATABASE_REFUSED,
+            "error_class": "django.db.utils.IntegrityError",
+            "sqlstate": "23514",
+            "family_duid": 1,
+            "mode": "production",
+        },
+    ),
     Event.RETRY_REFUSAL_UNRECORDED: (
         ContextKind.FAILURE,
         {

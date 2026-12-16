@@ -16,6 +16,7 @@ import pytest
 from django.template.loader import render_to_string
 from django.urls import reverse
 
+from parishkit.stewardship.accounts.policy import Principal
 from parishkit.stewardship.source.data_age import Connection
 from parishkit.stewardship.source.refresh_status import FullRefreshStatus
 from parishkit.stewardship.system_health import (
@@ -41,8 +42,10 @@ from parishkit.stewardship.system_health import (
     DropCount,
     Problem,
     Subject,
+    SubmitFailures,
     SystemHealth,
     Unrecorded,
+    banner_tile,
     dashboard,
     find_problems,
     group_processes,
@@ -308,6 +311,7 @@ def test_every_problem_kind_has_one_home_tile_and_a_severity():
         "refusal_unrecorded",
         "not_running",
         "not_reported",
+        "submit_failed",
         "source_failing",
         "source_failed",
         "source_late",
@@ -1055,6 +1059,51 @@ def test_an_unrecorded_follow_up_refusal_is_a_problem_linking_its_email():
     assert "3 addresses the mail service refused permanently" in body
     assert "See the newest email</a>" in body
     assert several.summary == "refused address not set aside"
+
+
+def test_a_failed_family_submit_is_a_problem_naming_the_family():
+    """#3317: in Version and services, saying what happened, what to do, which
+    Family, and when it was Testing."""
+    assert "submit_failed" not in problems(submit_failures=SubmitFailures())
+    (problem,) = [
+        item
+        for item in find_problems(
+            mode="testing",
+            processes=(),
+            missing=(),
+            schema_current=True,
+            incidents={},
+            refresh=None,
+            backup_at=None,
+            submit_failures=SubmitFailures(1, NOW, 1234567, "testing", None),
+        )
+        if item.kind == "submit_failed"
+    ]
+    assert problem.tiles == ("version",) and problem.severity == "error"
+    assert banner_tile("family_submit_failed", None) == "version"
+    body = render_to_string(
+        "stewardship/system-health-problem.html", {"problem": problem}
+    )
+    assert "Family DUID 1234567 pressed Submit and the system failed" in body
+    assert "or after a day" in body
+    assert "This was in Testing, with test answers." in body
+    assert "Check the latest review decisions" in body
+    # An Administrator's Family DUID links the Family's Timeline.
+    admin = SimpleNamespace(principal=Principal(uuid4(), frozenset({"administrator"})))
+    family = str(uuid4())
+    body = render_to_string(
+        "stewardship/system-health-problem.html",
+        {"problem": replace(problem, family_id=family), "request": admin},
+    )
+    href = reverse("admin:timeline", args=[family])
+    assert f'<a href="{href}">Family DUID 1234567</a> pressed Submit' in body
+    several = replace(problem, count=2, detail="production")
+    body = render_to_string(
+        "stewardship/system-health-problem.html", {"problem": several}
+    )
+    assert "2 Families pressed Submit" in body and "Testing" not in body
+    assert "The newest is Family DUID 1234567; System logs names the others" in body
+    assert "once each Family submits" in body
 
 
 def test_an_unreadable_configured_backup_key_is_unavailable(monkeypatch):

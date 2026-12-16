@@ -847,6 +847,30 @@ def test_a_refused_beat_ends_the_tab_at_once(page, component_origin, endpoint):
         assert len(refused) == 1
 
 
+def test_a_parish_without_a_phone_is_still_named_as_whom_to_contact(
+    page, component_origin
+):
+    """#3317: no number, so no "call ... at" with nothing after it."""
+
+    def without_phone(route):
+        """The page as the server draws it for a parish with no phone."""
+        answer = route.fetch()
+        body = answer.text()
+        assert 'data-parish-phone="+1 (202) 555-0100"' in body
+        route.fulfill(
+            response=answer,
+            body=body.replace('data-parish-phone="+1 (202) 555-0100"', ""),
+        )
+
+    page.route("**/family", without_phone)
+    prepare(page, component_origin, submit=lambda route: route.abort())
+    review(page)
+    page.get_by_role("button", name="Submit to Sample Parish").click()
+    expect(page.locator("#family-flow-message")).to_contain_text(
+        "If it keeps happening, contact the parish office."
+    )
+
+
 def test_temporary_outage_on_submit_keeps_answers_and_is_not_uncertain(
     page, component_origin
 ):
@@ -864,6 +888,8 @@ def test_temporary_outage_on_submit_keeps_answers_and_is_not_uncertain(
     message = page.locator("#family-flow-message")
     expect(message).to_contain_text("could not be submitted")
     expect(message).to_contain_text("Your edits remain in this tab")
+    expect(message).to_contain_text("call the parish office at +1 (202) 555-0100")
+    expect(message).to_be_in_viewport(ratio=1)
     assert "could not confirm" not in message.inner_text()
     assert "My edit" in page.locator("main").inner_text()
     # A later expiry must not suggest that the refused Submit may have landed.

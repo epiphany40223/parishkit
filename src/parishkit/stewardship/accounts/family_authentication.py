@@ -686,6 +686,8 @@ def access(request, token):
 @require_safe
 def portal(request):
     """Render an answer-free shell; the page script loads the private form."""
+    from .branding_context import display_parish
+
     try:
         principal = authenticated_family(request, service=runtime(), activity=True)
         if principal is None:
@@ -699,6 +701,8 @@ def portal(request):
                 # started, from the opener only SQL records on it.
                 "assisted": request.family_session.assisted_by_id is not None,
                 "portal_title": _portal_title(),
+                # Whom to call when trying Submit again does not help (#3317).
+                "parish_phone": getattr(display_parish(request), "phone", ""),
                 "server_now": database_now(),
                 "absolute_deadline": request.family_session.expires_at,
                 "deadline": min(

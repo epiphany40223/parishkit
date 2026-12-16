@@ -31,6 +31,7 @@ def test_secret_fields_rejected_for_every_context(kind):
         ContextKind.DUE_WORK,
         ContextKind.RECOVERY,
         ContextKind.REFUSAL,
+        ContextKind.FAMILY_SUBMIT,
     }:
         assert sanitize(kind, {"outcome": Outcome.DENIED}) == {"outcome": "denied"}
 

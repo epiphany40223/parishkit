@@ -21,6 +21,29 @@
   // The family's icon sprite (parishkit/icons.svg), named by family.html so
   // its static address is the server's.
   const ICONS = root.dataset.icons || "";
+  // In a session Open form started the reader is Staff, not the Family.
+  const assisted = Boolean(session.querySelector("[data-assisted]"));
+  // The parish's phone, for a Submit that keeps failing (#3317), with
+  // no-break spaces so it stays on one line. This runs as the page loads, so
+  // it uses nothing an old browser may lack: a failure here would leave the
+  // page empty, without Try again (#466).
+  const parishPhone = (root.dataset.parishPhone || "").replace(/ /g, "\u00a0");
+  function submitFailed(text) {
+    // A Submit that did not go through: what happened, then whom to tell
+    // when trying again does not help (UI-R-025: a warning).
+    say(text + " " + (assisted ? "If it keeps happening, tell an Administrator." :
+      "If it keeps happening, " + (parishPhone ?
+        `call the parish office at ${parishPhone}.` : "contact the parish office.")), "warning");
+    showMessage();
+  }
+  function showMessage() {
+    // The message is at the top of the page and Submit at its foot, so it
+    // takes focus, as a validation refusal's does (fieldErrors), and is
+    // never left out of sight.
+    message.focus({preventScroll: true});
+    // Safari does not scroll to it on focus alone.
+    message.scrollIntoView({block: "nearest"});
+  }
   // The screen's h1 (family.html) while no page of the form is drawn
   // (#2648): every drawn screen brings its own h1 (frame() hides this one);
   // the session-ended, load-failure and maintenance screens show it, each
@@ -451,7 +474,8 @@
           "answers on this page are still here. Please keep this page open, click or " +
           "type on it now and then so your session stays active, and try again " +
           "later." + note :
-          "This site is temporarily closed for maintenance. Please try again later." + note);
+          "This site is temporarily closed for maintenance. Please try again later." + note,
+          form ? "warning" : null);
         return null;
       }
       // Any other 503 (e.g. temporarily_unavailable) is a definite refusal.
@@ -3731,6 +3755,7 @@
         try { recap = responseRecap(payload); } catch { /* drawn without a recap */ }
         const result = await send("/family/submit", {baseline: form.baseline, answers: payload,
           card_answers: cardAnswers(payload)});
+        if (closedForMaintenance) showMessage();
         if (!result) return;
         if (!result.accepted) submissionAttempted = uncertainSubmission;
         if (result.accepted) {
@@ -3772,9 +3797,10 @@
           // edits relative to the form they started from. A failed fetch is
           // not an uncertain Submit, so it must not reach the catch below.
           const fresh = result.form || (await send("/family/form", {}).catch(() => null))?.form;
+          if (closedForMaintenance) showMessage();
           if (finished || closedForMaintenance) return;
           if (!fresh) {
-            say("The response could not be submitted. Your edits remain in this tab; please try again.");
+            submitFailed("The response could not be submitted. Your edits remain in this tab; please try again.");
           } else {
             accept(fresh, true);
             say(result.error === "review_required" ?
@@ -3784,12 +3810,12 @@
         } else if (result.error === "validation") {
           fieldErrors(result.fields);
         } else {
-          say("The response could not be submitted. Your edits remain in this tab; please try again.");
+          submitFailed("The response could not be submitted. Your edits remain in this tab; please try again.");
         }
       } catch {
         uncertainSubmission = submissionAttempted = true;
         if (finished) expired();
-        else say(`We could not confirm submission. Keep this tab open and try again, or ${session.querySelector("[data-assisted]") ? "choose Open form" : "sign in"} again to check the last submission time.`);
+        else submitFailed(`We could not confirm submission. Keep this tab open and try again, or ${assisted ? "choose Open form" : "sign in"} again to check the last submission time.`);
       } finally {
         busy = false; submit.disabled = back.disabled = false;
         sectionEdits.forEach((button) => { button.disabled = false; });

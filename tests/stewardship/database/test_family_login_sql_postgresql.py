@@ -175,6 +175,8 @@ def test_web_admission_requires_exactly_the_login_function(family_service):  # n
     # with past campaigns" section (#1018), and whether the debug-off switch
     # is set (#530); it never holds the Family login function.
     assert runtime_functions(ServiceRole.WORKER) == {
+        # The failed Family submits that are still a problem (0248, #3317).
+        "stewardship_current_submit_failures_v1(integer)",
         "stewardship_admin_session_purge_v1(uuid[])",
         # The same task's Family and anonymous session purges (0199, #2362).
         "stewardship_family_session_purge_v1(uuid[])",

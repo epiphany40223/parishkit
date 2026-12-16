@@ -3987,9 +3987,10 @@ BEGIN
     -- user it refused, so no anonymous refusal is kept; every other entry
     -- names none. That actor is a bare id web supplies and is taken on
     -- trust, as on every audit record web writes: a compromised web login
-    -- could name another user here. Web never writes CRITICAL, which pages
-    -- and opens incidents. The schema owner, and so every SECURITY DEFINER
-    -- writer, is not limited here; no other login holds INSERT.
+    -- could name another user here. Web writes one CRITICAL entry, which
+    -- pages and opens an incident: a Family's submit that failed (#3317).
+    -- The schema owner, and so every SECURITY DEFINER writer, is not limited
+    -- here; no other login holds INSERT.
     IF pg_has_role(current_user,
         (SELECT nspowner FROM pg_namespace WHERE nspname='public'),'USAGE') THEN
         RETURN NEW;
@@ -4007,15 +4008,17 @@ BEGIN
          AND NEW.level IN ('INFO','WARNING','ERROR'))
         -- Web: an unusable source Member on a Family form, a Family
         -- engagement record that could not be written, an Admin
-        -- command-line command that failed unexpectedly (#617) and a
-        -- refused Admin input (#1403).
+        -- command-line command that failed unexpectedly (#617), a refused
+        -- Admin input (#1403) and a Family's submit that ended in an
+        -- internal error (#3317), CRITICAL so an Administrator learns of it.
         OR (current_user='pk_stewardship_web' AND (
             (NEW.schema,NEW.event,NEW.level) IN (
                 ('member_source','source_member_unusable','WARNING'),
                 ('failure','family_engagement_failed','ERROR'),
                 ('failure','admin_command_failed','ERROR'),
                 ('refusal','admin_input_refused','INFO'),
-                ('refusal','admin_input_refused','WARNING'))))
+                ('refusal','admin_input_refused','WARNING'),
+                ('family_submit','family_submit_failed','CRITICAL'))))
         -- Worker: source refresh, setup load and finalize failures; source
         -- retention; operational collection; fact verification and export
         -- cleanup failures.
@@ -5832,9 +5835,14 @@ BEGIN
         -- submitted (audit.refusal_context).
         WHEN 'refusal' THEN ARRAY['route','command','page','method','status','form','fields','codes',
             'reason','exception_class','expected','actual','unexpected_count','mode','capped']
+        -- A Family's submit that ended in an internal error (#3317): the
+        -- route, the error's category, class and SQLSTATE, the Family DUID
+        -- and the mode; never an answer, a name or the database's message.
+        WHEN 'family_submit' THEN ARRAY['route','failure_kind','error_class','sqlstate','family_duid','mode']
         ELSE NULL END;
     IF allowed IS NULL OR jsonb_typeof(payload) IS DISTINCT FROM 'object' THEN RETURN false; END IF;
     IF schema_name IN ('member_source','boundary') AND NOT payload OPERATOR(pg_catalog.?&) allowed THEN RETURN false; END IF;
+    IF schema_name='family_submit' AND NOT payload OPERATOR(pg_catalog.?&) ARRAY['route','failure_kind','family_duid','mode'] THEN RETURN false; END IF;
     -- A refusal always says why and names exactly one of its page and its
     -- command; an exception class and an unexpected-field count belong
     -- only to their own reasons.
@@ -5896,6 +5904,15 @@ BEGIN
             ELSE
                 IF jsonb_typeof(value)<>'number' OR text_value!~'^[0-9]{1,4}$' THEN RETURN false; END IF;
             END IF;
+        -- A failed Family submit's own keys (#3317); error_class is a dotted
+        -- Python class name (observability.class_name_of). Its other keys
+        -- are checked with every other schema's, below.
+        ELSIF schema_name='family_submit' AND key IN ('route','error_class','sqlstate','mode') THEN
+            IF jsonb_typeof(value)<>'string' OR text_value!~(CASE key
+                WHEN 'route' THEN '^family:submit$'
+                WHEN 'error_class' THEN '^[A-Za-z_][A-Za-z0-9_.<>]{0,199}$'
+                WHEN 'sqlstate' THEN '^[0-9A-Z]{5}$'
+                ELSE '^(testing|production)$' END) THEN RETURN false; END IF;
         ELSIF key='outcome' THEN
             IF jsonb_typeof(value)<>'string' OR text_value NOT IN ('started','succeeded','denied','failed','retry','cancelled','changed') THEN RETURN false; END IF;
         ELSIF key='reason' THEN
@@ -5914,7 +5931,7 @@ BEGIN
                 'smtp_systemic','smtp_unavailable','web_health_check','web_unresponsive',
                 'admin_command','admin_command_outcome_unknown','digest_funnel_chart',
                 'digest_activity_chart','digest_comparison_chart',
-                'retry_refusal','report_facts') THEN RETURN false; END IF;
+                'retry_refusal','report_facts','submit_health_check') THEN RETURN false; END IF;
         -- Which check found a shifted ParishSoft read, and the collection it
         -- was reading (#2911): closed words
         -- (parishsoft_pagination.SHIFT_CHECKS, SOURCE_COLLECTIONS).

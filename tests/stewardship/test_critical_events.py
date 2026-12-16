@@ -281,6 +281,7 @@ def test_mapped_events_share_the_tiles_words():
         (Event.SOURCE_TENANT_MISMATCH.value, "source_tenant_mismatch"),
         (Event.SOURCE_INVALID.value, "source_failed"),
         (Event.SOURCE_PROVIDER_FAILED.value, "source_failing"),
+        (Event.FAMILY_SUBMIT_FAILED.value, "submit_failed"),
     ):
         assert label(event) == Problem(kind).summary, event
 

@@ -282,6 +282,7 @@ sections:
     "Critical errors and notification": [BG-10]
     "Late work during a bulk Family send": [BG-10]
     "Unresponsive web server": [BG-10]
+    "A Family's submit that failed": [BG-10]
     "What went wrong, and recovery": [BG-10]
     "Shutdown and upgrade behavior": [BG-10]
   reports/spec.md:

@@ -82,6 +82,9 @@ FAILURE_TEXT = {
     ),
     "backup_health_check": gettext_lazy("The backup health check could not run."),
     "web_health_check": gettext_lazy("The web server health check could not run."),
+    "submit_health_check": gettext_lazy(
+        "The check on Families whose submit failed could not run."
+    ),
     "web_unresponsive": gettext_lazy(
         "The web server did not answer its health check; ask the server "
         "operator to restart web from the deployment's Compose directory "
@@ -659,6 +662,31 @@ def _refused(context):
     return text
 
 
+def _submit(context):
+    """A Family's submit that failed (``family_submit``, #3317): which Family,
+    in which mode, and the failure's category, class and database code."""
+    duid = _int(context, "family_duid")
+    if duid is None:
+        return None
+    text = (
+        _("Family DUID %(duid)s could not submit their test answers (Testing).")
+        if context.get("mode") == "testing"
+        else _("Family DUID %(duid)s could not submit their response.")
+    ) % {"duid": duid}
+    facts = []
+    if type(context.get("failure_kind")) is str:
+        facts.append(
+            _("category: %(kind)s") % {"kind": _words(context["failure_kind"])}
+        )
+    if type(context.get("error_class")) is str:
+        facts.append(_("error: %(name)s") % {"name": context["error_class"]})
+    if type(context.get("sqlstate")) is str:
+        facts.append(_("database code %(code)s") % {"code": context["sqlstate"]})
+    if facts:
+        text += " " + _("Details: %(facts)s.") % {"facts": "; ".join(facts)}
+    return text
+
+
 def explain(schema, context):
     """The plain-language detail of one operational entry, or None.
 
@@ -674,4 +702,6 @@ def explain(schema, context):
         return _recovered(context)
     if schema == "refusal":
         return _refused(context)
+    if schema == "family_submit":
+        return _submit(context)
     return None

@@ -12361,6 +12361,14 @@ actions have landed.
   refused permanently, sets it aside; it links the newest such email. It is
   read with the page's other facts in the same statement, so Home's problem
   lines carry it without another query.
+- **A Family's submit that failed (#3317).** While a
+  [failed submit](../background-processing/spec.md#a-familys-submit-that-failed)
+  is current, the Version and services tile says which Family (with several,
+  how many, the newest, and that System logs names the others), since when,
+  whether it was in Testing, what to do (check the latest review decisions on
+  the Family's requests, then report the problem to the server operator with
+  the Family DUID and the time), and when the problem ends. The Family DUID
+  links the Family's Timeline. It is read in the same statement as the page's other facts.
 - **Families the form cannot open (#774).** Its own tile's details hold one
   sentence that says how many Families cannot open the Family form because a
   Member's ParishSoft data has a value the form cannot accept, linking the
@@ -12683,7 +12691,7 @@ Working with a summary that says so ("No current campaign").
 | **Debug logging** | none | in Production, debug logging is in effect in any service (`debug_logging`; a warning because nothing stops working, [decision 11](#administrator-decisions-2026-10-13)) | "Off"; "Turned off from this page by … at …"; "On in 4 services, as expected in Testing" | the [debug logging panel](#debug-logging-panel) | **Turn off debug logging**, drawn only while some service has debug logging in effect; once the switch is set, its status line and, only in Testing, **Allow debug logging again** ([clearing the switch](#turn-off-debug-logging)). |
 | **Families the form cannot open** | none | at least one Family cannot open the form; the check could not run | "Every Family can open the form"; "No current campaign" | the sentence and the link of [Families the form cannot open](#system-health-page) | none; the list's link is in the sentence |
 | **Pages and emails to re-save** | an invitation or reminder cannot be sent until it is fixed (the list's `blocked` items) | other items are marked "Re-save recommended"; the check could not run | "Nothing to re-save"; "No current campaign" | the sentence and the linked list of [pages and emails to re-save](#system-health-page) | none; each item links its editor |
-| **Version and services** | a core service other than mail dispatch is not running or has not reported (the rest of `not_running` and `not_reported`); the services run different versions (`versions_differ`); the database does not match (`schema_mismatch`) | an installer that reports is not running (the installers' part of `not_running`) | "Version 1.12.0, Production, all services running" | the [version panel](#version-panel), then the links to System logs and Background work | none; the deployment runbook's upgrade link is in the versions sentence |
+| **Version and services** | a core service other than mail dispatch is not running or has not reported (the rest of `not_running` and `not_reported`); a Family's submit ended in an internal error (`submit_failed`, [#3317](../background-processing/spec.md#a-familys-submit-that-failed)); the services run different versions (`versions_differ`); the database does not match (`schema_mismatch`) | an installer that reports is not running (the installers' part of `not_running`) | "Version 1.12.0, Production, all services running" | the [version panel](#version-panel), then the links to System logs and Background work | none; the deployment runbook's upgrade link is in the versions sentence |
 
 Each action region is drawn when the page loads, whatever the tile's
 state, and never removed: when its action does not apply it stays greyed
@@ -12979,6 +12987,7 @@ The same problem never appears twice in ways that disagree.
   | `mail_provider_failed` | `sender_halted` | the banner keeps "Email sending failed", because the event is also recorded for failures that halt nothing; it links the Mail tile only while a halt is current |
   | `retry_refusal_unrecorded` | `refusal_unrecorded` | the banner keeps "A refused email address could not be set aside"; the problem lasts exactly as long as the unacknowledged entry ([#1201](#system-health)), so its group links the Mail tile while it shows |
   | `backup_key_unusable` | `backup_key_unusable` | shared: "Backup refused: no usable backup encryption key" (#2548); its group links the Backups tile, and a requested backup it refused also shows as failed there (`backup_request_failed`) |
+  | `family_submit_failed` | `submit_failed` | shared: "A Family could not submit their response" (#3317); the problem lasts until the failure is [no longer current](../background-processing/spec.md#a-familys-submit-that-failed), and its group links the Version and services tile |
 
   The other CRITICAL events (`source_held`, `task_failed`, `fact_drift`,
   `due_work_lag` and `boundary_lag`) have no registry problem kind, so

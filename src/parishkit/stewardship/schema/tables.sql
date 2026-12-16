@@ -1213,7 +1213,7 @@ CREATE TABLE public.stewardship_operational_log (
         'go_live_refresh_held','go_live_step_refused','go_live_sequencing_stopped',
         'admin_command_failed','debug_logging_switched_off',
         'retry_refusal_unrecorded','admin_input_refused','consumer_readmission',
-        'backup_key_unusable')),
+        'backup_key_unusable','family_submit_failed')),
     CONSTRAINT operational_log_level CHECK (((level)::text = ANY ((ARRAY['DEBUG'::character varying, 'INFO'::character varying, 'WARNING'::character varying, 'ERROR'::character varying, 'CRITICAL'::character varying])::text[])))
 );
 
