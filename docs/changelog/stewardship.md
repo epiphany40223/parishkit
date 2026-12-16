@@ -6,6 +6,22 @@ Release Please writes this file in each release pull request
 ([Versioning and releases](../specs/intro/spec.md#versioning-and-releases));
 do not edit it by hand.
 
+## [1.50.0](https://github.com/epiphany40223/parishkit/compare/stewardship-v1.49.0...stewardship-v1.50.0) (2026-12-16)
+
+
+### Features
+
+* **stewardship:** make the content editor's tools work ([9362373](https://github.com/epiphany40223/parishkit/commit/9362373ca2b949a748955b5a67e6d93e7f736c1c)), refs [#3268](https://github.com/epiphany40223/parishkit/issues/3268)
+* **stewardship:** make the page and email editor's tools work ([f84eaef](https://github.com/epiphany40223/parishkit/commit/f84eaef23bf8a6743b7c0616345b7c94e7e311e7))
+* **stewardship:** name the mistake in a refused page or email text ([d6594ac](https://github.com/epiphany40223/parishkit/commit/d6594ac6d96b0be3baa6fa14668628dcd0d89da2)), refs [#3268](https://github.com/epiphany40223/parishkit/issues/3268)
+* **stewardship:** remove the mailing address from the Family form ([b75eed0](https://github.com/epiphany40223/parishkit/commit/b75eed0d20e347abb2b9930c07c1879f72657c51))
+* **stewardship:** show the Family's Registration date ([4fb77c4](https://github.com/epiphany40223/parishkit/commit/4fb77c4987a30ac6a5a03df0cd62035215b9a29a))
+* **stewardship:** show the Family's Registration date ([c84e19d](https://github.com/epiphany40223/parishkit/commit/c84e19d4b0e7b0b3ddd3e6d9dfb027e9b971127d)), refs [#3306](https://github.com/epiphany40223/parishkit/issues/3306)
+* **stewardship:** start the email opt-out from ParishSoft ([efd10a8](https://github.com/epiphany40223/parishkit/commit/efd10a8c5ca65605298862f8671a32650a2024bb))
+* **stewardship:** tell Staff when a Family takes back a report ([072e89f](https://github.com/epiphany40223/parishkit/commit/072e89fe2b3e84f036eda047697a74c4dd7ab9e2))
+* **stewardship:** tell Staff when a Family takes back a report ([65b6ef2](https://github.com/epiphany40223/parishkit/commit/65b6ef2ca5faa063bbb9b50b9d7a12ef01f95f3d)), refs [#3292](https://github.com/epiphany40223/parishkit/issues/3292)
+* **stewardship:** tell Staff when a Family takes back an entry ([3dd52df](https://github.com/epiphany40223/parishkit/commit/3dd52df638cf0e381ee05c615ea75b87c99b03fb))
+
 ## [1.49.0](https://github.com/epiphany40223/parishkit/compare/stewardship-v1.48.0...stewardship-v1.49.0) (2026-12-16)
 
 
