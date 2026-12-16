@@ -1,13 +1,14 @@
-"""The Family form's Welcome page: its answer's panel and the parish's text (#3091).
+"""The Family form's Welcome page: the parish's text, then its answer (#3091).
 
-These tests draw the parish's default Welcome text, as a campaign started
-from it shows it, at a phone's and a laptop's width
-(parishioner-portal spec, "Form state and navigation").
+These tests draw the default Welcome text, as a campaign started from it
+shows it, and the earlier default a running site may still hold, at a
+phone's and a laptop's width (parishioner-portal spec, "Form state and
+navigation").
 """
 
 import pytest
 
-from parishkit.stewardship.accounts.content_defaults import PAGES
+from parishkit.stewardship.accounts.content_defaults import PAGES, RETIRED_PAGES
 from parishkit.stewardship.web.content import (
     PLACEHOLDERS,
     prepare_content,
@@ -29,22 +30,25 @@ FILL = dict.fromkeys(PLACEHOLDERS, "") | {
     "campaign_year": "2055",
 }
 
-# Where the page's parts sit: its heading, the answer's panel and box, the
-# parish's text, and the sticky button row's top, in window pixels; and
-# whether they come in that order in the document (reading order).
+# The Welcome default before #3091, which opens with its own heading.
+EARLIER = RETIRED_PAGES["welcome"][-1]
+
+# Where the page's parts sit in window pixels: its heading, the parish's
+# text, and the answer's panel and box; whether they come in that order in
+# the document (reading order); and whether the text shows in full.
 PLACES = """() => {
   const page = document.querySelector('[data-page="intro"]');
-  const parts = [page.querySelector('h1'), page.querySelector('.welcome-panel'),
-    page.querySelector('#cannot-attend'), page.querySelector('.content-block')];
+  const parts = [page.querySelector('h1'), page.querySelector('.content-block'),
+    page.querySelector('.welcome-panel'), page.querySelector('#cannot-attend')];
   const box = (e) => { const r = e.getBoundingClientRect();
     return {top: r.top, bottom: r.bottom, left: r.left}; };
   const ordered = parts.every((part, index) => index === 0 ||
     Boolean(parts[index - 1].compareDocumentPosition(part)
       & Node.DOCUMENT_POSITION_FOLLOWING));
-  return {heading: box(parts[0]), panel: box(parts[1]), control: box(parts[2]),
-    text: box(parts[3]), nav: document.querySelector('.family-nav')
-      .getBoundingClientRect().top, ordered, scrolled: window.scrollY,
-    textInPanel: parts[1].contains(parts[3])};
+  const text = parts[1];
+  return {heading: box(parts[0]), text: box(text), panel: box(parts[2]),
+    control: box(parts[3]), ordered, textInPanel: parts[2].contains(text),
+    full: !text.closest('details') && text.scrollHeight <= text.clientHeight + 1};
 }"""
 
 
@@ -64,54 +68,74 @@ def places(page):
     return page.evaluate(PLACES)
 
 
+@pytest.mark.parametrize("html", [PAGES["welcome"], EARLIER], ids=["default", "saved"])
 @pytest.mark.parametrize(("width", "height"), [(390, 844), (1366, 768)])
-def test_the_answer_comes_first_on_the_first_screen(
-    page, component_origin, axe_source, width, height
+def test_the_parish_text_comes_first_in_full_then_the_answer(
+    page, component_origin, axe_source, width, height, html
 ):
-    """The heading takes focus, the answer follows it and fits the first
-    screen above the sticky row, and the parish's text comes after it, both
-    on screen and in reading order; nothing moves once drawn; axe-clean."""
+    """The heading takes focus, the parish's text follows it in full, then
+    the answer's panel, both on screen and in reading order; nothing moves
+    once drawn or as the box is ticked; axe-clean."""
     page.set_viewport_size({"width": width, "height": height})
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
-    prepare(page, component_origin, form=welcome_form())
+    prepare(page, component_origin, form=welcome_form(html))
     box = show(page, page.locator("#cannot-attend"))
-    heading = page.locator('[data-page="intro"] h1')
-    expect(heading).to_be_focused()
-    expect(heading).to_be_visible()
+    expect(page.locator('[data-page="intro"] h1')).to_be_focused()
     first = places(page)
-    assert first["ordered"] and not first["textInPanel"], first
-    assert first["scrolled"] == 0, first
-    # Heading, then the answer, then the parish's text, top to bottom.
-    assert first["heading"]["bottom"] <= first["panel"]["top"], first
-    assert first["panel"]["bottom"] <= first["text"]["top"], first
-    # The answer's box shows whole without scrolling, above the row.
-    assert first["control"]["top"] >= 0, first
-    assert first["control"]["bottom"] <= first["nav"] <= height, first
-    # Nothing moves once drawn, nor when the box is ticked.
-    again = places(page)
-    assert same_place(again, first), (again, first)
-    box.check()
+    assert first["ordered"] and not first["textInPanel"] and first["full"], first
+    assert first["heading"]["top"] <= first["text"]["top"], first
+    assert first["text"]["bottom"] <= first["panel"]["top"], first
     assert same_place(places(page), first)
+    box.scroll_into_view_if_needed()
+    first = places(page)
+    box.check()
+    again = places(page)
+    for part in ("heading", "text", "panel", "control"):
+        assert same_place(again[part], first[part]), (part, again, first)
     assert axe_violations(page, axe_source) == []
     assert errors == []
 
 
-def test_long_parish_text_never_pushes_the_answer_down(page, component_origin):
-    """However long the parish's text, the answer's panel follows the
-    heading directly and its box fits the first screen of a phone."""
-    page.set_viewport_size({"width": 390, "height": 844})
-    long_text = "<p>A long reflection from the parish.</p>" * 40
-    prepare(page, component_origin, form=welcome_form(long_text))
-    show(page, page.locator("#cannot-attend"))
-    found = places(page)
-    assert found["ordered"] and found["scrolled"] == 0, found
-    # Only the heading's own margin lies between it and the panel.
-    gap = found["panel"]["top"] - found["heading"]["bottom"]
-    assert 0 <= gap <= 48, found
-    assert found["control"]["bottom"] <= found["nav"], found
-    # The text is long enough that it would have filled the screen.
-    assert found["text"]["bottom"] > 2 * 844, found
+@pytest.mark.parametrize(
+    ("html", "shown"),
+    [
+        (PAGES["welcome"], ["Welcome"]),
+        (
+            EARLIER,
+            [
+                "Welcome to Sample Parish’s 2055 stewardship renewal",
+                *("Worship", "Personal prayer", "Group prayer"),
+            ],
+        ),
+        ("<h1>Welcome to the renewal</h1><p>Hello.</p>", ["Welcome to the renewal"]),
+        # A picture or an empty line above the parish's heading is no text.
+        (
+            '<p><img src="/files/a.png" alt="" width="30"></p><p><br></p>'
+            "<h2>Welcome to the renewal</h2><p>Hello.</p>",
+            ["Welcome to the renewal"],
+        ),
+        # A heading further down leaves the page's own heading at the top.
+        ("<p>Hello.</p><h2>Worship</h2><p>Pray.</p>", ["Welcome", "Worship"]),
+        ("", ["Welcome"]),
+    ],
+    ids=["default", "earlier-default", "heading", "picture", "later-heading", "empty"],
+)
+def test_the_page_never_shows_two_welcome_headings(page, component_origin, html, shown):
+    """The page's "Welcome" heading shows unless the parish's text opens with
+    its own; it always takes focus and is always there for screen readers."""
+    page.route(
+        "**/files/a.png",
+        lambda route: route.fulfill(body=png(30, 30), content_type="image/png"),
+    )
+    form = welcome_form(html)
+    prepare(page, component_origin, form=form)
+    welcome = page.get_by_role("heading", name="Welcome", exact=True, level=1)
+    expect(welcome).to_be_focused()
+    intro = page.locator('[data-page="intro"]')
+    visible = intro.locator(":is(h1, h2, h3):not(.visually-hidden)")
+    titles = [title for title in visible.all_inner_texts() if title.strip()]
+    assert titles == [*shown, "Attending Mass and prayer services"]
 
 
 def test_a_late_parish_image_leaves_the_text_being_read_still(page, component_origin):

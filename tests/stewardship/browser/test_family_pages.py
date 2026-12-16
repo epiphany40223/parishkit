@@ -513,26 +513,22 @@ def test_review_needs_every_page_even_from_browser_history(
     expect(page.locator(".family-step")).to_contain_text("Review and submit")
 
 
-def test_welcome_heading_shows_above_the_answer_and_no_session_deadline(
+def test_welcome_page_has_no_duplicate_heading_or_session_deadline(
     page, component_origin
 ):
-    """The Welcome heading always shows, since the answer follows it
-    (#3091); welcome text with its own heading draws it as a second-level
-    heading after the answer. The session deadline is not shown."""
+    """Welcome text that brings its own heading shows it in place of the
+    page's, then the answer's panel (#3091); the session deadline is not
+    shown."""
     form = paged_form()
     form["content"]["welcome"] = "<h2>Welcome to the renewal</h2><p>Hello.</p>"
     begin(page, component_origin, form, None)
     welcome = page.get_by_role("heading", name="Welcome", exact=True, level=1)
-    expect(welcome).to_be_visible()
-    expect(welcome).not_to_have_class(re.compile(r"\bvisually-hidden\b"))
+    expect(welcome).to_have_class(re.compile(r"\bvisually-hidden\b"))
     expect(welcome).to_be_focused()
     headings = page.locator('[data-page="intro"]').get_by_role("heading")
     expect(headings).to_have_text(
-        ["Welcome", "Attending Mass and prayer services", "Welcome to the renewal"]
+        ["Welcome", "Welcome to the renewal", "Attending Mass and prayer services"]
     )
-    expect(
-        page.get_by_role("heading", name="Welcome to the renewal", level=2)
-    ).to_be_visible()
     expect(page.get_by_text("Session deadline")).to_have_count(0)
     expect(page.locator(".family-submitted")).to_have_count(0)
 
@@ -709,12 +705,12 @@ def test_campaign_banner_and_page_icons(page, component_origin, axe_source, widt
     intro = page.locator('[data-page="intro"]')
     # The wide banner is for emails only; Welcome shows just its icon, first
     # (no returning-Family notice here), above the Welcome heading as on
-    # the other pages, and so above the answer and the intro text (#3091).
+    # the other pages, and so above the intro text and the answer (#3091).
     expect(page.locator("img.family-banner")).to_have_count(0)
     icon = intro.locator("img.family-page-icon")
     expect(icon).to_be_visible()
     assert icon.get_attribute("alt") == ""
-    for later in ("h1", ".welcome-panel", ".content-block"):
+    for later in ("h1", ".content-block", ".welcome-panel"):
         assert icon.evaluate(
             "(i, later) => Boolean(i.compareDocumentPosition(i.parentElement"
             ".querySelector(later)) & Node.DOCUMENT_POSITION_FOLLOWING)",
@@ -945,15 +941,23 @@ WELCOME_ORDER = """() => {
 }"""
 
 
-@pytest.mark.parametrize("text", ["", "<h2>Hello</h2><p>Welcome, all.</p>"])
+@pytest.mark.parametrize(
+    ("text", "shown"),
+    [
+        ("", ["welcome"]),
+        ("<p>Welcome, all.</p>", ["welcome", "text"]),
+        ("<h2>Hello</h2><p>Welcome, all.</p>", ["text"]),
+    ],
+    ids=["no-text", "text", "text-with-heading"],
+)
 @pytest.mark.parametrize("testing", [True, False])
 @pytest.mark.parametrize("submitted", [True, False])
 def test_welcome_order_banner_notice_family_icon(
-    page, component_origin, testing, submitted, text
+    page, component_origin, testing, submitted, text, shown
 ):
     """#292: Testing banner, last-submitted notice, Family heading, then
-    icon; then the Welcome heading, its answer and the parish's text, with
-    or without that text (#3091)."""
+    icon; then the Welcome heading (unless the parish's text brings its
+    own), that text and the answer (#3091)."""
     from .test_family_response import prepare
 
     page.route(
@@ -974,8 +978,7 @@ def test_welcome_order_banner_notice_family_icon(
     expected = (
         (["banner"] if testing else [])
         + (["notice"] if submitted else [])
-        + ["family", "icon", "welcome", "answer"]
-        + (["text"] if text else [])
+        + ["family", "icon", *shown, "answer"]
     )
     assert page.evaluate(WELCOME_ORDER) == expected
     # The focused Welcome heading is described by the notice, so screen

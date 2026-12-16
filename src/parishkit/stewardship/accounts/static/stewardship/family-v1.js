@@ -214,7 +214,8 @@
     });
   }
   function block(slot, parent) {
-    if (!form.content[slot]) return;
+    // Draw the parish's text for one slot; returns it, or null without any.
+    if (!form.content[slot]) return null;
     const element = node("div", null, parent, {class: "content-block"});
     // Only the owning server's render_template output is HTML. Every answer,
     // label and error elsewhere in this file is assigned through textContent.
@@ -234,6 +235,17 @@
       link.target = "_blank";
       link.rel = "noopener noreferrer";
     });
+    return element;
+  }
+  function opensWithHeading(element) {
+    // Whether parish text (block) starts with a heading of its own. A
+    // picture or an empty line above the heading doesn't count as words.
+    const heading = [...element.querySelectorAll("h2, h3, h4, h5, h6")].find((found) => found.textContent.trim());
+    if (!heading) return false;
+    const before = document.createRange();
+    before.setStart(element, 0);
+    before.setEndBefore(heading);
+    return !before.toString().trim();
   }
   function demoteHeadings(element) {
     // Parish-written content is drawn under the page's own h1 (#2648), so
@@ -3311,13 +3323,6 @@
     // The wide campaign banner is for emails only; the Welcome page shows just
     // its icon, above the Welcome heading, as the other pages do (below the
     // Family heading and any "last submitted" notice above it).
-    //
-    // Welcome leads with its answer (#3091, UI-R-005: the page's data
-    // first): the heading, then the answer's panel and any household choice
-    // still to make, then the parish's text in full. "Welcome" is therefore
-    // always the visible heading: parish text that opens with its own
-    // heading draws it as a second-level heading after the panel
-    // (demoteHeadings).
     const intro = addPage(editor, "intro", "Welcome", "welcome", "welcome");
     // The "last submitted" notice sits above the focused Welcome heading and
     // is inserted already filled, so a live region may stay silent; the
@@ -3325,9 +3330,14 @@
     if (form.last_submitted_display) {
       intro.element.querySelector("h1").setAttribute("aria-describedby", "family-last-submitted");
     }
+    // The parish's text, always in full, comes before the answer's panel, as
+    // on Financial (Administrator, #3091). Text that opens with its own
+    // heading ("Welcome to ...") shows that one; "Welcome" is then only for
+    // screen readers and focus, so the page never shows two in a row.
+    const welcome = block("welcome", intro.element);
+    if (welcome && opensWithHeading(welcome)) intro.element.querySelector("h1").classList.add("visually-hidden");
     // The page's one answer, in a family panel like Financial's pledge, so
-    // it reads as the thing to do here; its heading names what the box is
-    // about now that the parish's text no longer comes first.
+    // it reads as the thing to do here after however long a text.
     const worship = node("div", null, intro.element, {class: "panel welcome-panel"});
     node("h2", "Attending Mass and prayer services", worship);
     const attend = node("label", null, worship, {for: "cannot-attend", class: "limitation"});
@@ -3336,7 +3346,6 @@
     attend.append(document.createTextNode(" Because of physical limitations, I/we cannot attend Mass or prayer services at this time."));
     attendBox.addEventListener("change", () => { answers.cannot_attend = attendBox.checked; });
     structuralConflicts(intro.element);
-    block("welcome", intro.element);
     if (form.household) {
       const household = addPage(editor, "household", "Family information", "census");
       familySummary(household.element);

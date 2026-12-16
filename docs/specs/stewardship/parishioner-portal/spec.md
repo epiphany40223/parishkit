@@ -402,16 +402,6 @@ nothing.
 Help that every Family needs stays visible, including the birth-date Unknown
 explanation below and the pledge's "intention only" statement.
 
-Welcome leads with its one answer
-([UI-R-005](../../ui-conventions/spec.md#pages-and-navigation), the page's
-data first; [#3091](https://github.com/epiphany40223/parishkit/issues/3091)):
-it shows its heading, then the answer's panel, then the parish's text, in
-full, after it. The order is the same at every width, so nothing moves as
-the page is drawn or resized, and a screen reader meets the heading, the
-answer, then its context. On a 390×844 phone with the default text and no
-page icon or Testing banner, the "cannot attend" box is visible without
-scrolling.
-
 Optional campaign images appear when the Admin has set them for the current
 campaign: a small icon (about 96 CSS pixels) above the heading of the
 Welcome, Member, financial and closing pages.
@@ -465,14 +455,17 @@ in the campaign's time zone, stand in. In Testing mode it reports
 the Testing submission from the current rehearsal; live submissions and other
 rehearsals never count. Families that have never submitted see no banner.
 
-Under the "Welcome" heading, which always shows, a panel headed "Attending
-Mass and prayer services" holds the page's one answer, and the parish's
-welcome text follows it (text that opens with its own heading draws it as a
-second-level heading after the panel). In the panel the Family may check
-"Because of physical limitations, I/we cannot attend Mass or prayer services
-at this time." The answer is recorded with every response (unchecked by
-default, prefilled on a repeat visit), shown on Review when checked, and
-reported to Staff; it is never written to ParishSoft.
+The page shows its "Welcome" heading, then the parish's welcome text,
+always in full, then the page's one answer in a panel headed "Attending Mass
+and prayer services"
+([#3091](https://github.com/epiphany40223/parishkit/issues/3091)). When the
+parish's text opens with its own heading ("Welcome to …", as the default
+did before #3091), that heading shows and the page's "Welcome" is only for
+screen readers and focus, so two are never shown in a row. In the panel the
+Family may check "Because of physical limitations, I/we cannot attend Mass
+or prayer services at this time." The answer is recorded with every response
+(unchecked by default, prefilled on a repeat visit), shown on Review when
+checked, and reported to Staff; it is never written to ParishSoft.
 
 The sign-in page shows only its title, the parish's short sign-in
 instructions, the code field and, under Continue, one fixed help line: "Can't
