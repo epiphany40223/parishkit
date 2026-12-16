@@ -291,3 +291,53 @@ def test_the_delete_dialog_and_the_family_search_fit(
     assert page.evaluate(LAYOUT)["sideways"] is False
     assert axe_violations(page, axe_source) == []
     assert problems == []
+
+
+# The colours of the highlight in the sample's subject, its body and the
+# legend (#3291), and whether each is the system's Mark in forced colours.
+HIGHLIGHTS = """() => {
+  const colours = (mark) => {
+    const style = getComputedStyle(mark);
+    return [style.backgroundColor, style.color];
+  };
+  const subject = document.querySelector('.content-sample-subject mark');
+  const body = document.querySelector('.content-sample mark');
+  const legend = document.querySelector('.content-sample-legend mark');
+  const probe = document.createElement('span');
+  document.body.append(probe);
+  const system = ['Mark', 'MarkText'].map((name) => {
+    probe.style.color = name;
+    return getComputedStyle(probe).color;
+  });
+  probe.remove();
+  return {
+    subject: subject && colours(subject),
+    body: body && colours(body),
+    legend: legend && colours(legend),
+    system,
+  };
+}"""
+
+
+@pytest.mark.parametrize("mode", ["light", "dark", "forced"])
+def test_a_family_value_in_the_subject_is_highlighted_like_the_body(
+    page, component_origin, mode
+):
+    """On Preview and test email, a Family value in the email's subject has
+    the amber of the body's and the legend's highlight, not the browser's
+    own bright yellow (#3291), in both schemes; in forced colours all three
+    are the system's Mark and MarkText (UI-A-006)."""
+    scheme = "dark" if mode == "dark" else "light"
+    open_page(page, component_origin, mail_test.PAGE, width=1366, scheme=scheme)
+    if mode == "forced":
+        page.emulate_media(forced_colors="active")
+        assert page.evaluate("matchMedia('(forced-colors: active)').matches")
+    visible(page.locator(".content-sample-subject mark").first)
+    found = page.evaluate(HIGHLIGHTS)
+    assert found["subject"] is not None, "the sample's subject holds no highlight"
+    assert found["subject"] == found["body"] == found["legend"]
+    if mode == "forced":
+        assert found["subject"] == found["system"]
+    else:
+        # Not the browser's own yellow mark (UA stylesheet: yellow on black).
+        assert found["subject"][0] != "rgb(255, 255, 0)"

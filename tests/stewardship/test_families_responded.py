@@ -224,7 +224,7 @@ def test_the_count_is_never_marked_and_its_note_follows_the_legend(monkeypatch):
         "stewardship/content-sample.html", {"sample": sample, "counts_now": True}
     )
     assert drawn.count(NOTE) == 1
-    assert drawn.index("Highlighted") < drawn.index(NOTE) < drawn.index("<h3>")
+    assert drawn.index("Highlighted") < drawn.index(NOTE) < drawn.index("<h3 ")
 
 
 def test_a_page_says_what_the_number_in_its_sample_is():
@@ -249,7 +249,7 @@ def test_a_page_says_what_the_number_in_its_sample_is():
             }
         )
         for drawn, before in (
-            (sample, "<h3>"),
+            (sample, "<h3 "),
             (review, "Current content"),
             (rest, "Subject:"),
         ):

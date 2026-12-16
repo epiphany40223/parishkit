@@ -450,9 +450,9 @@ def test_a_sample_without_family_values_is_not_marked():
     )
     marked, _ = marked_sample()
     drawn = render_to_string("stewardship/content-sample.html", {"sample": marked})
-    assert drawn.index("content-sample-legend") < drawn.index("<h3>")
+    assert drawn.index("content-sample-legend") < drawn.index("<h3 ")
     assert "<mark>Highlighted</mark> text is filled in for each Family when" in drawn
-    assert "<h3>For <mark title=" in drawn
+    assert '<h3 class="content-sample-subject">For <mark title=' in drawn
     # A page that draws one legend for several samples leaves it out.
     assert "content-sample-legend" not in render_to_string(
         "stewardship/content-sample.html", {"sample": marked, "legend": False}
