@@ -1319,7 +1319,7 @@ SYNC_BROWSER_COMMAND = (
     "--junitxml=test-results/sync-browser.xml"
 )
 # Shards per engine, in the order the jobs start: WebKit holds the gate.
-SYNC_BROWSER_SHARDS = {"webkit": 3, "firefox": 2, "chromium": 2}
+SYNC_BROWSER_SHARDS = {"webkit": 3, "firefox": 3, "chromium": 2}
 
 
 def test_sync_browser_runs_sync_ui_checks_in_stewardships_browser_image():
@@ -1407,7 +1407,7 @@ def test_sync_browser_runs_every_shard_of_every_engine():
     runs = strategy["matrix"]["run"]
     assert strategy == {
         "fail-fast": False,
-        "max-parallel": "${{ github.event_name == 'pull_request' && 7 || 3 }}",
+        "max-parallel": "${{ github.event_name == 'pull_request' && 8 || 3 }}",
         "matrix": {"run": runs},
     }
     assert runs == [
@@ -1415,7 +1415,7 @@ def test_sync_browser_runs_every_shard_of_every_engine():
         for engine, count in SYNC_BROWSER_SHARDS.items()
         for shard in range(1, count + 1)
     ]
-    assert len(runs) == 7
+    assert len(runs) == 8
 
 
 @pytest.mark.parametrize(
