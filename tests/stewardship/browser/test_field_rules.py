@@ -36,7 +36,7 @@ FIELDS = {
     "parishsoft_key": ("/setup-credential", "ParishSoft API key"),
     "slack_token": ("/setup-credential-slack", "Slack bot token"),
     "email_subject": ("/content-settings", "Email subject"),
-    "share_label": ("/share-settings", "Option label"),
+    "share_label": ("/share-settings", "Full label"),
     "share_short_label": ("/share-settings", "Short label"),
 }
 # Case lists the server alone reads: Try this email as real Families' list
@@ -290,15 +290,31 @@ def test_a_private_share_label_placeholder_holds_save(page, component_origin):
     with the label rule's words."""
     failures = watch(page)
     page.goto(component_origin + "/share-settings")
-    label = page.get_by_label("Option label").first
+    label = page.get_by_label("Full label").first
     save = page.get_by_role("button", name="Save", exact=True)
     label.fill("Code {{ family_code }}")
     assert save.is_disabled()
     has_text(
         page.locator("#share-complete-hint"),
-        "Use visible text and parish_name, pronoun, campaign_year, "
-        "financial_period, financial_start or financial_end placeholders.",
+        "{{ family_code }} is not in the list of words above.",
     )
     label.fill("Other gift to {{ parish_name }}")
     assert save.is_enabled()
+    assert not failures
+
+
+def test_a_refused_label_names_the_word_the_server_names(page, component_origin):
+    """#2995: the page's refusal of a label is the server's own, with the
+    same word in it, for every example of the server's test."""
+    from parishkit.stewardship.accounts.share_forms import SHARE_LABEL
+
+    from ..test_field_rules import NAMED_WORDS
+
+    failures = watch(page)
+    page.goto(component_origin + "/share-settings")
+    label = page.get_by_label("Full label").first
+    for value, _ in NAMED_WORDS:
+        label.evaluate(ENTER, value)
+        said = label.evaluate("field => field.validationMessage")
+        assert said == str(SHARE_LABEL.refusal(value)), value
     assert not failures

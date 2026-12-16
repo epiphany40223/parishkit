@@ -189,11 +189,6 @@ PAGE_SHEET_REPEATS = {
     ): {
         ".helptext": FIELDS,
     },
-    ("stewardship-campaign.css", "stewardship-options.css"): {
-        "div:has(> [type=checkbox]) > .label-row": FIELDS,
-        "div:has(> [type=checkbox]) > [type=checkbox]": FIELDS,
-        "div:has(> [type=checkbox]) > label": FIELDS,
-    },
     (
         "stewardship-campaign.css",
         "stewardship-options.css",

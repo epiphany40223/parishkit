@@ -5,11 +5,11 @@
  * Each page wraps its content in .options-page, and every rule here is held
  * to it, so nothing reaches another converted page. Share options' and the
  * WorkGroup's forms are family panels, their fields in the body and Save in
- * the footer; each share option is a section of that body under a divider,
- * and each Campaign images slot a panel of its own. The fields are Django
+ * the footer; the share options are a table editor in that body (#2995),
+ * and each Campaign images slot a panel of its own. The other fields are Django
  * field groups whose markup the review and refusal machinery shares, so
  * this sheet lays them out as family fields instead of renaming them: the
- * help line under the label, a checkbox beside its label, a field's
+ * help line under the label, a field's
  * reserved error line under its box. Campaign images keeps each slot's
  * fixed preview frame above its file field, a page icon drawn in a Light
  * and a Dark panel side by side and the banner in one light panel
@@ -42,7 +42,7 @@
 /* ---- A form's fields ------------------------------------------------------ */
 
 /* Each field group: its label, its help line, its control, then room. */
-.options-form :is(.panel-body, fieldset) > div:not(.field-error-line, .label-row, [hidden]) { margin: 0 0 var(--s4); }
+.options-form :is(.panel-body, fieldset) > div:not(.field-error-line, .label-row, .share-head, .share-add, [hidden]) { margin: 0 0 var(--s4); }
 .options-form :is(.panel-body, fieldset) > div:last-child { margin-bottom: 0; }
 .options-page .helptext { margin: 0 0 var(--s2); color: var(--text-muted); font-size: var(--text-sm); }
 .options-page .label-row { margin: 0 0 var(--s1); }
@@ -55,25 +55,114 @@
 .options-page div:has(> :is(.field-error-line, .errorlist) + input) { display: flex; flex-direction: column; }
 .options-page div:has(> :is(.field-error-line, .errorlist) + input) > :is(.field-error-line, .errorlist) { order: 1; }
 .options-page div:has(> .errorlist + input) > .errorlist { margin: var(--s1) 0 0; }
-/* A checkbox beside its label (Include a free-text response, Delete), its
-   label or label row with an "i" first in the markup. */
-.options-form div:has(> input[type=checkbox]) { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--s2); align-items: start; }
-.options-form div:has(> input[type=checkbox]) > input[type=checkbox] { grid-column: 1; grid-row: 1; margin-top: .25rem; }
-.options-form div:has(> input[type=checkbox]) > :is(label, .label-row) { grid-column: 2; grid-row: 1; margin: 0; }
-.options-form div:has(> input[type=checkbox]) > :not(input, label, .label-row) { grid-column: 2; }
-/* A locked checkbox's label row keeps its "i" beside the words, which wrap
-   instead. */
-.options-form div:has(> input[type=checkbox]) > .label-row { flex-wrap: nowrap; }
-/* An option's order is a short number. */
-.options-form input[type=number] { max-width: 8rem; }
 
 /* ---- Share options ---------------------------------------------------------- */
 
-/* Each option is a section of the form's body under a divider, its legend
-   the section's heading, floated so its fields start below it. */
-.options-form fieldset.share-option { min-width: 0; margin: var(--s5) 0 0; padding: var(--s5) 0 0; border: 0; border-top: 1px solid var(--border); }
-.options-form fieldset.share-option > legend { float: left; width: 100%; margin: 0 0 var(--s3); padding: 0; font-size: var(--text-base); font-weight: 600; }
-.options-form fieldset.share-option > legend + * { clear: both; }
+/* The words that fill themselves in, closed until asked for. */
+.share-words { margin: 0 0 var(--s4); font-size: var(--text-sm); }
+.share-words > summary { min-height: 1.5rem; color: var(--accent-text); cursor: pointer; }
+.share-words > p { margin: var(--s2) 0; }
+.share-words dl { display: grid; gap: var(--s1); margin: 0; }
+.share-words dl > div { display: grid; grid-template-columns: 11rem minmax(0, 1fr); column-gap: var(--s4); }
+.share-words dt { font-family: var(--font-mono); }
+.share-words dd { margin: 0; color: var(--text-muted); }
+
+/* The panel's own width, not the window's, says whether a row fits on one
+   line: beside the sidebar the panel is far narrower than the window. Below
+   50rem each row stacks (the last rules of this section), so the full label,
+   which every Family reads, is never narrower than on a phone. */
+.share-editor > .panel-body { container: share-table / inline-size; }
+/* One grid for the headings and every row, so the columns line up: the
+   position with its drag handle (reorder.css), the full label, the short
+   label, the details choice and the action. Each row keeps a line for its
+   messages: the full label's under its box, and the short label's under its
+   own and on to the row's end, so one coming or going moves nothing. */
+.share-head, .share-row { display: grid; grid-template-columns: 5.75rem minmax(0, 1fr) 9.5rem 7.5rem 4rem; column-gap: var(--s3); }
+.share-head { align-items: end; padding: 0 0 var(--s2); border-bottom: 1px solid var(--border); font-size: var(--text-sm); }
+.share-head > :first-child { padding-inline-start: 1.5rem; }
+.share-head strong { display: block; font-size: var(--text-md); font-weight: 600; }
+.share-head span { color: var(--text-muted); }
+.share-rows { margin: 0 0 var(--s3); padding: 0; list-style: none; }
+.share-row { grid-template-rows: auto 1fr; align-items: start; padding: var(--s3) 0 var(--s1); border-bottom: 1px solid var(--border); }
+.share-row[hidden] { display: none; }
+.share-row > div { min-width: 0; }
+.share-position { display: flex; align-items: center; }
+.share-position > .select { min-width: 0; padding-inline: var(--s3) var(--s6); }
+.share-label { grid-row: 1 / 3; grid-column: 2; }
+.share-short { grid-column: 3; }
+.share-short-error { grid-row: 2; grid-column: 3 / -1; }
+.share-details { grid-column: 4; }
+.share-action { grid-column: 5; text-align: end; }
+/* A row's parts are as tall as its one-line boxes (2.4375rem), so they
+   line up. The full label's box shows all of it, wrapping and growing (share-
+   options-v1.js, where the browser does not do it by itself). */
+.share-label > .textarea { display: block; min-height: 2.4375rem; line-height: 1.5; resize: none; overflow: hidden; field-sizing: content; }
+.share-details > .check { align-items: center; min-height: 2.4375rem; margin: 0; }
+.share-details > .check > input { margin: 0; }
+/* Delete and Undo are one button, so focus and the pointer stay on it. */
+.share-action > .btn { min-height: 2.4375rem; }
+.share-delete { display: flex; }
+.share-row:not(.is-removed) .share-undo { display: none; }
+/* The headings label the columns; each field's own label is still read. */
+@container share-table (width >= 50rem) {
+  .share-row .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+/* A refusal under a field, in the family's weight, with its icon beside it. */
+.share-row .field-error-line { grid-template-columns: auto minmax(0, 1fr); column-gap: var(--s1); }
+.share-row .field-error-line > * { grid-area: 1 / 2; }
+.share-row .field-error-line > .icon { grid-area: 1 / 1; margin-top: .15rem; }
+.share-row .field-error-line:not(:has(> .errorlist:not([hidden]))) > .icon, .share-row.is-removed .field-error-line > .icon { visibility: hidden; }
+.share-row :is(.errorlist, .field-error-size) { font-weight: 400; }
+
+/* A row marked for deletion: in its place, struck through and unavailable,
+   with what will happen in its message line's room. */
+.share-removed-note, .share-no-position { display: none; }
+.share-row.is-removed :is(.share-removed-note, .share-no-position) { display: block; }
+.share-row .field-error-line > .share-removed-note { grid-column: 1 / -1; color: var(--text); }
+.share-row.is-removed :is(.textarea, .input) { text-decoration: line-through; }
+.share-row.is-removed :is(.errorlist, .share-delete, .select) { display: none; }
+/* The handle keeps its room, so the position beside it does not move. */
+.share-row.is-removed .reorder-handle { visibility: hidden; }
+.share-no-position { padding-inline-start: .75rem; color: var(--text-muted); line-height: 2.4375rem; }
+.share-row.is-removed .share-action > .btn { width: auto; padding: 0 var(--s2); border-color: var(--border-control); color: var(--text); font-size: var(--text-sm); }
+
+/* A list with no option at all says so; one with any row, even one marked
+   for deletion, does not. */
+.share-rows:has(> .share-row:not([hidden])) + .share-empty { display: none; }
+.share-add { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); }
+.share-add > :is(.status-line, .help) { margin: 0; }
+/* What was just done wraps beside the button, in room kept for two lines, so
+   no words move what follows (UI-R-011). */
+.share-add > .status-line { flex: 1 1 0; min-width: 0; min-height: 2lh; overflow-wrap: anywhere; }
+.share-add > .help { flex-basis: 100%; }
+
+/* A locked campaign has no drag handle, so the position keeps its edge. */
+.is-locked :is(.share-head, .share-row) { grid-template-columns: 4.25rem minmax(0, 1fr) 9.5rem 7.5rem 4rem; }
+.is-locked .share-head > :first-child { padding-inline-start: 0; }
+
+/* Where the panel is narrow, each option stacks under its own labels. */
+@container share-table (width < 50rem) {
+  .share-head { display: none; }
+  .share-rows { border-top: 1px solid var(--border); }
+  .share-row, .is-locked .share-row { grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: none; row-gap: 0; padding: var(--s4) 0 var(--s2); }
+  .share-row .label { display: block; margin-bottom: var(--s1); }
+  .share-position { gap: var(--s2); min-height: var(--control-h); margin-bottom: var(--s2); }
+  .share-position > .label { margin: 0; }
+  .share-position > .select { width: 4.5rem; }
+  .share-no-position { padding: 0; }
+  .share-action { grid-row: 1; grid-column: 2; }
+  .share-label { grid-row: 2; grid-column: 1 / -1; margin-bottom: var(--s1); }
+  .share-short { grid-row: 3; grid-column: 1; }
+  .share-short > .input { max-width: 14rem; }
+  .share-details { grid-row: 3; grid-column: 2; }
+  .share-short-error { grid-row: 4; grid-column: 1 / -1; }
+  .share-add > .status-line { flex-basis: 100%; align-items: flex-start; }
+  .share-words dl > div { grid-template-columns: minmax(0, 1fr); }
+}
+/* On the narrowest phones the longest of those words take a third line. */
+@container share-table (width < 18rem) { .share-add > .status-line { min-height: 3lh; } }
+/* On a phone, or a window as narrow, the menu alone moves a row. */
+@media (max-width: 48rem) { .share-row .reorder-handle { display: none; } }
 
 /* ---- Save ------------------------------------------------------------------ */
 

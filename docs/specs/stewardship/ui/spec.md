@@ -183,6 +183,14 @@ decides by a page's base template:
   the other, under a heading with both sort controls, a long
   Administrator address or session label is cut short, whole in its
   title, as on Users, and How it ended wraps between words.
+- **Share options is a table editor**
+  ([#2995](https://github.com/epiphany40223/parishkit/issues/2995)): one row
+  an option, its column headings saying who reads each label, and its rows
+  stacked under their own labels where its panel is narrower than 50rem (a
+  container query, since the sidebar takes part of the window). It is the first user of the
+  family's [reordering](../../ui-conventions/spec.md#controls-and-saving)
+  (UI-R-019). What it holds is in the
+  [admin portal spec](../admin-portal/spec.md#campaign-configuration).
 - **Share options, Campaign images and the WorkGroup keep their reviews
   and fixed slots.** On the converted base, Share options, Campaign
   images and the No-reminders WorkGroup
@@ -1135,6 +1143,7 @@ it has a row here.
 | [Family components](../../ui-conventions/spec.md#family-components) (Notices: at most one action) | The Admin shell's critical-problems notice (`#critical-events`) keeps two buttons, View these events in System logs and Acknowledge, each problem's link to its System health tile, and its help line; its general System health link shows only when a listed problem links no tile of its own ([admin portal](../admin-portal/spec.md#navigation-and-home)) | Both buttons act on the same list of events, and each is needed where the Administrator first sees it | Approved, 2026-12-05 ([#2678](https://github.com/epiphany40223/parishkit/pull/2678), [#2663](https://github.com/epiphany40223/parishkit/issues/2663)) |
 | [Tokens](../../ui-conventions/spec.md#tokens) (type sizes from tokens only), [UI-V-004](../../ui-conventions/spec.md#density) (Admin pages keep the standard size) | The parish's name on a sign-in card is 19 px on both the Family and the Admin card, one literal size in `stewardship-brand.css`: the comfortable size's `--text-lg`, which the Admin card's standard size has no token for | The parish's name reads the same on both sign-in cards | Approved, 2026-12-13 ([#3153](https://github.com/epiphany40223/parishkit/issues/3153)) |
 | [UI-R-014](../../ui-conventions/spec.md#controls-and-saving) | The hidden Advanced panel of an editor with [Basic and Advanced modes](../ui-conventions/spec.md#basic-and-advanced-modes) is still sent | Its fields carry the configuration the server validates | Existing exception, kept 2026-12-03 ([#2599](https://github.com/epiphany40223/parishkit/issues/2599)) |
+| [UI-R-019](../../ui-conventions/spec.md#controls-and-saving) | The report email editor's [blocks](../report-emails/spec.md#blocks-field) are still put in order with Move up and Move down buttons | The editor was built before the rule, which was added on 2026-12-15 ([#2995](https://github.com/epiphany40223/parishkit/issues/2995)) | Until the editor is converted: [#3279](https://github.com/epiphany40223/parishkit/issues/3279) |
 
 ### Labelled decisions
 

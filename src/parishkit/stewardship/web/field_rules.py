@@ -143,6 +143,12 @@ def char_class(spans, without="", *, negated=False):
     return ("[^" if negated else "[") + "".join(parts) + "]"
 
 
+# A ``{{ word }}`` whose word is short enough to repeat in a refusal, so a
+# misspelled placeholder can be named (FieldRule.unknown). The page script
+# reads the same words (ui-v1.js unknownWord).
+NAMED_WORD = re.compile(rf"\{{\{{[{SPACE}]*([A-Za-z0-9_.]{{1,20}})[{SPACE}]*\}}\}}")
+
+
 def spans_of(chars):
     """The code point spans of the characters in ``chars``."""
     return [(ord(char), ord(char)) for char in chars]
@@ -246,6 +252,10 @@ class FieldRule:
     # What an empty required field says instead (what to type, not the
     # format); None leaves the form's own hint.
     empty: str | None = None
+    # What a ``{{ word }}`` that is none of ``known`` says instead, with
+    # ``%(word)s`` for the word (``refusal``); None leaves ``message``.
+    unknown: str | None = None
+    known: frozenset = frozenset()
     # Set on a rule ``worded`` for one field: the same pattern (and case
     # table entry) as the registered rule of that name, in that field's
     # words, so it is not registered again.
@@ -278,10 +288,23 @@ class FieldRule:
         """Whether the whole of ``value`` follows the rule."""
         return re.fullmatch(self.pattern, str(value)) is not None
 
+    def refusal(self, value):
+        """The words that refuse ``value``, which does not follow the rule.
+
+        A rule with ``unknown`` words names the first ``{{ word }}`` that
+        is none of ``known`` (a misspelled placeholder), as the page does
+        (ui-v1.js unknownWord); anything else is the rule's ``message``.
+        """
+        if self.unknown:
+            for word in NAMED_WORD.findall(str(value)):
+                if word not in self.known:
+                    return self.unknown % {"word": word}
+        return self.message
+
     def check(self, value):
         """Refuse a value that does not follow the rule, in its own words."""
         if not self.matches(value):
-            raise forms.ValidationError(self.message, code=self.code)
+            raise forms.ValidationError(self.refusal(value), code=self.code)
 
     def attrs(self):
         """The widget attributes that give the browser the same rule."""
@@ -292,6 +315,9 @@ class FieldRule:
         }
         if self.empty:
             attrs["data-empty-hint"] = self.empty
+        if self.unknown:
+            attrs["data-unknown-word"] = self.unknown
+            attrs["data-known-words"] = " ".join(sorted(self.known))
         return attrs
 
 
