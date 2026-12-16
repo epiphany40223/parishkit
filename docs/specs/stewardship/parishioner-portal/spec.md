@@ -1057,7 +1057,9 @@ repeat the giving history, and neither Review nor its default text adds a
 
 On the Financial page the [commitment period](../data/spec.md#commitment-period)
 appears only in the "This pledge is for the stewardship period of …"
-sentence, which states its dates without claiming the start is in the
+sentence and in any saved Financial text that names it, as the default did
+before [#3091](https://github.com/epiphany40223/parishkit/issues/3091). The
+sentence states its dates without claiming the start is in the
 future, since a period may start before, during or after the campaign
 ([#3256](https://github.com/epiphany40223/parishkit/issues/3256)).
 

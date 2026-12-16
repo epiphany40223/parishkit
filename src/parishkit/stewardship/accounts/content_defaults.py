@@ -69,35 +69,76 @@ def _confirmation(give_online):
     )
 
 
+# The Welcome and Financial texts before #3091, frozen (see RETIRED_PAGES).
+# A campaign that saved one untouched still shows it (see REDRAWN_PAGES).
+_WELCOME_BEFORE_3091 = (
+    "<h2>Welcome to {{ parish_name }}’s {{ campaign_year }} stewardship "
+    "renewal</h2>"
+    "<p>Time is a limited resource. People often say that they “don’t have "
+    "enough time” – but God gives us all the time we need. We must ask "
+    "ourselves: “How do I choose to use my time?” Are <strong>worship"
+    "</strong> and <strong>prayer</strong> part of my priorities? Please "
+    "consider these opportunities and commit to them in {{ campaign_year }}:</p>"
+    "<h3>Worship</h3>"
+    "<ul><li>Receive the Eucharist</li>"
+    "<li>Attend Mass on Sundays</li>"
+    "<li>Attend Mass on Holy Days</li>"
+    "<li>Watch Mass by livestream if you are homebound</li>"
+    "<li>Attend daily Mass</li>"
+    "<li>Go to Reconciliation</li></ul>"
+    "<h3>Personal prayer</h3>"
+    "<ul><li>Spend time in personal prayer</li>"
+    "<li>Say grace before meals</li>"
+    "<li>Study Scripture (read the Bible)</li>"
+    "<li>Attend Eucharistic Adoration</li>"
+    "<li>Pray the Rosary</li>"
+    "<li>Pray for vocations</li>"
+    "<li>Pray the Stations of the Cross</li>"
+    "<li>Walk a labyrinth</li></ul>"
+    "<h3>Group prayer</h3>"
+    "<ul><li>Participate in a Bible study</li>"
+    "<li>Pray with loved ones</li>"
+    "<li>Organize or join a small prayer group</li></ul>"
+)
+_FINANCIAL_BEFORE_3091 = (
+    "<p>Treasure is the word most often associated with stewardship. Many "
+    "reduce this beautiful spirituality to a “nice way to ask for money” when "
+    "it is much more. Stewardship encompasses sharing all of our blessings, "
+    "so our finances are included. It is not so much the gift, but our "
+    "intention to give, that is important.</p>"
+    "<p>Your stewardship contributions support the ministries, programs, "
+    "staff, and other operating expenses of {{ parish_name }}. Making an "
+    "annual commitment helps the parish plan its budget.</p>"
+    "<ul><li>If you did not make a pledge last year, please consider doing so "
+    "this year. A pledge is made in good faith and may be increased or "
+    "decreased if your circumstances change.</li>"
+    "<li>If you give cash in the collection, please consider envelopes or "
+    "online giving so we can record your gifts.</li>"
+    "<li>If you already give regularly, thank you! If you are able, please "
+    "consider increasing your pledge by 1%, 3%, or 5%.</li></ul>"
+    "<p><strong>Other ways to give:</strong> ask your employer about matching "
+    "gifts. If you are 70½ or older, ask your tax advisor about a Qualified "
+    "Charitable Distribution from your IRA directly to {{ parish_name }}.</p>"
+    "<p><strong>Please note:</strong> the commitment you make here covers "
+    "{{ financial_start }} through {{ financial_end }}.</p>"
+    "<p>Thank you for your generosity!</p>"
+)
+
+
 PAGES = {
+    # Short (#3091), with no heading of its own: the page shows its Welcome
+    # heading, and its header already names the parish and the campaign.
     "welcome": (
-        "<h2>Welcome to {{ parish_name }}’s {{ campaign_year }} stewardship "
-        "renewal</h2>"
-        "<p>Time is a limited resource. People often say that they “don’t have "
-        "enough time” – but God gives us all the time we need. We must ask "
-        "ourselves: “How do I choose to use my time?” Are <strong>worship"
-        "</strong> and <strong>prayer</strong> part of my priorities? Please "
-        "consider these opportunities and commit to them in {{ campaign_year }}:</p>"
-        "<h3>Worship</h3>"
-        "<ul><li>Receive the Eucharist</li>"
-        "<li>Attend Mass on Sundays</li>"
-        "<li>Attend Mass on Holy Days</li>"
-        "<li>Watch Mass by livestream if you are homebound</li>"
-        "<li>Attend daily Mass</li>"
-        "<li>Go to Reconciliation</li></ul>"
-        "<h3>Personal prayer</h3>"
-        "<ul><li>Spend time in personal prayer</li>"
-        "<li>Say grace before meals</li>"
-        "<li>Study Scripture (read the Bible)</li>"
-        "<li>Attend Eucharistic Adoration</li>"
-        "<li>Pray the Rosary</li>"
-        "<li>Pray for vocations</li>"
-        "<li>Pray the Stations of the Cross</li>"
-        "<li>Walk a labyrinth</li></ul>"
-        "<h3>Group prayer</h3>"
-        "<ul><li>Participate in a Bible study</li>"
-        "<li>Pray with loved ones</li>"
-        "<li>Organize or join a small prayer group</li></ul>"
+        "<p>Time is a limited resource, but God gives us all the time we need. "
+        "How do we choose to use it? Please consider making <strong>worship"
+        "</strong> and <strong>prayer</strong> part of your priorities in "
+        "{{ campaign_year }}:</p>"
+        "<ul><li>Attend Mass on Sundays and Holy Days, or watch by livestream if "
+        "you are homebound</li>"
+        "<li>Receive the Eucharist and go to Reconciliation</li>"
+        "<li>Spend time in personal prayer and read Scripture</li>"
+        "<li>Attend daily Mass or Eucharistic Adoration, or pray the Rosary</li>"
+        "<li>Pray with loved ones, or join a Bible study or prayer group</li></ul>"
     ),
     # Kept to one sentence: the sign-in page is only the code entry. Contact
     # details are on the access-denied page instead. Where the code is, the
@@ -138,27 +179,25 @@ PAGES = {
         "another, choose <strong>Change details</strong>; someone from a ministry "
         "you join will contact you.</p>"
     ),
+    # Shorter (#3091). It names no commitment period: the pledge panel's
+    # "This pledge is for the stewardship period of …" sentence states it
+    # (parishioner-portal spec, "Financial stewardship").
     "financial": (
-        "<p>Treasure is the word most often associated with stewardship. Many "
-        "reduce this beautiful spirituality to a “nice way to ask for money” when "
-        "it is much more. Stewardship encompasses sharing all of our blessings, "
-        "so our finances are included. It is not so much the gift, but our "
-        "intention to give, that is important.</p>"
-        "<p>Your stewardship contributions support the ministries, programs, "
-        "staff, and other operating expenses of {{ parish_name }}. Making an "
-        "annual commitment helps the parish plan its budget.</p>"
-        "<ul><li>If you did not make a pledge last year, please consider doing so "
-        "this year. A pledge is made in good faith and may be increased or "
-        "decreased if your circumstances change.</li>"
-        "<li>If you give cash in the collection, please consider envelopes or "
-        "online giving so we can record your gifts.</li>"
-        "<li>If you already give regularly, thank you! If you are able, please "
+        "<p>Treasure is the word most often associated with stewardship, but "
+        "stewardship means sharing all of our blessings, our finances included. "
+        "It is not so much the gift as our intention to give that matters.</p>"
+        "<p>Your contributions support the ministries, programs, staff, and "
+        "other operating expenses of {{ parish_name }}, and an annual commitment "
+        "helps the parish plan its budget. A pledge is made in good faith and "
+        "may be increased or decreased if your circumstances change.</p>"
+        "<ul><li>No pledge last year? Please consider making one this year.</li>"
+        "<li>Giving cash in the collection? Please consider envelopes or online "
+        "giving so we can record your gifts.</li>"
+        "<li>Already giving regularly? Thank you! If you are able, please "
         "consider increasing your pledge by 1%, 3%, or 5%.</li></ul>"
-        "<p><strong>Other ways to give:</strong> ask your employer about matching "
-        "gifts. If you are 70½ or older, ask your tax advisor about a Qualified "
-        "Charitable Distribution from your IRA directly to {{ parish_name }}.</p>"
-        "<p><strong>Please note:</strong> the commitment you make here covers "
-        "{{ financial_start }} through {{ financial_end }}.</p>"
+        "<p><strong>Other ways to give:</strong> employer matching gifts and, "
+        "if you are 70½ or older, a Qualified Charitable Distribution from your "
+        "IRA directly to the parish (ask your tax advisor).</p>"
         "<p>Thank you for your generosity!</p>"
     ),
     # Optional page between Financial and Additional information. Removing
@@ -313,17 +352,20 @@ def _older_salutation(email):
 
 
 # Earlier page defaults, so a page saved untouched from one still counts as
-# the default (matches_default). The Welcome heading had a straight
-# apostrophe before #385.
+# the default (matches_default).
 #
-# Frozen value: each entry must stay exactly the text that was once shipped.
-# The Welcome entry is derived from today's default only for brevity; when
-# PAGES["welcome"] next changes, replace this with the literal pre-#385 text
-# (test_the_retired_welcome_default_is_frozen pins its digest).
+# Frozen value: each entry must stay exactly the text that was once shipped
+# (test_the_retired_welcome_default_is_frozen and its neighbours pin their
+# digests).
 RETIRED_PAGES = {
+    # The Welcome text before #385, whose heading had a straight apostrophe,
+    # and the one before #3091.
     "welcome": (
-        PAGES["welcome"].replace("{{ parish_name }}’s", "{{ parish_name }}'s", 1),
+        _WELCOME_BEFORE_3091.replace("{{ parish_name }}’s", "{{ parish_name }}'s", 1),
+        _WELCOME_BEFORE_3091,
     ),
+    # The Financial text before #3091, which repeated the pledge's period.
+    "financial": (_FINANCIAL_BEFORE_3091,),
     # The Ministry text before the Ministry card (#2998), which named the
     # choices the card now keeps behind Change details.
     "ministry": (
@@ -398,6 +440,10 @@ def email_text(html):
 # instructions repeated the sign-in page's fixed "Can't find your code?"
 # line (#3089). A parish's own words are never redrawn: any edit, however
 # small, keeps them.
+# The Welcome and Financial pages are deliberately absent: their defaults
+# only became shorter (#3091), and the Administrator decided that a running
+# site keeps the text it has, even a copy never edited; only a campaign
+# created afterwards starts from the shorter one.
 REDRAWN_PAGES = frozenset({"access_denied", "login_help", "ministry"})
 
 

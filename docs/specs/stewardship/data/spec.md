@@ -2089,6 +2089,13 @@ access-denied text that is exactly its earlier default, which read "the
 exactly their earlier default, which repeated the sign-in page's fixed
 "Can't find your code?" line. A page is drawn anew only when its untouched
 earlier default contradicts or repeats what the Family pages now show.
+A default that only became shorter or better is not a reason: the Welcome
+and Financial defaults were shortened
+([#3091](https://github.com/epiphany40223/parishkit/issues/3091)), and a
+campaign that already exists keeps the text it has, even a copy that was
+never edited (Administrator). That copy still reads as Default text; a
+campaign created afterwards, or a page the Administrator resets to the
+default text, gets the shorter one.
 
 Initial, reminder and confirmation templates, and report email subjects and
 introductions (report values, not templates; the retired daily and weekly
