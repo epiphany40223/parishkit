@@ -760,12 +760,16 @@ div.notice-body > :where(:not(.notice-title)) + * { margin-top: var(--s2); }
 /* The values filled in for each Family, marked on the page only (#3227
    D19), and the legend's word that names the mark: one fixed light
    highlight, in the sample's light scheme even on a dark page, so the two
-   always look alike. The legend says in words what the mark means, so it
+   always look alike. The subject above the sample (an h3 marked
+   .content-sample-subject in content-sample.html, on every page that draws
+   a sample: Preview and test email, the content review, history; #3291)
+   is a sibling of .content-sample, not inside it, so it is named here too,
+   or the browser's own bright yellow would show. The legend says in words what the mark means, so it
    is never colour alone; forced colours draw it as the system's Mark
    (UI-A-006). */
-.content-sample mark, .content-sample-legend mark { color-scheme: light; padding: 0 .1em; border-radius: 2px; background: var(--warning-border); color: var(--text); }
+.content-sample mark, .content-sample-legend mark, .content-sample-subject mark { color-scheme: light; padding: 0 .1em; border-radius: 2px; background: var(--warning-border); color: var(--text); }
 @media (forced-colors: active) {
-  .content-sample mark, .content-sample-legend mark { forced-color-adjust: none; background: Mark; color: MarkText; }
+  .content-sample mark, .content-sample-legend mark, .content-sample-subject mark { forced-color-adjust: none; background: Mark; color: MarkText; }
 }
 /* The legend is help about the sample, set apart from the subject below it,
    which it would otherwise touch. */

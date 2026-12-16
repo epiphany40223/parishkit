@@ -57,7 +57,10 @@ def sample():
     its Family values marked (#3227 D19), with the TEST subject."""
     values = campaign()["values"]
     shown = sample_render(
-        default_values("email", "initial", campaign_id=campaign()["id"]),
+        # The default invitation with a Family value in its subject, so the
+        # subject's highlight is drawn too (#3291).
+        default_values("email", "initial", campaign_id=campaign()["id"])
+        | {"subject": "{{ family_name }}, please respond"},
         parish={"name": "St. Example Parish"},
         campaign=values,
         mark=True,
