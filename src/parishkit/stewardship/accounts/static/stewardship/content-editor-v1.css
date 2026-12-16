@@ -1,0 +1,127 @@
+/*
+ * The HTML content editor (#3268; components/html-content-editor.html): its
+ * toolbar, its writing area and the Placeholder list. Linked by the pages
+ * that draw it (Pages and emails' editor, New and Edit report email), after
+ * stewardship-parts.css, which marks a refused writing area. Specification:
+ * docs/specs/stewardship/admin-portal/spec.md, "The content editor".
+ *
+ * The writing area is a sheet that looks like what the reader is writing.
+ * An email's, and a report email's, has the sent email's width, type and
+ * colours (mail_layout.py, web/design_tokens.py); a page's has the page's
+ * width, type and light colours. Every sheet stays white in dark mode, as an
+ * email is read, so the sheets' colours are values of their own, declared
+ * once below and held to those modules and to the family layer by
+ * test_content_editor.py. Everything else here takes the tokens.
+ */
+
+:root {
+  --mail-ink: #1b2a31;
+  --mail-border: #dfe3e2;
+  --mail-link: #155a8a;
+  --mail-quote: #4f5e66;
+  --mail-accent: #115e56;
+  --sheet-paper: #fff;
+  --page-ink: #111827;
+  --page-border: #e2e5ea;
+  --page-link: #115e56;
+  /* A placeholder in the text, and one that does not exist. */
+  --placeholder-bg: #dcebe8;
+  --unknown-bg: #fde3e3;
+  --unknown-ink: #8f1d12;
+}
+
+/* ---- The frame and its tools --------------------------------------------- */
+
+.editor-frame { border: 1px solid var(--border-control); border-radius: var(--radius); background: var(--surface-subtle); }
+/* The tools stay in view while a long text scrolls under them. */
+.editor-tools { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); padding: var(--s1); border-bottom: 1px solid var(--border); border-radius: calc(var(--radius) - 1px) calc(var(--radius) - 1px) 0 0; background: var(--surface-subtle); }
+.editor-group { display: flex; align-items: center; gap: var(--s1); }
+.editor-group + .editor-group:not(.editor-history) { padding-inline-start: var(--s2); border-inline-start: 1px solid var(--border); }
+.editor-history { margin-inline-start: auto; }
+.editor-tools .btn { gap: .375rem; min-height: var(--control-h-sm); padding: 0 var(--s2); border-color: transparent; background: transparent; font-size: var(--text-sm); }
+.editor-tools .btn:hover { background: var(--surface-hover); }
+.editor-tools .editor-mark { width: var(--control-h-sm); padding: 0; }
+/* On is a fill and an edge, never colour alone (UI-A-006). */
+.editor-tools .btn:is([aria-pressed="true"], [aria-expanded="true"]) { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); }
+.editor-tools .btn[aria-disabled="true"] { border-color: transparent; background: transparent; color: var(--text-subtle); opacity: .6; }
+.editor-tools .btn[aria-disabled="true"][aria-pressed="true"] { border-color: var(--border-control); }
+@media (forced-colors: active) {
+  .editor-tools .btn[aria-pressed="true"] { border: 2px solid Highlight; }
+  .editor-tools .btn[aria-disabled="true"] { color: GrayText; opacity: 1; }
+}
+
+/* ---- The Placeholder list ------------------------------------------------- */
+
+.editor-insert { position: relative; }
+.editor-menu { position: absolute; z-index: 6; top: calc(100% + var(--s1)); inset-inline-start: 0; width: 26rem; max-height: min(24rem, 60vh); padding: var(--s2); overflow-y: auto; border: 1px solid var(--border-control); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow-pop); }
+.editor-menu-heading { margin: var(--s3) var(--s2) var(--s1); color: var(--text-muted); font-size: var(--text-sm); font-weight: 600; }
+.editor-menu > :first-child > .editor-menu-heading { margin-top: var(--s1); }
+.editor-menu [role=menuitem] { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--s3); min-height: 2rem; padding: var(--s1) var(--s2); border-radius: var(--radius-sm); font-size: var(--text-md); cursor: pointer; }
+.editor-menu [role=menuitem]:is(:hover, :focus) { background: var(--surface-hover); }
+.editor-menu [role=menuitem]:focus { outline: 2px solid var(--focus); outline-offset: -2px; }
+.editor-menu-example { color: var(--text-muted); font-size: var(--text-sm); overflow-wrap: anywhere; }
+
+/* ---- The sheet ------------------------------------------------------------ */
+
+.editor-mat { padding: var(--s5) var(--s4); }
+/* Long words break as they do where the text is read, so it never scrolls
+   the page sideways (UI-R-030). */
+.editor-sheet {
+  --ink: var(--mail-ink); --edge: var(--mail-border); --link: var(--mail-link);
+  width: 100%; max-width: 600px; min-height: 12rem; margin-inline: auto;
+  border: 1px solid var(--edge); border-radius: 12px;
+  background: var(--sheet-paper); color: var(--ink);
+  overflow-wrap: anywhere; white-space: pre-wrap;
+  caret-color: currentColor;
+}
+/* Its ring and its refused mark stand on the mat, so they keep the page's own
+   scheme (no color-scheme: light here) and show in dark mode too (UI-A-005). */
+.editor-sheet:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.editor-sheet-email, .editor-sheet-report { padding: 28px 32px; font: 16px/1.5 Arial, Helvetica, sans-serif; }
+.editor-sheet-report { max-width: 960px; }
+/* The Family form's column (42rem less its sides) and the sign-in card's
+   (28rem less its border and sides), at the Family pages' text size. */
+.editor-sheet-page, .editor-sheet-card { --ink: var(--page-ink); --edge: var(--page-border); --link: var(--page-link); padding: var(--s6) var(--s4); font-size: 1.0625rem; }
+.editor-sheet-page { max-width: calc(42rem + 2px); }
+.editor-sheet-card { max-width: 28rem; padding-inline: var(--s6); }
+
+.editor-sheet > :first-child { margin-top: 0; }
+.editor-sheet > :last-child { margin-bottom: 0; }
+.editor-sheet :is(p, ul, ol) { max-width: none; margin: 0 0 16px; font-size: inherit; }
+.editor-sheet :is(ul, ol) { padding-inline-start: 24px; }
+.editor-sheet li { margin: 0 0 6px; }
+.editor-sheet h2 { margin: 24px 0 12px; font-size: 20px; line-height: 1.3; font-weight: 700; letter-spacing: 0; text-wrap: wrap; }
+.editor-sheet h3 { margin: 20px 0 8px; font-size: 17px; line-height: 1.35; font-weight: 700; text-wrap: wrap; }
+.editor-sheet blockquote { margin: 0 0 16px; padding: 0 0 0 14px; border-inline-start: 3px solid var(--edge); color: var(--mail-quote); }
+.editor-sheet a { color: var(--link); text-decoration: underline; }
+.editor-sheet img { max-width: 100%; height: auto; }
+:is(.editor-sheet-page, .editor-sheet-card) :is(h2, h3) { margin-top: var(--s5); font-weight: 600; }
+:is(.editor-sheet-page, .editor-sheet-card) h2 { font-size: 1.375rem; line-height: 1.25; }
+:is(.editor-sheet-page, .editor-sheet-card) h3 { font-size: 1.1875rem; line-height: 1.25; }
+:is(.editor-sheet-page, .editor-sheet-card) :is(p, ul, ol) { margin-bottom: var(--s3); }
+/* A paragraph of one bold link, as the email sends it (web/buttons.py). */
+.editor-sheet [data-editor-button] { margin: 24px 0; }
+.editor-sheet [data-editor-button] a { display: inline-block; padding: 10px 20px; border: 2px solid var(--mail-accent); border-radius: 8px; background: var(--mail-accent); color: var(--sheet-paper); line-height: 20px; text-decoration: none; }
+/* Placeholders, tinted without any markup in the text; one that does not
+   exist has a wavy line as well. */
+::highlight(editor-placeholder) { background-color: var(--placeholder-bg); color: var(--mail-ink); }
+::highlight(editor-unknown) { background-color: var(--unknown-bg); color: var(--unknown-ink); text-decoration: underline wavy var(--unknown-ink); }
+
+/* Not editable just now: while the server's copy of an edited HTML source is
+   awaited it fades in place. */
+.editor-sheet[aria-disabled="true"] { background: var(--surface-sunken); color: var(--text-subtle); cursor: not-allowed; }
+[data-visual-content][aria-busy="true"] .editor-sheet { opacity: .55; }
+/* A line for a tool's reason or result, always there (UI-R-011): two on a
+   phone, where its sentences wrap. */
+.editor-status { max-width: none; min-height: 1lh; }
+
+@media (max-width: 40rem) {
+  /* Under the shell's top bar, which stays in view there. */
+  .editor-tools { top: 3.25rem; }
+  .editor-insert { position: static; }
+  .editor-menu { inset-inline: 0; width: auto; }
+  .editor-mat { padding: var(--s2); }
+  .editor-sheet-email, .editor-sheet-report { padding: 20px 16px; }
+  .editor-group + .editor-group:not(.editor-history) { padding: 0; border: 0; }
+  .editor-status { min-height: 2lh; }
+}

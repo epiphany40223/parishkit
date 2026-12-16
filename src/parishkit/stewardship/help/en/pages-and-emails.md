@@ -21,6 +21,26 @@ text. Families who already got it don't get it again, and a
 **Reset to the default text** fills in the default. Nothing changes until you
 apply it.
 
+## Write the text {#write}
+
+The white sheet looks like the email or page Families get. Type in it, and use
+the buttons above it:
+
+- Bold, Italic, Heading, Small heading and the two lists act on the words or
+  lines you choose. Choose the same button again to take it off.
+- Undo takes back your last change, and Redo puts it back.
+- **Placeholder** lists what can be filled in for each Family, such as their
+  name, and puts your choice where you were typing. It looks like
+  family_name inside double braces.
+
+The green button in an invitation or reminder is a link to that Family's own
+form. You can change its words, but not its style. If it is lost, choose
+**Placeholder**, then Button to the Family's form.
+
+These keys work too, with Ctrl (Command on a Mac): B for Bold, I for Italic,
+Z for Undo, Shift and Z for Redo, Shift and 8 for a bulleted list, and Shift
+and 7 for a numbered list.
+
 You can edit once the campaign is live, but not while go-live or other
 campaign work is running.
 

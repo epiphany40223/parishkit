@@ -27,6 +27,7 @@ from parishkit.stewardship.reports import report_email_editor, responded
 from parishkit.stewardship.responses.page_content import public_values
 from parishkit.stewardship.web.content import (
     ADMIN_DIGEST_PLACEHOLDERS,
+    FAMILY_CREDENTIAL_PLACEHOLDERS,
     FAMILY_SEND_PLACEHOLDERS,
     PLACEHOLDERS,
     SEND_ONLY_MESSAGE,
@@ -87,8 +88,12 @@ def test_a_page_and_a_receipt_refuse_it_at_the_field_by_name(identity):
     """Neither belongs to a send, so there is no one number to show. Generated
     plain text is the HTML source's, so the sentence is said once."""
     assert "families_responded" not in offered_placeholders(*identity)
-    assert set(offered_placeholders(*identity)) == PLACEHOLDERS - (
-        FAMILY_SEND_PLACEHOLDERS
+    # The receipt refuses the Family's code and link as well.
+    receipt = identity == ("email", "confirmation")
+    assert set(offered_placeholders(*identity)) == (
+        PLACEHOLDERS
+        - FAMILY_SEND_PLACEHOLDERS
+        - (FAMILY_CREDENTIAL_PLACEHOLDERS if receipt else set())
     )
     form = editor(*identity)
     assert not form.is_valid()

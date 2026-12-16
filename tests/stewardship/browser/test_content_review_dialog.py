@@ -190,7 +190,7 @@ def test_a_refused_value_stays_on_the_form_and_at_the_visual_editor(
     visible(message)
     assert "placeholder" in message.inner_text().lower()
     has_attribute(editor, "aria-invalid", "true")
-    has_attribute(editor, "aria-describedby", "visual-content-error")
+    assert "visual-content-error" in editor.get_attribute("aria-describedby").split()
     assert not page.locator("dialog#content-review").is_visible()
     assert "Thank you." in editor.inner_text()
     source = page.locator('textarea[name="html"]')
@@ -224,7 +224,7 @@ def test_fixing_the_html_source_clears_the_visual_editors_error(page, component_
     hidden(message)
     editor = page.locator("[data-content-editor]")
     assert editor.get_attribute("aria-invalid") is None
-    assert editor.get_attribute("aria-describedby") is None
+    assert "visual-content-error" not in editor.get_attribute("aria-describedby")
     assert page.evaluate(MARKED) == "kept"
     assert not failures
 

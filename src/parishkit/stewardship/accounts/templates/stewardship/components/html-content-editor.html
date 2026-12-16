@@ -1,35 +1,53 @@
-{% load i18n stewardship %}{% comment %}
+{% load i18n static stewardship %}{% comment %}
   The one HTML and plain-text editor of every authored email part (Pages and
-  emails, a report email's Introduction): the visual editor (a
-  contenteditable pane with its formatting tools), the HTML source folded
-  under it, and "Generate plain text from HTML" with the plain text. ui-v1.js
-  wires it wherever it is drawn ([data-visual-content] inside a form, and
-  [data-plain-text]): the pane writes the HTML source as the reader types;
-  an edit of the source redraws the pane from the server's sanitizer
+  emails, a report email's Introduction): the writing area with its tools,
+  the HTML source folded under it, and "Generate plain text from HTML" with
+  the plain text. content-editor-v1.js runs the writing area (a page that
+  draws this links it and content-editor-v1.css) and ui-v1.js the plain text
+  ([data-plain-text]): the area writes the HTML source as the reader types;
+  an edit of the source redraws the area from the server's sanitizer
   (admin:content_plain_text, which also answers the generated plain text),
   never from the raw source; and while the box is ticked the plain text is
   the server's own generation for the current HTML, not sent with the form.
 
-    {% include "stewardship/components/html-content-editor.html" with html=form.html generate=form.generate_text text=form.text visual=visual %}
+    {% include "stewardship/components/html-content-editor.html" with html=form.html generate=form.generate_text text=form.text visual=visual tools=form.tools %}
 
   - html, generate, text: the form's bound fields (text and generate are
     optional: a part with no plain text has neither).
   - visual: the stored HTML as the server's sanitizer leaves it, which the
-    pane starts from.
-  - heading (optional): the pane's heading level, "h2" (default) or "h3"
-    inside a section that has its own h2.
+    writing area starts from.
+  - tools: what this text may hold (content_editor.editor_tools, #3268): its
+    sheet (the width and type it is read in), whether a paragraph of one bold
+    link is sent as the green button, and the placeholders offered.
+  - heading (optional): the writing area's heading level, "h2" (default) or
+    "h3" inside a section that has its own h2.
   - slot (optional): the Pages and emails slot; "initial" draws
     send-count-notice.html last, below every field that can show it, so
     none of them moves when it appears or goes (#3261, UI-R-011).
   - review_action (optional): the name of the page's button that reviews
     the change, which the "could not be updated" message tells the reader to
     select; "Preview changes" (Pages and emails) when not given.
-  The pane's ids are fixed, so a page draws one of these.
-{% endcomment %}<section data-visual-content data-preview-url="{% url 'admin:content_plain_text' %}" hidden>{% if heading == "h3" %}<h3 id="visual-content-label">{% translate "Visual editor" %}</h3>{% else %}<h2 id="visual-content-label">{% translate "Visual editor" %}</h2>{% endif %}
-<div role="group" aria-label="{% translate 'Text formatting' %}" data-content-toolbar>
-{% button type="button" variant="secondary" data-content-tag="strong" %}{% translate "Bold" %}{% endbutton %}{% button type="button" variant="secondary" data-content-tag="em" %}{% translate "Italic" %}{% endbutton %}{% button type="button" variant="secondary" data-content-tag="p" %}{% translate "Paragraph" %}{% endbutton %}{% button type="button" variant="secondary" data-content-tag="h2" %}{% translate "Heading" %}{% endbutton %}{% button type="button" variant="secondary" data-content-tag="ul" %}{% translate "Bulleted list" %}{% endbutton %}
-</div><div class="panel content-editor" contenteditable="true" role="textbox" aria-multiline="true" aria-labelledby="visual-content-label"{% if html.errors %} aria-describedby="visual-content-error" aria-invalid="true"{% endif %} data-content-editor>{{ visual|safe }}</div>
-{% comment %}The page script folds the HTML source away while the visual editor is in use, so an HTML source error (a placeholder, a hosted file, a missing Family code or link) is also shown here, at the editor the reader types in (#563).{% endcomment %}{% if html.errors %}<ul class="errorlist" id="visual-content-error">{% for error in html.errors %}<li>{{ error }}</li>{% endfor %}</ul>{% endif %}
+  The area's ids are fixed, so a page draws one of these.
+
+  The toolbar (UI-R-013, UI-A-003) is one Tab stop with the arrow keys
+  between its tools. Each data-editor-tool is a toggle (aria-pressed) or an
+  action; data-keys is its shortcut, with Ctrl or Command. Insert image and
+  Link (#3268, changes B and C) go in the Placeholder button's group, before
+  it, as tools with their words. An unavailable tool names its reason, one of
+  the data-editor-why texts.
+{% endcomment %}<section data-visual-content data-preview-url="{% url 'admin:content_plain_text' %}" data-editor-known="{{ tools.known|join:' ' }}"{% if tools.button %} data-editor-sends-button{% endif %} data-live-preview="true" hidden>{% if heading == "h3" %}<h3 id="visual-content-label">{% else %}<h2 id="visual-content-label">{% endif %}{% if tools.sheet == "email" %}{% translate "Email text" %}{% elif tools.sheet == "report" %}{% translate "Introduction text" %}{% else %}{% translate "Page text" %}{% endif %}{% if heading == "h3" %}</h3>{% else %}</h2>{% endif %}
+<div class="editor-frame" data-editor-frame>
+<div class="editor-tools" role="toolbar" aria-label="{% translate 'Text tools' %}" aria-controls="content-editor-pane" data-content-toolbar>
+<span class="editor-group">{% button type="button" variant="secondary" class="editor-mark" aria-label=_("Bold") title=_("Bold") aria-pressed="false" data-editor-tool="bold" data-keys="B" %}<svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-bold"/></svg>{% endbutton %}{% button type="button" variant="secondary" class="editor-mark" aria-label=_("Italic") title=_("Italic") aria-pressed="false" data-editor-tool="italic" data-keys="I" %}<svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-italic"/></svg>{% endbutton %}</span>
+<span class="editor-group">{% button type="button" variant="secondary" aria-pressed="false" data-editor-tool="h2" %}{% translate "Heading" %}{% endbutton %}{% button type="button" variant="secondary" aria-pressed="false" data-editor-tool="h3" %}{% translate "Small heading" %}{% endbutton %}</span>
+<span class="editor-group">{% button type="button" variant="secondary" class="editor-mark" aria-label=_("Bulleted list") title=_("Bulleted list") aria-pressed="false" data-editor-tool="ul" data-keys="Shift+8" %}<svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-bullets"/></svg>{% endbutton %}{% button type="button" variant="secondary" class="editor-mark" aria-label=_("Numbered list") title=_("Numbered list") aria-pressed="false" data-editor-tool="ol" data-keys="Shift+7" %}<svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-numbers"/></svg>{% endbutton %}</span>
+<span class="editor-group editor-insert">{% button type="button" variant="secondary" aria-haspopup="menu" aria-expanded="false" aria-controls="content-editor-placeholders" data-editor-tool="placeholder" %}<svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-placeholder"/></svg>{% translate "Placeholder" %}{% endbutton %}<div class="editor-menu" id="content-editor-placeholders" role="menu" aria-label="{% translate 'Insert a placeholder' %}" data-editor-menu hidden>{% for group in tools.groups %}<div role="group" aria-labelledby="content-editor-group-{{ group.key }}"><p class="editor-menu-heading" id="content-editor-group-{{ group.key }}">{{ group.label }}</p>{% for choice in group.choices %}{% blocktranslate asvar done with label=choice.label %}{{ label }} inserted.{% endblocktranslate %}<div role="menuitem" tabindex="-1" data-placeholder="{{ choice.name }}" data-done="{{ done }}"><span>{{ choice.label }}</span> <span class="editor-menu-example">{{ choice.example }}</span></div>{% if group.button and choice.name == "family_code" %}<div role="menuitem" tabindex="-1" data-button-href="{% templatetag openvariable %} family_url {% templatetag closevariable %}" data-button-text="{% translate 'Open your household’s form' %}" data-done="{% translate 'Button to the Family’s form inserted. Type its words.' %}"><span>{% translate "Button to the Family’s form" %}</span> <span class="editor-menu-example">{% translate "green, with their own link" %}</span></div>{% endif %}{% endfor %}</div>{% endfor %}</div></span>
+<span class="editor-group editor-history">{% button type="button" variant="secondary" class="editor-mark" aria-label=_("Undo") title=_("Undo") data-editor-tool="undo" data-keys="Z" %}<svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-undo"/></svg>{% endbutton %}{% button type="button" variant="secondary" class="editor-mark" aria-label=_("Redo") title=_("Redo") data-editor-tool="redo" data-keys="Shift+Z Y" %}<svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-redo"/></svg>{% endbutton %}</span>
+</div><div class="editor-mat"><div class="panel content-editor editor-sheet editor-sheet-{{ tools.sheet }}" id="content-editor-pane" contenteditable="true" role="textbox" aria-multiline="true" aria-labelledby="visual-content-label" aria-describedby="{% if html.errors %}visual-content-error {% endif %}content-editor-status" data-describedby="content-editor-status"{% if html.errors %} aria-invalid="true"{% endif %} data-content-editor>{{ visual|safe }}</div></div>
+</div>
+{% comment %}The page script folds the HTML source away while the writing area is in use, so an HTML source error (a placeholder, a hosted file, a missing Family code or link) is also shown here, at the text the reader types in (#563).{% endcomment %}{% if html.errors %}<ul class="errorlist" id="visual-content-error">{% for error in html.errors %}<li>{{ error }}</li>{% endfor %}</ul>{% endif %}
+<p class="help editor-status" id="content-editor-status" role="status" data-editor-status></p>
+<div hidden><p id="content-editor-why-button" data-editor-why="button">{% translate "This is the email’s green button. You can change its words, but not its style." %}</p><p id="content-editor-why-updating" data-editor-why="updating">{% translate "The text can’t be changed until it matches the HTML source again." %}</p><p id="content-editor-why-undo" data-editor-why="undo">{% translate "Nothing to undo." %}</p><p id="content-editor-why-redo" data-editor-why="redo">{% translate "Nothing to redo." %}</p></div>
 <p class="help" data-visual-updating role="status" hidden>{% translate "Updating the visual editor from the HTML source…" %}</p>
 <p class="help" data-visual-unavailable role="status" hidden>{% with action=review_action|default:_("Preview changes") %}{% blocktranslate %}The visual editor could not be updated from the HTML source just now. Keep editing the HTML source, or select {{ action }}.{% endblocktranslate %}{% endwith %}</p>
 <p class="notice" data-visual-removed role="status" hidden>{% translate "Some markup is not allowed and was removed:" %} <span data-visual-removed-list></span></p>

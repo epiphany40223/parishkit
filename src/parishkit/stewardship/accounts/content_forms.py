@@ -38,6 +38,7 @@ from parishkit.stewardship.web.presentation import phone as format_phone
 from parishkit.stewardship.web.refusals import UserFacingError
 
 from .content_defaults import default_data, drawn_values, retired_data
+from .content_editor import editor_tools
 
 PAGE_LABELS = {
     "welcome": _("Family welcome"),
@@ -249,6 +250,11 @@ class ContentForm(AdminForm):
             )
         if "clear" in self.fields:
             self._removal_fields(available=not clear_unavailable)
+
+    @property
+    def tools(self):
+        """What the HTML content editor offers for this page or email (#3268)."""
+        return editor_tools(self.kind, self.slot)
 
     def _removal_fields(self, *, available):
         """Grey the content's fields while "Remove" is ticked (#563, #750).

@@ -259,8 +259,11 @@ def test_no_classic_sheet_or_script_knows_a_family_button_class():
         # The revamp's sheets: the bridge, and every stewardship-*.css, which
         # only the new bases and converted pages load (#2756;
         # test_converted_pages.py holds classic pages to that), and the
-        # scripts only a converted page loads (CONVERTED_PAGE_SCRIPTS).
-        if path.name not in {"classic-bridge.css", *CONVERTED_PAGE_SCRIPTS}
+        # scripts only a converted page loads (CONVERTED_PAGE_SCRIPTS). The
+        # content editor's sheet is converted pages' too (#3268;
+        # test_content_editor.py holds its users to that).
+        if path.name
+        not in {"classic-bridge.css", "content-editor-v1.css", *CONVERTED_PAGE_SCRIPTS}
         and not path.name.startswith("stewardship-")
     ]
     assert len(files) > 20

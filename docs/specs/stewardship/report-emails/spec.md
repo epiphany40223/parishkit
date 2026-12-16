@@ -1292,7 +1292,8 @@ order:
    ([sending only when there is content](#sending-only-when-there-is-content)).
 5. **Introduction** (optional), the one HTML and plain-text editor every
    authored email part uses (`components/html-content-editor.html`, the
-   Pages and emails editor): the visual editor with its formatting tools,
+   Pages and emails editor; [its tools](../admin-portal/spec.md#the-content-editor),
+   offering only the placeholders a report takes): the writing area,
    the HTML source folded under it, the server's sanitizer redrawing the
    pane, and "Generate plain text from HTML" with the server's own
    generated text. No second editor is built for it.

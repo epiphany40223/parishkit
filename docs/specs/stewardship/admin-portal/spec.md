@@ -6075,6 +6075,107 @@ stale page, an expired or out-of-date preview, or removing an email a
 schedule now sends is refused in the dialog. Inside the Campaign setup
 stepper the editor saves directly instead (below).
 
+### The content editor
+
+One editor serves every page and email (Pages and emails) and a report
+email's [Introduction](../report-emails/spec.md#new-and-edit-report-email):
+`components/html-content-editor.html`, with its script and sheet,
+`content-editor-v1.js` and `content-editor-v1.css`. Decided 2026-12-15 by the
+Administrator ([#3268](https://github.com/epiphany40223/parishkit/issues/3268))
+after a design review of the whole editor. Inserting an image and a link are
+its next two changes; their tools go in the toolbar before **Placeholder**.
+What the text may hold is unchanged: the sanitizer and the placeholder rules
+([content and email templates](../data/spec.md#content-and-email-templates))
+decide, as before.
+
+**The writing area** is a sheet that looks like what is being written, white
+in dark mode too, because that is how it is read:
+
+- an email has the sent email's width (600 px), type, colours and green
+  button, and a report email's Introduction the report email's (960 px);
+- a page is as wide as that page's text: the Family form's column, or the
+  sign-in card's for the pages shown before sign-in;
+- placeholders are tinted, with no markup added to the text, and one that does
+  not exist has a wavy line. A browser without the CSS Custom Highlight API
+  shows them plain.
+
+**The tools.** Bold, Italic, Heading (`h2`), Small heading (`h3`), Bulleted
+list and Numbered list each switch on and off, and show whether they apply
+where the caret is (`aria-pressed`), or to all of the chosen words or lines.
+
+- Over several paragraphs each acts on every one of them. Headings and lists
+  act on whole lines; a list has one item for each line, and never nests.
+- Bold or Italic pressed with no words chosen applies to what is typed next.
+- No tool leaves an empty or nested tag, or a tag inside a placeholder.
+- A heading made from a list item leaves the list, and the reverse.
+- **The green button.** A paragraph that holds only one bold link is sent as
+  the email's button. In it, Bold, Italic, headings and lists are unavailable,
+  with the reason on the status line
+  ([UI-R-013](../../ui-conventions/spec.md#controls-and-saving)), since each
+  would leave a plain link. Over several paragraphs they leave it alone. Its
+  link never goes with its words: typed at its ends, retyped, pasted, or all
+  deleted first, the next words are the button's. While it has no words it
+  stays in the writing area but is not stored, so Must include says the link
+  is missing; Backspace or Delete once more takes it away. It never joins the
+  line above or below it. Only a choice of the whole button with another line
+  replaces it. Enter in it, over chosen words too, leaves its words and starts
+  an ordinary paragraph, and Shift+Enter does nothing, since a button is one
+  line. On a page, and in an Introduction, a bold link is only a bold link.
+
+**Replacing chosen words** works one way, whatever puts the new ones in:
+typing, an input method, a paste, a placeholder, Enter or Shift+Enter.
+
+- The new words go where the chosen ones began, with their bold, italic or
+  link. What is left of the last line joins the first. A line the choice only
+  touches, as a triple click does the next paragraph, is not changed.
+- A link's words retyped are the link's to the last letter, whether typed over,
+  written or corrected by an input method, a phone's suggestions or
+  autocorrect, or typed after the link's last letters were deleted. It ends as
+  the caret moves; words typed at a link's end otherwise stand after it. A link
+  whose words are all deleted first goes with them, and Must include says so.
+- Enter in an empty list item leaves the list. A line break copied from Word is
+  a line break (`<br>`).
+- A placeholder the text knows is one thing. Backspace after it, or Delete
+  before it, takes all of it, as does a choice that cuts into it, and a paste
+  or a new line inside it goes after it. Letters typed or deleted inside it
+  change its name, and the wavy line shows while that name does not exist.
+- Words with no paragraph of their own in older HTML, such as a quote's, are
+  a line like any other. They get a paragraph with the first change.
+
+**Undo and Redo** cover typing, every tool, a placeholder and a paste, in
+order, up to 100 changes; typing without a pause is one change. An edit of the
+HTML source that redraws the writing area is one change too. The line changed
+is brought into view below the toolbar, which stays in view over a long text,
+and so is the caret's as the arrow keys move it
+([UI-A-005](../../ui-conventions/spec.md#accessibility)). The stored HTML
+is not rewritten until the text changes, and undoing every change, or typing
+it back, restores it exactly, so the change gate closes again.
+
+**Placeholder** lists what this text may use, grouped, each in plain words with
+an example, and inserts it at the caret. It leaves out any name that would
+show nothing there: a Family's names on a page shown before sign-in, and the
+Family's code and the two site addresses on a page. In an invitation or
+reminder it also offers **Button to the Family's form**, which puts the green
+button with the Family's own link on a line of its own.
+
+**Keyboard.** The toolbar is one Tab stop, with the arrow keys, Home and End
+between its tools; a tool returns the reader to the text with the same words
+chosen. Ctrl (Command on a Mac) with B, I, Z, Shift+Z or Y, Shift+8 and
+Shift+7 are Bold, Italic, Undo, Redo, Bulleted list and Numbered list. The
+list of placeholders moves with the arrow keys or a first letter, and Escape
+closes it. A browser's own menu commands for the same things use the editor's
+tools; underline, which the content does not allow, does nothing.
+
+**Why the editor changes the text itself.** The browsers' editing commands
+write different markup (nested bold, `<span style>`, a `<div>` for a
+paragraph), and none can undo a change a script makes. The content allows only
+twelve tags, so the editor needs no library, and all browsers store the same
+HTML. Every change is made on a copy of the text, tidied to those tags, and
+only then drawn and stored, so what is on screen is always what is stored, and
+a change that fails leaves both as they were. Letters typed or deleted at a
+caret, and an input method's words, stay the browser's, for its spelling and
+phone keyboards, and are read back the same way.
+
 ### Create the campaign
 
 System setup ends without a campaign

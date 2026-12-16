@@ -36,6 +36,7 @@ from django.core.exceptions import ValidationError
 from django.utils.translation import gettext_lazy as _
 
 from parishkit.stewardship.accounts import schedule_local
+from parishkit.stewardship.accounts.content_editor import editor_tools
 from parishkit.stewardship.accounts.policy_schema import normalized_email
 from parishkit.stewardship.campaigns.intervals import resolve_local
 from parishkit.stewardship.campaigns.report_values import (
@@ -750,6 +751,11 @@ class EditorForm(AdminForm):
         if ticked == ticked_charts(self.saved, self.campaign):
             return chart_choice(self.saved)
         return stored_charts(ticked, self.saved, self.campaign)
+
+    @property
+    def tools(self):
+        """What the HTML content editor offers for the Introduction (#3268)."""
+        return editor_tools("report", None)
 
     def values(self):
         """The report's complete values, once the form is valid."""

@@ -715,9 +715,9 @@ def test_an_html_source_error_is_shown_at_the_visual_editor_too():
     )
     assert not form.is_valid()
     page = render_to_string("stewardship/content-fields.html", {"form": form})
-    editor = page[page.index('class="panel content-editor"') :]
+    editor = page[page.index('class="panel content-editor') :]
     editor = editor[: editor.index(">")]
-    assert 'aria-describedby="visual-content-error"' in editor
+    assert 'aria-describedby="visual-content-error content-editor-status"' in editor
     assert 'aria-invalid="true"' in editor
     error = page[page.index('id="visual-content-error"') :]
     assert "placeholders" in error[: error.index("</ul>")]
