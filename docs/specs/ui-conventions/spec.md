@@ -535,7 +535,8 @@ the specs do, so copies cannot drift:
 - **UI-R-050 ParishSoft's names for its numbers.** User-facing text calls
   a ParishSoft Family's or Member's number a **Family DUID** or
   **Member DUID** ("Family DUIDs" for several), never "Family ID",
-  "Member ID", "Family id" or "Member id".
+  "Member ID", "Family id" or "Member id". A button or label with no room
+  for the whole name says **DUID** ("Fix DUID"), never "ID" alone.
   - It covers every label, heading, help line, help topic, dialog,
     notice, refusal, download heading and command-line message, and the
     specs and guides that quote them.
@@ -548,11 +549,15 @@ the specs do, so copies cannot drift:
     templates, scripts, stylesheets and help topics whole, comments
     included, so their comments say DUID as the page does, and its Python
     string literals (not docstrings or frozen migrations). It fails on a
-    retired name, also one a line break splits.
+    retired name, also one a line break splits, and on a whole button or
+    label whose "ID" names no owner ("Fix ID"); "Client ID", or "ID number"
+    where the text explains what a DUID is, passes.
   - Added 2026-12-15 by the Administrator
     ([#3227](https://github.com/epiphany40223/parishkit/issues/3227),
     decision D9;
-    [#3233](https://github.com/epiphany40223/parishkit/issues/3233)).
+    [#3233](https://github.com/epiphany40223/parishkit/issues/3233)); short
+    buttons and labels, the same day
+    ([#3262](https://github.com/epiphany40223/parishkit/issues/3262)).
 
 ## Supported browsers
 
