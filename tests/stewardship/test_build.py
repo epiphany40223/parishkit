@@ -1418,6 +1418,10 @@ def test_ci_docker_jobs_pull_docker_hub_through_the_mirror(workflow, job):
     assert '"registry-mirrors" = [$mirror]' in text
     # Mirrors apply only to the classic image store (#892).
     assert '.features."containerd-snapshotter" = false' in text
+    # The runner's own Docker Hub login is dropped, and no other one (#3323).
+    assert [line for line in text.splitlines() if line.startswith("docker log")] == [
+        "docker logout"
+    ]
 
 
 def test_ci_service_images_use_the_mirror_with_the_runtime_digests():
