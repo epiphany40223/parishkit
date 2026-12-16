@@ -69,6 +69,9 @@ PAGES = {
     share.SHARE_REFUSED: SHARE,
     share.SHARE_DUPLICATE: SHARE,
     share.SHARE_SETTLED: SHARE,
+    share.SHARE_TABLE: SHARE,
+    share.SHARE_TABLE_LOCKED: SHARE,
+    share.SHARE_EMPTY: SHARE,
     stepper.PATH: SHARE,
     stepper.DIRECT: SHARE,
     artwork.PAGE: IMAGES,
@@ -156,13 +159,13 @@ def test_an_option_page_fits_and_passes_axe_on_the_family_base(
     assert problems == []
 
 
-# Each refused field's reserved error line, which Django's field group draws
-# between the label and the box, and the box: the line with its words must
+# Each refused field's reserved error line (in the box's own group, or in
+# its row of Share options' table) and the box: the line with its words must
 # start under the box, so the label sits on its box (UI-R-011).
 UNDER = """(id) => {
   const box = document.getElementById(id);
-  const line = box.parentElement
-    .querySelector(':scope > :is(.field-error-line, .errorlist)');
+  const line = document.getElementById(id + '_error')?.closest('.field-error-line')
+    ?? box.parentElement.querySelector(':scope > .errorlist');
   return {
     said: line.textContent.trim().length > 0,
     under: line.getBoundingClientRect().top >= box.getBoundingClientRect().bottom - 0.5,

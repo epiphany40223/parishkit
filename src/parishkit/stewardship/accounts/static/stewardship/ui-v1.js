@@ -320,16 +320,22 @@
   // required field. The message follows the value while the mark stands and
   // goes once the value is valid. A server's message in the same line is
   // cleared on the first edit, as for any field.
+  //
+  // OWN_WORDS are the fields whose page check (a custom validity) says its
+  // own words instead of the rule's: a short label another option has
+  // (data-distinct), a text past its limit (data-limit-message) and a
+  // placeholder with a word not in the list (data-unknown-word).
+  const OWN_WORDS = "[data-distinct], [data-limit-message], [data-unknown-word]";
   const ruleLine = (field) => field.hasAttribute("data-field-rule") && field.id
     && document.getElementById(`${field.id}_error`);
   const sayRule = (field, invalid) => {
     const line = ruleLine(field);
     if (!line) return;
-    // A page check's own refusal (a short label another option has,
-    // data-distinct) says its own words, not the format rule's.
+    // A page check's own refusal (OWN_WORDS) says its own words, not the
+    // format rule's.
     const message = !invalid ? ""
       : (field.validity.valueMissing && field.dataset.emptyHint)
-        || (field.hasAttribute("data-distinct") && field.validity.customError
+        || (field.matches(OWN_WORDS) && field.validity.customError
           && field.validationMessage)
         || field.dataset.missingHint || field.validationMessage;
     // Unchanged words stay untouched: rewriting the live region on every
@@ -1869,7 +1875,7 @@
   // buttons, so nothing above it moves: the refusal's message and fix in
   // plain words (refusalText, with the confirm dialogs' wording for its
   // status when it has none) and its same-origin link when it has one. The
-  // notice is at the level its status gives (refusalNotice, #3186), as the
+  // notice is at the level its status gives (drawRefusal, #3186), as the
   // same refusal drawn as a page is. A later answer to the same form
   // replaces it (a new element, so it is announced again) or, when it is
   // not such a refusal, removes it. Keyed by the form (or the control,
@@ -1949,15 +1955,14 @@
   // runs. The Admin bases name it; a page without it (base.html's error
   // pages, which have no in-place control) would draw the notice bare.
   const ICONS = document.currentScript?.dataset.icons || "";
-  // A refusal notice at ``status``'s level: {note, line, level}, where
-  // ``line`` is the paragraph in its body that takes the words. The markup
-  // is components/refusal-notice.html's, so the shared notice rules (and
-  // classic-bridge.css's rule 5 on a classic page) draw it alike.
-  const refusalNotice = (status) => {
-    const level = refusalLevel(status);
-    const note = document.createElement("div");
+  // Draw the element ``note`` as a refusal notice at ``level``, its body
+  // holding ``nodes``. The markup is components/refusal-notice.html's, so
+  // the shared notice rules (and classic-bridge.css's rule 5 on a classic
+  // page) draw it alike, beside a control and in a dialog.
+  const drawRefusal = (note, level, nodes) => {
     note.className = `notice notice-${level.tone}`;
     note.setAttribute("role", level.role);
+    note.replaceChildren();
     if (ICONS) {
       const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
       svg.setAttribute("class", "icon");
@@ -1969,14 +1974,15 @@
     }
     const body = document.createElement("div");
     body.className = "notice-body";
-    const line = document.createElement("p");
-    body.append(line);
+    body.append(...nodes);
     note.append(body);
-    return {note, line, level};
   };
   const showRefusal = (key, control, status, text) => {
     unmarkRefused(key);
-    const {note, line, level} = refusalNotice(status);
+    const level = refusalLevel(status);
+    const note = document.createElement("div");
+    const line = document.createElement("p");
+    drawRefusal(note, level, [line]);
     note.setAttribute("data-in-place-refusal", "");
     line.textContent = refusalText(status, text);
     const link = refusalLink(text);
@@ -2000,6 +2006,11 @@
     }
     refusalNotes.set(key, note);
     markRefused(key, note, text);
+    // Tell a page script that posted the form itself (Try this email as real
+    // Families' check, find-family-v1.js) that no swap will follow, and why.
+    key.dispatchEvent(new CustomEvent("parishkit:refused", {
+      bubbles: true, detail: {reason: refusalText(status, text)},
+    }));
   };
   // The headers every in-place read sends: X-Requested-With, and on a page
   // that shows Family answers the answers it was drawn with (its head's
@@ -5074,12 +5085,12 @@
           // could wrap onto more lines on a phone and move what follows the
           // hint as the Admin types (#2082). The fixed words keep the hint
           // to one line at 320 px. A time field's other refusal (its
-          // browser zone, data-browser-zone-field), a DUID list (#1577) and
-          // a field with refusals of its own (data-refusals, #2548) say why
+          // browser zone, data-browser-zone-field), a field with refusals
+          // of its own (data-refusals, #2548) and one of OWN_WORDS say why
           // themselves.
           || (missing.matches("[data-time-entry]") && readTimeField(missing).invalid
             && TIME_HINT)
-          || (missing.matches("[data-time-entry], [data-duid-list], [data-distinct], [data-refusals]")
+          || (missing.matches(`[data-time-entry], [data-refusals], ${OWN_WORDS}`)
             && missing.validity.customError && missing.validationMessage)
           // So does a send date outside the campaign (#1787, on New and
           // Edit scheduled email's gate, #2025), once the window check
@@ -5369,6 +5380,33 @@
     const item = line.querySelector("li") || line.appendChild(document.createElement("li"));
     if (item.textContent !== message) item.textContent = message;
   };
+  //
+  // A text marked data-limit-message (Share options' labels, #2995) may be
+  // typed or pasted past its maxlength: a browser cuts the rest off without
+  // a word, so the limit moves to data-limit and a longer text is invalid
+  // with those words instead. Characters are counted as the server counts
+  // them: around the text no spaces, and each whole character once.
+  const overLimit = (field) => {
+    if (!field.dataset.limitMessage) return "";
+    if (field.hasAttribute("maxlength")) {
+      field.dataset.limit = field.getAttribute("maxlength");
+      field.removeAttribute("maxlength");
+    }
+    return [...field.value.replace(SERVER_STRIP, "")].length > Number(field.dataset.limit)
+      ? field.dataset.limitMessage : "";
+  };
+  // The refusal that names the first {{ word }} of ``field`` that is none of
+  // its data-known-words (a misspelled placeholder), as the server's
+  // FieldRule.refusal does, or "".
+  const NAMED_WORD = new RegExp(String.raw`\{\{${SERVER_SPACE.source.slice(1, -1)}([A-Za-z0-9_.]{1,20})${
+    SERVER_SPACE.source.slice(1, -1)}\}\}`, "g");
+  const unknownWord = (field) => {
+    const known = (field.dataset.knownWords || "").split(" ");
+    const word = field.dataset.unknownWord
+      && [...field.value.matchAll(NAMED_WORD)].map((match) => match[1])
+        .find((found) => !known.includes(found));
+    return word ? field.dataset.unknownWord.replace("%(word)s", () => word) : "";
+  };
   const wirePattern = (root) => {
     within(root, "textarea[data-pattern], textarea[data-refusals]").forEach((field) => {
       const whole = (pattern) => new RegExp(`^(?:${pattern})$`, "v");
@@ -5378,9 +5416,9 @@
       const atOnce = field.hasAttribute("data-refuse-at-once");
       const check = () => {
         const refused = refusals.find(({pattern}) => pattern.test(field.value));
-        field.setCustomValidity(refused ? refused.words
+        field.setCustomValidity(overLimit(field) || (refused ? refused.words
           : !rule || rule.test(field.value) ? ""
-            : (field.closest("[data-missing-hint]")?.dataset.missingHint || "Check this field."));
+            : unknownWord(field) || field.closest("[data-missing-hint]")?.dataset.missingHint || "Check this field."));
         if (atOnce) sayAtOnce(field);
       };
       patternCheck.set(field, check);
@@ -5429,40 +5467,6 @@
     }));
     showKeyComputer();
   };
-  // A list of Family DUIDs (data-duid-list, Test with Families, #1577) is
-  // read as the server's parse_family_duids reads it, with the rules it
-  // sends in the attribute: the value split at any white space (Python's,
-  // "space"), each entry a whole DUID ("token": digits, or digits grouped by
-  // commas) of at most "longest" characters naming a number from 1 to
-  // 2^63 - 1, at most "limit" of them, no number twice ("1,234" and
-  // "01234" are one number). A list that breaks a rule is invalid with the
-  // server's own words for it ("exact" or "distinct"), so the field is
-  // marked as it is left and the form's gate holds Check with them. No
-  // pattern can say "no number twice"; the shared case table
-  // (fixtures/field_rule_cases.json) runs the same examples through both.
-  const duidProblem = (value, rules) => {
-    const entries = value.split(new RegExp(`[${rules.space}]+`, "v")).filter(Boolean);
-    const token = new RegExp(`^(?:${rules.token})$`, "v");
-    const numbers = [];
-    for (const entry of entries) {
-      if (entry.length > rules.longest || !token.test(entry)) return rules.exact;
-      const number = BigInt(entry.replaceAll(",", ""));
-      if (number < 1n || number >= 2n ** 63n) return rules.exact;
-      numbers.push(number);
-    }
-    return numbers.length > rules.limit || new Set(numbers).size !== numbers.length
-      ? rules.distinct : "";
-  };
-  const wireDuidList = (root) => {
-    within(root, "textarea[data-duid-list]").forEach((field) => {
-      let rules;
-      try { rules = JSON.parse(field.dataset.duidList); } catch (_) { return; }
-      const check = () => field.setCustomValidity(duidProblem(field.value, rules));
-      patternCheck.set(field, check);
-      check();
-      patternChecks.push({field, check});
-    });
-  };
   // No two values alike (#1569, Share options' short labels): every text
   // box of a form marked data-distinct="<group>" is compared with the
   // others of its group as the Admin types, as the server compares them
@@ -5480,6 +5484,7 @@
   // and shows at once when a box is left; a mark that no longer applies
   // goes at once, from every box it was on. A server refusal in the same
   // words on a box the Admin did not edit goes too once it no longer holds.
+  // A box over its limit (overLimit, above) is marked the same way.
   const SERVER_STRIP = new RegExp(`^${SERVER_SPACE.source.slice(1, -1)}|${
     SERVER_SPACE.source.slice(1, -2)}+$`, "g");
   const distinctKey = (value) => value.replace(SERVER_STRIP, "").toUpperCase().toLowerCase();
@@ -5499,7 +5504,8 @@
     boxes.forEach((box) => {
       const key = keyOf(box);
       const repeated = Boolean(key) && groups.get(box.dataset.distinct).get(key) > 1;
-      box.setCustomValidity(repeated ? box.dataset.distinctMessage || "Use a different value." : "");
+      box.setCustomValidity(repeated ? box.dataset.distinctMessage || "Use a different value."
+        : box.disabled ? "" : overLimit(box));
     });
     return boxes;
   };
@@ -6026,7 +6032,6 @@
     wireNotBefore(root);
     wirePattern(root);
     wireKeyComputer(root);
-    wireDuidList(root);
     wireDistinct(root);
     wireComplete(root);
     wireNotFuture(root);
@@ -6223,8 +6228,34 @@
     409: "This was not done: the page is out of date. Reload the page, then try again.",
   };
   const CONFIRM_UNAVAILABLE = "This was not done: the server can't do it right now. Try again in a moment.";
-  const CONFIRM_UNREACHABLE = "The server could not be reached. Reload the page to check whether this was done.";
-  const CONFIRM_STATUS_LOST = "The change was saved, but its status can no longer be checked: your sign-in ended or your account no longer has access. Reload the page to see the list.";
+  // What a dialog says when no refused answer gives a status to pick the
+  // level (refusalLevel), so each names its own (#3198; UX conventions,
+  // "Refusal levels"), by the rule's own test: is waiting all that clears
+  // it? An unreachable server, and a change that is saved but still waiting
+  // to apply, are warnings: nothing was refused, and the reader has only to
+  // wait, then look again. A status that can no longer be read (the sign-in
+  // or the access ended) and a change that did not apply are errors, which
+  // waiting never clears. test_refusal_levels.py pins each one.
+  const CONFIRM_UNREACHABLE = {
+    level: REFUSAL_WARNING,
+    text: "The server could not be reached. Reload the page to check whether this was done.",
+  };
+  const REVIEW_UNREACHABLE = {
+    level: REFUSAL_WARNING,
+    text: "The server could not be reached, so nothing was reviewed. Try again in a moment.",
+  };
+  const CONFIRM_WAITING = {
+    level: REFUSAL_WARNING,
+    text: "The change is saved but not applied yet, so the list is unchanged for now.",
+  };
+  const CONFIRM_STATUS_LOST = {
+    level: REFUSAL_ERROR,
+    text: "The change was saved, but its status can no longer be checked: your sign-in ended or your account no longer has access. Reload the page to see the list.",
+  };
+  const CONFIRM_NOT_APPLIED = {
+    level: REFUSAL_ERROR,
+    text: "The change was not applied. Nothing was changed.",
+  };
   const fillIn = (text, values) => String(text || "").replace(/\{(\w+)\}/g,
     (whole, key) => (key in values ? String(values[key]) : whole));
   const pause = (ms) => new Promise((resolve) => { window.setTimeout(resolve, ms); });
@@ -6461,9 +6492,7 @@
       warning.textContent = opener.dataset.confirmWarning || "";
       warning.hidden = !warning.textContent;
     }
-    const error = dialog.querySelector("[data-confirm-error]");
-    error.hidden = true;
-    error.replaceChildren();
+    clearConfirmRefusal(dialog);
     dialog.querySelector("[data-confirm-status]").textContent = "";
     dialog.querySelectorAll("[data-confirm-accept], [data-confirm-cancel]").forEach((button) => {
       button.disabled = false;
@@ -6536,34 +6565,59 @@
     if (stepping) return;
     openConfirm(dialog, opener);
   });
-  // Show why the action was not done, below the dialog's buttons; ``link``
-  // is an optional same-origin {href, text} (a change's status page).
-  // text is a sentence, or the nodes of a refusal the server drew
-  // (refusalMarkup), shown as drawn.
-  const refuseConfirm = (state, text, link) => {
+  // Say a warning's words politely inside its dialog. A shown role="alert"
+  // is read at once, but a role="status" only speaks when its words change
+  // while it is shown (as showRefusal's warning), and the page's own live
+  // region is inert behind a modal dialog, so each dialog has one
+  // (confirm-dialog.html, data-confirm-said). After a moment, so focus
+  // moving to a button or the title does not cut it off, and only while
+  // that refusal still shows.
+  const sayInDialog = (state, words) => {
+    const said = state.dialog.querySelector("[data-confirm-said]");
+    window.setTimeout(() => {
+      const error = state.dialog.querySelector("[data-confirm-error]");
+      if (confirming === state && !error.hidden) said.textContent = words;
+    }, 50);
+  };
+  // Put a dialog's refusal away, its spoken copy with it.
+  const clearConfirmRefusal = (dialog) => {
+    const error = dialog.querySelector("[data-confirm-error]");
+    error.hidden = true;
+    error.replaceChildren();
+    dialog.querySelector("[data-confirm-said]").textContent = "";
+  };
+  // Show why the action was not done, below the dialog's buttons, as the
+  // family's refusal notice. ``refusal`` is {level, text}: a refused
+  // answer's (answerRefusal), or a message that comes without one
+  // (CONFIRM_UNREACHABLE and the others beside it). Its text is a sentence,
+  // or the nodes of a refusal the server drew (refusalMarkup), shown as
+  // drawn. ``link`` is an optional same-origin {href, text} (a change's
+  // status page).
+  const refuseConfirm = (state, {level, text}, link) => {
     const error = state.dialog.querySelector("[data-confirm-error]");
-    if (Array.isArray(text)) {
-      error.replaceChildren(...text);
-      // A drawn refusal can carry a control (a link), which must not be
-      // read as part of the announcement: only its sentences are the
-      // alert, so the line itself is no live region then.
-      error.removeAttribute("role");
-      error.querySelectorAll(":scope > p").forEach((line) => {
-        line.setAttribute("role", "alert");
-      });
-    } else {
-      // A sentence is the whole alert (a drawn refusal may have removed it).
-      error.setAttribute("role", "alert");
-      const line = document.createElement("p");
-      line.textContent = text;
-      error.replaceChildren(line);
-    }
+    const drawn = Array.isArray(text);
+    const nodes = drawn ? [...text] : [document.createElement("p")];
+    if (!drawn) nodes[0].textContent = text;
+    const words = squeeze(nodes.map((node) => node.textContent).join(" "));
     if (link && sameOrigin(link.href)) {
+      const line = document.createElement("p");
       const anchor = document.createElement("a");
       anchor.href = link.href;
       anchor.textContent = link.text;
-      error.append(anchor);
+      line.append(anchor);
+      nodes.push(line);
     }
+    drawRefusal(error, level, nodes);
+    if (drawn) {
+      // A drawn refusal can carry a control (a link), which must not be
+      // read as part of the announcement: only its sentences have the
+      // level's role, so the notice itself is no live region then.
+      error.removeAttribute("role");
+      error.querySelectorAll(":scope > .notice-body > p").forEach((line) => {
+        line.setAttribute("role", level.role);
+      });
+    }
+    if (level === REFUSAL_WARNING) sayInDialog(state, words);
     // A review dialog's body keeps its height while the refusal shows
     // (#1482): its height limit then rises by the refusal's room (ui-v1.css),
     // and the body, flexing, would otherwise take that room and move the
@@ -6621,7 +6675,7 @@
       node.setAttribute("data-field-error", "");
       describe(node);
     });
-    state.dialog.querySelector("[data-confirm-error]").hidden = true;
+    clearConfirmRefusal(state.dialog);
     state.dialog.querySelector("[data-confirm-status]").textContent = "";
     const accept = state.dialog.querySelector("[data-confirm-accept]");
     accept.classList.remove("is-busy");
@@ -6668,6 +6722,12 @@
       .querySelector("[data-review-refusal]");
     return node ? [...node.childNodes].map((child) => document.importNode(child, true)) : null;
   };
+  // A refused answer as refuseConfirm's {level, text}: the level its status
+  // gives, and the refusal the server drew, or else its sentence.
+  const answerRefusal = ({response, text}) => ({
+    level: refusalLevel(response.status),
+    text: refusalMarkup(text) || refusalText(response.status, text),
+  });
   // A change's status page: {state, text} from its data-live-status region,
   // or null for any other page (the change needed no waiting).
   const changeStatus = (text) => {
@@ -6726,7 +6786,7 @@
     accept.setAttribute("aria-busy", "true");
     if (!state.review) accept.classList.add("is-busy");
     dialog.querySelector("[data-confirm-cancel]").disabled = true;
-    dialog.querySelector("[data-confirm-error]").hidden = true;
+    clearConfirmRefusal(dialog);
     dialog.querySelector("[data-confirm-status]").textContent = dialog.dataset.working || "Working…";
     let answer;
     try {
@@ -6742,10 +6802,10 @@
       // A refusal the server draws (data-review-refusal, #1364) is shown as
       // drawn; any other is marked at its fields when it names them (z27),
       // else said in the dialog.
-      const markup = refusalMarkup(answer.text);
-      const text = refusalText(answer.response.status, answer.text);
-      if (markup) refuseConfirm(state, markup);
-      else if (!refuseAtFields(state, answer.text, text)) refuseConfirm(state, text);
+      const refusal = answerRefusal(answer);
+      if (Array.isArray(refusal.text) || !refuseAtFields(state, answer.text, refusal.text)) {
+        refuseConfirm(state, refusal);
+      }
       return false;
     }
     onRecorded?.();
@@ -6762,8 +6822,7 @@
     const {status, outcome} = await settleChange(statusUrl,
       unfollowed ? null : changeStatus(answer.text));
     if (outcome === "waiting") {
-      refuseConfirm(state, "The change is saved but not applied yet, so the list is unchanged for now.",
-        {href: statusUrl, text: "See the change's status"});
+      refuseConfirm(state, CONFIRM_WAITING, {href: statusUrl, text: "See the change's status"});
       return false;
     }
     if (outcome === "lost") {
@@ -6771,7 +6830,8 @@
       return false;
     }
     if (status && status.state !== "applied") {
-      refuseConfirm(state, status.text || "The change was not applied. Nothing was changed.",
+      refuseConfirm(state,
+        {level: CONFIRM_NOT_APPLIED.level, text: status.text || CONFIRM_NOT_APPLIED.text},
         {href: statusUrl, text: "See the change's status"});
       return false;
     }
@@ -7002,7 +7062,6 @@
   };
   const REVIEW_OUTCOME = "pk-review-outcome";
   const REVIEW_OUTCOME_MS = 60000;
-  const REVIEW_UNREACHABLE = "The server could not be reached, so nothing was reviewed. Try again in a moment.";
   const reviewing = new WeakSet();
   const showOutcome = (id, text) => {
     const line = id ? document.getElementById(id) : null;
@@ -7316,9 +7375,7 @@
     const described = answer?.getAttribute("data-review-describedby") || dialog.dataset.reviewDescribed;
     if (described) dialog.setAttribute("aria-describedby", described);
     else dialog.removeAttribute("aria-describedby");
-    const error = dialog.querySelector("[data-confirm-error]");
-    error.hidden = true;
-    error.replaceChildren();
+    clearConfirmRefusal(dialog);
     const said = dialog.querySelector("[data-confirm-status]");
     said.textContent = "";
     // Focusable only while it holds focus between a two-step review's steps.
@@ -7464,8 +7521,7 @@
       // review opens the schedule editors the answer drew open).
       form.dispatchEvent(new CustomEvent("review-refused", {detail: parsed}));
     } else {
-      openReview(dialog, form, opener, null, refusalMarkup(answer.text)
-        || refusalText(answer.response.status, answer.text));
+      openReview(dialog, form, opener, null, answerRefusal(answer));
     }
   };
   document.addEventListener("submit", (event) => {
@@ -7525,7 +7581,7 @@
     const accept = dialog.querySelector("[data-confirm-accept]");
     accept.setAttribute("aria-disabled", "true");
     dialog.querySelector("[data-confirm-cancel]").disabled = true;
-    dialog.querySelector("[data-confirm-error]").hidden = true;
+    clearConfirmRefusal(dialog);
     dialog.querySelector("[data-confirm-status]").textContent = dialog.dataset.working || "Working…";
     let answer;
     try {
@@ -7544,8 +7600,7 @@
       return;
     }
     if (!answer.response.ok || !sameOrigin(answer.response.url || formUrl(form))) {
-      const markup = refusalMarkup(answer.text);
-      refuseConfirm(state, markup || refusalText(answer.response.status, answer.text));
+      refuseConfirm(state, answerRefusal(answer));
       return;
     }
     // Staged: the answer is the page, its status line saying the key is
@@ -7736,8 +7791,8 @@
       const review = answer?.response.ok && parsed.querySelector("[data-review-answer]");
       if (review) openReview(dialog, step.form, back, review, null, step);
       else {
-        openReview(dialog, step.form, back, null, !answer ? REVIEW_UNREACHABLE
-          : refusalMarkup(answer.text) || refusalText(answer.response.status, answer.text), step);
+        openReview(dialog, step.form, back, null,
+          answer ? answerRefusal(answer) : REVIEW_UNREACHABLE, step);
       }
     } catch (error) {
       stepFailed(step, error);
@@ -10180,6 +10235,31 @@
     editor.addEventListener("click", (event) => {
       if (event.target.closest("a")) event.preventDefault();
     });
+  });
+
+  // An Initial invitation that uses families_responded (#3261,
+  // components/send-count-notice.html): its number is normally 0, so the
+  // page says so while the text uses it, and refuses nothing. Generated plain
+  // text follows the HTML and is not read. Where the page chooses the mail
+  // type (New and Edit scheduled email) only an Initial invitation is
+  // warned. Every edit, formatting button and fill fires one of these events;
+  // a fill's change event does not bubble, so the form listens in capture.
+  document.querySelectorAll("[data-send-count-notice]").forEach((notice) => {
+    const form = notice.closest("form");
+    if (!form) return;
+    const value = (name) => form.elements.namedItem(name)?.value || "";
+    const check = () => {
+      const kind = form.elements.namedItem("schedule-kind");
+      const typed = form.elements.namedItem("generate_text")?.checked ? "" : value("text");
+      notice.hidden = Boolean(kind && kind.value !== "initial")
+        || ![value("subject"), value("html"), typed]
+          .some((part) => /\{\{\s*families_responded\s*\}\}/.test(part));
+    };
+    ["input", "change", "stewardship:html-changed"].forEach((type) => {
+      form.addEventListener(type, check, true);
+    });
+    window.addEventListener("pageshow", check);
+    check();
   });
 
   // New and Edit scheduled email's own email (#446, schedule-email.html):

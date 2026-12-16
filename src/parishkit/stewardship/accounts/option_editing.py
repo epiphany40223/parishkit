@@ -29,8 +29,10 @@ once by ``campaign_wizard.save_step`` and answered with the change's
 status, which the page follows before it opens the next step.
 """
 
+import json
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import date
 from uuid import uuid4
 
 from django.core import signing
@@ -44,8 +46,10 @@ from parishkit.stewardship.campaigns.work_locks import (
     read_transaction,
     work_transaction,
 )
+from parishkit.stewardship.responses.financial import household_pronoun
 from parishkit.stewardship.storage import StaleRecordError
 from parishkit.stewardship.web.contracts import filters
+from parishkit.stewardship.web.presentation import campaign_year, parish_date
 from parishkit.stewardship.web.refusals import (
     UserFacingError,
     UserFacingStale,
@@ -129,6 +133,55 @@ def structure_posted(post, count):
     )
 
 
+def label_words(parish_name, values):
+    """The words a full label may hold, each with what Families read for it.
+
+    The page's Words that fill themselves in (#2995): every placeholder
+    ``SHARE_PLACEHOLDERS`` admits, the pronoun first, with the value this
+    campaign's ``values`` give it (``financial_presentation.option_labels``).
+    """
+    financial = values["financial"]
+    start, end = (
+        parish_date(date.fromisoformat(financial[name])) for name in ("start", "end")
+    )
+    return [
+        {
+            "word": "pronoun",
+            "meaning": _(
+                "“I” for a household of one, “We” for more, or “This household” "
+                "when it has no active Member"
+            ),
+        },
+        {"word": "parish_name", "meaning": parish_name},
+        {"word": "campaign_year", "meaning": campaign_year(values)},
+        {"word": "financial_period", "meaning": f"{start} – {end}"},
+        {"word": "financial_start", "meaning": start},
+        {"word": "financial_end", "meaning": end},
+    ]
+
+
+def preview_words(words):
+    """``label_words`` as What Families will see fills them in (#2995).
+
+    JSON for ``share-preview-v1.js``: each word's value for a household of
+    ``one`` and for one of ``many``. Only the pronoun differs, and it is the
+    one the Family form gives that household (``household_pronoun``).
+    """
+    values = {item["word"]: str(item["meaning"]) for item in words}
+    return json.dumps(
+        {
+            household: values | {"pronoun": household_pronoun(count)}
+            for household, count in (("one", 1), ("many", 2))
+        }
+    )
+
+
+def _parish_name(configuration):
+    """The applied parish's name, as its Families read it."""
+    sections = configuration.active_configuration.canonical_document["sections"]
+    return sections["parish"][0]["values"]["name"]
+
+
 def _page(request, editor, configuration, campaign, formset, *, status=200):
     """Render the editor; a Review refused for its values (400) has its errors.
 
@@ -136,6 +189,9 @@ def _page(request, editor, configuration, campaign, formset, *, status=200):
     only after its posted version was found to be that one.
     """
     admin_navigation.place(request, flow="change", step="edit")
+    words = label_words(
+        _parish_name(configuration), campaign.active_configuration.values
+    )
     response = render(
         request,
         editor.template,
@@ -144,6 +200,8 @@ def _page(request, editor, configuration, campaign, formset, *, status=200):
             "campaign": campaign,
             "formset": formset,
             "short_only": formset.short_only,
+            "words": words,
+            "preview_words": preview_words(words),
             "base_digest": configuration.active_configuration.digest,
             # Review and the review dialog's Apply post here.
             "page_url": request.path,
@@ -185,7 +243,7 @@ def option_changes(before, after):
     Each line is {label, before, after} for components/compact-review.html.
     The review marks only what changed, never both whole lists: an option
     added or removed, a relabelled option, a changed short label (#1569), a
-    changed free-text response and an option the reader moved, with its old
+    changed Asks for details choice and an option the reader moved, with its old
     and new position. Options that only shift because another was added,
     removed or moved have no line. Lines follow the new order, then the
     removed options in their old one.
@@ -198,13 +256,13 @@ def option_changes(before, after):
     }
 
     def shown(option):
-        """An option's label, with its free-text response when it has one."""
+        """An option's label, and whether it asks the Family for details."""
         if option["free_text"]:
-            return _("%(label)s (with a free-text response)") % option
+            return _("%(label)s (asks for details)") % option
         return option["label"]
 
     def answer(free_text):
-        """Whether an option has a free-text response, in words."""
+        """Whether an option asks for details, in words."""
         return str(_("Yes") if free_text else _("No"))
 
     def short(option):
@@ -231,7 +289,7 @@ def option_changes(before, after):
         if previous["label"] != option["label"]:
             lines.append(
                 {
-                    "label": _("Label"),
+                    "label": _("Full label"),
                     "before": previous["label"],
                     "after": option["label"],
                 }
@@ -247,7 +305,7 @@ def option_changes(before, after):
         if previous["free_text"] != option["free_text"]:
             lines.append(
                 {
-                    "label": _("Free-text response for “%(label)s”") % named,
+                    "label": _("Asks for details, for “%(label)s”") % named,
                     "before": answer(previous["free_text"]),
                     "after": answer(option["free_text"]),
                 }

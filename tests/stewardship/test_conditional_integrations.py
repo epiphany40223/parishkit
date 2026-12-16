@@ -715,7 +715,7 @@ def test_a_deleted_row_redraws_its_saved_values_and_is_still_deleted():
     ]
     deleted = formset.forms[1]
     assert deleted.fields["label"].disabled
-    assert f'value="{previous[1]["label"]}"' in str(deleted["label"]).replace(
-        "&#x27;", "'"
-    )
+    shown = str(deleted["label"]).replace("&#x27;", "'")
+    assert f"{previous[1]['label']}</textarea>" in shown
+    assert deleted.removed and not formset.forms[0].removed
     assert not formset.forms[0].fields["label"].disabled

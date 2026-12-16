@@ -53,7 +53,7 @@ def test_readiness_message_roundtrip_mime_and_mandatory_routing():
     assert not message["Cc"] and not message["Bcc"]
     text, html = message.iter_parts()
     assert text.get_content().startswith("TEST — readiness sample")
-    assert "fictional" in text.get_content()
+    assert "names, code and own link are made up" in text.get_content()
     assert SETTINGS["recipient"] not in repr(value)
 
 
@@ -62,7 +62,7 @@ def test_readiness_html_has_one_small_notice_above_the_sample():
     html = sample().message().get_body(("html",)).get_content()
     notice = (
         "Test message — sent only to test@example.org. "
-        "Names, links and codes in this sample are fictional."
+        "The Family's names, code and own link in this sample are made up."
     )
     assert f'<td style="{NOTICE_STYLE}">{notice}</td>' in html
     assert "<h2" not in html and "readiness sample" not in html
@@ -76,7 +76,7 @@ def test_readiness_samples_keep_the_family_look():
     html = value.message().get_body(("html",)).get_content()
     notice = (
         "Test message — sent only to test@example.org. "
-        "Names, links and codes in this sample are fictional."
+        "The Family's names, code and own link in this sample are made up."
     )
     assert html.rstrip("\n") == email_document(value.html, notice=notice, family=True)
 

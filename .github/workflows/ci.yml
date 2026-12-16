@@ -544,6 +544,25 @@ jobs:
           echo "::error::Commit messages: reword each failing commit above as type(scope): description, signed off (docs/specs/intro/spec.md#commit-messages); squash fixup! commits; then force-push. A pull request opened before $cutover may instead carry the '$LABEL' label; then re-run this job."
           exit "$status"
 
+      # GitHub makes the title the merge commit's body, and for many changes
+      # that is all Release Please reads of a pull request (#3241;
+      # docs/specs/intro/spec.md, "What Release Please reads"). So the title
+      # must be a commit header that ranks no lower than any commit, and a
+      # commit override block must be one Release Please can read. Every pull
+      # request is held to it, the grandfathered ones too: a title can be
+      # edited without touching a commit, and their old-style commits, which
+      # have no type to rank, are left out.
+      - name: Check the pull request's title
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          # Read now, not from the event, so editing the title and re-running
+          # this job is enough.
+          gh api "repos/$GH_REPO/pulls/$NUMBER" > "$RUNNER_TEMP/pull.json"
+          env -u GH_TOKEN python3 tools/ci/release_please.py title "$RUNNER_TEMP/pull.json"
+
   # Sync's tests (#2207) run in their own process under Sync's settings,
   # which tests/conftest.py limits to tests/sync and the shared tests Sync
   # names. A job of their own, because every Stewardship heavy job needs
@@ -749,9 +768,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # One job per shard of an engine's suite (#2490, #2531), each its own
-    # pytest process. The whole suite's test step, measured here in November
-    # and December 2026, per engine: WebKit 927-1122 s, Firefox about 805 s,
-    # Chromium 514-600 s; a shard is estimated at 6-8 minutes with setup.
+    # pytest process. The whole suite's test step, measured here in
+    # mid-December 2026, per engine: WebKit 860-1040 s, Firefox 930-1170 s
+    # (in halves, one reached the tests' limit on a slow runner, #3282),
+    # Chromium 610-700 s; a shard takes 5-8 minutes with setup.
     # WebKit's shards come first because WebKit holds the gate. Each `shard`
     # is I/N, as stewardship-browser-engine's are; a test checks that they
     # are whole (tests/test_ci_affected.py). A list of objects, not
@@ -764,14 +784,15 @@ jobs:
       # A limit on runner use: a dispatched run (which releases use) shares
       # the runner pool with Stewardship's jobs, so it starts at most 3 of
       # these at once; a pull request gets every shard at once.
-      max-parallel: ${{ github.event_name == 'pull_request' && 7 || 3 }}
+      max-parallel: ${{ github.event_name == 'pull_request' && 8 || 3 }}
       matrix:
         run:
           - {engine: webkit, shard: 1/3}
           - {engine: webkit, shard: 2/3}
           - {engine: webkit, shard: 3/3}
-          - {engine: firefox, shard: 1/2}
-          - {engine: firefox, shard: 2/2}
+          - {engine: firefox, shard: 1/3}
+          - {engine: firefox, shard: 2/3}
+          - {engine: firefox, shard: 3/3}
           - {engine: chromium, shard: 1/2}
           - {engine: chromium, shard: 2/2}
     # As stewardship-browser-engine: the image holds every engine and its

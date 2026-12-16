@@ -36,12 +36,13 @@ from .ministry import MinistryInputs
 from .service import TALENT_TEXT_LIMIT, configured_talent_options
 
 FORM_SCHEMA = "family-response-v1"
-# Raise this with any change to what definition_digest() reads from the code,
-# such as a field's required rule, or to what a source value reads as: a form
-# already open then gets a fresh one and keeps its edits. Otherwise its stored
-# digest cannot be rebuilt, and its submission fails. v10: the primary spoken
-# language is optional (#3258). v11: the home address is ParishSoft's (#3257).
-# v12: so is the email opt-out (#3273).
+# Raise this when a source value reads differently while definition_digest()
+# stays the same (a changed comparison rule raises COMPARISON_VERSION instead):
+# a form already open then gets a fresh one and keeps its edits. Otherwise only
+# its projection digest differs, and its submission is an internal error. A
+# changed definition needs no new version: the form is out of date by itself
+# (#3265). v10: the primary spoken language is optional (#3258). v11: the home
+# address is ParishSoft's (#3257). v12: so is the email opt-out (#3273).
 PROJECTION_VERSION = "family-inputs-v12"
 ADDITIONAL_MAX_LENGTH = 5000
 
@@ -161,6 +162,9 @@ def definition_digest(configuration):
     return _digest(
         {
             "schema": FORM_SCHEMA,
+            # Here as well as in the projection, so that raising it alone moves
+            # both digests and an open form reloads (#3265).
+            "comparison": COMPARISON_VERSION,
             "modules": sorted(modules),
             "financial": {
                 "periods": configuration.get("financial"),

@@ -154,13 +154,21 @@
     dialog", #2419): each answer names its place ("Step 1 of 2: Import"),
     which the title then starts with, so focus on the title hears both; the
     title's own text is then data-review-title-text.
+
+  Either dialog ends with its refusal line (data-confirm-error, #3198): the
+  family's refusal notice, drawn empty and hidden at the error level
+  (web/refusal_levels.py) and filled by ui-v1.js (refuseConfirm) at the
+  level of the refused answer's status. A warning's words are also said in
+  the dialog's own polite live region before it (data-confirm-said), since
+  the page's is inert behind a modal dialog.
 {% endcomment %}{% if review %}<dialog id="{{ dialog_id }}" class="confirm-dialog review-dialog" aria-labelledby="{{ dialog_id }}-title"{% if describedby %} aria-describedby="{{ describedby }}"{% endif %} data-review-dialog data-confirm-fallback="{{ fallback }}" data-review-return="{{ return_url|default:'' }}"{% if redraw_answer %} data-review-redraw="answer"{% elif redraw_body %} data-review-redraw="body"{% elif redraw_leave %} data-review-redraw="leave"{% endif %} data-review-outcome="{{ outcome_id }}" data-working="{% translate 'Applying…' %}" data-applied="{% translate 'Applied.' %}" data-applied-at="{% translate 'Applied at {time}.' %}">
 <h2 id="{{ dialog_id }}-title" tabindex="-1" data-review-title>{% if steps %}<span class="review-step" data-review-step hidden></span><span data-review-title-text>{{ title }}</span>{% else %}{{ title }}{% endif %}</h2>
 <div class="dialog-body" tabindex="0" role="region" aria-labelledby="{{ dialog_id }}-title" data-review-body></div>
 <form id="{{ dialog_id }}-apply" method="post" action="{{ apply_url }}" data-review-apply>{% csrf_token %}<input type="hidden" name="action" value="{{ apply_action|default:'confirm' }}"></form>
 <div class="dialog-actions">{% button type="button" data-confirm-accept %}{% translate "Apply" %}{% endbutton %}{% button type="button" variant="secondary" data-confirm-cancel %}{% if cancel %}{{ cancel }}{% else %}{% translate "Cancel" %}{% endif %}{% endbutton %}</div>
 <p id="{{ dialog_id }}-status" class="dialog-status" role="status" data-confirm-status></p>
-<div class="notice notice-error" role="alert" data-confirm-error hidden></div>
+<p class="visually-hidden" role="status" data-confirm-said></p>
+<div class="notice notice-danger" role="alert" data-confirm-error hidden></div>
 </dialog>{% else %}<dialog id="{{ dialog_id }}" class="confirm-dialog" aria-labelledby="{{ dialog_id }}-title" aria-describedby="{{ dialog_id }}-body{% if warning %} {{ dialog_id }}-warning{% endif %}" data-confirm-dialog data-confirm-form="{{ form_id }}"{% if form_id and not plain_accept %} data-pk-confirm="destructive"{% endif %} data-confirm-fallback="{{ fallback }}" data-title-one="{{ title_one }}" data-title-many="{{ title_many }}" data-done-one="{{ done_one }}" data-done-many="{{ done_many }}"{% if answer_page or no_follow %} data-confirm-answer-page{% endif %}{% if no_follow %} data-confirm-no-follow{% endif %} data-working="{% translate 'Working…' %}">
 <h2 id="{{ dialog_id }}-title" data-confirm-title>{{ title_many }}</h2>
 <p id="{{ dialog_id }}-body" data-confirm-body>{{ body }}</p>
@@ -170,5 +178,6 @@
 {% if fields_template %}{% include fields_template %}{% endif %}
 <div class="dialog-actions">{% if plain_accept %}{% button type=accept_type|default:"button" aria-describedby=accept_hint data-confirm-accept %}{{ accept }}{% endbutton %}{% else %}{% button type=accept_type|default:"button" class="button-danger" aria-describedby=accept_hint data-confirm-accept %}{{ accept }}{% endbutton %}{% endif %}{% button type="button" variant="secondary" data-confirm-cancel %}{% if cancel %}{{ cancel }}{% else %}{% translate "Cancel" %}{% endif %}{% endbutton %}</div>
 <p class="dialog-status" role="status" data-confirm-status></p>
-<div class="notice notice-error" role="alert" data-confirm-error hidden></div>
+<p class="visually-hidden" role="status" data-confirm-said></p>
+<div class="notice notice-danger" role="alert" data-confirm-error hidden></div>
 </dialog>{% endif %}

@@ -22,6 +22,8 @@ NARROW = (320, 700)
 SCHEMES = ("light", "dark")
 # The family's --surface-subtle, which the sidebar and top bar draw on.
 SUBTLE = {"light": "rgb(246, 247, 249)", "dark": "rgb(21, 23, 28)"}
+# The family's --surface, which a menu group's box draws on.
+SURFACE = {"light": "rgb(255, 255, 255)", "dark": "rgb(27, 30, 36)"}
 # A parish name with no break in it, wider than the sidebar.
 UNBROKEN = "SaintExampleOfTheVeryLongParishNameWithNoSpaceInIt" * 2
 # A product's own policy or stricter (UI-S-001).
@@ -601,6 +603,263 @@ def check_the_bare_shell(browser):
             assert no_sideways_scroll(page), width
 
 
+# ---- The box round each menu group (#3263) --------------------------------
+
+# Reads colours as the page paints them: each is drawn on a canvas, so any
+# notation comes back as numbers. ``over`` is the first painted background
+# under an element (or its own), and ``ratio`` WCAG's contrast ratio.
+COLOURS = """
+    const pen = Object.assign(document.createElement('canvas'),
+        {width: 1, height: 1}).getContext('2d', {willReadFrequently: true});
+    const paint = (colour) => {
+        pen.clearRect(0, 0, 1, 1);
+        pen.fillStyle = colour;
+        pen.fillRect(0, 0, 1, 1);
+        return [...pen.getImageData(0, 0, 1, 1).data];
+    };
+    const over = (el) => {
+        for (let node = el; node; node = node.parentElement) {
+            const colour = paint(getComputedStyle(node).backgroundColor);
+            if (colour[3] === 255) return colour;
+        }
+        return paint('white');
+    };
+    const light = (colour) => colour.slice(0, 3).map((n) => n / 255)
+        .map((n) => (n <= .04045 ? n / 12.92 : ((n + .055) / 1.055) ** 2.4))
+        .reduce((sum, n, i) => sum + n * [.2126, .7152, .0722][i], 0);
+    const ratio = (one, two) => {
+        const [low, high] = [light(one), light(two)].sort((a, b) => a - b);
+        return (high + .05) / (low + .05);
+    };
+"""
+
+
+def text_contrast(page, selector):
+    """The contrast ratio of an element's text on what is painted under it."""
+    return page.evaluate(
+        f"""(selector) => {{ {COLOURS}
+        const el = document.querySelector(selector);
+        return ratio(paint(getComputedStyle(el).color), over(el)); }}""",
+        selector,
+    )
+
+
+def backgrounds(page, *selectors):
+    """What is painted under each element's text, as [r, g, b, alpha]."""
+    return page.evaluate(
+        f"""(selectors) => {{ {COLOURS}
+        return selectors.map((s) => over(document.querySelector(s))); }}""",
+        list(selectors),
+    )
+
+
+def group_boxes(page):
+    """How each menu group is drawn, in order: its id (None for one with no
+    heading), its surface, edge, corners, padding and shadow, its place in
+    the sidebar, and the space above it."""
+    return page.evaluate("""() => {
+        const bar = document.getElementById('sidebar');
+        const left = bar.getBoundingClientRect().left + bar.clientLeft;
+        let before = null;
+        return [...document.querySelectorAll('.nav > *')].map((el) => {
+            const s = getComputedStyle(el);
+            const at = el.getBoundingClientRect();
+            const above = before === null ? null : Math.round(at.top - before);
+            before = at.bottom;
+            return {
+                id: el.getAttribute('data-nav-group'),
+                surface: s.backgroundColor,
+                edge: ['Top', 'Right', 'Bottom', 'Left'].map(
+                    (side) => s[`border${side}Width`] + ' ' + s[`border${side}Style`]),
+                corner: s.borderTopLeftRadius,
+                padding: s.padding,
+                shadow: s.boxShadow,
+                start: at.left - left,
+                end: left + bar.clientWidth - at.right,
+                height: at.height,
+                above,
+            };
+        });
+    }""")
+
+
+def open_menu(page, width):
+    """Opens the drawer where there is one."""
+    if width in NARROW:
+        page.locator("[data-nav-toggle]").click()
+
+
+def check_each_group_with_a_heading_has_a_box(browser):
+    """Each group with a heading stands in a box: the work surface on the
+    sidebar's subtle one, a one-pixel edge, 8 px corners, 8 px of padding
+    above and below and 4 px at the sides, 12 px apart, with no shadow; with
+    or without the collapse script, in both schemes, in the sidebar and the
+    drawer. A group with no heading has none."""
+    for width, scheme, blocked in (
+        (1366, "light", ()),
+        (1366, "dark", ("nav-groups.js",)),
+        (320, "dark", ()),
+        (320, "light", ("nav-groups.js",)),
+    ):
+        with opened(
+            browser,
+            width=width,
+            color_scheme=scheme,
+            blocked=blocked,
+            reduced_motion="reduce",
+        ) as page:
+            open_menu(page, width)
+            at = (width, scheme)
+            plain, *boxed = group_boxes(page)
+            assert plain["id"] is None, at
+            assert plain["surface"] == "rgba(0, 0, 0, 0)", (at, plain)
+            assert plain["edge"] == ["0px none"] * 4, (at, plain)
+            assert [each["id"] for each in boxed] == ["settings", "records"], at
+            for each in boxed:
+                assert each["surface"] == SURFACE[scheme], (at, each)
+                assert each["edge"] == ["1px solid"] * 4, (at, each)
+                assert each["corner"] == "8px", (at, each)
+                assert each["padding"] == "8px 4px", (at, each)
+                assert each["shadow"] == "none", (at, each)
+                assert each["above"] == 12, (at, each)
+                assert each["start"] == each["end"] > 0, (at, each)
+
+
+def check_a_box_takes_no_width_from_its_entries(browser):
+    """An entry in a box is as wide as one outside it and starts level with
+    it, so the box makes no label wrap that fitted before; and the heading
+    is one line, in the entries' colour, smaller and bolder than they are."""
+    for width in (320, 1366):
+        with opened(browser, width=width, reduced_motion="reduce") as page:
+            open_menu(page, width)
+            home = box(page, "#home")
+            for entry in ("#settings", "#reports", "#people"):
+                found = box(page, entry)
+                assert (found["x"], found["width"]) == (home["x"], home["width"]), (
+                    width,
+                    entry,
+                )
+            look = """(n) => { const s = getComputedStyle(n);
+                return [s.color, parseFloat(s.fontSize), Number(s.fontWeight)]; }"""
+            heading = page.locator(".nav-heading").first.evaluate(look)
+            entry = page.locator("#settings").evaluate(look)
+            assert heading[0] == entry[0], (heading, entry)
+            assert heading[1:] == [13, 650] and entry[1:] == [14, 400]
+
+
+def check_words_and_states_show_on_a_box(browser):
+    """UI-A-001 on the box's surface, in both schemes: the heading, an entry
+    at rest, pointed at and current, and an unavailable entry's name and
+    reason each have 4.5:1; pointing at an entry, and being the current one,
+    paint a pill that differs from the box and from each other."""
+    for scheme in SCHEMES:
+        with opened(browser, color_scheme=scheme, reduced_motion="reduce") as page:
+            page.locator("#people").evaluate(
+                "(n) => n.setAttribute('aria-current', 'page')"
+            )
+            page.locator("#settings").hover()
+            words = {
+                name: text_contrast(page, name)
+                for name in (
+                    ".nav-heading button",
+                    "#families",
+                    "#settings",
+                    "#people",
+                    "#reports .nav-label",
+                    "#reports .nav-reason",
+                )
+            }
+            assert min(words.values()) >= 4.5, (scheme, words)
+            rest, pointed, current = backgrounds(
+                page, "#families", "#settings", "#people"
+            )
+            assert len({tuple(each) for each in (rest, pointed, current)}) == 3, scheme
+
+
+def check_focus_rings_on_a_box_are_whole(browser):
+    """UI-A-005: the focus ring of each entry at a box's edge is inside the
+    sidebar and nothing between the two clips it; the heading's ring is
+    inside its row."""
+    for width in (320, 1366):
+        with opened(browser, width=width, reduced_motion="reduce") as page:
+            if width in NARROW:
+                # By key: after a press, focus moved by script draws no ring.
+                page.locator("[data-nav-toggle]").press("Enter")
+            for entry in ("#settings", "#reports", "#people", "#families"):
+                page.locator(entry).focus()
+                ring = page.evaluate("""() => {
+                    const el = document.activeElement;
+                    const s = getComputedStyle(el);
+                    const reach = parseFloat(s.outlineOffset)
+                        + parseFloat(s.outlineWidth);
+                    const at = el.getBoundingClientRect();
+                    const bar = document.getElementById('sidebar');
+                    const edge = bar.getBoundingClientRect().left + bar.clientLeft;
+                    const clips = [];
+                    for (let n = el.parentElement; n !== bar; n = n.parentElement) {
+                        const c = getComputedStyle(n);
+                        if (c.overflow !== 'visible' || c.clipPath !== 'none'
+                            || c.contain !== 'none') clips.push(n.className);
+                    }
+                    return {id: el.id, style: s.outlineStyle, reach, clips,
+                        start: at.left - edge,
+                        end: edge + bar.clientWidth - at.right};
+                }""")
+                assert ring["id"] == entry[1:] and ring["style"] == "solid", ring
+                assert ring["clips"] == [], (width, ring)
+                assert min(ring["start"], ring["end"]) >= ring["reach"] > 0, ring
+            toggle = group_toggle(page, "settings")
+            toggle.focus()
+            assert (
+                toggle.evaluate("(n) => parseFloat(getComputedStyle(n).outlineOffset)")
+                == -2
+            )
+
+
+def check_a_collapsed_group_is_a_box_round_its_heading(browser):
+    """A collapsed group is still a box, drawn as before, as tall as its
+    heading's row; the box after it stays 12 px below."""
+    with opened(browser) as page:
+        before = {each["id"]: each for each in group_boxes(page)}
+        group_toggle(page, "settings").click()
+        after = {each["id"]: each for each in group_boxes(page)}
+        # 8 + 24 + 4 + 8 px, and the edge.
+        assert after["settings"]["height"] == 46, after
+        for group in ("settings", "records"):
+            same = {k: v for k, v in before[group].items() if k != "height"}
+            assert {k: after[group][k] for k in same} == same, group
+        assert after["records"]["height"] == before["records"]["height"]
+
+
+def check_a_box_under_forced_colours_and_right_to_left(browser):
+    """In forced colours, which repaint every surface, the box's edge still
+    stands out. Right to left, the box and its entries keep their places.
+    A long label wraps inside its box."""
+    with opened(browser, forced_colors="active") as page:
+        assert group_boxes(page)[1]["edge"] == ["1px solid"] * 4
+        edge = page.evaluate(f"""() => {{ {COLOURS}
+            const group = document.querySelector('[data-nav-group]');
+            return ratio(paint(getComputedStyle(group).borderTopColor),
+                over(group)); }}""")
+        # WebKit answers the media query but repaints nothing.
+        assert edge >= 3 or browser.browser_type.name == "webkit", edge
+    with opened(browser, width=320, reduced_motion="reduce") as page:
+        open_menu(page, 320)
+        before = [group_boxes(page), box(page, "#people")]
+        page.evaluate("document.querySelector('.nav').dir = 'rtl'")
+        assert [group_boxes(page), box(page, "#people")] == before
+        page.locator("#people").evaluate(
+            "(n) => n.append(' ' + 'and their households '.repeat(6))"
+        )
+        people, records = box(page, "#people"), box(page, '[data-nav-group="records"]')
+        assert people["width"] == before[1]["width"]
+        assert people["height"] > before[1]["height"]
+        assert records["y"] + records["height"] > people["y"] + people["height"]
+        assert page.locator("#sidebar").evaluate(
+            "(n) => n.scrollWidth <= n.clientWidth"
+        )
+
+
 # ---- Collapsible groups (UI-R-008) ----------------------------------------
 
 
@@ -748,6 +1007,118 @@ def check_a_menu_scrolled_to_its_end_keeps_the_button_in_place(browser):
             page.locator(button).click()
             assert groups(page)["records"] is True, width
             assert page.locator(".nav").evaluate("(n) => n.style.marginBottom") == ""
+
+
+def check_a_menu_that_fits_once_collapsed_keeps_the_button_in_place(browser):
+    """UI-R-011 at the window heights between: the menu scrolls, and once the
+    group is collapsed it would fit, so the shell stretches the navigation
+    to fill the sidebar. Scrolled to its end, collapsing either group still
+    leaves its button where it was (#3263: it moved by up to the slack)."""
+    with opened(browser, width=1366, height=480) as page:
+        sidebar = page.locator("#sidebar")
+        whole = sidebar.evaluate("(s) => s.scrollHeight")
+        for group in ("settings", "records"):
+            button = f'[data-nav-group="{group}"] [data-nav-group-toggle]'
+            list_height = box(page, f'[data-nav-group="{group}"] > ul')["height"]
+            # From a menu a little too tall to one that only just scrolls.
+            for over in (list_height - 10, list_height / 2, 10, 2):
+                page.set_viewport_size({"width": 1366, "height": int(whole - over)})
+                sidebar.evaluate("(s) => { s.scrollTop = s.scrollHeight; }")
+                assert sidebar.evaluate("(s) => s.scrollTop") > 0, (group, over)
+                at = page.locator(button).bounding_box()["y"]
+                page.locator(button).click()
+                assert groups(page)[group] is False
+                moved = page.locator(button).bounding_box()["y"] - at
+                assert abs(moved) <= 0.5, (group, over, moved)
+                # No more room than that takes, within the rounding.
+                spare = sidebar.evaluate(
+                    "(s) => s.scrollHeight - s.clientHeight - s.scrollTop"
+                )
+                assert spare <= 2, (group, over, spare)
+                page.locator(button).click()
+                assert (
+                    page.locator(".nav").evaluate("(n) => n.style.marginBottom") == ""
+                )
+
+
+def margin_below(page):
+    """The room added below the menu (its inline margin), "" when none."""
+    return page.locator(".nav").evaluate("(n) => n.style.marginBottom")
+
+
+def check_room_is_never_negative_when_focus_scrolls_a_heading_into_view(browser):
+    """UI-R-011: focus in a group's list, its heading partly scrolled off the
+    top, and the heading pressed without taking focus (Safari and Firefox on
+    macOS; a scripted click does too). Collapsing moves focus to the button,
+    which scrolls the half-hidden heading down into view: that is not the
+    menu getting shorter, and no room is needed (#3263: the room went
+    negative and drew the foot over the menu)."""
+    with opened(browser, width=1366, height=300) as page:
+        sidebar = page.locator("#sidebar")
+        assert sidebar.evaluate("(s) => s.scrollHeight > s.clientHeight + 60")
+        button = '[data-nav-group="settings"] [data-nav-group-toggle]'
+        # The heading 12 px above the sidebar's top, focus in its list.
+        sidebar.evaluate(
+            """(s) => {
+            const heading = document.querySelector(
+                '[data-nav-group="settings"] > :first-child');
+            const top = heading.getBoundingClientRect().top;
+            s.scrollTop += top - s.getBoundingClientRect().top + 12;
+            document.getElementById('settings').focus({preventScroll: true});
+        }"""
+        )
+        assert page.locator(button).bounding_box()["y"] < sidebar.bounding_box()["y"]
+        page.locator(button).dispatch_event("click")
+        assert groups(page)["settings"] is False
+        assert margin_below(page) == ""
+
+
+def check_opening_a_group_at_the_menus_end_keeps_the_button_in_place(browser):
+    """UI-R-011: with both groups collapsed in a menu scrolled to its end,
+    opening one still leaves its button where it was, as the other group
+    still needs the room it had; and once every group is open again no room
+    is left, also after a resize (#3263)."""
+    with opened(browser, width=1366, height=480) as page:
+        sidebar = page.locator("#sidebar")
+        whole = sidebar.evaluate("(s) => s.scrollHeight")
+        records = '[data-nav-group="records"] [data-nav-group-toggle]'
+        settings = '[data-nav-group="settings"] [data-nav-group-toggle]'
+        # From a menu a little too tall for the window to a just-fitting one.
+        for over in (120, 60, 20):
+            page.set_viewport_size({"width": 1366, "height": int(whole - over)})
+            for first, second in ((records, settings), (settings, records)):
+                end = "(s) => { s.scrollTop = s.scrollHeight; }"
+                for toggle in (first, second):
+                    sidebar.evaluate(end)
+                    page.locator(toggle).click()
+                assert not any(groups(page).values())
+                # Opening the first: its button stays, the second's room too.
+                sidebar.evaluate(end)
+                at = page.locator(first).bounding_box()["y"]
+                page.locator(first).click()
+                moved = page.locator(first).bounding_box()["y"] - at
+                assert abs(moved) <= 0.5, (over, first, moved)
+                # Opening the last takes the room away, also after a resize.
+                # From the whole menu's own end: the room each press leaves
+                # (a pixel or so) may let the scroll go a little beyond it.
+                sidebar.evaluate(
+                    "(s, whole) => { s.scrollTop = whole - s.clientHeight; }", whole
+                )
+                at = page.locator(second).bounding_box()["y"]
+                page.locator(second).click()
+                moved = page.locator(second).bounding_box()["y"] - at
+                assert abs(moved) <= 0.5, (over, second, moved)
+                assert all(groups(page).values())
+                assert margin_below(page) == "", (over, first)
+                for height in (480, 800, int(whole - over)):
+                    page.set_viewport_size({"width": 1366, "height": height})
+                    assert margin_below(page) == "", (over, height)
+                    # No empty scroll beyond the whole menu's own height.
+                    assert sidebar.evaluate(
+                        "(s, whole) => s.scrollHeight"
+                        " <= Math.max(whole, s.clientHeight)",
+                        whole,
+                    ), (over, height)
 
 
 def check_loading_the_script_twice_changes_nothing(browser):
@@ -920,10 +1291,19 @@ CHECKS = (
     check_the_current_entry,
     check_print,
     check_the_bare_shell,
+    check_each_group_with_a_heading_has_a_box,
+    check_a_box_takes_no_width_from_its_entries,
+    check_words_and_states_show_on_a_box,
+    check_focus_rings_on_a_box_are_whole,
+    check_a_collapsed_group_is_a_box_round_its_heading,
+    check_a_box_under_forced_colours_and_right_to_left,
     check_groups_collapse_and_are_remembered,
     check_enter_and_space_toggle,
     check_collapsing_shifts_nothing_outside_the_group,
     check_a_menu_scrolled_to_its_end_keeps_the_button_in_place,
+    check_a_menu_that_fits_once_collapsed_keeps_the_button_in_place,
+    check_room_is_never_negative_when_focus_scrolls_a_heading_into_view,
+    check_opening_a_group_at_the_menus_end_keeps_the_button_in_place,
     check_loading_the_script_twice_changes_nothing,
     check_stale_and_corrupt_values_are_ignored,
     check_the_current_pages_group_is_open,

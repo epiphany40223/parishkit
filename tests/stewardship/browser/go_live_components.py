@@ -17,6 +17,7 @@ from parishkit.stewardship.accounts import (
 from parishkit.stewardship.accounts.go_live_check import Progress
 from parishkit.stewardship.accounts.go_live_confirm import Confirm
 from parishkit.stewardship.accounts.go_live_prepare import STAGES, Prepare
+from parishkit.stewardship.accounts.go_live_views import PROBLEMS
 from parishkit.stewardship.campaigns.domain import Percentage
 
 # The real addresses of Go live's Check and Prepare steps and Production
@@ -275,13 +276,11 @@ def check_pages(context, admin, ready):
             "links": [("/admin/campaign/schedules/", "Dates and mail schedules")],
         },
         {
-            "text": "Preview and successfully send a selected Family email.",
+            # The real wording (#3227 D14), which names the sample test.
+            "text": PROBLEMS["family_test_mail_required"],
             "links": [
-                (
-                    "/admin/campaign/content/test/1/",
-                    "Preview and send a test of “Hello”",
-                ),
-                ("/admin/campaign/content/test/2/", "Preview and send a test of “Bye”"),
+                ("/admin/campaign/content/test/1/", "Test “Hello”"),
+                ("/admin/campaign/content/test/2/", "Test “Bye”"),
             ],
         },
     ]
@@ -328,6 +327,24 @@ def check_pages(context, admin, ready):
             "unchecked",
             None,
             idle | {"admin_chrome": admin | {"campaign_wizard": stepper}},
+        ),
+        # The stepper counts the invitation's test as done, but Check finds
+        # no sample test that counts: the summary line follows Check (#3227
+        # D14), so the two never disagree on one page.
+        (
+            "/go-live-back-untested",
+            "not_ready",
+            None,
+            idle
+            | {
+                "problems": problems,
+                "admin_chrome": admin | {"campaign_wizard": stepper},
+                "mail_test_summary": campaign_wizard.mail_test_words(False),
+                # A campaign that would wait for its start (#3226 wording).
+                "preview": Value(
+                    **(vars(ready["preview"]) | {"target_state": "scheduled"})
+                ),
+            },
         ),
         (
             "/go-live-closed",

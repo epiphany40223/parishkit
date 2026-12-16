@@ -34,24 +34,82 @@ preview and apply it again to store the cleaned version. A scheduled email
 marked Can't be sent until fixed blocks going live until its Family code or
 link is put back.
 
+## Say how many Families have responded {#responded}
+
+In an invitation or reminder, `families_responded` inside double braces shows
+how many campaign Families have responded, for example 212. It counts as the
+Response dashboard does and names nobody.
+
+The number is the count at the email's scheduled time, or when its first email
+was planned if that is later, such as when you go live after that time. Every
+Family gets the same number. If mail is paused, the number stays the same when
+it resumes, so it can be a few days old.
+
+Samples and tests show the count when you make them. In Testing, every count is
+of the Testing answers.
+
+The number can be 0 or 1, so write a sentence that reads well with any number,
+such as "Families who have already responded: 212". In an Initial invitation
+it is normally 0, and the editor warns you. Pages, the confirmation email and
+report emails can't use it.
+
 ## Send yourself a test {#test}
 
-**Preview and send test** shows a fictional sample with a TEST banner.
-**Send this test email** sends it to the
-[Testing recipient](help:glossary#testing-recipient), even before the
-campaign starts. Accepted means the mail service took it, not that it arrived.
+**Preview and send test** opens **Preview and test email**. Tests come to
+you, never to Families: every test goes to the
+[Testing recipient](help:glossary#testing-recipient).
 
-Going live needs one accepted test of an invitation or reminder that a
-schedule sends, made since the last saved change.
+The email is shown last, as a made-up Family gets it. Highlighted text is
+filled in for each Family when the email is sent, such as their names and
+their own code and link; here it shows made-up values. The test email itself
+has no highlights.
 
-## Send to chosen Families {#chosen}
+The sign-in address is highlighted too: it is your site's own, the same for
+every Family. A parish contact detail you have not set yet in Parish
+settings is highlighted as a made-up sample. The legend above the email says
+which of these it holds.
+
+**Send sample test** sends that made-up Family's email, even before the
+campaign starts. Its Family code and own link are samples and open nothing.
+Delivered means the mail service took it; look in the inbox to be sure it
+arrived.
+
+Going live needs one sample test of an invitation or reminder that a schedule
+sends, sent after your last change to the campaign's emails or settings. The
+panel's badge says Needed to go live or Done for go-live, and each test in
+**Sample tests sent** says whether it counts. A sample test sent from a
+scheduled email's page counts too.
+
+A new Google Workspace key, or a Cancel go-live after the test, counts as a
+change too, so it needs a new test.
+
+## Try this email as real Families {#chosen}
 
 While the campaign is a Testing draft, the test page of an email a schedule
-sends also links to
-**Send this email to chosen real Families (Testing recipient only)**. Enter up
-to ten Family DUIDs, choose **Check these Families**, then send.
+sends also offers to try it as real Families. **Choose Families to try**
+opens **Try this email as real Families**.
 
-Each carries that Family's real code and link, has a TEST banner and goes
-only to the Testing recipient. Tests can be sent before the campaign starts,
-once the ParishSoft data is current and a full ParishSoft refresh has made the
-Family links. They don't count toward going live.
+1. Choose and send. In **Add a Family**, type a name, envelope number,
+   street or Family DUID, then select Add. Each Family is checked as you
+   add it and shows Ready; one that can't be tried says why and has no Add.
+   Remove takes a Family off. Then select Send, which counts the test
+   emails; up to ten at once.
+2. Open and try. The page lists each test email with its progress, then says
+   what to do: open the Testing recipient's inbox, find the email whose
+   subject starts with [TEST], and select its link to fill in the form as
+   that Family. **Try more Families** starts again.
+
+When a search lists only one Family, the list closes once that Family is
+added, ready for your next search.
+
+Each email carries that Family's real code and link, has a TEST banner and
+goes only to the Testing recipient, never to the Family. The codes keep
+working after go-live, so delete the emails when you're done.
+
+They don't count toward going live, and answers given while testing are
+deleted when you go live. To walk through a Family's form without any email,
+use Open form in the [Campaign Family directory](page:family_directory).
+
+Tests can be sent before the campaign starts, once the Testing rehearsal has
+started and a full ParishSoft refresh has made the Family links. Until then,
+Choose Families to try says why it is unavailable.

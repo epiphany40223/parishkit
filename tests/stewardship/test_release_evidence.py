@@ -603,7 +603,7 @@ def test_recheck_only_warns_when_another_products_fast_tests_fail(monkeypatch):
     """A red Sync suite never refuses a Stewardship release (#2208).
 
     Every check still runs; recheck names Sync as failed, and the warning
-    says what the release may carry broken.
+    says whose code may be broken.
     """
     sync = next(
         what
@@ -613,8 +613,8 @@ def test_recheck_only_warns_when_another_products_fast_tests_fail(monkeypatch):
     ran, failed = run_recheck(monkeypatch, ["src/parishkit/sync/a.py"], (sync,))[0]
     assert len(ran) == 4 and failed == ["sync"]
     assert evidence.fast_tests_warning(failed) == (
-        "Sync's fast tests failed on this tag; the wheel and sdist's "
-        "parishkit.sync may be broken"
+        "Sync's fast tests failed on this tag; its code in parishkit.sync, "
+        "which this release does not ship, may be broken"
     )
     assert evidence.fast_tests_warning([]) == ""
 
@@ -696,17 +696,6 @@ def test_isolated_is_the_container_only_gates_predicate():
                 gate(platform, environ).isolated()
             ), (platform, value)
     assert REAL_ISOLATED("linux", {gate.VARIABLE: "1"})
-
-
-def test_docs_container_only_is_the_gates_list():
-    """DOCS_CONTAINER_ONLY is exactly the DOCS_TESTS on the conftest's
-    container_only list (PS-R-018, #2890), which docs_checks leaves out where
-    not isolated."""
-    listed = load_root_conftest().ContainerOnlyGate.FILES
-    expected = {
-        test for test in evidence.DOCS_TESTS if test.removeprefix("tests/") in listed
-    }
-    assert expected == evidence.DOCS_CONTAINER_ONLY
 
 
 @pytest.mark.parametrize(
@@ -838,17 +827,14 @@ def test_rechecks_ruff_is_validates_ruff():
 REAL_PROBE_RETRY_SECONDS = evidence.PROBE_RETRY_SECONDS
 
 
-def test_recheck_worst_case_fits_inside_both_outer_limits(monkeypatch, tmp_path):
-    """Every inner limit fires before release.yml's step and release.sh's.
+def test_recheck_worst_case_fits_inside_the_steps_limit(monkeypatch, tmp_path):
+    """Every inner limit fires before release.yml's step.
 
     Drive recheck down its slowest path (a probe retried, the evidence
     commit fetched, every check run) and add up the limits it asks for:
     that is the longest recheck can take before an inner limit names the
-    hung call. It must fit inside the step's timeout-minutes and the
-    ops_limited bound release.sh puts around recheck.
+    hung call. It must fit inside the step's timeout-minutes.
     """
-    import re
-
     import yaml
 
     budget = []
@@ -894,92 +880,10 @@ def test_recheck_worst_case_fits_inside_both_outer_limits(monkeypatch, tmp_path)
     release = yaml.safe_load((ROOT / ".github/workflows/release.yml").read_text())
     (step,) = [
         step
-        for step in release["jobs"]["validate-build"]["steps"]
+        for step in release["jobs"]["validate"]["steps"]
         if step.get("id") == "recheck"
     ]
     assert worst < step["timeout-minutes"] * 60
-    script = (ROOT / "tools/stewardship-ops/release.sh").read_text()
-    outer = int(re.search(r'ops_limited (\d+) "the re-check of', script).group(1))
-    assert worst < outer
-
-
-@pytest.mark.parametrize("isolated", [True, False])
-def test_docs_checks_run_each_check_under_limited(monkeypatch, tmp_path, isolated):
-    """The Markdown lint and the documentation tests run under limited() in
-    the checkout, streamed, each with its own limit, and their sum with the
-    git call and one stop fits inside the bound release.sh puts around
-    docs-checks (#2671 B4: no shell limit around pytest's children). Where
-    not isolated (a releaser's Mac), the container_only ones are left out,
-    which the gate would refuse by name (PS-R-018)."""
-    import re
-
-    calls = []
-    envs = []
-    for name, value in {**LEAKS, **KEPT}.items():
-        monkeypatch.setenv(name, value)
-    monkeypatch.setattr(evidence, "isolated", lambda *args: isolated)
-
-    def fake(what, limit, command, cwd=None, stream=False, env=None):
-        calls.append((what, limit, command, cwd, stream))
-        envs.append(env)
-        if command[:3] == ["git", "-C", str(tmp_path)]:
-            return subprocess.CompletedProcess(command, 0, "a.md\ndocs/b.md\n", "")
-        return subprocess.CompletedProcess(command, 0, None, None)
-
-    monkeypatch.setattr(evidence, "limited", fake)
-    assert evidence.docs_checks(str(tmp_path), "py") == [
-        "Markdown lint",
-        "documentation tests",
-    ]
-    (_, git_limit, git, _, _), lint, tests = calls
-    assert git == ["git", "-C", str(tmp_path), "ls-files", "*.md"]
-    assert lint[2] == [
-        *("py", "-m", "pymarkdown", "--config", ".pymarkdown.json", "scan"),
-        *("a.md", "docs/b.md"),
-    ]
-    assert tests[2][:3] == ["py", "-m", "pytest"]
-    expected = [
-        test
-        for test in evidence.DOCS_TESTS
-        if isolated or test not in evidence.DOCS_CONTAINER_ONLY
-    ]
-    assert len(expected) == len(evidence.DOCS_TESTS) - (0 if isolated else 2)
-    # Exactly those tests, then the options.
-    assert tests[2][3 : 4 + len(expected)] == [
-        *expected,
-        "--ds=parishkit.stewardship.settings.test",
-    ]
-    assert all(x[3] == str(tmp_path) and x[4] for x in (lint, tests))
-    # The lint and the tests get recheck's scrubbed environment (#2839).
-    assert envs == [None, evidence.child_env(), evidence.child_env()]
-    assert not set(LEAKS) & (set(envs[1]) | set(envs[2]))
-    assert {name: envs[2][name] for name in KEPT} == KEPT
-    # One call can pass its limit, and its stop adds the grace and the reap.
-    worst = git_limit + lint[1] + tests[1]
-    worst += evidence.GRACE_SECONDS + evidence.REAP_SECONDS
-    script = (ROOT / "tools/stewardship-ops/release.sh").read_text()
-    outer = int(
-        re.search(r'ops_limited (\d+) "the documentation checks of', script).group(1)
-    )
-    assert worst < outer
-
-
-def test_docs_checks_never_run_pytest_on_an_empty_list(monkeypatch, tmp_path):
-    """Were every documentation test container_only, the list left here
-    would be empty, and pytest with no paths runs the whole tests tree
-    (container-only scripts included): docs_checks refuses before pytest."""
-    calls = []
-
-    def fake(what, limit, command, cwd=None, stream=False, env=None):
-        calls.append(command)
-        return subprocess.CompletedProcess(command, 0, "a.md\n", "")
-
-    monkeypatch.setattr(evidence, "limited", fake)
-    monkeypatch.setattr(evidence, "isolated", lambda *args: False)
-    monkeypatch.setattr(evidence, "DOCS_CONTAINER_ONLY", frozenset(evidence.DOCS_TESTS))
-    with pytest.raises(RuntimeError, match="no documentation tests left"):
-        evidence.docs_checks(str(tmp_path), "py")
-    assert not any("pytest" in command for command in calls)
 
 
 def test_the_shell_grace_outlasts_the_tools_own_stop():
@@ -999,33 +903,6 @@ def test_the_shell_grace_outlasts_the_tools_own_stop():
     assert nested > evidence.GRACE_SECONDS + evidence.REAP_SECONDS
     assert nested > setting("OPS_GRACE_SECONDS")
     assert "local status=0 OPS_GRACE_SECONDS=$OPS_NESTED_GRACE_SECONDS" in lib
-    script = (ROOT / "tools/stewardship-ops/release.sh").read_text()
-    prefixed = "OPS_GRACE_SECONDS=$OPS_NESTED_GRACE_SECONDS ops_capture out \\\n"
-    for what in ("the documentation checks of", "the re-check of"):
-        assert re.search(
-            re.escape(prefixed) + rf'\s*ops_limited \d+ "{what}', script
-        ), what
-
-
-@pytest.mark.parametrize("status", [1, 3])
-def test_docs_checks_refuse_a_failure_and_print_a_timeout(monkeypatch, capsys, status):
-    """A failed check exits 1; one past its limit exits 3, printing what
-    timed out for release.sh's record, as recheck does."""
-
-    def fake(what, limit, command, cwd=None, stream=False, env=None):
-        if command[0] == "git":
-            return subprocess.CompletedProcess(command, 0, "a.md\n", "")
-        if status == 3:
-            raise evidence.TimedOut(f"{what} (limit {limit} s, elapsed {limit} s)")
-        return subprocess.CompletedProcess(command, 1, None, None)
-
-    monkeypatch.setattr(evidence, "limited", fake)
-    assert evidence.main(["docs-checks", "--checkout", ".", "--python", "py"]) == status
-    out = capsys.readouterr().out
-    if status == 3:
-        assert out == "timed out: Markdown lint (limit 600 s, elapsed 600 s)\n"
-    else:
-        assert out == ""
 
 
 def test_limited_kills_a_streamed_command_past_its_limit(capfd):
@@ -1051,48 +928,6 @@ def test_limited_kills_a_streamed_command_past_its_limit(capfd):
     assert time.monotonic() - start < 30
     err = capfd.readouterr().err
     assert "partial" in err and "timed out: slow (limit 1 s" in err
-
-
-def test_release_sh_parses_a_real_inner_timeout(capsys):
-    """release.sh's ops-log record reads recheck's real timeout output.
-
-    A real limited() timeout goes through main() as recheck prints it, then
-    through the exact [[ =~ ]] test release.sh uses, which must recover
-    what timed out, its limit and how long it ran.
-    """
-    with pytest.raises(evidence.TimedOut) as timed_out:
-        evidence.limited(
-            "ruff check .", 1, [sys.executable, "-c", "import time; time.sleep(60)"]
-        )
-    capsys.readouterr()
-
-    def fail(*args):
-        raise timed_out.value
-
-    original = evidence.recheck
-    evidence.recheck = fail
-    try:
-        assert evidence.main(["recheck", "--evidence", "C", "--commit", "T"]) == 3
-    finally:
-        evidence.recheck = original
-    out = capsys.readouterr().out
-    script = (ROOT / "tools/stewardship-ops/release.sh").read_text()
-    (test,) = re.findall(r"if (\[\[ \$out =~ .*\]\]); then", script)
-    parsed = subprocess.run(
-        [
-            "bash",
-            "-c",
-            f'out=$1; {test} && printf "%s|%s|%s" '
-            '"${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}"',
-            "-",
-            out.rstrip("\n"),
-        ],
-        capture_output=True,
-        text=True,
-        timeout=30,
-    )
-    what, limit, elapsed = parsed.stdout.split("|")
-    assert (what, limit) == ("ruff check .", "1") and elapsed.isdigit()
 
 
 def test_limited_streams_a_commands_output(capfd):
@@ -1781,8 +1616,7 @@ def test_recheck_refuses_a_command_that_cannot_start(monkeypatch):
 def test_recheck_command_prints_what_ran(monkeypatch, capsys):
     """It prints what ran, then the warning; past a limit, what timed out.
 
-    A refusal exits 1, a timeout 3 with the logged description on stdout
-    for release.sh's ops log.
+    A refusal exits 1, a timeout 3 with the logged description on stdout.
     """
     argv = ["recheck", "--evidence", "C", "--commit", "T"]
     monkeypatch.setattr(evidence, "recheck", lambda *args: (["a", "b"], []))
@@ -2407,25 +2241,25 @@ def commit_files(work, message, *paths):
     return git(work, "rev-parse", "HEAD")
 
 
-def test_release_order_reads_the_remotes_previous_annotated_release(tmp_path, capsys):
-    """Only an annotated vX.Y.Z tag that is an ancestor counts, highest first."""
+@pytest.mark.parametrize("annotated", [True, False])
+def test_release_order_reads_the_remotes_previous_release(tmp_path, capsys, annotated):
+    """Only a release tag that is an ancestor counts, highest first, whether
+    annotated (to v1.48.0) or Release Please's lightweight one (#3241)."""
     work = checkout_with_remote(tmp_path)
     commit_files(work, "base")
     git(work, "tag", "-a", "v1.9.0", "-m", "old release")
     converting = commit_files(work, "conversion", CONVERSION)
-    # A lightweight tag on the converting commit is not a release.
-    git(work, "tag", "v1.10.0")
     head = commit_files(work, "retirement", RETIREMENT)
     git(work, "push", "-q", "--tags", "origin", "main")
     args = ["release-order", "--checkout", str(work), "--commit", head]
     assert evidence.release_order(str(work), "origin", head)
     assert evidence.main(args) == 1
     assert "previous release (v1.9.0)" in capsys.readouterr().err
-    # The converting commit released (annotated, and v1.10.0 sorts above
-    # v1.9.0 numerically): the retirement may follow.
-    git(work, "tag", "-d", "v1.10.0")
-    git(work, "tag", "-a", "v1.10.0", "-m", "converting release", converting)
-    git(work, "push", "-q", "--force", "origin", "v1.10.0")
+    # The converting commit released (v1.10.0 sorts above v1.9.0
+    # numerically): the retirement may follow.
+    options = ["-a", "-m", "converting release"] if annotated else []
+    git(work, "tag", *options, "v1.10.0", converting)
+    git(work, "push", "-q", "origin", "v1.10.0")
     assert evidence.previous_release(str(work), "origin", head) == (
         "v1.10.0",
         converting,
@@ -2439,29 +2273,42 @@ def test_release_order_reads_the_remotes_previous_annotated_release(tmp_path, ca
     assert evidence.previous_release(str(work), "origin", head)[0] == "v1.10.0"
 
 
+def test_release_order_never_judges_a_release_against_itself(tmp_path, capsys):
+    """release.yml asks once the tag exists (#3241), and names it: a tree that
+    needs an earlier release would otherwise find its own."""
+    work = checkout_with_remote(tmp_path)
+    commit_files(work, "base")
+    git(work, "tag", "stewardship-v1.49.0")
+    head = commit_files(work, "both", CONVERSION, RETIREMENT)
+    git(work, "tag", "stewardship-v1.50.0")
+    git(work, "push", "-q", "--tags", "origin", "main")
+    args = ["release-order", "--checkout", str(work), "--commit", head]
+    assert evidence.main(args) == 0
+    assert evidence.main([*args, "--releasing", "stewardship-v1.50.0"]) == 1
+    assert "previous release (stewardship-v1.49.0)" in capsys.readouterr().err
+
+
 def test_previous_release_ranks_both_tag_prefixes_by_version(tmp_path):
     """Old vX.Y.Z and new stewardship-vX.Y.Z tags rank together (#2203).
 
     After the switch the old tags stay the history: a v1.23.0 ancestor is
     still found when no scoped tag is, the highest version wins whatever its
-    prefix, a lightweight scoped tag never counts, and a version tagged
-    under both prefixes counts once (as stewardship-v).
+    prefix, and a version tagged under both prefixes counts once (as
+    stewardship-v).
     """
     work = checkout_with_remote(tmp_path)
     old = commit_files(work, "conversion", CONVERSION)
     git(work, "tag", "-a", "v1.23.0", "-m", "old prefix")
     head = commit_files(work, "retirement", RETIREMENT)
-    # Lightweight tags and non-release names are not releases.
-    git(work, "tag", "stewardship-v1.24.0")
+    # Non-release names are not releases.
     git(work, "tag", "-a", "stewardship-v1.24.0-rc1", "-m", "not a release")
     git(work, "tag", "-a", "sync-v9.0.0", "-m", "another product")
     git(work, "push", "-q", "--tags", "origin", "main")
     assert evidence.previous_release(str(work), "origin", head) == ("v1.23.0", old)
     assert evidence.release_order(str(work), "origin", head) == []
     # The scoped release outranks the old one ...
-    git(work, "tag", "-d", "stewardship-v1.24.0")
     git(work, "tag", "-a", "stewardship-v1.24.0", "-m", "new prefix", old)
-    git(work, "push", "-q", "--force", "origin", "stewardship-v1.24.0")
+    git(work, "push", "-q", "origin", "stewardship-v1.24.0")
     assert evidence.previous_release(str(work), "origin", head) == (
         "stewardship-v1.24.0",
         old,
@@ -2483,24 +2330,6 @@ def test_previous_release_ranks_both_tag_prefixes_by_version(tmp_path):
     git(work, "tag", "-a", "v1.200.0", "-m", "ancestor", old)
     git(work, "push", "-q", "origin", "stewardship-v1.200.0", "v1.200.0")
     assert evidence.previous_release(str(work), "origin", head) == ("v1.200.0", old)
-
-
-def test_previous_release_prints_the_tag_and_its_commit(tmp_path, capsys):
-    """previous-release names the tag release-order judges against (#2659)."""
-    work = checkout_with_remote(tmp_path)
-    first = commit_files(work, "first")
-    args = ["previous-release", "--checkout", str(work), "--commit", first]
-    assert evidence.main(args) == 0
-    assert capsys.readouterr().out == ""
-    git(work, "tag", "-a", "stewardship-v1.24.0", "-m", "release")
-    head = commit_files(work, "second")
-    git(work, "push", "-q", "--tags", "origin", "main")
-    args[-1] = head
-    assert evidence.main(args) == 0
-    assert capsys.readouterr().out == f"stewardship-v1.24.0 {first}\n"
-    git(work, "remote", "set-url", "origin", str(tmp_path / "missing.git"))
-    assert evidence.main(args) == 1
-    assert "cannot list the release tags on origin" in capsys.readouterr().err
 
 
 def test_release_order_refuses_when_the_tags_cannot_be_listed(tmp_path, capsys):
@@ -2580,7 +2409,9 @@ def test_sync_paths_stewardship_ignores_never_reach_its_image():
 
     A Stewardship release reuses a run that never saw a change to Sync's own
     paths only because the image cannot contain them: both build-context
-    ignore files (#2449) must exclude every such tracked path.
+    ignore files (#2449) must exclude every such tracked path. (The version
+    files, which the image does hold, are checked for what they say instead:
+    tests/test_release_please.py.)
     """
     tracked = tracked_paths()
     from .test_compose import ignore_pattern
@@ -2588,7 +2419,9 @@ def test_sync_paths_stewardship_ignores_never_reach_its_image():
     ignored = [
         path
         for path in tracked
-        if evidence.ignorable("stewardship", path) and not evidence.docs_safe(path)
+        if evidence.ignorable("stewardship", path)
+        and not evidence.docs_safe(path)
+        and not evidence.release_file(path)
     ]
     assert ignored, "no Sync path to check"
     for name in (".dockerignore", "deploy/stewardship/Dockerfile.dockerignore"):
@@ -2603,16 +2436,60 @@ def test_sync_paths_stewardship_ignores_never_reach_its_image():
             assert kept and not kept[-1], (name, path)
 
 
-def test_stewardship_evidence_changes_only_for_sync_paths():
-    """The one intended change (#2208): Sync's own paths stop breaking the match.
+RELEASE_FILES = (
+    ".release-please-manifest.json",
+    "src/parishkit/stewardship/version.py",
+    "src/parishkit/sync/version.py",
+)
 
-    For every path in the repository, Stewardship's rule is today's
-    (docs-safe paths only) plus exactly src/parishkit/sync/ and tests/sync/,
-    so every recorded Stewardship decision without Sync paths is unchanged.
+
+def test_a_release_pull_requests_files_keep_every_run_valid():
+    """The files a release pull request changes (#3241), and no others, keep
+    a run on main's head before it valid for the merge commit it makes."""
+    assert evidence.classifier.RELEASE_FILES == RELEASE_FILES
+    changelogs = ["docs/changelog/stewardship.md", "docs/changelog/sync.md"]
+    released = {"tag": [*RELEASE_FILES, *changelogs]}
+    for product in (*evidence.PRODUCTS, evidence.ALL):
+        title = "CI (jobs: all)"
+        runs = [run(1, "tag", title=title)]
+        assert product_select(runs, product, released) == 1, product
+        # Any other change beside them still needs a fresh run.
+        for other in (
+            ".github/release-please/stewardship.json",
+            "pyproject.toml",
+            "src/parishkit/__init__.py",
+            "src/parishkit/ui/version.py",
+            "tools/version.py",
+        ):
+            more = {"tag": [*released["tag"], other]}
+            assert product_select(runs, product, more) is None, (product, other)
+
+
+def test_a_stewardship_release_does_not_cost_sync_its_evidence():
+    """Stewardship's version file is its own path, and Stewardship has no fast
+    tests to re-check it with, so counting it as changed Stewardship code
+    would refuse every Sync release whose run predates a Stewardship one."""
+    assert evidence.changed_products("sync", RELEASE_FILES) == []
+    assert evidence.changed_products("stewardship", RELEASE_FILES) == []
+    both = [*RELEASE_FILES, "src/parishkit/stewardship/cli.py"]
+    assert evidence.changed_products("sync", both) == ["stewardship"]
+
+
+def test_stewardship_evidence_ignores_only_sync_paths_and_version_files():
+    """The intended changes: Sync's own paths (#2208) and Release Please's
+    version files (#3241) stop breaking the match.
+
+    For every path in the repository, Stewardship's rule is docs-safe paths
+    plus exactly those files, src/parishkit/sync/ and tests/sync/, so every
+    recorded Stewardship decision without them is unchanged.
     """
     sync_roots = ("src/parishkit/sync/", "tests/sync/")
     for path in tracked_paths():
-        expected = evidence.docs_safe(path) or path.startswith(sync_roots)
+        expected = (
+            evidence.docs_safe(path)
+            or path.startswith(sync_roots)
+            or path in RELEASE_FILES
+        )
         assert evidence.ignorable("stewardship", path) == expected, path
     # The synthetic product and shared paths below say the same.
     for path in [*PRODUCT_TREES["sync"], *PRODUCT_TREES["stewardship"], *SHARED_PATHS]:
@@ -2818,19 +2695,6 @@ def test_the_test_map_comes_from_stewardships_full_runs():
     from parishkit.stewardship import quality_select
 
     assert evidence.FULL_RUN_TITLES["stewardship"] == quality_select.FULL_RUNS
-
-
-def test_release_sh_finds_runs_named_as_its_dispatch():
-    """release.sh's dispatch_runs filters on its own dispatch's title (#2208).
-
-    It dispatches ci.yml with jobs=all and no product (so product=all); if
-    that run's name changed without this filter, it would never find its
-    run and would time out.
-    """
-    script = (ROOT / "tools/stewardship-ops/release.sh").read_text()
-    assert "--ref main -f jobs=all\n" in script
-    (title,) = re.findall(r'select\(\.displayTitle == "([^"]*)"\)', script)
-    assert title == dispatch_title("all", "all") == evidence.FULL_RUN_TITLE
 
 
 MAIN_EVIDENCE = ROOT / "tools" / "ci" / "main-evidence.sh"
@@ -3180,10 +3044,13 @@ def test_a_sync_success_needs_sync_tests_to_have_passed(monkeypatch, record, exp
 # main-evidence.sh asks each product in turn instead.
 
 
-def test_all_ignores_only_docs_safe_paths():
-    """For every tracked path, ALL keeps the rule from before products."""
+def test_all_ignores_only_docs_safe_paths_and_version_files():
+    """For every tracked path, ALL keeps the rule from before products, plus
+    the version files (#3241), so a release merged beside a train does not
+    cost the train its run."""
     for path in [*tracked_paths(), *PRODUCT_TREES["sync"], *SHARED_PATHS]:
-        assert evidence.ignorable(evidence.ALL, path) == evidence.docs_safe(path), path
+        expected = evidence.docs_safe(path) or path in RELEASE_FILES
+        assert evidence.ignorable(evidence.ALL, path) == expected, path
     assert evidence.FULL_RUN_TITLES[evidence.ALL] == {"CI (jobs: all)"}
 
 

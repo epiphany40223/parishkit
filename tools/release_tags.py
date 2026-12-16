@@ -3,11 +3,11 @@
 Releases up to v1.23.0 were tagged ``vX.Y.Z``; from v1.24.0 they are tagged
 ``stewardship-vX.Y.Z``, so that another product can release from the same
 repository under its own prefix (#2208). Every tool that looks for earlier
-releases accepts both prefixes for good: prepare-release.py and
-release_evidence.py rank them by version, and the upgrade-parity test takes
-the nearest under either. The old tags stay the history that version bumps,
-changelog ranges, the release-order guard and rollbacks read.
-New tags always use ``TAG_PREFIX``; a release is never tagged twice.
+releases accepts both prefixes for good: release_evidence.py ranks them by
+version, and the upgrade-parity test takes the nearest under either. The old
+tags stay the history that the release-order guard and rollbacks read.
+Release Please makes new tags (#3241; .github/release-please/),
+always with ``TAG_PREFIX``; a release is never tagged twice.
 
 The tools are standalone scripts, so they load this file by path (with
 importlib.util.spec_from_file_location) rather than from a package.
@@ -20,7 +20,7 @@ import re
 TAG_PREFIX = "stewardship-v"
 PREFIXES = (TAG_PREFIX, "v")
 # Sync's release tags (#2209), sync-vX.Y.Z on Sync's own version
-# (src/parishkit/sync/version.py), pushed to .github/workflows/sync-release.yml.
+# (src/parishkit/sync/version.py), which start .github/workflows/sync-release.yml.
 # Deliberately not in PREFIXES: Stewardship's tools (TAG_RE, GLOBS,
 # newest_first) never read a Sync tag as a Stewardship release.
 SYNC_TAG_PREFIX = "sync-v"

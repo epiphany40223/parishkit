@@ -686,8 +686,9 @@ Run the standard protocol on the complete branch, then:
   after corrections;
 - obtain human product/security/operations approval of known limitations and
   smoke-test evidence; and
-- merge through the normal pull-request process. Creating or pushing a semantic
-  release tag remains a separate explicitly human-authorized action.
+- merge through the normal pull-request process. Merging the release pull
+  request, which releases and makes the tag, remains a separate explicitly
+  human-authorized action.
 
 ## Post-launch work packages
 

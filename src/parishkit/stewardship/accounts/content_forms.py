@@ -1,8 +1,10 @@
 """Named page/email revision editing with sample-only inert rendering."""
 
+import re
 from dataclasses import dataclass
 from datetime import date
-from uuid import uuid4
+from html import escape
+from uuid import UUID, uuid4
 
 from django import forms
 from django.urls import reverse
@@ -11,10 +13,14 @@ from django.utils.translation import gettext_lazy as _
 from parishkit.stewardship.web.admin_forms import AdminForm
 from parishkit.stewardship.web.content import (
     FAMILY_CREDENTIAL_PLACEHOLDERS,
+    FAMILY_SEND_EMAILS,
+    FAMILY_SEND_PLACEHOLDERS,
     MAX_TEXT_BYTES,
     PLACEHOLDERS,
+    SEND_ONLY_MESSAGE,
     family_email_problems,
     generated_text_matches,
+    names_placeholder,
     prepare_content,
     removed_markup,
     render_template,
@@ -27,7 +33,7 @@ from parishkit.stewardship.web.field_rules import (
     RuleField,
     placeholder_text_pattern,
 )
-from parishkit.stewardship.web.presentation import campaign_year, parish_date
+from parishkit.stewardship.web.presentation import campaign_year, number, parish_date
 from parishkit.stewardship.web.presentation import phone as format_phone
 from parishkit.stewardship.web.refusals import UserFacingError
 
@@ -48,7 +54,12 @@ PAGE_LABELS = {
     ),
     "additional": _("Additional information prompt"),
     "review": _("Review and attestation introduction"),
-    "thank_you": _("Thank You page"),
+    # The page draws these itself (#3092), so a text that repeats them, as
+    # the earlier default did, says them twice.
+    "thank_you": _(
+        'Thank You page (the page already shows its "Thank you!" heading, the '
+        "confirmation email line and a recap of the response; don't repeat them)"
+    ),
     "access_denied": _("Access-denied contact help"),
     # Retired (#260, see receipt_note): labels history only, never editable.
     "submission_confirmation": _("Confirmation email: closing note (retired)"),
@@ -308,24 +319,29 @@ class ContentForm(AdminForm):
         parts = [("html", prepared.html), ("text", prepared.text)]
         if self.kind == "email":
             parts.append(("subject", values["subject"]))
+        # Only an invitation or reminder has a send's facts (#3261). An email
+        # with no slot is New scheduled email before its mail type is chosen,
+        # which that page refuses itself.
+        refused = (
+            frozenset()
+            if self.kind == "email" and self.slot in FAMILY_SEND_EMAILS | {None}
+            else FAMILY_SEND_PLACEHOLDERS
+        )
         for part, value in parts:
             try:
-                validate_template(value, subject=part == "subject")
+                if not validate_template(value, subject=part == "subject") & refused:
+                    continue
+                message, code = SEND_ONLY_MESSAGE, "send_only_placeholder"
             except ValueError:
-                # Generated text's problem is its HTML source's, said once.
-                field = self._part_field(part, generate)
-                if not self.has_error(field):
-                    self.add_error(
-                        field,
-                        forms.ValidationError(
-                            SUBJECT_MESSAGE if part == "subject" else BOUNDED_MESSAGE,
-                            code=(
-                                "invalid_subject"
-                                if part == "subject"
-                                else "unbounded_content"
-                            ),
-                        ),
-                    )
+                message, code = (
+                    (SUBJECT_MESSAGE, "invalid_subject")
+                    if part == "subject"
+                    else (BOUNDED_MESSAGE, "unbounded_content")
+                )
+            # Generated text's problem is its HTML source's, said once.
+            field = self._part_field(part, generate)
+            if not self.has_error(field):
+                self.add_error(field, forms.ValidationError(message, code=code))
         if self.errors:
             return values
         try:
@@ -518,28 +534,205 @@ SAMPLE_PARISH = {
     "phone": "(202) 555-0100",
     "email": "office@parish.example.invalid",
 }
+# What each marked sample value is, as its <mark>'s title says on the page
+# (#3227 D19): every value filled in for each Family, the Family sign-in
+# address, and a parish contact detail that is a sample because the parish
+# has not set it. The legend above the sample says the rest.
+_EACH_NAME = _("Filled in with each Family's own names")
+MARK_TITLES = {
+    "family_name": _("Filled in with each Family's own name"),
+    "head_salutation": _EACH_NAME,
+    "family_member_names": _EACH_NAME,
+    "all_family_member_names": _EACH_NAME,
+    "family_code": _("Filled in with each Family's own code"),
+    "family_url": _("Filled in with each Family's own link"),
+    "generic_family_url": _("Your site's Family sign-in address"),
+    "pronoun": _("“I” or “We”, by the size of each Family"),
+    "parish": _("A made-up sample: this parish detail is not set"),
+}
+# The parish contact placeholders that fall back to SAMPLE_PARISH.
+_PARISH_SAMPLES = frozenset(
+    {"parish_website", "parish_phone", "parish_email", "online_giving_url"}
+)
+# Private-use characters that bracket a marked value while it is rendered
+# and sanitized: one opener per title (U+E100 onwards), one shared closer.
+# A template or configured value may hold one too (nh3 keeps them), so
+# _marked_sample draws a sample that already holds one unmarked, and the
+# patterns name only the openers in use, so no other private-use character
+# is ever read as one (#3227 review). _apply_marks removes every one before
+# anything is drawn.
+_MARK_KEYS = tuple(MARK_TITLES)
+_MARK_CLOSE = "\ue001"
+_MARK_OPENERS = {key: chr(0xE100 + index) for index, key in enumerate(_MARK_KEYS)}
+_OPENERS = f"\ue100-{chr(0xE0FF + len(_MARK_KEYS))}"
+_MARK_OPEN = re.compile(f"[{_OPENERS}]")
+_MARK_ANY = re.compile(f"[{_OPENERS}{_MARK_CLOSE}]")
+_MARK_SPAN = re.compile(f"([{_OPENERS}])([^{_OPENERS}{_MARK_CLOSE}]*){_MARK_CLOSE}")
+# A link's address, the only attribute whose value marks the link's text.
+_HREF = re.compile(r'\shref="([^"]*)"')
+# Which part of the legend each mark's value needs (content-sample.html):
+# the sign-in address and the unset parish details have their own
+# sentences; every other value is filled in for each Family.
+_MARK_GROUPS = {"generic_family_url": "address", "parish": "parish"}
+# One tag as nh3 writes it: attribute values double-quoted, never holding a
+# raw quote, but possibly a ">" (as web.content's _IMAGE_TAG reads them).
+_TAG = re.compile(r'<[^>"]*(?:"[^"]*"[^>"]*)*>')
+_MARK_TAG = re.compile(r'<mark title="[^"]*">|</mark>')
+
+
+def sample_generic_family_url():
+    """The sample's ``{{ generic_family_url }}``: this site's sign-in address.
+
+    The real address (``STEWARDSHIP_PUBLIC_ORIGIN``, as real mail fills it)
+    when one is set, since it only opens the sign-in page, which needs a
+    code; otherwise the reserved ``.invalid`` sample (#3227 D20).
+    """
+    from .hosted_files import public_origin
+
+    return (public_origin() or SAMPLE_ORIGIN) + "/"
 
 
 def sample_render(
-    value, *, parish, campaign, confirmation=False, receipt_block=None, banner=""
+    value,
+    *,
+    parish,
+    campaign,
+    confirmation=False,
+    receipt_block=None,
+    banner="",
+    mark=False,
 ):
     """Never look up a real Family or generate a live code/link for a sample preview.
 
     Parish and campaign values are the configured ones; parish contact fields
-    that are not configured, and every Family value, are fictional samples.
+    that are not configured, and every Family value, are fictional samples;
+    the sign-in address is this site's own once set (sample_generic_family_url).
     ``banner`` is the server-built campaign banner (#248, see sample_banner),
     placed first in the HTML exactly as the real Family render places it.
+
+    ``mark`` is for a sample drawn on an Admin page only, never one that is
+    sent (#3227 D19): each value filled in for each Family (and each parish
+    contact detail that is only a sample) is wrapped in ``<mark title>`` in
+    the HTML and the subject (``marked_subject``, HTML), and ``marked`` says
+    whether any was. The plain text is never marked.
     """
-    result = _sample_render(
-        value,
-        parish=parish,
-        campaign=campaign,
-        confirmation=confirmation,
-        receipt_block=receipt_block,
-    )
+    options = {
+        "parish": parish,
+        "campaign": campaign,
+        "confirmation": confirmation,
+        "receipt_block": receipt_block,
+    }
+    result = _sample_render(value, **options)
+    if result is not None and mark:
+        result = _marked_sample(value, result, options)
     if result is not None and banner:
         result = result | {"html": banner + result["html"]}
     return result
+
+
+def _marked_sample(value, plain, options):
+    """``plain`` with its sample values marked, from a render with sentinels.
+
+    The values are rendered and sanitized bracketed by private-use
+    characters, which _apply_marks turns into ``<mark>`` in text and removes
+    from attributes. The marked HTML must equal ``plain`` once its marks are
+    removed, so marking can never change what the sample says or links to;
+    if it would (or the bracketed render is refused), the sample is drawn
+    unmarked instead. A sample that already holds a bracket character (a
+    template or configured value can) is drawn unmarked without trying.
+
+    ``marks`` names the legend's parts the marks need (``_mark_groups``):
+    "family", "address" (or "sample_address" while the site's own address
+    is not set) and "parish".
+    """
+    marked = {
+        "html": plain["html"],
+        "marked_subject": None,
+        "marked": False,
+        "marks": frozenset(),
+    }
+    if _MARK_ANY.search(plain["html"] + (plain.get("subject") or "")):
+        return plain | marked
+    try:
+        bracketed = _sample_render(value, **options, brackets=True)
+    except ValueError:
+        bracketed = None
+    if bracketed is not None:
+        html = _apply_marks(bracketed["html"])
+        if _MARK_TAG.sub("", html) == plain["html"]:
+            marked["html"] = html
+        subject = bracketed.get("subject")
+        if subject is not None and plain.get("subject") is not None:
+            subject = _apply_marks(escape(subject))
+            if _MARK_TAG.sub("", subject) == escape(plain["subject"]):
+                marked["marked_subject"] = subject
+    marks = _mark_groups(marked["html"], marked["marked_subject"])
+    if "address" in marks and sample_generic_family_url() == SAMPLE_ORIGIN + "/":
+        marks = marks - {"address"} | {"sample_address"}
+    return plain | marked | {"marked": bool(marks), "marks": marks}
+
+
+def _mark_open(opener):
+    """The ``<mark title>`` opening tag for the value bracketed by ``opener``."""
+    key = _MARK_KEYS[ord(opener) - 0xE100]
+    return f'<mark title="{escape(str(MARK_TITLES[key]), quote=True)}">'
+
+
+def _mark_groups(*texts):
+    """Which legend parts (``_MARK_GROUPS``) the marks in ``texts`` need.
+
+    Read back from each mark's fixed title, so the legend names only what
+    the page actually marks (#3227 review): a confirmation has no code or
+    link, and a parish detail that is set is not marked.
+    """
+    groups = {
+        _mark_open(opener): _MARK_GROUPS.get(key, "family")
+        for key, opener in _MARK_OPENERS.items()
+    }
+    return frozenset(
+        groups[tag]
+        for text in texts
+        if text
+        for tag in re.findall(r'<mark title="[^"]*">', text)
+    )
+
+
+def _mark_text(text, *, strip=False):
+    """Each bracketed value in ``text`` as a ``<mark>``, or unbracketed."""
+    if strip:
+        return _MARK_ANY.sub("", text)
+    marked = _MARK_SPAN.sub(
+        lambda match: f"{_mark_open(match[1])}{match[2]}</mark>", text
+    )
+    return _MARK_ANY.sub("", marked)
+
+
+def _apply_marks(html):
+    """Turn bracketed values in sanitized HTML into marks (#3227 D19).
+
+    Text between tags gets a ``<mark title>`` per value. Inside a tag the
+    brackets are only removed, since a mark cannot sit in an attribute; a
+    link whose address (``href``, no other attribute) held a value has its
+    whole text marked instead (titled by its address's value), and the
+    values inside it are not marked again, since marks do not nest.
+    """
+    parts, position, link = [], 0, False
+    for match in _TAG.finditer(html):
+        parts.append(_mark_text(html[position : match.start()], strip=link))
+        raw, position = match[0], match.end()
+        tag = _MARK_ANY.sub("", raw)
+        address = _HREF.search(raw) if raw.startswith("<a ") and not link else None
+        opener = address and _MARK_OPEN.search(address[1])
+        if opener:
+            parts.append(tag + _mark_open(opener[0]))
+            link = True
+        elif tag == "</a>" and link:
+            parts.append("</mark></a>")
+            link = False
+        else:
+            parts.append(tag)
+    parts.append(_mark_text(html[position:], strip=link))
+    return "".join(parts)
 
 
 def sample_banner(campaign, slot, *, show=None):
@@ -572,12 +765,53 @@ def sample_banner(campaign, slot, *, show=None):
     return email_banner(image, campaign["name"])
 
 
-def _sample_render(value, *, parish, campaign, confirmation=False, receipt_block=None):
+def counts_now(*values):
+    """Whether a sample of any of these texts shows the count now (#3261).
+
+    Its page then says so (``content-sample-count.html``), since every other
+    sample value is made up or the campaign's own. A value may be None.
+    """
+    return any(
+        names_placeholder(
+            "families_responded", value["subject"], value["html"], value["text"]
+        )
+        for value in values
+        if value is not None
+    )
+
+
+def sample_responded(value):
+    """``{{ families_responded }}`` in a sample: the count now (#3261).
+
+    The one sample value read from the campaign's Families, because it is a
+    total that names nobody. It is read only for an email that uses it, so
+    any other sample costs no query. A saved or reviewed text names its
+    campaign, as text; any other is the current campaign's.
+    """
+    if not counts_now(value):
+        return "0"
+    from parishkit.stewardship.reports.responded import responded_now
+
+    owner = value.get("campaign_id")
+    return number(responded_now(None if owner is None else UUID(str(owner))))
+
+
+def _sample_render(
+    value,
+    *,
+    parish,
+    campaign,
+    confirmation=False,
+    receipt_block=None,
+    brackets=False,
+):
     """The fictional sample itself, before any campaign banner.
 
     A page that is exactly an earlier default whose old text no longer fits
     the Family form draws today's default, as Families see it (#2998,
     ``drawn_values``): every Admin preview, review and history sample.
+    ``brackets`` wraps each value _marked_sample marks in its private-use
+    brackets.
     """
     value = drawn_values(value)
     confirmation = confirmation or (
@@ -607,6 +841,7 @@ def _sample_render(value, *, parish, campaign, confirmation=False, receipt_block
         if campaign["financial"]
         else "",
         **SAMPLE_FAMILY,
+        "generic_family_url": sample_generic_family_url(),
         "pronoun": "We",
         "financial_period": (
             parish_date(date.fromisoformat(campaign["financial"]["start"]))
@@ -615,8 +850,29 @@ def _sample_render(value, *, parish, campaign, confirmation=False, receipt_block
             if campaign["financial"]
             else "Sample commitment period"
         ),
+        "families_responded": sample_responded(value),
     }
     assert set(substitutions) == PLACEHOLDERS
+    if brackets:
+        # The parish contact details the parish has not set are samples too;
+        # online giving falls back to the website first.
+        unset = {
+            name
+            for name, key in (
+                ("parish_website", "website"),
+                ("parish_phone", "phone"),
+                ("parish_email", "email"),
+            )
+            if not parish.get(key)
+        }
+        if not parish.get("online_giving_url") and not parish.get("website"):
+            unset.add("online_giving_url")
+        for name in substitutions:
+            key = "parish" if name in _PARISH_SAMPLES else name
+            if key in _MARK_OPENERS and (key != "parish" or name in unset):
+                substitutions[name] = (
+                    _MARK_OPENERS[key] + substitutions[name] + _MARK_CLOSE
+                )
     from .hosted_file_content import links_for
     from .hosted_files import public_origin
 

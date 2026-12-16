@@ -179,6 +179,18 @@ SYNC_DOCS = ("docs/specs/sync/*", "docs/plans/sync/*", "docs/guides/sync-*")
 # none of Stewardship's groups. Not in OWNED, like SYNC_DOCS: product_of
 # and affects stay as they were, so release evidence is unchanged.
 COMMIT_CHECK = ("tools/ci/commitlint/*",)
+# What a Release Please pull request changes besides its changelog under
+# docs/ (#3241): its record of the released versions, and each product's
+# version file. validate's tests/test_release_please.py holds them to
+# nothing but version numbers, so such a change runs no heavy job of either
+# product (quality_paths.RELEASE_FILES, which tests hold equal), and release
+# evidence from before it still counts (release_evidence.py's ignorable()).
+# Exact paths, never patterns: this list is part of the evidence rule.
+RELEASE_FILES = (
+    ".release-please-manifest.json",
+    "src/parishkit/stewardship/version.py",
+    "src/parishkit/sync/version.py",
+)
 # Sync's host tooling (#2225): run on the host as zipapps under the host's
 # own Python, never by Sync's web application. Its changes run Sync's
 # tests. No browser root lies here, so host Python reaches the browser
@@ -481,9 +493,10 @@ def sync_needs(path, reachable):
     Documentation no Sync test reads never runs them (#2665); shared
     non-Python files (data, templates) and other infrastructure always do,
     since Sync's run is a short step, so doubt costs little. The commit
-    message check's files (COMMIT_CHECK) never run them either.
+    message check's files (COMMIT_CHECK) and Release Please's (RELEASE_FILES)
+    never run them either.
     """
-    if sync_docs_safe(path) or matches(path, COMMIT_CHECK):
+    if sync_docs_safe(path) or matches(path, COMMIT_CHECK) or path in RELEASE_FILES:
         return False
     kind = product_of(path)
     if kind == "shared" and path.endswith(".py"):
@@ -513,11 +526,13 @@ def sync_browser_needs(path, closure):
     root, so the closure holds one only once the browser jobs import it).
     Any other path does unless it is the other product's, documentation
     (nothing under docs/ reaches a browser), a non-Python file of Sync's
-    host tooling, an image-only input or the commit message check's
-    (COMMIT_CHECK). Callers also require ``sync``.
+    host tooling, an image-only input, the commit message check's
+    (COMMIT_CHECK) or Release Please's (RELEASE_FILES). Callers also
+    require ``sync``.
     """
     if (
-        product_of(path) == "stewardship"
+        path in RELEASE_FILES
+        or product_of(path) == "stewardship"
         or path.startswith("docs/")
         or sync_docs_safe(path)
         or matches(path, SYNC_IMAGE_INPUTS)
@@ -536,8 +551,10 @@ def sync_image_needs(path, rules):
     the host command from (SYNC_HOST_IMAGE), and anything else the image
     ships (``rules`` from image_rules) but the host tooling's tests, which
     nothing in the image runs (#2665 narrows #2209's "anything it ships"
-    there).
+    there), and Release Please's files (RELEASE_FILES).
     """
+    if path in RELEASE_FILES:
+        return False
     if matches(path, SYNC_IMAGE_INPUTS) or matches(path, SYNC_HOST_IMAGE):
         return True
     return image_ships(path, rules) and not matches(path, SYNC_HOST)
@@ -581,7 +598,11 @@ def decide_paths(paths, root, stewardship_groups=None, workflow_base=None):
         if stewardship
         else dict.fromkeys(GROUPS, False)
     )
-    decision["stewardship"] = bool(stewardship)
+    # Any version file, Sync's too, needs the validate steps, whose
+    # tests/test_release_please.py is all that checks it (RELEASE_FILES).
+    decision["stewardship"] = bool(stewardship) or any(
+        path in RELEASE_FILES for path in paths
+    )
     # Parsing modules takes a moment; only shared Python needs the closure.
     reachable = frozenset()
     if any(product_of(p) == "shared" and p.endswith(".py") for p in paths):

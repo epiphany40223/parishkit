@@ -650,7 +650,6 @@ BASELINE_CASE_SECONDS = {
     "[historical]": 13,
     "test_reference_volume_preserves_latest_pledges_and_first_responses[current]": 12,
     "test_release_refuses_a_tree_that_needs_an_earlier_release": 16,
-    "test_release_refuses_a_chosen_commit_before_the_previous_release": 16,
     "test_stewardship_python_starts_no_ssh": 16,
     "test_only_the_gateway_builds_the_put_session_and_only_the_worker_writes": 15,
     "test_share_wording_beyond_a_spreadsheet_cell_continues_in_later_rows": 15,

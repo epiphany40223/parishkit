@@ -24,6 +24,7 @@ from django.views.decorators.http import require_http_methods
 from parishkit.stewardship.accounts import role_refusal
 from parishkit.stewardship.accounts.assisted_entry import campaign_refusal
 from parishkit.stewardship.accounts.authentication import denial, runtime
+from parishkit.stewardship.accounts.campaign_family_test import pick_reasons
 from parishkit.stewardship.accounts.cryptography import CryptographicError
 from parishkit.stewardship.accounts.family_authentication import (
     runtime as family_runtime,
@@ -488,8 +489,8 @@ def directory(request, campaign_id):
             finish(False)
 
 
-# The header box's answer, and the Add answer of Send this email to chosen
-# Families' own box (#531), which asks for it with ``pick=1``.
+# The header box's answer, and the Add answer of Try this email as real
+# Families' own Add a Family box (#531), which asks for it with ``pick=1``.
 FIND_TEMPLATE = "stewardship/find-family-results.html"
 PICK_TEMPLATE = "stewardship/find-family-pick-results.html"
 
@@ -518,10 +519,11 @@ def find_family(request, campaign_id):
     refusal's typed JSON, whose sentence and fix the script shows, so a
     signed-in reader is never told to sign in again (#2189).
 
-    Send this email to chosen Families posts here too, from its own Find a
-    Family to add box (#531), with one more field, ``pick=1``: the same
-    search answers with Add buttons that put a Family's DUID in that page's
-    list instead of Timeline links (``PICK_TEMPLATE``).
+    Try this email as real Families posts here too, from its own Add a
+    Family box (#531), with one more field, ``pick=1``: the same search
+    answers with Add buttons that put a Family's DUID in that page's list
+    instead of Timeline links (``PICK_TEMPLATE``), and a Family that can't
+    be tried says why instead of offering Add (#3227 D8).
     """
     finish, handed_off = None, False
     try:
@@ -578,6 +580,14 @@ def find_family(request, campaign_id):
             nonlocal count, total
             found = find_families(campaign_id, query)
             count, total = len(found["rows"]), found["total"]
+            if pick:
+                # Add only for a Family that can be tried now; the rest say
+                # why not (#3227 D8). Send checks again.
+                reasons = pick_reasons(
+                    campaign_id, [row["family_duid"] for row in found["rows"]]
+                )
+                for row in found["rows"]:
+                    row["reason"] = reasons[row["family_duid"]]
             context = found | {
                 "campaign_id": campaign_id,
                 "directory_url": reverse("admin:family_directory"),

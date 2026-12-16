@@ -110,10 +110,10 @@ def lock(field, reason):
     through its form. A field whose long help already moved into a tip gets
     the reason first in that tip; any other gets a tip of its own, keeping
     its short help visible. A field drawn by its own template is only
-    disabled. Campaign settings (#1119) and Share options
-    on a locked campaign (#1569) lock their fields this way (ui-conventions:
-    a setting that can't change stays in place, disabled, with the reason in
-    its tip).
+    disabled. Campaign settings (#1119) locks its fields this way
+    (ui-conventions: a setting that can't change stays in place, disabled,
+    with the reason in its tip). Share options, whose rows would each repeat
+    one tip, describes its locked fields by the page's one notice (#2995).
     """
     field.disabled = True
     # A ruled field's group template draws a tip too (see ``add``).

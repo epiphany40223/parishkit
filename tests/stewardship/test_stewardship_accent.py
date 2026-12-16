@@ -264,7 +264,8 @@ def test_the_admin_sheet_keeps_no_copy_of_the_shared_shell():
         ".js-required .page { color: red; }",
         # The four rules shell.css now holds, copied back.
         ".brand-name { overflow-wrap: anywhere; }",
-        ".nav > ul + .nav-group { margin-top: var(--s4); }",
+        ".nav > ul + .nav-group { margin-top: var(--s3); }",
+        ".nav-group:has(> .nav-heading) { border: 0; }",
         '.nav a[aria-current="true"] { font-weight: 600; }',
         ".account > .account-signout:first-child { margin-inline-start: 0; }",
     ],

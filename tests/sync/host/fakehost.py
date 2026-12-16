@@ -11,7 +11,7 @@ Fake programs arrive with the flows that first run them (Podman,
 ``fakepodman``, with the host command; getent and systemctl,
 ``fakegetent`` and ``fakesystemctl``, with the installer; apt-get and
 dpkg-query, ``fakeapt``, with its packages; curl, ``fakecurl``, with
-downloads); a call of a
+downloads; cosign, ``fakecosign``, with its checks); a call of a
 program with no fake fails the test, so the fakes are the only programs
 a tier L test reaches. ``run`` checks each call as the real host does
 (``oneoff.check``) before answering it. A test checks that it has every
@@ -29,6 +29,7 @@ from parishkit.sync.host.durable import Durable
 from parishkit.sync.host.supervise import PROMPT_LIMIT, question
 
 from .fakeapt import FakeApt
+from .fakecosign import FakeCosign
 from .fakecurl import FakeCurl
 from .fakefs import Clock, FakeFilesystem, Tokens
 from .fakegetent import FakeGetent
@@ -80,14 +81,15 @@ def socket_line(family, port, state="0A", at=0):
 HARNESS_ONLY = frozenset(
     {
         *("plant", "plant_dir", "plant_fifo", "plant_link", "grow", "place"),
+        "place_dir",
         *("read", "names", "stat", "snapshot", "reboots", "root"),
         *("operations", "operation_names", "failures", "cut", "cut_at", "short"),
         *("locks", "uid", "wall"),
-        *("process", "podman", "programs", "calls", "curl"),
+        *("process", "podman", "programs", "calls", "curl", "cosign"),
         *("architecture", "getent", "systemctl", "listeners", "tables", "swap"),
         "apt",
         *("mount", "space"),
-        *("answers", "asked"),
+        *("answers", "asked", "executed"),
     }
 )
 
@@ -111,19 +113,22 @@ class FakeHost(FakeFilesystem):
     raises; ``asked`` lists each question, its text and its limit.
     ``programs`` maps each program's path to its fake (``podman``,
     ``getent``, ``systemctl``, ``apt`` for apt-get and dpkg-query,
-    every package Sync needs installed, and ``curl``), and ``calls`` lists
-    every call ``run``
-    was given. A reboot (``reboots``) gives new FakeHosts with the same
-    user ID and the wall clock's reading, as a real host's wall clock does
-    not go back across a reboot; the monotonic clock, the tokens and the
+    every package Sync needs installed, ``curl`` and ``cosign``), and
+    ``calls`` lists every call ``run`` was given. A call run through a
+    descriptor it holds (``Call.program_fd``) must name the path that
+    descriptor was opened by, and ``executed`` gives a fake the bytes
+    it runs: the file open there, as the kernel runs it.
+
+    A reboot (``reboots``) gives new FakeHosts with the same user ID and
+    the wall clock's reading, as a real host's wall clock does not go
+    back across a reboot; the monotonic clock, the tokens and the
     programs start again (accounts are not modelled across one: no flow
-    makes any yet). Podman's containers, images and volumes are kept, as a
-    real host keeps them in ``/var/lib/containers``: an image pulled stays
-    pulled, and dpkg's packages stay installed; a container stays, even
-    one whose ``--rm`` never ran (its
-    client was killed), but none runs, as Podman marks each Exited at
-    boot. So a flow that must refuse a leftover one-off after a crash
-    still finds it.
+    makes any yet). Podman's containers, images and volumes are kept, as
+    a real host keeps them in ``/var/lib/containers``: an image pulled
+    stays pulled, and dpkg's packages stay installed; a container stays,
+    even one whose ``--rm`` never ran (its client was killed), but none
+    runs, as Podman marks each Exited at boot. So a flow that must refuse
+    a leftover one-off after a crash still finds it.
     """
 
     def __init__(self, uid=0):
@@ -144,6 +149,7 @@ class FakeHost(FakeFilesystem):
         self.systemctl = FakeSystemctl()
         self.apt = FakeApt()
         self.curl = FakeCurl(self.place)
+        self.cosign = FakeCosign(self.stat, self.place, self.place_dir, self.executed)
         self.programs = {
             str(paths.PODMAN): self.podman,
             str(paths.GETENT): self.getent,
@@ -151,6 +157,7 @@ class FakeHost(FakeFilesystem):
             str(paths.APT_GET): self.apt,
             str(paths.DPKG_QUERY): self.apt,
             str(paths.CURL): self.curl,
+            str(paths.COSIGN): self.cosign,
         }
         self.calls = []
 
@@ -228,20 +235,42 @@ class FakeHost(FakeFilesystem):
     def run(self, call):
         """Answer a call with its program's fake, after the real host's
         check: a held call's program is the one after its holder's
-        arguments. A program with no fake fails the test, and so does a
-        held call whose lock descriptors are not open lock files: the real
-        spawn could not pass them to its holder (EBADF)."""
+        arguments. Its descriptors are looked at before the call is
+        noted, as the real spawn takes them before anything runs: a held
+        call's lock descriptors must be open lock files, and a held
+        program's descriptor must be open (EBADF otherwise, as the spawn
+        would fail). The fake models a held program only through a
+        descriptor open for reading, of the path ``argv[0]`` names; any
+        other (a directory's, one open for writing, another file's)
+        fails the test, as does a program with no fake."""
         oneoff.check(call)
         for fd in call.locks:
             self._handle(fd, "lock")
-        self.calls.append(call)
         argv = oneoff.program(call)
-        fake = self.programs.get(argv[0])
+        program = argv[0]
+        if call.program_fd is not None:
+            _, how, _, opened = self._handle(call.program_fd)
+            if (how, opened) != ("read", program):
+                raise AssertionError(
+                    f"the fake host does not model {program} run through a "
+                    f"descriptor of {opened} open for {how}"
+                )
+        self.calls.append(call)
+        fake = self.programs.get(program)
         if fake is None:
             raise AssertionError(
-                f"{argv[0]} has no fake: a tier L test runs no program"
+                f"{program} has no fake: a tier L test runs no program"
             )
         return fake(argv, call)
+
+    def executed(self, call):
+        """The bytes ``call`` runs, for its fake: the file its held
+        descriptor is open on, or the one its program's path names now
+        (None if none is there)."""
+        if call.program_fd is not None:
+            return self._handle(call.program_fd, "read")[0].content
+        found = self._lookup(oneoff.program(call)[0])
+        return found.content if found is not None and found.kind == "file" else None
 
     def durable(self, stop=None):
         """``durable`` over this host, with its tokens and clock, and

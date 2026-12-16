@@ -50,7 +50,8 @@
 // unavailable control's tip at once, even while the control keeps focus; a
 // cut-short name's tip hides HIDE_GRACE after the pointer leaves it.
 // Keyboard: focus shows it at once. Escape hides it without moving focus or
-// the pointer (WCAG 1.4.13).
+// the pointer (WCAG 1.4.13). With the Help panel open that Escape is the
+// tip's alone, and the next one closes the panel (#3202).
 // Touch: a tap shows it at once, in tapped mode: a tapped tip ignores the
 // pointer, so the next tap anywhere, even on a control under the tip, both
 // hides it and acts on whatever was tapped. Only a tap or Escape hides a
@@ -147,15 +148,33 @@
   // resize, since a fixed tip stays put.
   const place = () => {
     const box = shown.getBoundingClientRect();
+    // Not under a scrollbar or its reserved gutter, which innerWidth, and
+    // clientWidth for a gutter alone, count (as toggletip.js measures it).
+    // The stylesheet's widest tip counts them too (100vw), so in a narrow
+    // window the tip is also made to fit what is left.
+    const root = document.documentElement;
+    const room = Math.min(root.clientWidth, root.offsetWidth);
+    shownTip.style.maxWidth = "";
+    if (shownTip.offsetWidth > room - 2 * GAP) shownTip.style.maxWidth = `${room - 2 * GAP}px`;
     const width = shownTip.offsetWidth;
     const height = shownTip.offsetHeight;
     const above = box.top - height - GAP;
     const below = box.bottom + GAP;
-    let left = Math.max(GAP, Math.min(box.left, window.innerWidth - GAP - width));
+    let farthest = room - GAP - width;
+    // With the Help panel open, a page control's tip beside it keeps clear
+    // of the panel too, which would draw over it (z-index) and leave a reason
+    // nobody can read, and an Escape spent on it (takesEscape). The panel's
+    // own controls, and any control under or right of its edge, are as before.
+    const panel = document.querySelector(".help-panel:not([hidden])");
+    if (panel && !panel.contains(shown)) {
+      const edge = panel.getBoundingClientRect().left;
+      if (edge > box.left) farthest = Math.min(farthest, edge - GAP - width);
+    }
+    let left = Math.max(GAP, Math.min(box.left, farthest));
     let top;
     if (!beside(shown)) {
       top = below + height > window.innerHeight - GAP ? above : below;
-    } else if (box.right + GAP + width <= window.innerWidth - GAP) {
+    } else if (box.right + GAP <= farthest) {
       left = box.right + GAP;
       top = box.top + (box.height - height) / 2;
     } else {
@@ -284,11 +303,23 @@
     event.preventDefault();
     if (control !== shown) show(control, lastPointer === "touch");
   });
+  // Whether hiding the tip is all that an Escape pressed on ``target`` does:
+  // while a tip shows with the Help panel open, whose script (help.js, heard
+  // last) leaves alone an Escape another handler used. With no panel open, or
+  // in a modal dialog the panel does not stand in, the key does the rest of
+  // its work too, such as closing that dialog.
+  const takesEscape = (target) => {
+    const panel = document.querySelector(".help-panel:not([hidden])");
+    const dialog = target.closest?.("dialog:modal");
+    return Boolean(panel && shownTip?.getClientRects().length) && (!dialog || dialog.contains(panel));
+  };
   // A key press means the keyboard is in use (see lastPointer). This runs
   // before the click that Enter or Space sends.
   document.addEventListener("keydown", (event) => {
     lastPointer = "keyboard";
-    if (event.key === "Escape") hide();
+    if (event.key !== "Escape") return;
+    if (takesEscape(event.target)) event.preventDefault();
+    hide();
   });
   // Moving a mouse or pen ends touched; a finger's drag sets it.
   document.addEventListener("pointermove", (event) => {

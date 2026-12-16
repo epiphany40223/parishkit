@@ -156,7 +156,7 @@ decides by a page's base template:
 - **The Pages and emails pages keep the email as it is read.** On the
   converted base, Pages and emails, the page and email editor with its
   review, Content history and its earlier versions, Preview and test
-  email and Send to chosen Families
+  email and Try this email as real Families
   ([#2773](https://github.com/epiphany40223/parishkit/issues/2773)) draw
   every email sample in the light scheme whatever the page's, as the
   [colour scheme](../ui-conventions/spec.md#colour-scheme) rule says (a
@@ -183,6 +183,15 @@ decides by a page's base template:
   the other, under a heading with both sort controls, a long
   Administrator address or session label is cut short, whole in its
   title, as on Users, and How it ended wraps between words.
+- **Share options is a table editor**
+  ([#2995](https://github.com/epiphany40223/parishkit/issues/2995)): one row
+  an option, its column headings saying who reads each label, and its rows
+  stacked under their own labels where its panel is narrower than 50rem (a
+  container query, since the sidebar takes part of the window). It is the first user of the
+  family's [reordering](../../ui-conventions/spec.md#controls-and-saving)
+  (UI-R-019). Under the form, What Families will see draws the options at
+  the [size of Family pages](#size-of-family-pages). What both hold is in the
+  [admin portal spec](../admin-portal/spec.md#campaign-configuration).
 - **Share options, Campaign images and the WorkGroup keep their reviews
   and fixed slots.** On the converted base, Share options, Campaign
   images and the No-reminders WorkGroup
@@ -665,7 +674,11 @@ Questions use the same family components as the parts it shows.
   match. A glossary term's link to a term the search hides ends the search.
 - **A topic's link to a page** is greyed out, with the menu's reason, while
   the menu greys that page out
-  ([navigation rule 6](../ui-conventions/spec.md#navigation-rules)).
+  ([navigation rule 6](../ui-conventions/spec.md#navigation-rules)), on the
+  topic's own page and in the help panel alike
+  ([#3202](https://github.com/epiphany40223/parishkit/issues/3202)). The
+  panel shows the menu's state of the moment it read the topic, as the page
+  beside it shows that of its own load.
 - **A topic's address is its file name,** and stays. One the reader's role may
   not read is refused as
   [a page the role may not open](../ui-conventions/spec.md#pages-the-role-may-not-open);
@@ -835,7 +848,10 @@ recommended answer to each question:
 
 Family and public pages use the family's comfortable size
 ([UI-V-004](../../ui-conventions/spec.md#density)). Admin pages use the
-standard size.
+standard size, except inside What Families will see on
+[Share options](../admin-portal/spec.md#campaign-configuration), which shows
+part of a Family page
+([#2995](https://github.com/epiphany40223/parishkit/issues/2995)).
 
 ## Colour scheme of Family pages
 
@@ -1145,8 +1161,10 @@ tips and dialogs are the decision toggles' own.
 - **One word at every state.** Accept, Edit, Ignore, Withdraw, Handled,
   and Entered for Entered by hand, whose full name stays in its accessible
   name and tip and on the bulk bar. A census New Member's Member DUID
-  correction is Fix ID (Add ID when the mark names none), no wider than
-  Entered, so a row gaining it once marked never widens the Actions column.
+  correction is Fix DUID (Add DUID when the mark names none). A New
+  Member's row keeps the room for the wider of the two before it is marked,
+  so gaining the button never widens the Actions column
+  ([#3262](https://github.com/epiphany40223/parishkit/issues/3262)).
   Only the colours change with a decision: the
   decision or mark in force is filled (accepted and marked in the accent,
   Ignored in the muted ink), so nothing moves. The accessible name holds

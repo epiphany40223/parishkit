@@ -206,8 +206,10 @@ def test_the_live_page_edits_only_short_labels(auth_service, google):
     assert page.status_code == 200
     text = page.content.decode()
     assert "Admin tables and charts show them, and Families always see" in text
-    assert "placeholders inside double braces" not in text
-    assert re.search(r'<input type="text" name="options-0-label"[^>]* disabled', text)
+    assert "Words that fill themselves in" not in text
+    assert re.search(r'<textarea name="options-0-label"[^>]* disabled', text)
+    assert re.search(r'<select name="options-0-ORDER"[^>]* disabled', text)
+    assert "data-reorder-handle" not in text
     short = re.search(r'<input type="text" name="options-0-short_label"[^>]*>', text)
     assert short and "disabled" not in short.group(0)
     # No blank row to add an option in.

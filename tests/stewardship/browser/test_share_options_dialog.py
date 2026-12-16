@@ -7,7 +7,8 @@ applied list and a fresh blank row, and the status line under the form says
 what was applied, with no reload and no jump to the top. A row's error stays
 on the form; any other refusal shows in the dialog. Pages and POST answers
 are ``settings_components``' (``SHARE`` and the names after it); a route
-answers each Review POST.
+answers each Review POST. The table editor's own behaviour (moving, adding
+and deleting rows) is test_share_options_table.py's.
 """
 
 import json
@@ -44,6 +45,19 @@ def watch(page):
     return failures
 
 
+def toggle_delete(page, index):
+    """Press the Delete, or Undo, of the option posted as ``index``."""
+    page.locator("[data-share-row]").filter(
+        has=page.locator(f"#id_options-{index}-label")
+    ).locator("[data-share-delete]").click()
+
+
+def add_option(page):
+    """Press Add an option; returns the new row's focused full label box."""
+    page.get_by_role("button", name="Add an option").click()
+    return page.locator("textarea:focus")
+
+
 def dialog_of(page):
     """The review dialog, once it is open."""
     dialog = page.get_by_role("dialog", name="Save the share options?")
@@ -75,13 +89,13 @@ def test_a_change_is_reviewed_and_applied_in_the_dialog(page, component_origin):
     lines = dialog.locator("#share-review-summary li")
     assert lines.count() == 1
     text = lines.first.inner_text()
-    assert text.startswith("Label: ") and text.endswith(" Renamed option")
+    assert text.startswith("Full label: ") and text.endswith(" Renamed option")
     assert "→" in text
     assert dialog.get_by_role("heading").count() == 1
     assert dialog.locator("ol").count() == 0
     assert dialog.get_attribute("aria-describedby") == "share-review-summary"
     expect(dialog).to_have_accessible_description(
-        re.compile(r"^Label: .+ ?, becomes Renamed option$")
+        re.compile(r"^Full label: .+ ?, becomes Renamed option$")
     )
     assert len(reviews) == 1 and "options-0-label=Renamed+option" in reviews[0]
     places = [page.evaluate(PLACE, id) for id in ("settings-form", "share-outcome")]
@@ -105,8 +119,8 @@ def test_a_change_is_reviewed_and_applied_in_the_dialog(page, component_origin):
 
 
 def test_review_waits_for_a_change(page, component_origin):
-    """A renamed label, a deletion or a new row in the blank last row makes
-    Review available, undoing each makes it unavailable again, and a restore
+    """A renamed label, a deletion or a new row with text in it makes Review
+    available, undoing each makes it unavailable again, and a restore
     is noticed on pageshow (#921). The status line under the form never
     moves."""
     page.goto(component_origin + SHARE)
@@ -119,22 +133,22 @@ def test_review_waits_for_a_change(page, component_origin):
     expect_review(page, enabled=True, hint=OPTION_HINT, name="Save")
     label.fill(saved)
     expect_review(page, enabled=False, hint=OPTION_HINT, name="Save")
-    delete = page.locator("#id_options-0-DELETE")
-    delete.check()
+    toggle_delete(page, 0)
     expect_review(page, enabled=True, hint=OPTION_HINT, name="Save")
-    delete.uncheck()
+    toggle_delete(page, 0)
     expect_review(page, enabled=False, hint=OPTION_HINT, name="Save")
-    total = int(page.locator("[name=options-TOTAL_FORMS]").input_value())
-    blank = page.locator(f"#id_options-{total - 1}-label")
+    assert page.evaluate(below) == before
+    label.evaluate("field => { field.value = 'Restored label'; }")
+    page.evaluate(RESTORE)
+    expect_review(page, enabled=True, hint=OPTION_HINT, name="Save")
+    label.fill(saved)
+    blank = add_option(page)
     assert blank.input_value() == ""
+    expect_review(page, enabled=False, hint=OPTION_HINT, name="Save")
     blank.fill("A new option")
     expect_review(page, enabled=True, hint=OPTION_HINT, name="Save")
     blank.fill("")
     expect_review(page, enabled=False, hint=OPTION_HINT, name="Save")
-    label.evaluate("field => { field.value = 'Restored label'; }")
-    page.evaluate(RESTORE)
-    expect_review(page, enabled=True, hint=OPTION_HINT, name="Save")
-    assert page.evaluate(below) == before
 
 
 def test_a_refused_row_is_marked_and_keeps_the_dialog_shut(page, component_origin):
@@ -198,15 +212,13 @@ def test_review_is_unavailable_after_applying_a_row_change(
     page, component_origin, edit
 ):
     """Applying a new row or a deletion redraws Share options with the
-    applied list and a fresh blank row; that redrawn list is the saved one,
-    so Save is unavailable (#921)."""
+    applied list; that redrawn list is the saved one, so Save is unavailable (#921)."""
     answer_reviews(page, component_origin, SHARE_REVIEW, address=SHARE)
     page.goto(component_origin + SHARE)
     if edit == "add":
-        total = int(page.locator("[name=options-TOTAL_FORMS]").input_value())
-        page.locator(f"#id_options-{total - 1}-label").fill("A new option")
+        add_option(page).fill("A new option")
     else:
-        page.locator("#id_options-1-DELETE").check()
+        toggle_delete(page, 1)
     page.get_by_role("button", name="Save", exact=True).click()
     dialog = dialog_of(page)
     dialog.get_by_role("button", name="Apply").click()
@@ -261,19 +273,18 @@ def test_a_refused_apply_shows_in_the_dialog(page, component_origin):
 
 
 def test_the_short_label_is_offered_and_greys_with_delete(page, component_origin):
-    """Each option has a Short label field (#1569) with its help, limited to
-    12 characters; changing it makes Save available, and ticking the row's
-    Delete greys it in place without moving anything below."""
+    """Each option has a Short label field (#1569) described by its column's
+    heading; changing it makes Save available, and the row's Delete greys it
+    in place without moving anything below."""
     from playwright.sync_api import expect
 
     page.goto(component_origin + SHARE)
     failures = watch(page)
     short = page.locator("#id_options-0-short_label")
     assert short.input_value() == "Bank check"
-    assert short.get_attribute("maxlength") == "12"
-    expect(short).to_have_accessible_name(re.compile(r"^Short label"))
+    expect(short).to_have_accessible_name("Short label (option 1)")
     expect(short).to_have_accessible_description(
-        re.compile(r"Families still see the full label\.")
+        "For Admin tables and charts. Up to 12 characters."
     )
     expect_review(page, enabled=False, hint=OPTION_HINT, name="Save")
     short.fill("Check")
@@ -281,9 +292,9 @@ def test_the_short_label_is_offered_and_greys_with_delete(page, component_origin
     short.fill("Bank check")
     expect_review(page, enabled=False, hint=OPTION_HINT, name="Save")
     places = [page.evaluate(PLACE, id) for id in ("settings-form", "share-outcome")]
-    page.locator("#id_options-0-DELETE").check()
+    toggle_delete(page, 0)
     expect(short).to_be_disabled()
-    page.locator("#id_options-0-DELETE").uncheck()
+    toggle_delete(page, 0)
     expect(short).to_be_enabled()
     assert same_place(
         [page.evaluate(PLACE, id) for id in ("settings-form", "share-outcome")],
@@ -294,9 +305,10 @@ def test_the_short_label_is_offered_and_greys_with_delete(page, component_origin
 
 def test_a_locked_campaign_edits_only_the_short_labels(page, component_origin):
     """On a locked campaign (#1569) every field but each short label is
-    disabled with the reason in its tip, there is no blank row, the page
-    says why and leaves out the placeholders paragraph, and changing a
-    short label makes Save available."""
+    unavailable where it stands, as are Delete and Add an option (#2995),
+    each described by the page's one notice; there is no drag handle and no
+    list of words that fill themselves in, and changing a short label makes
+    Save available."""
     from playwright.sync_api import expect
 
     from .settings_components import SHARE_LIVE
@@ -312,15 +324,18 @@ def test_a_locked_campaign_edits_only_the_short_labels(page, component_origin):
         expect(page.locator(f"#id_options-{index}-short_label")).to_be_enabled()
     reason = "This campaign is locked, so only the short labels can change."
     assert page.locator("p", has_text=reason).count() == 1
-    assert page.get_by_text("placeholders inside double braces").count() == 0
-    # A locked field's "i" tip says why, as on Campaign settings.
-    label = page.locator("#id_options-0-label")
-    expect(label).to_have_accessible_description(re.compile(re.escape(reason)))
-    tip = page.locator("#id_options-0-label_tip")
-    page.locator("[aria-controls=id_options-0-label_tip]").click()
-    expect(tip).to_be_visible()
-    assert tip.inner_text() == reason
-    page.keyboard.press("Escape")
+    assert page.get_by_text("Words that fill themselves in").count() == 0
+    assert page.locator("[data-reorder-handle]").count() == 0
+    says_why = re.compile(re.escape(reason))
+    expect(page.locator("#id_options-0-label")).to_have_accessible_description(says_why)
+    # Delete and Add an option stay reachable, say why and do nothing.
+    for name in ("Delete Bank check", "Add an option"):
+        button = page.get_by_role("button", name=name)
+        expect(button).to_have_attribute("aria-disabled", "true")
+        expect(button).to_have_accessible_description(says_why)
+        button.click(force=True)
+    assert page.locator(".share-row").count() == 7
+    assert page.locator(".share-row.is-removed").count() == 0
     hint = "Change a short label to save it."
     expect_review(page, enabled=False, hint=hint, name="Save")
     page.locator("#id_options-0-short_label").fill("Check")
@@ -415,18 +430,18 @@ def test_a_repeated_short_label_is_marked_in_place_and_holds_save(
 
 
 def test_deleting_one_of_the_options_resolves_the_repeat(page, component_origin):
-    """A deleted option's short label no longer counts: ticking its Delete
-    takes the marks off and gives Save back; unticking brings them back."""
+    """A deleted option's short label no longer counts: its Delete takes the
+    marks off and gives Save back; Undo brings them back."""
     page.goto(component_origin + SHARE)
     failures = watch(page)
     save = page.get_by_role("button", name="Save", exact=True)
     short_box(page, 1).fill("Bank check")
     short_box(page, 1).press("Tab")
     assert_repeated(page, [0, 1])
-    page.locator("#id_options-0-DELETE").check()
-    assert_repeated(page, [1], marked=False)
+    toggle_delete(page, 0)
+    assert_repeated(page, [0, 1], marked=False)
     assert save.is_enabled()
-    page.locator("#id_options-0-DELETE").uncheck()
+    toggle_delete(page, 0)
     assert_repeated(page, [0, 1])
     assert save.is_disabled()
     assert not failures

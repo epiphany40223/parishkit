@@ -22,7 +22,9 @@
  * (private windows, blocked site data): every access is guarded and the
  * groups then simply start open. Collapsing moves nothing above the
  * group and leaves its button where it was, even in a menu scrolled to its
- * end (UI-R-011).
+ * end (UI-R-011); so does opening a group while another is still collapsed.
+ * The room this takes below the menu is never negative and is gone once the
+ * menu is long enough without it.
  *
  * Load it without defer, right after the navigation, so the remembered
  * groups are set once the menu is parsed and before the page content is,
@@ -129,8 +131,12 @@
       // macOS, leave focus where it was.
       var held = !open && list.contains(document.activeElement);
       var top = button.getBoundingClientRect().top;
+      var menu = scroller(nav); // Found now: shorter, it may not scroll.
+      var at = menu.scrollTop;
       if (open) {
-        room.set(0); // The group grows back; the added room is not needed.
+        // Start from none: what is still needed is worked out again below,
+        // after the group has grown back, so none is left over.
+        room.set(0);
       }
       show(button, list, open);
       if (held) {
@@ -138,12 +144,14 @@
       }
       // A menu scrolled to its end would be pulled back by the browser
       // when it gets shorter, moving the button just pressed down under
-      // the pointer (UI-R-011). Room below the menu, as much as the button
-      // moved, lets it scroll back to where it was, before any paint.
-      var moved = button.getBoundingClientRect().top - top;
-      if (!open && moved > 0.5) {
-        room.set(room.px + moved);
-        scroller(nav).scrollTop += moved;
+      // the pointer (UI-R-011). Room below the menu lets it scroll back to
+      // where it was, before any paint. Opening a group can do the same:
+      // the room dropped above may still be needed by other collapsed
+      // groups, so it is fitted again, and is left empty once the menu is
+      // long enough without it.
+      if (button.getBoundingClientRect().top - top > 0.5) {
+        room.fit(menu, at);
+        menu.scrollTop = at;
       }
       save(key, id, !open);
     });
@@ -158,6 +166,20 @@
       set: function (px) {
         room.px = px;
         nav.style.marginBottom = px ? px + "px" : "";
+      },
+      /** Just enough room for ``menu`` to scroll to ``at``. How far the
+          button moved is not enough when the shorter menu fits its
+          scroller: the shell stretches the navigation there, and that slack
+          takes up room first. So add more than can be needed, which leaves
+          no slack, and take back what the menu's height then shows to be
+          too much (less a pixel: scrollHeight is a whole number). Never
+          less than none: a button that moved down because focus scrolled
+          its heading into view (not because the menu got shorter) leaves
+          a menu that is long enough, and "too much" is then more than the
+          room. */
+      fit: function (menu, at) {
+        room.set(room.px + at + menu.clientHeight);
+        room.set(Math.max(0, room.px - (menu.scrollHeight - menu.clientHeight - at - 1)));
       },
     };
     return room;

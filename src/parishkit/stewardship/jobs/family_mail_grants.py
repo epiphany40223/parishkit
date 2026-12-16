@@ -23,6 +23,12 @@ def add_family_mail_grants(tables, columns, *, worker):
         "stewardship_outbox_event",
     ):
         tables.setdefault(table, set()).update({"SELECT", "INSERT"})
+    # {{ families_responded }} (#3261) counts the Families that were in the
+    # campaign at a send's one instant (reports.responded): the history's
+    # eligibility flag, beside the columns planning already reads.
+    columns.setdefault("stewardship_family_eligibility", {}).setdefault(
+        "SELECT", set()
+    ).update({"family_id", "family_version", "created_at", "portal_eligible"})
     columns.setdefault("stewardship_family_token", {}).setdefault(
         "SELECT", set()
     ).update({"id", "family_id", "campaign_id", "generation_id", "destroyed_at"})

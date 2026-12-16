@@ -36,7 +36,6 @@ from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from parishkit import __version__
 from parishkit.child_start import start_child
 from parishkit.config import ConfigError
 
@@ -57,6 +56,7 @@ from .runtime_paths import (
     explicit_path,
     private_directory,
 )
+from .version import VERSION
 
 # The specification's window: a successful backup is required every 24 hours,
 # and the offline upgrade commands accept one no older than that.
@@ -754,7 +754,7 @@ def run_backup(configuration, *, record, migrations, recipient=None):
     check, check_code = key_check(recipient)
     manifest = {
         "version": 1,
-        "application_version": __version__,
+        "application_version": VERSION,
         # What a restore needs (#608): the image this set was taken under and
         # the migrations its database had applied. Sets from earlier
         # releases lack both keys; restore-check then reads the dump.
@@ -798,7 +798,7 @@ def run_backup(configuration, *, record, migrations, recipient=None):
         files_bytes=files_bytes,
         manifest_digest=hashlib.sha256(encoded).hexdigest(),
         recipient_fingerprint=recipient.fingerprint,
-        application_version=__version__,
+        application_version=VERSION,
     )
     _prune(backups, datetime.now(UTC))
     return manifest

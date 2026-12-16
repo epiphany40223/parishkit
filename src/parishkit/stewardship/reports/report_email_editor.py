@@ -49,7 +49,11 @@ from parishkit.stewardship.campaigns.report_values import (
 )
 from parishkit.stewardship.wall_clock import WEEKDAYS
 from parishkit.stewardship.web.admin_forms import AdminForm
-from parishkit.stewardship.web.content import prepare_content
+from parishkit.stewardship.web.content import (
+    SEND_ONLY_MESSAGE,
+    names_placeholder,
+    prepare_content,
+)
 from parishkit.stewardship.web.dates import UnknownZone
 from parishkit.stewardship.web.time_entry_fields import FlexibleTimeField
 
@@ -861,6 +865,31 @@ PART_PROBLEMS = {
 }
 
 
+def _send_only_problems(values):
+    """The fields that use an invitation's or reminder's own placeholder.
+
+    ``families_responded`` (#3261) is listed for those emails only, so its
+    refusal names it at the field that uses it, in the content editors' words,
+    instead of CONTENT_REFUSED. Plain text generated from the HTML repeats the
+    HTML's use, so a use in both is said once, at the HTML.
+    """
+    uses = [
+        field
+        for key, field in (
+            ("subject", "subject"),
+            ("intro_html", "html"),
+            ("intro_text", "text"),
+        )
+        if type(values.get(key)) is str
+        and names_placeholder("families_responded", values[key])
+    ]
+    return [
+        (field, ValidationError(SEND_ONLY_MESSAGE, code="send_only_placeholder"))
+        for field in uses
+        if field != "text" or "html" not in uses
+    ]
+
+
 def name_taken(name, others):
     """The refusal of a name another report of the campaign has, or None.
 
@@ -897,6 +926,10 @@ def value_problems(values, *, saved, others, users, campaign, now, sent):
     for part in refused:
         if part == "recipients" and problems:
             continue  # Already named by the recipient check.
+        send_only = _send_only_problems(values) if part == "content" else []
+        if send_only:
+            problems += send_only
+            continue
         field, message, code = PART_PROBLEMS[part]
         problems.append((field, ValidationError(message, code=code)))
     # A taken name is named with every other problem (#1964).
