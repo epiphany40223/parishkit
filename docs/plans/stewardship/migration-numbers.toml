@@ -194,3 +194,9 @@ number = 244
 issue = 3281
 branch = "pr/withdrawn-after-entered"
 status = "reserved"
+
+[[reservation]]
+number = 245
+issue = 3292
+branch = "pr/withdrawn-reports"
+status = "reserved"

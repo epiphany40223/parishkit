@@ -346,7 +346,7 @@ table .nowrap, table td.numeric { white-space: nowrap; }
 .cell-clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: break-word; min-width: 14rem; max-width: 18rem; }
 .cell-with-badge { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .4rem; }
 .cell-with-badge > .cell-clamp { flex: 0 1 auto; }
-.cell-with-badge > .status-badge { flex: none; white-space: normal; }
+.cell-with-badge > .status-badge { flex: none; max-width: 100%; white-space: normal; }
 
 /* The selection bar (table-selection.html): it never changes size as rows
    are ticked (UI-R-011, #563, #879): the count reserves "100 selected",

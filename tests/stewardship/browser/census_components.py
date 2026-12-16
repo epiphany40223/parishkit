@@ -128,6 +128,10 @@ MEMBER_ENTERED_NO_DUID = "/census-changes-member-entered-no-duid"
 # that read the entered value and after one that read the Family's; a home
 # address the same; and a Member's prefix over a change the parish added.
 TAKEN_BACK = "/census-changes-taken-back"
+# Reports about a Member taken back after Staff entered them (#3292): a death with
+# its date, the entered changes and those To review, before a refresh; a death a
+# refresh has read; a move; and a New Member.
+REPORTS_BACK = "/census-changes-reports-back"
 # The current Testing rehearsal's changes (#3151), for an Administrator:
 # listed read-only under the shared notice, with the export and Update
 # ParishSoft unavailable, each saying why.
@@ -338,6 +342,56 @@ def components(context, admin):
             )
         ]
 
+    def reports_back_rows():
+        """``REPORTS_BACK``'s rows, shaped as ``census_rows`` shapes them."""
+        person = {"first_name": "Added", "last_name": "Example", "suffix": "Jr."}
+        day = "2026-08-01"
+
+        def report(index, field, value, *, entered=False, status="current", read=False):
+            """Row ``index``: the report's entered change, or the one that takes
+            ``value`` back, with the Member's ``status`` now."""
+            new = field == "new_member"
+            nothing = None if field in ("death_date", "new_member") else False
+            return row(index) | {
+                "id": f"r{index}",
+                "entity_kind": "proposed_member" if new else "member",
+                "entity_key": "a-local-id" if new else "101",
+                "field": field,
+                "handling": "manual",
+                "family_duid": 1001,
+                "family_name": "Family 01",
+                "member_name": None if new else "Member 01",
+                "member_status": None if new else status,
+                "baseline_available": not new,
+                "baseline_value": nothing,
+                "submitted_value": value if entered else nothing,
+                "current_available": not new,
+                "current_value": nothing,
+                "decision": "approved" if entered else "unreviewed",
+                "execution": "resolved_external" if entered else "pending",
+                "version": 3 if entered else 1,
+                "replaced": entered,
+                "withdrawn_entered": entered,
+                "taken_change": None if entered else "entered",
+                "taken_addition": None,
+                "taken_value": None if entered else value,
+                "refreshed_since": read,
+            }
+
+        return [
+            shape(found)
+            for found in (
+                report(0, "deceased_status", True, entered=True),
+                report(1, "deceased_status", True),
+                report(2, "death_date", day, entered=True),
+                report(3, "death_date", day),
+                report(4, "deceased_status", True, status="deceased", read=True),
+                report(5, "moved_household", True),
+                report(6, "moved_household", True, read=True),
+                report(7, "new_member", person),
+            )
+        ]
+
     def page(
         paging,
         notice=None,
@@ -451,5 +505,6 @@ def components(context, admin):
         # The page's default two-stage choice, empty (#2331).
         "/census-changes-none-open": page(size, rows=0, stage="to_review_conflict"),
         TAKEN_BACK: page(size, shown=taken_back_rows()),
+        REPORTS_BACK: page(size, shown=reports_back_rows()),
         TESTING: page(size, testing=True),
     }

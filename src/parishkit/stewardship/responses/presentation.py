@@ -177,7 +177,13 @@ def form_presentation(form):
                 "relationship": relationships.get(identifier),
                 "display_name": f"{first} {last}".strip(),
                 "request": _terminal_presentation(
-                    identifier, indexed, proposals, carried
+                    identifier,
+                    indexed,
+                    proposals,
+                    carried,
+                    census_prior.answers["members"].get(str(identifier))
+                    if census_prior
+                    else None,
                 )
                 if census
                 else None,
@@ -295,14 +301,23 @@ def _service_presentation(ministries, prior):
     return result
 
 
-def _terminal_presentation(identifier, indexed, proposals, carried=frozenset()):
+def _terminal_presentation(
+    identifier, indexed, proposals, carried=frozenset(), answered=None
+):
     """Expose only effective terminal choices, not hidden source or Admin edits.
 
     An entered terminal request is no longer presented, except on a
     reviewed form, which shows it in its state until it is Confirmed
     (``carried``: the census items that form shows carried forward).
+    ``answered`` is the Family's last census answer for the Member. A Member who
+    was reported moved, then deceased, has both while the move is entered and
+    not yet read by a refresh: the form shows the one the Family gave last
+    (#3292).
     """
-    for name in ("moved_household", "deceased_status"):
+    for name in sorted(
+        ("moved_household", "deceased_status"),
+        key=lambda name: name not in (answered or {}),
+    ):
         key = ("member", str(identifier), name)
         proposal = proposals.get(key)
         if (
@@ -330,6 +345,8 @@ def _proposed_presentation(prior):
         if entity == "proposed_member"
         and name == "new_member"
         and row.execution not in RESOLVED_EXECUTIONS | {"cancelled", "superseded"}
+        # Not one that says the Family took its New Member back (#3292).
+        and row.submitted_value is not None
     )
 
 

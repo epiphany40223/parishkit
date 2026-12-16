@@ -108,6 +108,45 @@ The row you marked before stays at Entered by hand with the same line. Leave it
 as it is. For a change the parish added, both lines say “Turned down by the
 Family after it was entered”.
 
+## When a Family takes back a move, a death or a New Member {#taken-back-report}
+
+A report can be a mistake, such as the wrong person marked as having died. If
+the Family corrects its form after you entered the report, a new row comes back
+to **To review** with the same line. **What changed** on that row ends with
+“(taken back by the Family)”, or “(removed by the Family)” for a New Member.
+
+Please look at these rows soon, so that nobody is treated as having died, or
+moved away, by mistake.
+
+Choose **Accept**, put ParishSoft right as below, and then choose **Entered by
+hand**.
+
+- “No longer in this household”: make the Member active in this Family again.
+- “Deceased”: mark the Member as living again. Check the date of death too.
+- “Death date”: remove the date. The Member may still have died. The Member's
+  tab on the [Family's page](help:timeline) is marked as deceased if the
+  Family's last answers say so.
+- “New Member”: remove the person you added. Ignore any Ministry request from
+  that person too. The row asks for no Member DUID. No refresh confirms it, so it
+  stays at Entered by hand.
+
+If you aren't sure, call the Family before you change anything. If the report
+was right after all, choose **Ignore**: ParishSoft then stays as it is.
+
+A Family that reports a move and then a death has not taken the move back. A row
+that asked you to undo the move goes to History by itself. Enter the death. If
+you ignore the death instead, or the Family takes it back, check that ParishSoft
+doesn't still show the Member as moved out.
+
+A Family can't always take a report back on its form. Once a
+[ParishSoft refresh](help:glossary#parishsoft-refresh) has read a move or a
+death, the form leaves that Member out. It leaves out a New Member from the
+moment you enter them until a refresh lists them.
+
+The Family may then write to you in its message, or call. Put ParishSoft right
+in the same way. There is no new row to mark. After the next refresh the form
+shows a Member you put back, and no longer shows a New Member you removed.
+
 ## Changes sent automatically {#automatic}
 
 Some accepted changes wait at **Ready to update** instead. These are Members'

@@ -664,6 +664,12 @@ def added(**values):
     )
 
 
+def test_a_death_date_staff_add_is_not_called_taken_back():
+    """An added change has no Family's answer, which is not a report taken
+    back (#3292): it is named as its field, for Staff to enter."""
+    assert added(field="death_date", value='"2054-08-01"')["label"] == "Death date"
+
+
 def test_an_entered_addition_is_undone_back_to_enter_by_hand():
     """Not entered yet (Back to review) on an entered addition undoes the
     mark (#1840, #2041): its icon is named so, asks for a note and says

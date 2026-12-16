@@ -1868,7 +1868,10 @@ different answer replaces it
 creates a By hand record only when it takes back a value entered there since
 ParishSoft was read
 ([Taken back after it was entered](../review-pipeline/spec.md#taken-back-after-it-was-entered)),
-or turns down a change the parish added. A Family response never
+or turns down a change the parish added. A report about a Member that the
+response leaves out creates one, with No or no value, only when it takes back an
+entered report
+([Reports taken back after they were entered](../review-pipeline/spec.md#reports-taken-back-after-they-were-entered)). A Family response never
 resolves a census change upstream.
 
 A Member the Family added on the form has only the form's local UUID, and

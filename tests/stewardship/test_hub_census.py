@@ -454,6 +454,40 @@ def test_an_added_member_entered_by_hand_is_not_a_second_joined_tab():
     ]
 
 
+def test_an_added_member_taken_back_keeps_a_tab_for_its_change():
+    """#3292: the response no longer names Zed, whom staff had entered, so the
+    tab holds only the change to decide, named from the Family's last answer."""
+    answers = {
+        "family": ANSWERS["family"],
+        "members": {"3": member("Ann", "Adams")},
+        "proposed_members": {},
+    }
+    back = change("proposed_member", ZED, "new_member", None)
+    back["person"] = member("Zed", "Adams")
+    census = shape(answers, NAMES, [back])
+    zed = census.members[1]
+    assert (zed.label, zed.mark, zed.entity) == (
+        "Adams, Zed",
+        "removed",
+        ("proposed_member", ZED),
+    )
+    assert zed.addition.stage_label == "To review" and not zed.rows
+    panel = render("member-2", census).split('id="family-tabs-panel-member-2"')[1]
+    assert "Removing this Member:" in panel and "Adding this Member:" not in panel
+    assert "then removed them from its form" in panel
+    assert "answers for this Member" not in panel and "No changes:" not in panel
+    # ParishSoft lists the person staff added, until staff remove them: that is no
+    # Member who joined after the Family answered.
+    roster = [("77", "Zed", "Adams", "Child", None)]
+    listed = shape(answers, NAMES, [back], roster, {ZED: 77})
+    assert [item.mark for item in listed.members] == ["", "removed"]
+    other = shape(answers, NAMES, [back], roster, {ZED: 78})
+    assert [item.mark for item in other.members] == ["", "joined", "removed"]
+    # Withdrawn before anyone entered them, they have no tab, as before.
+    gone = back | {"submitted_value": member("Zed", "Adams"), "execution": "cancelled"}
+    assert len(shape(answers, NAMES, [gone]).members) == 1
+
+
 def test_with_no_response_the_roster_tabs_are_unchanged(monkeypatch):
     """#2319 leaves the hub of a Family with no response, and of a response
     from before census, as it was: the read reads the response then the

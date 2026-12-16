@@ -269,6 +269,14 @@ def load_form(harness):
     return response.json()["form"]
 
 
+def revisit(harness):
+    """Use the still-valid campaign credential for a new authenticated session."""
+    harness.client, result = login(harness.code)
+    assert result.status_code == 302
+    harness.request = result.wsgi_request
+    return load_form(harness)
+
+
 def answers_for(form):
     """Construct the complete declared aggregate exactly as the in-memory UI does."""
     return {

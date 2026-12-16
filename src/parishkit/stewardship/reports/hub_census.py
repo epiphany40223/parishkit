@@ -39,7 +39,7 @@ from parishkit.stewardship.source.source_status import (
     NOT_IN_PARISHSOFT,
 )
 
-from .census_changes import LABELS, display, family_answer
+from .census_changes import LABELS, change_label, display, family_answer
 from .response_metrics import ResponseScope
 
 # The request fields that survive a later response which no longer shows
@@ -57,6 +57,11 @@ MARKS = {
     "entered": (
         _("New Member"),
         _("Added by the Family; Staff entered them in ParishSoft by hand."),
+    ),
+    # A Member the Family added and took back after that (#3292).
+    "removed": (
+        _("New Member"),
+        _("The Family added this person, then removed them from its form."),
     ),
     "moved": (
         _("No longer in this household"),
@@ -123,14 +128,25 @@ MARKS = {
 # on their earlier response (``effective._shown_still_answered``): an
 # Ignored one shown as the baseline whatever the answer, any other only
 # while the answer is the value shown. Report-only rows belong to other
-# streams. Takes %(family)s, %(campaign)s, %(response_mode)s and %(epoch)s
+# streams. ``person`` is the Family's last answer for a New Member it has since
+# taken back (#3292), whose change holds none: its tab is named from it. Takes
+# %(family)s, %(campaign)s, %(response_mode)s and %(epoch)s
 # (``scope_values``), %(submission)s (a UUID) and %(terminal)s
 # (``TERMINAL``, a list).
 PROPOSALS = """
 SELECT DISTINCT ON (p.entity_kind, p.entity_key, p.field)
     p.id::text, p.entity_kind, p.entity_key, p.field, p.baseline_available,
     p.baseline_value::text, p.submitted_value::text, p.admin_value_set,
-    p.admin_value::text, p.handling, p.decision, p.execution
+    p.admin_value::text, p.handling, p.decision, p.execution,
+    CASE WHEN p.entity_kind='proposed_member' AND p.submitted_value IS NULL THEN (
+        SELECT (o.answers->'proposed_members'->p.entity_key)::text
+        FROM stewardship_submission o
+        WHERE o.family_id=s.family_id AND o.campaign_id=s.campaign_id
+            AND o.mode=s.mode
+            AND o.rehearsal_epoch_id IS NOT DISTINCT FROM s.rehearsal_epoch_id
+            AND o.family_version<s.family_version
+            AND jsonb_exists(o.answers->'proposed_members', p.entity_key)
+        ORDER BY o.family_version DESC LIMIT 1) END AS person
 FROM stewardship_proposed_change p
 JOIN stewardship_submission s ON s.id=p.submission_id
 WHERE s.family_id=%(family)s AND s.campaign_id=%(campaign)s
@@ -193,11 +209,12 @@ SELECT m.source_key, p.canonical::jsonb->>'firstName',
 # ``ROSTER``'s rows as a JSON array by DUID, read in the same statement so
 # the page's statement count holds (#2319),
 # then, as a JSON object, the ParishSoft Member DUID by local id that
-# each of the response's added Members' latest resolution named when staff
+# each added Member's latest resolution named when staff
 # marked it Entered by hand (``census_changes``' latest mark, #1749), so the
 # roster Member it names is not shown a second time (#2321). The New Member
 # change read is the one ``PROPOSALS`` keeps: the response's own, else the
-# newest. Takes %(family)s, %(campaign)s, %(response_mode)s and %(epoch)s.
+# newest, passing over one that took the Member back (#3292), which names no
+# DUID. Takes %(family)s, %(campaign)s, %(response_mode)s and %(epoch)s.
 SUBMISSION = f"""
 SELECT s.id,
     jsonb_build_object('family', s.answers->'family',
@@ -242,7 +259,7 @@ SELECT s.id,
             AND p.entity_kind='proposed_member'
             AND p.field='new_member'
             AND p.execution NOT IN ('cancelled','superseded')
-            AND jsonb_exists(s.answers->'proposed_members', p.entity_key)
+            AND p.submitted_value IS NOT NULL
         ORDER BY p.entity_key, r.id=s.id DESC, r.family_version DESC
      ) e
      WHERE e.action='entered' AND e.member_duid IS NOT NULL)
@@ -267,8 +284,9 @@ COLUMNS = (
     "handling",
     "decision",
     "execution",
+    "person",
 )
-JSON_COLUMNS = ("baseline_value", "submitted_value", "admin_value")
+JSON_COLUMNS = ("baseline_value", "submitted_value", "admin_value", "person")
 
 
 @dataclass(frozen=True)
@@ -572,7 +590,7 @@ def placed(row):
 def changed_row(row, placement):
     """A field with a change in force, worded as Census changes words it."""
     return FieldRow(
-        label=LABELS.get(row["field"], row["field"]),
+        label=change_label(row["entity_kind"], row["field"], row["submitted_value"]),
         answer=family_answer(row),
         changed=True,
         baseline=display(row["baseline_value"]) if row["baseline_available"] else "",
@@ -615,7 +633,8 @@ def shape(answers, names, rows, roster=(), entered=None, *, census=True):
     ``entered`` maps an added Member's local id to the ParishSoft Member DUID
     staff marked it Entered by hand with: the roster Member it names is that
     addition, so it gets no Joined tab, and the New Member tab is marked
-    ``entered`` with that ID.
+    ``entered`` with that ID. One the Family has since taken back (#3292) gets
+    none either: the Family did add them.
     Member tabs are numbered (``member-1``, ...) so no Member identifier
     enters the address: the response's Members by DUID, then the joined and
     rejoined ones, then the missing ones, then the added ones by name. They
@@ -652,11 +671,18 @@ def shape(answers, names, rows, roster=(), entered=None, *, census=True):
     # name, then those only earlier requests keep.
     kept = {key for kind, key in changes if kind == "member"} - set(members)
     current = {key: record for key, *record in roster}
+    # New Members the Family took back after staff entered them (#3292): the
+    # response no longer names them, and their change waits for review.
+    removed = {
+        key: mine["new_member"]
+        for (kind, key), mine in changes.items()
+        if kind == "proposed_member" and key not in proposed and "new_member" in mine
+    }
     # Added Members whose Entered-by-hand Member DUID the roster now lists.
     entered = {
         local: str(duid)
         for local, duid in (entered or {}).items()
-        if local in proposed and str(duid) in current
+        if (local in proposed or local in removed) and str(duid) in current
     }
     claimed = set(entered.values())
     # A current Member the response does not name, when the response gives
@@ -721,6 +747,15 @@ def shape(answers, names, rows, roster=(), entered=None, *, census=True):
                 "addition": addition,
                 "entity": ("proposed_member", key),
                 "member_id": entered.get(key, ""),
+            }
+        )
+    for key, (row, placement) in removed.items():
+        added.append(
+            {
+                "label": member_label(row.get("person"), None),
+                "mark": "removed",
+                "addition": changed_row(row, placement),
+                "entity": ("proposed_member", key),
             }
         )
     subjects += sorted(added, key=lambda item: item["label"].casefold())

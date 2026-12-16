@@ -102,6 +102,7 @@ from .census_changes import (
     OPEN_STAGES,
     REOPENED,
     STAGES,
+    change_label,
 )
 
 # The census stream's identity columns, in the shared column order (UX
@@ -277,8 +278,13 @@ def _source_note(row):
 
 def _new_member(row):
     """Whether ``row`` is a New Member, whose Entered by hand asks for the
-    Member's ParishSoft Member DUID (#1749)."""
-    return row["entity_kind"] == "proposed_member" and row["field"] == "new_member"
+    Member's ParishSoft Member DUID (#1749). Not one the Family took back
+    (#3292): there is no Member to look for."""
+    return (
+        row["entity_kind"] == "proposed_member"
+        and row["field"] == "new_member"
+        and row["submitted_value"] is not None
+    )
 
 
 def _correctable(row):
@@ -311,6 +317,14 @@ def _entered_template(row):
     return CORRECT_TEMPLATE if _correctable(row) else MEMBER_TEMPLATE
 
 
+def _name(row):
+    """The row as its buttons and dialogs name it: what changed, and whose. A New
+    Member the Family took back (#3292) is named once, after what happened."""
+    if row["entity_kind"] == "proposed_member" and not _new_member(row):
+        return f"{row['label']}{row['who'].removeprefix('New Member')}"
+    return f"{row['label']} for {row['who']}"
+
+
 def worklist_rows(rows):
     """The review worklist's rows for one page of shaped census rows.
 
@@ -335,7 +349,7 @@ def worklist_rows(rows):
             row
             | {
                 "id": str(row["id"]),
-                "name": f"{row['label']} for {row['who']}",
+                "name": _name(row),
                 "by_hand": not row["automatic"],
                 "withheld": _withheld(row),
                 "family": _family(row),
@@ -673,7 +687,7 @@ def notice_name(proposal):
         if proposal.entity_kind == "proposed_member"
         else f"Member DUID {proposal.entity_key}"
     )
-    label = LABELS.get(proposal.field, proposal.field)
+    label = change_label(proposal.entity_kind, proposal.field, proposal.submitted_value)
     return f"{label} for {who} in Family DUID {proposal.submission.family.family_duid}"
 
 

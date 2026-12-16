@@ -593,7 +593,9 @@ state at submit. The rules apply in order:
    list (also when ParishSoft already holds its earlier answer: withdrawn,
    never Confirmed, [#1895](https://github.com/epiphany40223/parishkit/issues/1895)); a census item already Entered by hand or Updated stays in
    history, and the answer that sets it back is a change To review of its own
-   ([Taken back after it was entered](#taken-back-after-it-was-entered)). An
+   ([Taken back after it was entered](#taken-back-after-it-was-entered)). So is
+   the absence of an entered
+   [report about a Member](#reports-taken-back-after-they-were-entered). An
    item added by the parish is never withdrawn by the Family
    ([Ministry changes added by the parish](#what-the-reviewed-form-shows)).
 4. **New** (an item with no version in force: none before, or only
@@ -707,10 +709,10 @@ A change the parish added and entered is turned down in the same way
 say "Turned down by the Family after it was entered", since the change was
 never the Family's.
 
-Not covered: a move, a death, a death date and a New Member. A form that takes
-one of these back sends no answer for it, so there is nothing to compare, and
-an entered one is confirmed as before. The mailing address has no ParishSoft
-value to equal. A Member field ParishSoft had no value for is covered, but the
+A move, a death, a death date and a New Member have a rule of their own
+([Reports taken back after they were entered](#reports-taken-back-after-they-were-entered)):
+a form that takes one of these back sends no answer for it. Not covered: the
+mailing address has no ParishSoft value to equal. A Member field ParishSoft had no value for is covered, but the
 same blank sent again after a refresh has read the entered value is recorded
 as an ordinary removal To review, which replaces the first row. A value a
 refresh read is forgotten once a later refresh stores another one on the same
@@ -729,6 +731,106 @@ Rejected: putting the entered change itself back To review, which would give a
 final change two meanings (entered for the old answer, undecided for the new
 one) in every count, guard and undo; and a note on the entered change alone,
 which nobody looking at To review would see.
+
+### Reports taken back after they were entered
+
+A Member moved out of the household, a Member deceased, a death date and a New
+Member are *reports*: the form gives one or says nothing
+([#3292](https://github.com/epiphany40223/parishkit/issues/3292)). Taking one
+back therefore leaves no answer, and before that issue an entered one was
+confirmed by the next refresh. A Member wrongly recorded as deceased, and put
+right by the Family the same day, is the worst case.
+
+| | Moved | Deceased | Death date | New Member |
+| --- | --- | --- | --- | --- |
+| The form sends | `moved_household: true` alone | `deceased_status: true` with the date or none | `death_date`, inside the death | the person's details, under a key the form made |
+| Taken back, it sends | the Member's other fields ("still lives here") | those fields, or a move | those, or the death with a blank date | no such key |
+| The change then says | No | No | nothing | nothing |
+| Staff entered it by | making the Member inactive, or moving them to another Family | marking the Member deceased | typing the date | adding the Member |
+| A refresh then reads | the Member is gone | the Member is deceased | the date | the Member, by the DUID Staff gave |
+| The form then shows | the Member no more | the Member no more | the Member no more, if also deceased | the person as a current Member |
+
+**The rule.** A response that leaves out a report takes it back when all of these
+hold. It is then a new change To review, By hand, beside the entered one.
+
+1. **The form showed the report.** A form that did not show it says nothing by
+   leaving it out: the Member is not on the form; Staff ignored the report, so
+   the form has the Member as ParishSoft does; or the New Member was entered
+   before the form was drawn. A death date is shown only with the death. With a
+   date Staff ignored, the form shows ParishSoft's own, if it has one, and
+   blanking that one counts.
+2. **The Family says the opposite.** A move is taken back by "still lives here",
+   not by a death, which also says that the Member has left the household. A
+   death is taken back by "still lives here" or by a move.
+3. **Staff entered it and no refresh has read it.** A mark since undone counts,
+   because the report may have been entered first. The exception is a death
+   date: a Member with a date who is not marked deceased is still on the form,
+   so a date Staff entered for the Family counts also after a refresh read it,
+   while ParishSoft holds one.
+4. **It is not taken back already.** The Family's newest change of the report, or
+   a reviewer's date on it, is a report. Giving back the date ParishSoft holds
+   withdraws the change that removed it.
+
+A report that was never entered is withdrawn, as before. Giving another death
+date is an ordinary change. An open death date goes with the death it came with.
+
+**What Staff see.** Both changes, with the
+[same notes](#taken-back-after-it-was-entered) in the same places. The change
+that takes the report back is named for that wherever it is named, so that no
+row, button, dialog or Timeline line reads as the report given again: "Deceased
+(taken back by the Family)", the same after the other reports' names, and "New
+Member (removed by the Family)". The entered
+value is Yes, the date, or the New Member's name. The Family's answer reads No, a
+blank date or "Removed by the Family". The Ignore dialog says what stays: "If
+ParishSoft still shows this Member as deceased, that stays."
+
+| What happens | What follows |
+| --- | --- |
+| No refresh since, or one that started before the answer | The note. Nothing is said of ParishSoft's value |
+| A refresh reads the report | To review, with the note and ParishSoft now. The entered change is not confirmed. The Member is not on the Family's form, so the Family can say no more there, and its later responses leave the change as it is |
+| A refresh reads the Member as before | "ParishSoft already holds this value." |
+| Staff Accept it, put ParishSoft right and mark it | A refresh confirms a move, a death and a date. A New Member taken back asks for no DUID and is never confirmed: it stays at Entered by hand |
+| Staff Ignore it | The entered report stands, and the form has the Member as ParishSoft does |
+| The Family leaves its next form as drawn | No change. The form shows the Member as living here, or the death with a blank date |
+| Staff give a removed death date another date (Edit) | The Edit stands, also while the death is taken back too, whether the form was drawn before or after it. Only a form that showed the Family that date, beside the death, can take it back |
+| The Family gives the report again | An ordinary change To review, which replaces it. Taking that back makes another, while the entry is still unread |
+| Moved and entered, then deceased | No note. The death is To review, and the form shows the death. "Still lives here" then takes both back |
+| Moved, entered and taken back, then deceased | The change that took the move back is withdrawn, also when Staff had accepted it: nobody is asked to bring back a Member who has died. One that Staff ignored or entered stays. "Still lives here" then takes the move back again |
+| Deceased and entered, then moved | The death has the note; the move is an ordinary change |
+
+**When the Family cannot take it back.** Once a refresh has read a move or a
+death, the Member is not on the form. From the moment a New Member is entered,
+the form does not show them; after the next refresh it lists them as a current
+Member, whom the Family can report as moved. In each case the Family can only
+write in Additional information or call the parish, and Staff put ParishSoft
+right themselves.
+
+A change the parish added is never one of these: census Add takes a death date,
+which the form does not show.
+
+`stewardship_census_report_taken_back_v1` (frozen file 0245) is the one reading
+of the rule, used as the reading above is. The database admits the change and
+does not require it. It lets the change stay open on later responses that still
+do not give the report.
+
+Known limits. A later response whose form was drawn before the reviewed form
+shipped records nothing. A report taken back before this rule is recorded at the
+Family's next submit, if its form still shows the report. A refresh makes no
+check of an entered change once another replaced it, so a Member whom Staff put
+back, without marking the change that asked for it, can get a needless note if
+the Family reports and takes back the same thing again. When a death withdraws
+the change that took a move back, and Staff then ignore the death, no change asks
+them to undo the move; only the line on the entered move says that the Family
+withdrew it. The same is so when Staff marked that change entered and undid the
+mark before the death, and the Family then takes the death back: only the death
+comes back. Help tells Staff to check the Member in both cases. The Ministry
+requests of a New Member taken back stay To review with no note, and the
+Family's form no longer shows them: Help tells Staff to ignore them
+([#3310](https://github.com/epiphany40223/parishkit/issues/3310)).
+
+Rejected: one change for the whole Member, because Staff enter and mark the death
+and its date separately; and a note when a death follows an entered move, because
+it would ask Staff to bring back a Member who has died.
 
 ### Families see reviewed changes
 
@@ -884,7 +986,13 @@ stream, as the table above says. Notes on the table:
   differs from the rule before the reviewed form, where an entered terminal request is no
   longer presented and asking again makes a new request
   ([#1683](https://github.com/epiphany40223/parishkit/issues/1683)), because
-  the reviewed form shows the Family the carried-forward state.
+  the reviewed form shows the Family the carried-forward state. A Member
+  reported as moved, then as deceased, while the move is entered has both: the
+  form shows the one the Family gave last
+  ([#3292](https://github.com/epiphany40223/parishkit/issues/3292)). Once the
+  Family
+  [takes the report back](#reports-taken-back-after-they-were-entered), the form
+  shows the Member as living here.
 - **Cannot participate and Cannot contribute.** Unchecking either restores
   the shown values of the answers it hides, not the Family's older ones.
 - **A census change added by the parish**
@@ -1387,7 +1495,8 @@ The rules, in order:
      change does today
      ([Automatic census review](../reports/spec.md#automatic-census-review)),
      except an unedited census answer that
-     [took back an entered value](#taken-back-after-it-was-entered).
+     [took back an entered value](#taken-back-after-it-was-entered) or
+     [report](#reports-taken-back-after-they-were-entered).
      The reviewer then decides against R, and R becomes the item's new A.
      (An Updated in ParishSoft item instead goes back to To review:
      [refresh checks](#refresh-checks).)

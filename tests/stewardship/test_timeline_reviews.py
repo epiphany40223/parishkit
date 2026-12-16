@@ -20,6 +20,7 @@ from parishkit.stewardship.reports.timeline_reviews import (
     SHARE_LABELS,
     SHARE_SHORTS,
     WORDS,
+    item_words,
     requests,
     steps,
 )
@@ -670,6 +671,31 @@ def test_a_request_line_says_it_took_back_an_entered_value(taken, words):
     ((_at, what, detail),) = requests(rows, {})
     assert what == ASKED["census_asked"]
     assert detail == f"Email address for Smith, Anne{words}"
+
+
+@pytest.mark.parametrize("stream", ["census_asked", "census_review"])
+@pytest.mark.parametrize(
+    ("subject", "given", "taken_back"),
+    [
+        ("deceased_status", "Deceased", "Deceased (taken back by the Family)"),
+        ("death_date", "Death date", "Death date (taken back by the Family)"),
+        (
+            "moved_household",
+            "No longer in this household",
+            "No longer in this household (taken back by the Family)",
+        ),
+        ("new_member", "New Member", "New Member (removed by the Family)"),
+    ],
+)
+def test_every_line_of_a_report_taken_back_says_so(stream, subject, given, taken_back):
+    """#3292: the report and the change that takes it back have the same steps, so
+    the same words would read as a death entered twice."""
+    line = row(stream, "p", 0, None, actor=None) | {"subject": subject}
+    line |= {"entity_kind": "proposed_member" if subject == "new_member" else "member"}
+    joint = ": " if subject == "new_member" else " for "
+    for unreported, words in ((False, given), (True, taken_back)):
+        named = item_words(line | {"unreported": unreported}, {})
+        assert named == f"{words}{joint}Smith, Anne"
 
 
 def test_request_lines_list_the_family_then_its_members_in_household_order():
