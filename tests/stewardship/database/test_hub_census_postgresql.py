@@ -83,7 +83,7 @@ def test_fields_and_stages_follow_the_change_rows_in_force(response_service):
     assert statements == 2
     (row,) = census.family.changed
     assert row.label == "Home address" and "9 Census Way" in row.answer
-    assert row.stage_label == "To review" and row.baseline_read is False
+    assert row.stage_label == "To review" and row.baseline_read is True
     assert {item.label for item in census.family.unchanged} >= {
         "Opt out of all parish emails"
     }

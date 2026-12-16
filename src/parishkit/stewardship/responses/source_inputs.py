@@ -1,7 +1,10 @@
 """Family-scoped queries against exactly one protected source snapshot."""
 
+import json
+
 from parishkit.stewardship.source.snapshot_models import SourceSnapshot
 from parishkit.stewardship.source.version_models import (
+    SnapshotAddress,
     SnapshotContact,
     SnapshotContribution,
     SnapshotFamily,
@@ -20,6 +23,34 @@ from .financial_inputs import (
 from .inputs import FormInputsUnavailable, census_inputs
 from .ministry import InvalidMinistrySource, ministry_inputs
 from .page_content import public_content_dependencies
+
+
+def primary_addresses(snapshot_id, family_duids, corpus=None):
+    """Each Family's primary address fields in a snapshot, by DUID.
+
+    A Family the snapshot holds no address for is left out. ``corpus`` is
+    the snapshot's decoded corpus when the caller has one: it is read when it
+    carries addresses (a quick update's base does, a promotion's does not),
+    else the snapshot's rows are, in one query. Only the columns the web
+    login may read are named.
+    """
+    keys = {f"family:{duid}:primary": duid for duid in family_duids}
+    if corpus is not None and "address" in corpus:
+        found = {key: corpus["address"].get(key) for key in keys}
+    elif keys:
+        found = {
+            key: json.loads(canonical)
+            for key, canonical in SnapshotAddress.objects.filter(
+                snapshot_id=snapshot_id, source_key__in=list(keys)
+            ).values_list("source_key", "payload__canonical")
+        }
+    else:
+        found = {}
+    return {
+        keys[key]: row["fields"]
+        for key, row in found.items()
+        if row is not None and type(row.get("fields")) is dict
+    }
 
 
 def load_census_inputs(
@@ -119,6 +150,9 @@ def load_census_inputs(
             },
         },
         parish_name=parish_name,
+        address=primary_addresses(snapshot_id, [family_duid]).get(family_duid)
+        if "census" in configuration["modules"]
+        else None,
         ministries=ministries,
         financial=load_financial_inputs(
             snapshot_id,

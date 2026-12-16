@@ -176,3 +176,9 @@ number = 241
 issue = 3256
 branch = "pr/pledge-period-any"
 status = "reserved"
+
+[[reservation]]
+number = 242
+issue = 3257
+branch = "pr/home-address-prefill"
+status = "reserved"

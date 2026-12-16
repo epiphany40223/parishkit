@@ -758,6 +758,9 @@ FROZEN = {
     "0241_commitment_overlap.sql": (
         "ade4e5dd7451d521fed275167ca15c1e0755406da191948471af6f5a345a5e46"
     ),
+    "0242_home_address_prefill.sql": (
+        "0ccc3ff87496bb4285539ce5f1424d68d4ea2fad191dd9af2b21e8ccfe7eb891"
+    ),
 }
 
 

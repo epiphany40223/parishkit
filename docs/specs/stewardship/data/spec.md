@@ -1804,6 +1804,24 @@ or semantic request. It records entity type/identifier, field, baseline,
 submitted, current, Admin-edited proposed value, writability classification,
 and provenance.
 
+A home address's baseline is ParishSoft's primary address
+([#3257](https://github.com/epiphany40223/parishkit/issues/3257)), tidied as the
+[Family form](../parishioner-portal/spec.md#family-census) draws it. Its
+`country` is always `""`, since ParishSoft gives none. The census comparison
+reads an address with no country, a US region and a ZIP code as a United
+States one, so the Family's unchanged answer, which names the United States,
+equals it. Python (`responses/census.py`, `source_address`) and SQL
+(`stewardship_response_source_address_v1`, forward migration 0242) each read
+ParishSoft's record, and the derived guard refuses any other old value. A
+Family with no address record has an unavailable baseline, as every home
+address answered before 0242 does. Those keep it: a refresh stores
+ParishSoft's address beside the answer and never makes such a change a
+conflict, since nobody knows what the address was when the Family answered.
+The [refresh checks](../review-pipeline/spec.md#refresh-checks) say how an open
+home address change compares with ParishSoft's.
+A form opened before the upgrade is refused at Submit with
+`reload_required`, and the page keeps its edits on the fresh form.
+
 Decision and execution are orthogonal:
 
 - decision: `unreviewed`, `approved`, or `ignored`;
@@ -1865,7 +1883,7 @@ ParishSoft capability registry, not guessed in views. The initial registry is:
 
 | Change | Handling |
 | --- | --- |
-| Family home/mailing contact/address fields | Manual until a verified address read exists; the v2 Family contact PUT accepts them, but they cannot be read back to confirm ([Review and publication](#review-and-publication)) |
+| Family home/mailing contact/address fields | Manual: the v2 Family contact PUT accepts them, but no read returns the mailing address or says which address is the primary one (the only one read) ([Review and publication](#review-and-publication)) |
 | Member first/middle/last/nickname/maiden names | ParishSoft v2 Member contact PUT |
 | Member birth date, language | ParishSoft v2 Member contact PUT where semantically sufficient |
 | Member gender | Manual: the v2 Member contact PUT accepts a one-character `gender` but the write never changes the Member ([#1603](https://github.com/epiphany40223/parishkit/issues/1603)) |
@@ -2943,9 +2961,11 @@ through the
 [Financial stewardship detail](../reports/spec.md#financial-stewardship-detail)
 report, and Ministry rosters through the
 [Ministry follow-up](../admin-portal/spec.md#follow-up-workflows) requests.
-Family home and mailing addresses are not written until a verified
-ParishSoft address read exists, since without one publication can neither
-detect a conflict nor confirm the write; until then they are worked by
+Family home and mailing addresses are not written: no read returns the
+mailing address, and none says which address block the one it returns, the
+primary address, is
+([Family addresses](../review-pipeline/spec.md#family-addresses)), so
+publication could not confirm a write; they are worked by
 hand. Every entity written records an audit event naming the fields, never
 their values: the event's subject is the attempt's outcome row, whose
 immutable plan rows name the fields. In Testing mode publication stops after preflight and writes

@@ -223,9 +223,9 @@ def test_the_census_guard_refuses_a_refresh_resolution(response_service, monkeyp
     before = fresh(rows["first_name"])
     found = reconciliation._proposal_updates
 
-    def old(corpus, campaign_id, *, record=True):
+    def old(corpus, campaign_id, **options):
         """Today's decisions, with every open change resolved upstream."""
-        for row, current, _, decision in found(corpus, campaign_id, record=record):
+        for row, current, _, decision in found(corpus, campaign_id, **options):
             yield row, current, "resolved_upstream", decision
 
     monkeypatch.setattr(reconciliation, "_proposal_updates", old)

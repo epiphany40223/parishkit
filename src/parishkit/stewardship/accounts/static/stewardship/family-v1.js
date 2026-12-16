@@ -326,8 +326,13 @@
   function canonical(value, name) {
     if (value === undefined) return "missing";
     if (value === null || typeof value === "boolean" || typeof value === "number") return JSON.stringify(value);
-    if (typeof value === "object") return JSON.stringify(Object.keys(value).sort().map(
-      (key) => [key, canonical(value[key], key)]));
+    if (typeof value === "object") {
+      // An address compares without regard to case, as the server does, so
+      // retyping one in other capitals is no change (#3257).
+      const fold = "postal_code" in value && "line1" in value;
+      return JSON.stringify(Object.keys(value).sort().map(
+        (key) => [key, fold ? canonical(value[key], key).toLowerCase() : canonical(value[key], key)]));
+    }
     const result = value.normalize("NFC").trim();
     if (name === "annual_pledge") return String(moneyCents(result) ?? result);
     if (name.endsWith("_phone")) return JSON.stringify(phoneKey(result) || ["opaque", result]);
@@ -2714,6 +2719,9 @@
       output.textContent = definition.conflict ? "Your requested change is awaiting parish review." :
         changed ? "" : !definition.available ? "Not available in parish records." : "";
       if (changed && !definition.conflict) updated(output);
+      // ParishSoft's address lacks a part the form needs, or may not be in
+      // the United States, so its country is the Family's to choose (#3257).
+      else if (definition.incomplete && !definition.conflict) output.textContent = "Please complete this address.";
     }
     function stopMailingCopy(restore = answers.family.mailing_same_as_home) {
       // Restore before applying a newly selected conflict value. The abandoned
