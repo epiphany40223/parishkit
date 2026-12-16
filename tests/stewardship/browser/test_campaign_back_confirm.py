@@ -83,6 +83,9 @@ def test_a_changed_step_asks_and_stay_keeps_the_edit(
     page.goto(component_origin + path)
     field = page.locator("#id_options-0-label")
     field.fill("Renamed option")
+    # What Families will see redraws a frame later, and may then move Back.
+    seen = page.locator("[data-share-seen-label]")
+    visible(seen.get_by_text("Renamed option", exact=True))
     back = back_link(page)
     before = back.evaluate(
         "(node) => { const box = node.getBoundingClientRect();"
