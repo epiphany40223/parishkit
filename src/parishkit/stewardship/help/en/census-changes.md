@@ -41,6 +41,10 @@ the Reviewer's value.
 A blank Family's answer means the Family removed the value. Accept it, then
 remove the value in ParishSoft. To keep the value, choose **Ignore**.
 
+The email opt-out is about regular parish emails, such as the bulletin.
+Campaign emails still go to a Family that has opted out. Its Baseline is the
+Family's no-mail setting in ParishSoft.
+
 Moved, Deceased, the email opt-out and a New Member can't be edited. Accept
 or ignore them. [Using the review lists](help:review-lists) has notes,
 undoing and deciding several, and [what a row shows](help:review-lists#row).

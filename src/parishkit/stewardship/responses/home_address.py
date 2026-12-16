@@ -88,6 +88,23 @@ def counted_address(current, baseline, carried, mailing):
     return current
 
 
+def counted_value(field, current, baseline, carried, mailing):
+    """The value ParishSoft's counts as in a household change's merge.
+
+    The one rule for the Family fields a form reads from ParishSoft, so that
+    the refresh and the Family form call the same changes Conflicts. A home
+    address is ``counted_address``. The email opt-out (#3273) is a yes or a
+    no: with a known old value, ParishSoft's is either that one or the
+    answer, never a third. An answer from before the form read the flag has
+    no old value, so ParishSoft's other value is no evidence of a Conflict.
+    """
+    if field == "home_address":
+        return counted_address(current, baseline, carried, mailing)
+    if baseline.available or current.value == carried:
+        return current
+    return KnownValue(False)
+
+
 def mailing_answers(submissions):
     """Each response's mailing address answer, by response id, where it has one.
 

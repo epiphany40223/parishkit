@@ -22,6 +22,7 @@ from parishkit.stewardship.responses.census import (
     source_address,
 )
 from parishkit.stewardship.responses.comparison import ValueKind, canonical_value
+from parishkit.stewardship.responses.inputs import PROJECTION_VERSION
 from parishkit.stewardship.responses.models import (
     FamilyFormBaseline,
     ProposedChange,
@@ -565,11 +566,17 @@ def before_the_change(monkeypatch):
     done = []
 
     def upgrade():
-        """Install 0242 itself, then run this release's code."""
+        """Install 0242 itself and 0243 (#3273), which replaces its household
+        source, then run this release's code."""
         done.append(True)
         monkeypatch.undo()
         with transaction.atomic(), connection.cursor() as cursor:
             cursor.execute(PREFILL)
+            cursor.execute(
+                (MIGRATIONS / "0243_email_opt_out_prefill.sql").read_text(
+                    encoding="utf-8"
+                )
+            )
 
     yield upgrade
     if not done:
@@ -663,7 +670,7 @@ def test_a_form_open_across_the_upgrade_is_reloaded_and_submits(
     assert ProposedChange.objects.get().submitted_value == "Edited before"
     assert (
         FamilyFormBaseline.objects.get(pk=fresh["baseline"]).projection_version
-        == "family-inputs-v11"
+        == PROJECTION_VERSION
     )
 
 

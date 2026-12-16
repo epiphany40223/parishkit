@@ -890,7 +890,11 @@ def test_family_information_is_three_panels(page, component_origin, axe_source, 
         expect(panel).to_have_attribute("aria-labelledby", f"family-{name}-heading")
         for control in controls:
             expect(panel.locator(control)).to_have_count(1)
-    for label in ("Home address", "Mailing address", "Opt out of all parish emails"):
+    for label in (
+        "Home address",
+        "Mailing address",
+        "Opt out of regular parish emails",
+    ):
         expect(page.get_by_role("group", name=label, exact=True)).to_have_count(1)
     # The untouched recorded mailing address has no status yet; typing brings
     # its Updated mark into the line's kept room, moving nothing below it.
@@ -1045,6 +1049,86 @@ def test_a_form_open_across_the_prefill_keeps_the_typed_address(page, component_
     expect(page.get_by_role("heading", name="Thank you!", exact=True)).to_be_visible()
     sent = submissions[-1]["answers"]["family"]["home_address"]
     assert sent == address(line1="9 Elm Street")
+
+
+def opted(value):
+    """The form with ParishSoft's email opt-out drawn in it (#3273)."""
+    form = form_payload()
+    field = form["household"]["fields"][2]
+    assert field["name"] == "email_opt_out"
+    field.update(value=value, available=True)
+    return form
+
+
+@pytest.mark.parametrize("record", [True, False, None])
+def test_the_opt_out_starts_from_parishsofts(page, component_origin, record):
+    """#3273: the box shows ParishSoft's answer and says nothing while it is
+    left; changed either way it is Updated, here and on Review, and set back
+    it is not. Only a record without the flag is not available."""
+    prepare(
+        page, component_origin, form=form_payload() if record is None else opted(record)
+    )
+    box = show(page, page.locator("#family-email_opt_out"))
+    status = page.locator("#family-email_opt_out-status")
+    # The box may start ticked, so its tip speaks of a change, not a request.
+    expect(page.locator("#family-email_opt_out-tip")).to_have_text(
+        "The parish will follow up if you change this. "
+        "It does not change emails about this campaign."
+    )
+    words = "" if record is not None else "Not available in parish records."
+    expect(box).to_be_checked(checked=bool(record))
+    expect(status).to_have_text(words)
+    box.click()
+    expect(status).to_have_text("Updated from parish records")
+    box.click()
+    expect(status).to_have_text(words)
+    box.click()
+    assert review(page)
+    shown = review_value(page, "Opt out of regular parish emails")
+    has_text(shown, re.compile("^No " if record else "^Yes "))
+    has_count(shown.locator(".family-updated"), 1)
+
+
+@pytest.mark.parametrize("record", [True, False])
+def test_a_form_open_across_the_opt_out_prefill_keeps_the_tick(
+    page, component_origin, record
+):
+    """#3273: a form drawn before the upgrade is refused with reload_required.
+    A box ticked in it stays ticked: at once where ParishSoft says so too,
+    else once the Family chooses its edit; the form then submits."""
+    loads, submissions = [], []
+
+    def load(route):
+        """The form before the upgrade, then the one after it."""
+        form = opted(record) if loads else form_payload()
+        loads.append(form["baseline"])
+        route.fulfill(json={"form": form})
+
+    def submit(route):
+        """Refuse the older baseline, as the server does."""
+        body = route.request.post_data_json
+        submissions.append(body)
+        if body["baseline"] == loads[0]:
+            route.fulfill(status=409, json={"error": "reload_required"})
+        else:
+            route.fulfill(json={"accepted": True})
+
+    prepare(page, component_origin, submit=submit, load=load)
+    show(page, page.locator("#family-email_opt_out")).check()
+    review(page)
+    page.get_by_role("button", name="Submit to Sample Parish").click()
+    expect(page.locator("#family-flow-message")).to_contain_text(
+        "Your edits are preserved"
+    )
+    if not record:
+        choice = page.locator('[data-conflict="family.email_opt_out"]')
+        expect(choice).to_contain_text("Use updated records: No")
+        choice.get_by_role("radio", name="Use my edit: Yes").check()
+    expect(show(page, page.locator("#family-email_opt_out"))).to_be_checked()
+    assert review(page)
+    page.get_by_role("button", name="Submit to Sample Parish").click()
+    expect(page.get_by_role("heading", name="Thank you!", exact=True)).to_be_visible()
+    assert submissions[-1]["answers"]["family"]["email_opt_out"] is True
 
 
 def test_the_drawn_home_address_copies_to_mailing(page, component_origin):

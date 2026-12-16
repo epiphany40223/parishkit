@@ -2868,7 +2868,7 @@
       }
       if (name === "email_opt_out") {
         const id = "family-" + name;
-        tipLabel("Opt out of all parish emails", id, "The parish will follow up on this request. " +
+        tipLabel(definition.label, id, "The parish will follow up if you change this. " +
           "It does not change emails about this campaign.", group);
         // A checkbox (#2668), the toggletip's words its reason. Checked sends
         // true. Unchecked sends false, except that a parish record with no
@@ -2880,7 +2880,7 @@
         const label = row.querySelector("label");
         label.textContent = "";
         label.classList.replace("label", "check");
-        label.append(box, " Opt out of all parish emails");
+        label.append(box, " " + definition.label);
         // The box's own words name it. Its own error line, keeping room for
         // the server's only refusal of it (responses/census.py), and then
         // its status line follow the box's row, so a refusal never lands

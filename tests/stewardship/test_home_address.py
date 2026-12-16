@@ -19,9 +19,18 @@ from parishkit.stewardship.responses.census import (
     validate_address,
 )
 from parishkit.stewardship.responses.comparison import ValueKind, canonical_value
-from parishkit.stewardship.responses.home_address import counted_address, holds_answer
+from parishkit.stewardship.responses.home_address import (
+    counted_address,
+    counted_value,
+    holds_answer,
+)
 from parishkit.stewardship.responses.inputs import family_field_value
-from parishkit.stewardship.responses.merge import KnownValue
+from parishkit.stewardship.responses.merge import (
+    KnownValue,
+    MergeState,
+    PriorChange,
+    merge_value,
+)
 
 FULL = {
     "primaryAddress1": "1 Main St",
@@ -188,11 +197,60 @@ def test_only_the_home_address_is_read():
     address and the opt-out are never read from the primary address."""
     fields = {field.name: field for field in FAMILY_FIELDS}
     home = fields.pop("home_address")
-    assert family_field_value(home) == KnownValue(False)
-    assert family_field_value(home, {}) == KnownValue(True, None)
-    assert family_field_value(home, FULL) == KnownValue(True, read())
+    assert family_field_value(home, {}) == KnownValue(False)
+    assert family_field_value(home, {}, {}) == KnownValue(True, None)
+    assert family_field_value(home, {}, FULL) == KnownValue(True, read())
     for field in fields.values():
-        assert family_field_value(field, FULL) == KnownValue(False)
+        assert family_field_value(field, {}, FULL) == KnownValue(False)
+
+
+@pytest.mark.parametrize(
+    ("flag", "expected"),
+    [
+        ({"sendNoMail": True}, KnownValue(True, True)),
+        ({"sendNoMail": False}, KnownValue(True, False)),
+        ({"sendNoMail": None}, KnownValue(False)),
+        ({"sendNoMail": 1}, KnownValue(False)),
+        ({"sendNoMail": "true"}, KnownValue(False)),
+        ({}, KnownValue(False)),
+    ],
+)
+def test_the_opt_out_is_the_familys_send_no_mail(flag, expected):
+    """Only a real yes or no is an answer: a record without the flag is not
+    available, never a No (#3273). The flag is no other field's value."""
+    for field in FAMILY_FIELDS:
+        found = family_field_value(field, flag)
+        assert found == (expected if field.name == "email_opt_out" else BLANK)
+
+
+BLANK = KnownValue(False)
+
+
+@pytest.mark.parametrize(
+    ("now", "old", "answer", "expected"),
+    [
+        # With a known old value ParishSoft's is the old one or the answer.
+        (True, False, True, MergeState.UPSTREAM_CAUGHT_UP),
+        (False, False, True, MergeState.FAMILY_CHANGED),
+        (False, True, False, MergeState.UPSTREAM_CAUGHT_UP),
+        (True, True, False, MergeState.FAMILY_CHANGED),
+        # Answered before the form read the flag: never a Conflict (#3273).
+        (True, None, True, MergeState.UPSTREAM_CAUGHT_UP),
+        (False, None, True, MergeState.UNAVAILABLE),
+        (True, None, False, MergeState.UNAVAILABLE),
+        (None, None, True, MergeState.UNAVAILABLE),
+        (None, False, True, MergeState.UNAVAILABLE),
+    ],
+)
+def test_an_opt_out_is_never_a_conflict(now, old, answer, expected):
+    """``None`` is a value ParishSoft did not give."""
+    current, baseline = (
+        KnownValue(False) if value is None else KnownValue(True, value)
+        for value in (now, old)
+    )
+    counted = counted_value("email_opt_out", current, baseline, answer, None)
+    found = merge_value(ValueKind.BOOLEAN, counted, PriorChange(baseline, answer))
+    assert found.state is expected and not found.conflict
 
 
 MOVED = read(line1="9 Elm St", country="US")

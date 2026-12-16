@@ -105,11 +105,11 @@ CHECKED = (
     | Q(entity_kind="family", field__in=CHECKED_FAMILY_FIELDS)
     | Q(entity_kind="proposed_member", field="new_member")
 )
-# A yes-or-no request (moved, deceased), an opt-out whose baseline was never
-# read, a New Member (listed or not) and a home address whose ParishSoft
-# block is not known (a Family whose primary is the mailing block may hold
-# any address there) have no third value to be wrong at: never Entered
-# incorrectly, and no value recorded at the mark.
+# A yes-or-no answer (moved, deceased, the email opt-out), a New Member
+# (listed or not) and a home address whose ParishSoft block is not known (a
+# Family whose primary is the mailing block may hold any address there) have
+# no third value to be wrong at: never Entered incorrectly, and no value
+# recorded at the mark.
 NO_THIRD_VALUE = frozenset(
     {
         "moved_household",
@@ -119,8 +119,7 @@ NO_THIRD_VALUE = frozenset(
         "new_member",
     }
 )
-FAMILY_KINDS = {field.name: field.kind for field in FAMILY_FIELDS}
-HOME_ADDRESS = next(field for field in FAMILY_FIELDS if field.name == "home_address")
+FAMILY_DEFINITIONS = {field.name: field for field in FAMILY_FIELDS}
 # The stored outcome of each comparison result. A published change found
 # back at A or at a third value is a Conflict (#1749), which
 # ``record_refresh_checks`` then moves the change to.
@@ -357,7 +356,7 @@ def census_source(row, corpus):
     - a death: whether the data marks the Member deceased, only while it
       lists them in the Family;
     - the Family's email opt-out: its ``sendNoMail`` flag while the Family
-      is active;
+      is active, also read as the form reads it (#3273);
     - the Family's home address: ParishSoft's primary address of an active
       Family (``row.primary_address``, the snapshot's address fields), read
       as the Family form reads it (``inputs.family_field_value``, #3257);
@@ -385,12 +384,9 @@ def census_source(row, corpus):
             or family.get("active") is not True
         ):
             return None
-        if row.field == "home_address":
-            current = family_field_value(HOME_ADDRESS, row.primary_address)
-            return current if current.available else None
-        if type(family.get("sendNoMail")) is not bool:
-            return None
-        return KnownValue(True, family["sendNoMail"])
+        address = row.primary_address if row.field == "home_address" else None
+        current = family_field_value(FAMILY_DEFINITIONS[row.field], family, address)
+        return current if current.available else None
     member = corpus["member"].get(row.entity_key)
     in_family = member is not None and member["family_key"] == str(row.family_duid)
     if row.field == "moved_household":
@@ -540,7 +536,7 @@ def _census_checks(snapshot, corpus, campaign_id, full, start):
         ):
             continue
         kind = (
-            FAMILY_KINDS[row.field]
+            FAMILY_DEFINITIONS[row.field].kind
             if row.entity_kind == "family"
             else ValueKind.BOOLEAN
             if row.field == "new_member"

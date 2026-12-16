@@ -539,14 +539,14 @@ def build_answers(form, answers):
 
     Every Member field is answered with its current value (the form's own
     ``browser_value``), the household with the home address the form draws
-    (a blank one when the form would refuse it) and no mailing address, and
-    the timeline's
-    abstract answers map onto the modules the campaign enabled: a pledge onto
-    the financial section, Ministry interest onto one adult's join choices, a
-    census edit onto a changed email or a proposed new Member (who joins the
-    first offered Ministry), an opt-out onto the household flag, free text
-    onto additional information, and the Limitations answers (#2178) onto
-    the welcome page's Cannot attend choice and one Member's Cannot serve.
+    (a blank one when the form would refuse it), no mailing address and the
+    email opt-out the form draws, and the timeline's abstract answers map
+    onto the modules the campaign enabled: a pledge onto the financial
+    section, Ministry interest onto one adult's join choices, a census edit
+    onto a changed email or a proposed new Member (who joins the first
+    offered Ministry), an opt-out onto the household flag, free text onto
+    additional information, and the Limitations answers (#2178) onto the
+    welcome page's Cannot attend choice and one Member's Cannot serve.
     Cannot serve goes to one adult (``unable_member``), who then stops every
     current Ministry and joins none, the rule the submit check enforces;
     Ministry interest then goes to another Member.
@@ -581,20 +581,20 @@ def build_answers(form, answers):
     if census and answers.get("census_edit") == "proposed_member":
         identity, member = proposed_member(inputs, members)
         proposed[identity] = member
-    home = next(
-        (
-            form_address(field.source.value)
-            for field in inputs.fields
-            if (field.entity, field.field) == ("family", "home_address")
-        ),
-        blank_address(),
-    )
+    drawn = {
+        field.field: field.source.value
+        for field in inputs.fields
+        if field.entity == "family"
+    }
+    home = form_address(drawn.get("home_address"))
     payload = {
         "family": {
             "home_address": home if address_complete(home) else blank_address(),
             "mailing_address": blank_address(),
             "mailing_same_as_home": False,
-            "email_opt_out": True if answers.get("email_opt_out") else None,
+            "email_opt_out": True
+            if answers.get("email_opt_out")
+            else drawn.get("email_opt_out"),
         }
         if census
         else {},

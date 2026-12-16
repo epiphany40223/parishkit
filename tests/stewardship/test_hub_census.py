@@ -44,7 +44,7 @@ def test_the_family_tab_compares_each_household_field():
     assert home.stage_label == "To review" and home.stage_look == ""
     assert [(row.label, row.answer) for row in family.unchanged] == [
         ("Mailing address", ""),
-        ("Opt out of all parish emails", "No"),
+        ("Opt out of regular parish emails", "No"),
     ]
     assert not family.reviewer_column
 

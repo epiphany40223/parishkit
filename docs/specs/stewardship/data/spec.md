@@ -1822,6 +1822,21 @@ home address change compares with ParishSoft's.
 A form opened before the upgrade is refused at Submit with
 `reload_required`, and the page keeps its edits on the fresh form.
 
+The email opt-out's baseline is the Family's ParishSoft `sendNoMail` flag
+([#3273](https://github.com/epiphany40223/parishkit/issues/3273); Python
+`census.source_opt_out`, SQL `stewardship_response_household_source_v1`,
+forward migration 0243), under the same rules. A record without the flag, or
+with a null one, has an unavailable baseline, never "no". An open opt-out
+change is never a conflict: the answer and the old value are the only two
+there are, and an answer from before 0243 has no old value to have changed.
+
+The flag says whether the Family opted out of **regular parish emails**, such
+as the weekly bulletin (Administrator, 2026-12-15). It is not a
+[campaign email](../background-processing/spec.md#family-invitations-and-reminders)
+opt-out: the invitation and reminders still go to a Family that has it, and no
+eligibility or deliverability rule reads it. That is deliberate, not an
+oversight.
+
 Decision and execution are orthogonal:
 
 - decision: `unreviewed`, `approved`, or `ignored`;
@@ -1893,7 +1908,7 @@ ParishSoft capability registry, not guessed in views. The initial registry is:
 | Prefix, suffix, marital status | Manual unless a verified API capability is added |
 | Deceased-status or moved-household semantic request | Manual; writing a death date alone does not complete the semantic request |
 | Proposed Member/Family structure | Manual |
-| Parish-wide email opt-out | Manual/report to the responsible source system |
+| Regular parish email opt-out (`sendNoMail`) | Manual: no API write; a refresh confirms it |
 | Ministry join/leave | Ministry workflow/report only |
 | New pledge/share method | Financial report/export only |
 

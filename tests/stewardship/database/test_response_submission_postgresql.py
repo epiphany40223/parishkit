@@ -43,6 +43,8 @@ def form_and_answers(harness):
     for field in form.inputs.fields:
         if field.field == "home_address":
             family["home_address"] = form_address(field.source.value)
+        if field.field == "email_opt_out":
+            family["email_opt_out"] = field.source.value
         if field.entity == "member" and field.field in definitions:
             members.setdefault(str(field.identity), {})[field.field] = browser_value(
                 definitions[field.field], field.source

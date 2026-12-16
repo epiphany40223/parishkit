@@ -23,6 +23,7 @@ from .census import (
     FAMILY_FIELDS,
     country_choices,
     source_address,
+    source_opt_out,
     us_regions,
 )
 from .comparison import COMPARISON_VERSION, ValueKind, canonical_value
@@ -41,8 +42,8 @@ FORM_SCHEMA = "family-response-v1"
 # its projection digest differs, and its submission is an internal error. A
 # changed definition needs no new version: the form is out of date by itself
 # (#3265). v10: the primary spoken language is optional (#3258). v11: the home
-# address is ParishSoft's (#3257).
-PROJECTION_VERSION = "family-inputs-v11"
+# address is ParishSoft's (#3257). v12: so is the email opt-out (#3273).
+PROJECTION_VERSION = "family-inputs-v12"
 ADDITIONAL_MAX_LENGTH = 5000
 
 
@@ -333,22 +334,22 @@ def member_source_fields(census):
     )
 
 
-def family_field_value(field, address=None):
+def family_field_value(field, family, address=None):
     """Keep unsupported source semantics unavailable rather than invent mappings.
 
-    ``address`` is ParishSoft's primary address of the Family (its fields, or
-    None when the snapshot has none), which is its home address (#1688's
-    write test; #3257). An address with every part blank is a known blank.
-    No read returns a mailing address. The Family's sendNoMail flag is what
-    the review pipeline confirms an entered email opt-out against
-    (Administrator, 2026-10-18, #1680), but the form's baseline for the
-    opt-out stays unavailable: showing it is a Family-form change of its
-    own. The independent SQL reconstruction,
+    ``family`` is the Family's record, whose ``sendNoMail`` flag is its email
+    opt-out (``census.source_opt_out``, #3273). ``address`` is ParishSoft's
+    primary address of the Family (its fields, or None when the snapshot has
+    none), which is its home address (#1688's write test; #3257). An address
+    with every part blank is a known blank. No read returns a mailing
+    address. The independent SQL reconstruction,
     ``stewardship_response_household_source_v1``, reads the same and must
     change with this.
     """
     if field not in FAMILY_FIELDS:
         _unavailable()
+    if field.name == "email_opt_out":
+        return source_opt_out(family)
     if field.name != "home_address" or address is None:
         return KnownValue(False)
     return KnownValue(True, source_address(address))
@@ -418,7 +419,7 @@ def census_inputs(
                 family_duid,
                 field.name,
                 field.kind,
-                family_field_value(field, address),
+                family_field_value(field, family, address),
             )
             for field in FAMILY_FIELDS
         )

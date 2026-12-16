@@ -72,12 +72,12 @@ def digest(inputs):
 
 
 def test_household_fields_preserve_explicit_unavailable_source(inputs):
-    """Primary/postal fields cannot establish home, mailing or email intent."""
+    """Primary/postal fields of the Family record cannot establish a home or
+    mailing address."""
     before = digest(inputs)
     inputs["family"].update(
         primaryAddress1="Private source contact",
         primaryCity="A locality",
-        sendNoMail=True,
         registrationDate="2020-01-01",
         homeAddressLine1="unverified",
     )
@@ -89,6 +89,24 @@ def test_household_fields_preserve_explicit_unavailable_source(inputs):
     }
     for name in [*(field.name for field in FAMILY_FIELDS), "registration_date"]:
         assert not fields[name].source.available and fields[name].source.value is None
+
+
+def test_the_opt_out_flag_is_a_dependency(inputs):
+    """ParishSoft's flag is the opt-out the form draws (#3273), so a form open
+    while it appears or changes is reviewed again; a null one is no flag."""
+    seen = [digest(inputs)]
+    inputs["family"]["sendNoMail"] = None
+    assert digest(inputs) == seen[0]
+    for flag in (False, True):
+        inputs["family"]["sendNoMail"] = flag
+        seen.append(digest(inputs))
+        (field,) = [
+            field
+            for field in census_inputs(**inputs).fields
+            if field.field == "email_opt_out"
+        ]
+        assert (field.source.available, field.source.value) == (True, flag)
+    assert len(set(seen)) == 3
 
 
 @pytest.mark.parametrize("change", ["country", "limit", "region"])
@@ -417,9 +435,9 @@ def test_form_projection_is_pinned(inputs):
     )
     pinned = replace(built, definition_digest="0" * 64).projection_digest
     assert (PROJECTION_VERSION, COMPARISON_VERSION, pinned) == (
-        "family-inputs-v11",
+        "family-inputs-v12",
         "family-comparison-v2",
-        "5bed314fa6a479ea59b25ab3dac666e7b27534c91de90f3cb7977dbb23bfed8c",
+        "83d8494e8131819cc862b57a3aaf276a2ca990cc7a4e14db0599855753b06cd1",
     ), (
         "A Family form's values now read or compare differently. Raise"
         " COMPARISON_VERSION for a comparison rule, else PROJECTION_VERSION, or"
