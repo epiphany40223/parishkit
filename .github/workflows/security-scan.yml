@@ -266,8 +266,8 @@ jobs:
           # risk accepted for one product may apply to the other's images.
           # The postgres image adds its own file: grype appends a second
           # --config's ignore list, and grype cannot scope an entry to one
-          # image, so its Debian OpenSSL entries would otherwise also hide
-          # the application image's (#2692).
+          # image, so an entry for its Debian packages would otherwise also
+          # hide the application image's finding (#2692).
           case "${IMAGE}" in
             sync | sync-caddy) config=(--config deploy/sync/grype.yaml) ;;
             postgres)

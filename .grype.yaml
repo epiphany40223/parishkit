@@ -29,7 +29,7 @@
 # image's scan reads this file. An entry whose package and version also
 # occur in another image, where it may be reachable, goes instead in that
 # image's own file, which the workflow passes after this one for that image
-# alone: deploy/stewardship/grype-postgres.yaml (Debian OpenSSL, #2692).
+# alone: deploy/stewardship/grype-postgres.yaml (empty since #2950).
 #
 # The Caddy entries depend on how Stewardship configures and runs Caddy:
 # the Caddyfile that runtime_ingress.py renders (no encode, tracing,
