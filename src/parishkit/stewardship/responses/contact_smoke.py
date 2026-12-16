@@ -38,11 +38,11 @@ import time
 from contextlib import suppress
 from decimal import Decimal
 
-from parishkit import __version__
 from parishkit.config import ConfigError
 from parishkit.parishsoft_transport import SourceTransportDrainFailure
 
 from ..child_stop import signals_held
+from ..version import VERSION
 from .capabilities import MEMBER_CAPABILITIES, Handling
 from .contact_schema import sendable
 from .publication import (
@@ -326,7 +326,7 @@ def run(
     original, fields = map_record(record)
     complete = set(original) == set(MEMBER_CONTACT_FIELDS)
     result = {
-        "parishkit_version": __version__,
+        "parishkit_version": VERSION,
         "read": "members/{id}",
         "read_complete": complete,
         "fields": fields,

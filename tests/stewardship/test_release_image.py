@@ -26,7 +26,7 @@ def test_image_job_runs_after_validation_with_only_package_scope():
     # PyYAML reads the bare `on:` key as the boolean true.
     assert definition[True]["push"]["tags"] == ["stewardship-v*"]
     job = definition["jobs"]["publish-image"]
-    assert job["needs"] == "validate-build"
+    assert job["needs"] == "validate"
     assert job["permissions"] == {
         "contents": "read",
         "packages": "write",
@@ -126,7 +126,7 @@ def test_release_publication_carries_the_digest_the_runtime_admits():
     """The release notes name the exact reference the deployment YAML must use."""
     definition = release()
     publish = definition["jobs"]["publish"]
-    assert set(publish["needs"]) == {"validate-build", "publish-image"}
+    assert set(publish["needs"]) == {"validate", "publish-image"}
     downloaded = {
         step["with"]["name"]
         for step in publish["steps"]
@@ -137,8 +137,10 @@ def test_release_publication_carries_the_digest_the_runtime_admits():
     # No checkout in this job: gh needs the repository named explicitly.
     assert step["env"]["GH_REPO"] == "${{ github.repository }}"
     notes = step["run"]
-    assert "cat image-digest.txt >> release-notes.md" in notes
-    assert notes.index("image-digest.txt") < notes.index("gh release")
+    # Below the changelog, in the notes the draft is published with;
+    # tests/test_release_please.py runs the step.
+    assert "cat release-notes.md image-digest.txt >> notes.md" in notes
+    assert notes.index("image-digest.txt") < notes.index("--notes-file notes.md")
     # The reference the workflow prints is the one the production renderer admits.
     example = "ghcr.io/epiphany40223/parishkit/stewardship@sha256:" + "a" * 64
     assert _image(example, DeploymentProfile.PRODUCTION) == example

@@ -37,11 +37,11 @@ import subprocess
 import sys
 from pathlib import Path
 
-from parishkit import __version__
 from parishkit.config import ConfigError
 
 from .child_stop import LimitReached, run_limited
 from .observability import Event, configure_logging, emit, emit_failure
+from .version import VERSION as APPLICATION_VERSION
 
 # A manifest is a few kilobytes; the migration list adds a few more.
 MAX_MANIFEST_BYTES = 1024 * 1024
@@ -319,7 +319,7 @@ def check(manifest, *, dump=None, image_migrations=None, swap_closure=None):
             "image": facts["image"],
             "migrations_from": "dump" if recorded is None else "manifest",
         },
-        "this_image": {"application_version": __version__},
+        "this_image": {"application_version": APPLICATION_VERSION},
         # Migrations this image has and the set lacks: restored here, the
         # set would need forward migrations, which a restore never runs.
         "not_in_backup": _pairs(not_in_backup),

@@ -23,17 +23,17 @@ Status marks: `[ ]` pending, `[x]` done, `[!]` blocked, `[~]` partial,
 ## Design decisions
 
 - **A release workflow of Sync's own.** `.github/workflows/sync-release.yml`
-  runs on annotated `sync-vX.Y.Z` tags (and a dispatch that never
+  runs on `sync-vX.Y.Z` tags (and a dispatch that never
   publishes, below). Stewardship's `release.yml` and `release.sh` are not
   changed: the two products' jobs and permissions differ, and a Sync
   failure never touches Stewardship's release. The shared rules are not
   forked: evidence comes from `release_evidence.py --product sync`
   ([#2208](https://github.com/epiphany40223/parishkit/issues/2208)).
 - **Sync's version is its own.** `src/parishkit/sync/version.py` holds
-  `VERSION`; the distribution's version in `pyproject.toml` stays
-  Stewardship's. `parishkit-sync --version` prints Sync's. A release tag
-  must be annotated, an ancestor of `main`, and exactly
-  `sync-v` + `VERSION`.
+  `VERSION`; Stewardship has its own and so does the distribution
+  (`pyproject.toml`). `parishkit-sync --version` prints Sync's. A release tag
+  must be an ancestor of `main` and exactly `sync-v` + `VERSION`
+  ([#3241](https://github.com/epiphany40223/parishkit/issues/3241)).
 - **The image** is built from `deploy/sync/Dockerfile` with its own
   default-deny ignore file (`deploy/sync/Dockerfile.dockerignore`), never
   the root `.dockerignore`, which is Stewardship's image policy. It leaves

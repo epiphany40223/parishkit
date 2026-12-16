@@ -1131,7 +1131,7 @@ case "$*" in
             [ -z "$FAKE_WEB_FAIL" ] || [ "$s" != web ] || health=unhealthy
             echo '{"Service":"'$s'","State":"running","Health":"'$health'"}'
         done ;;
-    *"import parishkit"*) echo 1.1.0 ;;
+    *"exec -T web pk-stewardship --version"*) echo "pk-stewardship 1.1.0" ;;
     *" top "*) printf '%s\n' "runtime --queue a" "runtime --queue b" ;;
 esac
 exit 0
@@ -1588,6 +1588,7 @@ def test_an_upgrade_follows_the_runbook_order(tmp_path):
     assert retarget < start_web < first(calls, "up --detach --wait caddy") < start_rest
     assert "skipped: the upgrade check answered t" in output
     assert "web was down for" in output
+    assert "    application version: 1.1.0\n" in output
     # The v1.33.0 deployment's batch of 25 is carried into the retarget
     # (#2520), and its bulk switch is not: the bulk path is the only one.
     assert "PARISHKIT_STEWARDSHIP_BULK_SEND_BATCH=25" in calls[retarget]

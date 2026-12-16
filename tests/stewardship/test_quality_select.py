@@ -794,6 +794,13 @@ def test_find_map_reads_stewardships_full_runs_only(tmp_path):
     assert downloads == ["2"]
 
 
+def test_find_map_reads_a_releases_full_run(tmp_path):
+    """It runs on the release tag, whose commit main holds (#3241)."""
+    runs = [run(1, branch="stewardship-v1.50.0"), run(2)]
+    tools = Tools(runs, maps={"1": MAP, "2": MAP})
+    assert qs.find_map(ROOT, tmp_path, 14, tools)[2] == "1"
+
+
 def test_find_map_skips_invalid_maps_and_unfetchable_commits(tmp_path):
     """A stale-scheme map or a commit that cannot be fetched is passed over."""
     tools = Tools([run(1), run(2)], maps={"1": {**MAP, "count": 8}, "2": MAP})

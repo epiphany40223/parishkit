@@ -1,0 +1,191 @@
+name: Release Please
+
+# Tags merged release pull requests and keeps one open per product (#3241;
+# docs/specs/intro/spec.md, "Versioning and releases"). Each product has its
+# own configuration, .github/release-please/PRODUCT.json.
+#
+# - tag, on every push to main (and before a build): tags the merge commit
+#   of a merged release pull request and drafts its GitHub Release. The tag
+#   then starts release.yml (Stewardship) or sync-release.yml (Sync), which
+#   checks the evidence, builds, signs and attests, adds its assets to the
+#   draft and publishes it. It reads a few pages of pull requests.
+# - build, on a schedule and on demand, never on a push: rebuilds a
+#   product's release pull request on main's head, hourly for Stewardship's,
+#   which is merged often, and daily for Sync's. It reads every commit since
+#   the product's last release, at about 0.9 REST calls each (453 for main's
+#   last 500 on 2026-12-15: all but a lone pull request's merge need one).
+#   main gains 100 to 125 commits a day and 16 merges in a busy hour, so
+#   building on each push could spend the App's 5,000 calls an hour, and
+#   would restart the pull request's CI after every merge. The two
+#   commit-search-depth limits, 1,000 for Stewardship (8 to 10 days) and
+#   4,000 for Sync (a month or more), bound one build of each at about 4,500
+#   calls. Past its limit Release Please would silently drop the older
+#   commits, so a step here fails the build first.
+#
+# Merging the pull request is all a release needs. What main gained after its
+# last rebuild is then missing from the changelog, so release.yml adds it to
+# the release notes (release_please.py missed).
+#
+# release.sh merges the pull request only when a build on main's head
+# succeeded, which it knows by the run's name: keep run-name and release.sh
+# together (tests/test_release_please.py).
+#
+# The token is the Release Please GitHub App's, never github.token: GitHub
+# starts no workflow for what github.token creates, so neither the release
+# pull request's CI nor the tag's release run would ever start.
+#
+# Every action is pinned by commit SHA (tests/test_release_please.py): they
+# hold a token that can write contents.
+
+run-name: "Release Please (${{ github.event_name == 'push' && 'tag' || format('build: {0}', inputs.product || (github.event.schedule == '47 5 * * *' && 'sync' || 'stewardship')) }})"
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    # Off the hour, when GitHub drops fewer scheduled runs. Stewardship's:
+    - cron: "17 * * * *"
+    # Sync's (run-name and the build job's PRODUCT repeat this one):
+    - cron: "47 5 * * *"
+  # Before a release, or to try again after a failure.
+  workflow_dispatch:
+    inputs:
+      product:
+        description: Whose release pull request to rebuild
+        type: choice
+        options: [stewardship, sync]
+        default: stewardship
+
+permissions: {}
+
+jobs:
+  tag:
+    # main only, whatever ref a dispatch names.
+    if: ${{ github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # One at a time, and a running one is never cancelled: it may be between
+    # tagging a release and drafting it. GitHub keeps only the newest waiting
+    # one, which sees everything the others would have (a build whose tag
+    # job is dropped so is cancelled too: dispatch it again).
+    concurrency:
+      group: release-please-tag
+      cancel-in-progress: false
+    outputs:
+      ready: ${{ steps.start.outputs.ready }}
+    steps:
+      # stewardship-v1.48.0 is the last release tagged by hand, and the
+      # version .release-please-manifest.json starts from. Until it exists,
+      # do nothing. (Once it does, this step and the conditions on its
+      # output may be removed.)
+      - name: Wait for the last hand-made release
+        id: start
+        run: |
+          status=0
+          timeout 60 git ls-remote --exit-code --tags \
+            "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
+            refs/tags/stewardship-v1.48.0 || status=$?
+          case "${status}" in
+            0) echo "ready=true" >> "$GITHUB_OUTPUT" ;;
+            2) echo "::notice::stewardship-v1.48.0 is not tagged yet; nothing to do." ;;
+            *) echo "::error::Cannot list the repository's tags (git ls-remote exit ${status}; 124 is the 60 s limit)."
+               exit 1 ;;
+          esac
+
+      - name: Mint the Release Please App's token
+        id: token
+        if: ${{ steps.start.outputs.ready == 'true' }}
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ vars.RELEASE_PLEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_PLEASE_APP_PRIVATE_KEY }}
+          # This repository only, and only what Release Please uses: its
+          # branches, tags and drafts; its pull requests; their labels.
+          permission-contents: write
+          permission-pull-requests: write
+          permission-issues: write
+
+      # Release Please reads its configuration and the manifest from main
+      # itself, so no checkout is needed.
+      - name: Tag a merged Stewardship release
+        if: ${{ steps.start.outputs.ready == 'true' }}
+        uses: googleapis/release-please-action@551209b7dd10cb61b2fbcdce28aa097d1e689759 # v5.0.3
+        with:
+          token: ${{ steps.token.outputs.token }}
+          config-file: .github/release-please/stewardship.json
+          skip-github-pull-request: true
+
+      - name: Tag a merged Sync release
+        # Whatever became of Stewardship's.
+        if: ${{ !cancelled() && steps.token.outcome == 'success' }}
+        uses: googleapis/release-please-action@551209b7dd10cb61b2fbcdce28aa097d1e689759 # v5.0.3
+        with:
+          token: ${{ steps.token.outputs.token }}
+          config-file: .github/release-please/sync.json
+          skip-github-pull-request: true
+
+  build:
+    # After tag: Release Please builds nothing while a merged release pull
+    # request is still untagged.
+    needs: tag
+    if: ${{ github.event_name != 'push' && needs.tag.outputs.ready == 'true' }}
+    runs-on: ubuntu-latest
+    # Two minutes for a day of commits; Sync's at its limit makes about
+    # 3,600 calls, one after another.
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      PRODUCT: ${{ inputs.product || (github.event.schedule == '47 5 * * *' && 'sync' || 'stewardship') }}
+    # Two builds of one product could each update its branch.
+    concurrency:
+      group: release-please-build-${{ inputs.product || (github.event.schedule == '47 5 * * *' && 'sync' || 'stewardship') }}
+      cancel-in-progress: false
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # main as it is now, as Release Please reads it, not as it was when
+          # this run started: a release merged since has its tag already.
+          ref: main
+          # Every commit and tag, to count commits; no file contents beyond
+          # the checkout's.
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+
+      # Rebuilding restarts the pull request's checks, so the schedule leaves
+      # one already on main's head alone, ready to merge. A dispatch always
+      # rebuilds (a description that was edited, say).
+      - name: Look for a pull request already built on main's head
+        id: fresh
+        if: ${{ github.event_name == 'schedule' }}
+        run: |
+          base="$(git rev-parse --verify --quiet "refs/remotes/origin/release-please--branches--main--components--${PRODUCT}^")" || base=none
+          if test "${base}" = "$(git rev-parse HEAD)"; then
+            echo "::notice::${PRODUCT}'s release pull request is already built on main's head ${base}."
+            echo "fresh=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check that Release Please starts right and reads every commit
+        if: ${{ steps.fresh.outputs.fresh != 'true' }}
+        run: python3 tools/ci/release_please.py depth "$PRODUCT"
+
+      - name: Mint the Release Please App's token
+        id: token
+        if: ${{ steps.fresh.outputs.fresh != 'true' }}
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ vars.RELEASE_PLEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_PLEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-issues: write
+
+      - name: Rebuild the release pull request
+        if: ${{ steps.fresh.outputs.fresh != 'true' }}
+        uses: googleapis/release-please-action@551209b7dd10cb61b2fbcdce28aa097d1e689759 # v5.0.3
+        with:
+          token: ${{ steps.token.outputs.token }}
+          config-file: .github/release-please/${{ env.PRODUCT }}.json
+          skip-github-release: true

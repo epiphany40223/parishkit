@@ -4,6 +4,10 @@ build-backend = "hatchling.build"
 
 [project]
 name = "parishkit"
+# The Python distribution's own version, which the pk-* command-line tools
+# print with --version. It is no product's version: Stewardship's and Sync's
+# are in src/parishkit/<product>/version.py, and only those are released.
+# Raise it by hand when the package itself changes for whoever installs it.
 version = "1.49.0"
 description = "Parish-neutral operations automation tools."
 readme = "README.md"
