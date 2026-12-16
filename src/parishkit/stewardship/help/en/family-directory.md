@@ -11,11 +11,15 @@ covers:
 ---
 
 Each row is a Family, with its [Family code](help:glossary#family-code). The
-list starts with the Families in this campaign now. Share a code only with its
-own Family. Choose a Family's name to open its [Timeline](help:timeline).
+list starts with the Families in this campaign now. Protect this page, and
+share a code only with its own Family. Choose a Family's name to open its
+[Timeline](help:timeline). Family DUID has a column of its own, to sort or
+copy.
 
 Codes, Open form and the downloads appear only for Administrators and for
-Staff an Administrator has designated to see individual Family pledges.
+Staff an Administrator has designated to see individual Family pledges. The
+page never shows the private part of a Family's email link
+([codes and links](help:families-and-codes#codes)).
 
 ## Find a Family {#find}
 
@@ -29,14 +33,19 @@ a new tab, signed in as that Family, in place of any other Family's form open
 in this browser. Your own sign-in is unaffected.
 
 What you submit is marked as entered by Staff, and a notice at the top of the
-form says so. After the campaign closes it still works, and the answer is
-marked Late.
+form says so. In Production it still works after the campaign closes, when
+Families can no longer sign in, and the answer is also marked Late.
+
+If you choose "Cancel and sign out" in the form, that tab comes back to
+this page. After you submit, the thank-you page has a "Return to the Admin
+portal" button.
 
 After go-live, **Open form** is greyed until the campaign starts, and a line
 above the table gives the start date.
 
 In [Testing mode](help:glossary#testing-mode), codes and **Open form** already
-work, before the campaign starts too, and go-live doesn't change the codes. But
+work for the current draft campaign until its end date, before the campaign
+starts too, and go-live doesn't change the codes. But
 going live deletes the answers given in Testing. So don't give a code to a
 Family before go-live.
 
@@ -51,8 +60,8 @@ until an Administrator confirms Production, or stops or cancels go-live.
 ## See how mail reaches a Family {#reach}
 
 **Campaign mail can reach** says whether a Family gets campaign email, postal
-mail, or neither. A Family gets email when an active Family head has a valid
-address that has never been permanently refused.
+mail, or neither. [How mail reaches a Family](help:families-and-codes#reach)
+says which Families get each.
 
 ## Prepare postal mail {#postal}
 
@@ -60,23 +69,46 @@ Tick **Include mailing columns** and choose **Apply filters**. The list keeps
 only the Families that get their invitation by post, with each one's addressee
 and mailing address. The export is then a mail-merge file.
 
+These are the campaign Families that no Family head's valid email reaches and
+that have a usable mailing address. While the box is ticked,
+**Campaign mail can reach** is set to By postal mail only.
+
 ## List the Families behind a count {#response}
 
 **Response** lists the Families behind a count on [Response
-dashboard](page:response_dashboard), such as those that submitted. Every list
-but Not submitted and No invitation delivered includes Families that left the
-campaign, marked as such. So a list matches the dashboard's count when the
-dashboard counts Including Families that left.
+dashboard](page:response_dashboard), such as those that submitted. It counts
+from the same records as the dashboard, at the moment the line above the table
+gives as Counted at.
 
-No invitation delivered is about email, not the postal list.
+Every list but Any, Not submitted and No invitation delivered includes the
+[Families that left](help:families-and-codes#left) the campaign, marked as
+such. So a list matches the dashboard's count when the dashboard's
+**[Families counted](help:glossary#families-counted)** is Including Families
+that left.
 
-Tick **Include response columns** to add the dates that matter for the choice.
+Not submitted lists every Family in this campaign that hasn't submitted,
+including those with no Family code. For the Families with a code, it splits
+with no overlap into Started, not submitted; Invited, never opened; and No
+invitation delivered.
+
+No invitation delivered is a response status, not the postal list: Families
+with a code to whom no invitation email was delivered and who never opened
+the form. For the postal list, tick **Include mailing columns**.
+
+Tick **Include response columns** to add the dates that matter for the
+choice, such as Invitation delivered and Link followed, or First submitted
+and Submissions, to the table and the export. It doesn't change which
+Families are listed.
 
 ## In Testing mode {#testing}
 
 While the site is in [Testing mode](help:glossary#testing-mode) and the
 campaign has a Testing rehearsal, **Response** and the response columns use
-only the rehearsal's answers, for everyone who opens this page.
+only the rehearsal's answers, test emails and form visits, for everyone who
+opens this page.
+
+A page and its export use one mode, never both. So the Responded column,
+which shows live responses, is left out then.
 
 ## Fix ParishSoft data {#check}
 
@@ -88,3 +120,9 @@ envelope number 0. Correct them in ParishSoft.
 Choose an export button below the table. The file holds every matching Family,
 but never the private part of a Family's email link. The file downloads on
 this page, and a line under the buttons explains a delay or a refusal.
+
+## Related {#related}
+
+- [During the campaign: follow responses](help:during-the-campaign#responses)
+- [Families and codes](help:families-and-codes)
+- [Questions](help:questions)

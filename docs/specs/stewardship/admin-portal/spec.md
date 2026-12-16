@@ -2166,7 +2166,7 @@ simpler [My review work](../review-pipeline/spec.md#role-views) than Staff:
 simplicity first, in two large steps (Administrator, 2026-11-09,
 [#2405](https://github.com/epiphany40223/parishkit/issues/2405)). Staff
 keep the stream panels the role views describe, unchanged. Under the
-heading and About this page, each step is a panel whose heading starts
+heading, each step is a panel whose heading starts
 with a "Step 1" or "Step 2" badge, then the step's name, so the number
 shows once and the heading reads "Step 1: Download the requests":
 
@@ -2227,10 +2227,12 @@ deliberate, not two primary actions competing in one group
 sideways at 320 px and nothing moves on hover, focus or a click
 ([no layout shift](../ui-conventions/spec.md#no-layout-shift)); the
 colours and sizes are the theme's tokens, so dark mode follows. The page
-has no Family or stream words, since a leader reviews only Members, and
-its About this page is four short sentences: what the page is for, what
-Step 1's file holds, what each Step 2 choice shows, and that either one
-does the whole review. With no current campaign the page says so, as
+has no Family or stream words, since a leader reviews only Members. Its
+help is the `start-page` topic's leader section, which its Help control
+opens: what Step 1's file holds, and that either Step 2 choice does the
+whole review (it replaced the page's About this page,
+[#3196](https://github.com/epiphany40223/parishkit/issues/3196)). With no
+current campaign the page says so, as
 Staff's does. A leader who leads no Ministry in this campaign, whether
 none is assigned or all of theirs are outside it
 ([#922](https://github.com/epiphany40223/parishkit/issues/922)), gets no
@@ -11404,7 +11406,9 @@ it as soon as it loads, before anything is chosen, and a scanner that runs
 the page's script makes that report too. A session the system ended, and
 every email line, are not the Family's actions. Form steps are recorded per
 Family, not per session, so steps taken while Staff fill in the form through
-Open form count as well; the About panel says so. The engagement record keeps
+Open form count as well; the `timeline` help topic says so (its About panel
+did until [#3196](https://github.com/epiphany40223/parishkit/issues/3196)).
+The engagement record keeps
 only the first and the furthest step, so a Family that comes back later and
 neither submits, signs out nor reaches a step further than before leaves the
 value where it was. For Administrators the value comes from the lines the
@@ -11415,8 +11419,8 @@ Staff still see only the Timeline's summary, not the full timeline
 ([Timeline](../reports/spec.md#timeline) access): for them the page reads
 the sign-ins, session ends and engagement record the value comes from, and
 keeps only the lines that can be the Last portal action, so no other line of
-the timeline reaches their page. The About panel explains the value to both
-roles.
+the timeline reaches their page. The `timeline` help topic explains the
+value to both roles.
 
 ### Hub tabs
 
@@ -11627,25 +11631,29 @@ no change. A field with no change in force is unchanged: the Family's answer
 matched ParishSoft when it answered, so its one value is both the Baseline
 and the Family's answer.
 
-**Members.** One tab per Member, in this order: each existing Member of the
-response, by Member DUID, then each active, living Member of the Family in
-the current ParishSoft data whom the response does not name, by Member DUID
-(ParishSoft added the Member to the Family after it answered, #2319), among
-them any Member whose only rows are kept requests from an earlier response
-whom ParishSoft lists in the Family again (#2321), then each other Member
-whose only rows are kept requests from an earlier response (ParishSoft no
-longer lists the Member in this Family), then each Member the Family added,
-by name. A current Member who is a Member the Family added, because staff
+**Members.** One tab per Member: each existing Member of the
+response; each active, living Member of the Family in
+the current ParishSoft data whom the response does not name
+(ParishSoft added the Member to the Family after it answered, #2319); each
+Member whose only rows are kept requests from an earlier response, whether
+ParishSoft lists them in the Family again (#2321) or no
+longer does; and each Member the Family added. The tabs are in
+[household order](../ui-conventions/spec.md#order-of-a-familys-members),
+whatever their marks, with the added Members last in the order added
+(#3259). A current Member who is a Member the Family added, because staff
 marked that addition Entered by hand with the Member's ParishSoft Member DUID
 (#1749), is not a second tab: the New Member tab stands for them (#2321). A Member's tab is
 labelled with the Member's name, "Last, first"
 ([Family and Member names](../ui-conventions/spec.md#family-and-member-names)),
 from the Family's answer, else the ParishSoft record the Family answered
-from; its address key is the tab's place in that order (`member-1`,
+from. Its address key is a number (`member-1`,
 `member-2`, ...), so no Member identifier enters the address or the browser
-history. Member tabs always show (Administrator, R39 finding 8): before the
+history. The number is not the tab's place: Members are numbered by group in
+the sequence just given (kept ones ParishSoft lists again with the second
+group), by Member DUID within it and the added ones by name, so a Member
+whose type changes keeps the address. Member tabs always show (Administrator, R39 finding 8): before the
 Family's first response with census answers, there is one tab per active,
-living Member of the Family in the current ParishSoft data, by Member DUID,
+living Member of the Family in the current ParishSoft data, in household order,
 labelled with the ParishSoft name, and the Family tab says it has no census
 answers yet. Such a tab shows no census part, only its mark: **No
 submission yet** when the Family has no response, saying the Member's

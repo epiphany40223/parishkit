@@ -8,10 +8,13 @@ reads are covered by ``database/test_hub_streams_postgresql.py``.
 """
 
 from datetime import timedelta
+from html import unescape
 from uuid import UUID
 
 from django.template.loader import render_to_string
 
+from parishkit.stewardship.accounts.policy import Principal
+from parishkit.stewardship.help import rendering
 from parishkit.stewardship.pipeline import Stage
 from parishkit.stewardship.reports.hub_census import HubCensus, shape
 from parishkit.stewardship.reports.hub_streams import (
@@ -40,6 +43,13 @@ from .hub_samples import (
 )
 from .response_samples import START
 from .timeline_samples import CAMPAIGN, FAMILY, IDENTITY, TIMELINE
+
+
+def topic_says(words):
+    """Whether Staff's timeline topic says ``words``: the tabs' explanation
+    is the page's help since its About panel went (#3196)."""
+    staff = Principal(UUID(int=7), frozenset({"staff"}))
+    return words in " ".join(unescape(rendering.topic_html("timeline", staff)).split())
 
 
 def test_ministry_rows_follow_the_ministry_stage_mapping():
@@ -251,9 +261,8 @@ def test_the_financial_panel_draws_the_pledge():
     assert "ParishSoft contributions for 2026: $900.00." in drawn
     assert "Giving data read through September 30, 2026." in drawn
     assert "<a " not in drawn and "not here" not in drawn
-    assert (
-        "Show unchanged" not in drawn and "The Financial stewardship tab shows" in page
-    )
+    assert "Show unchanged" not in drawn and "data-about-page" not in page
+    assert topic_says("The Financial stewardship tab shows the current pledge")
     page = render("financial", sections=("financial",), hub_financial=HubFinancial())
     assert "has not answered the financial questions yet" in panel(page, "financial")
     page = render(
@@ -295,7 +304,7 @@ def test_the_last_panel_lists_items_then_unchanged():
     )
     assert "has not submitted a response yet" in panel(page, "other")
     assert "<a " not in panel(page, "other")
-    assert "and the Family's current Additional information" in page
+    assert topic_says("and the Family's current Additional information")
 
 
 def test_without_additional_information_the_last_tab_never_mentions_it():
@@ -332,7 +341,7 @@ def test_member_panels_add_ministry_joins_and_leaves():
     # Neither part points at its stream page (#3180).
     assert "Open Census changes" not in drawn and "Open Ministry requests" not in drawn
     assert 'href="/admin/reports/ministries/"' not in drawn
-    assert "Each Member tab also lists the Ministries" in page
+    assert topic_says("A Member tab also lists the Ministries")
     # A Ministry-only campaign: named Member tabs, no census part.
     ministry_only = shape(
         {"family": {}, "members": {"3": {}, "12": {}}, "proposed_members": {}},
@@ -364,10 +373,10 @@ def test_the_census_tabs_keep_each_members_entity():
         ("member", "3"),
         ("member", "4"),
         ("member", "5"),
-        ("member", "12"),
         ("member", "7"),
-        ("proposed_member", "6f1c1b6e-0000-4000-8000-000000000002"),
+        ("member", "12"),
         ("proposed_member", ADDED),
+        ("proposed_member", "6f1c1b6e-0000-4000-8000-000000000002"),
     ]
     assert HubCensus().subject("member-1") is None
 

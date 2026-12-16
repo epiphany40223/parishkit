@@ -13,6 +13,7 @@ from parishkit.stewardship.reports.review_wizard import (
     sequence,
     waiting,
 )
+from parishkit.stewardship.source.household import FAMILY_PLACE, entity_order
 
 T0 = datetime(2054, 10, 1, 12, tzinfo=UTC)
 
@@ -71,26 +72,32 @@ def test_submitted_sorts_use_the_newest_item_and_fall_back_to_names():
 
 
 def test_grouped_streams_put_the_family_page_first_then_members_in_tab_order():
-    """Census changes: Family page first, Members by DUID, New Members by name."""
+    """Census changes: Family page first, Members in household order, then New
+    Members in the order added (#3259), never by name or DUID."""
+
+    def subject(item_id, kind, key, *facts, family="f-a", duid=1):
+        """One Member's item, placed as its stream's read places it."""
+        place = entity_order(kind, key, *facts)
+        name = "Adams" if duid == 1 else "Baker"
+        return item(item_id, family, name, duid, kind=kind, key=key, place=place)
+
     items = [
-        item("m9", "f-a", "Adams", 1, kind="member", key="9", member_name="Zed"),
-        item(
-            "p1", "f-a", "Adams", 1, kind="proposed_member", key="x", member_name="Bo"
-        ),
-        item("h1", "f-a", "Adams", 1),
-        item("m2", "f-a", "Adams", 1, kind="member", key="10", member_name="Al"),
-        item(
-            "p2", "f-a", "Adams", 1, kind="proposed_member", key="y", member_name="al"
-        ),
-        item("o1", "f-b", "Baker", 2, kind="member", key="3", member_name="Cy"),
+        subject("m1", "member", "8", "Child", "2012-01-01"),
+        subject("p1", "proposed_member", "y"),
+        item("h1", "f-a", "Adams", 1, place=FAMILY_PLACE),
+        subject("m2", "member", "10", "Wife"),
+        subject("p2", "proposed_member", "x"),
+        subject("m9", "member", "9", "Wife"),
+        subject("o1", "member", "3", "Child", family="f-b", duid=2),
     ]
     found = sequence(items, grouped=True, sort="name")
     assert keys(found) == [
         ("f-a", "family", ""),
         ("f-a", "member", "9"),
         ("f-a", "member", "10"),
-        ("f-a", "proposed_member", "y"),
+        ("f-a", "member", "8"),
         ("f-a", "proposed_member", "x"),
+        ("f-a", "proposed_member", "y"),
         # A Family with Member items only has no Family page.
         ("f-b", "member", "3"),
     ]
@@ -100,9 +107,9 @@ def test_grouped_streams_put_the_family_page_first_then_members_in_tab_order():
 def test_grouped_families_sort_by_their_newest_item():
     """In a grouped stream the sort orders Families, their pages adjacent."""
     items = [
-        item("a1", "f-a", "Adams", 1, kind="member", key="1", at=T0),
+        item("a1", "f-a", "Adams", 1, kind="member", key="1", at=T0, place=(1,)),
         item("b1", "f-b", "Baker", 2, at=T0 + timedelta(days=1)),
-        item("a2", "f-a", "Adams", 1, at=T0 + timedelta(days=2)),
+        item("a2", "f-a", "Adams", 1, at=T0 + timedelta(days=2), place=FAMILY_PLACE),
     ]
     found = sequence(items, grouped=True, sort="oldest")
     assert keys(found) == [

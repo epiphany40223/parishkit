@@ -1,6 +1,7 @@
 """Private directory parsing and native rendering without service startup."""
 
 from datetime import UTC, datetime
+from html import unescape
 from urllib.parse import urlencode
 from uuid import uuid4
 
@@ -9,12 +10,14 @@ from django.http import QueryDict
 from django.template.loader import render_to_string
 from django.urls import reverse
 
+from parishkit.stewardship.accounts.policy import Principal
 from parishkit.stewardship.audit.schemas import (
     DIRECTORY_RESPONSES,
     DIRECTORY_SORTS,
     ContextKind,
     sanitize,
 )
+from parishkit.stewardship.help import rendering
 from parishkit.stewardship.reports.directories import (
     DIRECTORY_SORTING,
     MISSING_NAME,
@@ -32,6 +35,14 @@ from parishkit.stewardship.reports.directories import (
 )
 
 from .directory_samples import RESPONSE_LIST_PRESETS, STAFF
+
+
+def topic_text():
+    """The family-directory topic as Staff read it, its spaces folded: the
+    page's help since its About panel went (#3196)."""
+    reader = Principal(uuid4(), frozenset({"staff"}))
+    html = rendering.topic_html("family-directory", reader)
+    return " ".join(unescape(html).split())
 
 
 def test_directory_filters_preserve_private_post_state():
@@ -454,10 +465,10 @@ def test_open_form_is_offered_in_both_modes_and_keeps_the_code_out_of_urls(testi
     ) in html
     assert '<th scope="row">Codeless</th>' in html
     assert html.count("Example, Anna and John") == 3
-    # The Open form explanation is in the About panel, not a banner above the
-    # table (#2143).
-    assert "data-open-form-notice" not in html
-    assert "signs this browser in as that Family" in html
+    # The Open form explanation is page help, not a banner above the table
+    # (#2143): the family-directory topic since the About panel went (#3196).
+    assert "data-open-form-notice" not in html and "data-about-page" not in html
+    assert "signed in as that Family, in place of any other" in topic_text()
     assert ("These codes work now, in Testing" in html) is testing
 
 
@@ -1274,7 +1285,8 @@ def test_testing_view_is_labelled_and_leaves_out_production_responses(testing):
     assert 'name="mode"' not in filters
     assert ("data-testing-responses" in page) is testing
     assert ('data-sort-column="responded"' in page) is not testing
-    assert ("The site is in Testing mode" in page) is testing
+    # Why Responded goes is the family-directory topic's to say (#3196).
+    assert "So the Responded column, which shows live responses" in topic_text()
 
 
 @pytest.mark.parametrize("mode", [None, "production", "testing"])

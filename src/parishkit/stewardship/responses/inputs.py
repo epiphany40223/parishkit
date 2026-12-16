@@ -13,6 +13,7 @@ from dataclasses import dataclass
 
 import phonenumbers
 
+from parishkit.parishsoft import household_order
 from parishkit.stewardship.audit.schemas import ContextKind, sanitize
 from parishkit.stewardship.campaigns.configuration import without_short_labels
 from parishkit.stewardship.source.catalog_names import MAX_MINISTRY_LABEL
@@ -109,6 +110,10 @@ class CensusInputs:
     ministries: MinistryInputs | None = None
     financial: FinancialInputs | None = None
     parish_name: str = ""
+    # ``member_duids`` in the order the form shows them (#3259). It is not a
+    # dependency: no digest covers it, so the order alone never makes an open
+    # form stale.
+    shown_duids: tuple[int, ...] = ()
 
     @property
     def projection_digest(self):
@@ -470,6 +475,7 @@ def census_inputs(
         ministries,
         financial,
         parish_name,
+        tuple(member["memberDUID"] for member in sorted(active, key=household_order)),
     )
     # Detect a malformed typed source before issuing a baseline, not on Submit.
     _ = result.projection_digest

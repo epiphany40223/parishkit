@@ -7,9 +7,18 @@ roles: [administrator, staff]
 phase: during
 ---
 
-Choose a Family's name in any list to open its page. Under the name, Last
-portal action is the Family's newest submission, sign-out or move past the
-form's first step. A mail scanner can't make those.
+Choose a Family's name in any list to open its page: everything about one
+Family in this campaign, in tabs. Times are in your computer's time zone.
+
+## Last portal action {#last-action}
+
+Under the name, Last portal action is the Family's newest submission,
+sign-out or move past the form's first step. Sign-ins and form opens don't
+count, because a [mail scanner](help:glossary#mail-scanner) makes them too.
+
+A submission or sign-out Staff made with Open form doesn't count either. A
+step Staff take on the form does count, because the record doesn't tell
+Staff's steps from the Family's.
 
 ## See what happened {#timeline}
 
@@ -20,28 +29,69 @@ Ministry requests each response asked for, and review actions, newest first.
 
 - Choose **When** to reverse the order.
 - Narrow the lines with **Kind**, **From** and **Through**, then choose
-  **Apply filters**.
+  **Apply filters**. The summary always covers everything.
 
-Delivered means the mail service accepted the email. It doesn't prove the
-email reached the inbox. A sign-in can also be a mail scanner checking the
-Family's link.
+[Delivered](help:glossary#delivered) means the mail service accepted the
+email; [Not sure it arrived](help:glossary#not-sure), that it didn't confirm
+either way. An Administrator can open an email to see its delivery history.
+
+A sign-in can also be a mail scanner checking the Family's link. One Staff
+made with Open form reads Staff opened the form.
+
+Session ended means the system ended the Family's form session, for example
+after a submission or when the campaign or mode changed. Earlier session
+ended means a new sign-in in the same browser replaced it. A session that
+simply timed out shows no line.
+
+Got past the first step is recorded only since ParishKit 1.2.0.
+
+## Request and review lines {#lines}
+
+A Census and Ministry requests line names a census change, or a Ministry join
+or leave, that a response asked for. It follows that response. One that a
+later response only repeated while it was still open isn't listed again. One
+the parish added is the review line Added by the parish.
+
+A review line names the action in the review lists' words, what it was about
+and who took it. A Back to review line also gives its note, the reason it was
+sent back, if you may open that list. Lines show no values, except a pledge
+Edit's Reviewer's value: the tabs and the review pages have them.
 
 ## See the answers {#answers}
 
-The Family tab and one tab per Member show the Family's latest census answers.
-Each changed field shows the [Baseline](help:glossary#baseline), the Family's
-answer and its stage. Member tabs also list Ministry requests. The Financial
-stewardship and Additional tabs show the pledge and other answers.
+The Family tab and one tab per Member show the census answers of the
+Family's latest response. Heads of household come first, then other adults,
+then children, oldest first. Each changed field shows the
+[Baseline](help:glossary#baseline), the Family's answer, any Reviewer's value
+and its stage. Unchanged fields are under Show unchanged.
 
-Where you may decide an answer, its tab offers the same action icons as its
-list's page.
+A mark at the top of a Member's tab says what is unusual about the Member,
+such as New Member, No longer in this household, Deceased, Not in
+ParishSoft or No submission yet.
+
+A Member tab also lists the Ministries the Family asked the Member to join or
+leave, with the Member's place on the roster when the Family answered (its
+Baseline) and each request's stage.
+
+The Financial stewardship tab shows the current pledge as
+[Financial stewardship](help:financial-stewardship) does, beside its
+ParishSoft pledges for the comparison period, with its stage and any
+Reviewer's value. Frequency isn't compared with ParishSoft yet, and
+ParishSoft holds no share method, so the Baseline of both reads (not read).
+
+The Additional tab shows the answers that need the office: each Yes, and the
+Family's current Additional information where the campaign asks for it, with
+its stage. The No answers are under Show unchanged.
+
+Where you may decide an answer, its tab offers the same action icons and
+dialogs as its list's page, and the tab redraws in place.
 
 ## In Testing mode {#testing}
 
 While the site is in [Testing mode](help:glossary#testing-mode) and the
 campaign has a Testing rehearsal, every tab shows the rehearsal's records,
-and a notice above the tabs says so. Decide the answers on each tab as you
-would live ones, to practise.
+and a notice above the tabs says so. Otherwise they show Production records.
+Decide the answers on each tab as you would live ones, to practise.
 
 Going live deletes the records and every decision made on them. The export
 holds the rehearsal's timeline, and its name and the file say Testing.
@@ -49,12 +99,22 @@ holds the rehearsal's timeline, and its name and the file say Testing.
 ## Fill in the form for the Family {#open-form}
 
 In the summary, choose **Open form** to fill in the form for the Family in a
-new tab. What you submit is marked as entered by Staff, and Late after the
-campaign closes. While **Open form** is greyed, the line beside it says why,
-such as the date the campaign starts.
+new tab, signed in as the Family. It shows only for those who may see
+[Family codes](help:families-and-codes#codes).
+
+What you submit is marked as entered by Staff. In Production it still works
+after the campaign closes, when Families can no longer sign in, and the
+answer is also marked Late. While **Open form** is greyed, the line beside it
+says why, such as the date the campaign starts.
 
 ## Download the timeline {#export}
 
 Choose an export button below the timeline. The file holds every line,
 whatever the filters show, and the Family code. The file downloads on this
 page, and a line under the buttons explains a delay or a refusal.
+
+## Related {#related}
+
+- [During the campaign: follow responses](help:during-the-campaign#responses)
+- [Families and codes](help:families-and-codes)
+- [Questions](help:questions)

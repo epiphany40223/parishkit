@@ -344,7 +344,6 @@ def test_a_leader_never_sees_the_tick_nor_the_list(response_service, google):
             b"enter the change in ParishSoft by hand",
         ):
             assert words not in body, (entered, words)
-        assert b"Staff enter roster changes in ParishSoft" in body
         response, body = search(browser, queue, {"stage": "all"})
         assert response.status_code == 200 and f"{join.pk}/".encode() in body
         # A leader's worklist says Accepted, never the update phase (#1684).
@@ -352,6 +351,12 @@ def test_a_leader_never_sees_the_tick_nor_the_list(response_service, google):
         assert b'<span class="status-word">Accepted</span>' in body
 
     hidden(False)
+    # Why a leader has no tick is the page's help (the topic, not a panel):
+    # the topic a leader reads says Staff enter roster changes.
+    response, body = get(browser, "/admin/help/ministry-requests/")
+    assert response.status_code == 200
+    assert b"Staff enter roster changes in ParishSoft" in body
+    assert b"Enter accepted changes in ParishSoft" not in body
     # Home's To enter by hand link opens a leader's Accepted (their Stage
     # filter has no update phase), not an empty list.
     response, body = get(browser, queue + "?stage=to_enter_by_hand")
@@ -382,8 +387,10 @@ def test_a_leader_never_sees_the_tick_nor_the_list(response_service, google):
     _, body = get(staff, item)
     assert b"Entered by hand by admin@example.org" in body
     assert b'data-confirm-open="followup-roster-clear-dialog"' in body
-    assert b"enter the change in ParishSoft by hand" in body
     assert b"Staff enter roster changes" not in body
+    # The how-to is the help topic's Staff section, which a leader never gets.
+    _, help_body = get(staff, "/admin/help/ministry-requests/")
+    assert b"Enter accepted changes in ParishSoft" in help_body
     shown = search(staff, queue, {"stage": "all"})[1]
     assert b'<span class="status-word">Entered by hand</span>' in shown
 

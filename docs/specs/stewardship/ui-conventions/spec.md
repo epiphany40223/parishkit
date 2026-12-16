@@ -410,17 +410,27 @@ and the Admin sign-in refusals take the same levels:
   summaries). Such a notice keeps its panel's own live region: a ParishSoft
   refresh's notices, read again on every load and poll, stay
   `role="status"`.
-- Refusals drawn in place or in a page region are not covered yet: ui-v1.js
-  draws every in-place refusal as the error notice with `role="alert"`, and
-  the "changed since you looked" (409) refusals of System health, Mail
-  queue and the restore review choose their notices by hand.
-  [#3186](https://github.com/epiphany40223/parishkit/issues/3186) brings
-  them under the same mapping and icons.
+- Refusals drawn in place or in a page region take the same levels and
+  icons ([#3186](https://github.com/epiphany40223/parishkit/issues/3186)),
+  so one refusal reads at one level wherever it is drawn. A control's
+  request refused in place (ui-v1.js `showRefusal`) is the family notice at
+  the level of the answer's status, after the control as before; a
+  warning's words are also said in the page's polite live region, since a
+  `role="status"` added to the page is not read by itself. A region the
+  server redraws with its refusal in it (System health's Accept this
+  change once and Clear the halt, Mail queue's Stop this send and Send to
+  the rest, the restore review and Held emails) draws it through the shared
+  notice with the status its view answers with, so their "changed since
+  you looked" (409) refusals are the error notice with the error icon. The
+  signed-out refusal and a review dialog's refusal line are not covered
+  yet.
 - **Shared code.** `web/refusal_levels.py` holds the mapping and
   `components/refusal-notice.html` draws it; `classic-bridge.css` draws
-  that notice in a classic body as on a converted page.
-  `tests/stewardship/test_refusal_levels.py` pins the mapping, every Admin
-  error page's answer at each status it gives, and the task and refresh
+  that notice in a classic body as on a converted page. ui-v1.js keeps a
+  copy of the temporary statuses and the two levels for its in-place
+  notice. `tests/stewardship/test_refusal_levels.py` pins the mapping, holds
+  ui-v1.js's copy equal to it, and pins every Admin error page's answer at
+  each status it gives, each region refusal, and the task and refresh
   notices. It finds the Admin error pages by what the code draws at a 4xx
   or 5xx status, not only by their file names.
 
@@ -978,11 +988,13 @@ never scrolls to show it (Administrator, pk-local review of
   POST answered as JSON (a typed error, which the view sends to every
   script's fetch: a user-facing refusal, a stale page, a denial or an
   outage) is never shown as the page, since that would be raw JSON (#519).
-  It is shown in place as one alert line after the control's buttons, so
-  nothing above it moves: the refusal's message and fix in plain words
-  (without them, the confirm dialogs' wording for its status) and its link
-  when it has one. The page, the address and focus stay, and the next
-  answer to that form replaces the line or removes it. Any other
+  It is shown in place as one notice after the control's buttons, so
+  nothing above it moves, at the level its status gives
+  ([refusal levels](#accessibility-and-client-behavior)): the refusal's
+  message and fix in plain words (without them, the confirm dialogs'
+  wording for its status) and its link when it has one. The page, the
+  address and focus stay, and the next answer to that form replaces the
+  notice or removes it. Any other
   refusal, and a POST's own answer that is not this page, is shown as the
   whole page, as a native submission would show it. That page keeps the
   window, so the old page is first told it is going away (a `pagehide` that
@@ -1487,11 +1499,12 @@ the grid. First user: the
 [System health dashboard's tile grid](../admin-portal/spec.md#tile-grid)
 (Administrator, 2026-10-13, on
 [#1214](https://github.com/epiphany40223/parishkit/issues/1214)). A
-heading with more than one disclosure control beside it (Ministry
-requests' About this page and By Ministry,
-[#1653](https://github.com/epiphany40223/parishkit/issues/1653)) is such a
-row: the heading and the controls share it, and each opened content is a
-full-width band below it, in source order.
+heading with more than one disclosure control beside it is such a row: the
+heading and the controls share it, and each opened content is a full-width
+band below it, in source order. (Ministry requests' About this page and By
+Ministry were one, [#1653](https://github.com/epiphany40223/parishkit/issues/1653),
+until the About panel went,
+[#3196](https://github.com/epiphany40223/parishkit/issues/3196).)
 
 Named exception ([#3086](https://github.com/epiphany40223/parishkit/issues/3086)): the Family form's
 [session-ending warning](../parishioner-portal/spec.md#form-state-and-navigation).
@@ -1578,8 +1591,8 @@ Accept.
   cursor, so selection still looks possible.
 
 - **Remembered open, before the page shows.** A disclosure that starts
-  closed and that each browser remembers open (the About panel; Ministry
-  requests' By Ministry counts, #1653) stores only an "open" marker,
+  closed and that each browser remembers open (the About panel where a
+  page still has one; Ministry requests' By Ministry counts, #1653) stores only an "open" marker,
   removed when it is closed, and every storage access is guarded, so
   with storage refused it just starts closed. One whose opening moves
   the page's data (By Ministry, above the worklist) is opened while the
@@ -3486,12 +3499,14 @@ registry and the rendered pages.
    shared error page cannot know which page the reader came from, so its
    link says "Return to the previous page"; the export error page reads
    nothing from the database, so its link says "Return to the export status
-   page". The Family portal's two
+   page". The Family portal's
    [Open form](../reports/spec.md#open-form) screens that Staff leave by
-   (the hand-off refused, the session ended) link to `/admin/`, which opens
+   (the hand-off refused, rate-limited or unavailable, the session ended,
+   and the thank-you page) link to `/admin/`, which opens
    a different page for different roles and is read outside the Admin
    portal, so their button says "Return to the Admin portal"
-   ([#3096](https://github.com/epiphany40223/parishkit/issues/3096)).
+   ([#3096](https://github.com/epiphany40223/parishkit/issues/3096),
+   [#3114](https://github.com/epiphany40223/parishkit/issues/3114)).
 5. **Flows end where the reader started.** After an action, the reader lands
    on the page whose task started it: a settings change ends on the settings
    page, and a New or Edit page's change on the table it was opened from
@@ -3737,6 +3752,10 @@ a task; long visible prose pushes the data below the fold and is skipped.
 draw the markup of the family's shared
 [toggletip](../../ui-conventions/spec.md#family-components) and run its
 script ([#2728](https://github.com/epiphany40223/parishkit/issues/2728));
+the page's Help control and the help panel (`help-control.html`,
+`help-panel.html` and the `page_help` tag), which draw the family's shared
+[help panel](../../ui-conventions/spec.md#family-components)
+([#3196](https://github.com/epiphany40223/parishkit/issues/3196));
 `test_admin_help_guards.py`. **Precedent.** #227.
 
 A page keeps its "About this page" panel until a help topic replaces it
@@ -6321,11 +6340,11 @@ table's rows). Downloads keep their own documented orders. Per stream:
 
 | Table | Default order |
 | --- | --- |
-| Census changes | Family name, Family DUID, Who (the Member, "Family" or "New Member: …"), What changed, the change's id |
+| Census changes | Family name, Family DUID, the Family's own changes and then its [Members in household order](#order-of-a-familys-members), What changed, the change's id |
 | Ministry requests | Member name, Member DUID, Ministry name, the request's id |
 | Pledges | Family name, Family DUID, the response's id |
 | Additional information | Family name, Family DUID, the request's id |
-| Limitations | Family name, Family DUID, Member name (none for the Family's own answer, which comes first), the answer's id |
+| Limitations | Family name, Family DUID, the Family's own answer and then its [Members in household order](#order-of-a-familys-members), the answer's id |
 
 A row with no DUID (a New Member, a proposed Member) follows those with one.
 The default is that first identity column's own A-Z sort, so its heading
@@ -6341,6 +6360,41 @@ row reviewed on one page could reappear on the next (Administrator,
 **Shared code.** `name_order` and `Sorting`'s `then` key in
 `web/tables.py`; each stream's `SORTING` (`WORKLIST_SORTING` for
 Ministry requests). **Precedent.** #2124.
+
+### Order of a Family's Members
+
+**Rule.** Wherever one Family's Members are listed together (the Family form's
+pages and Review, the Family hub's tabs, the rows of one Family in a review
+table, the review wizard, the Timeline, an email's or page's name
+placeholders, an export grouped by Family), they are in household order:
+
+1. the heads of household: Head, then Husband, then Wife;
+2. the other adults, which is every ParishSoft Member type that is neither a
+   head's nor a child's, a blank or unknown one included;
+3. the children (Child, Son, Daughter), oldest first, those with no birth
+   date in ParishSoft after the dated ones.
+
+Equal Members are in Member DUID order. A type is compared exactly, as the
+rule that finds the heads of household compares it. A Member who moved out
+or died keeps their place, and one whose record ParishSoft no longer has is
+placed as another adult unless the page still holds the record the Family
+answered from. The Family itself, where it is listed too, comes before its
+Members, and the Members the Family added on its form come last, in the order
+added. The order never shows or names a Member's type. It changes neither
+which Families come first nor a column the reader sorts by.
+**Order is only shown.** Nothing stored follows it: the form's projection, its
+digests, the answers and their keys stay in Member DUID order, a page or tab
+is found by its Member and never by its place, and so a type that changes in
+ParishSoft moves a Member in the list and no answer or link to another
+Member. **Exception.** A Family's own display name ("Squyres, Tracy and
+Jeff") keeps its heads in Member DUID order, in which SQL also builds,
+searches and sorts it. **Why.** Member DUID order is only the order the
+records were created in, so a child whose record is older than the parents'
+was always listed first (Administrator, 2026-12-15,
+[#3259](https://github.com/epiphany40223/parishkit/issues/3259)).
+**Shared code.** `household_order` in `parishkit/parishsoft.py`, and
+`entity_order` in `source/household.py` for lists that also hold the Family
+or added Members. **Precedent.** #3259.
 
 ### Family and Member names
 

@@ -521,6 +521,12 @@ pages need neither help form.
   refused form's error summary may come between) instead of sitting
   beside the heading
   ([#2420](https://github.com/epiphany40223/parishkit/issues/2420)).
+  - The Admin bases draw a page's Help control and the shared help panel
+    only while its template draws no panel, so a page without one has its
+    control already, and a page gets its control as its panel goes
+    ([#3196](https://github.com/epiphany40223/parishkit/issues/3196)). A
+    converted page's control is in its base's Help slot; a classic page
+    draws it directly after its `h1`.
 - **Five groups** of topics
   ([UI-R-009](../../ui-conventions/spec.md#help-topics)), as
   [help topic groups](#help-topic-groups) maps them onto the campaign.

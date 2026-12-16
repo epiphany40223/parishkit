@@ -88,7 +88,11 @@ def test_options_apply_in_place(page, component_origin):
     assert page.get_by_role("button", name="Apply report options").count() == 0
     # The inactive subtotal option was removed (#728).
     expect(page.locator("input[name=inactive]")).to_have_count(0)
-    offset = scroll_below(page, CURRENT)
+    # Families counted is the page's first control, under only the heading
+    # since its About panel went (#3196), so it is scrolled up close under
+    # the viewport's top: the page is still scrolled, and a jump to the top
+    # or to the region's anchor would change the place.
+    offset = scroll_below(page, CURRENT, above=40)
     layout = page.evaluate(PAIR_LAYOUT)
     gets = count_requests(page, "GET", "scope=current")
     page.locator(CURRENT).click()

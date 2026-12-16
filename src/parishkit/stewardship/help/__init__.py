@@ -8,7 +8,10 @@ give the rules. A topic is one file, ``en/<topic>.md``:
   ``pages``, the navigation-registry keys of the pages it is the help of;
   ``roles``, who sees it; and ``phase`` (``before``, ``during``, ``after`` or
   ``any``). A page that one address pattern serves several of is named with
-  its argument: ``integration_settings/parishsoft``. ``steps`` is optional,
+  its argument: ``integration_settings/parishsoft``. A page's entry may end
+  in the anchor of one of the topic's ``##`` headings, such as
+  ``review_wizard_page#pages``: that page's Help control opens the topic
+  there, and at its top otherwise. ``steps`` is optional,
   for a guide: the anchors of ``##`` headings, each with one sentence that the
   help centre shows under that step. ``covers`` and ``specs`` are optional
   too: the repository paths (a file, or a folder ending in ``/``) and the

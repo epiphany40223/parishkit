@@ -1,6 +1,7 @@
 """Ministry requests (#1133): the review worklist (#1684) with its By Ministry
-counts, across engines and widths. A Ministry leader's page has a short help
-and no By Ministry (#2395)."""
+counts, across engines and widths. A Ministry leader's page has no By
+Ministry (#2395). Neither page has an About panel: its help topic, kept to
+each role, took its place (#3196, batch 1)."""
 
 import pytest
 from django.urls import reverse
@@ -201,8 +202,8 @@ def test_a_member_with_no_email_or_phone_says_so(
 def test_by_ministry_marks_for_staff_and_none_for_a_leader(page, component_origin):
     """Staff see a By Ministry table with each Ministry's ParishSoft and
     campaign marks (#1133, #1135); a zero count is plain text. A Ministry
-    leader's page has no By Ministry and a short help, with neither mark
-    (#2395); its About this page control still sits on the heading's line."""
+    leader's page has no By Ministry, so neither mark (#2395), and no About
+    panel: the worklist follows the page header."""
     page.goto(component_origin + REQUESTS)
     open_by_ministry(page)
     section = page.locator("#by-ministry")
@@ -217,27 +218,7 @@ def test_by_ministry_marks_for_staff_and_none_for_a_leader(page, component_origi
     assert section.get_by_role("link").count() == 4
     page.goto(component_origin + LEADER)
     assert page.locator("details.by-ministry, #by-ministry").count() == 0
-    summary = page.locator("details.about-page > summary")
-    summary.click()
-    about = page.locator(".about-page-body")
-    visible(about)
-    text = " ".join(about.inner_text().split())
-    assert text.startswith("This page lists the requests Families made to join")
-    assert "Review one at a time does the same work" in text
-    assert "Live join and leave requests" not in text
-    # Neither the marks nor the help about them (the queue's own rows keep
-    # their Removed badge).
-    for hidden in ("Not in ParishSoft", "Removed from this campaign"):
-        assert hidden not in text
-    # A converted page (#2767): About this page leads the line under the
-    # heading, whose own line holds the Help slot.
-    heading = page.locator("h1").bounding_box()
-    control = summary.bounding_box()
-    assert control["y"] >= heading["y"] + heading["height"] - 1
-    assert page.evaluate(
-        "document.querySelector('.page-header-help').nextElementSibling"
-        ".matches('.heading-row')"
-    )
+    assert page.locator("details.about-page, .heading-row").count() == 0
 
 
 def test_leaders_column_shows_each_ministrys_status_to_staff_only(
@@ -245,7 +226,7 @@ def test_leaders_column_shows_each_ministrys_status_to_staff_only(
 ):
     """Staff's By Ministry ends with Leaders: a status indicator per Ministry
     (word and icon, Working or Warning), one line high, never a link; the
-    page help explains it. A Ministry leader gets neither (#1594)."""
+    help topic explains it. A Ministry leader gets neither (#1594)."""
     page.set_viewport_size({"width": 1280, "height": 900})
     page.goto(component_origin + REQUESTS)
     open_by_ministry(page)
@@ -277,12 +258,8 @@ def test_leaders_column_shows_each_ministrys_status_to_staff_only(
             row = section.locator("tbody tr").nth(index).bounding_box()
             assert cell["height"] < 2 * 16 and cell["height"] <= row["height"]
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    page.set_viewport_size({"width": 1280, "height": 900})
-    about = page.locator(".about-page").text_content()
-    assert "Leaders says whether anyone besides Staff" in about
     page.goto(component_origin + LEADER)
     assert page.locator("#by-ministry, .leader-status").count() == 0
-    assert "Leaders says whether" not in page.locator(".about-page").text_content()
 
 
 def test_a_count_filters_the_table_in_place(page, component_origin):

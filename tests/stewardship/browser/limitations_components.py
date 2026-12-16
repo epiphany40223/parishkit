@@ -13,6 +13,7 @@ from uuid import UUID
 from django.template.loader import render_to_string
 from django.urls import reverse
 
+from parishkit.stewardship.help import rendering
 from parishkit.stewardship.pipeline import (
     cannot_participate_placement,
     financial_placement,
@@ -31,6 +32,8 @@ CAMPAIGN = UUID(int=90)
 # The page's own path: what every heading, navigator, filter and dialog
 # posts back to, and what the tests route.
 PATH = reverse("admin:limitations_report")
+# Batch 2 of #3196: the page drawn with its Help control.
+HELP_PAGE = "/page-help/limitations-report"
 # The answers the tests receive after a decision, and their notices.
 ACCEPTED = "/limitations-report-accepted"
 ACCEPTED_NOTICE = "The answer of Family DUID 2 accepted."
@@ -109,11 +112,19 @@ def components(context, admin):
         }
 
     def page(
-        paging, notice=None, *, data=None, chosen=None, stage="all", testing=False
+        paging,
+        notice=None,
+        *,
+        data=None,
+        chosen=None,
+        stage="all",
+        testing=False,
+        chrome=None,
     ):
         """Render the worklist with the table sorted as ``paging`` says, from
         ``data`` under the filters ``chosen`` at ``stage``; ``testing`` says
-        they are a Testing rehearsal's (#3151)."""
+        they are a Testing rehearsal's (#3151). ``chrome``, when given, is the
+        Admin chrome in place of the fixture's (``HELP_PAGE``'s)."""
         query = WorklistQuery(stage=stage, limitations=chosen or LimitationsQuery())
         shown, counts = at_stage(answer_rows(data or result()), stage)
         table = paginate(
@@ -127,7 +138,7 @@ def components(context, admin):
             render_to_string(
                 "stewardship/limitations-report.html",
                 context
-                | {"admin_chrome": admin}
+                | {"admin_chrome": chrome or admin}
                 | {
                     "worklist": worklist,
                     "table": table,
@@ -171,6 +182,9 @@ def components(context, admin):
     return {
         "/limitations-report": page({}),
         PATH: page({}),
+        HELP_PAGE: page(
+            {}, chrome=admin | {"page_help": rendering.topic_url("limitations")}
+        ),
         "/limitations-report-families-desc": page({"sort": "-family"}),
         "/limitations-report-member": page({"sort": "member"}),
         ACCEPTED: page({}, ACCEPTED_NOTICE, data=result(accepted=True)),

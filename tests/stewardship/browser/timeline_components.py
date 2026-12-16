@@ -33,6 +33,7 @@ from parishkit.stewardship.accounts.actor_names import (
     gone,
 )
 from parishkit.stewardship.accounts.policy import Principal
+from parishkit.stewardship.help import rendering
 from parishkit.stewardship.reports.hub_census import shape
 from parishkit.stewardship.reports.hub_streams import (
     financial_tab,
@@ -123,6 +124,8 @@ LATER = canonical(
     )
 )
 STAFF = "/timeline-staff"
+# Batch 3 of #3196: the page drawn with its Help control.
+HELP_PAGE = "/page-help/timeline"
 # A pledge Edit's line (#2198): its share method has a short label, which
 # the page's cell shows with the full label as tooltip.
 _EDIT = pledge_words(
@@ -428,6 +431,9 @@ def components(context, admin):
             (HUB_PLEDGE_WIDE, pledge_tab(wide=True)),
         )
     }
+    # Batch 3 of #3196: the Administrator's page drawn with its Help control.
+    pages[HELP_PAGE] = pages[ADMIN]
+    helped = admin | {"page_help": rendering.topic_url("timeline")}
     responses = {}
     with using("us_long"):
         for path, (timeline, options) in pages.items():
@@ -444,8 +450,9 @@ def components(context, admin):
             # The actor pages carry their viewer, whose role decides the
             # actor links (#2259); the others carry none, as before.
             viewer = {"request": VIEWERS[path]} if path in VIEWERS else {}
+            chrome = helped if path == HELP_PAGE else admin
             responses[path] = (
                 "text/html",
-                render(context | viewer, admin, timeline, **options),
+                render(context | viewer, chrome, timeline, **options),
             )
     return responses

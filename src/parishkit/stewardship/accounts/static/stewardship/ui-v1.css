@@ -1191,6 +1191,13 @@ th:not([aria-sort]) .sort-indicator { opacity: .45; }
    Templates keep the panel directly after the h1 (test_admin_help_guards
    checks it). */
 h1:has(+ details.about-page) { display: inline-block; margin-inline-end: 1.25rem; }
+/* So does the page's Help control (help-control.html, #3196), which a page
+   gets in place of its About panel; the panel it opens floats over the
+   page (the shared help.css, which the bridge layers). */
+h1:has(+ .help-control) { display: inline-block; margin-inline-end: 1.25rem; }
+/* Its icon (the family's, sized by the family layer) keeps a space before
+   the word, as the family's button gap gives it on a converted page. */
+.help-control > svg { margin-inline-end: .35em; vertical-align: -.15em; }
 
 /* The repeat rule's weekdays (#469): the seven choices wrap side by side
    instead of a tall single column; each keeps its 44px touch target. */

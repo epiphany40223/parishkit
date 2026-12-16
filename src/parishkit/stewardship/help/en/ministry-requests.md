@@ -2,7 +2,7 @@
 title: Ministry requests
 audience: staff
 summary: Decide the requests Families made to join or leave a Ministry.
-pages: [ministry_report, ministry_followup_item]
+pages: [ministry_report, ministry_followup_item#request]
 roles: [administrator, staff, ministry_leader]
 phase: during
 covers:
@@ -13,14 +13,22 @@ covers:
 ---
 
 When a Family asks to join or leave a Ministry, the request waits here until
-someone decides it. Deciding does not change ParishSoft. Staff enter accepted
-changes there afterwards. Ministry leaders know this page as Review in bulk.
+someone decides it. Deciding changes neither ParishSoft nor the Family's
+answers. Staff enter roster changes in ParishSoft afterwards. Ministry
+leaders know this page as Review in bulk.
+
+The list includes requests from Families
+[no longer in this campaign](help:glossary#left-campaign): their requests still
+need a decision.
+
+Times are in your computer's time zone.
 
 ## Decide a request {#decide}
 
 1. Leave **Stage** on **To review** to see the requests nobody has decided.
 2. Choose a button in the request's row: **Accept**, **Ignore** to decline
-   it, or **Edit** to accept it for a different Ministry.
+   it, or **Edit** to accept it for a different Ministry. Edit keeps the
+   Family's choice beside yours.
 3. In the window that opens, add a note if you like, and confirm.
 
 Changed your mind? Choose the filled button again to send the request back
@@ -38,18 +46,20 @@ A Ministry leader can edit a request only into another Ministry they lead.
 Ticks cover the page you are on. A button waits until every ticked request
 offers it.
 
-## Reach a Member {#leader-contact roles=ministry_leader}
+## Reach a Member {#contact}
 
 Each Member's email and phone numbers are under the Member's name. “Not
 published” means the Member has not agreed to share it.
 
 While a request is still to review, you can note a call or an email you made.
-Choose the Ministry in the row to open the request's own page.
+Choose the Ministry in the row to open the
+[request's own page](help:ministry-requests#request).
 
-## Download the requests {#leader-download roles=ministry_leader}
+## Download the requests {#download}
 
 Choose an export button below the table. The file holds the requests your
-filters show. It has Members' contact details, so keep it private.
+filters show, every page of them. It has Members' contact details, so keep
+it private.
 
 ## Enter accepted changes in ParishSoft {#enter roles=administrator,staff}
 
@@ -57,22 +67,118 @@ filters show. It has Members' contact details, so keep it private.
 2. Make each change in ParishSoft. Date a join on the first day of the
    [commitment period](help:glossary#commitment-period), and a leave on the
    day before it.
-3. Choose **Entered by hand** on its row.
+3. Choose **Entered by hand** on its row. It takes no note.
+
+Refreshes check the roster as of the commitment period's first day, or as of
+their own date once the period is under way.
+
+If a [ParishSoft refresh](help:glossary#parishsoft-refresh) already shows a
+requested change, the request keeps its stage, and its row says ParishSoft
+already holds this value. It becomes Confirmed only once it is accepted and
+marked Entered by hand.
+
+To undo the mark, choose the filled **Entered by hand** again, or a
+Confirmed request's filled **Accept**, and say why. The request goes back to
+To enter by hand with its decision, or to To review if a refresh settled it
+without one. Nothing changes in ParishSoft.
 
 ## Add a request {#add roles=administrator,staff}
 
 Choose **Add**, above the table, for a request no Family sent, such as one made
-by phone. It starts accepted, and the Family must have responded.
+by phone. It starts accepted, shown as Added by the parish, and the Family
+must have responded.
 
 ## Stages, in short {#stages roles=administrator,staff}
+
+Each choice of **Stage** shows how many requests are at it.
 
 - **To review**: nobody has decided it yet.
 - **To enter by hand**: accepted; waiting for Staff to change ParishSoft.
 - **Entered by hand**: Staff marked it entered in ParishSoft.
-- **Ignored**: declined; no change will be made.
+- **Ignored**: declined; no change will be made. The outcome is under the
+  stage.
 - **Confirmed**: a [ParishSoft refresh](help:glossary#parishsoft-refresh) shows
   the change.
-- **History**: replaced or withdrawn; nothing to do.
+- **History**: replaced or withdrawn, by the Family or earlier by the parish;
+  nothing to do. **Every stage** leaves these out.
+
+To enter by hand and Entered by hand also list requests for Members no longer
+in ParishSoft, and ones a later answer replaced. These offer only Entered by
+hand.
+
+## The list and By Ministry {#list roles=administrator,staff}
+
+The list can count more than a report page;
+[here is why](help:questions#counts).
+
+**By Ministry**, above the list, counts the current requests of every Ministry
+you may follow up, whatever the filters show. Join requests and Leave requests
+count every stage; To review counts those still waiting. A count opens just
+those requests in the list. It starts closed, and this browser remembers it
+open.
+
+A Ministry marked Not in ParishSoft is gone from the latest ParishSoft data.
+One marked Removed from this campaign was taken out after Families answered;
+it loses the mark if it is added back. Their requests are kept.
+
+## Leaders {#leaders roles=administrator,staff}
+
+**Leaders**, in By Ministry, says whether anyone besides Staff can work a
+Ministry's requests:
+
+- **No leader:** ParishSoft lists nobody in one of the campaign's Ministry
+  leader roles for it, with a valid email address.
+- **No user yet:** it has leaders, but none is a user of this portal yet, so
+  none can sign in. An Administrator can import them on [Users](page:users).
+- **Not signed in yet:** no leader has signed in, or none can sign in now.
+
+Otherwise it shows how many leaders have signed in at least once and still
+can. It is read again each time the page or its table is shown.
+
+## The table {#table roles=administrator,staff}
+
+- Member DUID is ParishSoft's [DUID](help:glossary#duid) for the Member.
+  New Member means the Family added them on the form, so they are not in
+  ParishSoft yet.
+- Leave (cannot participate) marks a Member who said they cannot take part in
+  any Ministries.
+- Removed beside a Ministry means an Administrator took it out of this
+  campaign after the request was made.
+- A name too long for its column ends in an ellipsis. Point at it, tab to it
+  or tap it to see it whole.
+
+The newest requests come first unless you sort by Member or Ministry.
+
+## Members no longer in ParishSoft {#gone roles=administrator,staff}
+
+Requests for a Member that ParishSoft no longer lists in that Family, or lists
+as inactive or deceased, are left out of the list and every count: there is
+nothing to record for them. Nothing is deleted. If ParishSoft lists the Member
+again, the request comes back as it was.
+
+To see them, set **Members** to No longer in ParishSoft. They offer no
+actions.
+
+## What the Family sees {#family roles=administrator,staff}
+
+A Family that signs in again sees the values you accepted, edited or added,
+and, for a change you ignored, ParishSoft's value where the form can show it,
+otherwise the Family's own answer. Edit a Family's answer only to make it
+consistent (for example “St.” for “Street”) or to make a correction the Family
+asked for.
+
+A Family asking again for a request already decided, on a form opened before
+Families saw reviewed results, makes no second request. The row says Family
+asked again, with the date.
+
+A Family sees a request the parish added as chosen. If it unticks an added
+join, or chooses to continue instead of an added leave, the request keeps its
+decision. Its row says Family unticked or Family chose to continue, with the
+date, for you to decide. So does a request already Entered by hand that the
+Family undid.
+
+To send an added request back to To review, choose its filled **Accept**
+again. To drop it, choose **Ignore**, which you can undo like any decision.
 
 ## Stages for Ministry leaders {#leader-stages roles=ministry_leader}
 
@@ -107,7 +213,44 @@ You can download them: the file's name and the file say Testing.
 On Testing requests and in their file, a Ministry leader sees only the
 contact details the Member has published in ParishSoft.
 
+## A request's own page {#request}
+
+Each request has its own page: one Family's request to join or leave a
+Ministry, its Member's contact details and its follow-up history. Open it
+from the Ministry in the request's row. Nothing on it changes the Family's
+answers or the parish roster.
+
+While the request is still to review, record what you did there:
+
+1. Set **Contact status**. Done needs an **Outcome**.
+2. To record a contact attempt, choose **How** you tried to reach the
+   Member, then enter the **Date** and **Time**, and what happened if you
+   like.
+3. Choose **Save follow-up**, or **Save and next** to open the next request to
+   review.
+
+Each save is listed in the follow-up history. Decisions (Accept, Edit and
+Ignore, each undone by choosing it again) are made on the list, and each is
+listed in the history too, with its note.
+
+When a later [ParishSoft refresh](help:glossary#parishsoft-refresh) shows the
+change, the request can close by itself.
+
+## Contact details {#contact-details}
+
+The details come from ParishSoft: email and phones, and for a join request,
+the Family's address, the Member's gender and age. For a leave request, they
+show the Member's current role in the Ministry.
+
+A Ministry's leaders see the email and phones of each Member who asked to
+join or leave it, because asking is consent to be contacted about it.
+
+Leaders see only what the Member allows to be shared in ParishSoft, with Not
+published for the rest, once a request is withdrawn, for a Member who cannot
+take part in any Ministries, and on Testing requests.
+
 ## Related {#related}
 
 - [Review one at a time](page:review_wizard) does the same work, one at a time.
+- [During the campaign: do the review work](help:during-the-campaign#review)
 - [For Ministry leaders](help:for-ministry-leaders)

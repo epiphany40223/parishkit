@@ -396,6 +396,15 @@
     document.getElementById("session-warning").hidden = true;
     showTitle(true, "ended");
   }
+  function refusedByServer() {
+    // The server refused one of this tab's requests (403): the session has
+    // ended, or another sign-in in this browser has taken its place (#3207).
+    // family-session-v1.js marks why and announces the end (calling
+    // expired() once); expired() then words the screen for this request.
+    submissionAttempted = uncertainSubmission;
+    document.dispatchEvent(new Event("stewardship:family-refused"));
+    expired();
+  }
   // Set when the server says an Administrator closed the portal for maintenance.
   let closedForMaintenance = false;
   async function send(path, body) {
@@ -406,11 +415,7 @@
         "Accept": "application/json"}, body: JSON.stringify(body)
     });
     if (response.status === 403) {
-      // family-session-v1.js marks why and announces the end (calling
-      // expired() once); expired() then words the screen for this request.
-      submissionAttempted = uncertainSubmission;
-      document.dispatchEvent(new Event("stewardship:family-refused"));
-      expired();
+      refusedByServer();
       return null;
     }
     if (response.status === 503 && response.headers.get("Content-Type")?.includes("application/json")) {
@@ -3488,11 +3493,18 @@
     const rootTop = root.getBoundingClientRect().top + scrollY;
     root.style.minHeight = Math.max(0, Math.ceil(scrollY + innerHeight - rootTop)) + "px";
   }
+  function localMemberId() {
+    // A local UUID that starts with the time (version 7), so the added
+    // Members stay in the order added (#3259) wherever they are listed by
+    // id: here, on a later visit and in the Admin portal.
+    const time = Date.now().toString(16).padStart(12, "0");
+    return time.slice(0, 8) + "-" + time.slice(8) + "-7" + crypto.randomUUID().slice(15);
+  }
   function addMemberButton(parent) {
     const add = node("button", "Add a household member", parent, {type: "button", class: "button-secondary"});
     add.disabled = Object.keys(answers.proposed_members).length >= form.max_proposed_members;
     add.addEventListener("click", () => {
-      const id = crypto.randomUUID();
+      const id = localMemberId();
       answers.proposed_members[id] = Object.fromEntries(form.new_member_fields.map((field) => [field.name, field.value]));
       currentPage = "member-" + id;
       pushPage({familyPage: currentPage}, "");
@@ -3713,6 +3725,11 @@
             thanks.innerHTML = submittedThankYou;
             demoteHeadings(thanks);
           }
+          // In a session Open form started, Staff's way on is the Admin
+          // portal (#3114): the ended screen's button, which the server
+          // draws only for such a session, so a Family's page has none.
+          const adminReturn = document.querySelector("#session-expired [data-assisted-return]");
+          if (adminReturn) root.append(adminReturn.cloneNode(true));
         } else if (finished) {
           expired();
           return;
@@ -3811,14 +3828,43 @@
     }
     working.textContent = "Working…";
   }
+  const CHECK_MS = 10000;
+  async function stillThisTabsSession() {
+    // Whether the browser's Family session is still the one this page was
+    // drawn for (#3207), asked with the answer-free keepalive and this
+    // page's CSRF token. Every Family sign-in replaces that token, so a tab
+    // that a later sign-in has replaced (another Family's Open form,
+    // another household's link) gets a 403, as does a session the server
+    // has ended. Only a 403 says no: any other answer, or none, lets the
+    // sign-out go on, and the server's own token check still decides. A
+    // check with no answer within CHECK_MS is abandoned the same way (a hung
+    // connection must not hold the button busy). A window timer, not
+    // AbortSignal.timeout, so a test's fake clock can run it out.
+    const stop = new AbortController();
+    const timer = setTimeout(() => stop.abort(), CHECK_MS);
+    try {
+      const response = await fetch("/family/keepalive", {
+        method: "POST", credentials: "same-origin", cache: "no-store",
+        headers: {"X-CSRFToken": csrf, "Accept": "application/json"},
+        signal: stop.signal
+      });
+      return response.status !== 403;
+    } catch {
+      return true;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
   cancel.addEventListener("submit", async (event) => {
-    // With unsubmitted changes, ask first (#2648); the sign-out then goes on
-    // as the same form's submission, which fires no second submit event. A
+    // With unsubmitted changes, ask first (#2648). Then check that the
+    // session is still this tab's (#3207): a stale tab shows the ended
+    // screen and sends no sign-out, which the server would refuse anyway,
+    // so the newer session keeps working. Otherwise the sign-out goes on as
+    // the same form's submission, which fires no second submit event. A
     // second press while it goes on does nothing.
-    if (signingOut) { event.preventDefault(); return; }
-    const askFirst = dirty();
-    if (askFirst) {
-      event.preventDefault();
+    event.preventDefault();
+    if (signingOut) return;
+    if (dirty()) {
       const leave = await ask({title: "Discard your unsubmitted changes and sign out?",
         body: "Nothing is saved until you submit. If you leave now, the parish receives none of these changes.",
         yes: "Discard and sign out", no: "Keep working", danger: true,
@@ -3827,8 +3873,16 @@
       if (finished || !form || !leave) return;
     }
     signOutBusy(event.submitter);
+    const current = await stillThisTabsSession();
+    // The session may have ended (its timer) while the check was out.
+    if (finished) return;
+    if (!current) {
+      working.textContent = "";
+      refusedByServer();
+      return;
+    }
     finished = true; clear();
-    if (askFirst) cancel.submit();
+    cancel.submit();
   });
   window.addEventListener("beforeunload", (event) => {
     if (!finished && dirty()) { event.preventDefault(); event.returnValue = ""; }

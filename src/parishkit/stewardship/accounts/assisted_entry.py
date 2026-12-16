@@ -537,8 +537,10 @@ def assisted(request):
             return _assist_refused(request)
         ip = _ip_counter(service, request.client_address)
         delay = service.limiter.counters([ip])
+        # Only Staff post a hand-off, so its "too many attempts" and
+        # "unavailable" pages lead back to the Admin portal (#3114).
         if delay:
-            return denied(status=429, retry=delay)
+            return denied(status=429, retry=delay, assisted=True)
         record = consume(service.limiter.client, request.POST.get("handoff"))
         if record is not None and not bound(
             record, request.COOKIES.get(BINDING_COOKIE)
@@ -569,7 +571,7 @@ def assisted(request):
         response.delete_cookie(BINDING_COOKIE, path=BINDING_PATH, samesite="Strict")
         return response
     except (LimiterUnavailable, ConfigError, RedisError, CryptographicError):
-        return denied(status=503, retry=5)
+        return denied(status=503, retry=5, assisted=True)
 
 
 def mark(request, row_id, admin_id):

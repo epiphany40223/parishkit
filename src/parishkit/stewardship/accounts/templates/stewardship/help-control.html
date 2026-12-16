@@ -1,0 +1,13 @@
+{% load i18n static stewardship %}{% comment %}
+  The page's Help control (#3196; UI-R-006, UI-R-009 "Page help links"):
+  the family's markup (data-help-toggle, aria-expanded, aria-controls),
+  which the shared parishkit/help.js runs, opening the page's topic in the
+  help panel (help-panel.html). page_help is the address the base set from
+  the chrome (the page_help tag): the page registry and the topics, never
+  this page, and empty while the page still draws an About panel or its
+  reader may not read its topic, which draws nothing. A converted page
+  draws it in admin-page.html's help slot, on its heading's line; a classic
+  page directly after its h1 (ui-v1.css sets the heading beside it). The
+  {% button %} tag gives it the family's look on a converted page and the
+  classic one in a classic body.
+{% endcomment %}{% if page_help %}{% button type="button" variant="secondary" class="button-small help-control" data-help-toggle=page_help aria-expanded=False aria-controls="help-panel" %}<svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-help"/></svg>{% translate "Help" %}{% endbutton %}{% endif %}

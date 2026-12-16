@@ -1025,8 +1025,10 @@ Families, Active Members and, with giving enabled, Annual pledges,
 Last year's pledges (all Families) and Not attached to a current Family,
 whose two detail lines are its breakdown, in USD with cents like the tiles
 beside it; five tiles follow the
-[balanced lines](../ui-conventions/spec.md#stat-tiles) rule. The About
-text says what the line adds up, what each detail line covers (Not in
+[balanced lines](../ui-conventions/spec.md#stat-tiles) rule. The page's
+help topic (`response-dashboard`; its About panel until
+[#3196](https://github.com/epiphany40223/parishkit/issues/3196)) says what
+the line adds up, what each detail line covers (Not in
 ParishSoft: pledges naming a Family or Member that ParishSoft's lists no
 longer include) and that it is never added into last year's pledges. The
 Active Members tile's note says
@@ -1201,9 +1203,11 @@ included ([answers that count now](#answers-that-count-now)).
 ([#1537](https://github.com/epiphany40223/parishkit/issues/1537), which
 merged Participation into it; `/admin/reports/participation/` is gone, with
 no redirect, per [#864](https://github.com/epiphany40223/parishkit/issues/864)).
-Data comes first; the explanation sits in the
-[About this page](../ui-conventions/spec.md#page-help) panel after the
-heading, and the page sends `Cache-Control: no-store`. Top to bottom:
+Data comes first; the explanation is the page's help topic
+(`response-dashboard`), which the heading's Help control opens
+([page help](../ui-conventions/spec.md#page-help); its About this page
+panel until [#3196](https://github.com/epiphany40223/parishkit/issues/3196)),
+and the page sends `Cache-Control: no-store`. Top to bottom:
 
 1. The heading. The other campaign reports are in the menu, so the page
    does not repeat them in a line of links
@@ -1480,9 +1484,10 @@ the campaign's name and Counted at, then, in the Timeline tab, a summary that bo
   [Family pledges designation](../spec.md#family-pledges-designation); the
   code is neither decrypted nor shown otherwise), as the directory shows it,
   with **Open form** (described below), as the directory has. Unlike the
-  directory, which explains Open form in its About panel, the page says
+  directory, which explains Open form in its page help, the page says
   nothing more about it (the Administrator's choice on #590; the directory's
-  banner moved to About in #2143). Open form is a
+  banner moved to its About panel in #2143, and the panel's words to the
+  `family-directory` help topic in #3196). Open form is a
   disabled button with its reason beside it when the
   Family has no code for the campaign, when the campaign is not the current
   one, or when ParishSoft no longer lists the Family as active and
@@ -1825,8 +1830,10 @@ request that replaced the same join or leave still in progress. A reviewed
 form's request chosen again over a decided one (an Ignored join ticked
 again, or the Family's own Ministry over an Edit into another) is asked
 again, so it is listed. A response's request lines share its instant and
-keep a steady order among themselves: the Family's first, then each
-Member's, by field. So a
+keep a steady order among themselves, in either direction of When: the
+Family's first, then each Member's in
+[household order](../ui-conventions/spec.md#order-of-a-familys-members), by
+field. So a
 Family that submits again with the same answers is not listed twice. A
 request or change Staff added has no such line: it is the **Added by the
 parish** review line. The review steps on each item stay review lines, so
@@ -1908,7 +1915,25 @@ not work. Choose Open form again in the Admin portal."), so it never
 misleads; the Timeline's disabled Open form, with its reason, is where a
 lasting reason shows. Under those words is the page's one action, a
 full-width **Return to the Admin portal** button to the Admin portal's Home
-([#3096](https://github.com/epiphany40223/parishkit/issues/3096)).
+([#3096](https://github.com/epiphany40223/parishkit/issues/3096)). When the
+hand-off's own answer is a refusal for too many attempts (429) or for
+sign-in being unavailable (503), it shows the Family portal's "Sign-in
+temporarily unavailable" page, but with that same button in place of "Try
+signing in again", and without the parish's sign-in help for Families
+([#3114](https://github.com/epiphany40223/parishkit/issues/3114)). When
+Family maintenance is on or the access gate's configuration check fails,
+the gate answers first and Staff get the ordinary Family page. Only
+Staff ever post a hand-off, so no Family sees it; a Family's own code and
+link keep their own pages. Staff's other ways out of the session lead back
+too: **Cancel and sign out** goes to the
+[Campaign Family directory](#campaign-family-directory) (in a tab whose
+session has ended, or that another Family's Open form has since replaced, it
+ends nothing and shows the ended screen, whose button goes to the Admin
+portal's Home, per
+[Availability and entry](../parishioner-portal/spec.md#availability-and-entry)),
+and the thank-you
+page has the same button
+([Form state and navigation](../parishioner-portal/spec.md#form-state-and-navigation)).
 
 The form in a session Open form started looks like the Family's own, so a
 notice at the top marks it: "Opened by parish staff with Open form.
@@ -2038,8 +2063,9 @@ own code, link or session.
   every [review worklist](../review-pipeline/spec.md#review-worklist) row
   from it carries a **Late** chip beside its Submitted time (the shared
   `status-badge`, read as "Late: after the campaign closed"), as Financial
-  stewardship's date carries its Staff chip. The Timeline and directory
-  About panels say that Open form works after close and that such a
+  stewardship's date carries its Staff chip. The Timeline's and the
+  directory's help topics (`timeline`, `family-directory`; their About
+  panels until #3196) say that Open form works after close and that such a
   response is marked Late.
 - **In report totals.** A late response, and a pledge it changes, count in
   every report total on the day Staff entered it, as
@@ -2346,7 +2372,8 @@ the campaign's Families: those that match the campaign's [Families rule](../data
 are left out by design, and the page's name says so ("Campaign Family directory", [wording](../ui-conventions/spec.md#campaign-families-wording))
 ([#870](https://github.com/epiphany40223/parishkit/issues/870)). The page
 shows no population summary or separate code-privacy line above its filters;
-the page's About help covers code privacy. The directory is a lookup and
+the page's help topic (`family-directory`, with `families-and-codes`)
+covers code privacy. The directory is a lookup and
 mailing list, not a population report, so it has no Families counted choice;
 instead its count line names its set in the choice's words, as a
 one-population page's fixed line does
@@ -2789,8 +2816,9 @@ postal mail only", disabled (the page script's `data-locked-when`,
 re-applied on `pageshow`; #563, #736). The filter bar shows no help line
 under either field, since a line there makes that field taller than the
 others and misaligns the bottom-aligned row (Administrator, pk-local batch
-5, 2026-10-10): the box's and the select's toggletips and the About panel
-say what the box does and why the select is set. The rule is
+5, 2026-10-10): the box's and the select's toggletips and the page's help
+topic (its About panel until #3196) say what the box does and why the
+select is set. The rule is
 applied when the rows are selected, never to the page's own filters: the
 page still sends and keeps the reach the reader chose, which comes back when
 the box is unticked (Any by default), and the server applies the rule to
@@ -2885,12 +2913,15 @@ replaces the queue table, its Status and Outcome filters and its bulk
 outcomes; the request pages, the remembered view and
 Export these requests stay. From the top, the page shows:
 
-1. The heading, then the page help (About this page, holding the
-   ParishSoft data date; [a leader's](#a-ministry-leaders-view) is short)
-   and, for Staff and Administrators, By Ministry's control beside it, on
-   the line under the heading, whose own line holds the Help slot of a
+1. The heading, whose line holds the Help control of a
    [converted page](../ui/spec.md#which-pages-this-governs)
-   ([#2767](https://github.com/epiphany40223/parishkit/issues/2767)).
+   ([#2767](https://github.com/epiphany40223/parishkit/issues/2767)),
+   opening the `ministry-requests` help topic, and for Staff and
+   Administrators the data line, "Names come from ParishSoft data as of"
+   its date. The topic replaced the page's About this page
+   ([#3196](https://github.com/epiphany40223/parishkit/issues/3196)); its
+   sections for Staff and Administrators are kept from
+   [a leader](#a-ministry-leaders-view).
    (Roster
    changes to enter, once linked here, is this page's To enter by hand
    Stage since R39;
@@ -2902,14 +2933,11 @@ Export these requests stay. From the top, the page shows:
    filters in place and the table's height changes with them, so anything
    below the table would move under the pointer
    ([no layout shift](../ui-conventions/spec.md#no-layout-shift)). It is a
-   closed disclosure whose control sits after About this page, drawn like
-   it, so the worklist's first rows start on a
-   laptop's first screen
+   closed disclosure, the first thing under the page header, so the
+   worklist's first rows start on a laptop's first screen
    ([#1653](https://github.com/epiphany40223/parishkit/issues/1653)).
-   Opened, the counts take their own full-width row below the controls'
-   row (below About's help when that is open too) and move only what
-   follows them; opening either one never moves the other's control
-   ([no layout shift](../ui-conventions/spec.md#no-layout-shift)). Each
+   Opened, the counts show below its control and move only what follows
+   them ([no layout shift](../ui-conventions/spec.md#no-layout-shift)). Each
    browser remembers it open
    ([disclosures](../ui-conventions/spec.md#disclosures)). The notice shown
    while other campaign work locks edits follows By Ministry.
@@ -3287,8 +3315,10 @@ A Ministry leader, often an occasional user, sees the same page with two
 differences (Administrator decision, 2026-11-08,
 [#2395](https://github.com/epiphany40223/parishkit/issues/2395)):
 
-- **A short page help.** About this page holds a few plain sentences
-  about what a leader does here, in place of the long help Staff read: the
+- **A short page help.** The leader reads only the `ministry-requests`
+  topic's sections for leaders and for every role, about what a leader
+  does here, in place of the long help Staff read (an About this page
+  until [#3196](https://github.com/epiphany40223/parishkit/issues/3196)): the
   page lists requests to join or leave the Ministries they lead; a row's
   Accept, Edit or Ignore decides one, and Accept or Ignore can decide
   several ticked rows at once; a filled icon sends its request back to
@@ -3296,11 +3326,12 @@ differences (Administrator decision, 2026-11-08,
   phone numbers are under their name, and Not published means the Member
   hasn't agreed to share it ([#2398](https://github.com/epiphany40223/parishkit/issues/2398));
   each request's own page, opened from its Ministry link, records contact;
-  and Review one at a time does the same one request at a time. It leaves out the ParishSoft
-  data date and every rule a leader cannot act on ([page help](../ui-conventions/spec.md#page-help)).
+  and Review one at a time does the same one request at a time. It leaves out every rule
+  a leader cannot act on, and the page leaves out the ParishSoft data date
+  ([page help](../ui-conventions/spec.md#page-help)).
 - **No By Ministry.** The page neither draws By Ministry nor reads its
-  counts, so the heading's row holds only About this page. The Stage
-  filter and the table are unchanged.
+  counts, so the worklist follows the page header. The Stage filter and
+  the table are unchanged.
 
 Staff and Administrators keep the full help and By Ministry. Rejected:
 shortening the help for everyone now, since Staff use its detail.
@@ -3567,8 +3598,11 @@ admitted, so Staff working through a list Accept (in bulk if they like) and
 then mark Entered by hand (in bulk too). Until [#1890](https://github.com/epiphany40223/parishkit/issues/1890) Entered by hand
 on a To review row accepted and marked it in one step; such changes keep
 their history and are shown Accepted. Before #1683 these rows were *To do*
-and went straight to Entered in ParishSoft or Ignore; the page's help says
-that they are now To review. A To review, Ready or To enter by hand row whose
+and went straight to Entered in ParishSoft or Ignore; the page's About
+panel said that they are now To review, until its help topic replaced it
+and left that dated note out
+([#3196](https://github.com/epiphany40223/parishkit/issues/3196)). A To
+review, Ready or To enter by hand row whose
 value ParishSoft already holds says "ParishSoft already holds this value."
 under its stage and keeps its stage
 ([rule 1](../review-pipeline/spec.md#baseline-refresh-re-evaluation)). A
@@ -4032,7 +4066,8 @@ The page shows the current campaign's newest plan, whoever made it, with
 plans are not listed; their history is in [System
 logs](#system-logs) and Background work. The plan table is a shared [Admin
 table](../ui-conventions/spec.md#admin-tables), grouped by Family and then
-Member, with sorting and paging in place, and the Census changes columns
+Member (in [household order](../ui-conventions/spec.md#order-of-a-familys-members)),
+with sorting and paging in place, and the Census changes columns
 that apply, in the same order: Family, Family DUID, Who, Member DUID, What
 changed, **ParishSoft at the check**, **Will write**, and **Outcome**:
 
@@ -4583,9 +4618,12 @@ stages, decisions and resubmission rule are the
 [Financial stream](../review-pipeline/spec.md#financial-stream)'s; this
 section is the page.
 
-- **Heading.** The heading and About this page, as on every page.
-  [Financial stewardship](#financial-stewardship-detail) is in the menu, so
-  the page does not repeat it in a link beside the heading, which #1950
+- **Heading.** The heading with its Help control, which opens the
+  `pledges` help topic ([page help](../ui-conventions/spec.md#page-help);
+  the page's About panel went in
+  [#3196](https://github.com/epiphany40223/parishkit/issues/3196)), as on
+  every page. [Financial stewardship](#financial-stewardship-detail) is in
+  the menu, so the page does not repeat it in a link beside the heading, which #1950
   added ([navigation rule 11](../ui-conventions/spec.md#navigation-rules),
   [#2143](https://github.com/epiphany40223/parishkit/issues/2143)).
 - **Address.** The page's address carries its Stage alone (To review is

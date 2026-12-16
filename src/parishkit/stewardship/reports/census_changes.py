@@ -64,6 +64,7 @@ from parishkit.stewardship.responses.refresh_checks import (
     FINAL_EXECUTIONS,
     check_states,
 )
+from parishkit.stewardship.source.household import entity_order
 from parishkit.stewardship.source.source_status import (
     MEMBER_STATUS_HEADING,
     NAME_NOT_RECORDED,
@@ -319,7 +320,9 @@ SELECT p.id::text, p.entity_kind, p.entity_key, p.field,
     -- When the change was made, on the database's clock as an addition's
     -- own time is: an Entered by hand addition covers only changes made
     -- before it (``link_additions``, #2008).
-    p.created_at
+    p.created_at,
+    -- For the Member's place in its Family only (``entity_order``, #3259).
+    sm.canonical::jsonb->>'memberType', sm.canonical::jsonb->>'birthdate'
 FROM stewardship_campaign c
 LEFT JOIN stewardship_source_current sc ON sc.singleton
 -- One answers scope (#3151): live answers (mode 'live', no epoch), or one
@@ -369,7 +372,8 @@ SELECT a.id::text, a.entity_kind, a.entity_key, a.field, a.value::text,
         nullif(btrim(sm.canonical::jsonb->>'firstName'),''),
         nullif(btrim(sm.canonical::jsonb->>'lastName'),''))),'') AS member_name,
     sc.snapshot_id, u.email, a.note, r.action, r.note, r.created_at, ru.email,
-    r.sequence
+    r.sequence, sm.canonical::jsonb->>'memberType',
+    sm.canonical::jsonb->>'birthdate'
 FROM stewardship_census_addition a
 JOIN stewardship_family_campaign f ON f.id=a.family_id
 LEFT JOIN stewardship_source_current sc ON sc.singleton
@@ -407,6 +411,8 @@ ADDITION_COLUMNS = (
     "step_at",
     "step_by",
     "step_sequence",
+    "member_type",
+    "member_birthdate",
 )
 # How an addition's state reads as a proposal's execution, so the shared
 # shaping words it (``status``: To do, Entered by hand, Cancelled).
@@ -447,6 +453,8 @@ COLUMNS = (
     "resolution_member",
     "refresh_conflict",
     "created_at",
+    "member_type",
+    "member_birthdate",
 )
 
 # The menu's open count (#585, #1590; admin_context.OPEN_COUNTS embeds it):
@@ -781,7 +789,26 @@ def census_rows(campaign_id, *, family=None, scope=None):
         row["check"] = checks.get(row["id"])
         # A New Member's ID correction (#1773) is not offered on history.
         row["replaced"] = row["family_version"] != latest[key(row)]
-    return [shape(row) for row in rows]
+    # Each response's changes by the Member's place in the Family, then field.
+    # ROWS gives a Family's responses oldest first.
+    return sorted(
+        map(shape, rows),
+        key=lambda row: (row["family_duid"], row["submitted_at"], row["place"]),
+    )
+
+
+def _place(row):
+    """Where a read row's subject stands in its Family's lists (#3259).
+
+    The Family first, then its Members in household order. The Member's type
+    and birth date are taken out of the row: no page or file shows them.
+    """
+    return entity_order(
+        row["entity_kind"],
+        row["entity_key"],
+        row.pop("member_type", None),
+        row.pop("member_birthdate", None),
+    )
 
 
 def addition_rows(campaign_id, *, family=None, scope=None):
@@ -849,6 +876,8 @@ def shape_addition(raw):
             "family_name": raw["family_name"],
             "member_name": raw["member_name"],
             "snapshot_id": raw["snapshot_id"],
+            "member_type": raw.get("member_type"),
+            "member_birthdate": raw.get("member_birthdate"),
             "version": (raw["step_sequence"] or 0) + 1,
             "resolution_action": raw["step"] or "added",
             "resolution_note": raw["step_note"] if raw["step"] else raw["added_note"],
@@ -1077,7 +1106,9 @@ def shape(row):
     # ("(not read)") from one read empty ("(blank)") (#1472); the downloads
     # leave both blank.
     read = bool(row["current_available"])
+    place = _place(row)
     shown = row | {
+        "place": place,
         "status": status(row),
         "automatic": automatic(row),
         "kind": kind(row),

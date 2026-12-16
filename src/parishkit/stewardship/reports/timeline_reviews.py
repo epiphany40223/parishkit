@@ -69,6 +69,7 @@ from parishkit.stewardship.pipeline import (
     ministry_placement,
 )
 from parishkit.stewardship.source.catalog_names import ministry_display_name
+from parishkit.stewardship.source.household import entity_order
 
 from .census_changes import LABELS
 from .financial import (
@@ -307,7 +308,8 @@ SELECT h.stream, h.item, h.step, h.at, u.email, uu.record_id, uu.name,
     (coalesce(subs.answers->'members'->h.entity_key,
         subs.answers->'proposed_members'->h.entity_key)
         -> 'last_name')::text,
-    sm.canonical::jsonb->>'firstName', sm.canonical::jsonb->>'lastName'
+    sm.canonical::jsonb->>'firstName', sm.canonical::jsonb->>'lastName',
+    sm.canonical::jsonb->>'memberType', sm.canonical::jsonb->>'birthdate'
 FROM h JOIN subs ON subs.id=h.submission_id
 LEFT JOIN stewardship_portal_user u ON u.id=h.actor_id
 -- The reviewer's current user row, for their Name and Timeline (#2259).
@@ -320,7 +322,7 @@ LEFT JOIN stewardship_snapshot_member mm ON h.entity_kind='member'
 LEFT JOIN stewardship_source_member sm ON sm.id=mm.payload_id
 -- A response's request lines share its instant: keep them in a steady
 -- order (the Family's, then each Member's, by field) rather than by
--- their random ids.
+-- their random ids. ``requests`` then puts the Members in household order.
 ORDER BY h.at,
     CASE WHEN h.stream LIKE '%%asked' THEN
         concat_ws(':', h.entity_kind, h.entity_key, h.subject) END,
@@ -351,6 +353,8 @@ COLUMNS = (
     "answer_last",
     "source_first",
     "source_last",
+    "source_type",
+    "source_birthdate",
 )
 # A census change's stored decision, as the replay's decision.
 CENSUS_DECISIONS = {"approved": Decision.ACCEPTED, "ignored": Decision.IGNORED}
@@ -852,14 +856,24 @@ def requests(rows, names=None):
 
     ``rows`` are ``_HISTORY``'s rows as dicts; only its ``ASKED`` streams
     are lines here (#2023). Each names what a response asked for, as a
-    review line names its item, never who acted or the value.
+    review line names its item, never who acted or the value. A response's
+    lines share its instant: the Family's come first, then each Member's in
+    household order (#3259), each by field as ``_HISTORY`` gives them.
     """
     names = names or {}
-    return [
-        (row["at"], ASKED[row["stream"]], item_words(row, names))
-        for row in rows
-        if row["stream"] in ASKED
-    ]
+    asked = sorted(
+        (row for row in rows if row["stream"] in ASKED),
+        key=lambda row: (
+            row["at"],
+            entity_order(
+                row["entity_kind"],
+                row["entity_key"],
+                row.get("source_type"),
+                row.get("source_birthdate"),
+            ),
+        ),
+    )
+    return [(row["at"], ASKED[row["stream"]], item_words(row, names)) for row in asked]
 
 
 def read_reviews(values, reader=None):

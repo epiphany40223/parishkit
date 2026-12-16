@@ -21,6 +21,7 @@ import json
 from django.db import connection
 from django.utils.translation import gettext_lazy as _
 
+from parishkit.parishsoft import household_order
 from parishkit.stewardship.accounts.policy import Capability, allows
 
 from .directories import INVALID_EMAIL_NOTE
@@ -103,7 +104,7 @@ def family_contacts(principal, snapshot_id, family_duid):
     """The item page's Contact details for one Family, read from ``snapshot_id``.
 
     Returns ``{"state": "shown", "owners": [...]}``, the Family record first
-    and then each active head in DUID order (each from ``_details``);
+    and then each active head in household order (each from ``_details``);
     ``{"state": "missing"}`` when the snapshot has no such Family; or
     ``{"state": "unavailable"}`` when the snapshot was compacted or replaced
     before this read (the page's notice then brings the details in by
@@ -125,8 +126,7 @@ def family_contacts(principal, snapshot_id, family_duid):
     heads = json.loads(head_text or "{}")
     contacts = json.loads(contact_text or "{}")
     owners = [_details(_("Family record"), contacts.get(f"family:{family_duid}"))]
-    for key in sorted(heads, key=int):
-        member = heads[key]
+    for key, member in sorted(heads.items(), key=lambda item: household_order(item[1])):
         # Only active heads name the Family, so only they are listed.
         if member.get("active") is not True:
             continue

@@ -267,11 +267,13 @@ def test_a_kept_request_names_a_member_parishsoft_no_longer_lists(
     latest = Submission.objects.order_by("-family_version").first()
     census, _ = hub(harness, latest.family_id)
     kept = [item for item in census.members if item.mark == "missing"]
-    assert [item.label for item in census.members] == [
-        census.members[0].label,
-        kept[0].label,
+    # Both are heads by the ParishSoft records in hand, so Member 3 keeps the
+    # place its DUID gives it, with the number it has always had (#3259).
+    assert [(item.key, item.mark) for item in census.members] == [
+        ("member-2", "missing"),
+        ("member-1", ""),
     ]
-    assert census.members[0].mark == "" and "Survivor" in census.members[0].label
+    assert "Survivor" in census.members[1].label
     # Named from the ParishSoft record the Family first answered from.
     assert kept[0].label != "Name not recorded in ParishSoft"
     assert [row.label for row in kept[0].rows] == ["Deceased", "Death date"]

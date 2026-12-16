@@ -1,7 +1,7 @@
 {% extends 'stewardship/admin-base.html' %}{% load i18n stewardship %}
 {% block title %}{% translate "Change placeholder name" %}{% endblock %}
 {% block content %}
-<h1>{% translate "Change placeholder name" %}</h1>
+<h1>{% translate "Change placeholder name" %}</h1>{% include "stewardship/help-control.html" %}
 <p>{{ file.original_name }}</p>
 {% if uses %}
 <div class="notice notice-error" role="alert"><p>{% translate "This file is in use, so its placeholder name can't change. Remove it from these pages and emails first:" %}</p>

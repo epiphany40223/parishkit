@@ -10,6 +10,7 @@ against PostgreSQL in ``database/test_timelines_postgresql.py``.
 import re
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
+from html import unescape
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
@@ -21,6 +22,7 @@ from django.urls import reverse
 from parishkit.stewardship.accounts.assisted_entry import REASONS, Refusal
 from parishkit.stewardship.accounts.policy import Principal
 from parishkit.stewardship.campaigns.configuration import REMINDER_WORKGROUP_NAME
+from parishkit.stewardship.help import rendering
 from parishkit.stewardship.reports.response_metrics import ResponseScope
 from parishkit.stewardship.reports.timeline_views import (
     Identity,
@@ -34,6 +36,7 @@ from parishkit.stewardship.reports.timeline_views import (
 )
 from parishkit.stewardship.reports.timelines import (
     KINDS,
+    TIMELINE_SORTING,
     Email,
     Engagement,
     Submitted,
@@ -357,7 +360,8 @@ def test_administrator_page_shows_summary_and_timeline():
     # old page name is gone (#1570).
     assert "<h1>Adams, Ann</h1>" in page
     assert "Family timeline" not in page
-    assert page.index("<h1>") < page.index('data-about-page="timeline"')
+    # No About this page panel: the timeline topic is the page's help (#3196).
+    assert "data-about-page" not in page
     # The header strip's Last portal action: the newest submission. On the
     # converted page (#2761) the strip's two lines are the heading's data
     # line, the campaign's name and Counted at on the second.
@@ -466,13 +470,16 @@ def test_the_reduced_view_keeps_the_summary_only():
         "Campaign email can reach",
         "Furthest step",
         "Last seen",
-        "A sign-in can also be a mail scanner",
     ):
         assert absent not in page, absent
-    # The Last portal action and its About text are for Staff too
-    # (Administrator decision, 2026-10-18).
+    # The Last portal action, and the help that explains it, are for Staff
+    # too (Administrator decision, 2026-10-18); since its About panel went
+    # (#3196) the explanation is the timeline topic's.
     assert "Last portal action: None recorded" in page
-    assert "Last portal action is the newest action" in page
+    staff = Principal(uuid4(), frozenset({"staff"}))
+    topic = " ".join(unescape(rendering.topic_html("timeline", staff)).split())
+    assert "Last portal action is the Family's newest submission" in topic
+    assert "Sign-ins and form opens don't count" in topic
 
 
 # The export form's values as ``export_context`` gives them, without the
@@ -494,15 +501,19 @@ def test_staff_see_the_full_timeline_and_export_without_mail_links():
     assert page.count("<tr>") == 1 + len(TIMELINE.events)
     assert '<th scope="row">Invitation</th>' in page
     assert "/admin/mail/sent/" not in page
-    assert "Open an email to see its delivery history." not in page
     assert "Campaign email can reach this Family" in page
     assert "Export this timeline" in page
     assert 'action="/admin/reports/families/x/exports/"' in page
     assert '<option value="reviews">Reviews</option>' in page
-    # The Administrator's page links each email and explains the link.
+    # The Administrator's page links each email; the timeline topic explains
+    # the link, and the review lines, to both roles (#3196).
     page = render(TIMELINE)
-    assert "Open an email to see its delivery history." in page
-    assert "each review action taken on the Family's answers" in page
+    assert "/admin/mail/sent/" in page
+    for roles in ({"staff"}, {"administrator"}):
+        reader = Principal(uuid4(), frozenset(roles))
+        topic = " ".join(unescape(rendering.topic_html("timeline", reader)).split())
+        assert "An Administrator can open an email to see its delivery" in topic
+        assert "A review line names the action" in topic
 
 
 def test_full_view_and_export_follow_the_role():
@@ -570,6 +581,23 @@ def test_request_lines_follow_their_response_and_have_their_own_kind():
     page = render(Timeline(TIMELINE.summary, lines))
     assert f'<th scope="row">Asked for a census change</th><td>{asked}</td>' in page
     assert '<option value="requests">Census and Ministry requests</option>' in page
+
+
+def test_a_responses_request_lines_read_alike_in_both_directions():
+    """One response's request lines happened together, so heads of household
+    stay first newest first too (#3259); the response itself still reverses."""
+    asked = [(SECOND.at, "Asked", name) for name in ("Head", "Wife", "Child")]
+    later = SECOND.at + timedelta(days=1)
+    lines = events([], [SECOND], requests=[*asked, (later, "Asked", "Again")])
+    assert [line.rank for line in lines] == [0, 1, 1, 1, 4]
+
+    def shown(token):
+        """The lines' details in one sort direction."""
+        return [line.detail for line in TIMELINE_SORTING.sort_rows(lines, token)]
+
+    first = lines[0].detail
+    assert shown("when") == [first, "Head", "Wife", "Child", "Again"]
+    assert shown("-when") == ["Again", "Head", "Wife", "Child", first]
 
 
 def test_open_form_is_unavailable_with_its_reason():

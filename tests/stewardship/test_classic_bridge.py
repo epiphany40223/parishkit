@@ -37,6 +37,7 @@ from .test_stewardship_accent import (
     ACCENT,
     COLORS,
     FAMILY,
+    FAMILY_SHEET,
     NAMES,
     STATIC,
     class_names,
@@ -124,6 +125,10 @@ IMPORTS = [
     # their print rule's !important meets the family's [hidden] rule.
     "@import",
     'url("../parishkit/nav-groups.css")',
+    "layer(parishkit);",
+    # The shared help panel (UI-R-006, #3196), outside the classic body.
+    "@import",
+    'url("../parishkit/help.css")',
     "layer(parishkit);",
     "@import",
     'url("stewardship-accent.css")',
@@ -387,6 +392,11 @@ NOT_CLASSIC = (
         "admin-notices.html",
         "admin-status.html",
         "admin-banners.html",
+        # The shared help panel stands outside the classic body, and the
+        # Help control's icon takes the family's size inside one, where no
+        # classic rule draws an icon (#3196).
+        "help-panel.html",
+        "help-control.html",
     }
     | NEW_BASES
     | set(CONVERTED)
@@ -443,12 +453,12 @@ def test_a_class_next_to_a_template_tag_is_read():
 
 def test_the_bridge_names_no_shared_shell_class_but_in_its_guard():
     """The bridge restyles no part of the shared shell: it names the shell's
-    parts, and Stewardship's page-wide notices (#2663), only to keep
-    ui-v1.css off them."""
+    parts, Stewardship's page-wide notices (#2663) and the shared help panel
+    (#3196), only to keep ui-v1.css off them."""
     assert class_names(without_guard(BRIDGE)) & class_names(SHELL) == set()
-    assert class_names(guard_text(BRIDGE)) - {"classic-body", "page-notices"} <= (
-        class_names(SHELL)
-    )
+    named = {"classic-body", "page-notices", "help-panel"}
+    assert class_names(guard_text(BRIDGE)) - named <= class_names(SHELL)
+    assert "help-panel" in class_names(read(FAMILY_SHEET.parent / "help.css"))
     assert "page-notices" in class_names(ADMIN_SHEET)
 
 
@@ -650,6 +660,8 @@ CHROME = dict.fromkeys(("server_now", "idle_deadline", "absolute_deadline"), NOW
     "home_url": "/admin/",
     "find_family": {"url": "/admin/find-family/"},
     "help_url": "/admin/help/",
+    # The page's Help control and the help panel (#3196), outside the body.
+    "page_help": "/admin/help/users/",
     "account": {"name": "morgan", "initial": "M", "role": "Administrator"},
     "sections": [
         {

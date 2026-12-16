@@ -8,11 +8,14 @@ chosen one with ``hub-census-panel.html``. The database read is covered by
 
 import json
 from datetime import timedelta
+from html import unescape
 from uuid import UUID
 
 import pytest
 from django.template.loader import render_to_string
 
+from parishkit.stewardship.accounts.policy import Principal
+from parishkit.stewardship.help import rendering
 from parishkit.stewardship.pipeline import Placement, Stage
 from parishkit.stewardship.reports.hub_census import (
     FieldRow,
@@ -47,23 +50,54 @@ def test_the_family_tab_compares_each_household_field():
 
 
 def test_member_tabs_follow_the_spec_order_with_their_marks():
-    """Existing by DUID, then kept-only ones, then added by name; marks."""
+    """ParishSoft Members of no known type by DUID, whatever their marks,
+    then the added ones in the order added (their ids'); each keeps the key
+    it was numbered with."""
     members = shape(ANSWERS, NAMES, ROWS).members
     assert [(item.key, item.label, item.mark) for item in members] == [
         ("member-1", "Adams, Requested", ""),
         ("member-2", "Adams, Dee", "moved"),
         ("member-3", "Adams, Eve", "deceased"),
-        ("member-4", "Adams, Bo", ""),
         ("member-5", "Adams, Gus", "missing"),
-        ("member-6", "Adams, Cy", "new"),
+        ("member-4", "Adams, Bo", ""),
         ("member-7", "Adams, Zed", "new"),
+        ("member-6", "Adams, Cy", "new"),
     ]
     # A ParishSoft Member's DUID goes beside the panel heading; a Member the
     # Family added has none yet.
-    assert [item.duid for item in members] == [3, 4, 5, 12, 7, None, None]
+    assert [item.duid for item in members] == [3, 4, 5, 7, 12, None, None]
     assert str(members[1].mark_label) == "No longer in this household"
-    assert str(members[4].mark_label) == "Not in ParishSoft"
+    assert str(members[3].mark_label) == "Not in ParishSoft"
     assert "not in ParishSoft yet" in str(members[5].mark_note)
+
+
+def test_heads_of_household_come_first_and_every_tab_keeps_its_key():
+    """#3259: the tabs are in household order, a moved, deceased or kept
+    Member in their own place. A Member's key never depends on the order, so
+    a changed type, or an address from before it, opens the same tab."""
+    names = {
+        "3": ["Ann", "Adams", "Daughter", "2012-04-01"],
+        "4": ["Dee", "Adams", "Wife", None],
+        "5": ["Eve", "Adams", "Young Adult", None],
+        "7": ["Gus", "Adams", "Husband", None],
+        "12": ["Bo", "Adams", "Son", "2009-02-03"],
+    }
+    roster = [("9", "Ida", "Cole", "Head", None), ("12", *names["12"])]
+    members = shape(ANSWERS, names, ROWS, roster).members
+    assert [item.entity[1] for item in members[:6]] == ["9", "7", "4", "5", "12", "3"]
+    assert [item.mark for item in members[6:]] == ["new", "new"]
+    before = shape(ANSWERS, NAMES, ROWS, [row[:3] for row in roster]).members
+    assert [item.entity for item in before] != [item.entity for item in members]
+    assert {item.key: item.entity for item in before} == {
+        item.key: item.entity for item in members
+    }
+    # The current ParishSoft record places a Member before the answered one.
+    moved = shape(ANSWERS, names, ROWS, [("3", "Ann", "Adams", "Head", None)]).members
+    assert moved[0].entity == ("member", "3") and moved[0].key == "member-1"
+    page = render("family", shape(ANSWERS, names, ROWS, roster))
+    assert page.index(">Cole, Ida</a>") < page.index(">Adams, Requested</a>")
+    for private in ("Husband", "Daughter", "Young Adult", "2012-04-01"):
+        assert private not in page
 
 
 def test_a_member_tab_shows_its_change_stage_and_reviewers_value():
@@ -85,13 +119,13 @@ def test_a_member_tab_shows_its_change_stage_and_reviewers_value():
         (row.label, row.answer) for row in ann.unchanged
     ]
     # Bo's only row is history, so every field is unchanged.
-    assert members[3].changed == () and len(members[3].unchanged) == len(MEMBER_FIELDS)
+    assert members[4].changed == () and len(members[4].unchanged) == len(MEMBER_FIELDS)
 
 
 def test_moved_deceased_and_kept_members_show_only_their_requests():
     """The form asked nothing else about them; each request has its stage."""
     members = shape(ANSWERS, NAMES, ROWS).members
-    moved, deceased, kept = members[1], members[2], members[4]
+    moved, deceased, kept = members[1], members[2], members[3]
     assert [(row.label, row.answer, row.stage_label) for row in moved.rows] == [
         ("No longer in this household", "Yes", "Entered by hand")
     ]
@@ -110,7 +144,7 @@ def test_moved_deceased_and_kept_members_show_only_their_requests():
 def test_an_added_member_shows_the_addition_once_and_its_answers():
     """The addition's stage is the tab's; its rows are the Family's answers."""
     members = shape(ANSWERS, NAMES, ROWS).members
-    zed, cy = members[6], members[5]
+    zed, cy = members[5], members[6]
     assert zed.addition.stage_label == "To review"
     assert [row.label for row in zed.rows] == [field.label for field in MEMBER_FIELDS]
     assert ("First name", "Zed") in [(row.label, row.answer) for row in zed.rows]
@@ -214,7 +248,11 @@ def test_the_family_panel_is_the_only_one_drawn():
     # The tabs are named, each Member by name; no Member DUID is an address.
     assert 'aria-controls="family-tabs-panel-member-5"' in page
     assert ">Adams, Requested</a>" in page and "tab=3" not in page
-    assert "The Family tab and one tab per Member" in page
+    # The tabs are explained in the timeline topic, not an About panel (#3196).
+    assert "data-about-page" not in page
+    staff = Principal(UUID(int=7), frozenset({"staff"}))
+    topic = " ".join(unescape(rendering.topic_html("timeline", staff)).split())
+    assert "The Family tab and one tab per Member" in topic
 
 
 def test_a_member_panel_draws_its_mark_and_reviewers_value():
@@ -246,7 +284,9 @@ def test_before_any_response_the_family_tab_says_so():
 def test_before_any_response_every_member_has_a_marked_tab():
     """R39 finding 8: each current Member's tab shows, marked No submission
     yet, named from ParishSoft, with its DUID and no census table."""
-    census = unsubmitted([("3", "Anne", "Adams"), ("5", None, None)])
+    census = unsubmitted(
+        [("3", "Anne", "Adams", "Head", None), ("5", None, None, None, None)]
+    )
     assert [(item.key, item.label, item.duid) for item in census.members] == [
         ("member-1", "Adams, Anne", 3),
         ("member-2", "Name not recorded in ParishSoft", 5),
@@ -263,10 +303,27 @@ def test_before_any_response_every_member_has_a_marked_tab():
     assert "Open Census changes" not in panel
 
 
+def test_before_any_response_the_tabs_are_in_household_order():
+    """#3259: a child whose record is older than the parents' is last, and
+    keeps the key of its place by DUID."""
+    census = unsubmitted(
+        [
+            ("3", "Cy", "Adams", "Child", "2015-01-02"),
+            ("4", "Dee", "Adams", "Wife", "1980-01-02"),
+            ("5", "Al", "Adams", "Husband", "1981-01-02"),
+        ]
+    )
+    assert [(item.key, item.label) for item in census.members] == [
+        ("member-3", "Adams, Al"),
+        ("member-2", "Adams, Dee"),
+        ("member-1", "Adams, Cy"),
+    ]
+
+
 def test_a_response_from_before_census_marks_its_members_apart():
     """A Family that answered before census joined did submit: its Members'
     tabs say No census answers yet, not No submission yet."""
-    census = unsubmitted([("3", "Anne", "Adams")], responded=True)
+    census = unsubmitted([("3", "Anne", "Adams", "Head", None)], responded=True)
     (only,) = census.members
     assert only.mark == "unanswered" and only.awaiting
     page = render("member-1", census)
@@ -317,12 +374,12 @@ def test_a_member_parishsoft_added_after_the_response_gets_a_joined_tab():
     assert "<table" not in panel and "Open Census changes" not in panel
 
 
-def test_a_joined_member_sits_between_the_responses_and_the_kept_ones():
-    """#2319: beside moved, deceased and added Members, a joined one follows
-    the response's Members; a roster Member the response names gets no
+def test_a_joined_member_sits_among_the_responses_and_the_kept_ones():
+    """#2319: beside moved, deceased and added Members, a joined one has its
+    place in the household; a roster Member the response names gets no
     second tab. A Member only earlier requests keep who is in the roster
-    again (Gus, #2321) is not Not in ParishSoft: marked rejoined, among the
-    joined ones, it keeps its request fields."""
+    again (Gus, #2321) is not Not in ParishSoft: marked rejoined, it keeps
+    its request fields."""
     roster = [("3", "Ann", "Adams"), ("7", "Gus", "Adams"), ("12", "Bo", "Adams")]
     roster.insert(1, ("9", "Ida", "Cole"))
     members = shape(ANSWERS, NAMES, ROWS, roster).members
@@ -330,14 +387,14 @@ def test_a_joined_member_sits_between_the_responses_and_the_kept_ones():
         ("member-1", "Adams, Requested", ""),
         ("member-2", "Adams, Dee", "moved"),
         ("member-3", "Adams, Eve", "deceased"),
-        ("member-4", "Adams, Bo", ""),
         ("member-5", "Adams, Gus", "rejoined"),
         ("member-6", "Cole, Ida", "joined"),
-        ("member-7", "Adams, Cy", "new"),
+        ("member-4", "Adams, Bo", ""),
         ("member-8", "Adams, Zed", "new"),
+        ("member-7", "Adams, Cy", "new"),
     ]
-    assert members[5].entity == ("member", "9")
-    gus = members[4]
+    assert members[4].entity == ("member", "9")
+    gus = members[3]
     assert gus.entity == ("member", "7") and gus.duid == 7 and not gus.awaiting
     assert [row.label for row in gus.changed] == ["No longer in this household"]
     assert "earlier requests are shown" in str(gus.mark_note)
@@ -349,7 +406,7 @@ def test_a_joined_member_sits_between_the_responses_and_the_kept_ones():
         "answered</span>" in panel
     )
     # Without the roster Member, Gus stays Not in ParishSoft.
-    assert shape(ANSWERS, NAMES, ROWS, roster[:1]).members[4].mark == "missing"
+    assert shape(ANSWERS, NAMES, ROWS, roster[:1]).members[3].mark == "missing"
 
 
 ZED = "6f1c1b6e-0000-4000-8000-000000000001"

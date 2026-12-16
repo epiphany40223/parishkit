@@ -13,6 +13,7 @@ from uuid import UUID
 
 from django.template.loader import render_to_string
 
+from parishkit.stewardship.help import rendering
 from parishkit.stewardship.pipeline import Stage
 from parishkit.stewardship.reports import pledge_review_views as views
 from parishkit.stewardship.reports.money import MoneyAmount
@@ -22,6 +23,8 @@ from parishkit.stewardship.responses.refresh_checks import CheckState
 from ..pledge_samples import ONLINE, item, pledge_row, review
 
 PATH = "/pledges"
+# Batch 2 of #3196: the page drawn with its Help control.
+HELP_PAGE = "/page-help/pledges"
 # Pledges a refresh checked (#1704): Entered incorrectly, Not seen in
 # ParishSoft, Confirmed and an Ignored one ParishSoft now matches; and
 # (#1747) a To review and an accepted pledge in Conflict and a To review one
@@ -212,6 +215,12 @@ def components(context, admin):
     """To review, Every stage, and the pages after a bulk Accept and an Edit."""
     return {
         PATH: _page(context, admin, rows(), "to_review"),
+        HELP_PAGE: _page(
+            context,
+            admin | {"page_help": rendering.topic_url("pledges")},
+            rows(),
+            "to_review",
+        ),
         EVERY: _page(context, admin, rows(), "all"),
         ADDRESS: _page(context, admin, rows(), "to_review"),
         EVERY_ADDRESS: _page(context, admin, rows(), "all"),

@@ -18,6 +18,7 @@ from uuid import UUID
 from django.template.loader import render_to_string
 from django.urls import reverse
 
+from parishkit.stewardship.help import rendering
 from parishkit.stewardship.pipeline import information_placement
 from parishkit.stewardship.reports.information import InformationQuery
 from parishkit.stewardship.reports.information_views import (
@@ -44,6 +45,12 @@ OLDER, NEWER = ITEM + "?page=2", ITEM + "?page=1"
 REPLACED = "/information-item-replaced"
 CONTACTS_WAITING = "/information-contacts-waiting"
 CONTACTS_READY = "/information-contacts-ready"
+# Batch 2 of #3196: the list and a request's page, drawn with their Help
+# control.
+HELP_PAGES = {
+    PATH: "/page-help/information",
+    ITEM: "/page-help/information-item",
+}
 # The current Testing rehearsal's requests and one of their pages (#3151).
 TESTING, TESTING_ITEM = "/information-testing", "/information-item-testing"
 # The same, its first row a text sent before migration 0238, which has no
@@ -308,11 +315,23 @@ def components(context, admin):
             {"campaign_id": CAMPAIGN, "item_id": None, "status": 400},
         ),
     }
+    # The list and a request's page as the real chrome draws them, with the
+    # Help control that replaced their About panel (#3196, batch 2); a
+    # request's page opens the topic at its section.
+    chromes = {path: admin for path in pages}
+    for path, shown, anchor in (
+        (HELP_PAGES[PATH], PATH, None),
+        (HELP_PAGES[ITEM], ITEM, "request"),
+    ):
+        pages[path] = pages[shown]
+        address = rendering.topic_url("additional-information", anchor)
+        chromes[path] = admin | {"page_help": address}
     return {
         path: (
             "text/html",
             render_to_string(
-                f"stewardship/{template}.html", context | {"admin_chrome": admin} | data
+                f"stewardship/{template}.html",
+                context | {"admin_chrome": chromes[path]} | data,
             ),
         )
         for path, (template, data) in pages.items()

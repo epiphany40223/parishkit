@@ -741,3 +741,65 @@ def test_run_again_past_the_window_promises_no_writes():
         {"rerun": values | {"closing": False}},
     )
     assert "before anything is written" in writing
+
+
+class Rows:
+    """A stand-in for a queryset: ``filter(...)`` and ``select_related(...)``
+    return itself, and iterating gives the plan's field rows."""
+
+    def __init__(self, fields):
+        self.fields = fields
+
+    def filter(self, *args, **kwargs):
+        """Ignore the plan filter."""
+        return self
+
+    def select_related(self, *args):
+        """Ignore the join."""
+        return self
+
+    def __iter__(self):
+        return iter(self.fields)
+
+
+def test_the_plan_lists_a_familys_members_in_household_order(monkeypatch):
+    """A child whose Member DUID is lower than a parent's follows the
+    parent in the plan, as Census changes lists them (#3259); the Family's
+    DUID still groups the plan first."""
+    members = {
+        "10": ("Child", "2015-01-01"),
+        "20": ("Head", "1980-01-01"),
+        "30": ("Wife", "1982-01-01"),
+    }
+    changes, fields = [], []
+    for number, (duid, (kind, born)) in enumerate(members.items(), 1):
+        changes.append(
+            change(
+                id=str(number),
+                entity_key=duid,
+                member_type=kind,
+                member_birthdate=born,
+            )
+        )
+        fields.append(
+            SimpleNamespace(
+                outcome="write",
+                proposal_id=number,
+                entity_id=number,
+                entity=SimpleNamespace(blocked=False),
+            )
+        )
+    monkeypatch.setattr(publication.PublicationField, "objects", Rows(fields))
+    monkeypatch.setattr(publication, "counted_now", lambda campaign_id: None)
+    monkeypatch.setattr(publication, "census_rows", lambda *args, **kw: changes)
+    monkeypatch.setattr(publication, "_accepted", lambda ids: set())
+    monkeypatch.setattr(publication, "latest_run", lambda plan: None)
+    monkeypatch.setattr(publication, "_results", lambda plan, *, run: {})
+    monkeypatch.setattr(publication, "_checked_by", lambda plan: "admin")
+    monkeypatch.setattr(publication, "confirmation_counts", lambda pk: {})
+    monkeypatch.setattr(publication, "summary", lambda counts: "")
+    monkeypatch.setattr(publication, "update_label", lambda counts: "")
+    monkeypatch.setattr(publication, "offer", lambda plan, counts, run: None)
+    plan = SimpleNamespace(pk="plan", campaign_id="campaign")
+    view = publication.plan_view(plan)
+    assert [row["member_duid"] for row in view["rows"]] == [20, 30, 10]

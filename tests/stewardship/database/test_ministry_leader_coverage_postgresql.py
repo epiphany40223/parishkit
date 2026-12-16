@@ -216,8 +216,9 @@ def test_the_definer_is_installed_as_declared():
 
 
 def test_staff_and_administrators_see_the_leaders_column(deployment, google):
-    """Each By Ministry row has its Leaders status; the page help explains
-    it; the page reads the definer once per rendering."""
+    """Each By Ministry row has its Leaders status, which the page's help
+    topic explains (its Help control opens it, #3196); the page reads the
+    definer once per rendering."""
     _, browser = deployment
     body, calls = counted_page(browser)
     assert calls == 1
@@ -226,7 +227,7 @@ def test_staff_and_administrators_see_the_leaders_column(deployment, google):
         ("Choir", "warning", "No user yet"),
         ("Ministry 9", "warning", "Not signed in yet"),
     ]
-    assert "Leaders says whether anyone besides Staff" in body
+    assert 'data-help-toggle="/admin/help/ministry-requests/"' in body
     assert viewed().count() == 1
 
     staff = sign_in_as(google, "staff@example.org")
@@ -237,11 +238,12 @@ def test_staff_and_administrators_see_the_leaders_column(deployment, google):
 
 
 def test_a_ministry_leader_never_sees_the_column(deployment, google):
-    """A leader's page has no Leaders column or help and reads no coverage;
-    it has no By Ministry at all (#2395)."""
+    """A leader's page has no Leaders column and reads no coverage; it has
+    no By Ministry at all (#2395). Its help topic keeps the Leaders section
+    to Staff and Administrators."""
     leader = sign_in_as(google, "ann@example.org")
     body, calls = counted_page(leader)
     assert calls == 0
     assert 'id="by-ministry"' not in body and "leader-status" not in body
-    assert "Leaders says whether" not in body
+    assert "about-page" not in body
     assert viewed().count() == 0

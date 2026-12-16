@@ -15,14 +15,20 @@ Families who cannot come to Mass or prayer services. Each row has its
 [stage](help:glossary#stage). These answers stay here and never go to
 ParishSoft.
 
+The list includes Families
+[no longer in this campaign](help:glossary#left-campaign): their answers
+still need a decision. So it can
+[count more than a report](help:questions#counts).
+
 ## Decide an answer {#decide}
 
 1. Leave **Stage** on **To review**.
 2. Choose an icon in the row: **Accept** it if the office will act on it, or
    **Ignore** it if nothing needs doing.
 
-[Using the review lists](help:review-lists) has notes, undoing and deciding
-several.
+[Using the review lists](help:review-lists) has notes, undoing, deciding
+several and [what a row shows](help:review-lists#row). A Family's own answer
+has no Member.
 
 ## Act on it {#handle}
 
@@ -58,3 +64,10 @@ practise. Going live deletes the Testing answers and every decision made on
 them.
 
 You can export them: the file's name and the file say Testing.
+
+## Related {#related}
+
+- [During the campaign: do the review work](help:during-the-campaign#review)
+- [Review work overview](help:review-work)
+- [Using the review lists](help:review-lists)
+- [Questions](help:questions)

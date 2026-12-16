@@ -10,6 +10,7 @@ event handler, so the portal's content security policy is unchanged.
 
 from dataclasses import replace
 from functools import cache
+from types import MappingProxyType
 
 import nh3
 from django.urls import reverse
@@ -36,6 +37,8 @@ TAGS = frozenset(
         "em",
         "h2",
         "h3",
+        "h4",
+        "h5",
         "li",
         "ol",
         "p",
@@ -43,7 +46,15 @@ TAGS = frozenset(
         "ul",
     }
 )
-ATTRIBUTES = {"a": {"href"}, "h2": {"id"}, "h3": {"id"}, "ol": {"start"}}
+ATTRIBUTES = {
+    "a": {"href"},
+    **{tag: {"id"} for tag in ("h2", "h3", "h4", "h5")},
+    "ol": {"start"},
+}
+# In the help panel the panel's heading is an h2 and the topic's title an h3
+# (UI-R-006, the panel's answer), so a topic's ## and ### headings are drawn
+# a level lower there than on its own page.
+PANEL_LEVELS = MappingProxyType({"h2": "h4", "h3": "h5"})
 
 
 def anchor_id(slug, anchor):
@@ -88,8 +99,12 @@ def _inline(token, reader, topics):
     return replace(token, children=children)
 
 
-def draw(topic, reader, topics):
-    """The topic's HTML for ``reader``, before it is sanitized."""
+def draw(topic, reader, topics, levels=MappingProxyType({})):
+    """The topic's HTML for ``reader``, before it is sanitized.
+
+    ``levels`` maps a heading's tag to the one it is drawn as
+    (``PANEL_LEVELS`` in the help panel).
+    """
     tokens = []
     for section in topic.sections:
         if role_level(reader.roles) not in section.roles:
@@ -100,6 +115,8 @@ def draw(topic, reader, topics):
             elif token.attrGet("id"):
                 anchor = anchor_id(topic.slug, token.attrGet("id"))
                 token = replace(token, attrs={"id": anchor})
+            if token.type in {"heading_open", "heading_close"}:
+                token = replace(token, tag=levels.get(token.tag, token.tag))
             tokens.append(token)
     return MARKDOWN.renderer.render(tokens, MARKDOWN.options, {})
 
@@ -116,18 +133,20 @@ def sanitize(html):
 
 
 @cache
-def _html(slug, reader):
-    """A topic's HTML for ``reader``, drawn once per process."""
+def _html(slug, reader, panel):
+    """A topic's HTML for ``reader``, drawn once per process for each place."""
     topics = load_topics()
-    return sanitize(draw(topics[slug], reader, topics))
+    levels = PANEL_LEVELS if panel else MappingProxyType({})
+    return sanitize(draw(topics[slug], reader, topics, levels))
 
 
-def topic_html(slug, principal):
+def topic_html(slug, principal, *, panel=False):
     """Topic ``slug`` as HTML safe to show, with the sections ``principal`` sees.
 
     Empty for a topic ``principal`` does not see. The title, the summary and
-    the audience's label are the page's to draw.
+    the audience's label are the page's to draw. With ``panel``, its
+    headings are a level lower, for the help panel (``PANEL_LEVELS``).
     """
     if not sees(principal, load_topics()[slug]):
         return mark_safe("")
-    return mark_safe(_html(slug, reader_of(principal)))
+    return mark_safe(_html(slug, reader_of(principal), panel))

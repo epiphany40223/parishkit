@@ -16,6 +16,7 @@ which take the same levels: a failure is an error, waiting is not.
 import ast
 import re
 from datetime import UTC, datetime
+from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -640,3 +641,216 @@ def test_a_refresh_held_for_a_send_is_the_information_notice(facts, words):
     html = refresh(**facts)
     assert drawn(html) == ("info", "status", "info")
     assert words in html
+
+
+# ------------------------------------- refusals in place and in a region (#3186)
+
+UI_SCRIPT = TEMPLATES.parents[1] / "static/stewardship/ui-v1.js"
+
+
+def script_constant(name):
+    """The literal ui-v1.js assigns to ``const name``, as its source text."""
+    found = re.findall(
+        rf"^  const {name} = (\[[^\]]*\]|\{{[^}}]*\}});$",
+        UI_SCRIPT.read_text(encoding="utf-8"),
+        re.M,
+    )
+    assert len(found) == 1, (name, found)
+    return found[0]
+
+
+def script_level(name):
+    """A level object ui-v1.js defines, as ``(tone, role, icon)``."""
+    fields = dict(re.findall(r'(\w+): "([\w-]+)"', script_constant(name)))
+    assert fields.keys() == {"tone", "icon", "role"}, fields
+    return (fields["tone"], fields["role"], fields["icon"])
+
+
+def test_the_in_place_script_keeps_the_python_mapping():
+    """ui-v1.js draws an in-place refusal at its status's level from its own
+    copy of the mapping (no JSON answer carries the level): the same
+    temporary statuses and the same two levels as web.refusal_levels, so
+    the two cannot drift apart."""
+    listed = script_constant("TEMPORARY_STATUSES")
+    statuses = {int(number) for number in re.findall(r"\d+", listed)}
+    assert statuses == refusal_levels.TEMPORARY_STATUSES
+    assert script_level("REFUSAL_WARNING") == at(WARNING)
+    assert script_level("REFUSAL_ERROR") == at(ERROR)
+    script = UI_SCRIPT.read_text(encoding="utf-8")
+    # The level is chosen from the status alone, and showRefusal draws the
+    # family notice through it, never the classic error line it drew before.
+    assert (
+        "const refusalLevel = (status) => (TEMPORARY_STATUSES.includes(status)"
+        " ? REFUSAL_WARNING : REFUSAL_ERROR);" in script
+    )
+    show = script[script.index("const showRefusal = ") :]
+    show = show[: show.index("\n  };\n")]
+    assert "refusalNotice(status)" in show
+    assert '"notice notice-error"' not in show
+    assert 'setAttribute("role", "alert")' not in show
+
+
+@pytest.mark.parametrize("base", ["admin-base.html", "admin-page.html"])
+def test_every_admin_page_names_the_icon_sprite_to_the_script(base):
+    """ui-v1.js reads the sprite's static address from its own script tag,
+    so the in-place notice's icon has the server's address. (base.html's
+    error and availability pages have no in-place control.)"""
+    text = (TEMPLATES / base).read_text(encoding="utf-8")
+    assert (
+        "<script src=\"{% static 'stewardship/ui-v1.js' %}\" "
+        "data-icons=\"{% static 'parishkit/icons.svg' %}\" defer></script>"
+    ) in text
+
+
+# A region's refusal: the shared notice with the region's hook after its
+# role, as ``(tone, role, hook value, icon)``.
+REGION_NOTICE = (
+    r'<div class="notice notice-(\w+)" role="(\w+)" data-{hook}="(\w+)">'
+    r'<svg class="icon" aria-hidden="true"><use href="[^"]*#i-([\w-]+)"/></svg>'
+)
+
+
+def region_refusal(html, hook):
+    """The one refusal notice ``html`` draws with ``data-<hook>``."""
+    found = re.findall(REGION_NOTICE.format(hook=hook), html)
+    assert len(found) == 1, found
+    assert html.count(f"data-{hook}=") == 1
+    return found[0]
+
+
+def region_cases():
+    """Each region refusal drawn through the shared notice: its template,
+    the context name of its step's result, its hook, the refused step
+    keys with the hook values they draw, and the view's status map."""
+    from parishkit.stewardship.accounts import (
+        restore_review_views,
+        system_health_views,
+    )
+    from parishkit.stewardship.jobs import mail_queue_views
+
+    health = system_health_views._REFUSALS
+    stops = mail_queue_views._STOP_REFUSALS
+    restore = restore_review_views._REFUSALS
+    shared = {"busy": "changed", "denied": "denied", "invalid": "invalid"}
+    cases = [
+        ("system-health-accept.html", "accept", {}, "accept-refused", shared, health),
+        ("system-health-clear-halt.html", "clear", {}, "clear-refused", shared, health),
+        ("mail-queue-stop.html", "stop", {}, "stop-refused", shared, stops),
+        (
+            "mail-queue-stop.html",
+            "stop",
+            {"flow": "rest"},
+            "rest-refused",
+            shared,
+            stops,
+        ),
+        (
+            "components/restore-review-outcome.html",
+            "step",
+            {},
+            "restore-refused",
+            {key: key for key in restore if key != "signed_out"},
+            restore,
+        ),
+    ]
+    return [
+        pytest.param(
+            template,
+            name,
+            extra | {"refused": step},
+            hook,
+            value,
+            statuses[step],
+            id=f"{hook}-{step}",
+        )
+        for template, name, extra, hook, steps, statuses in cases
+        for step, value in steps.items()
+    ]
+
+
+@pytest.mark.parametrize(
+    ("template", "name", "result", "hook", "value", "status"), region_cases()
+)
+def test_each_region_refusal_is_drawn_at_its_answers_level(
+    template, name, result, hook, value, status
+):
+    """A region the server redraws with its refusal in it (System health,
+    Mail queue, the restore review and Held emails) draws it through the
+    shared notice at the level its view's answer status gives: their
+    "changed since you looked" 409s are the error notice, as the same
+    refusal as a page is, no longer the warning or a plain box."""
+    context = {name: result | {"status": status}, "review": SimpleNamespace(needed=3)}
+    html = render_to_string(f"stewardship/{template}", context)
+    level = refusal_level(status)
+    assert region_refusal(html, hook) == (level.tone, level.role, value, level.icon)
+    assert status >= 400
+    # Drawn without its status (a template rendered on its own), the
+    # refusal still says something failed.
+    bare = render_to_string(
+        f"stewardship/{template}", context | {name: result, "review": context["review"]}
+    )
+    assert region_refusal(bare, hook) == (ERROR.tone, ERROR.role, value, ERROR.icon)
+
+
+@pytest.mark.parametrize(
+    ("template", "name", "result", "hook", "words"),
+    [
+        (
+            "system-health-clear-halt.html",
+            "clear",
+            {"refused": "busy", "refusal_text": "The halt changed."},
+            "clear-refused",
+            "<p>The halt changed. Nothing was cleared.</p>",
+        ),
+        (
+            "mail-queue-stop.html",
+            "stop",
+            {"refused": "busy"},
+            "stop-refused",
+            "<p>This changed since you looked; review it again."
+            " Nothing was stopped.</p>",
+        ),
+        (
+            "mail-queue-stop.html",
+            "stop",
+            {"refused": "invalid", "flow": "rest", "refusal_text": "Unread & odd."},
+            "rest-refused",
+            "<p>Unread &amp; odd.</p>",
+        ),
+        (
+            "components/restore-review-outcome.html",
+            "step",
+            {"refused": "needs_holds"},
+            "restore-refused",
+            "<p>The site cannot be released yet: 3 emails still need a hold.",
+        ),
+    ],
+)
+def test_a_region_refusal_keeps_its_words(template, name, result, hook, words):
+    """The service's own reason, or the region's default, with the outcome
+    run on in the same paragraph, escaped as before."""
+    html = render_to_string(
+        f"stewardship/{template}",
+        {name: result | {"status": 409}, "review": SimpleNamespace(needed=3)},
+    )
+    region_refusal(html, hook)
+    assert words in html
+
+
+@pytest.mark.parametrize(
+    ("path", "views"),
+    [
+        ("accounts/system_health_views.py", 1),
+        ("jobs/mail_queue_views.py", 1),
+        # The restore review and Held emails: two views, each sets it.
+        ("accounts/restore_review_views.py", 2),
+    ],
+)
+def test_each_region_view_hands_its_refusal_its_status(path, views):
+    """Each view puts the status it answers a refused step with into the
+    step's result, so its region draws the level that status gives."""
+    from parishkit import stewardship
+
+    text = (Path(stewardship.__file__).parent / path).read_text(encoding="utf-8")
+    found = re.findall(r'(result|step)\["status"\] = status', text)
+    assert len(found) >= views, path

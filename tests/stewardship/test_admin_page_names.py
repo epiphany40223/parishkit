@@ -266,14 +266,16 @@ def test_title_and_heading_use_the_page_name(name):
 # the delivery error page for a refused form (#1401: the outgoing mail list,
 # a message, a refused address or a background task), and the export error
 # page, which reads nothing from the database, cannot name the export it
-# returns to. The Family portal's Open form screens (#3096) return Staff to
-# /admin/, whose page depends on the role.
+# returns to. The Family portal's Open form screens (#3096), and the Family
+# denial page when Open form's hand-off is throttled or unavailable (#3114),
+# return Staff to /admin/, whose page depends on the role.
 UNNAMED_RETURNS = {
     ("error.html", "the previous page"),
     ("delivery-error.html", "the previous page"),
     ("report-export-error.html", "the export status page"),
     ("family.html", "the Admin portal"),
     ("family-assist-refused.html", "the Admin portal"),
+    ("family-denied.html", "the Admin portal"),
 }
 # "Return to {{ … }}" links, by template, and the variable each names its
 # target with. Each variable holds a registry label: the trail's parent
@@ -306,11 +308,9 @@ def test_return_links_name_a_page(template):
     """
     labels = {str(page.label) for page in navigation.PAGES.values()}
     source = _source(template)
-    # The Census changes worklist's "Back to To review" is a review decision,
-    # not a link back to a page (see ALLOWED), as is the review pipeline's
-    # Back to review on Ministry requests (#1684), Additional information
-    # and Limitations (#1685), and Pledges (#1840).
-    if template not in {"census-changes.html", *REVIEW_PIPELINE_PAGES}:
+    # The review pipeline's Back to review is a review decision, not a link
+    # back to a page (see ALLOWED).
+    if template not in REVIEW_PIPELINE_PAGES:
         assert "Back to " not in source
     for target in re.findall(r'"Return to ([^"]+)"', source):
         assert target in labels or (template, target) in UNNAMED_RETURNS, (
@@ -521,19 +521,10 @@ RETIRED = (
 
 # Legitimate uses, as (path relative to the package, retired name), each
 # with the reason it is not a page name.
-# The review pipeline's worklist pages (#1684, #1685), whose help names the
-# decision Back to review.
-REVIEW_PIPELINE_PAGES = frozenset(
-    {
-        "ministry-requests.html",
-        # Additional information and Limitations (#1685).
-        "information.html",
-        "limitations-report.html",
-        # The Timeline's help says a Back to review line gives its note
-        # (#1893).
-        "timeline.html",
-    }
-)
+# The pages whose help names the review pipeline's decision Back to review.
+# The worklists' and the Timeline's About panels named it, until batches 1
+# to 3 of #3196 moved their words into help topics, so none does now.
+REVIEW_PIPELINE_PAGES = frozenset()
 ALLOWED = {
     # "Back to edit" steps back inside the Family form, outside the Admin
     # portal and its page names.
@@ -541,17 +532,8 @@ ALLOWED = {
     # The Timeline's review lines (#1774) name the review pipeline's Back to
     # review action, not a page.
     ("reports/timeline_reviews.py", "Back to "),
-    # "Back to To review" is the Census changes review button that undoes an
-    # Approve or Ignore (#528), not a link back to a page.
-    ("accounts/templates/stewardship/census-changes.html", "Back to "),
     # The review pipeline's decision Back to review (#1684), named in the
-    # help of Ministry requests and of its request pages.
-    *(
-        (f"accounts/templates/stewardship/{template}", "Back to ")
-        for template in sorted(REVIEW_PIPELINE_PAGES)
-    ),
-    # The review pipeline's decision Back to review (#1685), named in the
-    # help of Additional information and Limitations.
+    # help of the pages above.
     *(
         (f"accounts/templates/stewardship/{template}", "Back to ")
         for template in sorted(REVIEW_PIPELINE_PAGES)

@@ -262,6 +262,7 @@ def test_glossary_terms_say_which_topics_use_them():
         "Limitations",
         "Ministry requests",
         "Pledges",
+        "Response dashboard",
         "Review one at a time",
         "Review work overview",
         "Timeline",

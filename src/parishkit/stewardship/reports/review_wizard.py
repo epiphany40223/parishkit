@@ -66,8 +66,9 @@ class Item:
     ``("family", "")`` for the Family itself, ``("member", DUID)`` or
     ``("proposed_member", local id)`` for a Member. ``name`` and ``duid``
     are the Family's (for a Member subject in a Member stream, the
-    Member's); ``member_name`` names a Member page inside a grouped
-    stream. ``stage`` is the item's Stage value.
+    Member's). ``stage`` is the item's Stage value. ``place`` is, in a
+    grouped stream, the subject's place in its Family
+    (``household.entity_order``).
     """
 
     id: str
@@ -78,7 +79,7 @@ class Item:
     duid: int | None
     stage: str
     submitted_at: datetime | None = None
-    member_name: str | None = None
+    place: tuple = ()
 
 
 @dataclass(slots=True)
@@ -91,8 +92,8 @@ class Subject:
     items: list = field(default_factory=list)
     name: str | None = None
     duid: int | None = None
-    member_name: str | None = None
     submitted_at: datetime | None = None
+    place: tuple = ()
 
     def stored(self):
         """The run row's form of this subject (``ReviewRun.subjects``)."""
@@ -124,7 +125,7 @@ def _subjects(items, *, by_member):
         subject = found.get(key)
         if subject is None:
             subject = found[key] = Subject(
-                *key, name=item.name, duid=item.duid, member_name=item.member_name
+                *key, name=item.name, duid=item.duid, place=item.place
             )
         if item.id not in subject.items:
             subject.items.append(item.id)
@@ -133,19 +134,6 @@ def _subjects(items, *, by_member):
         ):
             subject.submitted_at = item.submitted_at
     return list(found.values())
-
-
-def _member_order(subject):
-    """A Member page's place inside its Family: the hub's Member tab order.
-
-    The Family's own page first; then ParishSoft Members by DUID; then the
-    Members the Family added, by name (``hub_census.shape``'s order).
-    """
-    if subject.kind == FAMILY:
-        return (0, 0, "")
-    if subject.kind == "member" and str(subject.key).isdigit():
-        return (1, int(subject.key), "")
-    return (2, 0, (subject.member_name or "").casefold())
 
 
 def _ordered(subjects, sort):
@@ -202,7 +190,10 @@ def sequence(items, *, grouped, sort):
             )
         found = []
         for head in _ordered(heads, sort):
-            found.extend(sorted(families[head.family], key=_member_order))
+            # The Family's own page, then the hub's Member tab order (#3259).
+            found.extend(
+                sorted(families[head.family], key=lambda subject: subject.place)
+            )
     if len(found) > MAX_SUBJECTS:
         raise TooManyPages(f"More than {MAX_SUBJECTS} pages.")
     return found

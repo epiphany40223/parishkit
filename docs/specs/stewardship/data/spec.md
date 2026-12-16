@@ -2157,7 +2157,9 @@ their explicit per-schedule revision selection.
 Family templates support only documented placeholders, including
 Family names, code, secure link, generic URL, parish fields, dates, and
 campaign fields. A name placeholder means the same people in a Family email
-and on a Family page: `head_salutation` is the Family's active heads of
+and on a Family page, in the same
+[household order](../ui-conventions/spec.md#order-of-a-familys-members):
+`head_salutation` is the Family's active heads of
 household (every one of them, not only those with an eligible email address),
 grouped by surname as a salutation ("Andrew and Betty Test"), the heads of
 the Family's surname first ("Maureen Kelly and Linda Thieneman" for the Kelly
