@@ -695,8 +695,9 @@ containing:
   after the synthetic one, and the scoped searches and lists answer with
   some of each one's records after the synthetic parish's: two Members of a
   Family the parish does not have with their contact rows, a Ministry type,
-  a Family WorkGroup, a Member WorkGroup, and a copy of the parish's newest
-  pledge and contribution of each fund. Every one names its own organization,
+  a Family WorkGroup, a Member WorkGroup, a copy of the parish's newest
+  pledge and contribution of each fund, and a contribution summary row that
+  gives the parish's first Family another Registration date. Every one names its own organization,
   so a load must drop them all (see
   [ParishSoft organization scope](../data/spec.md#parishsoft-organization-scope)).
   Rosters and Family groups are unchanged. Each other organization also
@@ -752,6 +753,7 @@ envelope parser in `parishkit/parishsoft_pagination.py`, the allowlist in
 | `GET offering/{organization}/funds` | none | bare array | `fundId` |
 | `GET offering/pledge/list` | `PageSize`, `PageNumber` | envelope | `pledgeID` |
 | `GET offering/contributiondetail/list` | `PageSize`, `PageNumber` | envelope | `contributionID` |
+| `POST offering/{organization}/contribution/summary/list` | `maximumRows`, `startRowIndex` (body) | bare array, one row for each Family; each row carries `recordCount` and `rowNum` | `family_DUID` |
 | `GET members/{id}` | none | one Member object | `memberDUID` |
 | `PUT members/{id}/contact` | none | empty body (200); see [publication writes](#fake-parishsoft-writes) | `memberDUID` |
 
@@ -819,7 +821,7 @@ Code: `stewardship/local/fake_edits.py`. The kinds:
   ParishSoft records both.
 - **Family fields**: likewise (`email`, `phone`, `mailing`, `address1`,
   `address2`, `city`, `state`, `postal`, `envelope`, `group`, and `no_mail`,
-  the `sendNoMail` flag the census email opt-out is confirmed against), plus
+  the `sendNoMail` flag, which is the census email opt-out), plus
   the names, `primaryPhone`, `primaryAddress3`, `primaryZipPlus`, the
   participation status, `registeredOrganizationID` (another organization
   makes the Family a non-parishioner) and the status and publish flags. A
@@ -991,6 +993,10 @@ exactly one held-back late-added Family at every size. That Family is in
 addition to `families`, so the initial load sees exactly `families` Families.
 It is a couple with one child, new to the parish: it has no giving, workgroup
 or Ministry rows.
+The contribution summary gives seven in eight Families a Registration date
+(`membership_Date`), worked out from the DUID, and the others each of the
+values ParishSoft sends for none
+([#3306](https://github.com/epiphany40223/parishkit/issues/3306)).
 At very small sizes (fewer volunteers than Ministries) the first roster round,
 which gives every Ministry a leader, puts more volunteers on two or more
 Ministries than the stated share.

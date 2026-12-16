@@ -142,7 +142,8 @@ class FinancialExportSnapshot(ImmutableRecord):
 class FamilyTestNamesSnapshot(ImmutableRecord):
     """The names behind one chosen-Family test review, for its export only (#817).
 
-    The Send to chosen Families page shows each DUID with its Family's name;
+    The Try this email as real Families page shows each DUID with its
+    Family's name;
     the retired ``pk-admin test families-preview --names`` (#2780) kept
     those names off the terminal by capturing them here, in the review's own
     transaction, for an export file, which the export worker still writes for

@@ -18,14 +18,16 @@ from parishkit.stewardship.web.presentation import parish_date, parish_instant
 
 from .census import (
     ADDRESS_LIMITS,
-    FAMILY_FIELDS,
+    FORM_FIELDS,
     HOUSEHOLD_FIELDS,
+    address_complete,
     blank_address,
     country_choices,
+    form_address,
     us_region_choices,
     us_regions,
 )
-from .comparison import ValueKind, canonical_value
+from .comparison import ValueKind
 from .effective import (
     RESOLVED_EXECUTIONS,
     census_submission,
@@ -176,7 +178,13 @@ def form_presentation(form):
                 "relationship": relationships.get(identifier),
                 "display_name": f"{first} {last}".strip(),
                 "request": _terminal_presentation(
-                    identifier, indexed, proposals, carried
+                    identifier,
+                    indexed,
+                    proposals,
+                    carried,
+                    census_prior.answers["members"].get(str(identifier))
+                    if census_prior
+                    else None,
                 )
                 if census
                 else None,
@@ -216,9 +224,7 @@ def form_presentation(form):
         "family": family,
         "modules": list(form.inputs.modules),
         "effective_member_count": member_count,
-        "household": _household_presentation(values, census_prior, added)
-        if census
-        else None,
+        "household": _household_presentation(values, added) if census else None,
         "members": members,
         "proposed_members": proposed,
         "ministries": ministries,
@@ -294,14 +300,23 @@ def _service_presentation(ministries, prior):
     return result
 
 
-def _terminal_presentation(identifier, indexed, proposals, carried=frozenset()):
+def _terminal_presentation(
+    identifier, indexed, proposals, carried=frozenset(), answered=None
+):
     """Expose only effective terminal choices, not hidden source or Admin edits.
 
     An entered terminal request is no longer presented, except on a
     reviewed form, which shows it in its state until it is Confirmed
     (``carried``: the census items that form shows carried forward).
+    ``answered`` is the Family's last census answer for the Member. A Member who
+    was reported moved, then deceased, has both while the move is entered and
+    not yet read by a refresh: the form shows the one the Family gave last
+    (#3292).
     """
-    for name in ("moved_household", "deceased_status"):
+    for name in sorted(
+        ("moved_household", "deceased_status"),
+        key=lambda name: name not in (answered or {}),
+    ):
         key = ("member", str(identifier), name)
         proposal = proposals.get(key)
         if (
@@ -329,6 +344,8 @@ def _proposed_presentation(prior):
         if entity == "proposed_member"
         and name == "new_member"
         and row.execution not in RESOLVED_EXECUTIONS | {"cancelled", "superseded"}
+        # Not one that says the Family took its New Member back (#3292).
+        and row.submitted_value is not None
     )
 
 
@@ -362,27 +379,31 @@ def _proposed_rows(pairs):
     ]
 
 
-def _household_presentation(values, prior, added=frozenset()):
+def _household_presentation(values, added=frozenset()):
     """Expose effective household values once, without raw competing source data.
 
     ``added`` are the census fields drawn with a change the parish added
-    (#2008); a Family address among them is marked ``added``.
+    (#2008); a Family address among them is marked ``added``. An address
+    the form would refuse as drawn (ParishSoft's is missing a part, or its
+    country cannot be told, #3257) is marked ``incomplete``, so the page
+    asks the Family to complete it.
     """
     indexed = {
         field.field: field.effective for field in values if field.entity == "family"
     }
     fields = []
-    for definition in FAMILY_FIELDS:
+    for definition in FORM_FIELDS:
         effective = indexed[definition.name]
         value = effective.value.value
+        if address := definition.kind is ValueKind.ADDRESS:
+            value = form_address(value)
         fields.append(
             {
                 "name": definition.name,
                 "label": definition.label,
                 "kind": definition.kind.value,
-                "value": blank_address()
-                if definition.kind is ValueKind.ADDRESS and value is None
-                else value,
+                "value": value,
+                "incomplete": address and not address_complete(value),
                 "available": effective.value.available,
                 "changed": effective.changed,
                 "conflict": effective.conflict,
@@ -392,25 +413,38 @@ def _household_presentation(values, prior, added=frozenset()):
                 ),
             }
         )
-    home = indexed["home_address"].value.value
-    mailing = indexed["mailing_address"].value.value
-    # A historical convenience flag cannot copy a newly changed home address
-    # over an independently merged mailing value during an otherwise no-change
-    # revisit. Only retain that flag when the effective addresses still agree.
-    same = bool(
-        prior
-        and prior.answers["family"].get("mailing_same_as_home", False)
-        and home is not None
-        and canonical_value(ValueKind.ADDRESS, home)
-        == canonical_value(ValueKind.ADDRESS, mailing)
-    )
     return {
-        "fields": fields,
-        "mailing_same_as_home": same,
+        "fields": [*fields, retired_mailing()],
+        "mailing_same_as_home": False,
         "address_limits": dict(ADDRESS_LIMITS),
         "countries": country_choices(),
         "us_regions": sorted(us_regions()),
         "us_region_choices": us_region_choices(),
+    }
+
+
+def retired_mailing():
+    """The mailing address as a form still carries it, only for an older tab.
+
+    A tab loaded before #3274 runs the family-v1.js of its day, which cannot
+    draw a refreshed form without this field (and ``mailing_same_as_home``
+    beside it) and would lose the Family's edits. It gets the field blank,
+    under a heading that says it is no longer used; the present family-v1.js
+    drops a ``retired`` field, and ``census.validate_household`` ignores its
+    answer. All three must stay until no such tab can remain open; #3285 removes
+    them.
+    """
+    return {
+        "name": "mailing_address",
+        "label": "Mailing address (no longer used)",
+        "kind": ValueKind.ADDRESS.value,
+        "value": blank_address(),
+        "incomplete": False,
+        "available": True,
+        "changed": False,
+        "conflict": False,
+        "added": False,
+        "retired": True,
     }
 
 

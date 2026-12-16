@@ -391,6 +391,46 @@ the specs do, so copies cannot drift:
     use.
   - Changed 2026-11-29: Stewardship uses typed time text boxes and seven
     parish-chosen date formats.
+- **UI-R-019 Reordering a list.** A list a person puts in order has a
+  **Position** menu in each row. Choosing a number moves the row there at
+  once and renumbers the rest.
+  - Focus stays on the menu, which goes with its row. The move is said once,
+    on a status line ("Envelopes moved to position 2 of 7."). The window
+    scrolls only if the row went out of view.
+  - The menu is the way by keyboard, touch, screen reader and a single press
+    (WCAG 2.2, 2.5.7 Dragging Movements). A list may add a **drag handle**
+    to each row, for a mouse or a pen. Dragging is never the only way.
+  - The handle is hidden from assistive technology and takes no focus, so a
+    person meets one control for the position, not two. Only the handle
+    drags: the rest of the row is fields.
+  - A finger on the handle scrolls the page, as anywhere else. Where a
+    finger is the main pointer there is no handle.
+  - While a row is dragged, it stays in its place, marked, and a line shows
+    where it would go; a drop that would change nothing shows no line. Near
+    the edge of the view the page scrolls toward the rest of the list. The
+    pointer's press takes no focus, and Escape cancels.
+  - Only the main button drags, and not with Control, which is a Mac's right
+    click. A drag whose release never reaches the page ends at the next move
+    and moves nothing.
+  - Nothing slides or fades, so reduced motion ([UI-A-007](#accessibility))
+    needs no second path.
+  - A row that must stay last keeps its place: it has no menu and no handle,
+    and says so where its menu would be ("Always last"). No other row can be
+    put after it, so the menus offer, and the status line counts, only the
+    places before it, and a drag that goes past it shows its line before it.
+    Added 2026-12-16
+    ([#3279](https://github.com/epiphany40223/parishkit/issues/3279)).
+  - A move or a drop changes only the page; saving is still the person's
+    ([UI-R-016](#controls-and-saving)).
+  - **Shared code:** `reorder.css` and `reorder.js`
+    ([family components](#family-components)). No product writes its own.
+  - Not covered: dragging something onto another thing, such as a calendar
+    day.
+  - Added 2026-12-15 by the Administrator
+    ([#2995](https://github.com/epiphany40223/parishkit/issues/2995)), who
+    chose the menu and the handle together.
+  - Rejected: Move up and Move down buttons. A second press without moving
+    the pointer lands on the neighbour's button and puts the list back.
 
 ### Buttons and status
 
@@ -510,6 +550,9 @@ the specs do, so copies cannot drift:
 - **UI-R-032 Row actions.**
   - A row's actions are same-sized icon buttons in its last column, each
     named for the row and with a tooltip.
+  - An action that removes or deletes its row draws the trash can icon,
+    whichever of the two words its name uses. (Administrator, 2026-12-15,
+    [#3227](https://github.com/epiphany40223/parishkit/issues/3227).)
   - A destructive action asks first in a native `<dialog>` that names what
     will happen, never with `window.confirm()`.
   - Actions a person's role can never use are hidden. Actions unavailable
@@ -522,7 +565,8 @@ the specs do, so copies cannot drift:
     which steps are done and what comes next. A step that cannot open yet
     is unavailable, with its reason.
   - **Buttons:** one primary button per step, at the right, with Back at
-    the left. Changed 2026-11-29: Stewardship centres the primary action.
+    the left. Changed 2026-11-29: Stewardship's review wizard centres Finish on its
+    last page.
   - **Primary label:** it reads "Continue to …" while the step is
     unchanged, and "Save and continue" once it has changes.
   - **Back:** it never saves. With unsaved changes, it asks before
@@ -733,7 +777,10 @@ sidebar).
   - The values live only in the family's `comfortable.css`, which changes
     sizes and spacing, never a colour. A product switches it on with
     `data-density="comfortable"` and sets no sizes of its own.
-  - Admin pages keep the family's standard size.
+  - Admin pages keep the family's standard size. A region of one that shows
+    how a public page will look may take the switch on its own element
+    ([#2995](https://github.com/epiphany40223/parishkit/issues/2995)), so the
+    two cannot differ in size.
   - Approved 2026-12-03
     ([#2420](https://github.com/epiphany40223/parishkit/issues/2420)).
 
@@ -805,6 +852,7 @@ rest on [common states](../sync/ui/prototypes/states.html).
 | Skip link | `.pk-skip-link` | A page's first Tab stop, shown only while focused, leading to its main content ([UI-A-005](#accessibility)); at least a control's height, so 44 px at the comfortable size ([UI-V-004](#density)); every family page uses it, with or without the shell ([#2643](https://github.com/epiphany40223/parishkit/issues/2643)) |
 | Shell | `.shell`, `.sidebar`, `.topbar` and the classes below | `shell.css` and `shell.js`, separate files that are not part of `parishkit.css`, and the opt-in `nav-groups.css` and `nav-groups.js`; see [the shell](#the-shell), [UI-R-007](#pages-and-navigation) and [UI-R-008](#pages-and-navigation) |
 | Toggletip | `.tip-line`, `.tip-toggle`, `.tip-note` | Optional `toggletip.css` and `toggletip.js`; see below and [UI-R-005](#pages-and-navigation) |
+| Drag to reorder | `.reorder-handle` | Optional `reorder.css` and `reorder.js`; see below and [UI-R-019](#controls-and-saving) |
 | Help panel | `.help-panel`, `-top`, `-body`, `-state`, `-topic`, `-foot` | Optional `help.css` and `help.js`; see below and [UI-R-006](#help-topics) |
 
 The irreversible caution is the family's one template partial, in the
@@ -897,6 +945,35 @@ anything around it. (The `href` is the product's address of the sprite.)
     class="icon" aria-hidden="true"><use href="icons.svg#i-info"/></svg></button>
   <span class="tip-note" id="sender-tip" hidden>Shown as the From name.</span>
 </div>
+```
+
+A page whose list can be dragged into order loads `reorder.css` after
+`parishkit.css`, and `reorder.js` with `defer`. Markup is its interface:
+
+- `data-reorder` marks the list, `data-reorder-item` each row (a child of the
+  list), and `data-reorder-handle` the handle. A hidden row takes no part. The
+  script's listeners are on the document, so rows drawn later work with no
+  call.
+- `data-reorder-last` marks a row that must stay last, with no handle. No drop
+  and no `move` puts a row after it.
+- A drop moves the row in the page and sends `parishkit:reorder`, which
+  bubbles, from it. The page then renumbers its menus and says the move.
+- The page's own control moves a row with
+  `ParishKitReorder.move(row, before)`, where `before` is the child of the
+  list to stand before, or null for the end (before a row that stays last).
+  The rows around a row that holds focus move instead of it, so focus and the
+  caret are never lost.
+- The sheet draws the handle's dots itself, in the text colour. It marks the
+  dragged row and the drop line with the accent, as a selection.
+
+```html
+<ol data-reorder>
+  <li data-reorder-item>
+    <span class="reorder-handle" data-reorder-handle aria-hidden="true"></span>
+    <label for="place-1">Position of Envelopes</label>
+    <select class="select" id="place-1"><option>1</option></select>
+  </li>
+</ol>
 ```
 
 A product that chooses help topics loads `help.css` after `parishkit.css`, and

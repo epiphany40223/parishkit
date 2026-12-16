@@ -346,7 +346,7 @@ table .nowrap, table td.numeric { white-space: nowrap; }
 .cell-clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: break-word; min-width: 14rem; max-width: 18rem; }
 .cell-with-badge { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .4rem; }
 .cell-with-badge > .cell-clamp { flex: 0 1 auto; }
-.cell-with-badge > .status-badge { flex: none; white-space: normal; }
+.cell-with-badge > .status-badge { flex: none; max-width: 100%; white-space: normal; }
 
 /* The selection bar (table-selection.html): it never changes size as rows
    are ticked (UI-R-011, #563, #879): the count reserves "100 selected",
@@ -757,9 +757,22 @@ div.notice-body > :where(:not(.notice-title)) + * { margin-top: var(--s2); }
    whatever the page's: light-dark() resolves to its light half inside it. */
 .content-sample { padding: var(--s4); border: 1px dashed var(--border-control); border-radius: var(--radius); color-scheme: light; background: var(--surface); color: var(--text); overflow-wrap: anywhere; white-space: pre-wrap; }
 .content-sample img { max-width: 100%; height: auto; }
-/* What a sample's values are (content-sample.html, #3261): help about the
-   sample, set apart from the subject below it, which it would otherwise
-   touch. */
+/* The values filled in for each Family, marked on the page only (#3227
+   D19), and the legend's word that names the mark: one fixed light
+   highlight, in the sample's light scheme even on a dark page, so the two
+   always look alike. The subject above the sample (an h3 marked
+   .content-sample-subject in content-sample.html, on every page that draws
+   a sample: Preview and test email, the content review, history; #3291)
+   is a sibling of .content-sample, not inside it, so it is named here too,
+   or the browser's own bright yellow would show. The legend says in words what the mark means, so it
+   is never colour alone; forced colours draw it as the system's Mark
+   (UI-A-006). */
+.content-sample mark, .content-sample-legend mark, .content-sample-subject mark { color-scheme: light; padding: 0 .1em; border-radius: 2px; background: var(--warning-border); color: var(--text); }
+@media (forced-colors: active) {
+  .content-sample mark, .content-sample-legend mark, .content-sample-subject mark { forced-color-adjust: none; background: Mark; color: MarkText; }
+}
+/* The legend is help about the sample, set apart from the subject below it,
+   which it would otherwise touch. */
 .content-sample-legend { margin-bottom: var(--s3); }
 
 /* ---- More shared partials, first drawn by the Sent mail pages (#2770) --- */
@@ -846,15 +859,9 @@ details.schedule-day > summary { font-weight: 600; cursor: pointer; }
 /* ---- More shared partials, first drawn by the Pages and emails pages (#2773) */
 
 /* The HTML content editor (components/html-content-editor.html), which the
-   Report email editor draws too: its heading, the formatting tools as the
-   family's small buttons, and the editable pane as a text box the
-   section's width, a reader's edit shown in place. */
+   Report email editor draws too: its heading and its refused writing area.
+   The rest is content-editor-v1.css's. */
 [data-visual-content] > :is(h2, h3) { margin: 0 0 var(--s2); font-size: var(--text-md); font-weight: 600; }
-[data-content-toolbar] { display: flex; flex-wrap: wrap; gap: var(--s2); margin: 0 0 var(--s2); }
-[data-content-toolbar] .btn { min-height: var(--control-h-sm); padding-inline: var(--s3); font-size: var(--text-sm); }
-.panel.content-editor { min-height: 12rem; padding: var(--s3); border-color: var(--border-control); border-radius: var(--radius); overflow-wrap: anywhere; }
-.panel.content-editor:hover { border-color: var(--text-muted); }
-.panel.content-editor:focus-visible { outline: 2px solid var(--focus); outline-offset: 0; border-color: var(--focus); }
 /* A pane refused for its HTML (a refused Preview, ui-v1.js) is marked as
    a refused control above, never by colour alone (UI-A-006, #2944): the
    doubled error edge, its focus ring 2 px outside it and, in forced
@@ -865,13 +872,6 @@ details.schedule-day > summary { font-weight: 600; cursor: pointer; }
 @media (forced-colors: active) {
   .panel.content-editor[aria-invalid="true"]:not(:focus-visible) { outline: 1px solid CanvasText; outline-offset: -2px; }
 }
-.panel.content-editor[aria-disabled="true"] { background: var(--surface-sunken); color: var(--text-subtle); cursor: not-allowed; }
-/* While the pane waits for the server's sanitized copy it fades in place. */
-[data-visual-content][aria-busy="true"] .content-editor { opacity: .55; }
-[data-visual-content] > :is(.help, .notice) { margin: var(--s2) 0 0; }
-/* The HTML source, folded under the pane while the visual editor is used. */
-details[data-html-source] > summary { min-height: 1.5rem; color: var(--accent-text); font-size: var(--text-md); font-weight: 600; cursor: pointer; }
-details[data-html-source][open] > summary { margin: 0 0 var(--s2); }
 /* An email sample's plain-text version (content-sample.html), under the
    sample: its words wrap, so a long line never widens a phone's page. The
    schedule pages' review draws the partial too (schedule-review.html), so

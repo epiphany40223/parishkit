@@ -110,6 +110,8 @@ READ_POSTS = frozenset(
         "members/contact/list",
     }
 )
+# The contribution summary, read for the Families' Registration dates (#3306).
+READ_SUMMARY = re.compile(r"offering/[1-9][0-9]*/contribution/summary/list")
 READ_GETS = re.compile(
     r"(?:families/(?:group/lookup/list|workgroup/list|workgroup/[1-9][0-9]*/list)|"
     r"members/(?:workgroup/(?:lookup/list|[1-9][0-9]*/list)|[1-9][0-9]*)|"
@@ -136,7 +138,10 @@ def validate_request(value, *, contact_writes=False):
         raise ValueError("Invalid bounded source endpoint.")
     endpoint = url[len(prefix) :]
     if not (
-        (method == "POST" and endpoint in READ_POSTS)
+        (
+            method == "POST"
+            and (endpoint in READ_POSTS or READ_SUMMARY.fullmatch(endpoint))
+        )
         or (method == "GET" and READ_GETS.fullmatch(endpoint))
         or (
             # A LOCAL deployment may read the real ParishSoft (#1399) but

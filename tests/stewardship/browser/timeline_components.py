@@ -18,7 +18,8 @@ from the ``hub_streams`` unit test's values. The fixtures also serve the hub
 at each content tab's own address, which a tab's first choice fetches.
 """
 
-from datetime import timedelta
+from dataclasses import replace
+from datetime import date, timedelta
 from types import SimpleNamespace
 from urllib.parse import urlencode
 from uuid import UUID
@@ -318,7 +319,9 @@ HOME_CHANGE = {
     "entity_key": "1234",
     "field": "home_address",
     "handling": "manual",
+    "baseline_available": True,
     "baseline_value": HOME,
+    "current_available": True,
     "current_value": HOME,
     "submitted_value": NEW_HOME,
     "member_name": None,
@@ -339,10 +342,14 @@ EXPORT = {
 }
 
 
-def render(context, admin, timeline, **options):
+# The hub's Family with a Registration date (#3306); the Timeline's has none.
+DATED = replace(IDENTITY, registered=date(2001, 5, 6))
+
+
+def render(context, admin, timeline, *, identity=IDENTITY, **options):
     """One Timeline page for ``timeline``, shaped by the view's own context."""
     shaped = page_context(
-        CAMPAIGN, FAMILY, IDENTITY, timeline, START + timedelta(days=1), **options
+        CAMPAIGN, FAMILY, identity, timeline, START + timedelta(days=1), **options
     )
     return render_to_string(
         "stewardship/timeline.html", context | {"admin_chrome": admin} | shaped
@@ -391,7 +398,8 @@ def components(context, admin):
     pages |= {
         path: (
             TIMELINE,
-            {"full": True, "parameters": {"tab": key}} | STREAMS.get(key, {}),
+            {"full": True, "parameters": {"tab": key}, "identity": DATED}
+            | STREAMS.get(key, {}),
         )
         for key, path in TAB.items()
     }

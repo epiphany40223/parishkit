@@ -1461,7 +1461,9 @@ Data comes first: the heading with the Family's name (the directory's
 surname-and-heads name from the latest ParishSoft data; "Timeline" alone when
 that data no longer has the Family, whose line then starts with the shared
 [Not in ParishSoft](../ui-conventions/spec.md#members-and-families-no-longer-in-parishsoft)
-badge), a line with its DUID and envelope number (and the hub's
+badge), a line with its DUID, its envelope number, its Registration date when
+ParishSoft has one
+([#3306](https://github.com/epiphany40223/parishkit/issues/3306)) (and the hub's
 [Last portal action](../admin-portal/spec.md#hub-header-strip), for both
 roles), with no link to the directory (the Admin menu has it), a line with
 the campaign's name and Counted at, then, in the Timeline tab, a summary that both roles see:
@@ -1704,7 +1706,11 @@ none, even with the same answer as the change it replaced (#2028). **Details** n
 
 - a census change: the field and whom it is about ("Email address for Smith, Anne",
   "Home address for the Family"), the Member named as the Family answered,
-  else as ParishSoft has them;
+  else as ParishSoft has them. A change that took back a
+  [report about a Member](../review-pipeline/spec.md#reports-taken-back-after-they-were-entered)
+  says so on every line ("Deceased (taken back by the Family) for Smith, Anne",
+  "New Member (removed by the Family): Smith, Anne"), since the report's own
+  lines have the same steps;
 - a Ministry request: Join or Leave, the Ministry and the Member, and a
   decided request's outcome in Ministry requests' words;
 - Additional information: "Additional information";
@@ -1820,7 +1826,9 @@ at its response's submission time, listed just after that response's
 - **Asked for a census change**, with Details naming the field and whom it
   is about as a census [review line](#timeline-review-lines) does ("Email
   address for Smith, Anne", "Home address for the Family", "New Member:
-  Smith, Anne");
+  Smith, Anne"). An answer that
+  [took back an entered value](../review-pipeline/spec.md#taken-back-after-it-was-entered)
+  says so after that, without the value;
 - **Asked for a Ministry change**, with Details naming Join or Leave, the
   Ministry and the Member ("Join Altar Servers for Smith, Anne").
 
@@ -2122,8 +2130,9 @@ oldest first; the Family's identity line and the Summary panel are its report
 information, with the page's words in the page's order (Family, Family DUID,
 Envelope number, the mode, Counted at, Submitted, Last email, Family code,
 Reminders, Campaign email can reach this Family, Furthest step reached, Last
-seen). The mode detail is there only for a Testing capture; a Production
-file states no mode, as the directory exports (#1841). The report
+seen). The file leaves out the identity line's Registration date
+([#3306](https://github.com/epiphany40223/parishkit/issues/3306)). The mode
+detail is there only for a Testing capture; a Production file states no mode, as the directory exports (#1841). The report
 information also names the campaign, from the request's configuration, so
 the PDF's frame shows it above the title as every Admin PDF does. The XLSX's
 Timeline sheet opens with [title rows](#file-design): Family, Family code,
@@ -3501,10 +3510,14 @@ badge), with its Family DUID on the line under it, then:
   together and mark both entered.
 - the worklist's shared columns: **Baseline** (ParishSoft's value when the
   Family answered; blank where no verified ParishSoft read exists for the
-  field, today every Family household field), **Family's answer**,
-  **Reviewer's value** (an Edit's value), **ParishSoft now** (on Conflict
-  rows only), **Stage** (with the decision behind it, an earlier decision a
-  Conflict holds but that is not in force, and a failed update), **Submitted**
+  field, today the mailing address, or ParishSoft has no value; a home
+  address with no country, since ParishSoft gives none), **Family's answer**,
+  **Reviewer's value** (an Edit's value), **ParishSoft now** (on rows whose
+  value is in question, such as a Conflict), **Stage** (with the decision
+  behind it, an earlier decision a Conflict holds but that is not in force, a
+  failed update, and the note on a value the Family
+  [took back after it was entered](../review-pipeline/spec.md#taken-back-after-it-was-entered),
+  or a [report](../review-pipeline/spec.md#reports-taken-back-after-they-were-entered)), **Submitted**
   and **Last decision** (who, when and the note of the latest review or
   mark), then the row's action icons, sharing cells as the
   [review work tables](../ui-conventions/spec.md#review-work-tables) do.
@@ -3570,8 +3583,13 @@ living Member of its Family; blank otherwise,
 [#1752](https://github.com/epiphany40223/parishkit/issues/1752)), Member
 DUID worded as on the page (the DUID, "New Member", or blank for a
 household change), What
-changed, ParishSoft now, Family's answer, Reviewer's value, How it reaches
-ParishSoft, Stage (the page's stage word), Submitted, then Recorded by,
+changed, ParishSoft now (blank where ParishSoft's value is not known, also on
+a value the Family
+[took back after it was entered](../review-pipeline/spec.md#taken-back-after-it-was-entered),
+or a [report](../review-pipeline/spec.md#reports-taken-back-after-they-were-entered),
+until a refresh has read ParishSoft since), Family's answer, Reviewer's value,
+How it reaches ParishSoft, Stage (the page's stage word, then that value's
+note), Submitted, then Recorded by,
 Recorded at and Note, the latest review or mark
 ([#932](https://github.com/epiphany40223/parishkit/issues/932),
 [#528](https://github.com/epiphany40223/parishkit/issues/528)). Until
@@ -3829,11 +3847,14 @@ asked for ([Reviewed stage](../review-pipeline/spec.md#reviewed-stage),
 [#1710](https://github.com/epiphany40223/parishkit/issues/1710)). Staff and
 Administrators see it; it is gone while other campaign work holds the
 campaign, as every action is. Its dialog asks, in order, what changed (a
-Member field Edit takes a value for, or the Family's home or mailing
-address), the Family DUID, the Member DUID for a Member field, and the new
+Member field Edit takes a value for, or the Family's home address), the
+Family DUID, the Member DUID for a Member field, and the new
 value in the editor Edit draws for that field; only the controls the chosen
 field needs are shown. It may name the Family's ignored change it is added
-in place of, and takes the optional note.
+in place of, and takes the optional note. A mailing address is not offered,
+as no form asks for one
+([#3274](https://github.com/epiphany40223/parishkit/issues/3274)); one added
+before keeps its row and its steps.
 
 The server checks it as the [Edit](#automatic-census-review) checks a value,
 by the handling registry's handling for the field (a Family address by the

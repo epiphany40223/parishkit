@@ -176,3 +176,27 @@ number = 241
 issue = 3256
 branch = "pr/pledge-period-any"
 status = "reserved"
+
+[[reservation]]
+number = 242
+issue = 3257
+branch = "pr/home-address-prefill"
+status = "reserved"
+
+[[reservation]]
+number = 243
+issue = 3273
+branch = "pr/email-opt-out-prefill"
+status = "reserved"
+
+[[reservation]]
+number = 244
+issue = 3281
+branch = "pr/withdrawn-after-entered"
+status = "reserved"
+
+[[reservation]]
+number = 245
+issue = 3292
+branch = "pr/withdrawn-reports"
+status = "reserved"

@@ -1,4 +1,13 @@
-"""Preview, confirm and passively follow chosen-Family Testing sends."""
+"""Try this email as real Families: choose, check and send chosen-Family tests.
+
+The page (#3227 PR C) has two flow steps, Choose and send, then Open and
+try. Each Family is added through Add a Family and checked at once, in
+place: the page script keeps the chosen DUIDs in a hidden list and posts it
+as a preview (a check that sends nothing), whose answer redraws the Chosen
+Families table and Send. Send confirms the signed review of that list. After
+a send the page lists this send's tests by name with their progress, then
+says how to open one and try the form.
+"""
 
 import json
 
@@ -12,7 +21,8 @@ from django.utils.translation import gettext_lazy as _
 from django.utils.translation import ngettext
 from django.views.decorators.http import require_http_methods
 
-from parishkit.stewardship.jobs.delivery_metadata import STATE_LABELS
+from parishkit.stewardship.jobs.delivery_metadata import OUTCOMES
+from parishkit.stewardship.jobs.family_mail_models import FAMILY_TEST_LIMIT
 from parishkit.stewardship.web.admin_forms import AdminForm
 from parishkit.stewardship.web.contracts import filters
 from parishkit.stewardship.web.refusals import (
@@ -24,6 +34,9 @@ from . import admin_navigation, assisted_entry
 from .admin_editing import form_action, summary_errors
 from .authentication import runtime
 from .campaign_family_test import (
+    NO_LINKS,
+    NO_REHEARSAL,
+    REASON_LABELS,
     SALT,
     duid_list_rules,
     parse_family_duids,
@@ -35,44 +48,44 @@ from .content_forms import EMAIL_LABELS
 from .integration_views import ERRORS, _checked
 from .setup_views import error_response
 
-# A session key, never a query parameter: a one-time "requested"
-# confirmation after a successful send.
+# A session key, never a query parameter: the send the page shows in its
+# Open and try step, until Try more Families (a preview) clears it.
 SENT_KEY = "pk_family_test_sent"
+# A session key: the Families last checked for an email (its revision and
+# their DUIDs), so a reload of Choose and send draws them again (UI-R-012)
+# until they are sent or Try more Families checks an empty list.
+CHOSEN_KEY = "pk_family_test_chosen"
 
-TICKET_LABELS = {
-    "queued": _("Queued — it will be sent shortly"),
-    "prepared": _("Prepared for the mail worker"),
-    "cancelled": _("Cancelled before preparation"),
-    "failed": _("Preparation failed"),
-}
-# A test email is an ordinary outbox message, listed on Sent mail too,
-# so it reads in the same plain words there and here (#678).
-MESSAGE_LABELS = STATE_LABELS
-REASON_LABELS = {
-    "eligible": _("Eligible"),
-    "unknown": _("Not a Family in this campaign"),
-    "ineligible": _("Not in this campaign"),
-    "undeliverable": _("No deliverable email address"),
-    "stale_source": _("Waiting for source reconciliation"),
-}
+CHOOSE_FIRST = _("Choose at least one Family first.")
 
 
 class FamilyTestForm(AdminForm):
-    """Only DUIDs are typed; recipients, content and credentials are server-owned."""
+    """The chosen DUIDs; recipients, content and credentials are server-owned.
+
+    The list is a field the page never shows, which its script keeps as
+    Families are added and removed (#3227 D6), never a box to type in;
+    ``pk-admin post`` still sets and posts it. An empty list is a check of
+    no Family: the Choose and send step with nothing chosen, which Try more
+    Families asks for.
+    """
 
     families = forms.CharField(
         max_length=400,
-        widget=forms.Textarea(
+        required=False,
+        # A text field the page never shows (the hidden attribute), not a
+        # type="hidden" input: the command line may set an ordinary field
+        # but never a hidden one (automation forms), and it posts the list.
+        widget=forms.TextInput(
             attrs={
-                "rows": 4,
-                # The complete gate's hint while the box is empty (#563).
-                "data-missing-hint": _("Enter at least one Family DUID to check."),
-                # The page reads a typed list as parse_family_duids does, and
-                # Check waits, with its words, for one it accepts (#1577).
+                "hidden": True,
+                "autocomplete": "off",
+                "aria-label": _("Chosen Families (Family DUIDs)"),
+                # The list's rules, as the server reads it, which Add reads
+                # to keep a Family off the list twice or past ten (#1577).
                 "data-duid-list": json.dumps(duid_list_rules()),
             }
         ),
-        label=_("Family DUIDs, one per line (at most ten)"),
+        label=_("Chosen Families (Family DUIDs)"),
     )
 
     def clean_families(self):
@@ -106,57 +119,76 @@ def _action(request):
     return form_action(request.POST, preview_fields={"families"})
 
 
-def _label(item):
-    """Describe a ticket by its message once one exists, never by stale intent."""
+def _status(item):
+    """One test's badge state, status word and help key (#3227 D11).
+
+    ``badge`` is the shared mail-test-badge.html state, so a test reads as a
+    sample test does (UI-R-022: word, icon and colour): ``accepted``
+    (Delivered), ``queued`` (Still sending, the spinner),
+    ``delivery_unknown``, ``waiting``, ``not_sent`` or a neutral one. The
+    word is Sent mail's outcome word, since a test is an ordinary outbox
+    message listed there too (#678). ``help`` picks the template's help
+    sentence, which may link to Sent mail; None for none. A ticket is told
+    by its message once one exists, never by stale intent.
+    """
+    state = item["message_state"]
     if item["behind_unknown"]:
         # Held until the Admin settles the other email; it still counts
         # toward the ten-test limit and Testing cleanup until then.
-        return _(
-            "Waiting: another email to this Family is marked “Not sure it "
-            "arrived”. Resolve it on Sent mail; until then this test waits."
-        )
-    if item["message_state"] is not None:
-        return MESSAGE_LABELS.get(item["message_state"], _("Unknown status"))
-    if item["state"] == "prepared":
+        return "waiting", _("Waiting"), "waiting"
+    if state == "delivered":
+        return "accepted", OUTCOMES[state], "delivered"
+    if state in {"pending", "retry_wait", "submitting"} or (
+        state is None and item["state"] == "queued"
+    ):
+        return "queued", OUTCOMES["pending"], "sending"
+    if state == "delivery_unknown":
+        return "delivery_unknown", OUTCOMES[state], "unknown"
+    if state == "permanent_failure" or (state is None and item["state"] == "failed"):
+        return "not_sent", OUTCOMES["permanent_failure"], "failed"
+    if state == "cancelled" or (state is None and item["state"] == "cancelled"):
+        return "cancelled", OUTCOMES["cancelled"], None
+    if state is None and item["state"] == "prepared":
         # Testing cleanup deleted the message; the ticket alone is retained.
-        return _("Removed by Testing cleanup or finished")
-    return TICKET_LABELS[item["state"]]
+        return "cleaned", _("Removed by Testing cleanup"), None
+    return "other", _("Unknown status"), None
+
+
+def _item(item):
+    """A recent test as the page lists it: its Family's name and its status."""
+    badge, label, help_key = _status(item)
+    return item | {"badge": badge, "label": label, "help": help_key}
 
 
 def _pending(item):
-    """Whether a recent test is still on its way, so the list should refresh."""
+    """Whether a test is still on its way, so the list should refresh."""
     if item["message_state"] is not None:
         return item["message_state"] in {"pending", "retry_wait", "submitting"}
     return item["state"] == "queued"
 
 
 def _unavailable(preview):
-    """Why the reviewed Families cannot be sent tests now, or None if they can.
+    """Why the chosen Families cannot be sent tests now, or None if they can.
 
     The confirmation rechecks every one of these on the server. Naming the
     first that applies lets the page show Send unavailable with its reason
-    instead of leaving it out (#563).
+    instead of leaving it out (#563, UI-R-013). With nothing chosen the
+    reason is to choose a Family, unless no test could be sent anyway. Some
+    Families that can't be tried hold the whole send (#3227 D16): the
+    others are not sent alone, since that would send fewer than were chosen.
     """
     if preview.epoch_id is None:
-        return _(
-            "This campaign's Testing rehearsal has not started yet, so no Family "
-            "test can be sent."
-        )
+        return NO_REHEARSAL
     if not preview.links_ready:
-        return _(
-            "This campaign's Family links are not made yet, so no Family test "
-            "can be sent. A full ParishSoft refresh makes them."
-        )
+        return NO_LINKS
     if preview.held:
         return _(
-            "Campaign work is in progress. When it finishes, check these "
-            "Families again to send."
+            "Campaign work is in progress, so no test can be sent until it finishes."
         )
+    if not preview.families:
+        return CHOOSE_FIRST
     if not all(choice.eligible for choice in preview.families):
-        return _(
-            "A chosen Family cannot be sent a test (see its status above). "
-            "Remove it from the list and check the Families again."
-        )
+        return _("Remove the Families marked Can't be tried, then send.")
     if len(preview.families) > preview.available:
         return ngettext(
             "Only %(count)s more Family test may be requested now. Choose fewer "
@@ -168,38 +200,104 @@ def _unavailable(preview):
     return None
 
 
-def _page(request, service, campaign_id, revision_id, *, duids=(), form=None):
-    """Render current eligibility and status; a preview is intent, never a send."""
+def _sent(request, revision_id, *, keep):
+    """The send this page shows in its Open and try step, or None.
+
+    It is this email's last send in this session, kept until Try more
+    Families (a preview, ``keep`` False) clears it, so a reload or a return
+    to the page still shows the tests and what to do with them. A value an
+    older page stored (a bare count), or another email's send, is not shown;
+    the next check clears it.
+    """
+    sent = (
+        request.session.get(SENT_KEY) if keep else request.session.pop(SENT_KEY, None)
+    )
+    if not keep or type(sent) is not dict or sent.get("revision") != str(revision_id):
+        return None
+    return sent
+
+
+def _chosen(request, revision_id, form):
+    """The DUIDs Choose and send checks: the posted check's, else the kept ones.
+
+    A valid check (Add, Remove, Try more Families' empty list) is kept in
+    the session for this email, so a reload draws the same Chosen Families
+    (UI-R-012) until a send or the next check replaces it. A refused check
+    keeps nothing and shows no Family. A GET draws the list last checked for
+    this email; another email's list, or a kept value that no longer parses,
+    draws none.
+    """
+    if form is not None:
+        if not form.is_valid():
+            return ()
+        duids = form.cleaned_data["families"]
+        request.session[CHOSEN_KEY] = {
+            "revision": str(revision_id),
+            "families": " ".join(str(duid) for duid in duids),
+        }
+        return duids
+    kept = request.session.get(CHOSEN_KEY)
+    if type(kept) is not dict or kept.get("revision") != str(revision_id):
+        return ()
+    try:
+        return parse_family_duids(kept.get("families"))
+    except ValueError:
+        return ()
+
+
+def _row(choice):
+    """A checked Family as the Chosen Families table draws it.
+
+    ``called`` is how the row names the Family, its name or else its Family
+    DUID: Remove's name and tooltip ("Remove …", UI-R-032) and the page
+    script's "Removed …" line (data-family-name) both use it.
+    """
+    called = choice.name or _("Family DUID %(duid)s") % {"duid": choice.duid}
+    return {
+        "name": choice.name,
+        "called": called,
+        "duid": choice.duid,
+        "eligible": choice.eligible,
+        "label": REASON_LABELS[choice.reason],
+        "remove": _("Remove %(name)s") % {"name": called},
+    }
+
+
+def _page(request, service, campaign_id, revision_id, *, form=None):
+    """Render the Choose and send or Open and try step; a check is never a send.
+
+    ``form`` is a posted check (a preview): its Families are checked and
+    shown in Chosen Families, and it ends any Open and try step. Without one
+    (a GET, or a reload) the page shows the last send's step if there is
+    one, else Choose and send with the Families last checked for this email
+    (UI-R-012), checked afresh.
+    """
+    duids = _chosen(request, revision_id, form)
+    sent = _sent(request, revision_id, keep=form is None)
     preview = prepare(request, service, campaign_id, revision_id, duids)
     confirm = None
     if duids and preview.epoch_id is not None and preview.links_ready:
         confirm = FamilyTestConfirmForm(
             initial={"preview": signing.dumps(preview.binding(), salt=SALT)}
         )
-    unavailable = _unavailable(preview) if duids else None
-    items = [item | {"label": _label(item)} for item in recent_tickets(campaign_id)]
-    # The Recent Family tests region follows itself (live-status-v1.js) while
-    # a test is on its way. The script swaps only that region and never
-    # reloads the page, so a POST response or a shown review is never re-sent.
+    unavailable = _unavailable(preview)
+    items = [_item(item) for item in recent_tickets(campaign_id)]
+    if sent is not None:
+        # Open and try lists this send's tests only; Choose and send lists
+        # every recent one as Earlier test emails.
+        items = [item for item in items if str(item["request_key"]) == sent["key"]]
+    # The test list follows itself (live-status-v1.js) while a test is on
+    # its way. The script swaps only that region and never reloads the
+    # page, so a POST response is never re-sent.
     refresh = any(_pending(item) for item in items)
-    # The "requested" notice stays while its tests are still on their way.
-    sent = None
-    if not duids:
-        sent = (
-            request.session.get(SENT_KEY)
-            if refresh
-            else request.session.pop(SENT_KEY, None)
-        )
-    # Choose, review, then send and follow (#196): a shown review is the
-    # review step, and the page after a send follows it. The trail runs
-    # through the email's editor and its fictional sample test.
+    # The trail runs through the email's editor and its sample test.
     slot = preview.template.slot
     admin_navigation.place(
         request,
         arguments={"kind": "email", "slot": slot},
         labels={"content_revision": EMAIL_LABELS.get(slot, slot)},
         flow="family_test",
-        step="review" if duids else "send" if sent else "choose",
+        step="send" if sent else "choose",
     )
     refused = form is not None and not form.is_valid()
     response = render(
@@ -217,30 +315,43 @@ def _page(request, service, campaign_id, revision_id, *, duids=(), form=None):
             == assisted_entry.Refusal(assisted_entry.StaffEntryRefusal.OTHER),
             "links_ready": preview.links_ready,
             "held": preview.held,
+            "limit": FAMILY_TEST_LIMIT,
+            # The allowance is said only when fewer than ten tests may be
+            # requested now (#3227 D13).
             "available": preview.available,
-            "form": form or FamilyTestForm(),
-            "families": [
-                {
-                    "name": choice.name,
-                    "duid": choice.duid,
-                    "eligible": choice.eligible,
-                    "label": REASON_LABELS[choice.reason],
+            # The unshown list holds the checked Families' DUIDs, separated
+            # by spaces (a text field drops line breaks), which the page
+            # script reads and changes (find-family-v1.js).
+            "form": form
+            if refused
+            else FamilyTestForm(
+                initial={
+                    "families": " ".join(
+                        str(choice.duid) for choice in preview.families
+                    )
                 }
-                for choice in preview.families
-            ],
+            ),
+            "families": [_row(choice) for choice in preview.families],
             "confirm": confirm,
-            # The signed review is issued for any reviewed list; confirmation
+            # The signed review is issued for any checked list; confirmation
             # rechecks eligibility and the allowance, so only the button is
             # shown unavailable, with this reason.
             "unavailable": unavailable,
-            "sendable": unavailable is None,
+            "sendable": confirm is not None and unavailable is None,
             "items": items,
             "refresh": refresh,
             "refresh_url": reverse("admin:campaign_mail_families", args=[revision_id]),
+            "sample_url": reverse("admin:campaign_mail", args=[revision_id]),
             "sent": sent,
-            # A refused list's error summary (base template), which links to
-            # the field and takes focus when Check is answered in place (#519).
-            "errors": summary_errors(form) if refused else [],
+            # A refused list's error summary (base template). The list is
+            # never shown, so its link leads to Add a Family, where the
+            # Families are chosen.
+            "errors": [
+                error | {"field_id": "family-test-search"}
+                for error in summary_errors(form)
+            ]
+            if refused
+            else [],
         },
         status=400 if refused else 200,
     )
@@ -264,10 +375,7 @@ def campaign_mail_families(request, campaign_id, revision_id):
             return _page(request, service, campaign_id, revision_id)
         if _action(request) == "preview":
             form = FamilyTestForm(request.POST)
-            duids = form.cleaned_data["families"] if form.is_valid() else ()
-            return _page(
-                request, service, campaign_id, revision_id, duids=duids, form=form
-            )
+            return _page(request, service, campaign_id, revision_id, form=form)
         form = FamilyTestConfirmForm(request.POST)
         if not form.is_valid():
             raise ValueError("Confirm the reviewed Families.")
@@ -278,7 +386,13 @@ def campaign_mail_families(request, campaign_id, revision_id):
             revision_id,
             preview_token=form.cleaned_data["preview"],
         )
-        request.session[SENT_KEY] = len(rows)
+        # Sent: the next Choose and send starts with nothing chosen.
+        request.session.pop(CHOSEN_KEY, None)
+        request.session[SENT_KEY] = {
+            "count": len(rows),
+            "key": str(rows[0].request_key),
+            "revision": str(revision_id),
+        }
         return _checked(
             request,
             service,

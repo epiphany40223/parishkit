@@ -11,6 +11,8 @@ import json
 from datetime import timedelta
 from uuid import uuid4
 
+import pytest
+
 from parishkit.stewardship.accounts.policy import Principal
 from parishkit.stewardship.reports import timeline_pdf
 from parishkit.stewardship.reports.timeline_reviews import (
@@ -18,6 +20,7 @@ from parishkit.stewardship.reports.timeline_reviews import (
     SHARE_LABELS,
     SHARE_SHORTS,
     WORDS,
+    item_words,
     requests,
     steps,
 )
@@ -653,6 +656,46 @@ def test_request_lines_name_what_a_response_asked_for():
     ]
     # The words are their own, never a review word.
     assert not {str(word) for word in ASKED.values()} & WORDS
+
+
+@pytest.mark.parametrize(
+    ("taken", "words"),
+    [
+        ("withdrawn", "; Withdrawn by the Family after it was entered"),
+        ("turned_down", "; Turned down by the Family after it was entered"),
+    ],
+)
+def test_a_request_line_says_it_took_back_an_entered_value(taken, words):
+    """#3281: only the census request line, and never the value."""
+    rows = [row("census_asked", "p", 0, taken, actor=None)]
+    ((_at, what, detail),) = requests(rows, {})
+    assert what == ASKED["census_asked"]
+    assert detail == f"Email address for Smith, Anne{words}"
+
+
+@pytest.mark.parametrize("stream", ["census_asked", "census_review"])
+@pytest.mark.parametrize(
+    ("subject", "given", "taken_back"),
+    [
+        ("deceased_status", "Deceased", "Deceased (taken back by the Family)"),
+        ("death_date", "Death date", "Death date (taken back by the Family)"),
+        (
+            "moved_household",
+            "No longer in this household",
+            "No longer in this household (taken back by the Family)",
+        ),
+        ("new_member", "New Member", "New Member (removed by the Family)"),
+    ],
+)
+def test_every_line_of_a_report_taken_back_says_so(stream, subject, given, taken_back):
+    """#3292: the report and the change that takes it back have the same steps, so
+    the same words would read as a death entered twice."""
+    line = row(stream, "p", 0, None, actor=None) | {"subject": subject}
+    line |= {"entity_kind": "proposed_member" if subject == "new_member" else "member"}
+    joint = ": " if subject == "new_member" else " for "
+    for unreported, words in ((False, given), (True, taken_back)):
+        named = item_words(line | {"unreported": unreported}, {})
+        assert named == f"{words}{joint}Smith, Anne"
 
 
 def test_request_lines_list_the_family_then_its_members_in_household_order():

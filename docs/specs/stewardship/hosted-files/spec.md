@@ -353,7 +353,8 @@ campaign banner. So a hosted image in outgoing mail is accepted only from this
 deployment's public HTTPS origin, the same pattern as `without_email_banner`.
 The campaign banner keeps its own separate rule.
 
-The content editor also refuses, at save:
+The content editor also refuses, at save, with the reason at the writing area
+([its refusals](../admin-portal/spec.md#the-content-editor)):
 
 - an `<img>` whose placeholder names a document rather than an image ("link
   to it with `<a href>` instead"); and

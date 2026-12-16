@@ -27,6 +27,7 @@ from .loading import (
     log_unlisted_giving,
     shift_reread_reporter,
 )
+from .registration_dates import add_registration_dates
 from .setup_final_tasks import require_final_task
 from .snapshots import begin_snapshot, finish_snapshot, stage_entities
 from .transport import runtime_base_url, runtime_profile, source_timeout_recorder
@@ -121,6 +122,12 @@ def load_final_setup_source(execution, claim, *, store, credential_path):
             client,
             window=scope.window,
             as_of=snapshot.started_at.astimezone(scope.timezone).date(),
+        )
+        add_registration_dates(
+            client,
+            loaded.corpus["family"],
+            base_id=snapshot.base_id,
+            task_id=execution.claim.run_id,
         )
     finally:
         session.close()

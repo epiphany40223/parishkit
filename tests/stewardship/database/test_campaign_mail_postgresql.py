@@ -14,7 +14,11 @@ from parishkit.stewardship.accounts.campaign_mail_models import CampaignMailTest
 from parishkit.stewardship.accounts.campaign_mail_tasks import campaign_mail_handler
 from parishkit.stewardship.accounts.key_files import file_fingerprint, write_private
 from parishkit.stewardship.accounts.models import PortalSession, PortalUser
-from parishkit.stewardship.campaigns.models import Campaign, ScheduleOccurrence
+from parishkit.stewardship.campaigns.models import (
+    Campaign,
+    ScheduleDefinition,
+    ScheduleOccurrence,
+)
 from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.jobs.dispatch import claim_hint
@@ -796,3 +800,77 @@ def test_email_editor_preview_shows_the_banner_it_would_send(campaign_test, sett
     # it shows the banner when checked and leaves it out when unchecked.
     assert shown.content.count(image) == 1
     assert hidden.status_code == 200 and image not in hidden.content
+
+
+def test_preview_marks_samples_and_says_what_go_live_needs(campaign_test, monkeypatch):
+    """Preview and test email for a campaign leader (#3227): the page's
+    sample marks each value filled in for each Family, with its legend, but
+    the test it sends does not (D19). The go-live badge says the email does
+    not count while no invitation or reminder sends it, Needed to go live
+    once one does, and Done for go-live once its sample test is accepted,
+    which then reads "Counts for go-live" (D4). Try it as real Families is
+    hidden while no schedule sends the email, and shown unavailable, with
+    its reason, while the Testing rehearsal is not ready (D5)."""
+    from parishkit.stewardship.accounts import campaign_mail_tasks as tasks
+    from parishkit.stewardship.accounts.campaign_family_test import (
+        GO_LIVE_RUNNING,
+        NO_LINKS,
+        NO_REHEARSAL,
+    )
+
+    from .campaign_builders import change
+
+    service, browser, path, _ = campaign_test
+    with web_login():
+        page = browser.get(path)
+    html = page.content.decode()
+    assert page.context["go_live"] == "other"
+    assert "Doesn't count for go-live" in html
+    assert page.context["families_url"] is None
+    assert "Try it as real Families" not in html
+    assert "content-sample-legend" in html
+    assert '<mark title="Filled in with each Family&#x27;s own code">ABCDEFGH' in html
+    # The invitation's schedule sends this email from now on.
+    from parishkit.stewardship.accounts.content_models import ContentVersion
+
+    definition = ScheduleDefinition.objects.get(kind="initial")
+    revision = path.rstrip("/").rsplit("/", 1)[1]
+    subject = ContentVersion.objects.filter(record_id=revision).first().subject
+    assert (
+        change(
+            service.store,
+            service.store.active(),
+            uuid4(),
+            [
+                {
+                    "operation": "update",
+                    "section": "schedules",
+                    "id": str(definition.pk),
+                    "values": {"template_version": revision, "subject": subject},
+                }
+            ],
+        ).state
+        == "applied"
+    )
+    with web_login():
+        page = browser.get(path)
+    assert page.context["go_live"] == "needed"
+    assert "Needed to go live" in page.content.decode()
+    assert page.context["families_url"]
+    assert page.context["families_reason"] in {NO_REHEARSAL, NO_LINKS, GO_LIVE_RUNNING}
+    assert 'id="campaign-families-unavailable"' in page.content.decode()
+    row, _ = queue(campaign_test)
+    # The test that is sent is the unmarked sample.
+    assert "<mark" not in row.mail["html"] and "<mark" not in row.mail["subject"]
+    assert not any("" <= char <= "" for char in row.mail["html"])
+    monkeypatch.setattr(
+        tasks, "submit_sample", lambda *args, **kwargs: DeliveryOutcome.ACCEPTED
+    )
+    assert deliver(campaign_test).state == "accepted"
+    with web_login():
+        page = browser.get(path)
+    html = page.content.decode()
+    assert page.context["go_live"] == "done"
+    assert "Done for go-live" in html and "Counts for go-live." in html
+    assert page.context["items"][0]["counts"] is True
+    assert "</time>: delivered to the mail service." in html

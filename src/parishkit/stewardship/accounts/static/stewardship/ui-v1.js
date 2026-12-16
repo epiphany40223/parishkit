@@ -231,13 +231,18 @@
     document.querySelectorAll("[data-browser-zone-field]").forEach(zoneValidity);
   });
 
-  // An error summary's links move focus to their field. Wired for the page
-  // and again for any summary a refused in-place save swaps in (#562).
+  // An error summary's links move focus to their field, opening the fold it
+  // is in (the content editor's plain text, #3268). Wired for the page and
+  // again for any summary a refused in-place save swaps in (#562).
   const wireSummaryLinks = (root) => {
     root.querySelectorAll('[data-error-summary] a[href^="#"]').forEach((link) => {
       link.addEventListener("click", (event) => {
         const target = document.getElementById(link.hash.slice(1));
-        if (target) { event.preventDefault(); target.focus(); }
+        if (!target) return;
+        event.preventDefault();
+        const fold = target.closest("details:not([open])");
+        if (fold) fold.open = true;
+        target.focus();
       });
     });
   };
@@ -305,6 +310,9 @@
       delete message.dataset.source;
     });
   };
+  // The HTML content editor (content-editor-v1.js) clears its field's mark
+  // with the same function when a tool changes the text.
+  window.ParishFields = Object.freeze({clear: clearFieldError});
   // Fields this script marked from the browser's own check on blur. Only
   // those are cleared when valid again, so a mark another script set is
   // never taken off here. (The Family form's inputs are built by
@@ -320,16 +328,22 @@
   // required field. The message follows the value while the mark stands and
   // goes once the value is valid. A server's message in the same line is
   // cleared on the first edit, as for any field.
+  //
+  // OWN_WORDS are the fields whose page check (a custom validity) says its
+  // own words instead of the rule's: a short label another option has
+  // (data-distinct), a text past its limit (data-limit-message) and a
+  // placeholder with a word not in the list (data-unknown-word).
+  const OWN_WORDS = "[data-distinct], [data-limit-message], [data-unknown-word]";
   const ruleLine = (field) => field.hasAttribute("data-field-rule") && field.id
     && document.getElementById(`${field.id}_error`);
   const sayRule = (field, invalid) => {
     const line = ruleLine(field);
     if (!line) return;
-    // A page check's own refusal (a short label another option has,
-    // data-distinct) says its own words, not the format rule's.
+    // A page check's own refusal (OWN_WORDS) says its own words, not the
+    // format rule's.
     const message = !invalid ? ""
       : (field.validity.valueMissing && field.dataset.emptyHint)
-        || (field.hasAttribute("data-distinct") && field.validity.customError
+        || (field.matches(OWN_WORDS) && field.validity.customError
           && field.validationMessage)
         || field.dataset.missingHint || field.validationMessage;
     // Unchanged words stay untouched: rewriting the live region on every
@@ -2000,6 +2014,11 @@
     }
     refusalNotes.set(key, note);
     markRefused(key, note, text);
+    // Tell a page script that posted the form itself (Try this email as real
+    // Families' check, find-family-v1.js) that no swap will follow, and why.
+    key.dispatchEvent(new CustomEvent("parishkit:refused", {
+      bubbles: true, detail: {reason: refusalText(status, text)},
+    }));
   };
   // The headers every in-place read sends: X-Requested-With, and on a page
   // that shows Family answers the answers it was drawn with (its head's
@@ -3591,6 +3610,20 @@
     // The safe choice takes focus first.
     dialog.querySelector("[data-confirm-cancel]")?.focus();
   };
+  // A link that replaces what a form holds (the content editor's Reset to
+  // the default text, #3268) asks the same way: data-discard-form names the
+  // form, and data-discard-dialog the dialog that asks while it holds typing.
+  document.addEventListener("click", (event) => {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey
+      || event.shiftKey || event.altKey || !(event.target instanceof Element)) return;
+    const link = event.target.closest("a[href][data-discard-form]");
+    const form = link && document.getElementById(link.dataset.discardForm);
+    const dialog = link && document.getElementById(link.dataset.discardDialog);
+    if (!form || !(dialog instanceof HTMLDialogElement)
+      || !changedNames(form, formState(form, true)).size) return;
+    event.preventDefault();
+    askBeforeDiscard(dialog, link);
+  });
   document.addEventListener("click", (event) => {
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey
       || event.shiftKey || event.altKey || !(event.target instanceof Element)) return;
@@ -5074,12 +5107,12 @@
           // could wrap onto more lines on a phone and move what follows the
           // hint as the Admin types (#2082). The fixed words keep the hint
           // to one line at 320 px. A time field's other refusal (its
-          // browser zone, data-browser-zone-field), a DUID list (#1577) and
-          // a field with refusals of its own (data-refusals, #2548) say why
+          // browser zone, data-browser-zone-field), a field with refusals
+          // of its own (data-refusals, #2548) and one of OWN_WORDS say why
           // themselves.
           || (missing.matches("[data-time-entry]") && readTimeField(missing).invalid
             && TIME_HINT)
-          || (missing.matches("[data-time-entry], [data-duid-list], [data-distinct], [data-refusals]")
+          || (missing.matches(`[data-time-entry], [data-refusals], ${OWN_WORDS}`)
             && missing.validity.customError && missing.validationMessage)
           // So does a send date outside the campaign (#1787, on New and
           // Edit scheduled email's gate, #2025), once the window check
@@ -5369,6 +5402,33 @@
     const item = line.querySelector("li") || line.appendChild(document.createElement("li"));
     if (item.textContent !== message) item.textContent = message;
   };
+  //
+  // A text marked data-limit-message (Share options' labels, #2995) may be
+  // typed or pasted past its maxlength: a browser cuts the rest off without
+  // a word, so the limit moves to data-limit and a longer text is invalid
+  // with those words instead. Characters are counted as the server counts
+  // them: around the text no spaces, and each whole character once.
+  const overLimit = (field) => {
+    if (!field.dataset.limitMessage) return "";
+    if (field.hasAttribute("maxlength")) {
+      field.dataset.limit = field.getAttribute("maxlength");
+      field.removeAttribute("maxlength");
+    }
+    return [...field.value.replace(SERVER_STRIP, "")].length > Number(field.dataset.limit)
+      ? field.dataset.limitMessage : "";
+  };
+  // The refusal that names the first {{ word }} of ``field`` that is none of
+  // its data-known-words (a misspelled placeholder), as the server's
+  // FieldRule.refusal does, or "".
+  const NAMED_WORD = new RegExp(String.raw`\{\{${SERVER_SPACE.source.slice(1, -1)}([A-Za-z0-9_.]{1,20})${
+    SERVER_SPACE.source.slice(1, -1)}\}\}`, "g");
+  const unknownWord = (field) => {
+    const known = (field.dataset.knownWords || "").split(" ");
+    const word = field.dataset.unknownWord
+      && [...field.value.matchAll(NAMED_WORD)].map((match) => match[1])
+        .find((found) => !known.includes(found));
+    return word ? field.dataset.unknownWord.replace("%(word)s", () => word) : "";
+  };
   const wirePattern = (root) => {
     within(root, "textarea[data-pattern], textarea[data-refusals]").forEach((field) => {
       const whole = (pattern) => new RegExp(`^(?:${pattern})$`, "v");
@@ -5378,9 +5438,9 @@
       const atOnce = field.hasAttribute("data-refuse-at-once");
       const check = () => {
         const refused = refusals.find(({pattern}) => pattern.test(field.value));
-        field.setCustomValidity(refused ? refused.words
+        field.setCustomValidity(overLimit(field) || (refused ? refused.words
           : !rule || rule.test(field.value) ? ""
-            : (field.closest("[data-missing-hint]")?.dataset.missingHint || "Check this field."));
+            : unknownWord(field) || field.closest("[data-missing-hint]")?.dataset.missingHint || "Check this field."));
         if (atOnce) sayAtOnce(field);
       };
       patternCheck.set(field, check);
@@ -5429,40 +5489,6 @@
     }));
     showKeyComputer();
   };
-  // A list of Family DUIDs (data-duid-list, Test with Families, #1577) is
-  // read as the server's parse_family_duids reads it, with the rules it
-  // sends in the attribute: the value split at any white space (Python's,
-  // "space"), each entry a whole DUID ("token": digits, or digits grouped by
-  // commas) of at most "longest" characters naming a number from 1 to
-  // 2^63 - 1, at most "limit" of them, no number twice ("1,234" and
-  // "01234" are one number). A list that breaks a rule is invalid with the
-  // server's own words for it ("exact" or "distinct"), so the field is
-  // marked as it is left and the form's gate holds Check with them. No
-  // pattern can say "no number twice"; the shared case table
-  // (fixtures/field_rule_cases.json) runs the same examples through both.
-  const duidProblem = (value, rules) => {
-    const entries = value.split(new RegExp(`[${rules.space}]+`, "v")).filter(Boolean);
-    const token = new RegExp(`^(?:${rules.token})$`, "v");
-    const numbers = [];
-    for (const entry of entries) {
-      if (entry.length > rules.longest || !token.test(entry)) return rules.exact;
-      const number = BigInt(entry.replaceAll(",", ""));
-      if (number < 1n || number >= 2n ** 63n) return rules.exact;
-      numbers.push(number);
-    }
-    return numbers.length > rules.limit || new Set(numbers).size !== numbers.length
-      ? rules.distinct : "";
-  };
-  const wireDuidList = (root) => {
-    within(root, "textarea[data-duid-list]").forEach((field) => {
-      let rules;
-      try { rules = JSON.parse(field.dataset.duidList); } catch (_) { return; }
-      const check = () => field.setCustomValidity(duidProblem(field.value, rules));
-      patternCheck.set(field, check);
-      check();
-      patternChecks.push({field, check});
-    });
-  };
   // No two values alike (#1569, Share options' short labels): every text
   // box of a form marked data-distinct="<group>" is compared with the
   // others of its group as the Admin types, as the server compares them
@@ -5480,6 +5506,7 @@
   // and shows at once when a box is left; a mark that no longer applies
   // goes at once, from every box it was on. A server refusal in the same
   // words on a box the Admin did not edit goes too once it no longer holds.
+  // A box over its limit (overLimit, above) is marked the same way.
   const SERVER_STRIP = new RegExp(`^${SERVER_SPACE.source.slice(1, -1)}|${
     SERVER_SPACE.source.slice(1, -2)}+$`, "g");
   const distinctKey = (value) => value.replace(SERVER_STRIP, "").toUpperCase().toLowerCase();
@@ -5499,7 +5526,8 @@
     boxes.forEach((box) => {
       const key = keyOf(box);
       const repeated = Boolean(key) && groups.get(box.dataset.distinct).get(key) > 1;
-      box.setCustomValidity(repeated ? box.dataset.distinctMessage || "Use a different value." : "");
+      box.setCustomValidity(repeated ? box.dataset.distinctMessage || "Use a different value."
+        : box.disabled ? "" : overLimit(box));
     });
     return boxes;
   };
@@ -6026,7 +6054,6 @@
     wireNotBefore(root);
     wirePattern(root);
     wireKeyComputer(root);
-    wireDuidList(root);
     wireDistinct(root);
     wireComplete(root);
     wireNotFuture(root);
@@ -9919,319 +9946,6 @@
     show();
   });
 
-  // Editable regions write one <div> per line in Chrome/WebKit (and a bare
-  // first line), <b>/<i> for bold/italic, and trailing <br> placeholders.
-  // The server allowlist has no <div>, so without this the lines would reach
-  // the sanitizer as one run-on paragraph. Normalize a detached copy (never
-  // the live editor, whose caret would jump) into <p> paragraphs: loose
-  // top-level text becomes a paragraph, two or more <br> in a row start a new
-  // paragraph, and blank lines are dropped (paragraph spacing replaces them).
-  // The server applies the same div-to-paragraph rule to pasted or older
-  // markup; this only makes the stored source match what the editor showed.
-  const inlineContent = (node) => node.nodeType === Node.TEXT_NODE
-    || (node.nodeType === Node.ELEMENT_NODE
-      && !["P", "H2", "H3", "UL", "OL", "BLOCKQUOTE", "DIV"].includes(node.nodeName));
-  const blank = (nodes) => nodes.every((node) => node.nodeName === "BR"
-    || (node.nodeType === Node.TEXT_NODE && !node.data.replace(/ /g, " ").trim()));
-  const retag = (node, tag) => {
-    const replacement = document.createElement(tag);
-    replacement.append(...node.childNodes);
-    node.replaceWith(replacement);
-    return replacement;
-  };
-  const paragraphs = (nodes) => {
-    // Split one line run at each group of 2+ <br>, trimming edge breaks.
-    const result = [];
-    let current = [];
-    let breaks = [];
-    const close = () => {
-      if (!blank(current)) {
-        const paragraph = document.createElement("p");
-        paragraph.append(...current);
-        result.push(paragraph);
-      }
-      current = [];
-    };
-    for (const node of nodes) {
-      if (node.nodeName === "BR") { breaks.push(node); continue; }
-      if (node.nodeType === Node.TEXT_NODE && !node.data.trim() && breaks.length) continue;
-      if (breaks.length >= 2) close();
-      else if (breaks.length && current.length) current.push(...breaks);
-      breaks = [];
-      current.push(node);
-    }
-    close();
-    return result;
-  };
-  const normalizedSource = (editor) => {
-    const copy = editor.cloneNode(true);
-    copy.querySelectorAll("b").forEach((node) => retag(node, "strong"));
-    copy.querySelectorAll("i").forEach((node) => retag(node, "em"));
-    // Innermost first, so a line <div> inside a wrapper <div> is seen first.
-    [...copy.querySelectorAll("div")].reverse().forEach((node) => {
-      if ([...node.children].some((child) => !inlineContent(child))) {
-        node.replaceWith(...node.childNodes);
-      } else {
-        retag(node, "p");
-      }
-    });
-    // A <p> holding a block (a list inserted mid-paragraph) is split around it.
-    const flow = (nodes) => {
-      const blocks = [];
-      let run = [];
-      for (const node of nodes) {
-        if (inlineContent(node)) { run.push(node); continue; }
-        blocks.push(...paragraphs(run));
-        run = [];
-        if (node.nodeName === "P") blocks.push(...flow([...node.childNodes]));
-        else blocks.push(node);
-      }
-      blocks.push(...paragraphs(run));
-      return blocks;
-    };
-    copy.replaceChildren(...flow([...copy.childNodes]));
-    return copy.innerHTML;
-  };
-
-  // Redraw the visual pane from the server's sanitizer while the HTML source
-  // is edited. The pane stays visible but dims and stops accepting edits until
-  // the newest request answers (a stale pane edited now would overwrite the
-  // source). The one response also carries the generated plain text, relayed
-  // to the plain-text preview as "stewardship:source-preview", and a
-  // plain-language list of removed markup, shown as text (never as markup).
-  function liveSource(form, visual, editor, source, removing) {
-    const url = visual.dataset.previewUrl;
-    const csrf = form.querySelector('input[name="csrfmiddlewaretoken"]');
-    const updating = visual.querySelector("[data-visual-updating]");
-    const unavailable = visual.querySelector("[data-visual-unavailable]");
-    const removedNotice = visual.querySelector("[data-visual-removed]");
-    const removedList = visual.querySelector("[data-visual-removed-list]");
-    if (!url || !csrf || !updating || !unavailable || !removedNotice || !removedList) {
-      // Without the live preview, fall back to the safe old behavior.
-      source.addEventListener("input", () => { visual.hidden = true; });
-      return;
-    }
-    let timer = null;
-    let controller = null;
-    const tools = [...form.querySelectorAll("[data-content-tag]")];
-    // A stale pane accepts neither typing nor formatting: either would call
-    // sync() and overwrite newer source with the stale pane's content. Once
-    // the newest answer is in, the pane stays read-only while "Remove this
-    // selected content" is ticked (removing()).
-    const busy = (value) => {
-      visual.setAttribute("aria-busy", String(value));
-      const locked = value || removing();
-      editor.contentEditable = locked ? "false" : "true";
-      tools.forEach((button) => { button.disabled = locked; });
-      updating.hidden = !value;
-    };
-    const refresh = async () => {
-      controller?.abort();
-      controller = new AbortController();
-      const request = controller;
-      const posted = source.value;
-      // A response applies only while it still describes the current source:
-      // newer typing aborts this request and schedules another.
-      const current = () => controller === request && source.value === posted;
-      try {
-        const response = await fetch(url, {
-          method: "POST", credentials: "same-origin", cache: "no-store",
-          headers: {"X-CSRFToken": csrf.value, "Accept": "application/json"},
-          body: new URLSearchParams({html: posted}), signal: request.signal
-        });
-        if (!response.ok) throw new Error("preview unavailable");
-        const data = await response.json();
-        if (typeof data.html !== "string" || typeof data.text !== "string"
-            || !Array.isArray(data.removed)) throw new Error("preview unavailable");
-        if (!current()) return;
-        // Server-sanitized markup only: the same allowlist the stored content
-        // passed, so this is as safe as the page's initial render.
-        editor.innerHTML = data.html;
-        removedList.textContent = data.removed.filter((item) => typeof item === "string").join("; ");
-        removedNotice.hidden = !data.removed.length;
-        unavailable.hidden = true;
-        busy(false);
-        form.dispatchEvent(new CustomEvent("stewardship:source-preview", {detail: {text: data.text}}));
-      } catch (error) {
-        if (error.name === "AbortError" || !current()) return;
-        // Keep the pane read-only: its content no longer matches the source.
-        updating.hidden = true;
-        unavailable.hidden = false;
-        form.dispatchEvent(new CustomEvent("stewardship:source-preview", {detail: {text: null}}));
-      }
-    };
-    source.addEventListener("input", () => {
-      busy(true);
-      unavailable.hidden = true;
-      // Invalidate any request in flight now, not when the next one starts.
-      controller?.abort();
-      controller = null;
-      window.clearTimeout(timer);
-      timer = window.setTimeout(refresh, 800);
-    });
-    // The visual editor marks its container as live for the plain-text panel.
-    visual.dataset.livePreview = "true";
-  }
-
-  // The visual editor only ever shows server-sanitized markup. It starts from
-  // the stored (sanitized) content; while the Admin edits the HTML source, the
-  // source is posted to the server's sanitizer after a pause and the pane is
-  // redrawn from the sanitized result, never from the raw source. Paste/drop
-  // into the pane are plain text. It is the one editor of every authored
-  // email part (components/html-content-editor.html: Pages and emails, a
-  // report email's Introduction), wired wherever that include is drawn in a
-  // form whose HTML source is its "html" field.
-  document.querySelectorAll("form [data-visual-content]").forEach((visual) => {
-    const form = visual.closest("form");
-    const editor = visual.querySelector("[data-content-editor]");
-    const source = form.querySelector('textarea[name="html"]');
-    if (!editor || !source) return;
-    visual.hidden = false;
-    form.querySelector("[data-html-source]").open = false;
-    // Enter starts a <p> rather than a <div> where the browser supports it.
-    try { document.execCommand("defaultParagraphSeparator", false, "p"); } catch { /* optional */ }
-    const sync = () => {
-      source.value = normalizedSource(editor);
-      // Programmatic value changes fire no input event; tell the plain-text
-      // preview below that the HTML changed.
-      form.dispatchEvent(new Event("stewardship:html-changed"));
-    };
-    editor.addEventListener("input", sync);
-    // While "Remove this selected content" is ticked the HTML source is
-    // greyed and not sent (data-enabled-when, content_forms), so the pane
-    // that writes it stops accepting edits too, and its formatting buttons
-    // are unavailable (#563, #750). It keeps its size: only its colour
-    // changes (ui-v1.css), so nothing moves. While the pane waits for the
-    // sanitizer (aria-busy) liveSource's busy() decides, with the same rule.
-    const clear = form.elements.namedItem("clear");
-    const removing = () => clear instanceof HTMLInputElement && clear.checked && !clear.disabled;
-    const lock = () => {
-      const removed = removing();
-      if (removed) editor.setAttribute("aria-disabled", "true");
-      else editor.removeAttribute("aria-disabled");
-      if (visual.getAttribute("aria-busy") === "true") return;
-      editor.contentEditable = removed ? "false" : "true";
-      form.querySelectorAll("[data-content-tag]").forEach((button) => { button.disabled = removed; });
-    };
-    if (clear instanceof HTMLInputElement) {
-      clear.addEventListener("change", lock);
-      window.addEventListener("pageshow", lock);
-    }
-    // A Preview refused for the values (the review dialog, #750) marks the
-    // HTML source, which is folded away while this pane is in use, so its
-    // message is shown here too, as the page draws it on a load (#563):
-    // the answer's own list beside the pane, which clears on the next edit.
-    form.addEventListener("review-refused", (event) => {
-      const fresh = event.detail?.getElementById?.("visual-content-error");
-      form.querySelector("#visual-content-error")?.remove();
-      editor.removeAttribute("aria-invalid");
-      editor.removeAttribute("aria-describedby");
-      if (!fresh) return;
-      editor.after(document.importNode(fresh, true));
-      editor.setAttribute("aria-invalid", "true");
-      editor.setAttribute("aria-describedby", "visual-content-error");
-    });
-    // An edit of the HTML in either place clears the refusal from both: the
-    // pane's copy, and the HTML source's mark and error summary item, which
-    // the source's own handler never clears when sync() writes its value.
-    const clearHtmlRefusal = () => {
-      if (source.hasAttribute("data-field-error")) clearFieldError(source);
-      if (editor.getAttribute("aria-invalid") !== "true") return;
-      form.querySelector("#visual-content-error")?.remove();
-      editor.removeAttribute("aria-invalid");
-      editor.removeAttribute("aria-describedby");
-    };
-    editor.addEventListener("input", clearHtmlRefusal);
-    source.addEventListener("input", clearHtmlRefusal);
-    // Shift+Enter is a line break (<br>) inside the paragraph everywhere.
-    // Chrome, Firefox and Linux WebKit do that natively, but macOS WebKit
-    // (and presumably Safari) maps Shift+Return to the same "insert newline"
-    // command as Return and starts a new paragraph, so ask for the line break
-    // explicitly (#544). An input method's commit keydown (isComposing, or
-    // keyCode 229 in Safari) belongs to the IME, and the browser's own
-    // behaviour stays whenever the command is unsupported or fails.
-    editor.addEventListener("keydown", (event) => {
-      if (event.key !== "Enter" || !event.shiftKey
-          || event.isComposing || event.keyCode === 229
-          || event.altKey || event.ctrlKey || event.metaKey) return;
-      if (document.execCommand("insertLineBreak")) event.preventDefault();
-    });
-    liveSource(form, visual, editor, source, removing);
-    lock();
-    const selectedRange = () => {
-      const selection = window.getSelection();
-      if (!selection || !selection.rangeCount) return null;
-      const range = selection.getRangeAt(0);
-      return editor.contains(range.commonAncestorContainer) ? range : null;
-    };
-    form.querySelectorAll("[data-content-tag]").forEach((button) => {
-      let saved = null;
-      button.addEventListener("pointerdown", (event) => {
-        saved = selectedRange();
-        event.preventDefault(); // Keep the selected text when clicking a tool.
-      });
-      button.addEventListener("click", () => {
-        if (editor.getAttribute("contenteditable") === "false") return;
-        const tag = button.dataset.contentTag;
-        if (!["strong", "em", "p", "h2", "ul"].includes(tag)) return;
-        const range = saved || selectedRange();
-        saved = null;
-        if (!range || !editor.contains(range.commonAncestorContainer)) return;
-        const node = document.createElement(tag);
-        const target = tag === "ul" ? node.appendChild(document.createElement("li")) : node;
-        target.appendChild(range.extractContents());
-        if (!target.hasChildNodes()) target.appendChild(document.createElement("br"));
-        range.insertNode(node);
-        // A new block never nests inside the paragraph or heading it was made
-        // in: split that line around it and drop any half left empty.
-        const host = node.parentElement;
-        if (tag !== "strong" && tag !== "em" && host !== editor
-            && host.parentElement === editor && /^(P|H2|H3|DIV)$/.test(host.nodeName)) {
-          const tail = host.cloneNode(false);
-          while (node.nextSibling) tail.append(node.nextSibling);
-          host.after(node);
-          node.after(tail);
-          [host, tail].forEach((part) => { if (blank([...part.childNodes])) part.remove(); });
-        }
-        const selection = window.getSelection();
-        range.selectNodeContents(target);
-        selection.removeAllRanges();
-        selection.addRange(range);
-        editor.focus();
-        sync();
-      });
-    });
-    editor.addEventListener("paste", (event) => {
-      event.preventDefault();
-      if (editor.getAttribute("contenteditable") === "false") return;
-      const range = selectedRange();
-      if (!range || !event.clipboardData) return;
-      range.deleteContents();
-      // Keep the pasted text's lines: each line break becomes a <br> (a blank
-      // line, two of them, becomes a paragraph break when the source is
-      // normalized). Only text nodes and <br> are created, never parsed markup.
-      const fragment = document.createDocumentFragment();
-      event.clipboardData.getData("text/plain").replace(/\r\n?/g, "\n").split("\n")
-        .forEach((line, index) => {
-          if (index) fragment.append(document.createElement("br"));
-          if (line) fragment.append(document.createTextNode(line));
-        });
-      const last = fragment.lastChild;
-      if (!last) return;
-      range.insertNode(fragment);
-      range.setStartAfter(last);
-      range.collapse(true);
-      const selection = window.getSelection();
-      selection.removeAllRanges();
-      selection.addRange(range);
-      sync();
-    });
-    editor.addEventListener("drop", (event) => { event.preventDefault(); });
-    editor.addEventListener("click", (event) => {
-      if (event.target.closest("a")) event.preventDefault();
-    });
-  });
-
   // An Initial invitation that uses families_responded (#3261,
   // components/send-count-notice.html): its number is normally 0, so the
   // page says so while the text uses it, and refuses nothing. Generated plain
@@ -10268,7 +9982,7 @@
   // built-in default of the mail type shown (Edit's is fixed; the select is
   // disabled but still holds it). A refused page keeps what was posted. The
   // texts are the server's (data-schedule-email-sources); each is set as a
-  // field value, never as markup. "Generate plain text from HTML" is the
+  // field value, never as markup. "Make the plain text from the email text" is the
   // content editors' panel below, told of every fill by its change event.
   // On New the section shows only once a mail type is chosen (#2022,
   // Mail type first): while none is, it is hidden and the box is unticked,
@@ -10523,10 +10237,12 @@
     });
   });
 
-  // "Generate plain text from HTML": while it is checked the plain-text field
-  // is read-only and shows the server's own generated text for the current
-  // HTML, so the Admin sees exactly what a save stores. "Edit plain text" (or
-  // unchecking the box) keeps that text and makes it editable; typed text is
+  // "Make the plain text from the email text": while it is checked the
+  // plain-text field is read-only and shows the server's own generated text
+  // for the current HTML, so the Admin sees exactly what a save stores.
+  // Unchecking the box, typing in the text, or "Edit plain text" where the
+  // page has one (New and Edit scheduled email) keeps that text and makes it
+  // editable; typed text is
   // never replaced unless the Admin checks the box again. A checked box
   // submits no plain text (it is left out of the form's data), so
   // a slightly stale preview cannot conflict with the server's generation;
@@ -10539,7 +10255,7 @@
     const note = panel.querySelector("[data-generated-note]");
     const unavailable = panel.querySelector("[data-generated-unavailable]");
     const csrf = form?.querySelector('input[name="csrfmiddlewaretoken"]');
-    if (!form || !box || !text || !source || !note || !unavailable || !csrf) return;
+    if (!form || !box || !text || !source || !unavailable || !csrf) return;
     let timer = null;
     let controller = null;
     const refresh = async () => {
@@ -10575,7 +10291,7 @@
       text.readOnly = box.checked;
       // Generated text is not sent, so the change gate does not count it.
       text.toggleAttribute("data-change-ignore", box.checked);
-      note.hidden = !box.checked;
+      if (note) note.hidden = !box.checked;
       if (!box.checked) unavailable.hidden = true;
     };
     const edit = () => {
@@ -10584,18 +10300,7 @@
       text.focus();
     };
     box.addEventListener("change", () => { show(); if (box.checked) refresh(); });
-    const editButton = panel.querySelector("[data-edit-plain-text]");
-    editButton?.addEventListener("click", edit);
-    // While "Remove this selected content" is ticked the generated-text box
-    // and the plain text are greyed (data-enabled-when), so "Edit plain
-    // text" is unavailable with them; unticking gives it back (#563, #750).
-    const clear = form.elements.namedItem("clear");
-    if (editButton && clear instanceof HTMLInputElement) {
-      const lockEdit = () => { editButton.disabled = clear.checked && !clear.disabled; };
-      clear.addEventListener("change", lockEdit);
-      window.addEventListener("pageshow", lockEdit);
-      lockEdit();
-    }
+    panel.querySelector("[data-edit-plain-text]")?.addEventListener("click", edit);
     // Typing into the read-only generated text means "let me edit it".
     text.addEventListener("keydown", (event) => {
       if (!box.checked || event.ctrlKey || event.metaKey || event.altKey) return;

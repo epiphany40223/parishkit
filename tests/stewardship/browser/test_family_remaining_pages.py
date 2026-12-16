@@ -112,11 +112,20 @@ def test_review_sections_are_panels_with_edit_on_the_heading_row(
     assert errors == []
 
 
+# How many lines the date of a "label: date" paragraph takes.
+DATE_LINES = """line => {
+  const last = line.lastChild, range = document.createRange();
+  range.selectNodeContents(last);
+  if (last === line.firstChild) range.setStart(last, last.data.indexOf(": ") + 2);
+  return new Set([...range.getClientRects()].map(box => Math.round(box.top))).size;
+}"""
+
+
 @pytest.mark.parametrize("date", [None, "2001-05-06"])
 def test_the_registration_date_shows_only_when_there_is_one(
     page, component_origin, date
 ):
-    """No line says "Not available" for a date no read supplies (#3260)."""
+    """No line says "Not available" for a Family without one (#3260, #3306)."""
     form = paged_form()
     form["family"]["registration_date"] = date
     prepare(page, component_origin, form=form)
@@ -126,6 +135,11 @@ def test_the_registration_date_shows_only_when_there_is_one(
     expect(page.locator(".family-summary p")).to_have_text(
         ["Envelope number: 123", *shown]
     )
+    if date:
+        # On the narrowest phone the date moves down whole, never in two parts.
+        page.set_viewport_size({"width": 320, "height": 844})
+        assert page.locator(".family-summary p").nth(1).evaluate(DATE_LINES) == 1
+        page.set_viewport_size({"width": 1280, "height": 720})
     pledge(page)
     assert review(page)
     census = page.locator(".review-panel", has_text="Family census")

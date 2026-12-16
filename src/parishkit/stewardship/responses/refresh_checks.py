@@ -41,7 +41,6 @@ Ministry left the data gets no check (rule 4: it keeps its stage), except a
 move, which leaving the Family is the evidence of.
 """
 
-import json
 import re
 from dataclasses import dataclass
 from datetime import date
@@ -59,7 +58,6 @@ from parishkit.stewardship.pipeline import (
     refresh_outcome,
 )
 from parishkit.stewardship.source.pins import pin_snapshot
-from parishkit.stewardship.source.version_models import SnapshotAddress
 from parishkit.stewardship.storage import StorageInvariantError
 from parishkit.stewardship.workflows.models import (
     ACCEPTED_OUTCOMES,
@@ -72,12 +70,19 @@ from parishkit.stewardship.workflows.models import (
 from .baselines import _pin_admission
 from .census import FAMILY_FIELDS
 from .comparison import ValueKind, canonical_value
-from .inputs import MEMBER_FIELDS, MemberSourceUnavailable, member_field_value
+from .home_address import address_key, mailing_answers, mailing_primary
+from .inputs import (
+    MEMBER_FIELDS,
+    MemberSourceUnavailable,
+    family_field_value,
+    member_field_value,
+)
 from .member_requests import REQUEST_FIELDS
 from .merge import KnownValue
 from .models import ProposalResolution, ProposedChange
 from .open_answers import answers_open, same_answers
 from .reconciliation import _release_unused_source
+from .source_inputs import primary_addresses
 
 # The census executions a refresh check is for: final in the census guard.
 FINAL_EXECUTIONS = ("published", "resolved_external")
@@ -100,11 +105,11 @@ CHECKED = (
     | Q(entity_kind="family", field__in=CHECKED_FAMILY_FIELDS)
     | Q(entity_kind="proposed_member", field="new_member")
 )
-# A yes-or-no request (moved, deceased), an opt-out whose baseline was never
-# read, a New Member (listed or not) and a home address whose ParishSoft
-# block is not known (a Family whose primary is the mailing block may hold
-# any address there) have no third value to be wrong at: never Entered
-# incorrectly, and no value recorded at the mark.
+# A yes-or-no answer (moved, deceased, the email opt-out), a New Member
+# (listed or not) and a home address whose ParishSoft block is not known (a
+# Family whose primary is the mailing block may hold any address there) have
+# no third value to be wrong at: never Entered incorrectly, and no value
+# recorded at the mark.
 NO_THIRD_VALUE = frozenset(
     {
         "moved_household",
@@ -114,7 +119,7 @@ NO_THIRD_VALUE = frozenset(
         "new_member",
     }
 )
-FAMILY_KINDS = {field.name: field.kind for field in FAMILY_FIELDS}
+FAMILY_DEFINITIONS = {field.name: field for field in FAMILY_FIELDS}
 # The stored outcome of each comparison result. A published change found
 # back at A or at a third value is a Conflict (#1749), which
 # ``record_refresh_checks`` then moves the change to.
@@ -127,9 +132,6 @@ STORED = {
     RefreshOutcome.CONFLICT: "conflict",
 }
 CONFLICT = "conflict"
-# ParishSoft keeps a ZIP+4's four digits apart, so a ZIP+4 is compared by
-# its five digits (``_address_key``).
-ZIP_PLUS_FOUR = re.compile(r"([0-9]{5})-[0-9]{4}")
 UNCHANGED = "unchanged"
 
 
@@ -341,7 +343,7 @@ def census_source(row, corpus):
 
     ``row`` is annotated with its Family's ``family_duid``. None means the
     data gives no evidence either way, so the change gets no check (rule
-    4: it keeps its stage). Migration 0137's
+    4: it keeps its stage). Migration 0242's
     ``stewardship_refresh_census_source_v1`` reads the same, and the check's
     guard requires it:
 
@@ -354,10 +356,10 @@ def census_source(row, corpus):
     - a death: whether the data marks the Member deceased, only while it
       lists them in the Family;
     - the Family's email opt-out: its ``sendNoMail`` flag while the Family
-      is active;
+      is active, also read as the form reads it (#3273);
     - the Family's home address: ParishSoft's primary address of an active
-      Family (``row.primary_address``, the snapshot's address fields;
-      ``_primary_address``), migration 0138's (provisional number) reading;
+      Family (``row.primary_address``, the snapshot's address fields), read
+      as the Family form reads it (``inputs.family_field_value``, #3257);
     - a New Member: whether the data lists the Member DUID recorded at its
       mark (``row.added_duid``) as an active, living Member of the Family,
       as the shared SQL status says ``current``; none without an ID.
@@ -382,11 +384,9 @@ def census_source(row, corpus):
             or family.get("active") is not True
         ):
             return None
-        if row.field == "home_address":
-            return _primary_address(row.primary_address)
-        if type(family.get("sendNoMail")) is not bool:
-            return None
-        return KnownValue(True, family["sendNoMail"])
+        address = row.primary_address if row.field == "home_address" else None
+        current = family_field_value(FAMILY_DEFINITIONS[row.field], family, address)
+        return current if current.available else None
     member = corpus["member"].get(row.entity_key)
     in_family = member is not None and member["family_key"] == str(row.family_duid)
     if row.field == "moved_household":
@@ -412,59 +412,10 @@ def census_source(row, corpus):
     return current if current.available else None
 
 
-def _primary_address(found):
-    """ParishSoft's primary address, in the census address shape.
-
-    ``found`` is the snapshot's primary address record of the Family (its
-    ``fields``), or None when the data has none. No read returns the
-    country, so it is blank; ParishSoft's second and third street lines are
-    joined into the second. Migration 0138's
-    ``stewardship_refresh_census_source_v1`` builds the same. A field
-    ParishSoft returned as null reads as blank, as SQL's ``coalesce`` does.
-    """
-    if found is None or type(found.get("fields")) is not dict:
-        return None
-    fields = found["fields"]
-
-    def part(name):
-        """One primary-address field, blank when absent or null."""
-        return fields.get(name) or ""
-
-    return KnownValue(
-        True,
-        {
-            "line1": part("primaryAddress1"),
-            "line2": " ".join(
-                line
-                for line in (part("primaryAddress2"), part("primaryAddress3"))
-                if line
-            ),
-            "city": part("primaryCity"),
-            "region": part("primaryState"),
-            "postal_code": part("primaryPostalCode"),
-            "country": "",
-        },
-    )
-
-
-def _address_key(value):
-    """An address's confirmation key: the census comparison without the
-    country (no read returns ParishSoft's) and with a ZIP+4 read as its
-    five digits. Migration 0138's ``stewardship_refresh_address_key_v1``."""
-    if value is None:
-        return None
-    postal = value.get("postal_code") or ""
-    found = ZIP_PLUS_FOUR.fullmatch(postal)
-    return canonical_value(
-        ValueKind.ADDRESS,
-        value | {"country": "", "postal_code": found[1] if found else postal},
-    )
-
-
 def _same(field, kind):
     """The comparison of two ``KnownValue``s of one census field.
 
-    A home address compares by ``_address_key``; a New Member's value is
+    A home address compares by ``home_address.address_key``; a New Member's value is
     whether the Member is listed, so plain equality; every other field by
     the census compare rules.
     """
@@ -477,9 +428,7 @@ def _same(field, kind):
         """Equal when both are unavailable, or both read with one key."""
         if left.available != right.available:
             return False
-        return not left.available or _address_key(left.value) == _address_key(
-            right.value
-        )
+        return not left.available or address_key(left.value) == address_key(right.value)
 
     return same
 
@@ -490,12 +439,10 @@ def _annotate_marks(snapshot, corpus, rows):
     ``added_duid``: a New Member's ParishSoft Member DUID, from the
     resolution that made its current mark (the one at the version before
     its current one). For a home address, ``mailing_answer`` (the Family's
-    mailing address answer in the same response, its own census change,
-    since the source worker may not read a response's answers) and
-    ``primary_address`` (the Family's primary address record: the
-    corpus's when it carries addresses, as a quick update's base does,
-    else ``snapshot``'s rows, since the promotion's decoded corpus carries
-    none). One query each, only when some change needs it.
+    mailing address answer in the same response) and
+    ``primary_address`` (the Family's primary address fields, by
+    ``source_inputs.primary_addresses``). One query each, only when some
+    change needs it.
     """
     members = [row for row in rows if row.field == "new_member"]
     found = {}
@@ -507,47 +454,20 @@ def _annotate_marks(snapshot, corpus, rows):
             ).values_list("proposal_id", "expected_version", "member_duid")
         }
     homes = {row.submission_id for row in rows if row.field == "home_address"}
-    answers = {}
-    if homes:
-        answers = dict(
-            ProposedChange.objects.filter(
-                submission_id__in=homes, entity_kind="family", field="mailing_address"
-            ).values_list("submission_id", "submitted_value")
-        )
-    addresses = {}
-    keys = {
-        f"family:{row.family_duid}:primary"
-        for row in rows
-        if row.field == "home_address"
-    }
-    if keys and "address" in corpus:
-        addresses = {key: corpus["address"].get(key) for key in keys}
-    elif keys:
-        addresses = {
-            key: json.loads(canonical)
-            for key, canonical in SnapshotAddress.objects.filter(
-                snapshot_id=snapshot.pk, source_key__in=keys
-            ).values_list("source_key", "payload__canonical")
-        }
+    answers = mailing_answers(homes) if homes else {}
+    duids = {row.family_duid for row in rows if row.field == "home_address"}
+    addresses = primary_addresses(snapshot.pk, duids, corpus) if duids else {}
     for row in rows:
         row.added_duid = found.get((row.pk, row.version - 1))
         row.mailing_answer = answers.get(row.submission_id)
-        row.primary_address = addresses.get(f"family:{row.family_duid}:primary")
+        row.primary_address = addresses.get(row.family_duid)
 
 
 def _mailing_primary(row, current):
-    """Whether ParishSoft's primary address is evidently the mailing block.
-
-    It is when it holds the Family's mailing answer and not its home one:
-    the home address then has no evidence and gets no check (#1749).
-    """
+    """Whether ParishSoft's primary address is evidently the mailing block,
+    so that the home address has no evidence and gets no check (#1749)."""
     carried = row.admin_value if row.admin_value_set else row.submitted_value
-    mailing = row.mailing_answer
-    return (
-        mailing is not None
-        and _address_key(current.value) == _address_key(mailing)
-        and _address_key(current.value) != _address_key(carried)
-    )
+    return mailing_primary(current.value, carried, row.mailing_answer)
 
 
 def _census_checks(snapshot, corpus, campaign_id, full, start):
@@ -616,7 +536,7 @@ def _census_checks(snapshot, corpus, campaign_id, full, start):
         ):
             continue
         kind = (
-            FAMILY_KINDS[row.field]
+            FAMILY_DEFINITIONS[row.field].kind
             if row.entity_kind == "family"
             else ValueKind.BOOLEAN
             if row.field == "new_member"

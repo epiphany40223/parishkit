@@ -34,16 +34,22 @@ from .inputs import FORM_SCHEMA
 from .ministry_requests import derive_ministry_requests
 from .models import Submission
 from .proposals import derive_proposals
-from .receipts import create_submission_receipt
+from .receipts import create_submission_receipt, receipt_sender
+from .reviewed import carried_mailing
 from .validation import validate_baseline
 
 
 @dataclass(frozen=True)
 class SubmissionResult:
-    """Either an accepted immutable response or fresh metadata requiring review."""
+    """Either an accepted immutable response or fresh metadata requiring review.
+
+    ``confirmation`` is the From of the confirmation email an accepted
+    response queued (``receipt_sender``), or None when none is sent.
+    """
 
     submission: Submission | None = None
     refreshed: FormBaseline | None = None
+    confirmation: dict | None = None
 
 
 def _live_effects(submission, *, campaign, configuration, family):
@@ -121,6 +127,12 @@ def submit_family(request, service, *, baseline_id, payload):
             if "census" not in validated.current.modules
             else frozenset(),
         )
+        if "census" in validated.current.modules:
+            # The form does not ask for a mailing address, and the stored
+            # response must have one (#3274).
+            answers["family"] |= carried_mailing(
+                validated, answers["family"]["home_address"]
+            )
         mode = "test" if session.mode == "testing" else "live"
         sequence = (
             Submission.objects.filter(campaign=campaign, mode=mode).aggregate(
@@ -222,4 +234,11 @@ def submit_family(request, service, *, baseline_id, payload):
         end_baseline(validated.baseline, state="submitted")
         cancel_session_baselines([session.pk])
         revoke_family_sessions([session], now=database_now())
-        return SubmissionResult(submission=submission)
+        return SubmissionResult(
+            submission=submission,
+            confirmation=receipt_sender(
+                receipt,
+                configuration.active_configuration_id,
+                held=campaign.delivery_paused,
+            ),
+        )

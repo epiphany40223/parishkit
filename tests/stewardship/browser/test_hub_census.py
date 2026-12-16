@@ -84,7 +84,7 @@ def test_the_family_tab_loads_in_place_with_its_stage(page, component_origin):
     assert "1 Old Road" in row.inner_text() and "9 Census Way" in row.inner_text()
     visible(row.locator(".stage-chip", has_text="To review"))
     # Unchanged fields wait, closed, behind Show unchanged.
-    summary = panel.get_by_text("Show unchanged (2 fields)")
+    summary = panel.get_by_text("Show unchanged (1 field)")
     visible(summary)
     assert panel.locator("details.hub-unchanged").evaluate("node => !node.open")
     assert page.evaluate(MARKED) == "kept"
@@ -105,7 +105,7 @@ def test_show_unchanged_opens_below_without_moving_its_toggle(page, component_or
     summary.click()
     unchanged = panel.get_by_role("table", name="Unchanged fields")
     visible(unchanged)
-    assert unchanged.get_by_role("row", name="Opt out of all parish emails").count()
+    assert unchanged.get_by_role("row", name="Opt out of regular parish emails").count()
     assert summary.bounding_box()["y"] == pytest.approx(before["y"], abs=0.5)
     assert panel.get_by_role("table", name="Changed fields", exact=True).bounding_box()[
         "y"
@@ -144,6 +144,26 @@ def test_member_tabs_are_named_and_show_marks_and_values(page, component_origin)
         "[...document.querySelectorAll('[id]')].map(n => n.id)"
         ".every((id, i, all) => all.indexOf(id) === i)"
     )
+    assert_clean(page, errors)
+
+
+@pytest.mark.parametrize("width", [1280, 390, 320])
+def test_the_registration_date_is_a_record_fact_when_there_is_one(
+    page, component_origin, width
+):
+    """It follows the envelope number on the heading's line (#3306); a Family
+    without one has no words for it. The panels' tests fit the same line."""
+    errors = watch(page)
+    page.set_viewport_size({"width": width, "height": 844})
+    for path, shown in ((TAB["family"], True), (ADMIN, False)):
+        page.goto(component_origin + path)
+        line = page.locator(".data-line")
+        visible(line)
+        text = " ".join(line.inner_text().split())
+        fact = " · Registration date May 6, 2001" if shown else ""
+        assert f"Envelope number 101{fact} · Last portal action:" in text
+        assert ("Registration date" in text) is shown
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     assert_clean(page, errors)
 
 

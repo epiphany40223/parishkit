@@ -5,7 +5,10 @@ No database: a form projection is built by hand with the real input types and
 with the timeline's abstract answers mapped onto the enabled modules.
 """
 
+from dataclasses import replace
 from types import SimpleNamespace
+
+import pytest
 
 from parishkit.stewardship.local.seed_web import (
     SEEDER_ADDRESS,
@@ -134,6 +137,20 @@ def test_answers_map_onto_every_enabled_module_and_validate():
     )
     assert normalized["financial"]["annual_pledge"] == "1200.00"
     assert normalized["ministries"]["members"]["501"]["join"] == [9001, 9002]
+
+
+@pytest.mark.parametrize("flag", [True, False])
+def test_an_untouched_opt_out_is_the_one_the_form_draws(flag):
+    """A form that has ParishSoft's opt-out takes no unknown answer (#3273)."""
+    drawn = form()
+    drawn.inputs.fields = tuple(
+        replace(field, source=KnownValue(True, flag))
+        if field.field == "email_opt_out"
+        else field
+        for field in drawn.inputs.fields
+    )
+    assert build_answers(drawn, {})["family"]["email_opt_out"] is flag
+    assert build_answers(drawn, ANSWERS)["family"]["email_opt_out"] is True
 
 
 def test_no_answers_give_the_untouched_form():

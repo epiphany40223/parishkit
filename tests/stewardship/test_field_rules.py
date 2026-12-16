@@ -101,8 +101,8 @@ GUARDS = {
     SHORT_LABEL_RULE.name: (ShareOptionForm, "short_label", {}),
 }
 # Checks no pattern can say, with their cases in the same table: each is run
-# through its server parser here and through the page script's own check in
-# browser/test_field_rules.py.
+# through its server parser here. (Try this email as real Families' DUID
+# list is a hidden field its script writes since #3227, with no page check.)
 CHECKS = {"family_test_duids"}
 EXAMPLES = [
     (name, value, verdict == "accept")
@@ -125,7 +125,8 @@ def test_every_rule_has_examples_and_a_guarded_field():
 @pytest.mark.parametrize(("name", "value", "accepted"), EXAMPLES)
 def test_the_server_refuses_exactly_what_the_rule_refuses(name, value, accepted):
     """The rule's verdict is the form's, and a refusal is in the rule's words
-    and carries its one code, even when the field's own format check (a URL
+    (which may name a misspelled placeholder, ``FieldRule.refusal``) and
+    carries its one code, even when the field's own format check (a URL
     field's) refuses the value first."""
     assert RULES[name].matches(value) is accepted
     form_class, field, data = GUARDS[name]
@@ -136,9 +137,18 @@ def test_the_server_refuses_exactly_what_the_rule_refuses(name, value, accepted)
     if accepted:
         assert field not in form.errors, form.errors
     else:
-        assert form.errors[field] == [str(rule.message)]
-        (error,) = form.errors.as_data()[field]
-        assert error.code == rule.code
+        if name == "email_subject":
+            # The rule can only say that a placeholder is wrong; the content
+            # editor's form says which (#3268, test_content_refusals.py).
+            assert all(
+                message == str(rule.refusal(value))
+                or "isn't a placeholder" in message
+                or "has no match" in message
+                for message in form.errors[field]
+            )
+        else:
+            assert form.errors[field] == [str(rule.refusal(value))]
+        assert {error.code for error in form.errors.as_data()[field]} == {rule.code}
 
 
 def test_space_is_exactly_pythons_whitespace():
@@ -148,6 +158,33 @@ def test_space_is_exactly_pythons_whitespace():
     spaces = [char for char in every if re.fullmatch(f"[{SPACE}]", char)]
     assert spaces == [char for char in every if char.isspace()]
     assert spaces == [char for char in every if re.fullmatch(r"\s", char)]
+
+
+# Labels with a word that is not in the list, and the word a refusal names:
+# the first such word, or none when the trouble is something else or the word
+# is too long to repeat. browser/test_field_rules.py runs the same labels
+# through the page's check.
+NAMED_WORDS = [
+    ("Code {{ family_code }}", "family_code"),
+    ("{{ pronoun }} by {{parish}} for {{ year }}", "parish"),
+    ("{{\u2003file.form\t}}", "file.form"),
+    ("{{ " + "x" * 20 + " }}", "x" * 20),
+    ("{{ " + "x" * 21 + " }}", None),
+    ("stray }} and {{ pronoun }}", None),
+    ("{{ }}", None),
+]
+
+
+@pytest.mark.parametrize(("label", "word"), NAMED_WORDS)
+def test_a_refused_share_label_names_the_unknown_word(label, word):
+    """#2995: the refusal says which word does not fill itself in."""
+    assert not SHARE_LABEL.matches(label)
+    expected = (
+        SHARE_LABEL.message if word is None else SHARE_LABEL.unknown % {"word": word}
+    )
+    assert str(SHARE_LABEL.refusal(label)) == str(expected)
+    form = ShareOptionForm(data={"label": label})
+    assert form.errors["label"] == [str(expected)]
 
 
 @pytest.mark.parametrize("value", CASES[PHONE.name]["accept"])
@@ -574,8 +611,7 @@ def test_a_refused_list_is_answered_at_once(value):
     ],
 )
 def test_the_duid_list_examples_get_the_servers_verdict(value, accepted):
-    """The DUID list cases, which ui-v1.js's data-duid-list check also
-    answers in the browser test, are the server parser's verdicts."""
+    """The DUID list cases are the server parser's verdicts."""
     try:
         parse_family_duids(value)
     except ValueError:
@@ -585,7 +621,7 @@ def test_the_duid_list_examples_get_the_servers_verdict(value, accepted):
 
 
 def test_test_with_families_sends_the_parsers_rules():
-    """The DUID field carries the server's own token rule, limit and words."""
+    """The DUID field carries the server's own token rule and limit."""
     import json as json_module
 
     from parishkit.stewardship.accounts.campaign_family_test import duid_list_rules
@@ -596,6 +632,8 @@ def test_test_with_families_sends_the_parsers_rules():
     attrs = FamilyTestForm().fields["families"].widget.attrs
     assert json_module.loads(attrs["data-duid-list"]) == duid_list_rules()
     assert duid_list_rules()["limit"] == 10
+    # Only what find-family-v1.js reads: no page check shows words now.
+    assert set(duid_list_rules()) == {"space", "token", "longest", "limit"}
 
 
 def test_a_financial_period_end_is_marked_one_year():

@@ -65,11 +65,13 @@ def test_worklist_reads_proposals_with_their_status(response_service):
     start(harness)
     harness = activate_response_service(harness)
     submit_live(harness)
-    # The Family address is By hand and To do, with no ParishSoft value.
+    # The home address is By hand and To do, with ParishSoft's beside it, which
+    # names no country (#3257).
     (home,) = worklist(harness)["rows"]
     assert (home["who"], home["label"]) == ("Family", "Home address")
     assert home["route_label"] == "By hand" and home["status"] == "to_do"
-    assert home["parishsoft_now"] == "" and "9 Census Way" in home["family_answer"]
+    assert home["parishsoft_now"] == "1 Example Street, Town, KY, 40000"
+    assert "9 Census Way" in home["family_answer"]
     rows = [row for row in worklist(harness, ADMIN)["rows"] if row["who"] != "Family"]
     assert len(rows) == 1
     row = rows[0]

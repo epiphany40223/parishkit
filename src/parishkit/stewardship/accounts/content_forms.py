@@ -1,7 +1,9 @@
 """Named page/email revision editing with sample-only inert rendering."""
 
+import re
 from dataclasses import dataclass
 from datetime import date
+from html import escape
 from uuid import UUID, uuid4
 
 from django import forms
@@ -36,6 +38,8 @@ from parishkit.stewardship.web.presentation import phone as format_phone
 from parishkit.stewardship.web.refusals import UserFacingError
 
 from .content_defaults import default_data, drawn_values, retired_data
+from .content_editor import editor_tools
+from .content_refusals import placeholder_problems, size_problem
 
 PAGE_LABELS = {
     "welcome": _("Family welcome"),
@@ -52,7 +56,12 @@ PAGE_LABELS = {
     ),
     "additional": _("Additional information prompt"),
     "review": _("Review and attestation introduction"),
-    "thank_you": _("Thank You page"),
+    # The page draws these itself (#3092), so a text that repeats them, as
+    # the earlier default did, says them twice.
+    "thank_you": _(
+        'Thank You page (the page already shows its "Thank you!" heading, the '
+        "confirmation email line and a recap of the response; don't repeat them)"
+    ),
     "access_denied": _("Access-denied contact help"),
     # Retired (#260, see receipt_note): labels history only, never editable.
     "submission_confirmation": _("Confirmation email: closing note (retired)"),
@@ -114,12 +123,16 @@ def page_slots(campaign):
     return {slot: label for slot, label in PAGE_LABELS.items() if slot not in excluded}
 
 
-# Field-level messages for a part that is too large or names a placeholder
-# that doesn't exist (#563); the placeholders are listed in the page's help.
+# Field-level messages for a part whose placeholders are refused (#563) where
+# content_refusals.placeholder_problems can name no mistake (#3268), and for
+# an email subject, whose format rule the browser checks too.
 BOUNDED_MESSAGE = _(
-    "Use only the documented placeholders, and keep the text within the size limit."
+    "A placeholder here isn't one this text can use. Check each one, such as "
+    "{{ parish_name }}."
 )
-SUBJECT_MESSAGE = _("Use only the documented placeholders, on one line.")
+SUBJECT_MESSAGE = _(
+    "Use only placeholders that exist, such as {{ parish_name }}, on one line."
+)
 # An email subject's placeholders, checked by the browser and the server
 # alike (#1577): what validate_template(subject=True) admits. A subject's
 # further rules for some emails (no Family code or link, a digest's public
@@ -133,10 +146,19 @@ SUBJECT_RULE = FieldRule(
 )
 PART_LABELS = {
     "subject": _("The email subject"),
-    "html": _("The HTML version"),
+    "html": _("The email text"),
     "text": _("The plain-text version"),
-    "generated": _("The plain text generated from the HTML version"),
+    "generated": _("The plain text made from the email text"),
 }
+# What a missing part of an invitation or reminder is, as the editor's Must
+# include line names it.
+ACCESS_LABELS = {
+    "family_url": _("the Family's link"),
+    "family_code": _("the Family's code"),
+}
+# The box beside the plain text, named by the refusals that send a reader
+# to it. One label wherever the form is drawn.
+GENERATE_LABEL = _("Make the plain text from the email text")
 
 
 def family_access_message(part, problem, names, *, generated):
@@ -144,8 +166,8 @@ def family_access_message(part, problem, names, *, generated):
 
     Names which version has which problem; when the generated plain text is
     the one missing a placeholder, says how to fix that (placeholders only in
-    a link's address are kept as "label: URL", so usually the HTML version
-    lacks it too; otherwise uncheck generation and edit the plain text).
+    a link's address are kept as "label: URL", so usually the email text
+    lacks it too; otherwise untick generation and edit the plain text).
     """
     label = PART_LABELS["generated" if part == "text" and generated else part]
     listed = " and ".join("{{ " + name + " }}" for name in names)
@@ -156,18 +178,19 @@ def family_access_message(part, problem, names, *, generated):
         ) % {"part": label, "names": listed}
     if problem == "reserved":
         return _(
-            "%(part)s contains a reserved system marker. Remove it and use the "
-            "documented placeholders instead."
+            "%(part)s contains a reserved system marker. Remove it and use a "
+            "placeholder, such as {{ family_code }}, instead."
         ) % {"part": label}
-    fix = (
-        _(
-            " Add it to the HTML version as visible text or as a link, or uncheck "
-            "“Generate plain text from HTML” and add it to the plain text."
-        )
-        if part == "text" and generated
-        else _(" Add it where the Family should see it.")
-    )
-    return _("%(part)s is missing %(names)s.") % {"part": label, "names": listed} + fix
+    listed = " and ".join(f"{ACCESS_LABELS[name]} ({{{{ {name} }}}})" for name in names)
+    if part == "text" and generated:
+        return _(
+            "%(part)s needs %(names)s. Add it to the email text, as words or as a "
+            "link, or untick “%(generate)s” and add it to the plain text."
+        ) % {"part": label, "names": listed, "generate": GENERATE_LABEL}
+    # The field it is said at names the version.
+    return _("This text needs %(names)s. Add it where the Family should see it.") % {
+        "names": listed
+    }
 
 
 class ContentForm(AdminForm):
@@ -183,7 +206,7 @@ class ContentForm(AdminForm):
         widget=forms.Textarea(attrs={"rows": 12}),
     )
     generate_text = forms.BooleanField(
-        label=_("Generate plain text from HTML"), required=False, initial=True
+        label=GENERATE_LABEL, required=False, initial=True
     )
     text = forms.CharField(
         label=_("Plain-text version"),
@@ -192,29 +215,22 @@ class ContentForm(AdminForm):
         strip=False,
         widget=forms.Textarea(attrs={"rows": 8}),
     )
-    clear = forms.BooleanField(label=_("Remove this selected content"), required=False)
+    # Posted alone by the editor's Delete this email or Remove this page's text
+    # (content-settings.html), which has a form of its own, never drawn here.
+    clear = forms.BooleanField(widget=forms.HiddenInput(), required=False)
+    # The family's labels end in no colon.
+    label_end = ""
 
-    def __init__(
-        self, *args, kind, slot=None, banner=None, clear_unavailable=None, **kwargs
-    ):
+    def __init__(self, *args, kind, slot=None, banner=None, **kwargs):
         """Page content cannot carry a subject or masquerade as an email template.
 
         ``banner`` is whether this campaign email currently shows the campaign
         banner (#248); it is None where the choice does not apply (pages, Admin
         emails, and the setup wizard, which has no campaign artwork yet).
-        ``clear_unavailable`` is why "Remove this selected content" can't be
-        used now (content_views.removal_reason), or None: the box is then
-        drawn disabled in place with that reason as its help, which the box
-        names (aria-describedby, #563). Only the drawn box is disabled: a
-        tick posted anyway still reaches the server's own refusal (nothing
-        to remove, or revision_patch's schedule refusal with its fix).
         """
         self.kind = kind
         self.slot = slot
-        super().__init__(*args, **kwargs)
-        if clear_unavailable and "clear" in self.fields:
-            self.fields["clear"].widget.attrs["disabled"] = True
-            self.fields["clear"].help_text = clear_unavailable
+        super().__init__(*args, label_suffix=self.label_end, **kwargs)
         if banner is not None:
             self.fields["show_banner"] = forms.BooleanField(
                 label=_("Show the campaign banner at the top of this email"),
@@ -235,39 +251,59 @@ class ContentForm(AdminForm):
             del self.fields["text"]
         elif slot in {"initial", "reminder"}:
             self.fields["text"].help_text = _(
-                "Both the formatted and plain-text versions must include "
-                "{{ family_code }} and {{ family_url }}, which give each Family "
-                "its own code and link. Generated plain text writes each link as "
-                "“label: URL”. Never put the code or link in the subject."
+                "It must include {{ family_code }} and {{ family_url }} too."
             )
-        if "clear" in self.fields:
-            self._removal_fields(available=not clear_unavailable)
-
-    def _removal_fields(self, *, available):
-        """Grey the content's fields while "Remove" is ticked (#563, #750).
-
-        While the box is ticked a removal is all the form asks for, so the
-        subject, the HTML source, the generated-text box and the plain text
-        are greyed in place and not sent (``data-enabled-when``; the visual
-        editor follows the HTML source, ui-v1.js), and the subject is
-        required only while the box is unticked, as the browser reads the
-        greyed field. The banner box is left alone: an unsent box would read
-        as unticked and change the banner choice. A drawn-unavailable box
-        needs no marks; a tick posted anyway still lifts the requirement so
-        the server's own refusal of the removal is what answers.
-        """
-        if available:
-            for name in ("subject", "html", "generate_text", "text"):
-                if name in self.fields:
-                    self.fields[name].widget.attrs["data-enabled-when"] = "clear!=on"
+        # A removal is all its form asks for, so it needs no subject.
         if (
             self.is_bound
-            and "subject" in self.fields
+            and {"clear", "subject"} <= self.fields.keys()
             and self.fields["clear"].widget.value_from_datadict(
                 self.data, self.files, self.add_prefix("clear")
             )
         ):
             self.fields["subject"].required = False
+
+    @property
+    def tools(self):
+        """What the HTML content editor offers for this page or email (#3268)."""
+        return editor_tools(self.kind, self.slot)
+
+    def summary_field(self, name):
+        """How an error summary names a field and where its link leads.
+
+        An HTML source error is about the text in the writing area, where it
+        is shown (the source is folded away); anything else is its own
+        field's.
+        """
+        if name != "html":
+            return None
+        label = _("Email text") if self.kind == "email" else _("Page text")
+        return label, "content-editor-pane"
+
+    def _problems(self, part, value, *, html=False):
+        """What is wrong with one refused part's placeholders, named (#3268).
+
+        General words when nothing can be named, so a refusal never goes
+        unsaid.
+        """
+        known = self.tools.known
+        general = SUBJECT_MESSAGE if part == "subject" else BOUNDED_MESSAGE
+        return placeholder_problems(value, known, html=html) or [general]
+
+    def _name_subject_problems(self):
+        """The subject's format refusal, as what is wrong with it."""
+        if not self.has_error("subject", "invalid_subject"):
+            return
+        value = self.fields["subject"].widget.value_from_datadict(
+            self.data, self.files, self.add_prefix("subject")
+        )
+        problems = placeholder_problems(value or "", self.tools.known)
+        if problems:
+            del self._errors["subject"]
+            for message in problems:
+                self.add_error(
+                    "subject", forms.ValidationError(message, code="invalid_subject")
+                )
 
     def _part_field(self, part, generated):
         """The field a problem in one part of the content is shown at (#563).
@@ -288,6 +324,8 @@ class ContentForm(AdminForm):
         (a receipt's or a digest's required content) stay above the form.
         """
         values = super().clean()
+        if "subject" in self.fields:
+            self._name_subject_problems()
         if self.errors or values.get("clear"):
             return values
         # Slots without plain-text controls always generate it from the HTML.
@@ -297,7 +335,10 @@ class ContentForm(AdminForm):
             prepared = prepare_content(values["html"])
         except ValueError:
             self.add_error(
-                "html", forms.ValidationError(BOUNDED_MESSAGE, code="unbounded_content")
+                "html",
+                forms.ValidationError(
+                    size_problem(values["html"]), code="unbounded_content"
+                ),
             )
             return values
         if not generate:
@@ -306,7 +347,9 @@ class ContentForm(AdminForm):
             except ValueError:
                 self.add_error(
                     "text",
-                    forms.ValidationError(BOUNDED_MESSAGE, code="unbounded_content"),
+                    forms.ValidationError(
+                        size_problem(typed), code="unbounded_content"
+                    ),
                 )
                 return values
         parts = [("html", prepared.html), ("text", prepared.text)]
@@ -320,22 +363,32 @@ class ContentForm(AdminForm):
             if self.kind == "email" and self.slot in FAMILY_SEND_EMAILS | {None}
             else FAMILY_SEND_PLACEHOLDERS
         )
+        # A receipt never carries a Family's code or link.
+        private = (
+            FAMILY_CREDENTIAL_PLACEHOLDERS
+            if (self.kind, self.slot) == ("email", "confirmation")
+            else frozenset()
+        )
         for part, value in parts:
             try:
-                if not validate_template(value, subject=part == "subject") & refused:
+                names = validate_template(value, subject=part == "subject")
+                if names & refused:
+                    messages, code = [SEND_ONLY_MESSAGE], "send_only_placeholder"
+                elif names & private:
+                    messages = self._problems(part, value, html=part == "html")
+                    code = "invalid_placeholders"
+                else:
                     continue
-                message, code = SEND_ONLY_MESSAGE, "send_only_placeholder"
             except ValueError:
-                message, code = (
-                    (SUBJECT_MESSAGE, "invalid_subject")
-                    if part == "subject"
-                    else (BOUNDED_MESSAGE, "unbounded_content")
-                )
-            # Generated text's problem is its HTML source's, said once.
+                messages = self._problems(part, value, html=part == "html")
+                code = "invalid_subject" if part == "subject" else "unbounded_content"
+            # Generated text's problem is its email text's, said once.
             field = self._part_field(part, generate)
             if not self.has_error(field):
-                self.add_error(field, forms.ValidationError(message, code=code))
+                for message in messages:
+                    self.add_error(field, forms.ValidationError(message, code=code))
         if self.errors:
+            self._missing_access(prepared.html)
             return values
         try:
             if (
@@ -349,11 +402,11 @@ class ContentForm(AdminForm):
                     "text",
                     forms.ValidationError(
                         _(
-                            "This plain text differs from the text generated from "
-                            "the HTML version, and “Generate plain text from HTML” "
-                            "is checked. Uncheck it to keep your plain text, or "
-                            "clear the plain text to use the generated version."
-                        ),
+                            "This plain text differs from what the email text "
+                            "makes, and “%(generate)s” is ticked. Untick it to "
+                            "keep your plain text, or clear the plain text."
+                        )
+                        % {"generate": GENERATE_LABEL},
                         code="text_conflict",
                     ),
                 )
@@ -371,8 +424,8 @@ class ContentForm(AdminForm):
                 None,
                 forms.ValidationError(
                     _(
-                        "Use bounded content and only the documented placeholders. "
-                        "Email subjects must be one line."
+                        "This text contains a reserved system marker. Remove it and "
+                        "use a placeholder instead."
                     ),
                     code="invalid_placeholders",
                 ),
@@ -399,6 +452,10 @@ class ContentForm(AdminForm):
                 values["subject"], prepared.html, prepared.text
             )
             for part, problem, names in problems:
+                # Plain text made from the email text lacks what that lacks,
+                # which is said once, where it is fixed.
+                if generate and part == "text" and ("html", problem, names) in problems:
+                    continue
                 self.add_error(
                     self._part_field(part, generate),
                     forms.ValidationError(
@@ -410,6 +467,26 @@ class ContentForm(AdminForm):
                 return values
         values["prepared"] = prepared
         return values
+
+    def _missing_access(self, html):
+        """Say what an invitation or reminder still lacks beside its mistakes.
+
+        family_email_problems cannot read a text with a placeholder that does
+        not exist, so a missing code or link would wait for a second Preview.
+        """
+        missing = [
+            name
+            for name, _label in self.tools.needs
+            if not names_placeholder(name, html)
+        ]
+        if missing and self.has_error("html"):
+            self.add_error(
+                "html",
+                forms.ValidationError(
+                    family_access_message("html", "missing", missing, generated=False),
+                    code="family_access",
+                ),
+            )
 
     def values(self, *, campaign_id, slot):
         """Return one canonical revision payload, or explicit removal intent.
@@ -527,28 +604,205 @@ SAMPLE_PARISH = {
     "phone": "(202) 555-0100",
     "email": "office@parish.example.invalid",
 }
+# What each marked sample value is, as its <mark>'s title says on the page
+# (#3227 D19): every value filled in for each Family, the Family sign-in
+# address, and a parish contact detail that is a sample because the parish
+# has not set it. The legend above the sample says the rest.
+_EACH_NAME = _("Filled in with each Family's own names")
+MARK_TITLES = {
+    "family_name": _("Filled in with each Family's own name"),
+    "head_salutation": _EACH_NAME,
+    "family_member_names": _EACH_NAME,
+    "all_family_member_names": _EACH_NAME,
+    "family_code": _("Filled in with each Family's own code"),
+    "family_url": _("Filled in with each Family's own link"),
+    "generic_family_url": _("Your site's Family sign-in address"),
+    "pronoun": _("“I” or “We”, by the size of each Family"),
+    "parish": _("A made-up sample: this parish detail is not set"),
+}
+# The parish contact placeholders that fall back to SAMPLE_PARISH.
+_PARISH_SAMPLES = frozenset(
+    {"parish_website", "parish_phone", "parish_email", "online_giving_url"}
+)
+# Private-use characters that bracket a marked value while it is rendered
+# and sanitized: one opener per title (U+E100 onwards), one shared closer.
+# A template or configured value may hold one too (nh3 keeps them), so
+# _marked_sample draws a sample that already holds one unmarked, and the
+# patterns name only the openers in use, so no other private-use character
+# is ever read as one (#3227 review). _apply_marks removes every one before
+# anything is drawn.
+_MARK_KEYS = tuple(MARK_TITLES)
+_MARK_CLOSE = "\ue001"
+_MARK_OPENERS = {key: chr(0xE100 + index) for index, key in enumerate(_MARK_KEYS)}
+_OPENERS = f"\ue100-{chr(0xE0FF + len(_MARK_KEYS))}"
+_MARK_OPEN = re.compile(f"[{_OPENERS}]")
+_MARK_ANY = re.compile(f"[{_OPENERS}{_MARK_CLOSE}]")
+_MARK_SPAN = re.compile(f"([{_OPENERS}])([^{_OPENERS}{_MARK_CLOSE}]*){_MARK_CLOSE}")
+# A link's address, the only attribute whose value marks the link's text.
+_HREF = re.compile(r'\shref="([^"]*)"')
+# Which part of the legend each mark's value needs (content-sample.html):
+# the sign-in address and the unset parish details have their own
+# sentences; every other value is filled in for each Family.
+_MARK_GROUPS = {"generic_family_url": "address", "parish": "parish"}
+# One tag as nh3 writes it: attribute values double-quoted, never holding a
+# raw quote, but possibly a ">" (as web.content's _IMAGE_TAG reads them).
+_TAG = re.compile(r'<[^>"]*(?:"[^"]*"[^>"]*)*>')
+_MARK_TAG = re.compile(r'<mark title="[^"]*">|</mark>')
+
+
+def sample_generic_family_url():
+    """The sample's ``{{ generic_family_url }}``: this site's sign-in address.
+
+    The real address (``STEWARDSHIP_PUBLIC_ORIGIN``, as real mail fills it)
+    when one is set, since it only opens the sign-in page, which needs a
+    code; otherwise the reserved ``.invalid`` sample (#3227 D20).
+    """
+    from .hosted_files import public_origin
+
+    return (public_origin() or SAMPLE_ORIGIN) + "/"
 
 
 def sample_render(
-    value, *, parish, campaign, confirmation=False, receipt_block=None, banner=""
+    value,
+    *,
+    parish,
+    campaign,
+    confirmation=False,
+    receipt_block=None,
+    banner="",
+    mark=False,
 ):
     """Never look up a real Family or generate a live code/link for a sample preview.
 
     Parish and campaign values are the configured ones; parish contact fields
-    that are not configured, and every Family value, are fictional samples.
+    that are not configured, and every Family value, are fictional samples;
+    the sign-in address is this site's own once set (sample_generic_family_url).
     ``banner`` is the server-built campaign banner (#248, see sample_banner),
     placed first in the HTML exactly as the real Family render places it.
+
+    ``mark`` is for a sample drawn on an Admin page only, never one that is
+    sent (#3227 D19): each value filled in for each Family (and each parish
+    contact detail that is only a sample) is wrapped in ``<mark title>`` in
+    the HTML and the subject (``marked_subject``, HTML), and ``marked`` says
+    whether any was. The plain text is never marked.
     """
-    result = _sample_render(
-        value,
-        parish=parish,
-        campaign=campaign,
-        confirmation=confirmation,
-        receipt_block=receipt_block,
-    )
+    options = {
+        "parish": parish,
+        "campaign": campaign,
+        "confirmation": confirmation,
+        "receipt_block": receipt_block,
+    }
+    result = _sample_render(value, **options)
+    if result is not None and mark:
+        result = _marked_sample(value, result, options)
     if result is not None and banner:
         result = result | {"html": banner + result["html"]}
     return result
+
+
+def _marked_sample(value, plain, options):
+    """``plain`` with its sample values marked, from a render with sentinels.
+
+    The values are rendered and sanitized bracketed by private-use
+    characters, which _apply_marks turns into ``<mark>`` in text and removes
+    from attributes. The marked HTML must equal ``plain`` once its marks are
+    removed, so marking can never change what the sample says or links to;
+    if it would (or the bracketed render is refused), the sample is drawn
+    unmarked instead. A sample that already holds a bracket character (a
+    template or configured value can) is drawn unmarked without trying.
+
+    ``marks`` names the legend's parts the marks need (``_mark_groups``):
+    "family", "address" (or "sample_address" while the site's own address
+    is not set) and "parish".
+    """
+    marked = {
+        "html": plain["html"],
+        "marked_subject": None,
+        "marked": False,
+        "marks": frozenset(),
+    }
+    if _MARK_ANY.search(plain["html"] + (plain.get("subject") or "")):
+        return plain | marked
+    try:
+        bracketed = _sample_render(value, **options, brackets=True)
+    except ValueError:
+        bracketed = None
+    if bracketed is not None:
+        html = _apply_marks(bracketed["html"])
+        if _MARK_TAG.sub("", html) == plain["html"]:
+            marked["html"] = html
+        subject = bracketed.get("subject")
+        if subject is not None and plain.get("subject") is not None:
+            subject = _apply_marks(escape(subject))
+            if _MARK_TAG.sub("", subject) == escape(plain["subject"]):
+                marked["marked_subject"] = subject
+    marks = _mark_groups(marked["html"], marked["marked_subject"])
+    if "address" in marks and sample_generic_family_url() == SAMPLE_ORIGIN + "/":
+        marks = marks - {"address"} | {"sample_address"}
+    return plain | marked | {"marked": bool(marks), "marks": marks}
+
+
+def _mark_open(opener):
+    """The ``<mark title>`` opening tag for the value bracketed by ``opener``."""
+    key = _MARK_KEYS[ord(opener) - 0xE100]
+    return f'<mark title="{escape(str(MARK_TITLES[key]), quote=True)}">'
+
+
+def _mark_groups(*texts):
+    """Which legend parts (``_MARK_GROUPS``) the marks in ``texts`` need.
+
+    Read back from each mark's fixed title, so the legend names only what
+    the page actually marks (#3227 review): a confirmation has no code or
+    link, and a parish detail that is set is not marked.
+    """
+    groups = {
+        _mark_open(opener): _MARK_GROUPS.get(key, "family")
+        for key, opener in _MARK_OPENERS.items()
+    }
+    return frozenset(
+        groups[tag]
+        for text in texts
+        if text
+        for tag in re.findall(r'<mark title="[^"]*">', text)
+    )
+
+
+def _mark_text(text, *, strip=False):
+    """Each bracketed value in ``text`` as a ``<mark>``, or unbracketed."""
+    if strip:
+        return _MARK_ANY.sub("", text)
+    marked = _MARK_SPAN.sub(
+        lambda match: f"{_mark_open(match[1])}{match[2]}</mark>", text
+    )
+    return _MARK_ANY.sub("", marked)
+
+
+def _apply_marks(html):
+    """Turn bracketed values in sanitized HTML into marks (#3227 D19).
+
+    Text between tags gets a ``<mark title>`` per value. Inside a tag the
+    brackets are only removed, since a mark cannot sit in an attribute; a
+    link whose address (``href``, no other attribute) held a value has its
+    whole text marked instead (titled by its address's value), and the
+    values inside it are not marked again, since marks do not nest.
+    """
+    parts, position, link = [], 0, False
+    for match in _TAG.finditer(html):
+        parts.append(_mark_text(html[position : match.start()], strip=link))
+        raw, position = match[0], match.end()
+        tag = _MARK_ANY.sub("", raw)
+        address = _HREF.search(raw) if raw.startswith("<a ") and not link else None
+        opener = address and _MARK_OPEN.search(address[1])
+        if opener:
+            parts.append(tag + _mark_open(opener[0]))
+            link = True
+        elif tag == "</a>" and link:
+            parts.append("</mark></a>")
+            link = False
+        else:
+            parts.append(tag)
+    parts.append(_mark_text(html[position:], strip=link))
+    return "".join(parts)
 
 
 def sample_banner(campaign, slot, *, show=None):
@@ -612,12 +866,22 @@ def sample_responded(value):
     return number(responded_now(None if owner is None else UUID(str(owner))))
 
 
-def _sample_render(value, *, parish, campaign, confirmation=False, receipt_block=None):
+def _sample_render(
+    value,
+    *,
+    parish,
+    campaign,
+    confirmation=False,
+    receipt_block=None,
+    brackets=False,
+):
     """The fictional sample itself, before any campaign banner.
 
     A page that is exactly an earlier default whose old text no longer fits
     the Family form draws today's default, as Families see it (#2998,
     ``drawn_values``): every Admin preview, review and history sample.
+    ``brackets`` wraps each value _marked_sample marks in its private-use
+    brackets.
     """
     value = drawn_values(value)
     confirmation = confirmation or (
@@ -647,6 +911,7 @@ def _sample_render(value, *, parish, campaign, confirmation=False, receipt_block
         if campaign["financial"]
         else "",
         **SAMPLE_FAMILY,
+        "generic_family_url": sample_generic_family_url(),
         "pronoun": "We",
         "financial_period": (
             parish_date(date.fromisoformat(campaign["financial"]["start"]))
@@ -658,6 +923,26 @@ def _sample_render(value, *, parish, campaign, confirmation=False, receipt_block
         "families_responded": sample_responded(value),
     }
     assert set(substitutions) == PLACEHOLDERS
+    if brackets:
+        # The parish contact details the parish has not set are samples too;
+        # online giving falls back to the website first.
+        unset = {
+            name
+            for name, key in (
+                ("parish_website", "website"),
+                ("parish_phone", "phone"),
+                ("parish_email", "email"),
+            )
+            if not parish.get(key)
+        }
+        if not parish.get("online_giving_url") and not parish.get("website"):
+            unset.add("online_giving_url")
+        for name in substitutions:
+            key = "parish" if name in _PARISH_SAMPLES else name
+            if key in _MARK_OPENERS and (key != "parish" or name in unset):
+                substitutions[name] = (
+                    _MARK_OPENERS[key] + substitutions[name] + _MARK_CLOSE
+                )
     from .hosted_file_content import links_for
     from .hosted_files import public_origin
 
@@ -773,7 +1058,7 @@ def revision_patch(document, campaign, previous, values):
 def text_is_generated(values):
     """Whether saved content's plain text is exactly what its HTML generates.
 
-    Editors open such content with "Generate plain text from HTML" checked;
+    Editors open such content with GENERATE_LABEL's box checked;
     hand-written plain text opens with it unchecked, so a save never replaces
     it without the Admin choosing to.
     """

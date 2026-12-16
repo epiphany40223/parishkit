@@ -46,6 +46,10 @@ RAW_ALLOWED = {
     # segmented look inside a dialog, two views switched in place with no
     # address, each marked aria-pressed, never portal buttons.
     "report-email-preview.html": 2,
+    # What Families will see's household, One | Two or more (#2995): the
+    # family's segmented control, switching the panel in place in the same
+    # way, each button marked aria-pressed, never portal buttons.
+    "share-preview.html": 2,
 }
 
 COMMENT = re.compile(r"{% comment %}.*?{% endcomment %}", re.S)
@@ -255,8 +259,11 @@ def test_no_classic_sheet_or_script_knows_a_family_button_class():
         # The revamp's sheets: the bridge, and every stewardship-*.css, which
         # only the new bases and converted pages load (#2756;
         # test_converted_pages.py holds classic pages to that), and the
-        # scripts only a converted page loads (CONVERTED_PAGE_SCRIPTS).
-        if path.name not in {"classic-bridge.css", *CONVERTED_PAGE_SCRIPTS}
+        # scripts only a converted page loads (CONVERTED_PAGE_SCRIPTS). The
+        # content editor's sheet is converted pages' too (#3268;
+        # test_content_editor.py holds its users to that).
+        if path.name
+        not in {"classic-bridge.css", "content-editor-v1.css", *CONVERTED_PAGE_SCRIPTS}
         and not path.name.startswith("stewardship-")
     ]
     assert len(files) > 20

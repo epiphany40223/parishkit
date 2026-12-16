@@ -45,11 +45,11 @@ def values(store, **changes):
     return fields(base_digest=store.active().digest, action="preview", **changes)
 
 
-def remove_box(body):
-    """The editor's "Remove this selected content" box and its help line."""
-    box = re.search(r'<input type="checkbox" name="clear"[^>]*>', body).group(0)
-    help_line = re.search(r'id="id_clear_helptext"[^>]*>(.*?)</div>', body, re.S)
-    return box, unescape(help_line.group(1)) if help_line else ""
+def removal(body):
+    """The editor's Delete this email or Remove this page's text: whether its
+    form is drawn, and the reason beside it while it can't be used."""
+    reason = re.search(r'id="content-remove-reason">(.*?)</p>', body, re.S)
+    return 'id="content-remove-form"' in body, unescape(reason[1]) if reason else ""
 
 
 def test_page_content_apply_sanitizes_samples_and_replays(auth_service, google):
@@ -76,6 +76,9 @@ def test_page_content_apply_sanitizes_samples_and_replays(auth_service, google):
         ),
     )
     assert b"Hi Sample<" in response.content and b"steal()" not in response.content
+    # The review says once what its highlighted sample values are (#3227 D19).
+    assert response.content.count(b'class="help content-sample-legend"') == 1
+    assert b"text is filled in for each Family; here it shows" in response.content
     proposal = token(response)
     accepted = post(browser, path, {"action": "confirm", "preview": proposal})
     apply(store, accepted)
@@ -344,8 +347,7 @@ def test_email_create_and_explicit_page_remove_with_web_grants(auth_service, goo
     )
     path = catalog + "page/login_help/"
     # Saved text that nothing else needs can be removed.
-    box, _ = remove_box(browser.get(path).content.decode())
-    assert " disabled" not in box
+    assert removal(browser.get(path).content.decode()) == (True, "")
     proposal = token(post(browser, path, values(store, clear="on")))
     apply(store, post(browser, path, {"action": "confirm", "preview": proposal}))
     assert (
@@ -383,11 +385,12 @@ def test_content_stale_base_noop_and_route_scope(auth_service, google):
         post(browser, path, values(store) | {"base_digest": "f" * 64}).status_code
         == 409
     )
-    # An empty slot has nothing to remove: the box is drawn unavailable with
-    # why (#563), and a tick posted anyway is still refused.
-    box, reason = remove_box(browser.get(path).content.decode())
-    assert " disabled" in box and 'aria-describedby="id_clear_helptext"' in box
-    assert reason == "Nothing is saved here yet, so there is nothing to remove."
+    # An empty slot has nothing to remove: the button is drawn unavailable with
+    # why (#563), and a removal posted anyway is still refused.
+    assert removal(browser.get(path).content.decode()) == (
+        False,
+        "Nothing is saved here yet, so there is nothing to remove.",
+    )
     assert post(browser, path, values(store, clear="on")).status_code == 400
     proposal = token(post(browser, path, values(store)))
     assert (
@@ -507,7 +510,7 @@ def test_empty_content_editor_can_start_from_the_default(auth_service, google):
     assert b"Start from the default text" in empty.content
     started = browser.get(path + "?start=default")
     assert started.status_code == 200
-    assert b"Personal prayer" in started.content
+    assert b"Spend time in personal prayer" in started.content
     assert b"Start from the default text" not in started.content
     # The form posts to the clean path; a POST accepts no query string. The
     # tag's other attributes may come in any order.
@@ -543,7 +546,7 @@ def test_configured_content_editor_can_reset_to_the_default(auth_service, google
     requests = ConfigurationChangeRequest.objects.count()
     reset = browser.get(path + "?start=default")
     assert reset.status_code == 200
-    assert b"Personal prayer" in reset.content
+    assert b"Spend time in personal prayer" in reset.content
     assert b"will replace the current text" in reset.content
     assert b"Reset to the default text" not in reset.content
     # The default filled in can be previewed as shown.
@@ -594,10 +597,10 @@ def test_removing_a_scheduled_template_explains_the_fix_inline(auth_service, goo
     )
     browser, _ = signed_in()
     path = catalog + "email/initial/" + row["id"] + "/"
-    # The editor already knows: Remove is drawn unavailable, naming the
-    # schedule that sends this email (#563).
-    box, reason = remove_box(browser.get(path).content.decode())
-    assert " disabled" in box and 'aria-describedby="id_clear_helptext"' in box
+    # The editor already knows: Delete this email is drawn unavailable, naming
+    # the schedule that sends it (#563).
+    offered, reason = removal(browser.get(path).content.decode())
+    assert not offered
     assert reason.startswith("Scheduled mail still sends this email (")
     assert "under Dates and mail schedules first" in reason
     requests = ConfigurationChangeRequest.objects.count()
@@ -627,8 +630,8 @@ def test_preview_changes_answers_the_review_dialog(auth_service, google, monkeyp
     editor = browser.get(path).content.decode()
     assert 'data-review-open="content-review"' in editor
     assert 'data-review-return="/admin/campaign/content/"' in editor
-    # Nothing is saved yet, so there is nothing to remove or grey.
-    assert 'data-enabled-when="clear!=on"' not in editor
+    # Nothing is saved yet, so there is nothing to remove.
+    assert 'id="content-remove-form"' not in editor
     requests = ConfigurationChangeRequest.objects.count()
     review = post(browser, path, values(store, html="<p>Welcome</p>"))
     assert review.status_code == 200
@@ -659,11 +662,14 @@ def test_preview_changes_answers_the_review_dialog(auth_service, google, monkeyp
         == "applied"
     )
     revision = catalog + "email/reminder/" + row["id"] + "/"
-    assert 'data-enabled-when="clear!=on"' in browser.get(revision).content.decode()
-    removal = {"base_digest": store.active().digest, "action": "preview", "clear": "on"}
-    removed = post(browser, revision, removal)
+    assert removal(browser.get(revision).content.decode()) == (True, "")
+    gone = {"base_digest": store.active().digest, "action": "preview", "clear": "on"}
+    removed = post(browser, revision, gone)
     assert removed.status_code == 200, removed.content
-    assert b"Empty \xe2\x80\x94 no content will be shown" in removed.content
+    # It says what goes and what its button does, and changes nothing else:
+    # the campaign banner choice, which it does not post, stays (#3268).
+    assert b'data-review-accept="Delete"' in removed.content
+    assert b"Deleting removes the email" in removed.content
     # Applying the removal needs no subject either, and takes the text away.
     apply(
         store, post(browser, revision, {"action": "confirm", "preview": token(removed)})
@@ -673,6 +679,8 @@ def test_preview_changes_answers_the_review_dialog(auth_service, google, monkeyp
         .active_configuration.content_versions.filter(kind="email", slot="reminder")
         .exists()
     )
+    artwork = Campaign.objects.get().active_configuration.values.get("artwork", {})
+    assert "reminder" not in artwork.get("hide_banner", [])
 
 
 def test_stale_content_form_says_to_reload(auth_service, google):

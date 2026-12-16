@@ -280,8 +280,9 @@ def lines_digest(table, *, mail_links=False, filtered_out=False):
 @dataclass(frozen=True)
 class Identity:
     """Who the page is about: name (None when ParishSoft no longer has the
-    Family), DUID, envelope number, Family code (None without one), and
-    whether campaign email can reach it (``reach``, a ``REACH`` key)."""
+    Family), DUID, envelope number, Family code (None without one), whether
+    campaign email can reach it (``reach``, a ``REACH`` key), and its
+    Registration date (None without one, #3306)."""
 
     duid: int
     name: str | None = None
@@ -292,6 +293,7 @@ class Identity:
     # The campaign's Reminder WorkGroup name when this Family is in it now
     # (#861): its Reminders are skipped.
     reminder_workgroup: str | None = None
+    registered: date | None = None
 
     @property
     def reach_label(self):
@@ -621,9 +623,9 @@ def _audit(principal, campaign_id, family_id, outcome, *, automatic=False):
 
 
 def read_identity(family, *, codes, workgroup=None):
-    """The Family's name and envelope number, its code and its email reach.
+    """The Family's name, envelope number, Registration date, code and reach.
 
-    The name and envelope number come from the latest ParishSoft data (two
+    The first three come from the latest ParishSoft data (two
     snapshot reads, ``snapshot_family_facts``). The code is decrypted only
     when ``codes`` (the role may see Family codes), under the key-set lock,
     so a rotation cannot change keys between the read and the decryption;
@@ -657,6 +659,7 @@ def read_identity(family, *, codes, workgroup=None):
         family.email_deliverable,
         family.deliverability_reason,
         workgroup_name,
+        facts.registered if facts else None,
     )
 
 

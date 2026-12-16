@@ -451,6 +451,25 @@ def _day(value):
     return None if value is None else value.isoformat() + "T00:00:00"
 
 
+def membership_date(family_duid, anchor):
+    """The Registration date the contribution summary gives a Family (#3306).
+
+    Worked out from the DUID, not drawn, so the rest of the parish stays as
+    it was. One Family in eight has none, in each form ParishSoft gives that.
+    """
+    if family_duid % 8 == 0:
+        return (None, "0001-01-01T00:00:00", "1900-01-01T00:00:00")[
+            family_duid // 8 % 3
+        ]
+    return _day(
+        date(
+            anchor.year - 1 - family_duid % 40,
+            family_duid % 12 + 1,
+            family_duid % 28 + 1,
+        )
+    )
+
+
 def _months_before(day, months):
     """The same day of the month ``months`` earlier, clipped to that month."""
     month = day.month - months

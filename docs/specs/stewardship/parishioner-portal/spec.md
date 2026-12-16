@@ -93,8 +93,11 @@ abuse limits still apply uniformly through the
 [secure-link anti-flood policy](../architecture/spec.md#identity-and-session-security).
 
 An explicit Cancel and sign out action is available throughout: centered in
-the button row of every editing page, and below the flow on Review, just
-above the button row, where Submit takes the row's middle. On a phone the
+the button row of every editing page, and on Review drawn as a quiet link
+at the end of the content, below the flow, while Submit takes Next's place
+at the right of the row
+([#3087](https://github.com/epiphany40223/parishkit/issues/3087)), so Submit
+is Review's one emphasized action. On a phone the
 row shows a [short form](../ui-conventions/spec.md#stepper-button-row) of
 each label. When the form
 has unsaved answers it first asks the Family, in a dialog, to confirm
@@ -381,9 +384,9 @@ Pages are action-first, because many Families answer on a phone. The Back/Next
 bar (Back to edit/Submit on Review) is sticky at the bottom of the screen, so
 the next action is always one tap away. It is the
 [stepper button row](../ui-conventions/spec.md#stepper-button-row): Back at
-the left, Cancel and sign out (Submit on Review) centered, Next at the right,
+the left, Cancel and sign out centered, Next (Submit on Review) at the right,
 on every step including Welcome. On a phone it stays one line, showing
-Back, Cancel and Next (Back and Submit on Review), while each button keeps
+Back, Sign out and Next (Back and Submit on Review), while each button keeps
 its full name for assistive technology. Next (Submit on Review) is the
 page's one filled, primary button; Back and Cancel are quieter. Parish-written
 text is always shown in full, exactly as the Administrator wrote it, with no
@@ -400,9 +403,8 @@ Help that every Family needs stays visible, including the birth-date Unknown
 explanation below and the pledge's "intention only" statement.
 
 Optional campaign images appear when the Admin has set them for the current
-campaign: a small icon (about 96 CSS pixels) above the heading of the Member,
-financial and closing pages, and on the Welcome page above the parish's intro
-text or, when there is none, above the "Welcome" heading.
+campaign: a small icon (about 96 CSS pixels) above the heading of the
+Welcome, Member, financial and closing pages.
 The wide campaign banner is used in emails only, not on the Family pages. They are
 decorative (empty text alternatives), since the headings and text already carry
 their meaning, and scale down to fit a phone screen.
@@ -453,11 +455,17 @@ in the campaign's time zone, stand in. In Testing mode it reports
 the Testing submission from the current rehearsal; live submissions and other
 rehearsals never count. Families that have never submitted see no banner.
 
-Below the welcome text the Family may check "Because of physical limitations,
-I/we cannot attend Mass or prayer services at this time." The answer is
-recorded with every response (unchecked by default, prefilled on a repeat
-visit), shown on Review when checked, and reported to Staff; it is never
-written to ParishSoft.
+The page shows its "Welcome" heading, then the parish's welcome text,
+always in full, then the page's one answer in a panel headed "Attending Mass
+and prayer services"
+([#3091](https://github.com/epiphany40223/parishkit/issues/3091)). When the
+parish's text opens with its own heading ("Welcome to …", as the default
+did before #3091), that heading shows and the page's "Welcome" is only for
+screen readers and focus, so two are never shown in a row. In the panel the
+Family may check "Because of physical limitations, I/we cannot attend Mass
+or prayer services at this time." The answer is recorded with every response
+(unchecked by default, prefilled on a repeat visit), shown on Review when
+checked, and reported to Staff; it is never written to ParishSoft.
 
 The sign-in page shows only its title, the parish's short sign-in
 instructions, the code field and, under Continue, one fixed help line: "Can't
@@ -523,34 +531,92 @@ When census is enabled, show:
 
 - envelope number, read-only;
 - registration date, read-only, only when there is one;
-- structured home address;
-- structured mailing address plus "same as home"; and
-- "opt out of all parish emails."
+- structured home address; and
+- "opt out of regular parish emails."
 
 The envelope number has a panel at the top of the page, which also shows the
-registration date when there is one, followed by the parish's census text. No
-ParishSoft read ParishKit makes returns a registration date
-([API analysis](../../../parishsoft-api-analysis.md#4-what-parishkit-uses-today-vs-what-is-available)),
-so today the line is left out here and on Review rather than shown as "Not
-available" to every Family
-([#3260](https://github.com/epiphany40223/parishkit/issues/3260)); the form's
-data keeps the field as unavailable, so the line returns by itself if a date
-is ever read. The fields follow in three
+registration date when there is one, followed by the parish's census text. The date
+is ParishSoft's, read in each refresh
+([background processing](../background-processing/spec.md#parishsoft-refresh),
+[#3306](https://github.com/epiphany40223/parishkit/issues/3306)), and shows
+as a calendar date, never moved by a time zone. A Family without one gets no
+line, here or on Review, rather than "Not available"
+([#3260](https://github.com/epiphany40223/parishkit/issues/3260)). A date
+that a refresh brings or changes while a form is open is a source change like
+any other ([Review and submission](#review-and-submission)).
+The fields follow in two
 family panels, each with its heading, as on a Member's page
 ([#2690](https://github.com/epiphany40223/parishkit/issues/2690)):
-**Home address**; **Mailing address**, which starts with "same as home" and
-also holds the mailing address's choices after a refresh and "Restore
-separate mailing draft"; and **Parish email**, the opt-out. An address's
-status (Updated, "Not available in parish records." or "Your requested
+**Home address** and **Parish email**, the opt-out. The home address's
+status (Updated, "Not available in parish records.", "Please complete this
+address." or "Your requested
 change is awaiting parish review.") sits under its heading and keeps its
 room while empty, so typing that brings the Updated mark moves nothing
-below it; a used Restore button leaves its room behind for the same
-reason.
+below it.
+
+**There is no mailing address on the form**
+([#3274](https://github.com/epiphany40223/parishkit/issues/3274);
+Administrator, 2026-12-15). ParishSoft's API returns a Family's home address
+and never its mailing one, so the form could only show an empty block and
+could not tell a Family what the parish has on file. *Rejected:* explaining
+that on the form, which asks every Family to read about a limit of the
+parish's software. The rules for what remains:
+
+- **An earlier mailing change stays as Staff left it**, whatever its stage,
+  when the Family submits again. The form shows no sign of it, so the Family
+  can neither change it nor take it back; Staff work it as before
+  ([Census changes](../reports/spec.md#pending-census-changes)).
+- **Every stored response still has a mailing answer**, which the database
+  requires. The server supplies it: the value of the Family's mailing change
+  in force (the Reviewer's value once Staff edited it), so that the change is
+  [left as shown](../review-pipeline/spec.md#family-resubmission), and blank
+  when there is none. The Family's previous answer is not copied forward: it
+  is not the value in force once Staff edited the change, so copying it would
+  put their accepted change back To review.
+- **"Same as home"** is a stored flag of earlier answers only. It stays while
+  the two addresses match. A Family that then changes its home address keeps
+  its earlier mailing change, at the old address, for Staff to decide beside
+  the new home address.
+- **A form open across the upgrade** is refused with `reload_required` as for
+  any other change of the form, and keeps its other edits; a mailing address
+  typed in it is not an answer. Its tab still runs the script of the release
+  before, which cannot draw a form without the field, so the form's data
+  still carries it, blank, marked `retired` and headed "Mailing address (no
+  longer used)". The present script drops a retired field and the server
+  ignores its answer.
+
+The home address starts as ParishSoft's primary address of the Family
+([#3257](https://github.com/epiphany40223/parishkit/issues/3257)), which the
+[write test](../review-pipeline/spec.md#family-addresses) showed to be its
+home one. The rules:
+
+- **Tidied, not changed.** Runs of white space become one space, ParishSoft's
+  second and third lines are joined, a US state's name becomes its code, and
+  a US ZIP code takes ParishSoft's separate last four digits. The form, the
+  old value Staff see and the submission check all use this one reading, so
+  a Family that leaves the address as drawn changes nothing, however
+  ParishSoft typed it. Only letter case is ignored in what the Family types;
+  adding or removing a ZIP+4 is an edit.
+- **Country.** ParishSoft gives none. The form shows United States only when
+  the state is a US one and the postal code is a ZIP code or ZIP+4;
+  otherwise Country shows none and the Family chooses. The country shown is
+  never recorded as ParishSoft's: the old value names none. A Family that
+  chooses another country, or chooses one the form could not tell, has made
+  a change, which Staff see.
+- **An address the form cannot take as drawn** (a part missing, a state or
+  ZIP code it does not know, a country it cannot tell) is still filled in
+  as far as it goes. Its status reads "Please complete this address." until
+  the Family changes it, and Next names each part to complete, on that page.
+  A part longer than its field takes is left blank, never cut. No address
+  ever keeps the form from opening.
+- **"Not available in parish records."** shows only where ParishSoft has no
+  address record for the Family. A record with every part blank is a known
+  blank: the fields are simply empty.
 
 Addresses contain country, line 1, optional line 2, city/locality,
 region/state, and postal code, in that order (#1777). Country comes first and
-defaults to United States, because it decides how the rest of the address is
-asked for:
+defaults to United States on a blank address, because it decides how the rest
+of the address is asked for:
 
 - **United States.** State is a drop-down of exactly the regions the server
   accepts: the US states, the District of Columbia, the territories, and the
@@ -580,13 +646,22 @@ other parts but no country shows no country selected, and its check asks for
 one. The US rule is the parish's, not ParishSoft's (which stores any text);
 the server and database apply the same checks whatever the browser shows.
 
-"Opt out of all parish emails" is a checkbox. Checked sends yes; unchecked
-sends no, except that when the parish record has no answer, an unchecked box
-sends no answer, as before, so leaving it alone changes nothing
+"Opt out of regular parish emails" is a checkbox about the parish's regular
+emails, such as the weekly bulletin. It starts from the Family's ParishSoft
+`sendNoMail` flag ([#3273](https://github.com/epiphany40223/parishkit/issues/3273)),
+so leaving it alone changes nothing. Ticking or unticking it is a change, with
+ParishSoft's value beside it for Staff. Checked sends yes; unchecked
+sends no, except that when the parish record has no flag, the status says
+"Not available in parish records." and an unchecked box
+sends no answer, so leaving it alone changes nothing there either
 ([#2668](https://github.com/epiphany40223/parishkit/issues/2668)). Its error
-line follows the box's row, outside its label.
+line follows the box's row, outside its label. The box may start ticked, so
+its "i" tip speaks of a change, not a request: the parish follows up if the
+Family changes it, and emails about this campaign do not change.
 The email-opt-out answer becomes a manual census proposal for the parish's
-source systems. It does not alter mail from this campaign. Because reminders go
+source systems. Neither it nor the flag alters mail from this campaign
+([who gets campaign email](../background-processing/spec.md#family-invitations-and-reminders)).
+Because reminders go
 only to Families without any live submission, a submitted Family receives no
 later reminder anyway. The non-sensitive submission receipt is transactional
 campaign mail and is still sent.
@@ -959,24 +1034,27 @@ and stays.
 
 ## Financial stewardship
 
-When enabled, the page shows the Admin's Financial text, then one panel
-headed "Your *year* pledge" (the commitment period's years, as on Review)
-that reads
+When enabled, the page shows the Admin's Financial text, always in full
+(Administrator, [#3091](https://github.com/epiphany40223/parishkit/issues/3091)),
+then one panel headed "Your *year* pledge" (the commitment period's years, as
+on Review) that reads
 ([#2681](https://github.com/epiphany40223/parishkit/issues/2681)):
 
-1. one read-only sentence of giving history from the latest promoted snapshot
+1. the "cannot contribute" checkbox (below), straight after the heading;
+2. one read-only sentence of giving history from the latest promoted snapshot
    and configured funds: "As of *date*, you have contributed *amount* towards
    your *comparison year* pledge of *prior pledge*.", or "… *amount* in
    *comparison year*." when there was no prior pledge. The records' refresh
    time is not repeated;
-2. the "cannot contribute" checkbox (below);
 3. "This pledge is for the stewardship period of *start date* – *end date*.
    This form records your intention only. It does not take a payment or
-   ask for bank or card details.", shown with the pledge fields and hidden
-   with them; and
+   ask for bank or card details."; and
 4. the Annual pledge field, with its "$" prefix
    ([money inputs](../ui-conventions/spec.md#numbers-and-money)), and the
    rest of the pledge.
+
+Items 2 to 4 hide while the checkbox is checked
+([#3276](https://github.com/epiphany40223/parishkit/issues/3276)).
 
 Dates use the parish date format. Money on Family pages omits zero cents
 ("$1,200").
@@ -1011,7 +1089,9 @@ repeat the giving history, and neither Review nor its default text adds a
 
 On the Financial page the [commitment period](../data/spec.md#commitment-period)
 appears only in the "This pledge is for the stewardship period of …"
-sentence, which states its dates without claiming the start is in the
+sentence and in any saved Financial text that names it, as the default did
+before [#3091](https://github.com/epiphany40223/parishkit/issues/3091). The
+sentence states its dates without claiming the start is in the
 future, since a period may start before, during or after the campaign
 ([#3256](https://github.com/epiphany40223/parishkit/issues/3256)).
 
@@ -1050,11 +1130,22 @@ the pledge field reveals only the pledge's own error, so an error line never
 appears above the share methods as the Family taps one.
 
 The Family may instead check "Because of financial limitations, I/we cannot
-contribute financially at this time." While checked, the pledge, frequency and
-share-method fields are hidden and not required, and the response records a
-zero pledge marked as "cannot contribute"; unchecking restores the Family's
-earlier entries. The server rejects a pledge, frequency or share method
-submitted with this answer.
+contribute financially at this time." While checked, the panel shows only its
+heading and the checkbox, also when the page opens with it checked: the
+giving history and its notices, the period sentence and the pledge,
+frequency and share-method fields are hidden, from screen readers too, and
+no field is required
+([#3276](https://github.com/epiphany40223/parishkit/issues/3276)). The
+parish's text above the panel stays. A choice of which value to keep, when
+another device checked it, also stays until it is settled. The response
+records a zero pledge marked as "cannot contribute"; unchecking brings
+everything back with the Family's earlier entries. The checkbox sits above
+everything it hides or shows, and checking or unchecking it leaves it where
+it is on screen, with focus, however far the page is scrolled; so does
+choosing which value to keep when another device checked it
+([UI-R-011](../../ui-conventions/spec.md#controls-and-saving),
+[#3251](https://github.com/epiphany40223/parishkit/issues/3251)). The server
+rejects a pledge, frequency or share method submitted with this answer.
 
 The `campaign_year` placeholder consistently means the configured campaign year
 label in Admin previews, page content, emails and share labels. When no
@@ -1091,11 +1182,6 @@ shows "Edit" and is named for its section ("Edit Family census")
 ([#2681](https://github.com/epiphany40223/parishkit/issues/2681)). The
 Family census panel lists the envelope number first, then the registration
 date when there is one.
-While "Mailing address is the same as home address" is checked and the two
-addresses match, the mailing address reads "Same as home address"; otherwise
-it shows the mailing address. It is marked Updated as any other value is (see
-[Repeat visits and source changes](#repeat-visits-and-source-changes))
-([#3084](https://github.com/epiphany40223/parishkit/issues/3084)).
 A Member's facts follow their page's groups and order under small headings:
 Name (with prefix, suffix, nickname and maiden name after the last name),
 About, Contact, then Ministries. An optional Member field is left out when
@@ -1138,16 +1224,58 @@ If eligibility/campaign closes before submit, no answers save and an
 appropriate status page appears.
 
 On success, the response says "Your response was submitted. You are now
-signed out." in a success notice under the "Thank you!" heading, renders the
-campaign-versioned Thank You content below it,
+signed out." in a success notice under the "Thank you!" heading, draws the
+recap below it, renders the campaign-versioned Thank You content below that,
 clears all client form state, and revokes the Family session. In a session
 [Open form](../reports/spec.md#open-form) started, the ended screen's
 full-width **Return to the Admin portal** button
 ([above](#form-state-and-navigation)) follows the Thank You content, so
 Staff have a way back there too
 ([#3114](https://github.com/epiphany40223/parishkit/issues/3114)); a
-Family's own thank-you page has none. When a deliverable
-eligible Family-head address exists, it queues the receipt defined by
+Family's own thank-you page has none.
+
+The recap
+([#3092](https://github.com/epiphany40223/parishkit/issues/3092)) is drawn
+by the page itself, not by the parish's editable Thank You content, so every
+site shows it whatever its saved text. It holds only what this submission
+sent, and leaves out any part with nothing in it
+([conditional fields](../ui-conventions/spec.md#conditional-fields)):
+
+- a line naming who the confirmation email comes from (the configured From
+  name and address), shown only when the submission queued a receipt: "A
+  confirmation email is on its way to the household's email address on
+  file, from *From name* (*address*). If it doesn't arrive soon, check the
+  spam folder." The Submit reply carries that From, or nothing when no
+  receipt was queued or no outgoing mail is configured; it never carries a
+  recipient's address. When the campaign's delivery is paused, read in the
+  same transaction, the receipt waits for resume, so the reply marks it held
+  and the line reads "A confirmation email will be sent to the household's
+  email address on file, from …. If it doesn't arrive, check the spam
+  folder." A mail sender's halt is not known to the submission, so it does
+  not change the words;
+- a "Your response" panel, shown only when it has at least one of:
+  - the pledge and its schedule, in Review's words and money format ("Your
+    *year* pledge: $1,200 ($100 per month)"), for a pledge above zero; a
+    zero pledge or "cannot contribute" has none;
+  - each Member, including a new one, who asked to join Ministries, by
+    name, with the Ministries' shown names, then "Someone from the ministry
+    will be in touch." (or "from each ministry", for more than one distinct
+    Ministry).
+
+The recap's words are true for every reader of the page: the Family, a
+household adult whose own address may not be the one on file, Staff in an
+Open form session, and a tester. So it says "the household's email address
+on file" and "will be in touch", never "you will receive" or "will contact
+you". A fault while drawing the recap after the response was accepted leaves
+the recap out; the parish's Thank You content is still drawn and the
+submission is still reported done.
+
+Continuing in or stopping a current Ministry is not shown. The default Thank
+You text no longer repeats the page's heading or promises an email (see
+[content and email templates](../data/spec.md#content-and-email-templates)).
+
+When a deliverable eligible Family-head address exists, Submit queues the
+receipt defined by
 [background processing](../background-processing/spec.md#submission-confirmation).
 Having no deliverable recipient is a recorded non-error and never prevents the
 submission. The receipt gives parish, campaign, Family display name, UTC-derived
@@ -1209,10 +1337,12 @@ and a new live region would be silent on load in some screen readers and
 repeat in others
 ([#3115](https://github.com/epiphany40223/parishkit/issues/3115)).
 
-The Testing Thank You page is identical to Production's (the same heading, the
-parish's Thank You content and layout); the Testing banner at the top is the
-only difference. Test submissions are marked Test in administration views and
-do not:
+The Testing Thank You page is identical to Production's (the same heading,
+recap, parish's Thank You content and layout); the Testing banner at the top
+is the only difference. The recap counts the Testing answers just sent, and
+its email line names the same From, since a Testing submission queues the
+same receipt, routed to the Testing recipient as all Testing mail is.
+Test submissions are marked Test in administration views and do not:
 
 - count as participation or pledge;
 - suppress live invitation/reminder eligibility;

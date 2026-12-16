@@ -1,5 +1,6 @@
 """Safe samples, plain-text generation and independent mail revision references."""
 
+from html import unescape
 from types import SimpleNamespace
 from uuid import UUID
 
@@ -11,6 +12,7 @@ from parishkit.stewardship.accounts.content_forms import (
     PAGE_LABELS,
     ContentForm,
     applicable_slots,
+    family_access_message,
     page_slots,
     revision_patch,
     sample_render,
@@ -46,6 +48,16 @@ def test_slots_and_module_visibility():
     # The retired receipt closing note (#260) only labels history.
     assert "submission_confirmation" not in slots
     assert "retired" in str(PAGE_LABELS["submission_confirmation"])
+
+
+def test_the_thank_you_label_says_what_the_page_already_shows():
+    """The page draws its own heading, email line and recap (#3092), so the
+    editor's label tells the Administrator not to repeat them, as the Closing
+    page's label says how its page is shown."""
+    assert str(PAGE_LABELS["thank_you"]) == (
+        'Thank You page (the page already shows its "Thank you!" heading, the '
+        "confirmation email line and a recap of the response; don't repeat them)"
+    )
 
 
 @pytest.mark.parametrize("generate", [False, True])
@@ -106,12 +118,12 @@ def test_family_access_contract_is_enforced_by_the_editor(slot, defect):
     form = ContentForm(payload, kind="email", slot=slot)
     assert not form.is_valid()
     expected = {
-        "html": "The HTML version is missing {{ family_url }}.",
-        "text": "The plain-text version is missing {{ family_url }}.",
+        "html": "This text needs the Family's link ({{ family_url }}).",
+        "text": "This text needs the Family's link ({{ family_url }}).",
         "code_subject": "The email subject contains {{ family_code }}.",
         "link_subject": "The email subject contains {{ family_url }}.",
     }[defect]
-    assert expected in str(form.errors)
+    assert expected in unescape(str(form.errors))
     # Each problem is shown at the field it is about (#563), never above.
     field = "subject" if defect.endswith("_subject") else defect
     assert {error.code for error in form.errors.as_data()[field]} == {"family_access"}
@@ -119,8 +131,8 @@ def test_family_access_contract_is_enforced_by_the_editor(slot, defect):
 
 
 @pytest.mark.parametrize("slot", ["initial", "reminder"])
-def test_generated_text_problem_names_the_generator_and_the_fix(slot):
-    """A placeholder lost only from generated text says how to fix it."""
+def test_a_missing_link_is_said_once_where_it_is_fixed(slot):
+    """Plain text made from the email text lacks what that lacks (#3268)."""
     form = ContentForm(
         fields(
             subject="Invitation",
@@ -133,14 +145,21 @@ def test_generated_text_problem_names_the_generator_and_the_fix(slot):
         slot=slot,
     )
     assert not form.is_valid()
-    # Generated text is fixed in the HTML source, so both are shown there.
-    assert list(form.errors) == ["html"]
-    messages = [str(error.message) for error in form.errors.as_data()["html"]]
-    assert messages[0].startswith("The HTML version is missing {{ family_url }}.")
-    assert messages[1].startswith(
-        "The plain text generated from the HTML version is missing {{ family_url }}."
+    assert form.errors == {
+        "html": [
+            "This text needs the Family's link ({{ family_url }}). Add it where the "
+            "Family should see it."
+        ]
+    }
+
+
+def test_generated_text_problem_names_the_generator_and_the_fix():
+    """A placeholder lost only from generated text says how to fix it."""
+    message = family_access_message("text", "missing", ["family_url"], generated=True)
+    assert message.startswith(
+        "The plain text made from the email text needs the Family's link"
     )
-    assert "uncheck “Generate plain text from HTML”" in messages[1]
+    assert "untick “Make the plain text from the email text”" in message
 
 
 def test_checked_generation_refuses_typed_plain_text_instead_of_dropping_it():
@@ -368,6 +387,268 @@ def test_every_placeholder_has_a_realistic_fictional_sample(monkeypatch):
     assert samples["online_giving_url"] == samples["parish_website"]
 
 
+MARKED_EMAIL = (
+    "<p>Dear {{ head_salutation }},</p>"
+    '<p><a href="{{ family_url }}"><strong>Open your Family form</strong></a></p>'
+    "<p>Go to {{ generic_family_url }} and enter <strong>{{ family_code }}</strong>."
+    ' Write to <a href="mailto:{{ parish_email }}">{{ parish_email }}</a> or call'
+    " {{ parish_phone }}. {{ parish_name }}</p>"
+)
+
+
+def marked_sample(**parish):
+    """A marked sample of an email using Family and parish placeholders."""
+    value = content(
+        "example",
+        kind="email",
+        slot="initial",
+        subject="For {{ family_name }} from {{ parish_name }}",
+        html=MARKED_EMAIL,
+        text="Hello {{ family_name }} {{ family_code }} {{ family_url }}",
+    )["values"]
+    options = {"parish": {"name": "St. Example"} | parish, "campaign": campaign()}
+    options["campaign"] = options["campaign"]["values"]
+    return sample_render(value, **options, mark=True), sample_render(value, **options)
+
+
+def test_sample_values_are_marked_in_text_only():
+    """The page's sample marks each value filled in for each Family (#3227
+    D19): <mark title> in text, never inside an attribute; a link whose
+    address is a Family value has its text marked; a parish detail is
+    marked only while it is a made-up sample. Without the marks it is
+    exactly the unmarked sample, and the plain text is never marked."""
+    import re
+
+    marked, plain = marked_sample(phone="+12125550100")
+    html = marked["html"]
+    assert marked["marked"] is True
+    assert '<mark title="Filled in with each Family&#x27;s own names">' in html
+    assert ">Alex and Sam Sample</mark>" in html
+    assert ">ABCDEFGH</mark>" in html
+    # The Family link keeps its address; its text is marked inside it.
+    assert re.search(
+        r'<a href="https://stewardship\.example\.invalid/access/sample-household-'
+        r'link" rel="noopener noreferrer"><mark title="Filled in with each '
+        r'Family&#x27;s own link"><strong>Open your Family form</strong></mark></a>',
+        html,
+    )
+    assert ">https://stewardship.example.invalid/</mark>" in html
+    # The unset email is a sample, so marked; the set phone is not.
+    assert ">office@parish.example.invalid</mark></a>" in html
+    assert 'href="mailto:office@parish.example.invalid"' in html
+    assert "<mark" not in html.split("call", 1)[1]
+    # No private-use bracket survives anywhere, and no mark is in a tag.
+    assert not re.search("[-]", html + marked["marked_subject"])
+    assert not re.search(r"<[^>]*<mark", html)
+    assert re.sub(r'<mark title="[^"]*">|</mark>', "", html) == plain["html"]
+    assert marked["text"] == plain["text"] and "<mark" not in marked["text"]
+    assert marked["subject"] == plain["subject"] == "For Sample from St. Example"
+    assert marked["marked_subject"] == (
+        'For <mark title="Filled in with each Family&#x27;s own name">Sample'
+        "</mark> from St. Example"
+    )
+    # An unmarked sample (the one a test sends) has no marks at all.
+    assert "marked" not in plain and "<mark" not in plain["html"]
+
+
+def test_a_sample_without_family_values_is_not_marked():
+    """A sample with nothing filled in for each Family has no marks, so the
+    page draws no legend (content-sample.html)."""
+    from django.template.loader import render_to_string
+
+    value = content("example", kind="email", slot="initial", html="<p>Hi</p>")
+    rendered = sample_render(
+        value["values"],
+        parish={"name": "St. Example"},
+        campaign=campaign()["values"],
+        mark=True,
+    )
+    assert rendered["marked"] is False and "<mark" not in rendered["html"]
+    assert "content-sample-legend" not in render_to_string(
+        "stewardship/content-sample.html", {"sample": rendered}
+    )
+    marked, _ = marked_sample()
+    drawn = render_to_string("stewardship/content-sample.html", {"sample": marked})
+    assert drawn.index("content-sample-legend") < drawn.index("<h3 ")
+    assert "<mark>Highlighted</mark> text is filled in for each Family when" in drawn
+    assert '<h3 class="content-sample-subject">For <mark title=' in drawn
+    # A page that draws one legend for several samples leaves it out.
+    assert "content-sample-legend" not in render_to_string(
+        "stewardship/content-sample.html", {"sample": marked, "legend": False}
+    )
+
+
+def legend(sample):
+    """The legend content-sample.html draws above ``sample``, or ""."""
+    import re
+
+    from django.template.loader import render_to_string
+
+    drawn = render_to_string("stewardship/content-sample.html", {"sample": sample})
+    found = re.search(r'<p class="help content-sample-legend">(.*?)</p>', drawn)
+    return found[1] if found else ""
+
+
+def test_the_legend_says_only_what_the_sample_marks(settings):
+    """Each legend sentence matches a kind of mark the sample holds (#3227
+    D19 review): Family values, the sign-in address (this site's own, or a
+    made-up one while it is not set) and unset parish contact details, so
+    no sentence is untrue for what is shown."""
+    from parishkit.stewardship.accounts.content_forms import sample_render
+
+    options = {"parish": {"name": "St. Example"}, "campaign": campaign()["values"]}
+
+    def drawn(html, **parish):
+        """The legend over a marked email whose body is ``html``."""
+        value = content("x", kind="email", slot="initial", html=html)["values"]
+        return legend(
+            sample_render(
+                value, **options | {"parish": options["parish"] | parish}, mark=True
+            )
+        )
+
+    # Only an unset parish detail: no Family sentence.
+    words = drawn("<p>{{ parish_phone }}</p>")
+    assert "filled in for each Family" not in words and "sign-in" not in words
+    assert "parish contact details are made-up samples until you set them" in words
+    assert 'href="/admin/parish/settings/"' in words
+    # A set parish detail is not marked, so no legend at all.
+    assert drawn("<p>{{ parish_phone }}</p>", phone="+12125550100") == ""
+    # The sign-in address: a made-up one until this site's address is set.
+    assert "is a made-up sample" in drawn("<p>{{ generic_family_url }}</p>")
+    settings.STEWARDSHIP_PUBLIC_ORIGIN = "https://stewardship.parish.example"
+    words = drawn("<p>{{ generic_family_url }}</p>")
+    assert "is your site's own, the same for every Family" in words
+    assert "made-up" not in words and "for each Family when" not in words
+    # A Family value: filled in for each Family, nothing about addresses.
+    words = drawn("<p>{{ family_name }}</p>")
+    assert "filled in for each Family when the email is sent" in words
+    assert "sign-in" not in words and "parish" not in words
+
+
+def test_a_confirmation_legend_names_no_code_or_link():
+    """A confirmation has no Family code or link, so its legend never
+    promises them (#3227 D19 review)."""
+    from parishkit.stewardship.accounts.content_forms import sample_render
+
+    rendered = sample_render(
+        None,
+        parish={"name": "St. Example", "phone": "+12125550100", "email": "a@b.org"}
+        | {"website": "https://parish.example/"},
+        campaign=campaign()["values"],
+        confirmation=True,
+        mark=True,
+    )
+    words = legend(rendered)
+    assert rendered["marks"] <= {"family"}
+    assert "code" not in words and "link" not in words
+
+
+@pytest.mark.parametrize("where", ["body", "subject", "parish name"])
+# The first and last opener in use, one past them, the last private-use
+# character the old pattern read as an opener, and the closer alone.
+@pytest.mark.parametrize("character", ["", "", "", "", ""])
+def test_a_private_use_character_in_the_content_draws_it_unmarked(where, character):
+    """A template or configured value holding the marks' private-use
+    characters (nh3 keeps them) never fails the page: the sample is drawn
+    unmarked, exactly as before marks (#3227 review A, P2-1: an opener out
+    of range, then the closer, raised IndexError)."""
+    from parishkit.stewardship.accounts.content_forms import sample_render
+
+    odd = f"{character}x"
+    value = content(
+        "x",
+        kind="email",
+        slot="initial",
+        subject=(odd if where == "subject" else "Hi")
+        + " {{ family_name }} {{ parish_name }}",
+        html=f"<p>{odd if where == 'body' else ''} {{{{ family_name }}}}</p>"
+        "<p>{{ parish_name }}</p>",
+    )["values"]
+    options = {
+        "parish": {"name": odd if where == "parish name" else "St. X"},
+        "campaign": campaign()["values"],
+    }
+    plain = sample_render(value, **options)
+    marked = sample_render(value, **options, mark=True)
+    assert odd in plain["html"] + plain["subject"]
+    assert marked["html"] == plain["html"]
+    assert marked["marked"] is False and marked["marked_subject"] is None
+
+
+def test_a_private_use_character_no_mark_uses_is_plain_text():
+    """A private-use character outside the openers in use is only text:
+    the sample is still marked, and the character kept (#3227 review A)."""
+    from parishkit.stewardship.accounts.content_forms import sample_render
+
+    value = content(
+        "x", kind="email", slot="initial", html="<p> {{ family_name }}</p>"
+    )["values"]
+    marked = sample_render(
+        value, parish={"name": "St. X"}, campaign=campaign()["values"], mark=True
+    )
+    assert marked["marked"] is True
+    assert marked["html"].startswith('<p> <mark title="')
+
+
+def test_only_a_links_address_marks_its_text():
+    """A Family value in another attribute (a title) does not mark the
+    link's text; values inside a fixed link keep their own marks (#3227
+    review A, P3-1)."""
+    from parishkit.stewardship.accounts.content_forms import sample_render
+
+    value = content(
+        "x",
+        kind="email",
+        slot="initial",
+        html='<p><a href="https://x.example/" title="{{ family_name }}">z '
+        "{{ family_code }}</a></p>",
+    )["values"]
+    html = sample_render(
+        value,
+        parish={"name": "St. X"},
+        campaign=campaign()["values"],
+        mark=True,
+    )["html"]
+    assert '">z <mark title="Filled in with each Family&#x27;s own code">' in html
+    assert "own name" not in html
+
+
+def test_a_bracketed_render_that_changes_the_sample_is_drawn_unmarked(monkeypatch):
+    """Marking may never change what the sample says or links to: if the
+    marked copy, without its marks, differs from the unmarked one, the page
+    draws the unmarked sample, with no legend."""
+    from parishkit.stewardship.accounts import content_forms
+
+    monkeypatch.setattr(content_forms, "_apply_marks", lambda html: html + "x")
+    marked, plain = marked_sample()
+    assert marked["html"] == plain["html"] and marked["marked"] is False
+    assert marked["marked_subject"] is None
+
+
+def test_the_sample_sign_in_address_is_this_sites(settings):
+    """``{{ generic_family_url }}`` is this site's sign-in address when the
+    public origin is set, as real mail fills it, else the .invalid sample
+    (#3227 D20); the Family link and code stay samples."""
+    value = content(
+        "example",
+        kind="email",
+        slot="initial",
+        html="<p>{{ generic_family_url }} {{ family_url }} {{ family_code }}</p>",
+    )["values"]
+    options = {"parish": {"name": "St. Example"}, "campaign": campaign()["values"]}
+    assert (
+        "https://stewardship.example.invalid/ "
+        in sample_render(value, **options)["html"]
+    )
+    settings.STEWARDSHIP_PUBLIC_ORIGIN = "https://stewardship.parish.example"
+    html = sample_render(value, **options)["html"]
+    assert html.startswith("<p>https://stewardship.parish.example/ ")
+    assert "https://stewardship.example.invalid/access/sample-household-link" in html
+    marked = sample_render(value, **options, mark=True)["html"]
+    assert ">https://stewardship.parish.example/</mark>" in marked
+
+
 @pytest.mark.parametrize("slot", ["welcome", "financial", "thank_you", None])
 def test_page_slots_never_sent_as_email_always_generate_plain_text(slot):
     """Web-only page slots offer no plain-text controls and ignore posted text."""
@@ -420,17 +701,7 @@ def test_placeholder_problems_are_shown_at_their_field(kind, changes, field):
     form = ContentForm(payload, kind=kind, slot="welcome" if kind == "page" else None)
     assert not form.is_valid()
     assert list(form.errors) == [field]
-    assert "placeholders" in str(form.errors[field])
-
-
-def test_an_unavailable_removal_is_drawn_disabled_with_its_reason():
-    """The box stays in place, disabled and named by its reason (#563)."""
-    reason = "Nothing is saved here yet, so there is nothing to remove."
-    form = ContentForm(kind="page", slot="welcome", clear_unavailable=reason)
-    box = str(form["clear"])
-    assert " disabled" in box and 'aria-describedby="id_clear_helptext"' in box
-    assert reason in form["clear"].as_field_group()
-    assert " disabled" not in str(ContentForm(kind="page", slot="welcome")["clear"])
+    assert "{{ unknown_name }}" in str(form.errors[field])
 
 
 def test_an_html_source_error_is_shown_at_the_visual_editor_too():
@@ -443,32 +714,27 @@ def test_an_html_source_error_is_shown_at_the_visual_editor_too():
     )
     assert not form.is_valid()
     page = render_to_string("stewardship/content-fields.html", {"form": form})
-    editor = page[page.index('class="panel content-editor"') :]
+    editor = page[page.index('class="panel content-editor') :]
     editor = editor[: editor.index(">")]
-    assert 'aria-describedby="visual-content-error"' in editor
+    assert 'aria-describedby="visual-content-error content-editor-status"' in editor
     assert 'aria-invalid="true"' in editor
     error = page[page.index('id="visual-content-error"') :]
-    assert "placeholders" in error[: error.index("</ul>")]
+    assert "{{ unknown_name }}" in error[: error.index("</ul>")]
     valid = ContentForm(fields(), kind="page", slot="welcome")
     assert valid.is_valid()
     shown = render_to_string("stewardship/content-fields.html", {"form": valid})
     assert "visual-content-error" not in shown
 
 
-def test_the_content_is_greyed_and_the_subject_optional_while_removing():
-    """While "Remove this selected content" is ticked the content's fields
-    are greyed in place (data-enabled-when), the banner box excepted, and a
-    removal posted without the greyed (unsent) subject is accepted (#563
-    item 6, #750). An unavailable box needs no marks; without the tick the
-    subject is required as before."""
-    form = ContentForm(kind="email", slot="initial", banner=True)
-    for name in ("subject", "html", "generate_text", "text"):
-        assert 'data-enabled-when="clear!=on"' in str(form[name]), name
-    assert "data-enabled-when" not in str(form["show_banner"])
-    unavailable = ContentForm(kind="email", slot="initial", clear_unavailable="Why.")
-    assert "data-enabled-when" not in str(unavailable["subject"])
+def test_a_removal_posts_nothing_but_itself():
+    """Delete this email has a form of its own (#3268): it needs no subject,
+    while an edit still does, and the fields form never draws the control."""
     removal = ContentForm({"base_digest": "a" * 64, "clear": "on"}, kind="email")
     assert removal.is_valid(), removal.errors
     assert removal.values(campaign_id=UUID(int=1), slot="initial") is None
     edit = ContentForm(fields(), kind="email")
     assert not edit.is_valid() and list(edit.errors) == ["subject"]
+    from django.template.loader import render_to_string
+
+    drawn = render_to_string("stewardship/content-fields.html", {"form": edit})
+    assert 'name="clear"' not in drawn

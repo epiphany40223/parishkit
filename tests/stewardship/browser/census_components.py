@@ -123,6 +123,15 @@ MEMBER_CORRECTED_NOTICE = (
 # The New Member marked with no Member DUID, whose correction is Add DUID
 # (#2768) where MEMBER_ENTERED's is Fix DUID.
 MEMBER_ENTERED_NO_DUID = "/census-changes-member-entered-no-duid"
+# Answers taken back after Staff entered them (#3281): an email opt-out's entered
+# change and the change To review that takes it back, before a refresh, after one
+# that read the entered value and after one that read the Family's; a home
+# address the same; and a Member's prefix over a change the parish added.
+TAKEN_BACK = "/census-changes-taken-back"
+# Reports about a Member taken back after Staff entered them (#3292): a death with
+# its date, the entered changes and those To review, before a refresh; a death a
+# refresh has read; a move; and a New Member.
+REPORTS_BACK = "/census-changes-reports-back"
 # The current Testing rehearsal's changes (#3151), for an Administrator:
 # listed read-only under the shared notice, with the export and Update
 # ParishSoft unavailable, each saying why.
@@ -268,6 +277,121 @@ def components(context, admin):
             "member_status": "moved" if index == 1 else None,
         }
 
+    def taken_back(
+        index,
+        field,
+        *,
+        entered=None,
+        now=False,
+        refreshed=False,
+        withdrawn=False,
+        added=False,
+    ):
+        """Row ``index`` of ``TAKEN_BACK``: the Family's ``field``.
+
+        ``withdrawn`` is the entered change; otherwise the change that takes
+        ``entered`` back (``added``: the parish's own). ``refreshed`` says a
+        refresh has read ParishSoft's value ``now`` since.
+        """
+        member = field == "prefix"
+        answer = {"email_opt_out": False, "home_address": ADDRESS, "prefix": "Mr."}
+        answer = entered if withdrawn else answer[field]
+        source = now if refreshed or withdrawn else answer
+        taken = None if withdrawn else "entered"
+        return row(index, family=not member) | {
+            "id": f"t{index}",
+            "entity_key": "101" if member else "1002",
+            "field": field,
+            "handling": "manual",
+            "family_duid": 1001 if member else 1002,
+            "family_name": "Family 01" if member else "Family 02",
+            "member_name": "Member 01" if member else None,
+            "member_status": None,
+            "baseline_available": True,
+            "baseline_value": now if withdrawn else answer,
+            "submitted_value": answer,
+            "current_available": True,
+            "current_value": source,
+            "decision": "approved" if withdrawn else "unreviewed",
+            "execution": "resolved_external" if withdrawn else "pending",
+            "version": 3 if withdrawn else 1,
+            "replaced": withdrawn,
+            "withdrawn_entered": withdrawn,
+            "taken_change": None if added else taken,
+            "taken_addition": taken if added else None,
+            "taken_value": entered,
+            "refreshed_since": refreshed,
+        }
+
+    def taken_back_rows():
+        """``TAKEN_BACK``'s rows, shaped as ``census_rows`` shapes them."""
+        moved = ADDRESS | {"line1": "14 Example Avenue"}
+        opted = "email_opt_out"
+        return [
+            shape(found)
+            for found in (
+                taken_back(0, opted, entered=True, now=False, withdrawn=True),
+                taken_back(1, opted, entered=True),
+                taken_back(2, opted, entered=True, now=True, refreshed=True),
+                taken_back(3, opted, entered=True, now=False, refreshed=True),
+                taken_back(
+                    4, "home_address", entered=moved, now=ADDRESS, withdrawn=True
+                ),
+                taken_back(5, "home_address", entered=moved, now=moved, refreshed=True),
+                taken_back(6, "prefix", entered="Dr.", added=True),
+            )
+        ]
+
+    def reports_back_rows():
+        """``REPORTS_BACK``'s rows, shaped as ``census_rows`` shapes them."""
+        person = {"first_name": "Added", "last_name": "Example", "suffix": "Jr."}
+        day = "2026-08-01"
+
+        def report(index, field, value, *, entered=False, status="current", read=False):
+            """Row ``index``: the report's entered change, or the one that takes
+            ``value`` back, with the Member's ``status`` now."""
+            new = field == "new_member"
+            nothing = None if field in ("death_date", "new_member") else False
+            return row(index) | {
+                "id": f"r{index}",
+                "entity_kind": "proposed_member" if new else "member",
+                "entity_key": "a-local-id" if new else "101",
+                "field": field,
+                "handling": "manual",
+                "family_duid": 1001,
+                "family_name": "Family 01",
+                "member_name": None if new else "Member 01",
+                "member_status": None if new else status,
+                "baseline_available": not new,
+                "baseline_value": nothing,
+                "submitted_value": value if entered else nothing,
+                "current_available": not new,
+                "current_value": nothing,
+                "decision": "approved" if entered else "unreviewed",
+                "execution": "resolved_external" if entered else "pending",
+                "version": 3 if entered else 1,
+                "replaced": entered,
+                "withdrawn_entered": entered,
+                "taken_change": None if entered else "entered",
+                "taken_addition": None,
+                "taken_value": None if entered else value,
+                "refreshed_since": read,
+            }
+
+        return [
+            shape(found)
+            for found in (
+                report(0, "deceased_status", True, entered=True),
+                report(1, "deceased_status", True),
+                report(2, "death_date", day, entered=True),
+                report(3, "death_date", day),
+                report(4, "deceased_status", True, status="deceased", read=True),
+                report(5, "moved_household", True),
+                report(6, "moved_household", True, read=True),
+                report(7, "new_member", person),
+            )
+        ]
+
     def page(
         paging,
         notice=None,
@@ -279,6 +403,7 @@ def components(context, admin):
         phone=False,
         testing=False,
         chrome=None,
+        shown=None,
         **changes,
     ):
         """Render the page with the table paged and sorted as ``paging`` says,
@@ -290,10 +415,11 @@ def components(context, admin):
         ties them (``link_additions``). With ``testing`` they are a Testing
         rehearsal's (#3151), drawn for an Administrator (``TESTING``).
         ``chrome``, when given, is the Admin chrome in place of the
-        fixture's (``HELP_PAGE``'s, with the page's Help control)."""
+        fixture's (``HELP_PAGE``'s, with the page's Help control). ``shown``
+        are the shaped rows to draw instead of the numbered ones."""
         query = CensusQuery(stage=stage)
         additions = [addition(*step, phone=phone)] * added
-        found = [shaped(index, **changes) for index in range(rows)]
+        found = shown or [shaped(index, **changes) for index in range(rows)]
         replacements = link_additions(found, additions)
         result = select(additions + found, query, administrator=False)
         result["roles"] = frozenset({"staff"})
@@ -378,5 +504,7 @@ def components(context, admin):
         "/census-changes-none-stage": page(size, rows=0, stage="to_review"),
         # The page's default two-stage choice, empty (#2331).
         "/census-changes-none-open": page(size, rows=0, stage="to_review_conflict"),
+        TAKEN_BACK: page(size, shown=taken_back_rows()),
+        REPORTS_BACK: page(size, shown=reports_back_rows()),
         TESTING: page(size, testing=True),
     }

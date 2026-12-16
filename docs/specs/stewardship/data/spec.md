@@ -983,6 +983,11 @@ organizations and that ParishKit drops all but the configured one). The rules:
   | Pledges (`offering/pledge/list`) | `organizationID` |
   | Contributions (`offering/contributiondetail/list`) | `organizationId` |
 
+  The contribution summary's rows (`offering/{id}/contribution/summary/list`,
+  read only for the Registration date) are kept on `organizationID` too, but
+  are not counted, and one without the field is only dropped: that read is
+  [optional](../background-processing/spec.md#parishsoft-refresh).
+
   Members are kept on `organizationID`, never `ownerOrganizationID` or
   `registeredOrganizationID`: on a real key `organizationID` matched the
   requested organization on every Member, while the other two name other
@@ -1804,6 +1809,39 @@ or semantic request. It records entity type/identifier, field, baseline,
 submitted, current, Admin-edited proposed value, writability classification,
 and provenance.
 
+A home address's baseline is ParishSoft's primary address
+([#3257](https://github.com/epiphany40223/parishkit/issues/3257)), tidied as the
+[Family form](../parishioner-portal/spec.md#family-census) draws it. Its
+`country` is always `""`, since ParishSoft gives none. The census comparison
+reads an address with no country, a US region and a ZIP code as a United
+States one, so the Family's unchanged answer, which names the United States,
+equals it. Python (`responses/census.py`, `source_address`) and SQL
+(`stewardship_response_source_address_v1`, forward migration 0242) each read
+ParishSoft's record, and the derived guard refuses any other old value. A
+Family with no address record has an unavailable baseline, as every home
+address answered before 0242 does. Those keep it: a refresh stores
+ParishSoft's address beside the answer and never makes such a change a
+conflict, since nobody knows what the address was when the Family answered.
+The [refresh checks](../review-pipeline/spec.md#refresh-checks) say how an open
+home address change compares with ParishSoft's.
+A form opened before the upgrade is refused at Submit with
+`reload_required`, and the page keeps its edits on the fresh form.
+
+The email opt-out's baseline is the Family's ParishSoft `sendNoMail` flag
+([#3273](https://github.com/epiphany40223/parishkit/issues/3273); Python
+`census.source_opt_out`, SQL `stewardship_response_household_source_v1`,
+forward migration 0243), under the same rules. A record without the flag, or
+with a null one, has an unavailable baseline, never "no". An open opt-out
+change is never a conflict: the answer and the old value are the only two
+there are, and an answer from before 0243 has no old value to have changed.
+
+The flag says whether the Family opted out of **regular parish emails**, such
+as the weekly bulletin (Administrator, 2026-12-15). It is not a
+[campaign email](../background-processing/spec.md#family-invitations-and-reminders)
+opt-out: the invitation and reminders still go to a Family that has it, and no
+eligibility or deliverability rule reads it. That is deliberate, not an
+oversight.
+
 Decision and execution are orthogonal:
 
 - decision: `unreviewed`, `approved`, or `ignored`;
@@ -1831,7 +1869,14 @@ creates none: the change keeps its stage and decision on its earlier
 response, and the completeness check, the effective-value index and the
 census guard's predecessor lookup find it there the same way, so a later
 different answer replaces it
-([#1895](https://github.com/epiphany40223/parishkit/issues/1895)). A Family response never
+([#1895](https://github.com/epiphany40223/parishkit/issues/1895)). An answer equal to ParishSoft's known value
+creates a By hand record only when it takes back a value entered there since
+ParishSoft was read
+([Taken back after it was entered](../review-pipeline/spec.md#taken-back-after-it-was-entered)),
+or turns down a change the parish added. A report about a Member that the
+response leaves out creates one, with No or no value, only when it takes back an
+entered report
+([Reports taken back after they were entered](../review-pipeline/spec.md#reports-taken-back-after-they-were-entered)). A Family response never
 resolves a census change upstream.
 
 A Member the Family added on the form has only the form's local UUID, and
@@ -1865,7 +1910,7 @@ ParishSoft capability registry, not guessed in views. The initial registry is:
 
 | Change | Handling |
 | --- | --- |
-| Family home/mailing contact/address fields | Manual until a verified address read exists; the v2 Family contact PUT accepts them, but they cannot be read back to confirm ([Review and publication](#review-and-publication)) |
+| Family home/mailing contact/address fields | Manual: the v2 Family contact PUT accepts them, but no read returns the mailing address (the primary address, always the Home address, is the only one read) ([Review and publication](#review-and-publication)) |
 | Member first/middle/last/nickname/maiden names | ParishSoft v2 Member contact PUT |
 | Member birth date, language | ParishSoft v2 Member contact PUT where semantically sufficient |
 | Member gender | Manual: the v2 Member contact PUT accepts a one-character `gender` but the write never changes the Member ([#1603](https://github.com/epiphany40223/parishkit/issues/1603)) |
@@ -1875,7 +1920,7 @@ ParishSoft capability registry, not guessed in views. The initial registry is:
 | Prefix, suffix, marital status | Manual unless a verified API capability is added |
 | Deceased-status or moved-household semantic request | Manual; writing a death date alone does not complete the semantic request |
 | Proposed Member/Family structure | Manual |
-| Parish-wide email opt-out | Manual/report to the responsible source system |
+| Regular parish email opt-out (`sendNoMail`) | Manual: no API write; a refresh confirms it |
 | Ministry join/leave | Ministry workflow/report only |
 | New pledge/share method | Financial report/export only |
 
@@ -2071,6 +2116,24 @@ access-denied text that is exactly its earlier default, which read "the
 exactly their earlier default, which repeated the sign-in page's fixed
 "Can't find your code?" line. A page is drawn anew only when its untouched
 earlier default contradicts or repeats what the Family pages now show.
+A default that only became shorter or better is not a reason: the Welcome
+and Financial defaults were shortened
+([#3091](https://github.com/epiphany40223/parishkit/issues/3091)), and a
+campaign that already exists keeps the text it has, even a copy that was
+never edited (Administrator). That copy still reads as Default text; a
+campaign created afterwards, or a page the Administrator resets to the
+default text, gets the shorter one.
+The Thank You text is not drawn anew
+([#3092](https://github.com/epiphany40223/parishkit/issues/3092)): a
+campaign that already exists keeps the text it has, even a copy that was
+never edited (Administrator), and that copy still reads as Default text.
+The earlier default repeats the page's "Thank you!" heading, says the
+Family may close the page, and always promises the confirmation email, which
+the page now names only when one is sent
+([Thank You page](../parishioner-portal/spec.md#review-and-submission)). So
+an Administrator whose campaign was created before that change reviews its
+Thank You text, edited or not, and drops what the page now shows itself (the
+editor's label says what that is) or resets it to the default text.
 
 Initial, reminder and confirmation templates, and report email subjects and
 introductions (report values, not templates; the retired daily and weekly
@@ -2080,7 +2143,8 @@ that browser editors write become paragraphs, `<b>`/`<i>` become
 `<strong>`/`<em>`, and markup-free text keeps blank-line paragraphs and line
 breaks; already-sanitized content is unchanged. The visual editor starts new
 paragraphs as `<p>`, Shift+Enter inserts a line break (`<br>`) on every
-platform, and the editor keeps the line breaks of pasted plain text. While the
+platform, and the editor keeps the line breaks of pasted plain text; its tools
+are [the content editor's](../admin-portal/spec.md#the-content-editor). While the
 Admin edits the HTML source, the visual editor stays visible: after a short
 pause the source is sent to the server's sanitizer, and the editor is redrawn
 only from the sanitized result (never from the raw source), dimmed and
@@ -2091,9 +2155,9 @@ plain text. Generated
 plain text separates paragraphs with a blank line, starts list items with a
 hyphen (or a number), writes each link as `label: URL`, and drops lines that
 hold only spaces or tabs (such as those left by indented HTML source). While
-"Generate plain text from HTML" is checked, the editor shows the server's
-generated plain text read-only; editing it (or "Edit plain text") unchecks
-the box and keeps the text, a saved revision whose plain text was edited
+"Make the plain text from the email text" is checked, the editor shows the
+server's generated plain text read-only; editing it (or, on New and Edit
+scheduled email, "Edit plain text") unchecks the box and keeps the text, a saved revision whose plain text was edited
 opens unchecked, and the server refuses typed plain text that differs from
 the generated text while the box is checked instead of silently dropping it. Previews and
 setup email tests fill Family placeholders with realistic but plainly
@@ -2670,12 +2734,33 @@ required for this review. Missing/expired or mismatched baseline references
 cannot be accepted; they require a fresh authorized form instead. Loading the
 form again in the same session replaces the session's earlier open baseline,
 and a deploy that changes the form schema or projection version invalidates
-it. A release that changes what the form's definition takes from the code, such
-as a field's label, choices or whether it is required, therefore raises the
-projection version; without that, an open form's stored digests cannot be
-rebuilt and its submission fails. After such a refusal the tab fetches a fresh
-authorized form itself and follows the same review path, so its unsaved edits
-survive.
+it. After such a refusal the tab fetches a fresh authorized form itself and
+follows the same review path, so its unsaved edits survive.
+
+A form whose definition has changed under it is out of date in the same way,
+even when the release did not raise the projection version
+([#3265](https://github.com/epiphany40223/parishkit/issues/3265)). The
+definition digest covers what the form takes from the code (the telephone
+library's version, the version of the comparison rules, and each field's label,
+choices, limit and whether it is required) as well as the campaign's
+configuration, so a release that only upgrades that library changes it. Submit
+rebuilds the form's inputs from its own retained snapshot and configuration and
+compares both stored digests. The projection digest includes the definition
+digest, so a real change of definition moves both: Submit answers 409
+`reload_required`, stores nothing, and leaves the baseline open until the fresh
+form replaces it. Retained inputs the new release can no longer read are out of
+date too.
+
+A release that reads or compares values differently under an unchanged
+definition must still raise a version: the comparison version, which is part of
+the definition, for a comparison rule, and the projection version for anything
+else. A unit test pins the projection of fixed inputs to both versions. One
+digest that differs alone is a fault, either in the stored baseline or in a
+release that raised neither version, and stays an internal error that stores
+nothing.
+
+A response accepted before the upgrade is not affected: its session ended with
+it, so a retry gets the signed-out answer, not a reload.
 
 Under the shared source-promotion and Family submission locks, repeat the
 effective-version comparison, relevant-source comparison, complete validation,
@@ -2943,9 +3028,11 @@ through the
 [Financial stewardship detail](../reports/spec.md#financial-stewardship-detail)
 report, and Ministry rosters through the
 [Ministry follow-up](../admin-portal/spec.md#follow-up-workflows) requests.
-Family home and mailing addresses are not written until a verified
-ParishSoft address read exists, since without one publication can neither
-detect a conflict nor confirm the write; until then they are worked by
+Family home and mailing addresses are not written: no read returns the
+mailing address, and the one it returns, the primary address, is always the
+Home address
+([Family addresses](../review-pipeline/spec.md#family-addresses)), so
+publication could not confirm a mailing write; they are worked by
 hand. Every entity written records an audit event naming the fields, never
 their values: the event's subject is the attempt's outcome row, whose
 immutable plan rows name the fields. In Testing mode publication stops after preflight and writes

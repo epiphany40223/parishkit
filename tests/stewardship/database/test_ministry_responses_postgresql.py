@@ -19,24 +19,16 @@ from .response_builders import (
     answers_for,
     configure,
     load_form,
-    login,
     ministry_source,
     post,
     respond,
+    revisit,
     start,
 )
 from .role_grants import web_login
 from .source_builders import prepare, promote
 
 pytestmark = pytest.mark.django_db(transaction=True)
-
-
-def revisit(harness):
-    """Use the still-valid campaign credential for a new authenticated session."""
-    harness.client, result = login(harness.code)
-    assert result.status_code == 302
-    harness.request = result.wsgi_request
-    return load_form(harness)
 
 
 @pytest.mark.parametrize("census", [True, False])

@@ -205,6 +205,7 @@ from .send_history_components import components as send_history_components
 from .send_progress_components import components as send_progress_components
 from .settings_components import POSTS as SETTINGS_POSTS
 from .settings_components import components as settings_components
+from .settings_components import share_preview_words
 from .setup_back_path_components import components as setup_back_path_components
 from .setup_backup_components import POSTS as SETUP_BACKUP_POSTS
 from .setup_backup_components import components as setup_backup_components
@@ -1208,6 +1209,7 @@ def component_responses():
                 "items": [
                     {
                         "id": uuid4(),
+                        "state": "accepted",
                         "label": "Delivered",
                         "created_at": NOW,
                         "current": True,
@@ -1237,6 +1239,7 @@ def component_responses():
                 "items": [
                     {
                         "id": uuid4(),
+                        "state": "delivery_unknown",
                         "label": "Not sure it arrived",
                         "created_at": NOW,
                         "current": False,
@@ -1266,7 +1269,8 @@ def component_responses():
                 "items": [
                     {
                         "id": uuid4(),
-                        "label": "Still sending (queued)",
+                        "state": "queued",
+                        "label": "Still sending",
                         "created_at": NOW,
                         "current": True,
                     }
@@ -1615,8 +1619,8 @@ def component_responses():
                 ),
             )
         ),
-        # Check waits for a DUID; a review over the allowance shows Send
-        # unavailable with its reason (#563).
+        # Two chosen Families over the allowance: Send is unavailable with
+        # its reason (#563, UI-R-013).
         (
             "/family-tests-check",
             "campaign-mail-families",
@@ -1628,11 +1632,19 @@ def component_responses():
                 "testing_recipient": "testing@example.org",
                 "epoch_ready": True,
                 "links_ready": True,
+                "limit": 10,
                 "available": 1,
                 "form": FamilyTestForm(),
                 "families": [
-                    {"name": "Sample Family", "duid": 1234, "label": "Eligible"},
-                    {"name": "Other Family", "duid": 5678, "label": "Eligible"},
+                    {
+                        "name": name,
+                        "called": name,
+                        "duid": duid,
+                        "eligible": True,
+                        "label": "Ready",
+                        "remove": f"Remove {name}",
+                    }
+                    for name, duid in (("Sample Family", 1234), ("Other", 5678))
                 ],
                 "confirm": True,
                 "sendable": False,
@@ -2009,6 +2021,7 @@ def component_responses():
                 "formset": ShareOptions(
                     prefix="options", previous=default_share_options()
                 ),
+                "preview_words": share_preview_words(),
             },
         ),
         (
@@ -2462,6 +2475,8 @@ def component_responses():
         ("report-v1.js", "application/javascript"),
         ("users-v2.js", "application/javascript"),
         ("report-email-editor-v1.js", "application/javascript"),
+        ("content-editor-v1.js", "application/javascript"),
+        ("content-editor-v1.css", "text/css"),
         ("phone-v1.js", "application/javascript"),
         ("live-status-v1.js", "application/javascript"),
         ("system-health-v1.js", "application/javascript"),
@@ -2474,6 +2489,8 @@ def component_responses():
         ("session-v1.css", "text/css"),
         ("setup-v1.css", "text/css"),
         ("help-centre-v1.js", "application/javascript"),
+        ("share-options-v1.js", "application/javascript"),
+        ("share-preview-v1.js", "application/javascript"),
         ("stepper-v1.css", "text/css"),
         ("select-arrow-v1.svg", "image/svg+xml"),
         ("select-arrow-dark-v1.svg", "image/svg+xml"),
@@ -2508,6 +2525,9 @@ def component_responses():
         # loads (#3196), and the classic bridge imports.
         ("help.css", "text/css"),
         ("help.js", "application/javascript"),
+        # Drag to reorder, which Share options loads (#2995, UI-R-019).
+        ("reorder.css", "text/css"),
+        ("reorder.js", "application/javascript"),
     ):
         asset = f"parishkit/{filename}"
         responses[f"/static/{asset}"] = (kind, shipped(asset))

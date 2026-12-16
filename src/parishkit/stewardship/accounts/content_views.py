@@ -203,12 +203,14 @@ def campaign_email_usage(configuration, campaign_id):
 
 
 def removal_reason(configuration, campaign, previous, note):
-    """Why the editor's "Remove this selected content" can't be used, or None.
+    """Why the editor's Delete this email or Remove this page's text can't be
+    used, or None.
 
     The server would refuse it (#563): with nothing saved in the slot there
     is nothing to remove, and an email a mail schedule still sends can't be
-    removed until that schedule sends another (revision_patch). The editor
-    shows the box disabled with this reason instead of refusing afterwards.
+    deleted until that schedule sends another (revision_patch). The editor
+    shows the button unavailable with this reason instead of refusing
+    afterwards.
     A retired receipt closing note (``note``) is saved text the removal
     takes away, so it counts as something to remove.
     """
@@ -221,7 +223,7 @@ def removal_reason(configuration, campaign, previous, note):
         return None
     return _(
         "Scheduled mail still sends this email (%(names)s), so it can't be "
-        "removed. Choose another email for them under Dates and mail "
+        "deleted. Choose another email for them under Dates and mail "
         "schedules first."
     ) % {"names": ", ".join(str(name) for name in names)}
 
@@ -465,6 +467,7 @@ def _page(
     summary=False,
     keep=None,
     save_focus="",
+    remove_unavailable=None,
 ):
     """Never insert rejected user HTML into the visual editor without sanitizing it.
 
@@ -487,7 +490,8 @@ def _page(
     shown as it is has something to save. ``save_focus`` is the element
     Pages and emails focuses after Save and go back (the page's row, or the
     email's mail type heading, since a saved email is a new revision with a
-    row of its own).
+    row of its own). ``remove_unavailable`` is why Delete this email or Remove
+    this page's text can't be used now (removal_reason), or None.
     """
     change_gate = not (form.is_bound or started or folded or stale is not None)
     try:
@@ -519,6 +523,9 @@ def _page(
             "change_gate": change_gate,
             "keep_item": keep and change_gate and {"item": keep[0], "focus": keep[1]},
             "save_focus": save_focus,
+            # A refused form's page is only read for its errors.
+            "removable": status == 200,
+            "remove_unavailable": remove_unavailable,
             # Post to the clean path: a "?start=default" GET must not carry its
             # query into the POST, which accepts no query parameters.
             "post_url": request.path,
@@ -564,9 +571,16 @@ def _shows_banner(campaign, kind, slot):
 
 
 def _banner_patch(campaign, form, slot):
-    """The campaign update for a changed "show the banner" choice, if any."""
+    """The campaign update for a changed "show the banner" choice, if any.
+
+    A removal posts only itself, so it never changes the choice.
+    """
     current = _shows_banner(campaign, form.kind, slot)
-    if current is None or form.cleaned_data.get("show_banner") == current:
+    if (
+        current is None
+        or form.cleaned_data.get("clear")
+        or form.cleaned_data.get("show_banner") == current
+    ):
         return []
     artwork = dict(campaign.active_configuration.values.get("artwork", {}))
     hidden = set(artwork.get("hide_banner", []))
@@ -681,6 +695,8 @@ def review_change(
         campaign_values = campaign.active_configuration.values
         # "Before" is today's receipt, including any retired closing note;
         # "after" has none, because this request folds it into the email.
+        # Both are drawn in the review only, so their Family values are
+        # marked (#3227 D19); nothing compares the two.
         before = sample_render(
             previous["values"] if previous else None,
             parish=parish,
@@ -688,6 +704,7 @@ def review_change(
             banner=sample_banner(campaign_values, slot) if form.kind == "email" else "",
             confirmation=confirmation,
             receipt_block=confirmation_block(base.document(), campaign.pk),
+            mark=True,
         )
         # The proposed sample follows the checkbox being previewed (#248).
         after = sample_render(
@@ -695,11 +712,14 @@ def review_change(
             parish=parish,
             campaign=campaign_values,
             banner=sample_banner(
-                campaign_values, slot, show=form.cleaned_data.get("show_banner")
+                campaign_values,
+                slot,
+                show=None if values is None else form.cleaned_data.get("show_banner"),
             )
             if form.kind == "email"
             else "",
             confirmation=confirmation,
+            mark=True,
         )
         token = sign_preview(
             actor=actor,
@@ -730,6 +750,13 @@ def review_change(
     return {
         "before": before,
         "after": after,
+        # One legend above both samples (content-review.html), for every
+        # kind of mark either holds (#3227 D19).
+        "legend": frozenset().union(
+            *((sample or {}).get("marks", ()) for sample in (before, after))
+        ),
+        "legend_email": form.kind == "email",
+        "removing": values is None,
         # Said once above both samples (content-review.html, #3261).
         "counts_now": counts_now(previous["values"] if previous else None, values),
         "affected": upcoming,
@@ -759,12 +786,14 @@ def _preview(
     Preview changes' answer is the review dialog's fragment
     (``content-review.html``, #750): a fictional sample of the current and
     proposed content, the schedules the new text switches, and the signed
-    preview that the dialog's Apply posts back here (``confirm``). A
+    preview that the dialog's Apply posts back here (``confirm``). Delete this
+    email and Remove this page's text get theirs (#3268,
+    ``content-remove-review.html``): what goes, and what is left. A
     refusal of the values is this page again (status 400, with its error
     summary), so it stays on the form. A stale page, an unchanged request
     (the page's change gate keeps it out of reach) and removing an email a
-    schedule still sends (the Remove box is unavailable then, so only a
-    race reaches it) are refusals the dialog shows.
+    schedule still sends (the button is unavailable then, so only a race
+    reaches it) are refusals the dialog shows.
 
     ``note`` is a retired receipt closing note that the confirmation email
     editor showed folded into the body (receipt_note); the same request
@@ -797,11 +826,16 @@ def _preview(
         return result
     return render(
         request,
-        "stewardship/content-review.html",
+        "stewardship/content-remove-review.html"
+        if result["removing"]
+        else "stewardship/content-review.html",
         {
             "label": label,
             "before": result["before"],
             "after": result["after"],
+            "legend": result["legend"],
+            "legend_email": result["legend_email"],
+            "email": result["legend_email"],
             "counts_now": result["counts_now"],
             "affected": result["affected"],
             "already_sent": result["already_sent"],
@@ -983,9 +1017,6 @@ def content_settings(request, campaign_id, kind=None, slot=None, revision_id=Non
                     slot=slot,
                     initial=initial,
                     banner=_shows_banner(campaign, kind, slot),
-                    clear_unavailable=removal_reason(
-                        configuration, campaign, previous, note
-                    ),
                 )
                 # The same plain-language field help the setup wizard shows;
                 # long help opens from an "i" beside the label.
@@ -1021,6 +1052,9 @@ def content_settings(request, campaign_id, kind=None, slot=None, revision_id=Non
                         stale=None if start else stale_markup(shown),
                         folded=note is not None,
                         keep=_keep(kind, slot, previous, note),
+                        remove_unavailable=removal_reason(
+                            configuration, campaign, previous, note
+                        ),
                         save_focus=f"content-page-{slot}"
                         if kind == "page"
                         else f"email-{slot}-title",
@@ -1090,7 +1124,7 @@ def plain_text_preview(request):
 
     One response serves both live previews in the content editors (setup and
     campaign): the sanitized HTML the visual editor redraws from, the plain
-    text shown read-only while "Generate plain text from HTML" is checked, and
+    text shown read-only while it is made from the email text, and
     a plain-language list of markup the sanitizer removed. The browser never
     renders the raw source itself. Only the HTML field (and the CSRF token)
     is accepted, from a currently authorized Administrator, and the read-only

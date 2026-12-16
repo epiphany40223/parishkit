@@ -200,7 +200,7 @@ def test_a_refused_editor_save_stays_with_its_summary(page, component_origin):
     save.click()
     summary = page.locator("[data-error-summary]")
     visible(summary)
-    assert "documented placeholders" in summary.inner_text()
+    assert "{{ unknown }}, after" in summary.inner_text()
     assert page.url == component_origin + EDITOR_DIRECT
     assert page.locator("dialog[open]").count() == 0
     editor = page.locator("[data-content-editor]")

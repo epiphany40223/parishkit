@@ -24,6 +24,8 @@ value. A Testing form is drawn this way from its own rehearsal's items
 (#3151).
 """
 
+from dataclasses import replace
+
 from parishkit.stewardship.pipeline import (
     Shown,
     Stream,
@@ -34,10 +36,12 @@ from parishkit.stewardship.pipeline import (
 from .census import FAMILY_FIELDS
 from .comparison import ValueKind, canonical_value
 from .effective import CLOSED_EXECUTIONS
+from .home_address import counted_value, mailing_answers
 from .member_census import MEMBER_FIELDS
 from .member_requests import REQUEST_FIELDS
 from .merge import EffectiveValue, KnownValue, MergeState
 from .models import CensusAddition, ProposalReview, ProposedChange
+from .taken_back import NO_REPORT, takes_report_back
 
 CENSUS = Stream.CENSUS.value
 MINISTRY = Stream.MINISTRY.value
@@ -55,12 +59,13 @@ KINDS = {
     ("proposed_member", "new_member"): ValueKind.MEMBER,
 }
 # The fields a census change the parish added (#1710) is drawn in on the
-# reviewed form (#2008): a Member's ordinary fields and the Family's
-# addresses, every field census Add offers but a death date, which the form
-# presents only inside a deceased request.
+# reviewed form (#2008): a Member's ordinary fields and the Family's home
+# address, every field census Add offers but a death date, which the form
+# presents only inside a deceased request. Not the mailing address, which
+# the form no longer shows (#3274): an addition of one made before stands by
+# itself, whatever the Family submits.
 PARISH_FIELDS = frozenset(
-    {("member", field.name) for field in MEMBER_FIELDS}
-    | {("family", "home_address"), ("family", "mailing_address")}
+    {("member", field.name) for field in MEMBER_FIELDS} | {("family", "home_address")}
 )
 # A census answer the response does not give (a field it does not present,
 # a proposed Member it no longer lists), told apart from a known null.
@@ -131,7 +136,10 @@ def census_entries(inputs, prior, family=None):
     and report-only changes record none (the form shows the plain baseline).
     A refresh check places a final change, as the Census changes page does.
     An Ignored item shows the baseline where the form shows it as an answer
-    (a Member's field, request or New Member), else the Family's own answer.
+    (a Member's field, request or New Member, or the home address or email
+    opt-out ParishSoft has, #3257, #3273), else the Family's own answer.
+    So does a change that took an entered report back (#3292): the Member as
+    ParishSoft has them, and no New Member.
     With ``family`` (the ``FamilyCampaign``), a field with a standing change
     the parish added has one more entry (``parish_entries``).
     """
@@ -187,12 +195,14 @@ def census_entries(inputs, prior, family=None):
             (row.entity_kind, row.entity_key, row.field), KnownValue(False)
         )
         showable = row.entity_kind == "proposed_member" or (
-            row.entity_kind == "member" and source.available
+            row.entity_kind in {"member", "family"} and source.available
         )
         found = shown_value(Stream.CENSUS, placement, baseline_shown=showable)
         if found is None:
             continue
         shown, decision = found.shown, None
+        if takes_report_back(row):
+            shown = Shown.BASELINE
         if shown is Shown.REVIEWER:
             review = edit_review(row)
             # A reviewer's value with no review row behind it cannot be read
@@ -226,15 +236,14 @@ def parish_entries(inputs, family, answered):
     presents: its open addition, else its newest Entered by hand one
     (``models.standing_additions``), which stands only while ParishSoft
     still has the value it had when the change was added (once that value
-    changes, the form shows ParishSoft's; a Family address, which the form
-    cannot read, keeps it). A field whose change in ``answered`` (each
-    field's change that is not Ignored, whatever its stage) is newer than
-    the addition, or still open, shows the Family's answer instead: the
-    later one, or one reopened under an addition before census Back to
-    review refused that (``census_resolution.covered_by_addition``), whose
-    shown item an unchanged submit would otherwise lose. ``version`` and
-    ``decision`` are null: an addition has no version a Family response
-    keeps or replaces.
+    changes, the form shows ParishSoft's). A field whose change in
+    ``answered`` (each field's change that is not Ignored, whatever its
+    stage) is newer than the addition, or still open, shows the Family's
+    answer instead: the later one, or one reopened under an addition before
+    census Back to review refused that
+    (``census_resolution.covered_by_addition``), whose shown item an
+    unchanged submit would otherwise lose. ``version`` and ``decision`` are
+    null: an addition has no version a Family response keeps or replaces.
     """
     from .models import standing_additions
 
@@ -381,13 +390,16 @@ def left_as_shown(entry, row, review, source, answer):
 
     An item the form did not show (``census_shown`` ``ABSENT``) is left as
     shown by an absent answer, or, for a Member's move or death request
-    shown as ParishSoft has the Member, by the baseline's own answer.
+    shown as ParishSoft has the Member, by the baseline's own answer. But a
+    death date the Family took back was drawn blank unless Staff ignored that
+    (``census_draw``), so a date, even ParishSoft's, is a new answer (#3292).
     """
     shown = census_shown(entry, row, review, source)
     kind = KINDS[census_key(entry)[0], entry["field"]]
     if shown is ABSENT:
         return answer is ABSENT or (
             entry["entity"] == "member"
+            and (row.decision == "ignored" or not takes_report_back(row))
             and source.available
             and same(kind, answer, source.value)
         )
@@ -402,7 +414,9 @@ def census_draw(field, entry, row, review):
     form, so its change and conflict markers are today's (none when
     Ignored); a reviewer's value, and a change the parish added (``row`` is
     then the ``CensusAddition``), is marked changed when it differs from
-    the baseline; a baseline is never marked.
+    the baseline; a baseline is never marked. A death date the Family took back
+    (#3292) is drawn blank, whatever ParishSoft has by now, unless Staff ignored
+    that and the date stands.
     """
     from .merge import PriorChange, merge_value
 
@@ -412,17 +426,43 @@ def census_draw(field, entry, row, review):
         # The Family's own answer, merged without the row's reviewer's value:
         # the entry showed the Family's answer, so the form never draws an
         # Edit recorded since (``effective_field`` would, once entered).
-        drawn = merge_value(
-            field.kind,
-            field.source,
-            PriorChange(
-                KnownValue(row.baseline_available, row.baseline_value),
-                row.submitted_value,
-            ),
+        if row.baseline_available and same(
+            field.kind, row.baseline_value, row.submitted_value
+        ):
+            # The Family took a value back to ParishSoft's (#2008, #3281). The
+            # merge reads such an answer as unchanged, so once a refresh reads
+            # the entered value it would draw that one over the Family's. An
+            # Ignored one is never marked, as below.
+            changed = row.decision != "ignored" and not (
+                field.source.available
+                and same(field.kind, field.source.value, row.submitted_value)
+            )
+            return EffectiveValue(
+                KnownValue(True, row.submitted_value),
+                MergeState.FAMILY_CHANGED if changed else MergeState.CURRENT,
+                changed,
+                False,
+            )
+        prior = PriorChange(
+            KnownValue(row.baseline_available, row.baseline_value),
+            row.submitted_value,
         )
+        drawn = merge_value(field.kind, field.source, prior)
+        if drawn.conflict and field.entity == "family":
+            # A Family field conflicts only where Staff's row does (#3257,
+            # #3273): not for an old value nobody knows, nor once ParishSoft
+            # holds a home address as Staff type it.
+            source = counted_value(
+                field.field,
+                field.source,
+                prior.baseline,
+                prior.submitted,
+                mailing_answers([row.submission_id]).get(row.submission_id),
+            )
+            drawn = merge_value(field.kind, source, prior)
         if row.decision == "ignored":
-            # An Ignored item shown as the Family's own answer (a Family
-            # address, the email opt-out) is never marked.
+            # An Ignored item shown as the Family's own answer (a field
+            # ParishSoft has no value for) is never marked.
             return EffectiveValue(drawn.value, MergeState.CURRENT, False, False)
         return drawn
     if entry["shown"] in (Shown.REVIEWER, Shown.PARISH):
@@ -436,6 +476,9 @@ def census_draw(field, entry, row, review):
             changed,
             False,
         )
+    if row is not None and takes_report_back(row) and row.decision != "ignored":
+        blank = KnownValue(True, NO_REPORT[field.entity, field.field])
+        return EffectiveValue(blank, MergeState.CURRENT, False, False)
     return merge_value(field.kind, field.source)
 
 
@@ -488,6 +531,57 @@ def census_fields(inputs, entries, additions=None):
             )
         )
     return tuple(result)
+
+
+def carried_mailing(validated, home):
+    """The mailing answer a census response stores, which no form asks for (#3274).
+
+    ``validated`` is the submit's ``BaselineValidation`` and ``home`` the
+    response's home address. Every stored response must have a mailing
+    address, and the database compares it with the changes in force as it
+    does any other answer. So it is the value the form would have drawn, what
+    a Family that left the field alone sent before: the earlier change the
+    form's shown items name, in the Family's own words or, once Staff edited
+    it, in theirs. That is rule 1 (left as shown), so the change keeps its
+    stage and decision and no row is made. With no such change it is blank.
+
+    The Family's previous *answer* would not do: it is not the value in force
+    once Staff edited the change, and would replace their accepted one with
+    a new change To review.
+
+    "Same as home" stays only while the two addresses still match, as the
+    database requires. A Family that moves keeps its earlier mailing change
+    as it was, which Staff see beside the new home address.
+    """
+    from .effective import census_submission, effective_field, proposal_index
+
+    (field,) = (
+        field
+        for field in validated.current.fields
+        if (field.entity, field.field) == ("family", "mailing_address")
+    )
+    identity = (field.entity, str(field.identity), field.field)
+    baseline, prior = validated.baseline, validated.prior_submission
+    if baseline.reviewed_view:
+        entries = [
+            entry
+            for entry in entries_of(baseline.shown_items, CENSUS)
+            if census_key(entry) == identity
+        ]
+        (drawn,) = census_fields(replace(validated.current, fields=(field,)), entries)
+    else:
+        drawn = effective_field(field, proposal_index(prior).get(identity))
+    mailing = drawn.effective.value.value
+    earlier = census_submission(prior)
+    return {
+        "mailing_address": mailing,
+        "mailing_same_as_home": bool(
+            earlier is not None
+            and earlier.answers["family"].get("mailing_same_as_home")
+            and home is not None
+            and same(field.kind, home, mailing)
+        ),
+    }
 
 
 def proposed_draw(entries):

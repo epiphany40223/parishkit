@@ -16,7 +16,15 @@
 # pull and docker compose pull ignore them, and the first CI run with this
 # script still reached Docker Hub for PostgreSQL and Valkey. So the runner's
 # daemon uses the classic store; nothing has been pulled yet when this runs.
+#
+# GitHub's hosted runners carry a Docker Hub login of their own. The client
+# sends it with every pull, to the mirror too, so when Docker Hub stopped
+# accepting it on 2026-12-16, both refused every pull (issue #3323). Nothing
+# here needs that login: every image is public. A login to another registry
+# (GHCR, for a release) is kept.
 set -euo pipefail
+
+docker logout
 
 config=/etc/docker/daemon.json
 mirror=https://mirror.gcr.io

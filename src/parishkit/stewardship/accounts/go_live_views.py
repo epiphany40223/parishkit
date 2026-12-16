@@ -43,6 +43,7 @@ from .activation_progress import control as links_control
 from .admin_caller import AdminCaller
 from .admin_editing import editable_configuration, principal
 from .authentication import runtime
+from .campaign_wizard import mail_test_words
 from .content_forms import sample_render
 from .content_models import ContentVersion
 from .go_live_check import remember_check
@@ -127,14 +128,17 @@ PROBLEMS = {
         "sent until fixed”: its Family code or link is only inside markup that "
         "sending removes."
     ),
-    # A test of unsaved text from a scheduled email's page (#446) counts as a
-    # test of the email it started from; any later save changes the
-    # configuration, so a new test is needed then.
+    # The test Go live needs is Preview and test email's sample test, never
+    # a chosen-Family test of real Families (#3227 D14, which worded it so
+    # a campaign leader picks the right one). A test of unsaved text from a
+    # scheduled email's page (#446) counts as a test of the email it started
+    # from; any later save changes the configuration, so a new test is
+    # needed then.
     "family_test_mail_required": _(
-        "Preview and successfully send a selected Family email "
-        "using the current configuration. A test of unsaved text sent from a "
-        "scheduled email counts as a test of the email it started from; "
-        "saving any change afterwards means sending a new test."
+        "Send a sample test of an invitation or reminder, after your last "
+        "change. Only the sample test counts; emails sent to real Families "
+        "while testing don't. A sample test sent from a scheduled email's "
+        "page counts too."
     ),
     "family_test_mail_pending": _("Wait for the pending Family email test to finish."),
     "campaign_closed": _("The campaign closing instant has passed. Review its dates."),
@@ -298,6 +302,9 @@ def _check_context(request, service, campaign_id):
             "preview": preview,
             "campaign": preview.campaign,
             "problems": _problems(preview),
+            # Campaign setup's Preview and test email line, by the rule the
+            # problems above use, so the two never disagree (#3227 D14).
+            "mail_test_summary": mail_test_words(preview.mail_test_id is not None),
             "counts": counts,
             "email_eligibility": Percentage(counts.email_eligible, counts.active),
             "no_email": Percentage(counts.no_eligible_email, counts.active),
@@ -356,8 +363,7 @@ def _problems(preview):
             links = [
                 (
                     reverse("admin:campaign_mail", args=[template]),
-                    _("Preview and send a test of “%(subject)s”")
-                    % {"subject": subject},
+                    _("Test “%(subject)s”") % {"subject": subject},
                 )
                 for template, subject in _family_emails(preview)
             ]

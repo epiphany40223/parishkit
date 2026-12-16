@@ -7,9 +7,10 @@ name: Sync release
 # tools/stewardship-ops/release_evidence.py with --product sync.
 #
 # Three ways in:
-# - a push of an annotated sync-vX.Y.Z tag (tools/release_tags.py's
-#   SYNC_TAG_PREFIX) on a commit of main whose src/parishkit/sync/version.py
-#   says X.Y.Z: the release. Pushing a tag needs a human's approval.
+# - a push of a sync-vX.Y.Z tag (tools/release_tags.py's SYNC_TAG_PREFIX)
+#   on a commit of main whose src/parishkit/sync/version.py says X.Y.Z: the
+#   release. release-please.yml pushes it when Sync's release pull request
+#   merges (#3241), which needs the Administrator's approval.
 # - a dispatch in dry-run mode (the default): every check, the build, the
 #   vulnerability gate, the SBOM and the smoke test, with no registry write,
 #   no signature and no GitHub Release. Its jobs hold no packages or
@@ -116,21 +117,25 @@ jobs:
           prefix="$(python -c 'import runpy; print(runpy.run_path("tools/release_tags.py")["SYNC_TAG_PREFIX"])')"
           if test "${GITHUB_EVENT_NAME}" = push; then
             mode=release
-            # actions/checkout re-fetches the tag as a lightweight one
-            # (actions/checkout#290); fetch the pushed tag object again.
+            # actions/checkout sets the tag to the pushed commit; fetch it
+            # again as it is now. Release Please makes lightweight tags, so
+            # the tag's type says nothing (#3241).
             git fetch --no-tags --force origin "+refs/tags/${GITHUB_REF_NAME}:refs/tags/${GITHUB_REF_NAME}"
-            if test "$(git cat-file -t "${GITHUB_REF_NAME}")" != tag; then
-              echo "::error::${GITHUB_REF_NAME} is not an annotated tag"; exit 1
-            fi
             if test "${GITHUB_REF_NAME}" != "${prefix}${version}"; then
-              echo "::error::${GITHUB_REF_NAME} does not match src/parishkit/sync/version.py (${version}); tag ${prefix}${version}"; exit 1
+              echo "::error::${GITHUB_REF_NAME} does not match src/parishkit/sync/version.py (${version})"; exit 1
+            fi
+            # version.py already named the first version before any release,
+            # so only the manifest shows that a release pull request merged.
+            released="$(python -c 'import json; print(json.load(open(".release-please-manifest.json"))["src/parishkit"])')"
+            if test "${released}" != "${version}"; then
+              echo "::error::.release-please-manifest.json records Sync ${released}, not ${version}; only merging a release pull request makes a release tag"; exit 1
             fi
             commit="$(git rev-list -n 1 "${GITHUB_REF_NAME}")"
             # The tag must still name the pushed commit, the one checked out
             # here: a moved tag would have every later job build and publish
             # files these checks never read.
             if test "${commit}" != "${GITHUB_SHA}" || test "$(git rev-parse HEAD)" != "${GITHUB_SHA}"; then
-              echo "::error::${GITHUB_REF_NAME} now names ${commit}, not the pushed ${GITHUB_SHA}; push a new tag"; exit 1
+              echo "::error::${GITHUB_REF_NAME} now names ${commit}, not the pushed ${GITHUB_SHA}; a release tag never moves, so release the next version"; exit 1
             fi
           else
             mode="${MODE}"
@@ -597,11 +602,16 @@ jobs:
               printf 'Warning: %s.\n' "${RECHECK_WARNING}"
             fi
           } > release-notes.md
-          if gh release view "${GITHUB_REF_NAME}" > /dev/null 2>&1; then
-            gh release edit "${GITHUB_REF_NAME}" --latest=false \
-              --title "Sync ${VERSION}" --notes-file release-notes.md
-          else
-            gh release create "${GITHUB_REF_NAME}" --latest=false --verify-tag \
-              --title "Sync ${VERSION}" --notes-file release-notes.md
+          # As release.yml: complete Release Please's draft, then publish it
+          # in one call. A published release is never changed, and no asset
+          # is ever replaced (host-tooling spec, HT-R-007 and P-23).
+          draft="$(gh release view "${GITHUB_REF_NAME}" --json isDraft --jq .isDraft)" || draft=missing
+          if test "${draft}" != true; then
+            echo "::error::${GITHUB_REF_NAME} has no draft release to publish (isDraft: ${draft}). If Release Please has not made it, run its workflow (gh workflow run release-please.yml), then re-run this job."
+            exit 1
           fi
-          gh release upload "${GITHUB_REF_NAME}" release.json --clobber
+          gh release view "${GITHUB_REF_NAME}" --json body --jq .body > notes.md
+          { echo; cat release-notes.md; } >> notes.md
+          gh release upload "${GITHUB_REF_NAME}" release.json
+          gh release edit "${GITHUB_REF_NAME}" --title "Sync ${VERSION}" \
+            --notes-file notes.md --draft=false --latest=false

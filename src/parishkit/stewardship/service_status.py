@@ -23,10 +23,9 @@ from threading import Lock
 from time import monotonic
 from uuid import uuid4
 
-from parishkit import __version__
-
 from . import debug_switch
 from .observability import Event, debug_logging_enabled, emit_failure
+from .version import VERSION
 
 # How often a process refreshes its record.
 REPORT_SECONDS = 60
@@ -169,7 +168,7 @@ class ServiceStatusReporter:
                     self.service,
                     self.process,
                     self.target,
-                    __version__,
+                    VERSION,
                     debug,
                     state,
                     seconds,

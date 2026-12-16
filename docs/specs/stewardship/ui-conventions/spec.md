@@ -495,6 +495,13 @@ button, still open the equivalent. The
 first user is
 [Campaign calendar editing](../admin-portal/spec.md#editing-from-the-calendar)
 ([#1521](https://github.com/epiphany40223/parishkit/issues/1521)).
+Dragging a row to put a list in order is the family's rule and shared code,
+[UI-R-019](../../ui-conventions/spec.md#controls-and-saving), on every Admin
+page; its users are
+[Share options](../admin-portal/spec.md#campaign-configuration)
+([#2995](https://github.com/epiphany40223/parishkit/issues/2995)) and the
+report email editor's [blocks](../report-emails/spec.md#blocks-field)
+([#3279](https://github.com/epiphany40223/parishkit/issues/3279)).
 
 A checkbox or radio button sits on the same line as its own label, the
 box or circle first and the words beside it, and any help or reason for
@@ -605,9 +612,16 @@ is the visual order (Back, action, Next), so Tab and screen readers meet
 them as they are drawn. Which line a slot uses depends only on the screen width,
 never on the step's labels, so every step of the flow looks the same.
 
-- **Family forms.** The action is Cancel and sign out, or Submit on the
-  final review. Next never wraps either; only the centered action may, when
-  its label is long (Submit with a long parish name). Where the full labels
+- **Family forms.** The action is Cancel and sign out. On the final review
+  Submit, the page's one primary button, takes Next's slot at the right
+  edge, where Next was on every step before it
+  ([UI-R-040](../../ui-conventions/spec.md#wizards),
+  [#3087](https://github.com/epiphany40223/parishkit/issues/3087)). Review
+  has no centered action, so Back to edit keeps only its own width and
+  Submit has the rest of the row, never crowding Back. Next never wraps
+  either; only the centered Cancel and sign out and Review's Submit may,
+  the latter when its label is long (a long parish name).
+  Where the full labels
   do not fit on one line (a phone), the row still stays one line: each long
   label shows a short form with tighter spacing, and keeps its full label
   (Back to edit, Cancel and sign out, Submit to the parish) as its
@@ -625,7 +639,7 @@ never on the step's labels, so every step of the flow looks the same.
   page shorter than the screen it sits at the screen's bottom edge, not
   right under the content, and on a longer page it stays there while the
   Family scrolls, to the page's end (on Review, the page's own Cancel and
-  sign out sits just above the row)
+  sign out, a quiet link, ends the content above the row)
   ([#2063](https://github.com/epiphany40223/parishkit/issues/2063)). The
   row never covers content: the page grows to fill the screen, and a
   focused field scrolls clear of the row. The session-ending warning that
@@ -655,8 +669,8 @@ never on the step's labels, so every step of the flow looks the same.
   same three slots, both above and below the page's content
   ([wizard navigation](../review-pipeline/spec.md#wizard-navigation)).
   The row stays one line at every width, unlike the Admin wizards' (a
-  Finish on a line of its own would make the last page's row, whose
-  Finish is in Next's slot, a line shorter). On a phone the buttons keep
+  Finish on a line of its own would make the last page's row, whose Next
+  slot is empty and Finish stays in the middle, a line shorter). On a phone the buttons keep
   their full labels and tap height with a smaller inline padding and gap,
   so all three fit at 320 px with the side slots sharing the free space
   equally; a side slot still never gets narrower than its label, so with
@@ -927,11 +941,13 @@ never scrolls to show it (Administrator, pk-local review of
   whose heading takes focus, and lists the state and recipient lines,
   history, forms and bounce panel to replace too. An export's Retry and
   Cancel swap its status panel and hand focus to the panel's heading.
-  Preview and test email's Send this test email posts in place too: its
-  notices and form are one region and Recent test results another, whose
-  heading takes focus. The list updates by itself while a test is on its
-  way, and once the test settles a quiet follow-up re-reads only the
-  form's region, so Send, the acknowledgement and a fresh preview come
+  Preview and test email's Send sample test posts in place too: its
+  notices, form and status line are one region and Sample tests sent
+  another, whose heading takes focus. The list updates by itself while a
+  test is on its way, and once the test settles a quiet follow-up re-reads
+  only the form's region and the go-live badge's
+  ([#3227](https://github.com/epiphany40223/parishkit/issues/3227)), so
+  Send, the acknowledgement, a fresh preview and Done for go-live come
   back without moving focus; the page has no manual refresh link. In
   Campaign setup the follow-up also re-reads the stepper and its action
   row, so the first accepted test marks the step completed and shows
@@ -1037,10 +1053,15 @@ never scrolls to show it (Administrator, pk-local review of
   does the reader leaving the page, even for a download; a read that
   fails within 10 seconds of the reader starting to leave never falls
   back, however slow their navigation. So it never undoes a newer choice
-  or takes over the reader's own navigation. On Send to chosen
-  Families, Check these Families and Send (**Send N Family tests**) act in place.
-  That page's recent tests update by themselves only inside their status region, so
-  Family DUIDs typed but not yet checked are kept, and after
+  or takes over the reader's own navigation. On Try this email as real
+  Families, Add and Remove check the chosen Families quietly, redrawing only
+  the list, its count and Send, so the Add a Family search, its open results
+  and focus stay (results listing only the Family just added then
+  [close](../admin-portal/spec.md#production-transition)); Send (**Send N
+  test emails**) and Try more Families act in place too
+  ([#3227](https://github.com/epiphany40223/parishkit/issues/3227)).
+  That page's tests update by themselves only inside their status region, so
+  a search being typed is kept, and after
   Send the requested notice takes focus. A file upload is
   sent in place as the multipart body a native submission sends: on
   [Hosted files](../hosted-files/spec.md#admin-page), Upload follows its
@@ -1067,7 +1088,9 @@ never scrolls to show it (Administrator, pk-local review of
   again as the page's own was (dates, selections, copy buttons, charts, and
   a form's conditional fields and its
   [complete-before-submit](#prerequisite-gates) gate), and a
-  `parishkit:swap` event on it lets any other script do the same. A page
+  `parishkit:swap` event on it lets any other script do the same. A refusal
+  shown in place sends a `parishkit:refused` event with its reason from the
+  form, for a page script that posted the form itself. A page
   that watches background work (`live-status-v1.js`) stops watching a
   status region an in-place refresh replaced, and watches the fresh one
   while it is still pending, so a Dismiss or an action that brings back work
@@ -1126,8 +1149,8 @@ never scrolls to show it (Administrator, pk-local review of
   the anchoring itself, since a notice that appears above the reader, such
   as the delivery warning, would otherwise push the page down.
   Share options' form, a region of its own, is redrawn after Apply with the
-  applied list and a fresh blank row, which is then the saved list its Save
-  compares with ("Change an option to save it.").
+  applied list, which is then the saved list its Save compares with ("Change
+  an option to save it.").
 - **Selection tables keep their ticks (#750).** Ministries once reviewed an
   activity change of its row selection in place; it lists the catalog and
   changes nothing now (#1267), so no page reviews a table selection in
@@ -1742,10 +1765,12 @@ shown unavailable, named by that visible reason (`aria-describedby`), rather
 than left enabled or left out (#563). This covers Save and continue on a
 setup credential step while an earlier step is not done, Finish setup while
 setup is not ready, and Send on a campaign test email while a test is on its
-way. On Send to chosen Families, Send is unavailable with the first reason
-the reviewed Families cannot be sent: test codes not ready, campaign work in
-progress, a Family that cannot be sent a test, or more Families than the
-remaining allowance. Check these Families waits for a DUID. On the Off-site backups page,
+way. On Try this email as real Families, Send is unavailable with the first
+reason the chosen Families cannot be sent: test codes not ready, campaign
+work in progress, no Family chosen yet, a Family that can't be tried, or more
+Families than the remaining allowance; while an Add's or Remove's check is on
+its way it waits too, described by the Add status line's "Checking …", so it
+never sends an older list. On the Off-site backups page,
 Test access is unavailable until Google Workspace mail is set up, since the
 check signs in as its mailbox user, and in the local environment whenever
 it does not reach Google Drive (without a mail redirect, or under the fake
@@ -1982,7 +2007,12 @@ compared as the server compares them (#1569): every box whose value another
 enabled box has is marked at its own reserved line with the server's words,
 a new mark after a pause in typing or at once when the box is left, and the
 form's button waits with those words while any repeat stands; a mark goes
-from every box at once when the repeat is resolved. A rule only the server
+from every box at once when the repeat is resolved. A text whose paste a
+browser would cut short without a word, such as those labels, is not cut: past
+its `maxlength` it is marked with the server's words (`data-limit-message`),
+counted as the server counts it. A refusal of a placeholder names the word
+that is wrong, on both sides (`FieldRule.unknown`,
+[#2995](https://github.com/epiphany40223/parishkit/issues/2995)). A rule only the server
 can decide stays the server's,
 shown at the field after Save: a mail schedule's send date, typed in the
 browser's time zone and judged on the campaign's days
@@ -2732,19 +2762,20 @@ Recorded exception: the hidden Advanced panel of an editor with
 [Basic and Advanced modes](#basic-and-advanced-modes) is still sent, with
 the rules that section gives (#1121).
 
-A Share options row ticked Delete greys its label, free-text box and order
-in place (`data-enabled-when` on the row's own Delete box), so the rows below
-never move; a redrawn form shows a deleted row's saved values, still greyed,
-and unticking Delete gives them back (#563).
+A deleted Share options row stays in its place until Save, its fields greyed
+and struck through (`data-enabled-when` on the row's own hidden Delete box,
+which its **Delete** and **Undo** button ticks), so the rows below never
+move; a redrawn form shows a deleted row's saved values, still greyed, and
+Undo gives them back (#563,
+[#2995](https://github.com/epiphany40223/parishkit/issues/2995)). A new row
+with nothing in it has nothing to give back, so it goes at once.
 
-In the Pages and emails editor, ticking "Remove this selected content" greys
-the email subject, the HTML source, "Generate plain text from HTML" and the
-plain text in place (`data-enabled-when` on the Remove box), and the visual
-editor and its formatting buttons stop accepting edits, so nothing moves and
-none of the text is sent; the subject is required only while the box is
-unticked, and the server reads it the same way. The campaign banner box
-stays available, so a removal never changes the banner choice by leaving it
-out (#563, #750).
+The Pages and emails editor greyed its fields while a "Remove this selected
+content" box was ticked (#563, #750). Since
+[#3268](https://github.com/epiphany40223/parishkit/issues/3268) a removal is a
+button with a form of its own
+([the content editor](../admin-portal/spec.md#the-content-editor)), so nothing
+is greyed for it.
 
 ### Binary choices
 
@@ -2770,7 +2801,11 @@ Testing rehearsal.
   [Families counted](#population-of-report-figures), the
   [Campaign calendar](../admin-portal/spec.md#campaign-calendar)'s
   Show (Upcoming emails | Include past emails), above Every email by date,
-  and its View (Month | Week, #1808), before its Previous and Next.
+  and its View (Month | Week, #1808), before its Previous and Next. The
+  household of Share options' What Families will see
+  ([#2995](https://github.com/epiphany40223/parishkit/issues/2995)) picks
+  words in a picture, not a view of the page, so its segments are buttons
+  (`aria-pressed`) and the address keeps no record of it.
 - **Links.** Each segment is a link to the page's own address with that
   choice (`a[data-in-place]`, marked `aria-current="page"` when chosen), so
   each view has a real address that a reload or bookmark keeps. The link
@@ -3217,6 +3252,12 @@ the reason in its tip, never a line under it or a line for its section;
 the page shows each setting once, in the same place whatever can change.
 First use: [Campaign settings](../admin-portal/spec.md#campaign-settings-page)
 for a live or locked campaign (#1119).
+Exception: where every row of an editable table would repeat the same tip on
+each field, the page's one notice gives the reason and describes each locked
+control, with no tips:
+[Share options](../admin-portal/spec.md#campaign-configuration) on a locked
+campaign ([#2995](https://github.com/epiphany40223/parishkit/issues/2995)),
+from the mock-up the Administrator took as the reference on 2026-12-15.
 
 ### Choices that fill a form
 
@@ -4344,7 +4385,14 @@ The portal and the emails share one visual style
   notice-error`) says something failed or was refused; an information
   notice (`notice notice-info`) is neutral, with nothing to beware of, such
   as confirming what the reader just did. Testing and sample notices are
-  warnings, as the email notice is. A refusal is a warning only when
+  warnings, as the email notice is
+  ([#2999](https://github.com/epiphany40223/parishkit/issues/2999)), with
+  one exception: Preview and test email explains where its tests go in one
+  information notice, "Tests come to you, never to Families", since
+  nothing in it is a caution (Administrator, 2026-12-15,
+  [#3227](https://github.com/epiphany40223/parishkit/issues/3227) D3;
+  [UI-R-024](../../ui-conventions/spec.md#buttons-and-status) keeps the
+  warning look for cautions). A refusal is a warning only when
   waiting clears it
   ([UI-R-025](../../ui-conventions/spec.md#buttons-and-status)).
   All three share one shape and the ink
@@ -5909,7 +5957,11 @@ inventory on #879 lists.
   review", [decision toggles](#decision-toggles)), and a
   guard checks every review worklist tooltip (R38). The
   icons are drawn inline, so they need no request and stay inside the
-  content security policy. A destructive action with another name uses its
+  content security policy. An action that removes its row draws Delete's
+  trash can whatever its word
+  ([UI-R-032](../../ui-conventions/spec.md#tables)), as Remove does on
+  [Try this email as real Families](../admin-portal/spec.md#production-transition)
+  and on Past campaigns. A destructive action that ends something else uses its
   own word and icon in Delete's place and works the same way; so far only
   Revoke ("Revoke nightly export") on Automation access. An action that
   records rather than removes, and that the row's other action undoes, also

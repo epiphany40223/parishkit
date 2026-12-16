@@ -758,6 +758,18 @@ FROZEN = {
     "0241_commitment_overlap.sql": (
         "ade4e5dd7451d521fed275167ca15c1e0755406da191948471af6f5a345a5e46"
     ),
+    "0242_home_address_prefill.sql": (
+        "0ccc3ff87496bb4285539ce5f1424d68d4ea2fad191dd9af2b21e8ccfe7eb891"
+    ),
+    "0243_email_opt_out_prefill.sql": (
+        "880d692bb7bc1ada88deb77eb5d5baaa4a25f7aca04ec87e9a3856db70fe9c8a"
+    ),
+    "0244_census_taken_back.sql": (
+        "d0a496c1c9c09b75ef361dec5b62acb11285b3a13ecb2f0f4c84cb507e191466"
+    ),
+    "0245_census_reports_taken_back.sql": (
+        "4017b512df28117b11fd825fbbe491278fac87052182f6a3b8dd37b55e1f61ba"
+    ),
 }
 
 

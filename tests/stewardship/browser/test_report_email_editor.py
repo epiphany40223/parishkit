@@ -2,8 +2,8 @@
 
 The editor fits a 320 px phone without a page scroll, in light and dark,
 with no accessibility violation. Its recipients picker adds users, groups
-and outside addresses as chips; its Blocks list adds, moves and removes
-blocks in place, keeping their order in the posted fields; Sends, As of
+and outside addresses as chips; its Blocks list is test_report_email_blocks.py's
+(#3279), apart from its blocks' own options; Sends, As of
 and Frequency are segmented pairs, and Basic's Weekly writes the Advanced
 rule; a listed user's own address adds that user; the line saying the
 days are the campaign's shows only where the browser's zone differs; and
@@ -112,39 +112,6 @@ def test_the_picker_adds_groups_users_and_outside_addresses(page, component_orig
     visible(page.get_by_text("That recipient is chosen already."))
     page.get_by_role("button", name="Remove All Staff (group, 1 person now)").click()
     assert posted(page, "recipient") == ["address:council@example.org"]
-
-
-def test_blocks_are_added_moved_and_removed_in_place(page, component_origin):
-    """The posted block order follows the list; focus stays on the control."""
-    page.goto(component_origin + EDIT)
-    assert posted(page, "block") == ["additional_information", "response_funnel"]
-    page.get_by_label("Add a block").select_option("campaign_totals")
-    page.get_by_role("button", name="Add", exact=True).last.click()
-    assert posted(page, "block") == [
-        "additional_information",
-        "response_funnel",
-        "campaign_totals",
-    ]
-    up = page.get_by_role("button", name="Move Campaign totals up")
-    up.click()
-    assert posted(page, "block")[1] == "campaign_totals"
-    assert page.evaluate("document.activeElement.textContent.trim()") == "Move up"
-    page.get_by_role("button", name="Remove Response funnel").click()
-    assert posted(page, "block") == ["additional_information", "campaign_totals"]
-    first = page.get_by_role(
-        "button", name="Move Open additional information requests up"
-    )
-    if first.count():
-        assert first.get_attribute("aria-disabled") == "true"
-    # A saved block removed can be added again: every block has its row to
-    # copy, the saved ones too (#2779).
-    page.get_by_label("Add a block").select_option("response_funnel")
-    page.get_by_role("button", name="Add", exact=True).last.click()
-    assert posted(page, "block") == [
-        "additional_information",
-        "campaign_totals",
-        "response_funnel",
-    ]
 
 
 def test_binary_choices_are_segmented_pairs(page, component_origin):
@@ -480,7 +447,8 @@ def test_the_introduction_is_the_shared_visual_editor(page, component_origin):
         "() => document.querySelector('textarea[name=html]').value"
         ".includes('Thank you')",
     )
-    visible(page.get_by_label("Generate plain text from HTML"))
+    page.locator("[data-plain-text] > summary").click()
+    visible(page.get_by_label("Make the plain text from the email text"))
 
 
 def bulk(page):
@@ -607,9 +575,10 @@ def test_a_removed_recipient_or_moved_block_is_a_change(page, component_origin):
     page.goto(component_origin + EDIT)
     review = page.get_by_role("button", name="Review changes")
     expect(review).to_be_disabled()
-    page.get_by_role("button", name="Move Response funnel up").click()
+    position = page.get_by_label("Position of Response funnel")
+    position.select_option(label="1")
     expect(review).to_be_enabled()
-    page.get_by_role("button", name="Move Response funnel down").click()
+    position.select_option(label="2")
     expect(review).to_be_disabled()
     page.get_by_role("button", name="Remove All Administrators", exact=False).click()
     expect(review).to_be_enabled()

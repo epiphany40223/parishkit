@@ -361,7 +361,7 @@ def test_the_commands_reopen_of_a_covered_change_is_refused(response_service):
 
     harness, admin, staff, home, _ = with_home(response_service)
     resolve(harness, staff, home, "ignored", note="Duplicate")
-    fields = address_form({"home": home}, "home_address", line1="5 New St")
+    fields = address_form({"home": home}, line1="5 New St")
     add(harness, staff, home.submission.campaign_id, fields)
     with pytest.raises(ReopenCovered):
         resolve(harness, admin, fresh(home), "reopened", note="Not a duplicate")

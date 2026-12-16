@@ -22,8 +22,9 @@ from parishkit.stewardship.responses.census_review import (
     BulkStale,
     decide_census_changes,
 )
-from parishkit.stewardship.responses.models import ProposalReview, ProposedChange
+from parishkit.stewardship.responses.models import ProposalReview
 
+from .census_decisions import fresh
 from .task_logins import task_login
 from .test_census_resolution_postgresql import leader, prepared
 from .test_publication_plans_postgresql import owner, ready  # noqa: F401
@@ -63,11 +64,6 @@ def review(harness, actor, proposal, decision, *, version=None, key=None, note="
             request_key=key or uuid4(),
         )
         return recorded
-
-
-def fresh(row):
-    """The proposal as stored now."""
-    return ProposedChange.objects.get(pk=row.pk)
 
 
 def test_approve_ignore_and_back_to_review_keep_history_and_audit(response_service):

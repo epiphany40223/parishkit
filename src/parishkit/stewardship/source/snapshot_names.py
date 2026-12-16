@@ -5,8 +5,9 @@ Admin pages that list Families by DUID (the chosen-Families send page, the
 surname, through ``name_rows``) name them the way the Family codes directory
 does (``family_names.family_heads_name``): the surname, then the active heads
 of household. One statement serves any number of Families. The Family
-timeline also shows a Family's envelope number and ParishSoft mailing name
-(``snapshot_family_facts``), read from the same Family rows.
+timeline also shows a Family's envelope number, Registration date and
+ParishSoft mailing name (``snapshot_family_facts``), read from the same Family
+rows.
 
 One SQL statement reads the snapshot's state, its Family rows and their heads'
 Member rows together. Compaction marks a snapshot compacted and commits before
@@ -18,6 +19,7 @@ partially reclaimed ones (#932).
 
 import json
 from dataclasses import dataclass
+from datetime import date
 
 from django.db import connection
 
@@ -37,12 +39,14 @@ class FamilyFacts:
 
     ``name`` is the directory's surname-and-heads name; ``envelope`` the
     ParishSoft envelope number (None when the record has none);
-    ``mailing_name`` the ParishSoft mailing name, stripped ("" when blank).
+    ``mailing_name`` the ParishSoft mailing name, stripped ("" when blank);
+    ``registered`` the Registration date (None when there is none, #3306).
     """
 
     name: str
     envelope: int | None
     mailing_name: str
+    registered: date | None = None
 
 
 def snapshot_family_names(snapshot_id, duids, default=""):
@@ -163,6 +167,9 @@ def _read_facts(snapshot_id, duids, default):
             ),
             _envelope(values.get("envelopeNumber")),
             mailing.strip() if isinstance(mailing, str) else "",
+            date.fromisoformat(values["registrationDate"])
+            if values.get("registrationDate")
+            else None,
         )
     return names
 

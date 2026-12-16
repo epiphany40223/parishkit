@@ -55,6 +55,8 @@ from parishkit.stewardship.responses.comparison import (
     ValueKind,
     canonical_value,
 )
+from parishkit.stewardship.responses.effective import ORDINARY_KINDS
+from parishkit.stewardship.responses.home_address import holds_answer
 from parishkit.stewardship.responses.member_census import MEMBER_FIELDS, browser_value
 from parishkit.stewardship.responses.member_requests import REQUEST_FIELDS
 from parishkit.stewardship.responses.merge import KnownValue
@@ -62,6 +64,7 @@ from parishkit.stewardship.responses.refresh_checks import (
     FINAL_EXECUTIONS,
     check_states,
 )
+from parishkit.stewardship.responses.taken_back import NO_REPORT, says_no_report
 from parishkit.stewardship.source.household import entity_order
 from parishkit.stewardship.source.source_status import (
     MEMBER_STATUS_HEADING,
@@ -138,6 +141,32 @@ REOPENED = (
     "Reopened: the Family answered again, so the earlier Accept over"
     " ParishSoft's changed value no longer counts."
 )
+# What a Family's answer did to a value entered in ParishSoft (#3281), under the
+# stage of the entered change, and with that value under the stage of the change
+# that takes it back. A change the parish added is the parish's own, so the
+# Family turns it down rather than withdraws it.
+WITHDRAWN_ENTERED = "Withdrawn by the Family after it was entered"
+TURNED_DOWN_ENTERED = "Turned down by the Family after it was entered"
+# What to do about it, on the change that takes the value back, until a refresh
+# finds ParishSoft holding that change's own value. The entered value may never
+# have been typed, or ParishSoft may have a third one by now.
+CHECK_PARISHSOFT = "Check ParishSoft and correct it if needed."
+# What Ignore on that change leaves as it is, said in its dialog.
+IGNORE_KEEPS = "If ParishSoft still shows {}, it stays there."
+# The same for a report the Family took back (#3292). A death date is named as
+# any value is.
+REPORT_KEEPS = {
+    "moved_household": "If ParishSoft still shows this Member as no longer in the"
+    " household, that stays.",
+    "deceased_status": "If ParishSoft still shows this Member as deceased, that stays.",
+    "new_member": "If ParishSoft still lists this person, they stay there.",
+}
+# The Family's answer on a New Member the Family took back.
+REMOVED_BY_FAMILY = "Removed by the Family"
+# What such a change is called wherever it is named, so that no row, dialog or
+# Timeline line about it reads as the report itself ("Accepted: Deceased").
+REPORT_TAKEN_BACK = "{} (taken back by the Family)"
+NEW_MEMBER_TAKEN_BACK = "{} (removed by the Family)"
 # A terminal execution is the outcome, whatever the decision says.
 TERMINAL = {
     "published": "published",
@@ -320,9 +349,16 @@ SELECT p.id::text, p.entity_kind, p.entity_key, p.field,
     -- before it (``link_additions``, #2008).
     p.created_at,
     -- For the Member's place in its Family only (``entity_order``, #3259).
-    sm.canonical::jsonb->>'memberType', sm.canonical::jsonb->>'birthdate'
+    sm.canonical::jsonb->>'memberType', sm.canonical::jsonb->>'birthdate',
+    -- The entered value this change takes back (#3281), the change or the
+    -- parish's addition it was entered for, and whether the latest refresh
+    -- started to read ParishSoft after the Family answered (one that started
+    -- before may have read it before the entry).
+    taken.change_id::text, taken.addition_id::text, taken.entered_value::text,
+    coalesce(latest_read.started_at>p.created_at,false) AS refreshed_since
 FROM stewardship_campaign c
 LEFT JOIN stewardship_source_current sc ON sc.singleton
+LEFT JOIN stewardship_source_snapshot latest_read ON latest_read.id=sc.snapshot_id
 -- One answers scope (#3151): live answers (mode 'live', no epoch), or one
 -- Testing rehearsal's ('test' and its epoch), never both.
 JOIN stewardship_submission s ON s.campaign_id=c.id AND s.mode=%s
@@ -349,6 +385,34 @@ LEFT JOIN LATERAL (
     LEFT JOIN stewardship_portal_user u ON u.id=h.actor_id
     ORDER BY h.expected_version DESC LIMIT 1
 ) latest ON true
+-- Only a By hand change whose answer was ParishSoft's value can be one. The
+-- test comes first (OFFSET 0 and the field read from it keep it there), so
+-- that no other row pays for the call, and is in a CASE so that none pays for
+-- the comparison.
+LEFT JOIN LATERAL (
+    SELECT t.* FROM (
+        SELECT p.field WHERE CASE WHEN p.handling='manual'
+                AND p.baseline_available AND p.entity_kind IN ('family','member')
+            THEN stewardship_response_comparison_v1(p.field,p.baseline_value)
+                IS NOT DISTINCT FROM
+                stewardship_response_comparison_v1(p.field,p.submitted_value)
+            ELSE false END
+        OFFSET 0) asked
+    CROSS JOIN LATERAL stewardship_census_entry_taken_back_v1(
+        s.id, p.entity_kind, p.entity_key, asked.field) t
+    -- A report about a Member taken back (#3292). Only a change that says No or
+    -- nothing can be one, and few do.
+    UNION ALL
+    SELECT r.change_id, NULL::uuid, r.entered_value FROM (
+        SELECT p.field WHERE p.handling='manual'
+            AND coalesce(p.submitted_value,'null'::jsonb)
+                IN ('null'::jsonb,'false'::jsonb)
+            AND (p.entity_kind='proposed_member' OR p.entity_kind='member'
+                AND p.field IN ('moved_household','deceased_status','death_date'))
+        OFFSET 0) asked
+    CROSS JOIN LATERAL stewardship_census_report_taken_back_v1(
+        s.id, p.entity_kind, p.entity_key, asked.field) r
+) taken ON true
 WHERE c.id=%s AND p.handling<>'report-only'
     AND (%s::uuid IS NULL OR f.id=%s::uuid)
 ORDER BY f.family_duid, s.submitted_at, p.entity_kind,
@@ -453,6 +517,10 @@ COLUMNS = (
     "created_at",
     "member_type",
     "member_birthdate",
+    "taken_change",
+    "taken_addition",
+    "taken_value",
+    "refreshed_since",
 )
 
 # The menu's open count (#585, #1590; admin_context.OPEN_COUNTS embeds it):
@@ -614,7 +682,13 @@ def entered_stages(entered):
     return dict(counts)
 
 
-JSON_COLUMNS = ("baseline_value", "submitted_value", "current_value", "admin_value")
+JSON_COLUMNS = (
+    "baseline_value",
+    "submitted_value",
+    "current_value",
+    "admin_value",
+    "taken_value",
+)
 
 
 def _scope_values(scope):
@@ -683,10 +757,14 @@ def link_additions(changes, added):
     of its field covers (``covered``: it is not sent back to review while
     that addition is open, so the field never has two open changes, #1710,
     #1840, nor while one added after it is Entered by hand, which the
-    Family's reviewed form draws over it, #2008).
+    Family's reviewed form draws over it, #2008). An entered addition the
+    Family turned down says so (``entry_note``, #3281).
     """
     replacements = {}
+    turned_down = {row.get("taken_addition") for row in changes}
     for row in added:
+        if row["id"].removeprefix(ADDED_PREFIX) in turned_down:
+            row["entry_note"] = f"{TURNED_DOWN_ENTERED}."
         if row["in_place_of"] and row["stage"] != Stage.HISTORY.value:
             replacements.setdefault(row["in_place_of"], []).append(
                 f"{row['label']}: {row['edited']}"
@@ -787,6 +865,9 @@ def census_rows(campaign_id, *, family=None, scope=None):
         row["check"] = checks.get(row["id"])
         # A New Member's ID correction (#1773) is not offered on history.
         row["replaced"] = row["family_version"] != latest[key(row)]
+    withdrawn = {row["taken_change"] for row in rows if row["taken_change"]}
+    for row in rows:
+        row["withdrawn_entered"] = row["id"] in withdrawn
     # Each response's changes by the Member's place in the Family, then field.
     # ROWS gives a Family's responses oldest first.
     return sorted(
@@ -891,6 +972,8 @@ def shape_addition(raw):
         "placement": placement,
         "stage": placement.stage.value,
         "stage_label": placement.stage.label,
+        # No Family's answer here is no report taken back (#3292).
+        "label": field_label(raw["field"]),
         # Nothing but its own later step: no review, edit or conflict.
         "family_answer": "",
         "editor": None,
@@ -902,10 +985,10 @@ def automatic(row):
     """Whether publication may carry this change to ParishSoft.
 
     Only fields the handling registry marks API-writable, and never a Family
-    address: no verified ParishSoft address read exists, so publication could
-    neither detect a conflict nor confirm the write (reports spec, "Manual
-    census resolution"). Those are worked by hand until one does. The
-    resolution service applies the same rule (``census_resolution.by_hand``).
+    address: no read says which address block ParishSoft's primary address
+    is, so publication could not confirm the write (review pipeline spec,
+    "Family addresses"). Those are worked by hand. The resolution service
+    applies the same rule (``census_resolution.by_hand``).
     """
     return row["handling"] == "api" and row["entity_kind"] != "family"
 
@@ -1043,29 +1126,34 @@ def placement(row):
     return found
 
 
-# Each Member field's comparison kind, for the Ignored rows' check below.
-MEMBER_KINDS = {field.name: field.kind for field in MEMBER_FIELDS}
+def _holds(row, answer):
+    """Whether a row's stored ParishSoft value is ``answer``.
+
+    That value is the latest refresh's (reconciliation keeps it current
+    while the change is open). Only a Member's field and the Family's home
+    address and email opt-out have a verified read; no other has a ParishSoft
+    value here, except a change that takes a report back (``_standing``,
+    #3292). A home address compares as its refresh check does
+    (``holds_answer``, #3257), every other field by the census compare rules.
+    """
+    kind = ORDINARY_KINDS.get((row["entity_kind"], row["field"]))
+    if row.get("report_back"):
+        return row["current_available"] and row["current_value"] == answer
+    if kind is None or not row["current_available"]:
+        return False
+    if row["field"] == "home_address":
+        baseline = KnownValue(row["baseline_available"], row["baseline_value"])
+        return holds_answer(row["current_value"], baseline, answer)
+    return canonical_value(kind, row["current_value"]) == canonical_value(kind, answer)
 
 
 def now_matches(row):
     """Whether ParishSoft now holds an Ignored change's Family answer.
 
     Refresh rule 1 leaves an Ignored change Ignored and only notes this for
-    the reviewer (#1689). Its stored ParishSoft value is the latest refresh's
-    (reconciliation keeps it current while the change is open), compared by
-    the census compare rules. Only a Member field has a verified read.
+    the reviewer (#1689).
     """
-    kind = MEMBER_KINDS.get(row["field"])
-    if (
-        row["decision"] != "ignored"
-        or row["entity_kind"] != "member"
-        or kind is None
-        or not row["current_available"]
-    ):
-        return False
-    return canonical_value(kind, row["current_value"]) == canonical_value(
-        kind, row["submitted_value"]
-    )
+    return row["decision"] == "ignored" and _holds(row, row["submitted_value"])
 
 
 # The stages before a change's step: ParishSoft already holding the value
@@ -1081,63 +1169,164 @@ def already_held(row, stage):
     Refresh rule 1 (#1890): a refresh no longer confirms a change before its
     review and step, so a To review, Ready or To enter by hand change keeps
     its stage and its row says ParishSoft already holds the value. C is the
-    reviewer's value when it was Edited, else the Family's answer; the
-    stored ParishSoft value is the latest refresh's (reconciliation keeps
-    it current while the change is open), compared by the census compare
-    rules, as ``now_matches`` compares an Ignored one. Only a Member field
-    has a verified read.
+    reviewer's value when it was Edited, else the Family's answer.
     """
-    kind = MEMBER_KINDS.get(row["field"])
-    if (
-        stage not in BEFORE_STEP
-        or row["entity_kind"] != "member"
-        or kind is None
-        or not row["current_available"]
-    ):
-        return False
     carried = row["admin_value"] if row["admin_value_set"] else row["submitted_value"]
-    return canonical_value(kind, row["current_value"]) == canonical_value(kind, carried)
+    return stage in BEFORE_STEP and _holds(row, carried)
+
+
+# The stages at which a change that takes an entered value back says so. After its
+# own step the words would read as if they were about that step.
+UNENTERED = BEFORE_STEP | {Stage.CONFLICT, Stage.IGNORED}
+
+
+def entry_note(row, stage, held):
+    """The line a withdrawal of an entered value puts on ``row`` (#3281).
+
+    On the entered change, that the Family withdrew it. On the change To
+    review that its answer made, the same with the entered value, and what to
+    do about it: not once the row is Ignored, ParishSoft already holds its
+    value (``held``) or a reviewer gave the entered value again. Empty on
+    every other row.
+    """
+    if row.get("withdrawn_entered"):
+        return f"{WITHDRAWN_ENTERED}."
+    if stage not in UNENTERED:
+        return ""
+    words = (
+        WITHDRAWN_ENTERED
+        if row.get("taken_change")
+        else TURNED_DOWN_ENTERED
+        if row.get("taken_addition")
+        else ""
+    )
+    if not words:
+        return ""
+    entered = entered_value(row)
+    # A value such as "Dr." brings its own full stop.
+    note = f"{words}: {entered.removesuffix('.')}."
+    kept = row["admin_value_set"] and _named(row, row["admin_value"])
+    if held or stage is Stage.IGNORED or kept == entered:
+        return note
+    return f"{note} {CHECK_PARISHSOFT}"
+
+
+def entered_value(row):
+    """The entered value ``row`` takes back, as its note and dialog name it: for a
+    New Member, the name alone."""
+    value = row["taken_value"]
+    if row["field"] == "new_member":
+        value = {key: value.get(key) for key in ("first_name", "last_name")}
+    return _named(row, value)
+
+
+def ignore_note(row):
+    """What Ignore on ``row``, a change that takes an entry back, leaves as it is."""
+    return REPORT_KEEPS.get(row["field"]) or IGNORE_KEEPS.format(entered_value(row))
+
+
+def _named(row, value):
+    """A value of ``row``'s field in a sentence, where a blank needs a word."""
+    return _answer(row, value) or "(blank)"
+
+
+def _answer(row, value):
+    """An answer for ``row``'s field as text. A birth date given as Unknown is
+    stored as None, which would otherwise show blank like a removed value."""
+    if value is None and row["field"] == "birth_date":
+        return "Unknown"
+    if value is None and row["field"] == "new_member":
+        return REMOVED_BY_FAMILY
+    return display(value)
+
+
+def field_label(field, taken_back=False):
+    """What a change is of, saying so when it takes a report back (#3292)."""
+    label = LABELS.get(field, field)
+    if not taken_back:
+        return label
+    words = NEW_MEMBER_TAKEN_BACK if field == "new_member" else REPORT_TAKEN_BACK
+    return words.format(label)
+
+
+def change_label(entity, field, answer):
+    """``field_label`` of a stored change, whose Family's answer is ``answer``."""
+    return field_label(field, says_no_report(entity, field, answer))
 
 
 def family_answer(row):
-    """The Family's answer as text. A birth date given as Unknown is stored
-    as None, which would otherwise show blank like a removed value."""
-    if row["submitted_value"] is None and row["field"] == "birth_date":
-        return "Unknown"
-    return display(row["submitted_value"])
+    """The Family's answer as text."""
+    return _answer(row, row["submitted_value"])
+
+
+def _standing(row):
+    """ParishSoft's current value for a change that takes a report back (#3292).
+
+    Reconciliation never stores one on a move or a death (a Member who is gone
+    proves neither), so it is read from the Member's status in the current data,
+    as their refresh checks read it (``refresh_checks.census_source``). A death
+    date has its own. A New Member has none: only the mark that was replaced
+    names the Member Staff added.
+    """
+    status, field = row["member_status"], row["field"]
+    if field == "moved_household" and status not in (None, "deceased"):
+        return {"current_available": True, "current_value": status != "current"}
+    if field == "deceased_status" and status in ("current", "inactive", "deceased"):
+        return {"current_available": True, "current_value": status == "deceased"}
+    if field == "death_date":
+        return {}
+    return {"current_available": False, "current_value": None}
 
 
 def shape(row):
     """Word one proposal row for the page and the downloads."""
-    # Whether ParishSoft's current value was read and verified: never for a
-    # Family household field today. The page tells a field never read
-    # ("(not read)") from one read empty ("(blank)") (#1472); the downloads
-    # leave both blank.
-    read = bool(row["current_available"]) and row["entity_kind"] != "family"
+    # A change that takes an entered report back, rather than an answer.
+    report = (row["entity_kind"], row["field"]) in NO_REPORT and row.get("taken_change")
+    if report:
+        row = row | {"report_back": True} | _standing(row)
+    # Whether ParishSoft's current value was read and verified: never for the
+    # mailing address. The page tells a field never read ("(not read)") from
+    # one read empty ("(blank)") (#1472); the downloads leave both blank.
+    read = bool(row["current_available"])
     place = _place(row)
     shown = row | {
         "place": place,
         "status": status(row),
         "automatic": automatic(row),
         "kind": kind(row),
-        "label": LABELS.get(row["field"], row["field"]),
+        "label": change_label(row["entity_kind"], row["field"], row["submitted_value"]),
         "family_answer": family_answer(row),
         "edited": display(row["admin_value"]) if row["admin_value_set"] else "",
-        # Blank where no verified ParishSoft read exists (every Family
-        # household field today) rather than a value that is not there.
+        # Blank where no verified ParishSoft read exists rather than a value
+        # that is not there. A home address shows no country (#3257):
+        # ParishSoft gives none.
         "parishsoft_read": read,
         "parishsoft_now": display(row["current_value"]) if read else "",
         "baseline": (
             display(row["baseline_value"]) if row["baseline_available"] else ""
         ),
     }
+    # ParishSoft's stored value says nothing about a change that takes an
+    # entered value back until a refresh has read it since (#3281): one that
+    # started after the answer, or any that found another value than the one
+    # stored at the answer, which was the answer. The entered change itself
+    # keeps the value from before its mark.
+    takes_back = bool(row.get("taken_change") or row.get("taken_addition"))
+    fresh = not takes_back or row["refreshed_since"]
+    known = fresh or not _holds(row, row["submitted_value"])
+    # A value that cannot be read says nothing, on a row that shows it only to
+    # compare it with the entered one.
+    known = known and (read or not report)
+    if not known or row.get("withdrawn_entered"):
+        shown |= {"parishsoft_read": False, "parishsoft_now": ""}
     shown["member_duid"] = member_duid(row)
     if row["entity_kind"] == "family":
         shown["who"] = "Family"
     elif row["entity_kind"] == "proposed_member":
         name = display(
             {
-                key: (row["submitted_value"] or {}).get(key)
+                # One the Family took back is named as it was entered (#3292).
+                key: (row["submitted_value"] or row.get("taken_value") or {}).get(key)
                 for key in ("first_name", "last_name")
             }
         )
@@ -1159,10 +1348,14 @@ def shape(row):
         check is not None
         and check.not_seen(shown["placement"].stage is Stage.ENTERED_BY_HAND)
     )
-    shown["now_matches"] = shown["placement"].stage is Stage.IGNORED and now_matches(
-        row
+    stage = shown["placement"].stage
+    shown["now_matches"] = fresh and stage is Stage.IGNORED and now_matches(row)
+    shown["already_held"] = fresh and already_held(row, stage)
+    shown["now_in_question"] = takes_back and known and stage in UNENTERED
+    shown["entry_note"] = entry_note(row, stage, shown["already_held"])
+    shown["ignore_note"] = (
+        ignore_note(row) if takes_back and not shown["already_held"] else ""
     )
-    shown["already_held"] = already_held(row, shown["placement"].stage)
     # The row's state, as the review rules read it: what the worklist's Edit
     # may change, and whether a Conflict can be accepted.
     state = SimpleNamespace(
@@ -1296,7 +1489,10 @@ def export_rows(result, zone, *, time_text=iso_time):
             row["family_answer"],
             row["edited"],
             row["route_label"],
-            row["stage_label"],
+            # With the line about an entered value the Family withdrew (#3281).
+            f"{row['stage_label']}. {row['entry_note']}"
+            if row.get("entry_note")
+            else row["stage_label"],
             time_text(row["submitted_at"].astimezone(zone)),
             # The latest Entered in ParishSoft, Ignore or Reopen (#528).
             row.get("resolution_by") or "",

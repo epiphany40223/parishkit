@@ -1292,10 +1292,13 @@ order:
    ([sending only when there is content](#sending-only-when-there-is-content)).
 5. **Introduction** (optional), the one HTML and plain-text editor every
    authored email part uses (`components/html-content-editor.html`, the
-   Pages and emails editor): the visual editor with its formatting tools,
-   the HTML source folded under it, the server's sanitizer redrawing the
-   pane, and "Generate plain text from HTML" with the server's own
-   generated text. No second editor is built for it.
+   Pages and emails editor; [its tools](../admin-portal/spec.md#the-content-editor),
+   offering only the placeholders a report takes): the writing area,
+   then the plain-text version and the HTML source folded under it, with
+   "Make the plain text from the email text" and the server's own generated
+   text, and the server's sanitizer redrawing the area after an edit of the
+   source. A refusal names the mistake and leads to it, as there. No second
+   editor is built for it.
 6. On Edit, the report's **past sends** and **Delete**.
 
 The primary button reads **Add the report email** on New and **Review
@@ -1432,10 +1435,12 @@ The blocks are an ordered list. **Add a block** is a select of the blocks
 not yet in the report, with each block's help shown under the select when it
 is chosen; a block already in the report is not offered (decision 10), and
 the control is unavailable with its reason when all six are in. Each block
-in the list is a row with its label, its help, its options (if any) and
-**Move up**, **Move down** and **Remove** buttons (the Day by day table's
-days shown is a number field); there is no drag-only
-control ([accessibility](../ui-conventions/spec.md#accessibility-and-client-behavior)).
+in the list is a row with its **Position** menu and drag handle
+([UI-R-019](../../ui-conventions/spec.md#controls-and-saving),
+[#3279](https://github.com/epiphany40223/parishkit/issues/3279)), its label,
+its help, its options (if any; the Day by day table's days shown is a number
+field) and **Remove**. Where the list is narrower than 36rem each row stacks,
+its Position and Remove above the rest.
 Participation charts' which charts is a **Charts** group of checkboxes
 under its help, one per line: First submissions of the day, Cumulative
 participating Families and, only when the campaign has financial
@@ -1449,13 +1454,13 @@ financial stewardship was turned off, while changed boxes save what is
 ticked, and the review names a kept chart the campaign cannot draw, so it
 shows when a change drops one
 ([#1956](https://github.com/epiphany40223/parishkit/issues/1956)).
-Moving or removing acts in place and keeps focus on the moved row's button
-(or, after Remove, on the next row's Remove or on Add a block), announcing
-the new position. Move up on the first row and Move down on the last are
-unavailable with their reason, and an after-the-button block is always last
-and has neither, with help saying why ("This block always follows the
-dashboard button."). A report needs at least one block; removing the last
-one is refused at the field on Review.
+Moving a block keeps its options as they are. The menu posts nothing: the
+order of the rows is the order of the posted blocks. Removing acts in place
+and moves focus to the next row's Remove, or to Add a block. Every move,
+addition and removal is said on one status line under the list. An
+after-the-button block is the row that stays last, with help saying why
+("This block always follows the dashboard button."). A report needs at least
+one block; removing the last one is refused at the field on Review.
 
 ### Review and Apply
 

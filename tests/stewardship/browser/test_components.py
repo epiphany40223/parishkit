@@ -258,7 +258,7 @@ def test_campaign_mail_preview_is_passive_and_shows_uncertainty(page, component_
     page.reload()
     assert not page.get_by_role("checkbox").is_checked()
     page.goto(component_origin + "/campaign-mail-pending")
-    assert page.get_by_role("button", name="Send this test email").is_disabled()
+    assert page.get_by_role("button", name="Send sample test").is_disabled()
     assert not sends
 
 
@@ -298,7 +298,7 @@ def test_visual_content_editor_never_executes_source_or_pasted_markup(
         "<strong>A visual edit</strong>"
         in page.locator('textarea[name="html"]').input_value()
     )
-    page.locator("[data-html-source] summary").click()
+    page.locator("[data-html-source] > summary").click()
     page.locator('textarea[name="html"]').fill(
         '<img src=x onerror="window.unsafe=true">'
     )

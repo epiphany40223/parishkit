@@ -57,17 +57,32 @@ def test_every_default_generates_the_same_text_either_way():
 
 
 def test_the_welcome_heading_uses_a_curly_apostrophe():
-    """The new default is curly; the straight one is a retired default."""
-    assert "{{ parish_name }}’s" in content_defaults.PAGES["welcome"]
-    retired = content_defaults.retired_data("page", "welcome")
-    assert retired and "{{ parish_name }}'s" in retired[0]["html"]
+    """The heading was curly from #385 until #3091 dropped it; the straight
+    one is the earlier retired default."""
+    assert "'" not in content_defaults.PAGES["welcome"]
+    before_385, before_3091 = content_defaults.retired_data("page", "welcome")
+    assert "{{ parish_name }}'s" in before_385["html"]
+    assert "{{ parish_name }}’s" in before_3091["html"]
 
 
 def test_the_retired_welcome_default_is_frozen():
-    """The retired Welcome page is exactly the text shipped before #385."""
-    (retired,) = content_defaults.RETIRED_PAGES["welcome"]
+    """The retired Welcome pages are exactly the texts shipped before #385
+    and before #3091."""
+    digests = [
+        hashlib.sha256(retired.encode()).hexdigest()
+        for retired in content_defaults.RETIRED_PAGES["welcome"]
+    ]
+    assert digests == [
+        "53673b6a9e0fb83d8d2def926c858ec6f6421accbe9cea669554b1de110a5b9f",
+        "2ba21433e20d9081543cb5485037eacf298dbadd95e3727d0ab314c0506a59da",
+    ]
+
+
+def test_the_retired_financial_default_is_frozen():
+    """The retired Financial text is exactly the text shipped before #3091."""
+    (retired,) = content_defaults.RETIRED_PAGES["financial"]
     digest = hashlib.sha256(retired.encode()).hexdigest()
-    assert digest == "53673b6a9e0fb83d8d2def926c858ec6f6421accbe9cea669554b1de110a5b9f"
+    assert digest == "7549e4f8c565b116b45272cb6331b3ff3a2a5389ec5b777de36a778a070e2cda"
 
 
 def test_the_retired_ministry_default_is_frozen():

@@ -7,7 +7,7 @@ email chosen in Email to send when the box is ticked, and again when the
 choice changes while the reader has not edited them; Reset to the default
 text fills the built-in default of the page's mail type (on New, the one
 chosen; nothing while none is). The texts come from
-data-schedule-email-sources (json_script). "Generate plain text from HTML"
+data-schedule-email-sources (json_script). "Make the plain text from the email text"
 is the content editors' own panel and script (data-plain-text), so the
 plain text a save stores is shown as it is typed. The HTML source is edited
 directly; the visual editor and the campaign banner choice stay on Pages and
@@ -34,7 +34,7 @@ refusal says one is uncertain; it has no name, so a Review never posts it.
 <div data-plain-text data-plain-text-url="{% url 'admin:content_plain_text' %}">{{ email.generate_text.as_field_group }}<p class="help" data-generated-note hidden>{% translate "Generated from the HTML version. This is the plain text a save will store." %} {% button type="button" variant="secondary" data-edit-plain-text %}{% translate "Edit plain text" %}{% endbutton %}</p><p class="help" data-generated-unavailable hidden role="status">{% translate "The generated plain text could not be shown just now; saving still generates it from the HTML version." %}</p>{{ email.text.as_field_group }}</div>
 {% comment %}After every field that can show it, so none of them moves (#3261, UI-R-011).{% endcomment %}{% include "stewardship/components/send-count-notice.html" %}
 <div class="schedule-email-test" data-schedule-email-test data-url="{{ email_test.url }}" data-no-email="{{ email_test.no_email }}"{% if email_test.closed %} data-closed="{{ email_test.closed }}"{% endif %}>
-<p>{% button type="button" variant="secondary" data-schedule-email-test-send aria-describedby="schedule-email-test-status" %}{% translate "Send a test of this text" %}{% endbutton %}{% translate "Sends the text above, as it is now, to the Testing recipient as a fictional sample, as Preview and test email does. Nothing is saved, and no Family's code or link is used. Its result shows under Recent test results on the chosen email's Preview and test email page." as test_tip %}{% include "stewardship/components/toggletip.html" with tip_id="schedule-email-test-tip" tip_text=test_tip %}</p>
+<p>{% button type="button" variant="secondary" data-schedule-email-test-send aria-describedby="schedule-email-test-status" %}{% translate "Send a test of this text" %}{% endbutton %}{% translate "Sends the text above, as it is now, to the Testing recipient as a fictional sample, as Preview and test email does. Nothing is saved, and no Family's code or link is used. Its result shows under Sample tests sent on the chosen email's Preview and test email page." as test_tip %}{% include "stewardship/components/toggletip.html" with tip_id="schedule-email-test-tip" tip_text=test_tip %}</p>
 <p class="help reserve-line schedule-email-test-status" id="schedule-email-test-status" role="status" data-schedule-email-test-status></p>
 <p data-schedule-email-test-acknowledge{% if not email_test.unknown %} hidden{% endif %}><input type="checkbox" id="schedule-email-test-acknowledge" data-change-ignore> <label for="schedule-email-test-acknowledge">{% translate "A previous test may have arrived; I want to send another test." %}</label></p>
 </div>

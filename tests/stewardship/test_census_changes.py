@@ -4,6 +4,7 @@ import csv
 import io
 from dataclasses import replace
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -20,13 +21,15 @@ from parishkit.stewardship.reports.census_changes import (
     census_pdf,
     census_xlsx,
     display,
+    export_rows,
     family_answer,
     select,
     shape,
     status,
 )
+from parishkit.stewardship.reports.census_worklist import notice_name, worklist_rows
 
-from .census_factory import SUBMITTED, row
+from .census_factory import SUBMITTED, address, row
 
 
 def workbook(result, zone):
@@ -100,20 +103,347 @@ def test_family_answer_words_an_unknown_birth_date():
     )
 
 
+def test_a_home_address_shows_parishsofts_beside_the_answer():
+    """The old address names no country, since ParishSoft gives none (#3257);
+    once ParishSoft holds the answer, the row says so."""
+    old = address(country="")
+    values = dict(
+        entity_kind="family",
+        field="home_address",
+        handling="manual",
+        baseline_available=True,
+        baseline_value=old,
+        submitted_value=address(line1="9 Elm St"),
+        current_available=True,
+    )
+    found = shape(row(**values, current_value=old))
+    assert (
+        found["baseline"]
+        == found["parishsoft_now"]
+        == ("123 Sample Street, Louisville, KY, 40223")
+    )
+    assert found["family_answer"] == "9 Elm St, Louisville, KY, 40223, US"
+    assert found["parishsoft_read"] and not found["already_held"]
+    held = address(line1="9 ELM ST", country="")
+    assert shape(row(**values, current_value=held))["already_held"]
+    # As ParishSoft holds what Staff typed: with a ZIP+4 of its own.
+    plus = held | {"postal_code": "40223-1234"}
+    assert shape(row(**values, current_value=plus))["already_held"]
+    assert not shape(row(**values, current_value=old | {"postal_code": "40223-1234"}))[
+        "already_held"
+    ]
+    ignored = shape(row(**values, current_value=plus, decision="ignored"))
+    assert ignored["now_matches"] and not ignored["already_held"]
+
+
+@pytest.mark.parametrize(("old", "asked"), [(False, True), (True, False)])
+def test_an_opt_out_shows_parishsofts_beside_the_answer(old, asked):
+    """ParishSoft's flag is the Baseline, either way round (#3273); a No is a
+    value, never a blank, and once ParishSoft holds the answer its row says so."""
+    words = {True: "Yes", False: "No"}
+    values = dict(
+        entity_kind="family",
+        field="email_opt_out",
+        handling="manual",
+        baseline_available=True,
+        baseline_value=old,
+        submitted_value=asked,
+        current_available=True,
+    )
+    found = shape(row(**values, current_value=old))
+    assert found["baseline"] == found["parishsoft_now"] == words[old]
+    assert found["family_answer"] == words[asked]
+    assert found["parishsoft_read"] and not found["already_held"]
+    assert shape(row(**values, current_value=asked))["already_held"]
+    ignored = shape(row(**values, current_value=asked, decision="ignored"))
+    assert ignored["now_matches"] and not ignored["already_held"]
+
+
+TAKEN = {
+    "entity_kind": "family",
+    "field": "email_opt_out",
+    "handling": "manual",
+    "baseline_available": True,
+    "baseline_value": False,
+    "submitted_value": False,
+    "current_available": True,
+    "current_value": False,
+    "taken_change": "c",
+    "taken_addition": None,
+    "taken_value": True,
+    "refreshed_since": False,
+}
+WITHDRAWN = "Withdrawn by the Family after it was entered"
+CHANGE = "Check ParishSoft and correct it if needed."
+BIRTH_DATES = ("baseline_value", "submitted_value", "current_value")
+
+
+def test_a_change_that_takes_back_an_entry_names_the_entered_value():
+    """Before a refresh, ParishSoft's stored value says nothing about it (#3281);
+    after one, the row shows that value and says when it is the answer."""
+    waiting = shape(row(**TAKEN))
+    assert waiting["entry_note"] == f"{WITHDRAWN}: Yes. {CHANGE}"
+    assert not waiting["already_held"] and not waiting["now_in_question"]
+    assert (waiting["parishsoft_read"], waiting["parishsoft_now"]) == (False, "")
+    read = TAKEN | {"refreshed_since": True}
+    held = shape(row(**read))
+    assert held["already_held"] and held["now_in_question"]
+    assert (held["entry_note"], held["parishsoft_now"]) == (f"{WITHDRAWN}: Yes.", "No")
+    # A refresh that started before the answer but read the entered value
+    # (``refreshed_since`` False) shows it too.
+    for since in (False, True):
+        kept = shape(row(**TAKEN | {"refreshed_since": since, "current_value": True}))
+        assert not kept["already_held"] and kept["now_in_question"]
+        assert (kept["parishsoft_now"], kept["family_answer"]) == ("Yes", "No")
+        assert kept["entry_note"] == f"{WITHDRAWN}: Yes. {CHANGE}"
+
+
+def test_an_ignored_one_waits_for_a_refresh_to_say_parishsoft_matches():
+    """Ignore keeps the entered value, which ParishSoft's stored one is not."""
+    ignored = TAKEN | {"decision": "ignored"}
+    assert not shape(row(**ignored))["now_matches"]
+    assert shape(row(**ignored | {"refreshed_since": True}))["now_matches"]
+    # Ignore leaves the entered value, so the line asks for nothing.
+    assert shape(row(**ignored))["entry_note"] == f"{WITHDRAWN}: Yes."
+
+
+def test_what_ignore_leaves_in_parishsoft():
+    """Said for the Ignore dialog unless ParishSoft already holds the answer."""
+    keeps = "If ParishSoft still shows Yes, it stays there."
+    assert shape(row(**TAKEN))["ignore_note"] == keeps
+    assert shape(row(**TAKEN | {"refreshed_since": True}))["ignore_note"] == ""
+    assert shape(row())["ignore_note"] == ""
+
+
+@pytest.mark.parametrize(
+    ("values", "expected"),
+    [
+        ({"taken_value": None}, f"{WITHDRAWN}: (blank). {CHANGE}"),
+        ({"taken_value": "Dr."}, f"{WITHDRAWN}: Dr. {CHANGE}"),
+        # A birth date given as Unknown is stored as None.
+        (
+            {"entity_kind": "member", "field": "birth_date", "taken_value": None}
+            | dict.fromkeys(BIRTH_DATES, "1980-01-02"),
+            f"{WITHDRAWN}: Unknown. {CHANGE}",
+        ),
+        (
+            {"taken_change": None, "taken_addition": "a"},
+            f"Turned down by the Family after it was entered: Yes. {CHANGE}",
+        ),
+        ({"decision": "approved"}, f"{WITHDRAWN}: Yes. {CHANGE}"),
+        # A reviewer who gave the entered value again wants it left there.
+        (
+            {"decision": "approved", "admin_value_set": True, "admin_value": True},
+            f"{WITHDRAWN}: Yes.",
+        ),
+        # After its own step the words would seem to be about that step.
+        ({"decision": "approved", "execution": "resolved_external"}, ""),
+        ({"execution": "superseded"}, ""),
+        ({"taken_change": None}, ""),
+        ({"taken_change": None, "withdrawn_entered": True}, f"{WITHDRAWN}."),
+    ],
+)
+def test_the_line_about_a_withdrawn_entry(values, expected):
+    """On the change To review, and on the entered change itself."""
+    assert shape(row(**TAKEN | values))["entry_note"] == expected
+
+
+def test_the_downloads_add_the_line_to_the_stage():
+    """Every format shares these rows; a row with no line keeps its bare stage."""
+    rows = [shape(row(**TAKEN)), shape(row())]
+    lines = list(export_rows({"rows": rows}, ZoneInfo("UTC")))
+    stages = [line[11] for line in lines]
+    assert stages == [f"To review. {WITHDRAWN}: Yes. {CHANGE}", "To review"]
+
+
+def test_the_downloads_leave_parishsoft_now_blank_until_it_is_read_again():
+    """ParishSoft's stored value is from before the entry (#3281), so someone
+    typing from the printed list must not read it as ParishSoft's now. On the
+    entered change too, whose stored value never moves again."""
+    read = TAKEN | {"refreshed_since": True}
+    withdrawn = {"taken_change": None, "withdrawn_entered": True}
+    rows = [
+        TAKEN | {"decision": "approved"},
+        TAKEN | withdrawn | {"submitted_value": True},
+        read,
+        TAKEN | {"current_value": True},
+        TAKEN | {"taken_change": None},
+    ]
+    lines = export_rows(
+        {"rows": [shape(row(**values)) for values in rows]}, ZoneInfo("UTC")
+    )
+    assert [line[7] for line in lines] == ["", "", "No", "Yes", "No"]
+
+
+REPORT = {
+    "entity_kind": "member",
+    "entity_key": "5",
+    "handling": "manual",
+    "baseline_available": True,
+    "current_available": True,
+    "member_status": "current",
+    "taken_change": "c",
+    "taken_addition": None,
+    "refreshed_since": False,
+}
+
+
+def report(field, **values):
+    """A change that takes back an entered report (#3292), as its row reads it."""
+    nothing = None if field == "death_date" else False
+    stored = dict.fromkeys(BIRTH_DATES, nothing)
+    entered = "2026-08-01" if field == "death_date" else True
+    return shape(
+        row(**REPORT | stored | {"field": field, "taken_value": entered} | values)
+    )
+
+
+@pytest.mark.parametrize(
+    ("field", "status", "now"),
+    [
+        ("moved_household", "current", "No"),
+        ("moved_household", "inactive", "Yes"),
+        ("moved_household", "moved", "Yes"),
+        ("moved_household", "missing", "Yes"),
+        # A death is not a move, and a Member of another Family says nothing.
+        ("moved_household", "deceased", ""),
+        ("deceased_status", "current", "No"),
+        ("deceased_status", "inactive", "No"),
+        ("deceased_status", "deceased", "Yes"),
+        ("deceased_status", "moved", ""),
+        ("deceased_status", None, ""),
+    ],
+)
+def test_a_report_taken_back_reads_parishsoft_from_the_members_status(
+    field, status, now
+):
+    """Nothing is stored for a move or a death, whose stored value is always No.
+    Before a refresh, No may be old; Yes can only have been read since."""
+    read = report(field, member_status=status, refreshed_since=True)
+    assert (read["parishsoft_now"], read["now_in_question"]) == (now, bool(now))
+    assert read["already_held"] is (now == "No")
+    assert read["entry_note"].endswith(CHANGE) is (now != "No")
+    waiting = report(field, member_status=status)
+    assert waiting["parishsoft_now"] == ("Yes" if now == "Yes" else "")
+    assert not waiting["already_held"]
+
+
+def test_a_death_date_taken_back_has_parishsofts_own():
+    """A refresh stores the date on an open change, as before."""
+    waiting = report("death_date")
+    assert waiting["entry_note"] == f"{WITHDRAWN}: 2026-08-01. {CHANGE}"
+    assert (waiting["family_answer"], waiting["parishsoft_now"]) == ("", "")
+    read = report("death_date", current_value="2026-08-01")
+    assert (read["parishsoft_now"], read["already_held"]) == ("2026-08-01", False)
+    assert report("death_date", refreshed_since=True)["already_held"]
+
+
+@pytest.mark.parametrize(
+    ("field", "name"),
+    [
+        (
+            "moved_household",
+            "No longer in this household (taken back by the Family) for Smith, Anne",
+        ),
+        ("deceased_status", "Deceased (taken back by the Family) for Smith, Anne"),
+        ("death_date", "Death date (taken back by the Family) for Smith, Anne"),
+        ("new_member", "New Member (removed by the Family): Anne Example"),
+    ],
+)
+def test_a_report_taken_back_is_named_for_that(field, name):
+    """Buttons, dialogs and notices name the row, and "Ignore Deceased?" would
+    read as the opposite of what it does. The report itself keeps its name."""
+    new = field == "new_member"
+    person = {"first_name": "Anne", "last_name": "Example"}
+    about = {"member_name": "Smith, Anne"}
+    if new:
+        about |= {"entity_kind": "proposed_member", "taken_value": person}
+        about |= {"submitted_value": None}
+    (back,) = worklist_rows([report(field, **about)])
+    assert (back["what"], back["name"]) == (name.split(")")[0] + ")", name)
+    about |= {"submitted_value": person if new else True, "taken_change": None}
+    (given,) = worklist_rows([report(field, **about)])
+    assert given["what"] == name.split(" (")[0]
+    assert given["name"].startswith(f"{given['what']} for ")
+
+
+def test_a_notice_names_a_report_taken_back_for_that():
+    """The notice after a decision, or of a row somebody else changed."""
+    family = SimpleNamespace(family=SimpleNamespace(family_duid=1001))
+    about = {"entity_kind": "member", "entity_key": "5", "field": "deceased_status"}
+    for answer, words in (
+        (True, "Deceased"),
+        (False, "Deceased (taken back by the Family)"),
+    ):
+        change = SimpleNamespace(**about, submitted_value=answer, submission=family)
+        assert notice_name(change) == (f"{words} for Member DUID 5 in Family DUID 1001")
+
+
+def test_what_ignore_leaves_of_a_report():
+    """In words for the Member, not "Yes"."""
+    keeps = report("deceased_status")["ignore_note"]
+    assert keeps == "If ParishSoft still shows this Member as deceased, that stays."
+    assert (
+        "no longer in the household, that" in report("moved_household")["ignore_note"]
+    )
+    assert report("death_date")["ignore_note"] == (
+        "If ParishSoft still shows 2026-08-01, it stays there."
+    )
+
+
+def test_a_new_member_taken_back_is_named_as_it_was_entered():
+    """Its change holds no answer, and nothing says whether ParishSoft lists it."""
+    unknown = {"baseline_available": False, "current_available": False}
+    nobody = dict.fromkeys(BIRTH_DATES)
+    person = {"first_name": "Anne", "last_name": "Example", "suffix": "Jr."}
+    for since in (False, True):
+        shown = shape(
+            row(
+                **REPORT
+                | unknown
+                | nobody
+                | {
+                    "entity_kind": "proposed_member",
+                    "field": "new_member",
+                    "member_status": None,
+                    "taken_value": person,
+                    "refreshed_since": since,
+                }
+            )
+        )
+        assert shown["who"] == "New Member: Anne Example"
+        assert shown["family_answer"] == "Removed by the Family"
+        assert shown["entry_note"] == f"{WITHDRAWN}: Anne Example. {CHANGE}"
+        assert not shown["already_held"] and not shown["now_in_question"]
+
+
+def test_an_ordinary_report_says_nothing_new():
+    """A death date ParishSoft has keeps its row as it was."""
+    reported = report(
+        "death_date",
+        taken_change=None,
+        taken_value=None,
+        submitted_value="2026-08-01",
+        current_value="2026-08-01",
+    )
+    assert reported["entry_note"] == reported["ignore_note"] == ""
+    assert not reported["already_held"]
+
+
 def test_shape_names_who_and_hides_unread_family_values():
-    """A Family field has no ParishSoft value; a new Member is named."""
+    """An opt-out ParishSoft has no flag for has no value; a new Member is
+    named."""
     family = shape(
         row(
             entity_kind="family",
             field="email_opt_out",
             handling="manual",
-            current_available=True,
-            current_value=False,
             submitted_value=True,
         )
     )
     assert family["who"] == "Family" and family["parishsoft_now"] == ""
-    assert family["label"] == "Opt out of all parish emails"
+    assert family["parishsoft_read"] is False
+    assert family["label"] == "Opt out of regular parish emails"
     assert family["route_label"] == "By hand"
     new = shape(
         row(

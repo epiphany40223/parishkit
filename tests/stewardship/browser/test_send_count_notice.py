@@ -38,9 +38,9 @@ def moves_nothing(page, typed_in, others):
     out: the warning comes and goes and no field moves.
 
     Only that last character changes the warning, and it wraps no line, so
-    nothing but the warning could move a field. The HTML source's "Updating
-    the visual editor" line shows for a moment after any edit there, so the
-    places are polled until they settle.
+    nothing but the warning could move a field. The writing area is redrawn a
+    moment after any edit of the HTML source, so the places are polled until
+    they settle.
     """
     notice, fields = page.locator(NOTICE), [typed_in, *others]
     if typed_in == EDITOR:
@@ -51,9 +51,8 @@ def moves_nothing(page, typed_in, others):
         field.evaluate("(node) => node.setSelectionRange(1e6, 1e6)")
     page.keyboard.type(" " + USED[:-1])
     hidden(notice)
-    if page.locator("[data-visual-updating]").count():
+    if page.locator("[data-visual-content]").count():
         page.wait_for_timeout(1500)  # Past the source's delayed redraw.
-        hidden(page.locator("[data-visual-updating]"))
     painted(page)
     before = page.evaluate(PLACES, fields)
     page.keyboard.type(USED[-1])
@@ -76,9 +75,9 @@ def test_the_warning_moves_no_field_of_the_page_editor(page, component_origin, w
     generated_text(page)
     for typed_in in (EDITOR, SOURCE, TEXT):
         problems = open_page(page, component_origin, EDITOR_INITIAL, width=width)
-        page.get_by_label("Generate plain text from HTML").uncheck()
-        if not page.locator(SOURCE).is_visible():
-            page.locator("[data-html-source] summary").click()
+        for fold in ("[data-plain-text]", "[data-html-source]"):
+            page.locator(f"{fold} > summary").click()
+        page.get_by_label("Make the plain text from the email text").uncheck()
         visible(page.locator(SOURCE))
         visible(page.locator(TEXT))
         others = [name for name in (EDITOR, SOURCE, TEXT) if name != typed_in]
@@ -99,7 +98,7 @@ def test_the_warning_moves_no_field_of_a_scheduled_email(
             page.get_by_label("Mail type").select_option("initial")
         page.get_by_label("Edit this schedule's email").check()
         visible(page.locator(SOURCE))
-        page.get_by_label("Generate plain text from HTML").uncheck()
+        page.get_by_label("Make the plain text from the email text").uncheck()
         visible(page.locator(TEXT))
         moves_nothing(page, typed_in, [other])
 
@@ -149,10 +148,11 @@ def test_the_invitations_editor_warns_while_its_text_uses_the_count(
     visible(notice)
     subject.fill("Please respond")
     hidden(notice)
-    page.get_by_label("Generate plain text from HTML").uncheck()
+    page.locator("[data-plain-text] > summary").click()
+    page.get_by_label("Make the plain text from the email text").uncheck()
     text.fill(USED)
     visible(notice)
-    page.get_by_label("Generate plain text from HTML").check()
+    page.get_by_label("Make the plain text from the email text").check()
     hidden(notice)
     assert problems == []
 

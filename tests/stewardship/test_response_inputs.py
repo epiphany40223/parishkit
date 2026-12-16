@@ -1,6 +1,7 @@
 """Enumerated dependencies of the first executable census form contract."""
 
 from copy import deepcopy
+from dataclasses import replace
 
 import pytest
 
@@ -71,13 +72,12 @@ def digest(inputs):
 
 
 def test_household_fields_preserve_explicit_unavailable_source(inputs):
-    """Primary/postal fields cannot establish home, mailing or email intent."""
+    """Primary/postal fields of the Family record cannot establish a home or
+    mailing address."""
     before = digest(inputs)
     inputs["family"].update(
         primaryAddress1="Private source contact",
         primaryCity="A locality",
-        sendNoMail=True,
-        registrationDate="2020-01-01",
         homeAddressLine1="unverified",
     )
     assert digest(inputs) == before
@@ -88,6 +88,41 @@ def test_household_fields_preserve_explicit_unavailable_source(inputs):
     }
     for name in [*(field.name for field in FAMILY_FIELDS), "registration_date"]:
         assert not fields[name].source.available and fields[name].source.value is None
+
+
+def test_the_registration_date_is_shown_and_a_dependency(inputs):
+    """A record without one reads as it did before the date was read (#3306):
+    a form open across the upgrade needs no new version, and one open while
+    the date appears or changes is reviewed again."""
+    seen = [digest(inputs)]
+    for day in ("2001-05-06", "2001-05-07"):
+        inputs["family"]["registrationDate"] = day
+        (shown,) = [
+            field.source
+            for field in census_inputs(**inputs).fields
+            if field.field == "registration_date"
+        ]
+        assert shown.available and shown.value == day
+        seen.append(digest(inputs))
+    assert len(set(seen)) == 3
+
+
+def test_the_opt_out_flag_is_a_dependency(inputs):
+    """ParishSoft's flag is the opt-out the form draws (#3273), so a form open
+    while it appears or changes is reviewed again; a null one is no flag."""
+    seen = [digest(inputs)]
+    inputs["family"]["sendNoMail"] = None
+    assert digest(inputs) == seen[0]
+    for flag in (False, True):
+        inputs["family"]["sendNoMail"] = flag
+        seen.append(digest(inputs))
+        (field,) = [
+            field
+            for field in census_inputs(**inputs).fields
+            if field.field == "email_opt_out"
+        ]
+        assert (field.source.available, field.source.value) == (True, flag)
+    assert len(set(seen)) == 3
 
 
 @pytest.mark.parametrize("change", ["country", "limit", "region"])
@@ -343,3 +378,85 @@ def test_enabled_ministry_requires_complete_scoped_inputs(inputs):
         inputs["ministries"] = value
         with pytest.raises(FormInputsUnavailable):
             census_inputs(**inputs)
+
+
+def test_form_projection_is_pinned(inputs):
+    """A value read or compared differently must come with a raised version.
+
+    An open form whose projection digest alone changes cannot be submitted
+    (#3265), and nothing else notices a forgotten version. The real readers run
+    over fixed records of every module. The definition digest is replaced by a
+    constant: a form with another definition reloads by itself, and the digest
+    holds library versions and country names, which this must not depend on.
+    """
+    from parishkit.stewardship.responses.comparison import COMPARISON_VERSION
+    from parishkit.stewardship.responses.financial_inputs import (
+        financial_definition,
+        financial_inputs,
+        giving_observation,
+    )
+    from parishkit.stewardship.responses.inputs import PROJECTION_VERSION
+    from parishkit.stewardship.responses.ministry import ministry_inputs
+
+    from .financial_factory import CAMPAIGN, configuration, cursor, record
+
+    # The year label differs from the pledge's period, and one Ministry is
+    # inactive upstream: both once changed the projection alone (#1923, #1267).
+    share = {"id": str(CAMPAIGN), "label": "Online", "free_text": True}
+    values = configuration() | {
+        "modules": ["census", "financial", "ministry"],
+        "ministry_duids": [4, 9],
+        "year_label": "2054",
+        "share_options": [share],
+    }
+    scope = financial_definition(values, campaign_id=CAMPAIGN)
+    inputs["members"][0].update(
+        memberType="Head",
+        nickName=" Al ",
+        birthdate="1980-02-03",
+        sex="F",
+        maritalStatus="married",
+        language=None,
+    )
+    contact = inputs["contacts"]["10"]
+    contact["available"].append("mobile")
+    contact["phones"]["mobile"] = "+44 20 7946 0000 x7"
+    contact["emails"].append({"value": "B@Example.org", "valid": True})
+    built = census_inputs(
+        **inputs | {"configuration": values},
+        ministries=ministry_inputs(
+            [
+                {"id": 4, "name": "Choir", "catalog_present": True, "active": True},
+                {"id": 9, "name": " ", "catalog_present": True, "active": False},
+            ],
+            [{"member_key": "10", "ministry_key": "4", "current": True}],
+            member_duids=[10],
+            selected_duids=[4, 9],
+        ),
+        financial=financial_inputs(
+            scope,
+            giving_observation(cursor(scope), scope),
+            family_duid=1,
+            pledges=[record("120.00")],
+            contributions=[record("10.50"), record("1.25")],
+        ),
+        parish_name="Sample Parish",
+        address={
+            "primaryAddress1": "1  Oak Street",
+            "primaryCity": "Sample Town",
+            "primaryState": "Kentucky",
+            "primaryPostalCode": "40000",
+            "primaryZipPlus": "1234",
+        },
+    )
+    pinned = replace(built, definition_digest="0" * 64).projection_digest
+    assert (PROJECTION_VERSION, COMPARISON_VERSION, pinned) == (
+        "family-inputs-v13",
+        "family-comparison-v2",
+        "e6261b3c5634b45d46461d52612e9ff4a76aff034281a5386d9c6040bc476d9c",
+    ), (
+        "A Family form's values now read or compare differently. Raise"
+        " COMPARISON_VERSION for a comparison rule, else PROJECTION_VERSION, or"
+        " every form open across the release fails at Submit. Then record both"
+        " versions and the new digest here."
+    )

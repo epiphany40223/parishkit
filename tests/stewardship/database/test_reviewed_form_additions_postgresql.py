@@ -60,8 +60,11 @@ NAME = "stewardship_submission_effects_v1"
 EARLIER = SCHEMA / "migrations/0160_resubmission_phase_order.sql"
 DERIVED = "stewardship_response_derived_guard_v1"
 DERIVED_EARLIER = SCHEMA / "migrations/0163_edit_replacement.sql"
-# The newest definition of both, which a test that changed one puts back.
-INSTALLED = SCHEMA / "migrations/0238_testing_review_streams.sql"
+# The newest definition of each, which a test that changed one puts back.
+INSTALLED = {
+    NAME: SCHEMA / "migrations/0245_census_reports_taken_back.sql",
+    DERIVED: SCHEMA / "migrations/0245_census_reports_taken_back.sql",
+}
 # The file's three added clauses in the submission check, each from its
 # comment to its end: the answers check's two (left as shown, edited) and
 # the earlier changes check's.
@@ -239,55 +242,23 @@ def test_an_edit_replaces_the_ignored_change_it_was_added_for(response_service):
     assert (new.submitted_value, new.decision) == ("Rob", "unreviewed")
 
 
-@pytest.mark.parametrize("field", ["home_address", "mailing_address"])
-def test_an_address_addition_submitted_unchanged(response_service, field):
-    """A Family address addition fills that address's fields, marked added;
-    sent back as drawn it makes no change of either address. For the home
-    address it is added in place of the Family's Ignored home address."""
-    harness, _, staff, rows = prepared(response_service)
-    in_place_of = ""
-    if field == "home_address":
-        decide(harness, staff, [rows["home_address"]], "ignore")
-        in_place_of = str(rows["home_address"].pk)
-    fields = address_form(rows, field, line1="5 New St", city="Louisville")
-    fields["value_in_place_of"] = [in_place_of]
-    add(harness, staff, campaign_of(rows), fields)
-    before = {name: changes(name) for name in ("home_address", "mailing_address")}
-    form, _ = again(harness)
-    drawn = household_field(form, field)
-    assert (drawn["value"]["line1"], drawn["added"]) == ("5 New St", True)
-    other = "mailing_address" if field == "home_address" else "home_address"
-    assert household_field(form, other)["added"] is False
-    assert household_field(form, "email_opt_out")["added"] is False
-    after = {name: changes(name) for name in ("home_address", "mailing_address")}
-    assert [[row.pk for row in rows] for rows in after.values()] == [
-        [row.pk for row in rows] for rows in before.values()
-    ]
-    if field == "home_address":
-        (kept,) = after["home_address"]
-        assert (kept.decision, kept.execution) == ("ignored", "pending")
-
-
-def test_mailing_same_as_home_after_a_home_address_addition(response_service):
-    """The Family ticks "mailing same as home" under an added home address:
-    the home address is left as shown (no change), and the mailing address,
-    now that address, is exactly one Family change."""
+def test_an_address_addition_submitted_unchanged(response_service):
+    """A home address addition, added in place of the Family's Ignored home
+    address, fills that address's fields, marked added; sent back as drawn it
+    makes no change. (A mailing one is not on the form:
+    ``test_remove_mailing_address_postgresql``.)"""
     harness, _, staff, rows = prepared(response_service)
     decide(harness, staff, [rows["home_address"]], "ignore")
-    fields = address_form(rows, "home_address", line1="5 New St", city="Louisville")
+    fields = address_form(rows, line1="5 New St", city="Louisville")
     fields["value_in_place_of"] = [str(rows["home_address"].pk)]
     add(harness, staff, campaign_of(rows), fields)
-
-    def same_as_home(answers):
-        answers["family"]["mailing_same_as_home"] = True
-        answers["family"]["mailing_address"] = dict(answers["family"]["home_address"])
-
-    again(harness, same_as_home)
-    (home,) = changes("home_address")
-    assert (home.decision, home.execution) == ("ignored", "pending")
-    (mailing,) = changes("mailing_address")
-    assert mailing.submitted_value["line1"] == "5 New St"
-    assert (mailing.decision, mailing.execution) == ("unreviewed", "pending")
+    form, _ = again(harness)
+    drawn = household_field(form, "home_address")
+    assert (drawn["value"]["line1"], drawn["added"]) == ("5 New St", True)
+    assert household_field(form, "email_opt_out")["added"] is False
+    (kept,) = changes("home_address")
+    assert kept.pk == rows["home_address"].pk
+    assert (kept.decision, kept.execution) == ("ignored", "pending")
 
 
 def test_an_addition_withdrawn_while_the_form_is_open_is_a_stale_form(
@@ -436,13 +407,14 @@ def test_the_payload_carries_only_the_value_and_the_flag(response_service):
     campaign = campaign_of(rows)
     note = "Called the office about it"
     add(harness, staff, campaign, member_form(rows, "nickname", "Bobby"), note=note)
+    decide(harness, staff, [rows["home_address"]], "ignore")
     add(harness, staff, campaign, address_form(rows, line1="5 New St"), note=note)
     form, _ = again(harness)
     for entry in form["members"]:
         for field in entry["fields"]:
             assert set(field) == FIELD_KEYS, field["name"]
     for field in form["household"]["fields"]:
-        assert set(field) == HOUSEHOLD_KEYS, field["name"]
+        assert set(field) - {"retired"} == HOUSEHOLD_KEYS, field["name"]
     text = json.dumps({key: value for key, value in form.items() if key != "content"})
     assert "Bobby" in text and "5 New St" in text
     for word in (note, "staff@example.org", "Added by the parish"):
@@ -730,7 +702,7 @@ def test_the_earlier_check_refuses_an_unchanged_submit(response_service):
             again(harness)
     finally:
         with connection.cursor() as cursor:
-            cursor.execute(body(NAME, INSTALLED))
+            cursor.execute(body(NAME, INSTALLED[NAME]))
     assert changes("nickname") == []
 
 
@@ -742,7 +714,7 @@ def test_the_second_clause_admits_the_ignored_change_left_beside_it(
     unreconciled earlier work: both clauses are needed."""
     harness, _, staff, rows = prepared(response_service)
     decide(harness, staff, [rows["home_address"]], "ignore")
-    fields = address_form(rows, "home_address", line1="5 New St")
+    fields = address_form(rows, line1="5 New St")
     fields["value_in_place_of"] = [str(rows["home_address"].pk)]
     add(harness, staff, campaign_of(rows), fields)
     (second,) = EARLIER_CHANGES.findall(body(NAME, FROZEN))
@@ -755,7 +727,7 @@ def test_the_second_clause_admits_the_ignored_change_left_beside_it(
             again(harness)
     finally:
         with connection.cursor() as cursor:
-            cursor.execute(body(NAME, INSTALLED))
+            cursor.execute(body(NAME, INSTALLED[NAME]))
 
 
 def test_the_added_value_with_no_parish_item_is_a_change(response_service):
@@ -786,7 +758,7 @@ def test_the_earlier_derived_guard_refuses_an_edit_back(response_service):
             again(harness, set_nickname(parishsoft))
     finally:
         with connection.cursor() as cursor:
-            cursor.execute(body(DERIVED, INSTALLED))
+            cursor.execute(body(DERIVED, INSTALLED[DERIVED]))
     assert changes("nickname") == []
 
 

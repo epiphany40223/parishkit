@@ -18,7 +18,14 @@ from parishkit.stewardship.audit.schemas import ContextKind, sanitize
 from parishkit.stewardship.campaigns.configuration import without_short_labels
 from parishkit.stewardship.source.catalog_names import MAX_MINISTRY_LABEL
 
-from .census import ADDRESS_LIMITS, FAMILY_FIELDS, country_choices, us_regions
+from .census import (
+    ADDRESS_LIMITS,
+    FAMILY_FIELDS,
+    country_choices,
+    source_address,
+    source_opt_out,
+    us_regions,
+)
 from .comparison import COMPARISON_VERSION, ValueKind, canonical_value
 from .financial import FREQUENCIES, MAX_PLEDGE_CENTS, SHARE_TEXT_LIMIT
 from .financial_inputs import FinancialInputs
@@ -29,11 +36,15 @@ from .ministry import MinistryInputs
 from .service import TALENT_TEXT_LIMIT, configured_talent_options
 
 FORM_SCHEMA = "family-response-v1"
-# Raise this with any change to what definition_digest() reads from the code,
-# such as a field's required rule: a form already open then gets a fresh one
-# and keeps its edits. Otherwise its stored digest cannot be rebuilt, and its
-# submission fails. v10: the primary spoken language is optional (#3258).
-PROJECTION_VERSION = "family-inputs-v10"
+# Raise this when a source value reads differently while definition_digest()
+# stays the same (a changed comparison rule raises COMPARISON_VERSION instead):
+# a form already open then gets a fresh one and keeps its edits. Otherwise only
+# its projection digest differs, and its submission is an internal error. A
+# changed definition needs no new version: the form is out of date by itself
+# (#3265). v10: the primary spoken language is optional (#3258). v11: the home
+# address is ParishSoft's (#3257). v12: so is the email opt-out (#3273). v13:
+# the form no longer asks for the mailing address (#3274).
+PROJECTION_VERSION = "family-inputs-v13"
 ADDITIONAL_MAX_LENGTH = 5000
 
 
@@ -152,6 +163,9 @@ def definition_digest(configuration):
     return _digest(
         {
             "schema": FORM_SCHEMA,
+            # Here as well as in the projection, so that raising it alone moves
+            # both digests and an open form reloads (#3265).
+            "comparison": COMPARISON_VERSION,
             "modules": sorted(modules),
             "financial": {
                 "periods": configuration.get("financial"),
@@ -321,20 +335,25 @@ def member_source_fields(census):
     )
 
 
-def family_field_value(field):
+def family_field_value(field, family, address=None):
     """Keep unsupported source semantics unavailable rather than invent mappings.
 
-    The verified normalized source has a primary contact address, not separate
-    home/mailing addresses or their country. Its sendNoMail flag is what the
-    review pipeline confirms an entered email opt-out against (Administrator,
-    2026-10-18, #1680), but the Family form's baseline for the opt-out stays
-    unavailable here: showing it is a Family-form change of its own. A future
-    verified read adapter must change this shared projection and its
-    independent SQL reconstruction together before claiming availability.
+    ``family`` is the Family's record, whose ``sendNoMail`` flag is its email
+    opt-out (``census.source_opt_out``, #3273). ``address`` is ParishSoft's
+    primary address of the Family (its fields, or None when the snapshot has
+    none), which is its home address (#1688's write test; #3257). An address
+    with every part blank is a known blank. No read returns a mailing
+    address. The independent SQL reconstruction,
+    ``stewardship_response_household_source_v1``, reads the same and must
+    change with this.
     """
     if field not in FAMILY_FIELDS:
         _unavailable()
-    return KnownValue(False)
+    if field.name == "email_opt_out":
+        return source_opt_out(family)
+    if field.name != "home_address" or address is None:
+        return KnownValue(False)
+    return KnownValue(True, source_address(address))
 
 
 def census_inputs(
@@ -346,9 +365,11 @@ def census_inputs(
     ministries=None,
     financial=None,
     parish_name="",
+    address=None,
 ):
     """Build the complete active-household projection from trusted scoped payloads.
 
+    ``address`` is the Family's primary address fields, or None for none.
     Missing contacts retain explicit availability. All source Members must
     belong to this Family; foreign input is an adapter error, not silently
     usable data. Inactive/deceased Members do not appear, even if stale contacts
@@ -381,8 +402,10 @@ def census_inputs(
             )
         )
     active, seen = [], set()
-    # Registration date is read-only but the current verified loader does not
-    # supply it. Its explicit unknown still belongs to the displayed projection.
+    # The Registration date is read-only and only in the records of Families
+    # that have one (source.registration_dates, #3306). Records stored before
+    # it was read lack it, so they read as they always did and a form open
+    # across the upgrade needs no new PROJECTION_VERSION.
     if census:
         fields.append(
             FieldInput(
@@ -390,12 +413,18 @@ def census_inputs(
                 family_duid,
                 "registration_date",
                 ValueKind.DATE,
-                KnownValue(False),
+                KnownValue(
+                    "registrationDate" in family, family.get("registrationDate")
+                ),
             )
         )
         fields.extend(
             FieldInput(
-                "family", family_duid, field.name, field.kind, family_field_value(field)
+                "family",
+                family_duid,
+                field.name,
+                field.kind,
+                family_field_value(field, family, address),
             )
             for field in FAMILY_FIELDS
         )

@@ -299,9 +299,12 @@ statement of what its upgrade needs.
     installer has.
 - **Stewardship's release workflow** (`.github/workflows/release.yml`)
   gains what Sync's has and it lacks today: the cosign signature, the
-  SBOM, attestations pushed to the registry, `release.json`, and
-  draft-then-publish without `--clobber`. Stewardship's releases stay
-  marked Latest; Sync's never are.
+  SBOM, attestations pushed to the registry and `release.json`.
+  Stewardship's releases stay marked Latest; Sync's never are.
+- **Who makes the release:** Release Please tags it and creates the draft,
+  with the changelog as its notes; the product's release workflow adds the
+  assets and publishes the draft, without `--clobber`
+  ([Versioning and releases](../intro/spec.md#versioning-and-releases)).
 
 ### The one command
 
@@ -1257,8 +1260,8 @@ Sync adopts both when its work resumes. The Administrator decides timing
 on the board. The slices this draft proposes:
 
 1. Stewardship's release workflow: signatures, attestations in the
-   registry, `release.json`, draft-then-publish (then P-23's immutable
-   releases are turned on, jointly with Sync).
+   registry and `release.json`. (Draft-then-publish is done for both
+   products, #3241, so P-23's immutable releases can then be turned on.)
 2. Move `src/parishkit/sync/host/` to a product-neutral package (for
    example `parishkit.hosttools`) with a product descriptor and the
    engine's hook interface ([Hooks](#hooks)), after Sync's open slice

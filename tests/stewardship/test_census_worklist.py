@@ -1,5 +1,6 @@
 """Census changes on the shared review worklist (#1683), without a database."""
 
+import json
 import re
 from datetime import UTC
 from html import unescape
@@ -38,12 +39,14 @@ from parishkit.stewardship.responses.comparison import ADDRESS_COMPONENTS
 from parishkit.stewardship.responses.refresh_checks import CheckState
 from parishkit.stewardship.web.review_worklist import (
     BODIES,
+    DECIDE_BODY,
+    IGNORE_SEEN,
     INCORRECT_BODIES,
     WORDS,
 )
 from parishkit.stewardship.web.tables import paginate
 
-from .census_factory import SUBMITTED, row
+from .census_factory import SUBMITTED, address, row
 
 
 @pytest.fixture(autouse=True)
@@ -60,7 +63,7 @@ ADMINISTRATOR = frozenset({"staff", "administrator"})
 
 def shaped(**values):
     """One shaped census row, with the worklist's query columns."""
-    return shape(row(reopened=False) | values)
+    return shape(row(**{"reopened": False} | values))
 
 
 def page(rows, *, stage="all", roles=STAFF, mutable=True, replacements=None, **extra):
@@ -259,6 +262,67 @@ def test_a_conflict_with_an_unknown_parishsoft_value_waits():
     worklist, _ = page(rows, stage="conflict")
     assert icons(worklist, 0) == [("accept", False), ("edit", False), ("ignore", False)]
     assert icons(worklist, 1) == [("ignore", False)]
+
+
+OPTED = {"field": "email_opt_out", "submitted_value": True}
+
+
+@pytest.mark.parametrize(
+    ("values", "shown"),
+    [
+        ({"field": "home_address", "current_available": True}, True),
+        # ParishSoft has no address record: the form shows the Family's own.
+        ({"field": "home_address", "current_available": False}, False),
+        ({"field": "mailing_address", "current_available": False}, False),
+        # The email opt-out, with and without ParishSoft's flag (#3273).
+        (OPTED | {"current_available": True, "current_value": False}, True),
+        (OPTED | {"current_available": False}, False),
+    ],
+    ids=["read", "no record", "mailing", "opt-out", "no flag"],
+)
+def test_ignoring_a_family_field_says_what_the_family_will_see(values, shown):
+    """The Ignore dialog promises ParishSoft's value only where the form
+    shows it (#3257, #3273)."""
+    worklist, _html = page(
+        [
+            shaped(
+                **{
+                    "entity_kind": "family",
+                    "handling": "manual",
+                    "current_value": address(country="")
+                    if values["current_available"]
+                    else None,
+                    "submitted_value": address(line1="9 Elm St"),
+                }
+                | values
+            )
+        ]
+    )
+    (ignore,) = [
+        icon for icon in worklist.rows[0]["icons"] if icon["action"] == "ignore"
+    ]
+    assert ignore["body"].endswith(IGNORE_SEEN) is shown
+
+
+def test_ignore_says_what_stays_in_parishsoft():
+    """On an answer that takes back an entered value (#3281), in the dialog of
+    its own row only."""
+    taken = {"taken_change": "c", "taken_value": True, "refreshed_since": False}
+    opted = {"field": "email_opt_out", "handling": "manual", "entity_kind": "family"}
+    opted |= {"baseline_value": False, "submitted_value": False}
+    opted |= {"baseline_available": True, "current_available": True}
+    opted |= {"current_value": False}
+    worklist, html = page([shaped(**opted | taken), shaped(**opted)])
+    bodies = [
+        next(icon["body"] for icon in shown["icons"] if icon["action"] == "ignore")
+        for shown in worklist.rows
+    ]
+    keeps = "If ParishSoft still shows Yes, it stays there."
+    assert bodies == [
+        f"{DECIDE_BODY} {keeps} {IGNORE_SEEN}",
+        f"{DECIDE_BODY} {IGNORE_SEEN}",
+    ]
+    assert html.count(keeps) == 1
 
 
 def test_decisions_in_force_show_on_the_icons_and_the_last_decision():
@@ -510,7 +574,9 @@ def test_staff_get_add_while_the_campaign_admits_changes():
     assert html.index('name="value_field"') < html.index('name="value_family"')
     assert 'name="value_birth_date" type="date"' in html
     assert 'name="value_line1"' in html and '<option value="7">Prefix for X' in html
-    assert 'data-show-when="value_field=home_address|mailing_address"' in html
+    assert 'data-show-when="value_field=home_address"' in html
+    # No form asks for a mailing address any more (#3274), so nor does Add.
+    assert "mailing_address" not in html
     worklist, html = page([shaped()], mutable=False, **extra)
     assert not worklist.add and "census-add-dialog" not in html
 
@@ -553,6 +619,8 @@ def test_parse_add_reads_only_the_chosen_fields_controls():
             parse_add(broken)
     for changes, code in (
         ({"value_field": ["moved_household"]}, "add_field"),
+        # An Add window open since before #3274.
+        ({"value_field": ["mailing_address"]}, "add_field"),
         ({"value_family": ["0"]}, "add_family"),
         ({"value_member": ["New"]}, "add_member"),
     ):
@@ -599,6 +667,12 @@ def added(**values):
         }
         | values
     )
+
+
+def test_a_death_date_staff_add_is_not_called_taken_back():
+    """An added change has no Family's answer, which is not a report taken
+    back (#3292): it is named as its field, for Staff to enter."""
+    assert added(field="death_date", value='"2054-08-01"')["label"] == "Death date"
 
 
 def test_an_entered_addition_is_undone_back_to_enter_by_hand():
@@ -726,6 +800,36 @@ def test_the_bulk_bar_offers_withdraw_only_beside_an_addition():
     worklist, html = page([shaped(), added()])
     assert "withdraw" in [item["value"] for item in worklist.bulk]
     assert 'data-confirm-body="The Family will no longer see it."' in html
+
+
+def test_a_mailing_changes_windows_never_say_the_family_will_see_it():
+    """#3274: the Family form shows no mailing address, so Edit and Withdraw
+    say so or say nothing, beside a home address whose words stay."""
+    seen = "The Family will see this value the next time it signs in."
+    unseen = (
+        "The Family form no longer asks for this, so the Family will not see the value."
+    )
+    asked = {"entity_kind": "family", "handling": "manual"}
+    for field, words, other in (
+        ("home_address", seen, unseen),
+        ("mailing_address", unseen, seen),
+    ):
+        row = shaped(**asked, field=field, submitted_value=address())
+        _, html = page([row])
+        assert words in html and other not in html
+        given = {"entity_kind": "family", "entity_key": "7001", "field": field}
+        value = json.dumps(address())
+        entered = {"step": "entered", "step_sequence": 1, "step_at": SUBMITTED}
+        for step in ({}, entered):
+            worklist, _ = page([added(**given, value=value, **step)])
+            (withdraw,) = [
+                icon
+                for icon in worklist.rows[0]["icons"]
+                if icon["action"] == "withdraw"
+            ]
+            promised = "The Family will no longer see it." in withdraw["body"]
+            assert promised is (field == "home_address")
+            assert "moves to History" in withdraw["body"] or promised
 
 
 def test_every_terminal_row_offers_back_to_review_with_a_note():

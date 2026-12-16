@@ -538,17 +538,24 @@ def build_answers(form, answers):
     """The browser's complete answer payload for a form, from its projection.
 
     Every Member field is answered with its current value (the form's own
-    ``browser_value``), the household with blank addresses, and the timeline's
-    abstract answers map onto the modules the campaign enabled: a pledge onto
-    the financial section, Ministry interest onto one adult's join choices, a
-    census edit onto a changed email or a proposed new Member (who joins the
-    first offered Ministry), an opt-out onto the household flag, free text
-    onto additional information, and the Limitations answers (#2178) onto
-    the welcome page's Cannot attend choice and one Member's Cannot serve.
+    ``browser_value``), the household with the home address the form draws
+    (a blank one when the form would refuse it) and the
+    email opt-out the form draws, and the timeline's abstract answers map
+    onto the modules the campaign enabled: a pledge onto the financial
+    section, Ministry interest onto one adult's join choices, a census edit
+    onto a changed email or a proposed new Member (who joins the first
+    offered Ministry), an opt-out onto the household flag, free text onto
+    additional information, and the Limitations answers (#2178) onto the
+    welcome page's Cannot attend choice and one Member's Cannot serve.
     Cannot serve goes to one adult (``unable_member``), who then stops every
     current Ministry and joins none, the rule the submit check enforces;
     Ministry interest then goes to another Member.
     """
+    from parishkit.stewardship.responses.census import (
+        address_complete,
+        blank_address,
+        form_address,
+    )
     from parishkit.stewardship.responses.member_census import (
         MEMBER_FIELDS,
         browser_value,
@@ -574,20 +581,18 @@ def build_answers(form, answers):
     if census and answers.get("census_edit") == "proposed_member":
         identity, member = proposed_member(inputs, members)
         proposed[identity] = member
-    blank = {
-        "line1": "",
-        "line2": "",
-        "city": "",
-        "region": "",
-        "postal_code": "",
-        "country": "",
+    drawn = {
+        field.field: field.source.value
+        for field in inputs.fields
+        if field.entity == "family"
     }
+    home = form_address(drawn.get("home_address"))
     payload = {
         "family": {
-            "home_address": dict(blank),
-            "mailing_address": dict(blank),
-            "mailing_same_as_home": False,
-            "email_opt_out": True if answers.get("email_opt_out") else None,
+            "home_address": home if address_complete(home) else blank_address(),
+            "email_opt_out": True
+            if answers.get("email_opt_out")
+            else drawn.get("email_opt_out"),
         }
         if census
         else {},

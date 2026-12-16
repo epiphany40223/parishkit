@@ -493,9 +493,10 @@ not been shown:
    already holds this value." ([strict phase order](#baseline-refresh-re-evaluation),
    [#1895](https://github.com/epiphany40223/parishkit/issues/1895); before it, the item was Confirmed at once, as
    `resolved_upstream`, with no review or step). An earlier version already Entered by
-   hand or Updated in ParishSoft is not undone: it stays in history with
-   "Withdrawn by the Family after it was entered", shown on its stream's To
-   enter by hand report, so Staff can decide whether to undo the entry.
+   hand or Updated in ParishSoft is not undone: a census answer that sets it
+   back is a change To review of its own
+   ([Taken back after it was entered](#taken-back-after-it-was-entered)), so
+   Staff can decide whether to undo the entry.
 4. **New** (no earlier version): Submitted, To review.
 
    The financial stream places rules 3 and 4 differently for a pledge
@@ -590,9 +591,12 @@ state at submit. The rules apply in order:
 3. **Withdrawn** (the Family's new answer equals the baseline): the item is
    closed as withdrawn by the Family, whatever its stage, and leaves every
    list (also when ParishSoft already holds its earlier answer: withdrawn,
-   never Confirmed, [#1895](https://github.com/epiphany40223/parishkit/issues/1895)); an item already Entered by hand or Updated is left for the refresh
-   to judge, with the withdrawal noted so Staff can undo the entry. An item
-   added by the parish is never withdrawn by the Family
+   never Confirmed, [#1895](https://github.com/epiphany40223/parishkit/issues/1895)); a census item already Entered by hand or Updated stays in
+   history, and the answer that sets it back is a change To review of its own
+   ([Taken back after it was entered](#taken-back-after-it-was-entered)). So is
+   the absence of an entered
+   [report about a Member](#reports-taken-back-after-they-were-entered). An
+   item added by the parish is never withdrawn by the Family
    ([Ministry changes added by the parish](#what-the-reviewed-form-shows)).
 4. **New** (an item with no version in force: none before, or only
    Confirmed, withdrawn or replaced ones): Submitted, To review. The pledge
@@ -623,6 +627,210 @@ Staff member using Open form) and when. The same holds under
 [the rule before the reviewed form](#resubmission-before-the-reviewed-form):
 a decision recorded while the Family had the form open is kept for an
 unchanged item by its rule 1.
+
+### Taken back after it was entered
+
+ParishSoft's stored value is only as new as the last refresh. When Staff have
+entered a census answer since then, an answer equal to the stored value is not
+"no change": ParishSoft probably holds the entered value, and the Family has
+taken it back
+([#3281](https://github.com/epiphany40223/parishkit/issues/3281)). Before
+that issue such an answer made no row, and the next refresh confirmed the
+value the Family no longer wanted.
+
+**The rule.** An answer equal to ParishSoft's known value is a new change To
+review when it takes back an *unread entry*: the newest change of that field
+that Staff marked Entered by hand or an update run wrote, whose entered value
+differs from the answer and which no refresh has read. A withdrawal stored
+before this rule left no row, and is recorded at the Family's next submit if
+its entry is still unread. The rule covers every field whose ParishSoft value the form reads: the
+Member's fields, the home address and the email opt-out, for live and Testing
+answers, and for a form Staff filled in through Open form.
+
+An entry counts as unread until a refresh check of it confirms it or observes
+its value, or a refresh stores its value on a later change of the field. A
+removed value is stored as an empty text and read back as none: here they are
+one value. A refresh that finds another value in place of one an update run
+wrote settles it too (that change is then a Conflict), but not after Back to
+review, since a change open again gets no refresh check.
+
+A mark Staff have since undone still counts, as for a
+[pledge](#financial-stream), because the value may have been typed first. So
+does an update run's value after Back to review, which writes nothing to
+ParishSoft, one the run's preflight found there already, and one the run has
+queued when a Family's response closes it, since the write may still land. A
+change in a confirmed run that stopped before queueing it does not count, nor
+does an update that failed.
+
+The Family must have chosen to give the value up. A response that says a Member
+moved or died gives no answer for the Member's other fields, and closes an open
+change of them. After "still lives here" the form then shows ParishSoft's
+values, which the Family did not choose. So after such a response, the Family's
+latest change of the field decides:
+
+- It was the entered one, or gave the entered value again: the value stands,
+  whatever ParishSoft's values the form shows and the Family leaves.
+- It was to another value: the Family gave the entered value up, so its next
+  answer equal to ParishSoft's value takes it back, also when the form showed
+  that answer. A withdrawal that the move or death closed comes back this way.
+
+**The two rows.**
+
+- The entered change is replaced, so it is history: it stays Entered by hand,
+  gets no refresh check, is never Confirmed and takes no undo. Its row says
+  "Withdrawn by the Family after it was entered."
+- The new change has the Family's last answer, no decision, and the same note
+  with the entered value and what to do, until its own step: "Withdrawn by the
+  Family after it was entered: Yes. Check ParishSoft and correct it if
+  needed." The last sentence is left out once "ParishSoft already holds this
+  value." shows, once the change is Ignored, and when a reviewer gave the
+  entered value again. The page, the downloads, the Family hub and the review
+  wizard show the same note. The Ignore dialog says "If ParishSoft still shows
+  Yes, it stays there." The change is By hand whatever the field, because an
+  update run writes only over the value the Family saw. Its Baseline is
+  ParishSoft's stored value, so it equals the answer. It is replaced, kept and
+  withdrawn by later answers as any change is.
+
+| What happens next | What Staff see on the new change |
+| --- | --- |
+| No refresh yet | To review, with the note. It does not say that ParishSoft already holds the value, and the downloads leave ParishSoft now blank: nobody knows |
+| A refresh that started before the answer reads the old value | The same: it may have read ParishSoft before the entry |
+| A refresh reads the entered value | To review, with the note and ParishSoft now. Not a Conflict, since that value was expected, unless Staff edited the change |
+| A refresh reads the old value | To review, with the note and "ParishSoft already holds this value." |
+| A refresh reads a third value | To review, with the note and ParishSoft now |
+| Staff Accept it | To enter by hand: they put the Family's value back in ParishSoft, mark it, and a refresh confirms it |
+| Staff Ignore it | Ignored: the entered value stands, and the form shows ParishSoft's value |
+| The Family submits the same answer again | No change (rule 1) |
+| The Family answers with the entered value again | An ordinary change To review, which replaces it. Taking that back makes another |
+| A refresh reads the entered value before the Family submits | The form is stale, and on the fresh form the old value is an ordinary change |
+
+A change the parish added and entered is turned down in the same way
+([What the reviewed form shows](#what-the-reviewed-form-shows)). Both rows then
+say "Turned down by the Family after it was entered", since the change was
+never the Family's.
+
+A move, a death, a death date and a New Member have a rule of their own
+([Reports taken back after they were entered](#reports-taken-back-after-they-were-entered)):
+a form that takes one of these back sends no answer for it. Not covered: the
+mailing address has no ParishSoft value to equal. A Member field ParishSoft had no value for is covered, but the
+same blank sent again after a refresh has read the entered value is recorded
+as an ordinary removal To review, which replaces the first row. A value a
+refresh read is forgotten once a later refresh stores another one on the same
+change, or when the Member was gone at that refresh and the change was closed:
+an answer equal to a later value can then make a needless row. A withdrawal
+stored before this rule, with the Member then said to be gone before the next
+answer, stays unrecorded.
+
+`stewardship_census_entry_taken_back_v1` (frozen file 0244) is the one reading
+of an unread entry: `responses/taken_back.py` makes the change from it, the
+derived guard admits the change by it, and Census changes and the Timeline read
+the note from it. The database admits the change and does not require it, so a
+fault here can never refuse a Family's submit.
+
+Rejected: putting the entered change itself back To review, which would give a
+final change two meanings (entered for the old answer, undecided for the new
+one) in every count, guard and undo; and a note on the entered change alone,
+which nobody looking at To review would see.
+
+### Reports taken back after they were entered
+
+A Member moved out of the household, a Member deceased, a death date and a New
+Member are *reports*: the form gives one or says nothing
+([#3292](https://github.com/epiphany40223/parishkit/issues/3292)). Taking one
+back therefore leaves no answer, and before that issue an entered one was
+confirmed by the next refresh. A Member wrongly recorded as deceased, and put
+right by the Family the same day, is the worst case.
+
+| | Moved | Deceased | Death date | New Member |
+| --- | --- | --- | --- | --- |
+| The form sends | `moved_household: true` alone | `deceased_status: true` with the date or none | `death_date`, inside the death | the person's details, under a key the form made |
+| Taken back, it sends | the Member's other fields ("still lives here") | those fields, or a move | those, or the death with a blank date | no such key |
+| The change then says | No | No | nothing | nothing |
+| Staff entered it by | making the Member inactive, or moving them to another Family | marking the Member deceased | typing the date | adding the Member |
+| A refresh then reads | the Member is gone | the Member is deceased | the date | the Member, by the DUID Staff gave |
+| The form then shows | the Member no more | the Member no more | the Member no more, if also deceased | the person as a current Member |
+
+**The rule.** A response that leaves out a report takes it back when all of these
+hold. It is then a new change To review, By hand, beside the entered one.
+
+1. **The form showed the report.** A form that did not show it says nothing by
+   leaving it out: the Member is not on the form; Staff ignored the report, so
+   the form has the Member as ParishSoft does; or the New Member was entered
+   before the form was drawn. A death date is shown only with the death. With a
+   date Staff ignored, the form shows ParishSoft's own, if it has one, and
+   blanking that one counts.
+2. **The Family says the opposite.** A move is taken back by "still lives here",
+   not by a death, which also says that the Member has left the household. A
+   death is taken back by "still lives here" or by a move.
+3. **Staff entered it and no refresh has read it.** A mark since undone counts,
+   because the report may have been entered first. The exception is a death
+   date: a Member with a date who is not marked deceased is still on the form,
+   so a date Staff entered for the Family counts also after a refresh read it,
+   while ParishSoft holds one.
+4. **It is not taken back already.** The Family's newest change of the report, or
+   a reviewer's date on it, is a report. Giving back the date ParishSoft holds
+   withdraws the change that removed it.
+
+A report that was never entered is withdrawn, as before. Giving another death
+date is an ordinary change. An open death date goes with the death it came with.
+
+**What Staff see.** Both changes, with the
+[same notes](#taken-back-after-it-was-entered) in the same places. The change
+that takes the report back is named for that wherever it is named, so that no
+row, button, dialog or Timeline line reads as the report given again: "Deceased
+(taken back by the Family)", the same after the other reports' names, and "New
+Member (removed by the Family)". The entered
+value is Yes, the date, or the New Member's name. The Family's answer reads No, a
+blank date or "Removed by the Family". The Ignore dialog says what stays: "If
+ParishSoft still shows this Member as deceased, that stays."
+
+| What happens | What follows |
+| --- | --- |
+| No refresh since, or one that started before the answer | The note. Nothing is said of ParishSoft's value |
+| A refresh reads the report | To review, with the note and ParishSoft now. The entered change is not confirmed. The Member is not on the Family's form, so the Family can say no more there, and its later responses leave the change as it is |
+| A refresh reads the Member as before | "ParishSoft already holds this value." |
+| Staff Accept it, put ParishSoft right and mark it | A refresh confirms a move, a death and a date. A New Member taken back asks for no DUID and is never confirmed: it stays at Entered by hand |
+| Staff Ignore it | The entered report stands, and the form has the Member as ParishSoft does |
+| The Family leaves its next form as drawn | No change. The form shows the Member as living here, or the death with a blank date |
+| Staff give a removed death date another date (Edit) | The Edit stands, also while the death is taken back too, whether the form was drawn before or after it. Only a form that showed the Family that date, beside the death, can take it back |
+| The Family gives the report again | An ordinary change To review, which replaces it. Taking that back makes another, while the entry is still unread |
+| Moved and entered, then deceased | No note. The death is To review, and the form shows the death. "Still lives here" then takes both back |
+| Moved, entered and taken back, then deceased | The change that took the move back is withdrawn, also when Staff had accepted it: nobody is asked to bring back a Member who has died. One that Staff ignored or entered stays. "Still lives here" then takes the move back again |
+| Deceased and entered, then moved | The death has the note; the move is an ordinary change |
+
+**When the Family cannot take it back.** Once a refresh has read a move or a
+death, the Member is not on the form. From the moment a New Member is entered,
+the form does not show them; after the next refresh it lists them as a current
+Member, whom the Family can report as moved. In each case the Family can only
+write in Additional information or call the parish, and Staff put ParishSoft
+right themselves.
+
+A change the parish added is never one of these: census Add takes a death date,
+which the form does not show.
+
+`stewardship_census_report_taken_back_v1` (frozen file 0245) is the one reading
+of the rule, used as the reading above is. The database admits the change and
+does not require it. It lets the change stay open on later responses that still
+do not give the report.
+
+Known limits. A later response whose form was drawn before the reviewed form
+shipped records nothing. A report taken back before this rule is recorded at the
+Family's next submit, if its form still shows the report. A refresh makes no
+check of an entered change once another replaced it, so a Member whom Staff put
+back, without marking the change that asked for it, can get a needless note if
+the Family reports and takes back the same thing again. When a death withdraws
+the change that took a move back, and Staff then ignore the death, no change asks
+them to undo the move; only the line on the entered move says that the Family
+withdrew it. The same is so when Staff marked that change entered and undid the
+mark before the death, and the Family then takes the death back: only the death
+comes back. Help tells Staff to check the Member in both cases. The Ministry
+requests of a New Member taken back stay To review with no note, and the
+Family's form no longer shows them: Help tells Staff to ignore them
+([#3310](https://github.com/epiphany40223/parishkit/issues/3310)).
+
+Rejected: one change for the whole Member, because Staff enter and mark the death
+and its date separately; and a note when a death follows an entered move, because
+it would ask Staff to bring back a Member who has died.
 
 ### Families see reviewed changes
 
@@ -718,7 +926,7 @@ when there is one, else the Family's.
 
 | Stream | Decided | Ignored | Confirmed |
 | --- | --- | --- | --- |
-| Census field | the carried-forward value in the field, marked changed | the current ParishSoft value, unmarked; for a field whose baseline the form cannot show (the home and mailing addresses, the email opt-out), the Family's own latest answer, unmarked | the current ParishSoft value, unmarked |
+| Census field | the carried-forward value in the field, marked changed | the current ParishSoft value, unmarked; for a Family field ParishSoft has no value for, the Family's own latest answer, unmarked | the current ParishSoft value, unmarked |
 | Member moved, deceased, death date | the Member in that state, as the form shows it today, Entered by hand and Updated included | the Member as ParishSoft has them | the Member as ParishSoft has them |
 | Proposed Member | the Member's page with the carried-forward names and details, until Entered by hand (ParishSoft then lists the Member itself, so the New Member is not shown again) | not shown; its absence from the submit is rule 1 (it stays Ignored), and a Member added again has a new key, so it is a new item | a current Member, as ParishSoft has them |
 | Ministry join | the carried-forward Ministry selected and listed under "Joining:" (a join added by the parish too, [below](#what-the-reviewed-form-shows)) | not selected | a current Ministry, "Continue in this ministry" |
@@ -734,12 +942,14 @@ stream, as the table above says. Notes on the table:
   its baseline (usually no ParishSoft pledge) is not an answer the form can
   prefill; cannot participate, cannot attend and Additional information
   record what the Family said, have no baseline and no Edit, and Ignore on
-  them means "no action needed", not "wrong"; and an address or email
-  opt-out baseline is unavailable to the form today. So each shows the
+  them means "no action needed", not "wrong". So each shows the
   Family's own latest answer, unmarked. Rule 1 keeps such an item Ignored
   when the Family leaves it, so showing it does not reopen it. A census
-  field gains a shown baseline once the form can show one (the home address
-  after [#1749](https://github.com/epiphany40223/parishkit/issues/1749)).
+  field gains a shown baseline once the form can show one, as the home
+  address
+  ([#3257](https://github.com/epiphany40223/parishkit/issues/3257)) and the
+  email opt-out
+  ([#3273](https://github.com/epiphany40223/parishkit/issues/3273)) have.
 - **An edited pledge set to $0.00** shows a zero pledge, so the frequency
   and share methods are hidden and cleared as the Family form already does
   for a zero pledge; the shown value is compared in that cleared form.
@@ -775,7 +985,13 @@ stream, as the table above says. Notes on the table:
   differs from the rule before the reviewed form, where an entered terminal request is no
   longer presented and asking again makes a new request
   ([#1683](https://github.com/epiphany40223/parishkit/issues/1683)), because
-  the reviewed form shows the Family the carried-forward state.
+  the reviewed form shows the Family the carried-forward state. A Member
+  reported as moved, then as deceased, while the move is entered has both: the
+  form shows the one the Family gave last
+  ([#3292](https://github.com/epiphany40223/parishkit/issues/3292)). Once the
+  Family
+  [takes the report back](#reports-taken-back-after-they-were-entered), the form
+  shows the Member as living here.
 - **Cannot participate and Cannot contribute.** Unchecking either restores
   the shown values of the answers it hides, not the Family's older ones.
 - **A census change added by the parish**
@@ -789,9 +1005,11 @@ stream, as the table above says. Notes on the table:
   design the Administrator chose on 2026-10-22, which replaced a read-only
   line under the field). The form records it as a shown item of its own
   ([Shown items](#shown-items)). Only a Member's ordinary fields and the
-  home and mailing addresses take one, the fields census Add offers but a
-  death date. A field shows its addition while it stands: its open one (To
-  enter by hand; a field has at most one), or, when it has none, its newest
+  home address take one, the fields census Add offers but a
+  death date. A mailing address Staff added before census Add stopped
+  offering one ([#3274](https://github.com/epiphany40223/parishkit/issues/3274))
+  is not on the form: it has no shown item, and no response changes it. A
+  field shows its addition while it stands: its open one (To enter by hand; a field has at most one), or, when it has none, its newest
   Entered by hand one while ParishSoft still has the value it had when the
   change was added; once ParishSoft's value changes the field shows
   ParishSoft's. A withdrawn addition is never shown, so Withdraw (or
@@ -963,9 +1181,12 @@ each item under the reviewed rule:
   ParishSoft's value the next time it signs in." Census Add: "The Family
   will see this value on its form, marked Added by the parish, the next
   time it signs in." ([What the reviewed form shows](#what-the-reviewed-form-shows)).
-  Ignore on a Family address, the email
-  opt-out or a New Member says nothing either, as the form shows the
-  Family's own answer, or leaves the New Member out.
+  The home address and the email opt-out say it too, where ParishSoft's
+  value was read. Ignore on a mailing address or a New Member says nothing
+  either, as the form leaves both out. Edit on a mailing address says
+  instead "The Family form no longer asks for this, so the Family will not
+  see the value.", and Withdraw of an added one does not mention the Family
+  ([#3274](https://github.com/epiphany40223/parishkit/issues/3274)).
 - Open form shows Staff the same reviewed form, with the same rules, and
   records the Staff member as the actor, as today.
 
@@ -1172,7 +1393,9 @@ The Administrator settled these on
 2026-10-19. The numbers are those of the questions posted there.
 
 1. **Ignored with no showable baseline** (a pledge, cannot participate,
-   cannot attend, Additional information, an address or email opt-out):
+   cannot attend, Additional information; until #3257 the home address,
+   until #3273 the email opt-out, and until #3274, which took it off the
+   form, the mailing address too):
    **confirmed:** show the Family's own latest answer, unmarked.
    *Rejected:* show the field empty, which would force a Family to retype a
    required pledge and would read a cleared answer as a withdrawal.
@@ -1274,7 +1497,10 @@ The rules, in order:
    - any other open item becomes **Conflict** and returns to Review,
      keeping its decision visible but not in force, as an approved census
      change does today
-     ([Automatic census review](../reports/spec.md#automatic-census-review)).
+     ([Automatic census review](../reports/spec.md#automatic-census-review)),
+     except an unedited census answer that
+     [took back an entered value](#taken-back-after-it-was-entered) or
+     [report](#reports-taken-back-after-they-were-entered).
      The reviewer then decides against R, and R becomes the item's new A.
      (An Updated in ParishSoft item instead goes back to To review:
      [refresh checks](#refresh-checks).)
@@ -1381,11 +1607,11 @@ check's guard for them):
   in the change's Family, as deceased. A Member no longer in that Family
   gives no evidence and gets no check.
 - **Email opt-out**: ParishSoft holds it when the active Family's
-  `sendNoMail` flag equals the answer ([below](#what-is-confirmable)). Its
-  A is unavailable, so a different flag is unchanged (and Not seen after
+  `sendNoMail` flag equals the answer ([below](#what-is-confirmable)). A
+  different flag is the old value, so it is unchanged (and Not seen after
   the threshold), never Entered incorrectly.
 
-For moved and deceased, A is "no" and C is "yes", so, as for a Ministry
+For all three, A and C are the only two values, so, as for a Ministry
 request, rule 3 cannot apply.
 
 Entered incorrectly's two fixes
@@ -1482,8 +1708,12 @@ only when a value was recorded and ParishSoft holds another one.
 - **An entered home address** is confirmed against ParishSoft's primary
   address ([the smoke test's mapping](#family-addresses)): the street lines
   (ParishSoft's second and third lines joined), city, state and postal
-  code, ignoring the country and a ZIP+4 suffix, each compared as the
-  census address compare does. No read says which block is primary, so
+  code, ignoring the country and a ZIP+4 suffix, each read as the
+  [Family form](../parishioner-portal/spec.md#family-census) reads it
+  ([#3257](https://github.com/epiphany40223/parishkit/issues/3257))
+  and compared as the
+  census address compare does. A home address the Family removed is
+  confirmed once ParishSoft's is blank in every part. No read says which block is primary, so
   the refresh takes the primary fields as the home block, except when they
   hold the Family's own mailing answer and not its home answer, which shows
   the primary is the mailing block: then there is no check. A Family whose
@@ -1491,6 +1721,20 @@ only when a value was recorded and ParishSoft holds another one.
   value is unchanged (Not seen after the threshold), never Entered
   incorrectly. The mailing address stays Entered by hand (nothing confirms it). The
   Family must be active in the data, as for the email opt-out.
+- **An open home address change** is compared the same way
+  ([#3257](https://github.com/epiphany40223/parishkit/issues/3257)), so an
+  address Staff typed correctly before marking it never becomes a Conflict.
+  ParishSoft holds the answer when they differ only in the country or a
+  ZIP+4 suffix; when that suffix is all the change asks for, ParishSoft must
+  hold the same one. An old address that only gained a suffix has not
+  changed. When the primary address is evidently the mailing block, the
+  change keeps its stage and decision and its row shows what ParishSoft
+  holds. Any other address is a Conflict. The Family form says a home
+  address change awaits the parish only when its row is such a Conflict.
+- **An open email opt-out change** never becomes a Conflict
+  ([#3273](https://github.com/epiphany40223/parishkit/issues/3273)): ParishSoft's
+  flag is the answer or the old value. An answer from before the form read
+  the flag has no known old value, so a different flag leaves it as it is.
 - **The update run's queue step refuses a Member who left the Family** in
   the database too: the census guard lets the publish worker queue a change
   only while the current data lists its Member as an active, living Member
@@ -1521,9 +1765,8 @@ The census email opt-out answer corresponds to the Family's ParishSoft
 [#1680](https://github.com/epiphany40223/parishkit/issues/1680): "good
 enough"). ParishSoft's API cannot write it, so it stays To enter by hand,
 but the Family search reads return it, so the refresh confirms an entered
-opt-out against it. This changes only confirmation: the Family form's
-baseline for the field stays unavailable until a slice that changes the
-shared projection says otherwise.
+opt-out against it. The Family form starts from the same flag
+([#3273](https://github.com/epiphany40223/parishkit/issues/3273)).
 
 ### Ministry roster date
 
@@ -1809,7 +2052,8 @@ undone with Back to review, since the amount may have been typed before the
 undo), the new answer does not say ParishSoft holds it at the submit (its
 row says the Family changed its pledge), so Staff see it and can undo the
 entry, and the refresh judges it; rule 3's
-"Withdrawn by the Family after it was entered" note is not shown. Without a
+"Withdrawn by the Family after it was entered" note
+([census](#taken-back-after-it-was-entered)) is not shown. Without a
 recorded amount the pledge is To review, as before. Pledges and funds are
 read-only in ParishSoft's API, so the stream never has Ready to update.
 
@@ -2746,7 +2990,9 @@ which closes the earlier open point about runs started at History.
   always in the middle and Next always on the right: page 1 keeps
   Previous's slot empty, and the last page keeps Next's slot empty while
   Finish stays in the middle (R52 Part W; the Administrator, 2026-10-25),
-  where it is then the primary button. The top row sits directly
+  where it is then the primary button (unlike the Family form's Review,
+  whose Submit takes Next's slot,
+  [#3087](https://github.com/epiphany40223/parishkit/issues/3087)). The top row sits directly
   under the one-line heading, above the section, so nothing above it
   changes height; the bottom row is pinned to the bottom of the screen as
   the Family form's is (#2063). Neither row moves as the content changes:
@@ -3266,17 +3512,27 @@ schemas (read 2026-10-18; no ParishSoft data was read):
   primary address (`families/search` in `source/corpus.py`; `GET
   families/{familyId}` in `parishsoft_households.py` until #1147 removed
   it), so there is no further read to add.
-- **Which block is primary is not documented.** The schemas describe the
-  read fields only as "the family primary street address", and the write's
+- **The schemas do not say which block is primary.** They describe the read
+  fields only as "the family primary street address", and the write's
   `primaryAddress` only as "Specify the family primary address" (a free
-  string, no allowed values), which suggests it selects the primary block
-  but does not say so.
-- **The Family form shows no address baseline.** The snapshot keeps the
-  primary address (`source/corpus.py`; the directories use it), but the
-  census form's home and mailing address fields are marked unavailable
-  (`responses/inputs.py`, `family_field_value`), so a Family types both
-  addresses afresh and every census address answer is a change against an
-  unavailable baseline.
+  string, no allowed values). Live reads settled it (the second bullet below).
+- **The Family form shows the primary address as the home address's
+  baseline** ([#3257](https://github.com/epiphany40223/parishkit/issues/3257);
+  [how it is read](../parishioner-portal/spec.md#family-census)), after the
+  smoke test below. The mailing address stays unavailable, so the form does
+  not ask for one
+  ([#3274](https://github.com/epiphany40223/parishkit/issues/3274)), and each
+  mailing answer given before is a change against an unavailable baseline.
+- **The primary address is always the home one.** Live reads of one Family
+  on 2026-12-15
+  ([#3257](https://github.com/epiphany40223/parishkit/issues/3257)) returned
+  the home address while a separate mailing address was on file, and no
+  address at all once home was blank. ParishSoft's screens have no way to
+  choose which address is primary. So the primary address is a mailing
+  address only where one was typed as the Home address in ParishSoft. The
+  [refresh checks](#refresh-checks) that allow for a primary mailing block
+  stay for that case alone (a mailing address typed as the Home address in
+  ParishSoft); they cost nothing.
 
 The human-run smoke test on the Test Family (2026-10-18, Administrator
 approved, recorded on
@@ -3304,16 +3560,21 @@ families/{familyDUID}/contact` and read the Family back:
 
 What follows: addresses stay **To enter by hand**, and writing them
 through the API stays out, since the mailing block cannot be verified and
-no read returns the `primaryAddress` selector, so ParishKit cannot tell
-which block a Family's primary fields follow. A hand-entered home address
-is **confirmable** for a Family known to have home as its primary address,
-comparing street lines, city, state and postal code; the mailing block
-stays unconfirmable. No read says which block is primary, so
+no read returns the `primaryAddress` selector. The primary address is
+always the Home address (see the bullet "The primary address is always the
+home one" above). A hand-entered home address is **confirmable**, comparing
+street lines, city, state and postal code; the mailing block stays
+unconfirmable.
 [#1749](https://github.com/epiphany40223/parishkit/issues/1749) takes the
 primary fields as the home block unless they hold the Family's mailing
-answer, and never reads a difference as Entered incorrectly
-([refresh checks](#refresh-checks)). The same mapping would let the Family
-form show the primary address as the home block's baseline.
+answer (still needed only for a mailing address typed as the Home address
+in ParishSoft), and never reads a difference as Entered incorrectly
+([refresh checks](#refresh-checks)). By the same mapping the Family form
+shows the primary address as the home address's baseline
+([#3257](https://github.com/epiphany40223/parishkit/issues/3257)). A
+Family whose Home address in ParishSoft is really its mailing address sees
+that as its home address; it corrects it on the form, and Staff see the
+change before it reaches ParishSoft.
 [#528](https://github.com/epiphany40223/parishkit/issues/528) records the
 schema reading above.
 

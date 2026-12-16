@@ -9762,7 +9762,7 @@ BEGIN
 END;
 $$;
 
--- SQL parity with the closed census portion of family-comparison-v1.
+-- SQL parity with the closed census portion of family-comparison-v2.
 -- Explicit Unicode whitespace and default case folding avoid database-locale
 -- changes turning a no-change answer into a pending/conflicting proposal.
 CREATE FUNCTION public.stewardship_response_comparison_v1(input_field text, input_value jsonb)
@@ -9780,7 +9780,7 @@ BEGIN
     IF input_value IS NULL OR input_value='null'::jsonb THEN RETURN NULL; END IF;
     IF input_field='new_member' THEN
         IF jsonb_typeof(input_value) <> 'object'
-           OR NOT (input_value ?& ARRAY['prefix','first_name','middle_name','last_name','suffix','nickname',
+           OR NOT (input_value OPERATOR(pg_catalog.?&) ARRAY['prefix','first_name','middle_name','last_name','suffix','nickname',
                'maiden_name','birth_date','gender','email','home_phone','mobile_phone','work_phone','marital_status','language'])
            OR input_value-ARRAY['prefix','first_name','middle_name','last_name','suffix','nickname',
                'maiden_name','birth_date','gender','email','home_phone','mobile_phone','work_phone','marital_status','language'] <> '{}'::jsonb THEN
@@ -9813,7 +9813,7 @@ BEGIN
         IF jsonb_typeof(input_value) <> 'object' THEN
             RAISE EXCEPTION 'Invalid response address value' USING ERRCODE='23514';
         END IF;
-        IF NOT (input_value ?& ARRAY['line1','line2','city','region','postal_code','country'])
+        IF NOT (input_value OPERATOR(pg_catalog.?&) ARRAY['line1','line2','city','region','postal_code','country'])
            OR input_value-ARRAY['line1','line2','city','region','postal_code','country'] <> '{}'::jsonb THEN
             RAISE EXCEPTION 'Invalid response address components' USING ERRCODE='23514';
         END IF;
@@ -9825,6 +9825,15 @@ BEGIN
             normalized_address := normalized_address || jsonb_build_object(component,
                 public.stewardship_response_comparison_v1('email',input_value->component));
         END LOOP;
+        -- An address with no country whose region and postal code can only be
+        -- US ones compares as a US one (#3257): ParishSoft gives no country,
+        -- and the Family form shows United States there
+        -- (responses/census.py, inferred_country).
+        IF normalized_address->>'country'='' AND normalized_address->>'postal_code' ~ '^[0-9]{5}(-[0-9]{4})?$'
+           AND normalized_address->>'region'=ANY(string_to_array(
+               'aa,ae,ak,al,ap,ar,as,az,ca,co,ct,dc,de,fl,ga,gu,hi,ia,id,il,in,ks,ky,la,ma,md,me,mi,mn,mo,mp,ms,mt,nc,nd,ne,nh,nj,nm,nv,ny,oh,ok,or,pa,pr,ri,sc,sd,tn,tx,um,ut,va,vi,vt,wa,wi,wv,wy',',')) THEN
+            normalized_address := normalized_address || '{"country":"us"}'::jsonb;
+        END IF;
         RETURN normalized_address::text;
     END IF;
     IF jsonb_typeof(input_value) <> 'string' OR length(input_value#>>'{}')>8192 THEN
@@ -9885,17 +9894,35 @@ BEGIN
 END;
 $$;
 
--- The verified loader does not establish separate home/mailing or all-parish
--- email suppression semantics. Prove the exact Family/snapshot identity and
--- retain explicit unavailability, never reinterpret a primary address or flag.
+-- ParishSoft's primary address is the Family's home address (#1688's write
+-- test; #3257), tidied as responses/census.py (source_address) tidies it by a
+-- function frozen migration 0242 owns. The Family record's sendNoMail flag is
+-- its email opt-out (#3273; frozen migration 0243). No read returns a mailing
+-- address. Prove the exact Family/snapshot identity and retain explicit
+-- unavailability for a value ParishSoft does not have.
 CREATE FUNCTION public.stewardship_response_household_source_v1(
     input_snapshot uuid, input_family uuid, input_key text, input_field text)
     RETURNS jsonb LANGUAGE sql STABLE
     SET search_path TO pg_catalog, public, pg_temp
 AS $$
-    SELECT jsonb_build_object('available',false,'value',NULL)
+    SELECT CASE WHEN stewardship_response_household_source_v1.input_field='home_address'
+            AND jsonb_typeof(address.fields)='object'
+        THEN jsonb_build_object('available',true,
+            'value',public.stewardship_response_source_address_v1(address.fields))
+        WHEN stewardship_response_household_source_v1.input_field='email_opt_out'
+            AND jsonb_typeof(record.no_mail)='boolean'
+        THEN jsonb_build_object('available',true,'value',record.no_mail)
+        ELSE jsonb_build_object('available',false,'value',NULL) END
     FROM public.stewardship_snapshot_family membership
     JOIN public.stewardship_family_campaign family ON membership.source_key=family.family_duid::text
+    LEFT JOIN LATERAL (SELECT source.canonical::jsonb->'fields' AS fields
+        FROM public.stewardship_snapshot_address held
+        JOIN public.stewardship_source_address source ON source.id=held.payload_id
+        WHERE held.snapshot_id=membership.snapshot_id
+          AND held.source_key='family:'||family.family_duid::text||':primary') address ON true
+    LEFT JOIN LATERAL (SELECT source.canonical::jsonb->'sendNoMail' AS no_mail
+        FROM public.stewardship_source_family source
+        WHERE source.id=membership.payload_id) record ON true
     WHERE membership.snapshot_id=stewardship_response_household_source_v1.input_snapshot
       AND family.id=stewardship_response_household_source_v1.input_family
       AND family.family_duid::text=stewardship_response_household_source_v1.input_key

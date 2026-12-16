@@ -11,7 +11,6 @@ import pytest
 from django.template.loader import render_to_string
 
 from parishkit.stewardship.accounts.content_forms import (
-    BOUNDED_MESSAGE,
     ContentForm,
     counts_now,
     sample_render,
@@ -27,6 +26,7 @@ from parishkit.stewardship.reports import report_email_editor, responded
 from parishkit.stewardship.responses.page_content import public_values
 from parishkit.stewardship.web.content import (
     ADMIN_DIGEST_PLACEHOLDERS,
+    FAMILY_CREDENTIAL_PLACEHOLDERS,
     FAMILY_SEND_PLACEHOLDERS,
     PLACEHOLDERS,
     SEND_ONLY_MESSAGE,
@@ -87,16 +87,20 @@ def test_a_page_and_a_receipt_refuse_it_at_the_field_by_name(identity):
     """Neither belongs to a send, so there is no one number to show. Generated
     plain text is the HTML source's, so the sentence is said once."""
     assert "families_responded" not in offered_placeholders(*identity)
-    assert set(offered_placeholders(*identity)) == PLACEHOLDERS - (
-        FAMILY_SEND_PLACEHOLDERS
+    # The receipt refuses the Family's code and link as well.
+    receipt = identity == ("email", "confirmation")
+    assert set(offered_placeholders(*identity)) == (
+        PLACEHOLDERS
+        - FAMILY_SEND_PLACEHOLDERS
+        - (FAMILY_CREDENTIAL_PLACEHOLDERS if receipt else set())
     )
     form = editor(*identity)
     assert not form.is_valid()
     assert form.errors == {"html": [REFUSED]}
-    # A placeholder nothing documents keeps the general words.
+    # A placeholder that does not exist is named by its own refusal.
     form = editor(*identity, html="<p>{{ nothing }}</p>")
     assert not form.is_valid()
-    assert form.errors == {"html": [BOUNDED_MESSAGE]}
+    assert "{{ nothing }} isn't a placeholder" in form.errors["html"][0]
 
 
 @pytest.mark.parametrize("field", ["subject", "html", "text"])
@@ -207,6 +211,26 @@ def test_a_sample_without_it_reads_no_count(monkeypatch):
     )
 
 
+def test_the_count_is_never_marked_and_its_note_follows_the_legend(monkeypatch):
+    """On a page the values filled in for each Family are marked (#3227 D19);
+    the count is real, so it is not, and each has its own explanation."""
+    monkeypatch.setattr(responded, "responded_now", lambda owner=None: 212)
+    text = "{{ family_name }}: {{ families_responded }}"
+    sample = sample_render(
+        {"subject": text, "html": f"<p>{text}</p>", "text": text},
+        parish={"name": "Sample Parish"},
+        campaign=campaign()["values"],
+        mark=True,
+    )
+    for marked in (sample["html"], sample["marked_subject"]):
+        assert marked.count("<mark") == 1 and "</mark>: 212" in marked
+    drawn = render_to_string(
+        "stewardship/content-sample.html", {"sample": sample, "counts_now": True}
+    )
+    assert drawn.count(NOTE) == 1
+    assert drawn.index("Highlighted") < drawn.index(NOTE) < drawn.index("<h3 ")
+
+
 def test_a_page_says_what_the_number_in_its_sample_is():
     """Once, above the subject or above both of a review's samples, and only
     when a sample shows the number."""
@@ -229,7 +253,7 @@ def test_a_page_says_what_the_number_in_its_sample_is():
             }
         )
         for drawn, before in (
-            (sample, "<h3>"),
+            (sample, "<h3 "),
             (review, "Current content"),
             (rest, "Subject:"),
         ):
@@ -261,10 +285,10 @@ def test_a_test_email_says_what_its_number_is():
         return [part.get_content() for part in message.iter_parts()]
 
     plain, html = sent(counted_text("Responded: 212"))
-    assert plain.index("fictional.") < plain.index(COUNT_NOTE)
+    assert plain.index("made up.") < plain.index(COUNT_NOTE)
     assert plain.index(COUNT_NOTE) < plain.index("Responded: 212")
     notice = html.split(f'<td style="{NOTICE_STYLE}">')[1].split("</td>")[0]
-    assert notice.endswith("in this sample are fictional. " + COUNT_NOTE)
+    assert notice.endswith("in this sample are made up. " + COUNT_NOTE)
     assert COUNT_NOTE not in "".join(sent("Responded: 212"))
 
 

@@ -31,6 +31,18 @@ def test_recipient_projection_uses_heads_not_family_or_publishability():
     assert "@" not in repr(first)
 
 
+@pytest.mark.parametrize("flag", [True, False, None])
+def test_an_email_opt_out_never_removes_a_campaign_recipient(flag):
+    """ParishSoft's sendNoMail is about regular parish emails, such as the
+    bulletin: the invitation and reminders still go to a Family that has it
+    (Administrator, 2026-12-15, #3273)."""
+    data = source()
+    data.families[1]["sendNoMail"] = flag
+    first, _ = project(data)
+    assert first.eligible == first.deliverable == ("valid@example.org",)
+    assert first.status.email_eligible and first.status.email_deliverable
+
+
 def test_sorted_deduplication_preserves_partial_deliverability():
     """Shared addresses and capitalization produce one deterministic To entry."""
     data = source()

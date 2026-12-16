@@ -9,9 +9,10 @@ the tests that can observe the change:
   ``stewardship-test-map`` artifact (``build_map``, called by
   ``quality_ci.combine``).
 * An "affected" dispatch fetches the newest map from a successful full run of
-  main or a release train (``find_map``), diffs the map's commit against the
-  branch head, and selects the tests whose recorded files changed, every test
-  file the diff touches, and every test the map does not know (``select``).
+  main, a release train or a release tag (``find_map``), diffs the map's commit
+  against the branch head, and selects the tests whose recorded files changed,
+  every test file the diff touches, and every test the map does not know
+  (``select``).
 * A changed database test module also runs every database test module that
   imports it, directly or through other test modules (``importing_tests``).
   Imports by bare names, which pytest resolves from ``tests/`` (``from
@@ -199,8 +200,9 @@ DATABASE_TESTS = "tests/stewardship/database/"
 FULL_RUN = "CI (jobs: all)"
 FULL_RUNS = frozenset({FULL_RUN, "CI (stewardship: all)"})
 # Only full runs of trees that reached (or are about to reach) main carry a
-# map worth reusing; a topic branch's full run may hold unmerged changes.
-MAP_BRANCHES = ("main", "train/*")
+# map worth reusing; a topic branch's full run may hold unmerged changes. A
+# release's full run is on its tag (release.yml), whose commit main holds.
+MAP_BRANCHES = ("main", "train/*", "stewardship-v*")
 # How many candidate runs' artifacts to try before giving up. Older runs may
 # predate the map or have had their artifact expire.
 MAP_ATTEMPTS = 3
@@ -3616,10 +3618,10 @@ def bounded(tool, budget=BUDGET_SECONDS):
 def find_map(root, directory, count, tool=run_tool):
     """Download the newest usable map; return ``(map, commit, run)`` or None.
 
-    Candidates are successful full runs of main or a release train, newest
-    first. Each candidate's commit is fetched, because it may not be on the
-    checked-out history (a train head), and its artifact downloaded; the
-    first candidate that yields a valid map wins.
+    Candidates are successful full runs of main, a release train or a
+    release tag, newest first. Each candidate's commit is fetched, because it
+    may not be on the checked-out history (a train head), and its artifact
+    downloaded; the first candidate that yields a valid map wins.
     """
     listing = tool(
         root,

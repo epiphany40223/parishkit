@@ -280,7 +280,7 @@ skip them all. So a Sync-only change runs `validate`'s checkout,
 installation and lint, then Sync's jobs and their aggregate, `sync`, and
 nothing else. `sync-browser-engine` (#2458, #2490) runs
 Sync's Playwright and axe tests, `tests/sync/browser`, once per engine
-(WebKit in three shards, Firefox and Chromium in two; each shard is its own
+(WebKit and Firefox in three shards, Chromium in two; each shard is its own
 job and pytest process, and WebKit's start first) in Stewardship's pinned
 Playwright image, with the same Python pins
 (`requirements/browser.txt`, which is therefore infrastructure
@@ -386,7 +386,7 @@ has an empty diff and runs everything, but a run made before the commit
 reached `main` may have skipped groups. `release.yml` and `release.sh`
 therefore accept only a full run as release evidence: `CI (jobs: all)` or
 `CI (stewardship: all)` for Stewardship, and `CI (jobs: all)` or
-`CI (sync: all)` for Sync. `release.sh` dispatches with `-f jobs=all`.
+`CI (sync: all)` for Sync.
 
 ### Database test selection
 
@@ -404,7 +404,7 @@ coverage instead (`parishkit.stewardship.quality_select`):
   `stewardship-test-map` artifact.
 - The `validate` job's "Select database tests" step takes the map from the
   newest successful full Stewardship run (`CI (jobs: all)` or
-  `CI (stewardship: all)`) of `main` or a `train/*` branch,
+  `CI (stewardship: all)`) of `main`, a `train/*` branch or a release tag,
   fetches that run's commit and diffs it against the dispatched head. The
   diff starts at the map's commit, not the merge base, so changes `main` made
   after the map are selected too.
@@ -1278,10 +1278,14 @@ like the others.
 A release needs a successful full run of its product (see the
 [run names](#dispatched-runs)) on a commit whose tree
 is identical to the tagged commit's, or differs only in docs-safe paths
-([#662](https://github.com/epiphany40223/parishkit/issues/662)), or, for one
+([#662](https://github.com/epiphany40223/parishkit/issues/662)) and the files
+a release pull request changes
+([#3241](https://github.com/epiphany40223/parishkit/issues/3241)), or, for one
 product's release, also in the other product's own paths, and that run's own
-product jobs must have passed (see below). That commit
-need not be an ancestor of the tag: after a release train's head passes one full
+product jobs must have passed (see below). A release's commit is the merge of
+its [release pull request](../specs/intro/spec.md#versioning-and-releases).
+Stewardship merges it first and tests it then: `release.yml` starts a full run
+on the tag when none covers it yet. That commit need not be an ancestor of the tag: after a release train's head passes one full
 run and its PRs merge into `main` in the same order, `main` has the same tree
 under a new SHA, and the release reuses the train's run instead of paying for
 the whole suite again. A documentation change merged after a fully tested
@@ -1292,7 +1296,13 @@ the rule and its closed allowlist: Markdown under `docs/` (except the
 send-report guide, whose SQL `send-report.sh` runs) and the root `AGENTS.md`
 and `CLAUDE.md`. `README.md` is not docs-safe, because the image and the
 package metadata include it, and neither is anything under `.github/`,
-`tools/`, `src/`, `tests/`, `deploy/` or `requirements/`. Only the newest full
+`tools/`, `src/`, `tests/`, `deploy/` or `requirements/`, with three
+exceptions, by exact path (`RELEASE_FILES` in `tools/ci/affected.py`):
+`.release-please-manifest.json` and each product's `version.py`. They can hide
+nothing else, since `tests/test_release_please.py`, which the release runs on
+the tagged tree, holds them to a version number. For the same reason a
+release pull request runs no heavy job of its own, only `validate` and, for
+Stewardship, `compose-core`. Only the newest full
 run on each commit counts, so a later failed or cancelled run withdraws an
 earlier success, and the newest run whose commit qualifies decides: it must
 have passed (a pending run is waited for). Whether a run's commit can be read
@@ -1302,15 +1312,19 @@ fresh clone choose the same run. A newer full run whose commit cannot be
 fetched is refused rather than skipped, since it might be a newer failure.
 `release.yml` applies the rule on every tag push, independently of
 `release.sh`, and names the evidence run and commit in the GitHub release
-notes. `release.sh` reuses a qualifying run and dispatches a new full run only
-when none passed or is still running. Once it has a run, it passes it to
+notes. Its first job starts a `CI (jobs: all)` run on the release's tag when
+no run decides for the tagged tree, and its evidence step waits for whichever
+run decides, for up to about three hours. A failed deciding run is never
+answered with another. `release.sh` never starts a run: before it merges, it
+refuses when the deciding run failed, and with `--test-first` it requires one
+that passed, waiting for one still running. It then passes that run to
 `release_evidence.py select --run`, which also reads that run directly
 ([#730](https://github.com/epiphany40223/parishkit/issues/730)). The run
 listing still decides alone, as it does for `release.yml`, and is used only
 when it agrees with the direct read. While it omits the run (a partial page),
 shows it in a state the direct read contradicts (a lagging page or a re-run),
 or lets another run decide, it is read again up to three more times; a
-disagreement that persists is refused, so `release.sh` never tags on a stale
+disagreement that persists is refused, so `release.sh` never releases on a stale
 success or on a run `release.yml` could not see. Each listing logs how many
 runs it returned against how many it asked for.
 
@@ -1368,25 +1382,16 @@ job groups, not the whole-tree checks, so a release re-checks those itself
 Documentation is still a test input. When the evidence tree differs from the
 tagged one, `release.yml` runs Markdown lint over every tracked Markdown file
 and the documentation-reading tests (`release_evidence.py docs-tests` lists
-them: `test_traceability.py`, `test_build.py`, `test_ops_scripts.py` and
-`test_local_script.py`, no database) on the tagged
-tree before building, and the release notes name those checks. `release.sh`
-runs the same checks on the commit it releases, in a temporary worktree,
-before it tags, so a failure refuses before the tag is pushed. On a
-developer's Mac, though, it leaves out the container-only files among them
-(`test_ops_scripts.py` and `test_local_script.py`, which run real scripts:
-`DOCS_CONTAINER_ONLY`, the part of `DOCS_TESTS` that is on
-`ContainerOnlyGate.FILES` in `tests/conftest.py`, since that gate refuses
-such a file named there;
-[#2743](https://github.com/epiphany40223/parishkit/issues/2743),
-[#2890](https://github.com/epiphany40223/parishkit/issues/2890)), so only
-`release.yml`, on its Linux runner, runs those: a documentation change that
-breaks one of them fails there, after the tag is pushed.
+them: `test_traceability.py`, `test_build.py`, `test_ops_scripts.py`,
+`test_local_script.py` and `test_release_please.py`, no database) on the
+tagged tree before building, and the release notes name those checks. A
+release pull request always changes its changelog, so they always run. They
+should never fail there: the pull request's own `validate` job ran them.
 
 Another product's own paths are not covered by the evidence run either. They
 cannot affect the released product's jobs, but `ruff`, the import-boundary
 test and that product's own tests never ran on them. So whenever such paths
-differ, `release.yml` (and `release.sh`, in the same worktree) also runs
+differ, `release.yml` also runs
 `release_evidence.py recheck` on the tagged tree
 ([#2208](https://github.com/epiphany40223/parishkit/issues/2208)): `ruff
 check .`, `ruff format --check .`, `tests/test_import_boundary.py`, and each
@@ -1402,13 +1407,10 @@ and Sync marks those `container_only` only as it finds them
 ([#2838](https://github.com/epiphany40223/parishkit/pull/2838)), so the
 re-check runs them only where the `container_only` gate would run marked
 tests, on Linux with `PARISHKIT_CONTAINER_TESTS=1` (`release.yml`'s runner);
-anywhere else, such as `release.sh` on a Mac, it refuses before running any
+anywhere else, such as a Mac, it refuses before running any
 of its checks
-([#2839](https://github.com/epiphany40223/parishkit/issues/2839)).
-Release a commit whose own full run is the evidence instead, as releases
-normally do, or dispatch a full run that covers it. Every check of the
-re-check, and `release.sh`'s documentation checks (`release_evidence.py
-docs-checks`: the Markdown lint and the documentation tests), run with only
+([#2839](https://github.com/epiphany40223/parishkit/issues/2839)). Every check
+of the re-check runs with only
 `PATH`, `HOME`, `TMPDIR`, `PYTHONPATH`, `LANG` and `LC_*` from the
 environment, plus
 `PARISHKIT_CONTAINER_TESTS=1` where that gate holds (so `release.yml` still
@@ -1419,10 +1421,9 @@ release notes name what ran. A failed `ruff` or import-boundary check
 refuses the release. A failure of another product's fast tests does not,
 because a red Sync job never costs Stewardship its evidence (above): the
 release goes ahead with a warning, as a `::warning::` annotation, a line in
-the release notes ("Sync's fast tests failed on this tag; the wheel and
-sdist's parishkit.sync may be broken") and a `WARNING:` line from
-`release.sh`. Only a failure warns: if those tests pass their time limit
-instead, the re-check stops with a timeout and the release is refused, as
+the release notes ("Sync's fast tests failed on this tag; its code in
+parishkit.sync, which this release does not ship, may be broken"). Only a
+failure warns: if those tests pass their time limit instead, the re-check stops with a timeout and the release is refused, as
 for any other check. A hang is an anomaly to investigate, not a test result.
 A product with no fast tests listed (Stewardship, until Sync releases exist
 in [#2209](https://github.com/epiphany40223/parishkit/issues/2209)) makes
@@ -1430,22 +1431,11 @@ the re-check refuse rather than skip. A docs-only difference runs no
 re-check.
 
 In `release.yml` the documentation checks and the re-check run after the tag
-exists, so a failure there stops the release workflow, not the tag;
-`release.sh` runs them first so that this is rare. One accepted trade-off:
+exists, so a failure there stops the release workflow, not the tag. One
+accepted trade-off:
 reading the evidence commit is a network fetch, so a transient fetch failure
-on a run whose tree differs (even in documentation only) fails the release
-workflow after the tag was pushed. Re-running the failed workflow recovers;
-nothing needs re-tagging.
-
-For these checks `release.sh` needs `STEWARDSHIP_PYTHON` to be a development
-environment that can import `django`, `pymarkdown` (from `pymarkdownlnt`),
-`pytest`, `pytest_django` and `ruff`, such as a virtual environment with
-`requirements.txt` installed as CI installs it; it checks this before
-watching the CI run and refuses without them. When the re-check is about to
-run `ruff`, it also requires exactly the `ruff` version the tagged tree's
-`requirements/dev.txt` pins, since another version may format the
-same tree differently, and refuses otherwise, asking you to reinstall the
-requirements.
+fails the release workflow after the tag was pushed. Re-running the failed
+workflow recovers; nothing needs re-tagging.
 
 A run that passed only after its failed jobs were re-run (`gh run rerun
 --failed`) is still evidence, since most reruns are known flakes unrelated to
@@ -1500,54 +1490,35 @@ approved PR heads in a fixed order on top of current `main`:
    commit that lands on `main` before or between the train's merges ends up
    in the release commit, so the script judges it by the release evidence
    rule (`release_evidence.py covers`, for Stewardship). A change only to
-   docs-safe paths or Sync's own is tolerated, and `release.sh` re-checks it
-   before tagging. A change to Stewardship or shared paths prints
+   docs-safe paths or Sync's own is tolerated, and `release.yml` re-checks
+   it. A change to Stewardship or shared paths prints
    `FOREIGN-CHANGE` and stops before the next PR merges: rebuild the train
-   on `main` and run its CI again. Commits that land after the last merge do
-   not matter, since they are not released.
-5. The release commit is the last PR's merge commit. The script compares its
-   tree with the train's under the same rule and prints `TREE-EQUAL` (the
-   same tree) or `TREE-COVERED` (only tolerated paths differ), then
-   `RELEASE-COMMIT` and its SHA. Pass that SHA to `release.sh --commit`,
-   which checks and tags exactly that commit, wherever `main` has moved
-   since. Run it from a worktree at that commit:
-   `tools/stewardship-ops/release.sh --commit <RELEASE-COMMIT> <VERSION>`
-   (the
-   [operator scripts guide](stewardship-operator-scripts.md#releases) has
-   the full example). After `TREE-COVERED`, `release.sh` also runs the
-   documentation checks and the re-check of the differing paths on that
-   commit before it tags, so it needs a development `STEWARDSHIP_PYTHON`
-   and more of the maintenance window. Otherwise the script prints
-   `TREE-DIFFERS` and exits non-zero: do not tag that commit until a full
-   run covering its tree has passed. Start one on a branch at the commit,
-   with the commands the message prints
-   (`git push origin <RELEASE-COMMIT>:refs/heads/release-evidence/<VERSION>`,
-   then `gh workflow run ci.yml --ref release-evidence/<VERSION> -f jobs=all`),
-   and pass that run's id to
-   `release.sh --commit <RELEASE-COMMIT> <VERSION> <RUN_ID>`. While `main`
-   differs from the commit only in docs-safe paths or Sync's own, a full
-   Stewardship run on `main`'s head covers it too: the
-   [nightly evidence run](#nightly-evidence) dispatches one by itself, or
-   start one now with
+   on `main` and run its CI again.
+5. The script compares the last PR's merge commit with the train under the
+   same rule and prints `TREE-EQUAL` (the same tree) or `TREE-COVERED` (only
+   tolerated paths differ), then `RELEASE-COMMIT` and its SHA: the train's run
+   is evidence for a release made now
+   ([`release.sh`](stewardship-operator-scripts.md#releases)), which then
+   publishes in minutes. Once another Stewardship or shared change has reached
+   `main`, a release, being `main`'s head plus its release pull request, runs
+   the full suite on its own tag. Otherwise the script prints `TREE-DIFFERS`
+   and exits non-zero: nothing has tested `main` as it is. The
+   [nightly evidence run](#nightly-evidence) will, or start a run now with
    `gh workflow run ci.yml --ref main -f jobs=all -f product=stewardship`.
 6. Leave the push runs on `main` alone. `main-tree-evidence` is `main`'s
    check, and cancelling it defeats it. Never cancel the nightly evidence
    run either.
 
-Include the version-bump PR in the train. A bump merged after the train's
-full run changes `pyproject.toml`, which is not docs-safe, so the release
-would need another full run. Keep the train branch until the release run has
-passed: `release.yml` fetches the evidence commit by SHA, and a deleted
-branch's head may no longer be served.
+Never put a release pull request in a train: Release Please rebuilds it as
+`main` changes, and merging it releases. Keep the train branch until the
+release run has passed: `release.yml` fetches the evidence commit by SHA, and
+a deleted branch's head may no longer be served.
 
 A lone hotfix outside a train meets the same rule. Bring its branch up to
 date with `main`, dispatch a full run on its exact head, and merge it once
-that run passes. Then pass the pull request's merge commit to
-`release.sh --commit`, which decides by the evidence rule. When nothing
-landed on `main` between the update and the merge, the merge commit has the
-head's tree. When something did, only docs-safe or Sync's own changes are
-tolerated; otherwise `release.sh` refuses and prints the commands for a full
-run on the merge commit.
+that run passes. Then run `release.sh`. When nothing landed on `main` between
+the update and the merge but docs-safe or Sync's own changes, that run is the
+release's evidence; otherwise `release.yml` runs the full suite on the tag.
 
 Every push to `main` runs one cheap job, `main-tree-evidence`, instead of the
 suite. For each product (Stewardship, then Sync) it asks
@@ -1623,9 +1594,9 @@ On demand, a coordinator can:
   product is already covered, for the reason above; `main-tree-evidence`'s
   notice names the right one.
 
-A release whose tree the nightly run's head covers can use that run as its
-evidence; one tagged on a train's merge commit normally uses the train's own
-run.
+A release whose tree the nightly run's head covers uses that run as its
+evidence, and one made just after a train the train's own. Any other starts a
+run of its own.
 
 Do not cancel a full run on the tree `main` rests on, even a redundant one: the
 newest full run on an equivalent tree decides, so a cancelled one makes the
@@ -1695,7 +1666,10 @@ The commit message check, `commits` (#3241,
 [Commit messages](../specs/intro/spec.md#commit-messages)), is no
 aggregate's: it runs on every pull request whatever its paths, needs
 nothing, and nothing needs it, so a reworded message never waits for, or
-skips, a test job. A change to its own files under `tools/ci/commitlint/`
+skips, a test job. It also checks that Release Please will read the pull
+request right: its title's form and strength, and any commit override block
+([What Release Please reads](../specs/intro/spec.md#what-release-please-reads)).
+A change to its own files under `tools/ci/commitlint/`
 runs only it and `validate`, none of the heavy jobs. Once it has been seen
 passing on a pull request, the Administrator adds `commits` to `main`'s
 required status checks; as with `sync`, an open pull request whose newest
@@ -1710,7 +1684,9 @@ no dispatch runs it).
 checklist ([#2817](https://github.com/epiphany40223/parishkit/issues/2817)).
 It judges only PR N's own `pull_request` run on its current head, never a
 dispatched run, and ends with one line: `READY`, `NOT READY: reasons` or
-`WAIT: pending` (exit status 0, 1 or 3; 2 for a `gh` or `git` error). It
+`WAIT: pending` (exit status 0, 1 or 3; 2 for a `gh` or `git` error). It also
+repeats the `commits` job's title check (but not commitlint), because editing
+a title or a description after that job passed starts no run. It
 flags a missing run on the current head, a draft, a base other than `main`, a
 cancelled or pending run, any job that did not succeed or skip, and a
 `git merge-tree` conflict with `origin/main`. `--no-merge-tree` skips that

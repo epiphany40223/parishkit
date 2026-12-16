@@ -36,8 +36,6 @@ def household(**changes):
     """An untouched browser answer represents every currently unavailable field."""
     return {
         "home_address": blank_address(),
-        "mailing_address": blank_address(),
-        "mailing_same_as_home": False,
         "email_opt_out": None,
         **changes,
     }
@@ -52,7 +50,15 @@ SUBMITTED = datetime(2054, 10, 5, 14, 30, tzinfo=UTC)
 
 
 def row(**values):
-    """One proposal row as the query returns it, with overrides."""
+    """One proposal row as the query returns it, with overrides.
+
+    A Family's is one ParishSoft's value of was not read, unless given.
+    """
+    unread = {
+        f"{name}_{part}": empty
+        for name in ("baseline", "current")
+        for part, empty in (("available", False), ("value", None))
+    }
     return {
         "id": "1",
         "entity_kind": "member",
@@ -77,4 +83,5 @@ def row(**values):
         "resolution_note": None,
         "resolution_at": None,
         "resolution_by": None,
+        **(unread if values.get("entity_kind") == "family" else {}),
     } | values

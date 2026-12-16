@@ -71,7 +71,7 @@ from parishkit.stewardship.pipeline import (
 from parishkit.stewardship.source.catalog_names import ministry_display_name
 from parishkit.stewardship.source.household import entity_order
 
-from .census_changes import LABELS
+from .census_changes import TURNED_DOWN_ENTERED, WITHDRAWN_ENTERED, field_label
 from .financial import (
     FREQUENCY_LABELS,
     UNAVAILABLE_SHARE,
@@ -156,7 +156,20 @@ WITH subs AS (
                         AND u.decision<>'approved'))
             THEN 'unreviewed' ELSE pp.decision END AS seed_decision,
         pp.admin_value_set::text AS seed_set, pp.admin_value::text AS seed_value,
-        pp.id AS carried_from
+        pp.id AS carried_from,
+        CASE WHEN p.handling='manual' AND p.baseline_available
+                AND p.entity_kind IN ('family','member')
+            THEN stewardship_response_comparison_v1(p.field, p.baseline_value)
+                IS NOT DISTINCT FROM
+                stewardship_response_comparison_v1(p.field, p.submitted_value)
+            ELSE false END AS returned,
+        -- A change that took a report about a Member back (#3292), as
+        -- ``taken_back.says_no_report`` reads it: every line names it so.
+        coalesce(p.submitted_value,'null'::jsonb)
+                IN ('null'::jsonb,'false'::jsonb)
+            AND (p.entity_kind='proposed_member' OR p.entity_kind='member'
+                AND p.field IN ('moved_household','deceased_status','death_date'))
+            AS unreported
     FROM subs JOIN stewardship_proposed_change p ON p.submission_id=subs.id
     LEFT JOIN stewardship_proposed_change pp ON pp.superseded_by_id=p.id
         AND NOT subs.reviewed_view
@@ -248,8 +261,16 @@ WITH subs AS (
     UNION ALL
     SELECT 'census_asked', p.id::text, 0, subs.submitted_at, NULL,
         p.submission_id, p.entity_kind, p.entity_key, p.field,
-        NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
+        CASE WHEN taken.change_id IS NOT NULL THEN 'withdrawn'
+            WHEN taken.addition_id IS NOT NULL THEN 'turned_down' END,
+        NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
     FROM props p JOIN subs ON subs.id=p.submission_id
+    -- An answer that takes back an entered value (#3281).
+    LEFT JOIN LATERAL (
+        SELECT t.* FROM stewardship_census_entry_taken_back_v1(
+            p.submission_id, p.entity_kind, p.entity_key, p.field) t
+        WHERE p.returned
+    ) taken ON true
     WHERE p.carried_from IS NULL
     UNION ALL
     SELECT 'ministry_asked', q.id::text, 0, subs.submitted_at, NULL,
@@ -301,16 +322,22 @@ WITH subs AS (
 SELECT h.stream, h.item, h.step, h.at, u.email, uu.record_id, uu.name,
     h.entity_kind, h.entity_key,
     h.subject, h.a, h.b, h.c, h.d, h.seed_decision, h.seed_set, h.seed_value,
-    h.note, h.added,
-    (coalesce(subs.answers->'members'->h.entity_key,
-        subs.answers->'proposed_members'->h.entity_key)
-        -> 'first_name')::text,
-    (coalesce(subs.answers->'members'->h.entity_key,
-        subs.answers->'proposed_members'->h.entity_key)
-        -> 'last_name')::text,
+    h.note, h.added, (named.answer->'first_name')::text,
+    (named.answer->'last_name')::text,
     sm.canonical::jsonb->>'firstName', sm.canonical::jsonb->>'lastName',
-    sm.canonical::jsonb->>'memberType', sm.canonical::jsonb->>'birthdate'
+    sm.canonical::jsonb->>'memberType', sm.canonical::jsonb->>'birthdate',
+    h.stream IN ('census_review','census_resolution','census_asked')
+        AND EXISTS (SELECT 1 FROM props p WHERE p.id::text=h.item AND p.unreported)
 FROM h JOIN subs ON subs.id=h.submission_id
+-- The response's own answer for the Member. One that took a New Member back
+-- (#3292) has none, so the Family's last answer before it names them.
+CROSS JOIN LATERAL (SELECT coalesce(subs.answers->'members'->h.entity_key,
+    subs.answers->'proposed_members'->h.entity_key,
+    CASE WHEN h.entity_kind='proposed_member' THEN (
+        SELECT o.answers->'proposed_members'->h.entity_key FROM subs o
+        WHERE o.family_version<subs.family_version
+            AND jsonb_exists(o.answers->'proposed_members', h.entity_key)
+        ORDER BY o.family_version DESC LIMIT 1) END) AS answer) named
 LEFT JOIN stewardship_portal_user u ON u.id=h.actor_id
 -- The reviewer's current user row, for their Name and Timeline (#2259).
 """
@@ -355,6 +382,7 @@ COLUMNS = (
     "source_last",
     "source_type",
     "source_birthdate",
+    "unreported",
 )
 # A census change's stored decision, as the replay's decision.
 CENSUS_DECISIONS = {"approved": Decision.ACCEPTED, "ignored": Decision.IGNORED}
@@ -383,6 +411,9 @@ ASKED = {
     "census_asked": _("Asked for a census change"),
     "ministry_asked": _("Asked for a Ministry change"),
 }
+# What a census request line adds when the answer took back a value entered in
+# ParishSoft (#3281), by ``_HISTORY``'s ``a``. The value is never shown.
+ENTRY_NOTES = {"withdrawn": WITHDRAWN_ENTERED, "turned_down": TURNED_DOWN_ENTERED}
 # A step that finishes an item's work, and the word for undoing it.
 DONE = {"entered": _("Entered by hand"), "handled": _("Handled")}
 CLEARED = {"entered": _("Entered by hand cleared"), "handled": _("Handled cleared")}
@@ -618,11 +649,16 @@ def item_words(row, names):
             subject = str(_("the Family"))
         else:
             subject = member_name(row)
-        if row["subject"] == "new_member":
-            return str(_("New Member: %(name)s") % {"name": subject})
-        field = LABELS.get(row["subject"], row["subject"])
-        words = _("%(field)s for %(subject)s")
-        return str(words % {"field": field, "subject": subject})
+        # A change that took a report back says so on each of its lines (#3292).
+        field = field_label(row["subject"], row.get("unreported"))
+        words = (
+            _("%(field)s: %(subject)s")
+            if row["subject"] == "new_member"
+            else _("%(field)s for %(subject)s")
+        )
+        words = str(words % {"field": field, "subject": subject})
+        taken = ENTRY_NOTES.get(row["a"]) if stream == "census_asked" else None
+        return f"{words}; {taken}" if taken else words
     action = row["c"]
     words = str(
         _("%(action)s %(ministry)s for %(member)s")

@@ -4786,6 +4786,17 @@ BEGIN
             IF prior.execution IN ('published','resolved_upstream','resolved_external','cancelled','superseded') THEN
                 CONTINUE;
             END IF;
+            -- A change that took an entered report back (#3292) has no answer
+            -- to repeat: it stays open while the Family does not give the
+            -- report again. responses/proposals.py keeps the same.
+            IF coalesce(prior.submitted_value,'null'::jsonb) IN ('null'::jsonb,'false'::jsonb)
+               AND (prior.entity_kind='proposed_member'
+                   OR prior.entity_kind='member' AND prior.field IN ('moved_household','deceased_status','death_date'))
+               AND coalesce(NEW.answers #> CASE prior.entity_kind
+                       WHEN 'member' THEN ARRAY['members',prior.entity_key,prior.field]
+                       ELSE ARRAY['proposed_members',prior.entity_key] END,'null'::jsonb)='null'::jsonb THEN
+                CONTINUE;
+            END IF;
             -- Strict phase order (#1895): the same answer again for an open
             -- change ParishSoft already holds keeps it as it is, its stage
             -- and decision, until its review and step (the resubmission
@@ -4840,9 +4851,13 @@ BEGIN
                                 IS NOT DISTINCT FROM
                                 public.stewardship_response_comparison_v1(prior.field,given.value))
                       WHEN 'baseline' THEN given.value IS NULL
-                          OR (prior.entity_kind='member' AND EXISTS (
-                              SELECT 1 FROM (SELECT public.stewardship_response_field_source_v1(
-                                  NEW.reviewed_source_id,NEW.family_id,prior.entity_key,prior.field) AS source) b
+                          -- The home address has a baseline too (#3257).
+                          OR (prior.entity_kind IN ('family','member') AND EXISTS (
+                              SELECT 1 FROM (SELECT CASE prior.entity_kind
+                                WHEN 'family' THEN public.stewardship_response_household_source_v1(
+                                  NEW.reviewed_source_id,NEW.family_id,prior.entity_key,prior.field)
+                                ELSE public.stewardship_response_field_source_v1(
+                                  NEW.reviewed_source_id,NEW.family_id,prior.entity_key,prior.field) END AS source) b
                               WHERE b.source->'available'='true'::jsonb
                                 AND public.stewardship_response_comparison_v1(prior.field,given.value)
                                     IS NOT DISTINCT FROM
@@ -5000,6 +5015,8 @@ DECLARE
     expected_submitted jsonb;
     expected_handling text;
     active_base boolean;
+    takes_back boolean;
+    report_back boolean := false;
 BEGIN
     IF TG_OP='DELETE' THEN
         SELECT * INTO response FROM public.stewardship_submission WHERE id=OLD.submission_id;
@@ -5031,7 +5048,24 @@ BEGIN
     END IF;
     IF TG_TABLE_NAME='stewardship_proposed_change' THEN
         IF TG_OP='INSERT' THEN
-            IF NEW.entity_kind='member' AND NEW.field IN (
+            -- A report taken back after Staff entered it (#3292): a Member
+            -- moved or deceased, a death date or a New Member. The response
+            -- gives no answer for it, so its change says No (moved, deceased)
+            -- or nothing, By hand. responses/proposals.py makes the same row.
+            IF coalesce(NEW.submitted_value,'null'::jsonb) IN ('null'::jsonb,'false'::jsonb)
+               AND (NEW.entity_kind='proposed_member' AND NEW.field='new_member'
+                   OR NEW.entity_kind='member' AND NEW.field IN ('moved_household','deceased_status','death_date')) THEN
+                report_back := EXISTS (SELECT 1 FROM public.stewardship_census_report_taken_back_v1(
+                    response.id,NEW.entity_kind,NEW.entity_key,NEW.field));
+            END IF;
+            IF report_back THEN
+                expected_submitted := CASE WHEN NEW.field IN ('moved_household','deceased_status')
+                    THEN 'false'::jsonb ELSE 'null'::jsonb END;
+                expected_handling := 'manual';
+                source_field := CASE NEW.entity_kind WHEN 'member' THEN public.stewardship_response_field_source_v1(
+                        response.validation_source_id,response.family_id,NEW.entity_key,NEW.field)
+                    ELSE jsonb_build_object('available',false,'value',NULL) END;
+            ELSIF NEW.entity_kind='member' AND NEW.field IN (
                 'prefix','first_name','middle_name','last_name','suffix','nickname','maiden_name',
                 'birth_date','gender','email','home_phone','mobile_phone','work_phone','marital_status','language',
                 'moved_household','deceased_status','death_date')
@@ -5067,6 +5101,19 @@ BEGIN
                     response.validation_source_id,response.family_id,NEW.entity_key,NEW.field);
             ELSE
                 RAISE EXCEPTION 'Proposal field has no admitted response owner' USING ERRCODE='23514';
+            END IF;
+            -- An answer set back to ParishSoft's value over one Staff entered
+            -- there since it was read (#3281): ParishSoft may hold the entered
+            -- value by now, so the answer is a change To review, not an
+            -- unchanged value (below). It is By hand, as the entry was.
+            -- responses/proposals.py makes the same row.
+            takes_back := source_field->'available'='true'::jsonb
+                AND public.stewardship_response_comparison_v1(NEW.field,expected_submitted)
+                    IS NOT DISTINCT FROM public.stewardship_response_comparison_v1(NEW.field,source_field->'value')
+                AND EXISTS (SELECT 1 FROM public.stewardship_census_entry_taken_back_v1(
+                    response.id,NEW.entity_kind,NEW.entity_key,NEW.field));
+            IF takes_back THEN
+                expected_handling := 'manual';
             END IF;
             IF coalesce(NEW.submitted_value,'null'::jsonb) IS DISTINCT FROM expected_submitted
                 OR NEW.actor_id IS DISTINCT FROM response.family_id
@@ -5215,6 +5262,9 @@ BEGIN
                          WHERE step.addition_id=addition.id AND step.action='withdrawn')
                      AND public.stewardship_response_comparison_v1(NEW.field,addition.value)
                          IS DISTINCT FROM submitted_key))
+               -- And except an answer, or the lack of one, that takes back an
+               -- entered one (above).
+               AND NOT coalesce(takes_back,false) AND NOT report_back
             THEN
                 RAISE EXCEPTION 'Unchanged values cannot create actionable proposals' USING ERRCODE='23514';
             END IF;

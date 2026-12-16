@@ -36,7 +36,7 @@ PRODUCT_TOKEN = re.compile(r"--(accent[\w-]*|focus|selection)\b")
 # the label, is added; a ``.badge`` rule equal to the family's is left out.
 APPROVED = [
     (
-        [f":root{SWITCH}"],
+        [SWITCH],
         [
             ("--text-xs", ".8125rem"),
             ("--text-sm", ".9375rem"),
@@ -276,15 +276,13 @@ def stray_comfortable(css):
     known = {name for _, pairs in rules(FAMILY) for name, _ in pairs}
     stray = ["@"] if "@" in strip_comments(css) else []
     for selectors, pairs in rules(css):
-        stray += [
-            s for s in selectors if not s.removeprefix(":root").startswith(SWITCH)
-        ]
+        stray += [s for s in selectors if not s.startswith(SWITCH)]
         for name, value in pairs:
             token = name.startswith("--")
             if (
                 not properties.fullmatch(name)
                 or not all(values.fullmatch(part) for part in value.split())
-                or (token and (name not in known or selectors != [f":root{SWITCH}"]))
+                or (token and (name not in known or selectors != [SWITCH]))
             ):
                 stray.append(f"{name}: {value}")
     return stray

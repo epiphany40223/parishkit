@@ -50,8 +50,12 @@ pushed digest back and runs it offline (its version, `collect-static` and the
 bundled `pg_dump`), then attests its build provenance; a failure of either
 publishes no release (#392). The release helper and the upgrade runbook
 verify that attestation with `gh attestation verify` before the digest is
-deployed. It preserves existing Python sdist/wheel and GitHub
-Release behavior. A human still explicitly authorizes release-tag push. For
+deployed. The image is all a release ships: its GitHub Release has notes,
+which name the digest, and no Python wheel or sdist (Administrator,
+2026-12-15, #3241: nothing used them; those of releases up to 1.48.0 stay).
+Merging the release pull request is the release, and needs a human's
+authorization
+([Versioning and releases](../../intro/spec.md#versioning-and-releases)). For
 v1 the image is `linux/amd64` only; the `linux/arm64` image and SBOM are
 [deferred](../../../plans/stewardship/v1-launch.md#cut-from-v1) past the
 launch. A weekly Security scan workflow, separate from CI and release
@@ -1271,8 +1275,8 @@ must end in the same catalog. The rules:
   function calls them or a definer's write fires them. All of these rest on
   the no-`CREATE` control alone.
 - **Upgrade parity is tested.** `tests/stewardship/database/test_upgrade_parity_postgresql.py`
-  installs the previous release tag's tree (the nearest annotated
-  `stewardship-v*` or older `v*` tag reachable from HEAD; see
+  installs the previous release tag's tree (the nearest
+  `stewardship-v*` or older `v*` tag before HEAD; see
   [Versioning and releases](../../intro/spec.md#versioning-and-releases))
   in a second database, migrates it with the current tree and compares the schema inventory with a fresh install of the current
   tree built in a third database; any difference fails CI, whose database
@@ -1855,7 +1859,7 @@ configuration still holds a digest.
   drops the digest kinds and the digest write functions. It refuses, naming
   the count, while any schedule definition is still a digest, so upgrade
   to it only from a release whose conversion has already run. The release
-  helper refuses to tag a tree with the retirement file (0171) unless the
+  helper refuses to release a tree with the retirement file (0171) unless the
   previous release already had the conversion's (0161)
   ([operator scripts](../../../guides/stewardship-operator-scripts.md#releases)),
   so the two never ship in one release. The scripted

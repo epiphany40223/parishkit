@@ -829,6 +829,8 @@ def _decorate(stream, row, roles, prefix, columns, silent=frozenset()):
             icon["body"] = ""
         else:
             icon["body"] = bodies.get(action, DECIDE_BODY)
+        if action is Action.IGNORE and row.get("ignore_note"):
+            icon["body"] = f"{icon['body']} {row['ignore_note']}"
         if action is Action.IGNORE and row.get("shown_baseline"):
             icon["body"] = f"{icon['body']} {IGNORE_SEEN}"
     if row.get("remark_room") and any(
@@ -919,7 +921,7 @@ def _decorate(stream, row, roles, prefix, columns, silent=frozenset()):
     row["shows_now"] = placement.stage in (
         Stage.CONFLICT,
         Stage.ENTERED_INCORRECTLY,
-    ) or row.get("not_seen", False)
+    ) or bool(row.get("not_seen") or row.get("now_in_question"))
     return row
 
 
@@ -1112,13 +1114,17 @@ def build(
     and ``caption`` the table's name; optionally ``leads`` (the reader
     leads its Ministry), ``by_hand`` (a By hand census change),
     ``not_seen`` (the Not seen in ParishSoft flag), ``now_matches``
-    (ParishSoft now holds an Ignored item's Family answer), ``stage_note``
-    (the stream's own line under the stage), ``entered_template`` (the
+    (ParishSoft now holds an Ignored item's Family answer),
+    ``now_in_question`` (show ParishSoft's value whatever the stage), ``stage_note``
+    (the stream's own line under the stage), ``ignore_note`` (what its Ignore
+    dialog says Ignore leaves as it is), ``entered_template`` (the
     fields its Entered by hand asks for, in a dialog of its own), ``remark``
     (a ``Remark``: the row may make its Entered by hand mark again, in that
     dialog), ``withheld`` (actions this item cannot take) and
     ``shown_baseline`` (a Family that signs in again sees ParishSoft's value
-    for it once it is Ignored, #1705, which its Ignore dialog says). ``roles``
+    for it once it is Ignored, #1705, which its Ignore dialog says) and
+    ``unshown`` (the Family's form does not show the row, such as an earlier
+    mailing change, so its dialogs do not promise the Family anything). ``roles``
     is the reader's role set. ``add_body`` is what Add's dialog says.
     ``stage`` is the Stage filter's value and ``fields`` the stream's other
     filters, posted by every form; ``baseline`` and ``reviewer`` say whether

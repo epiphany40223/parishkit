@@ -1,0 +1,869 @@
+"""Releases through Release Please (#3241; docs/specs/intro/spec.md,
+"Versioning and releases").
+
+Release Please and GitHub cannot run here, so these tests pin what the release
+tools rely on: each product's configuration and version files, which release
+evidence ignores (release_evidence.py), so they must hold nothing but
+versions; the workflow that holds the App's token, and its check that Release
+Please reads far enough back; and the steps of the release workflows that
+judge the tag, start the full CI run, publish the draft and explain a failure,
+run here against stand-ins. test_commitlint.py has the title check.
+
+release_evidence.py's DOCS_TESTS names this file, so both release workflows
+run it on the tagged tree.
+"""
+
+import ast
+import importlib.util
+import json
+import os
+import re
+import stat
+import subprocess
+from pathlib import Path
+
+import pytest
+import yaml
+
+ROOT = Path(__file__).resolve().parents[1]
+MANIFEST = json.loads((ROOT / ".release-please-manifest.json").read_text())
+WORKFLOWS = ROOT / ".github" / "workflows"
+# Each product's package in its configuration. "." is special: it alone can
+# take changes from anywhere in the repository.
+PACKAGES = {"stewardship": ".", "sync": "src/parishkit"}
+CONFIGS = {
+    product: json.loads(
+        (ROOT / ".github" / "release-please" / f"{product}.json").read_text()
+    )
+    for product in PACKAGES
+}
+PACKAGE = {
+    product: CONFIGS[product]["packages"][PACKAGES[product]] for product in PACKAGES
+}
+SPEC = importlib.util.spec_from_file_location(
+    "ci_release_please", ROOT / "tools" / "ci" / "release_please.py"
+)
+tool = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(tool)
+VERSION = re.compile(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)")
+
+
+def version_file(product):
+    """The path of a product's version file, relative to the repository."""
+    return f"src/parishkit/{product}/version.py"
+
+
+def committed_version(product):
+    """The version a product's version file holds, which must hold no more.
+
+    A docstring and one assignment, in plain ASCII, in an ordinary file:
+    release evidence ignores any change to this file, so a change of anything
+    but the number must fail here. That includes another mode, a symbolic link,
+    and a coding line, which could make Python read the bytes as other text.
+    """
+    path = ROOT / version_file(product)
+    mode = path.lstat().st_mode
+    assert stat.S_ISREG(mode) and not mode & 0o111, oct(mode)
+    text = path.read_bytes().decode("ascii")
+    assert text.count("#") == 1
+    docstring, assignment = ast.parse(text).body
+    assert isinstance(docstring, ast.Expr)
+    assert isinstance(ast.literal_eval(docstring.value), str)
+    assert ast.unparse(assignment.targets[0]) == "VERSION"
+    version = ast.literal_eval(assignment.value)
+    assert VERSION.fullmatch(version)
+    # Release Please changes the line this comment marks, and no other.
+    assert text.endswith(f'\nVERSION = "{version}"  # x-release-please-version\n')
+    assert text.count("x-release-please") == 1
+    return version
+
+
+@pytest.mark.parametrize("product", PACKAGES)
+def test_the_manifest_and_the_version_file_name_the_last_release(product):
+    """Both change only in a release pull request, so they always agree. A
+    product never released has 0.0.0 in the manifest, and its version file
+    the first version it will release."""
+    manifest = ROOT / ".release-please-manifest.json"
+    assert stat.S_ISREG(manifest.lstat().st_mode)
+    assert not manifest.lstat().st_mode & 0o111
+    assert set(MANIFEST) == set(PACKAGES.values())
+    recorded = MANIFEST[PACKAGES[product]]
+    if recorded == "0.0.0":
+        recorded = PACKAGE[product]["initial-version"]
+    assert committed_version(product) == recorded
+
+
+def test_the_configurations_differ_only_where_the_products_do():
+    """Each product has its own, so a Stewardship build never reads back to
+    Sync's last release; what they share stays the same, and each build makes
+    its pull request anew on main's head (always-update), which release.sh
+    relies on."""
+    own = {"packages", "bootstrap-sha", "commit-search-depth"}
+    shared = [
+        {key: value for key, value in config.items() if key not in own}
+        for config in CONFIGS.values()
+    ]
+    assert shared[0] == shared[1]
+    assert shared[0]["always-update"] is True
+    for product, config in CONFIGS.items():
+        assert list(config["packages"]) == [PACKAGES[product]]
+        assert re.fullmatch("[0-9a-f]{40}", config["bootstrap-sha"])
+    # One build of both makes at most about 0.906 REST calls a commit (453
+    # for 500), and the App gets 5,000 an hour.
+    depths = [config["commit-search-depth"] for config in CONFIGS.values()]
+    assert sum(depths) * 0.906 < 5000
+
+
+def test_the_tags_are_the_ones_the_release_workflows_start_on():
+    """COMPONENT-vVERSION, so stewardship-vX.Y.Z and sync-vX.Y.Z; each is
+    created with its draft release (a draft alone has no tag), and only
+    Sync's configuration says it is not the latest release."""
+    for product, config in CONFIGS.items():
+        assert config["include-component-in-tag"] is True
+        assert "tag-separator" not in config and "include-v-in-tag" not in config
+        assert config["draft"] is True and config["force-tag-creation"] is True
+        assert PACKAGE[product]["component"] == product
+        name = "release.yml" if product == "stewardship" else "sync-release.yml"
+        workflow = yaml.safe_load((WORKFLOWS / name).read_text())
+        # PyYAML reads the bare `on:` key as the boolean true.
+        assert workflow[True]["push"] == {"tags": [f"{product}-v*"]}
+    assert "make-latest" not in PACKAGE["stewardship"]
+    assert PACKAGE["sync"]["make-latest"] is False
+
+
+def test_a_release_pull_request_changes_only_what_evidence_ignores():
+    """Each product's pull request changes its version file, its changelog
+    under docs/ and the manifest; release_evidence.py ignores exactly the
+    first and last of those by name, and the changelog as documentation."""
+    for product, path in PACKAGES.items():
+        package = PACKAGE[product]
+        prefix = "" if path == "." else "/"
+        assert package["extra-files"] == [
+            {"type": "generic", "path": prefix + version_file(product)}
+        ]
+        assert package["changelog-path"] == f"{prefix}docs/changelog/{product}.md"
+        # "simple" would also write a version.txt, if one existed.
+        assert CONFIGS[product]["release-type"] == "simple"
+    assert not (ROOT / "version.txt").exists()
+    assert not (ROOT / "src/parishkit/version.txt").exists()
+
+
+def test_shared_code_counts_for_both_products():
+    """Neither product's package leaves out the shared code under
+    src/parishkit, and each leaves out the other product's."""
+    stewardship = PACKAGE["stewardship"]["exclude-paths"]
+    sync = PACKAGE["sync"]["exclude-paths"]
+    assert sync == ["src/parishkit/stewardship"]
+    assert {"src/parishkit/sync", "deploy/sync"} <= set(stewardship)
+    for path in (*stewardship, *sync):
+        assert (ROOT / path).is_dir(), path
+    for shared in ("src", "src/parishkit", "src/parishkit/ui"):
+        assert shared not in (*stewardship, *sync)
+
+
+@pytest.mark.parametrize(
+    ("path", "products"),
+    [
+        ("src/parishkit/stewardship/cli.py", ["stewardship"]),
+        ("src/parishkit/sync/views.py", ["sync"]),
+        ("src/parishkit/ui/a.css", ["stewardship", "sync"]),
+        ("pyproject.toml", ["stewardship"]),
+        # Sync's locks lie outside its package (the intro spec says what to do).
+        ("requirements/sync.txt", ["stewardship"]),
+        ("deploy/sync/Dockerfile", []),
+        ("docs/a.md", []),
+        ("docsy/a.md", ["stewardship"]),
+    ],
+)
+def test_a_path_counts_for_the_products_release_please_counts_it_for(path, products):
+    """release_please.py's reading of exclude-paths, which the title check
+    uses for a breaking change, is Release Please's."""
+    assert [p for p in PACKAGES if tool.counts_for(p, path)] == products
+
+
+@pytest.mark.parametrize("product", PACKAGES)
+def test_each_changelog_keeps_its_lint_pragma_first(product):
+    """Release Please adds each entry above the first version heading and
+    keeps what is before it. Its entries break three Markdown rules, which
+    the pragma there turns off; without it every release pull request would
+    fail the Markdown lint."""
+    text = (ROOT / f"docs/changelog/{product}.md").read_text()
+    before, entry, _ = re.split(r"\n(###? v?[0-9[])", text, maxsplit=1)
+    assert "<!-- pyml disable-num-lines 1000000 md012,md022,md024-->" in before
+    assert entry
+
+
+def test_the_release_commits_pass_the_commit_message_check():
+    """The title is a chore(release) header, and the commit is signed off as
+    the App that writes it."""
+    config = CONFIGS["stewardship"]
+    pattern = config["pull-request-title-pattern"]
+    assert pattern == "chore(release): release${component} ${version}"
+    conventions = json.loads(
+        (ROOT / "tools/ci/commitlint/conventions.json").read_text()
+    )
+    assert "release" in conventions["scopes"] and "chore" in conventions["types"]
+    assert re.fullmatch(
+        r"parishkit-release-please\[bot\] "
+        r"<\d+\+parishkit-release-please\[bot\]@users\.noreply\.github\.com>",
+        config["signoff"],
+    )
+    # One pull request per product, so merging one releases only that one,
+    # and its branch names the product.
+    assert config["separate-pull-requests"] is True
+
+
+def release_please():
+    """release-please.yml, and its tag and build jobs."""
+    workflow = yaml.safe_load((WORKFLOWS / "release-please.yml").read_text())
+    assert list(workflow["jobs"]) == ["tag", "build"]
+    return workflow, workflow["jobs"]["tag"], workflow["jobs"]["build"]
+
+
+ACTION = "googleapis/release-please-action@"
+# The product a build is of, in release-please.yml's expressions.
+BUILT = (
+    "inputs.product || "
+    "(github.event.schedule == '47 5 * * *' && 'sync' || 'stewardship')"
+)
+
+
+def test_a_push_only_tags_and_a_build_follows_the_tagging():
+    """Building reads every commit since the last release, so it runs on the
+    schedule and on demand, never on a push (the App's hourly calls); tagging
+    runs on both and comes first, since Release Please builds nothing while a
+    merged release pull request is untagged."""
+    workflow, tag, build = release_please()
+    on = workflow[True]
+    assert on["push"] == {"branches": ["main"]}
+    # Stewardship's hourly, Sync's daily; what is built is told by the cron
+    # line, so every copy of the expression must match it.
+    assert [entry["cron"] for entry in on["schedule"]] == ["17 * * * *", "47 5 * * *"]
+    product = on["workflow_dispatch"]["inputs"]["product"]
+    assert product["options"] == ["stewardship", "sync"]
+    assert product["default"] == "stewardship"
+    assert build["env"] == {"PRODUCT": "${{ " + BUILT + " }}"}
+    assert tag["if"] == "${{ github.ref == 'refs/heads/main' }}"
+    assert tag["outputs"] == {"ready": "${{ steps.start.outputs.ready }}"}
+    assert build["needs"] == "tag"
+    assert build["if"] == (
+        "${{ github.event_name != 'push' && needs.tag.outputs.ready == 'true' }}"
+    )
+    for step in tag["steps"]:
+        if ACTION in step.get("uses", ""):
+            product = "stewardship" if "Stewardship" in step["name"] else "sync"
+            assert step["with"] == {
+                "token": "${{ steps.token.outputs.token }}",
+                "config-file": f".github/release-please/{product}.json",
+                "skip-github-pull-request": True,
+            }
+    assert sum(ACTION in step.get("uses", "") for step in tag["steps"]) == 2
+    assert build["steps"][-1]["with"] == {
+        "token": "${{ steps.token.outputs.token }}",
+        "config-file": ".github/release-please/${{ env.PRODUCT }}.json",
+        "skip-github-release": True,
+    }
+    # The depth is checked before Release Please reads anything.
+    _, fresh, depth, *rest = build["steps"]
+    assert depth["run"] == 'python3 tools/ci/release_please.py depth "$PRODUCT"'
+    # A scheduled build leaves a current pull request, and its checks, alone.
+    assert fresh["if"] == "${{ github.event_name == 'schedule' }}"
+    for step in (depth, *rest):
+        assert step["if"] == "${{ steps.fresh.outputs.fresh != 'true' }}"
+    checkout = build["steps"][0]["with"]
+    assert checkout["fetch-depth"] == 0 and checkout["persist-credentials"] is False
+    # main now, with its manifest, never behind the tags fetched with it.
+    assert checkout["ref"] == "main"
+
+
+def test_no_job_is_cancelled_or_run_twice_at_once():
+    """A run may be between tagging a release and drafting it."""
+    workflow, tag, build = release_please()
+    assert "concurrency" not in workflow
+    for job, group in (
+        (tag, "release-please-tag"),
+        (build, "release-please-build-${{ " + BUILT + " }}"),
+    ):
+        assert job["concurrency"] == {"group": group, "cancel-in-progress": False}
+    assert tag["timeout-minutes"] <= 10 and build["timeout-minutes"] <= 45
+
+
+def test_a_run_says_by_its_name_what_it_did():
+    """release.sh merges only after a build on main's head, which it tells
+    from a push's run, and from Sync's build, by the name
+    (test_ops_scripts.py)."""
+    workflow, _, _ = release_please()
+    assert workflow["run-name"] == (
+        "Release Please (${{ github.event_name == 'push' && 'tag' || "
+        "format('build: {0}', " + BUILT + ") }})"
+    )
+
+
+@pytest.mark.parametrize("state", ["built", "behind", "missing"])
+def test_the_schedule_leaves_a_current_pull_request_alone(tmp_path, state):
+    """Only one built on main's head as it is now counts as current."""
+    _, _, build = release_please()
+    branch = "origin/release-please--branches--main--components--stewardship^"
+    answer = {"built": "echo main", "behind": "echo old", "missing": "return 1"}
+    git = (
+        'git() { if [ "$*" = "rev-parse HEAD" ]; then echo main; '
+        f'elif [ "${{!#}}" = "refs/remotes/{branch}" ]; then {answer[state]}; '
+        "else exit 9; fi; }"
+    )
+    (tmp_path / "output").touch()
+    result = run_step(tmp_path, build["steps"][1]["run"], git, PRODUCT="stewardship")
+    assert result.returncode == 0, result.stderr
+    written = (tmp_path / "output").read_text()
+    assert written == ("fresh=true\n" if state == "built" else "")
+
+
+def test_the_apps_token_is_narrow_and_reaches_only_pinned_actions():
+    """github.token gets nothing but the build's read of the repository. The
+    App's token is for this repository alone, with the three permissions
+    Release Please uses, and only the pinned Release Please action receives
+    it."""
+    workflow, tag, build = release_please()
+    assert workflow["permissions"] == {} and "permissions" not in tag
+    assert build["permissions"] == {"contents": "read"}
+    minted = 0
+    for job in (tag, build):
+        for step in job["steps"]:
+            if "create-github-app-token@" in step.get("uses", ""):
+                minted += 1
+                assert step["with"] == {
+                    "app-id": "${{ vars.RELEASE_PLEASE_APP_ID }}",
+                    "private-key": "${{ secrets.RELEASE_PLEASE_APP_PRIVATE_KEY }}",
+                    "permission-contents": "write",
+                    "permission-pull-requests": "write",
+                    "permission-issues": "write",
+                }
+            elif "outputs.token" in json.dumps(step):
+                assert step["uses"].startswith(ACTION)
+    text = (WORKFLOWS / "release-please.yml").read_text()
+    assert minted == text.count("secrets.") == 2
+    pinned = re.findall(r"uses: (\S+?)@[0-9a-f]{40} # v\d+\.\d+\.\d+\n", text)
+    steps = [step for job in (tag, build) for step in job["steps"]]
+    assert len(pinned) == sum("uses" in step for step in steps) == 6
+    assert set(pinned) == {
+        "actions/checkout",
+        "actions/create-github-app-token",
+        "googleapis/release-please-action",
+    }
+    ready = "${{ steps.start.outputs.ready == 'true' }}"
+    start, mint, first, second = tag["steps"]
+    assert start["id"] == "start" and "uses" not in start
+    assert mint["if"] == first["if"] == ready
+    assert second["if"] == "${{ !cancelled() && steps.token.outcome == 'success' }}"
+
+
+@pytest.mark.parametrize(
+    ("listed", "code", "ready"),
+    [(0, 0, True), (2, 0, False), (128, 1, False), (124, 1, False)],
+)
+def test_nothing_happens_before_the_last_hand_made_tag(tmp_path, listed, code, ready):
+    """git ls-remote --exit-code answers 2 when no ref matches: do nothing.
+    Any other failure, the limit included, fails the run."""
+    _, tag, _ = release_please()
+    output = tmp_path / "output"
+    output.touch()
+    result = subprocess.run(
+        # A function stands in for timeout and the git call it would run.
+        [
+            "bash",
+            "-e",
+            "-c",
+            f"timeout() {{ return {listed}; }}\n{tag['steps'][0]['run']}",
+        ],
+        env={
+            "PATH": os.environ["PATH"],
+            "GITHUB_OUTPUT": str(output),
+            "GITHUB_SERVER_URL": "https://github.com",
+            "GITHUB_REPOSITORY": "o/r",
+        },
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == code, result.stdout + result.stderr
+    assert output.read_text() == ("ready=true\n" if ready else "")
+
+
+@pytest.mark.parametrize(
+    ("tagged", "count", "code"),
+    [(True, 999, 0), (True, 1000, 1), (False, 999, 0), (False, 1000, 1)],
+)
+def test_a_build_fails_when_release_please_would_stop_short(
+    monkeypatch, capsys, tagged, count, code
+):
+    """Release Please reads commit-search-depth commits and silently drops
+    the rest; it starts from the tag the manifest names, or from
+    bootstrap-sha without one (a product never released, or a failed
+    release's deleted tag)."""
+    calls = []
+
+    def git(*args):
+        calls.append(args)
+        if args == ("tag", "--list"):
+            return "v1.2.3\n"
+        if args[0] == "tag":
+            return f"{args[2]}\n" if tagged else ""
+        return f"{count}\n"
+
+    monkeypatch.setattr(tool, "git", git)
+    assert tool.main(["depth", "stewardship"]) == code
+    tag = f"stewardship-v{MANIFEST['.']}"
+    start = f"refs/tags/{tag}" if tagged else CONFIGS["stewardship"]["bootstrap-sha"]
+    assert calls == [
+        ("tag", "--list"),
+        ("tag", "--list", tag),
+        ("rev-list", "--count", f"{start}..HEAD"),
+    ]
+    out = capsys.readouterr().out
+    assert f"{count} commits since {start}" in out
+    assert ("::error::" in out and "raise commit-search-depth" in out) == bool(code)
+
+
+@pytest.mark.parametrize(
+    ("product", "recorded", "tags", "behind"),
+    [
+        # 1.49.0 was released the old way, and the manifest still says 1.48.0.
+        ("stewardship", "1.48.0", "stewardship-v1.48.0 stewardship-v1.49.0", "1.49.0"),
+        ("stewardship", "1.49.0", "stewardship-v1.48.0 stewardship-v1.49.0", None),
+        # Compared as numbers, not as text, under either form of the tag.
+        ("stewardship", "1.9.0", "v1.9.0 v1.10.0", "1.10.0"),
+        ("stewardship", "1.10.0", "v1.9.0 v1.10.0", None),
+        ("stewardship", "1.23.0", "v1.23.0 stewardship-v1.24.0", "1.24.0"),
+        # A failed release's tag is deleted, and its number stays used.
+        ("stewardship", "1.50.0", "stewardship-v1.49.0", None),
+        # Another product's tag, or one that is no release, says nothing.
+        ("stewardship", "1.49.0", "sync-v2.0.0 stewardship-v2 vnext", None),
+        # A product never released, and one whose manifest missed it.
+        ("sync", "0.0.0", "stewardship-v1.49.0 v1.23.0", None),
+        ("sync", "0.0.0", "sync-v0.1.0", "0.1.0"),
+    ],
+)
+def test_a_build_fails_when_a_release_is_newer_than_the_manifest(
+    tmp_path, monkeypatch, capsys, product, recorded, tags, behind
+):
+    """Release Please counts up from the manifest, so behind the last release
+    it would open a pull request for a version that already shipped."""
+
+    def git(*args):
+        identity = ("-c", "user.name=T", "-c", "user.email=t@example.org")
+        return subprocess.run(
+            ["git", *identity, *args], check=True, capture_output=True, text=True
+        ).stdout.strip()
+
+    path = PACKAGES[product]
+    config = {
+        **CONFIGS[product],
+        "packages": {path: PACKAGE[product]},
+    }
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(tool, "ROOT", tmp_path)
+    git("init", "-q", "-b", "main")
+    git("commit", "-q", "--allow-empty", "-m", "start")
+    config["bootstrap-sha"] = git("rev-parse", "HEAD")
+    for tag in tags.split():
+        git("tag", tag)
+    directory = tmp_path / ".github" / "release-please"
+    directory.mkdir(parents=True)
+    (directory / f"{product}.json").write_text(json.dumps(config))
+    (tmp_path / tool.MANIFEST).write_text(json.dumps({path: recorded}))
+    assert tool.main(["depth", product]) == (1 if behind else 0)
+    out = capsys.readouterr().out
+    assert ("::error::" in out) == bool(behind)
+    if behind:
+        # It says what to set, and where.
+        assert f'set "{path}" to {behind} in .release-please-manifest.json' in out
+        assert f"VERSION to {behind} in {version_file(product)}" in out
+
+
+def release_step(name):
+    """One named step of release.yml's check-tag job."""
+    workflow = yaml.safe_load((WORKFLOWS / "release.yml").read_text())
+    steps = workflow["jobs"]["check-tag"]["steps"]
+    (step,) = [step for step in steps if step.get("name") == name]
+    return step["run"]
+
+
+def run_step(tmp_path, script, stand_ins, **env):
+    """Run a workflow step's script with stand-in functions in tmp_path."""
+    return subprocess.run(
+        ["bash", "-e", "-c", f"{stand_ins}\n{script}"],
+        cwd=tmp_path,
+        env={
+            "PATH": os.environ["PATH"],
+            "GITHUB_REF_NAME": "stewardship-v1.2.3",
+            "GITHUB_REPOSITORY": "o/r",
+            "GITHUB_OUTPUT": str(tmp_path / "output"),
+            "RELEASE_COMMIT": "abc",
+            **env,
+        },
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+
+
+@pytest.mark.parametrize(
+    ("version", "manifest", "held", "error"),
+    [
+        ("1.2.3", "1.2.3", True, None),
+        ("1.2.4", "1.2.4", True, "is not the version of its commit"),
+        # A version file alone is not a release: only a release pull request
+        # changes the manifest with it.
+        ("1.2.3", "1.2.2", True, "manifest: 1.2.2"),
+        ("1.2.3", "1.2.3", False, "main does not hold"),
+    ],
+)
+def test_only_a_merged_release_pull_request_makes_a_release_tag(
+    tmp_path, version, manifest, held, error
+):
+    """main holds the commit, and its version file and manifest name the tag."""
+    source = tmp_path / "src/parishkit/stewardship"
+    source.mkdir(parents=True)
+    (source / "version.py").write_text(f'VERSION = "{version}"\n')
+    (tmp_path / ".release-please-manifest.json").write_text(f'{{".": "{manifest}"}}')
+    git = f'git() {{ [ "$1" = merge-base ] && return {int(not held)}; echo abc; }}'
+    result = run_step(tmp_path, release_step("Validate release tag"), git)
+    assert result.returncode == (1 if error else 0), result.stderr
+    if error:
+        assert "::error::" in result.stdout and error in result.stdout
+    else:
+        assert (tmp_path / "output").read_text() == "commit=abc\n"
+
+
+@pytest.mark.parametrize("status", [0, 1, 3])
+def test_the_release_order_is_checked_without_its_own_tag(tmp_path, status):
+    """A pull request merged on GitHub skips release.sh's check (#1834)."""
+    python = f'python3() {{ echo "$*" >calls; return {status}; }}'
+    result = run_step(tmp_path, release_step("Check the release order"), python)
+    assert result.returncode == min(status, 1)
+    assert ("::error::" in result.stdout) == bool(status)
+    assert (tmp_path / "calls").read_text().split() == [
+        "tools/stewardship-ops/release_evidence.py",
+        "release-order",
+        "--commit",
+        "abc",
+        "--releasing",
+        "stewardship-v1.2.3",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("selection", "lookup", "starts"),
+    [
+        ("", 0, True),
+        ("77\\tcompleted\\tsuccess\\tabc\\t0\\t1", 0, False),
+        ("77\\tin_progress\\t-\\tabc\\t0\\t1", 0, False),
+        # Never papered over by a second try.
+        ("77\\tcompleted\\tfailure\\tabc\\t0\\t1", 0, False),
+        ("77\\tunreadable\\tsuccess\\tabc\\t0\\t1", 0, False),
+        ("", 1, False),
+    ],
+)
+def test_a_release_starts_its_own_full_run_unless_one_covers_it(
+    tmp_path, selection, lookup, starts
+):
+    """Merge first, then test (#3241): the run is dispatched on the tag, so
+    main can move on, and only when no run decides for the tagged tree. A
+    failed lookup fails the step rather than start one."""
+    stand_ins = (
+        f"python3() {{ printf '{selection}'; return {lookup}; }}\n"
+        'gh() { echo "$*" >>calls; }'
+    )
+    script = release_step("Start a full CI run unless one covers the release")
+    result = run_step(tmp_path, script, stand_ins)
+    assert result.returncode == lookup, result.stderr
+    calls = tmp_path / "calls"
+    assert (calls.read_text() if calls.exists() else None) == (
+        "workflow run ci.yml --repo o/r --ref stewardship-v1.2.3 -f jobs=all\n"
+        if starts
+        else None
+    )
+
+
+def test_what_a_stale_changelog_misses_reaches_the_release_notes(
+    tmp_path, monkeypatch, capsys
+):
+    """A release pull request may be merged before it is rebuilt for main's
+    newest changes. The release has them, so its notes list them, as Release
+    Please would; a breaking one, hidden under this version, refuses it."""
+
+    def git(*args):
+        identity = ("-c", "user.name=T", "-c", "user.email=t@example.org")
+        return subprocess.run(
+            ["git", *identity, *args], check=True, capture_output=True, text=True
+        ).stdout.strip()
+
+    def land(number, title, path, commit="test: a"):
+        git("checkout", "-q", "-b", f"p{number}", "main")
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+        Path(path).write_text(f"{number}\n")
+        git("add", "-A")
+        git("commit", "-q", "-m", commit)
+        git("checkout", "-q", "main")
+        message = f"Merge pull request #{number} from o/p\n\n{title}"
+        git("merge", "-q", "--no-ff", "-m", message, f"p{number}")
+        return git("rev-parse", "HEAD")
+
+    def release():
+        git("checkout", "-q", "-B", "released", "main")
+        git("merge", "-q", "--no-ff", "-m", "Merge the release", "release")
+        return git("rev-parse", "HEAD")
+
+    monkeypatch.chdir(tmp_path)
+    git("init", "-q", "-b", "main")
+    git("commit", "-q", "--allow-empty", "-m", "start")
+    land(1, "feat(stewardship): in the changelog", "src/parishkit/stewardship/a.py")
+    git("checkout", "-q", "-b", "release")
+    git("commit", "-q", "--allow-empty", "-m", "chore(release): release")
+    git("checkout", "-q", "main")
+    # Built on main's head: nothing is missing, and nothing is printed.
+    assert tool.main(["missed", "stewardship", release()]) == 0
+    assert capsys.readouterr().out == ""
+    git("checkout", "-q", "main")
+    fixed = land(2, "fix(ui): the menu", "src/parishkit/ui/a.css")
+    land(3, "refactor: hidden, as in a changelog", "src/parishkit/ui/b.css")
+    land(4, "feat(sync): another product's", "src/parishkit/sync/a.py")
+    assert tool.main(["missed", "stewardship", release()]) == 0
+    out = capsys.readouterr().out
+    assert out.startswith("\n### Also in this release\n\n")
+    assert [line for line in out.splitlines() if line.startswith("* ")] == [
+        f"* fix(ui): the menu ({fixed})"
+    ]
+    git("checkout", "-q", "main")
+    path = "src/parishkit/stewardship/b.py"
+    broke = land(5, "fix(stewardship): b", path, commit="fix!: need PostgreSQL 19")
+    assert tool.main(["missed", "stewardship", release()]) == 1
+    assert f"::error::This release: {broke} is a breaking" in capsys.readouterr().out
+    # The same one after a major version's pull request is only listed.
+    monkeypatch.setattr(tool, "ROOT", tmp_path)
+    Path(".release-please-manifest.json").write_text('{".": "2.0.0"}')
+    monkeypatch.setattr(
+        tool, "package", lambda product: ({}, ".", {"exclude-paths": []})
+    )
+    assert tool.main(["missed", "stewardship", release()]) == 0
+    assert f"* fix(stewardship): b ({broke})" in capsys.readouterr().out
+
+
+def test_both_uses_of_the_missed_changes_name_the_release_commit():
+    """check-tag refuses before the full run starts; validate puts the list
+    first in what is added to the notes."""
+    workflow = yaml.safe_load((WORKFLOWS / "release.yml").read_text())
+    command = 'tools/ci/release_please.py missed stewardship "${RELEASE_COMMIT}"'
+    names = [step.get("name") for step in workflow["jobs"]["check-tag"]["steps"]]
+    assert names.index("Check the changes its changelog misses") < names.index(
+        "Start a full CI run unless one covers the release"
+    )
+    assert command in release_step("Check the changes its changelog misses")
+    (notes,) = [
+        step
+        for step in workflow["jobs"]["validate"]["steps"]
+        if step.get("name") == "Generate release notes"
+    ]
+    assert f"python {command} > release-notes.md" in notes["run"]
+    assert notes["env"]["RELEASE_COMMIT"] == "${{ needs.check-tag.outputs.commit }}"
+
+
+def test_only_the_first_job_can_start_runs_and_everything_waits_for_it():
+    """validate installs packages, so it only reads; and a failure
+    anywhere ends in the job that says how to recover."""
+    workflow = yaml.safe_load((WORKFLOWS / "release.yml").read_text())
+    jobs = workflow["jobs"]
+    for name, job in jobs.items():
+        writes = job["permissions"].get("actions") == "write"
+        assert writes == (name == "check-tag"), name
+    assert jobs["validate"]["needs"] == "check-tag"
+    recovery = jobs["recovery"]
+    assert set(recovery["needs"]) == set(jobs) - {"recovery"}
+    assert recovery["if"] == "${{ failure() || cancelled() }}"
+    assert recovery["permissions"] == {"contents": "read"}
+
+
+# GitHub's answers about a release by its tag, which it gives for a published
+# one only, and what release-unpublished.sh makes of each: its exit status.
+NOT_FOUND = 'echo \'{"status":"404"}gh: Not Found (HTTP 404)\' >&2; return 1'
+RELEASE_ANSWERS = [
+    ("echo false", 3),
+    (NOT_FOUND, 0),
+    ("echo 'gh: Server Error (HTTP 502)' >&2; return 1", 1),
+    ("return 124", 1),
+    ("echo", 1),
+]
+
+
+def asking(answer):
+    """Stand-ins for what release-unpublished.sh runs, from the repository."""
+    return (
+        f'cd "{ROOT}"\n'
+        f'gh() {{ echo "$*" >>"$GH_CALLS"; {answer}; }}\n'
+        'timeout() { shift; "$@"; }\n'
+        "sleep() { :; }\n"
+        "export -f gh timeout sleep"
+    )
+
+
+@pytest.mark.parametrize(("answer", "status"), RELEASE_ANSWERS)
+@pytest.mark.parametrize("job", ["check-tag", "publish-image"])
+def test_a_re_run_of_a_published_release_stops(tmp_path, job, answer, status):
+    """It starts no test run and builds and pushes no image, which would
+    carry the published version's image tag. A failed release, whose draft
+    GitHub does not find by tag, goes on; no answer stops it, after three
+    tries."""
+    workflow = yaml.safe_load((WORKFLOWS / "release.yml").read_text())
+    steps = workflow["jobs"][job]["steps"]
+    names = [step.get("name") for step in steps]
+    step = steps[names.index("Refuse a published release")]
+    # Nothing but the checkout and the tag's own checks may come before it.
+    assert names.index(step["name"]) <= 2 and "if" not in step
+    assert not any(
+        word in json.dumps(steps[: names.index(step["name"])])
+        for word in ("docker", "workflow run")
+    )
+    assert step["env"] == {"GH_TOKEN": "${{ github.token }}"}
+    assert workflow["jobs"][job]["permissions"]["contents"] == "read"
+    calls = tmp_path / "calls"
+    result = run_step(tmp_path, step["run"], asking(answer), GH_CALLS=str(calls))
+    assert result.returncode == status, result.stdout + result.stderr
+    call = "api repos/o/r/releases/tags/stewardship-v1.2.3 --jq .draft"
+    assert calls.read_text().splitlines() == [call] * (3 if status == 1 else 1)
+    assert ("::error::" in result.stdout) == bool(status)
+    assert ("is already published" in result.stdout) == (status == 3)
+    assert ("Cannot tell whether" in result.stdout) == (status == 1)
+
+
+@pytest.mark.parametrize(("answer", "status"), [*RELEASE_ANSWERS, (None, 1)])
+def test_a_failed_run_says_how_to_recover(tmp_path, answer, status):
+    """Only a release GitHub says is unpublished may be deleted. A published
+    one stands, and without an answer (or without the script, when the
+    checkout failed) nothing is deleted."""
+    workflow = yaml.safe_load((WORKFLOWS / "release.yml").read_text())
+    checkout, step = workflow["jobs"]["recovery"]["steps"]
+    assert checkout["continue-on-error"] is True
+    summary = tmp_path / "summary"
+    result = run_step(
+        tmp_path,
+        step["run"],
+        asking(answer) if answer else "",
+        GITHUB_STEP_SUMMARY=str(summary),
+        GITHUB_RUN_ID="99",
+        GH_CALLS=str(tmp_path / "calls"),
+    )
+    assert result.returncode == 0, result.stderr
+    text = summary.read_text()
+    if status:
+        assert "release delete" not in text and "bootstrap-sha" not in text
+        assert "is not published" not in result.stdout + text
+        assert "never use its version number again" in text
+        assert ("the release stands. Delete neither" in text) == (status == 3)
+        assert ("Delete nothing until you know" in text) == (status == 1)
+        assert ("`gh run rerun 99 --failed`" in text) == (status == 1)
+        return
+    assert "::error::stewardship-v1.2.3 is not published" in result.stdout
+    assert "`gh run rerun 99 --failed`" in text
+    assert "`bootstrap-sha` in `.github/release-please/stewardship.json`" in text
+    assert "Never use this number again" in text
+    # The summary stays after a re-run has published the release, so its
+    # command asks again: it deletes a draft and nothing else.
+    (command,) = re.findall("`(test .*)`", text)
+    for draft in ("true", "false", ""):
+        calls = tmp_path / f"deleted-{draft}"
+        answer = f'[ "$2" != view ] || [ -z "{draft}" ] || echo {draft}'
+        run_step(tmp_path, command, asking(answer), GH_CALLS=str(calls))
+        assert calls.read_text().splitlines() == [
+            "release view stewardship-v1.2.3 --json isDraft --jq .isDraft",
+            *["release delete stewardship-v1.2.3 --cleanup-tag --yes"]
+            * (draft == "true"),
+        ]
+
+
+# Stands in for gh: records each call, answers `release view` from DRAFT and
+# BODY, and fails an upload when FAIL_UPLOAD is set.
+FAKE_GH = """
+gh() {
+    echo "$*" >>gh.calls
+    case "$*" in
+        *"--json isDraft"*) [ -n "$DRAFT" ] || return 1; echo "$DRAFT" ;;
+        *"--json body"*) echo "$BODY" ;;
+        "release upload"*) [ -z "${FAIL_UPLOAD-}" ] || return 1 ;;
+    esac
+}
+"""
+
+
+def publish(tmp_path, product, **env):
+    """Run a release workflow's publish step; return its result and gh calls."""
+    name, job = ("release.yml", "publish")
+    if product == "sync":
+        name, job = ("sync-release.yml", "release")
+    workflow = yaml.safe_load((WORKFLOWS / name).read_text())
+    step = workflow["jobs"][job]["steps"][-1]
+    tmp_path.mkdir(exist_ok=True)
+    (tmp_path / "release-notes.md").write_text("\nEvidence.\n")
+    (tmp_path / "image-digest.txt").write_text("\nApplication image: `x`\n")
+    values = dict.fromkeys((step.get("env") or {}), "value")
+    result = subprocess.run(
+        ["bash", "-e", "-o", "pipefail", "-c", FAKE_GH + step["run"]],
+        cwd=tmp_path,
+        env={
+            "PATH": os.environ["PATH"],
+            "SIGNER": "signer",
+            "OIDC_ISSUER": "issuer",
+            "GITHUB_SERVER_URL": "https://github.com",
+            "GITHUB_REPOSITORY": "o/r",
+            **values,
+            "GITHUB_REF_NAME": f"{product}-v1.2.3",
+            "VERSION": "1.2.3",
+            "DRAFT": "true",
+            "BODY": "## [1.2.3] The changelog",
+            **env,
+        },
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    return result, (tmp_path / "gh.calls").read_text().splitlines()
+
+
+@pytest.mark.parametrize(
+    ("product", "asset", "publishes"),
+    [
+        # The image is all a Stewardship release ships.
+        ("stewardship", None, "--title stewardship-v1.2.3 {} --latest"),
+        ("sync", "release.json", "--title Sync 1.2.3 {} --latest=false"),
+    ],
+)
+def test_a_release_is_published_last_and_whole(tmp_path, product, asset, publishes):
+    """The draft gets its asset, if any, then its complete notes and its
+    publication in one call; nothing is replaced (HT-R-007), and only
+    Stewardship's is marked latest."""
+    result, calls = publish(tmp_path, product)
+    assert result.returncode == 0, result.stderr
+    tag = f"{product}-v1.2.3"
+    done = publishes.format("--notes-file notes.md --draft=false")
+    writes = [call for call in calls if not call.startswith("release view")]
+    assert writes == [
+        *([f"release upload {tag} {asset}"] if asset else []),
+        f"release edit {tag} {done}",
+    ]
+    assert calls[-1] == writes[-1]
+    notes = (tmp_path / "notes.md").read_text()
+    assert notes.startswith("## [1.2.3] The changelog\n\n")
+    assert ("Application image: `x`" in notes) == (product == "stewardship")
+
+
+@pytest.mark.parametrize("product", PACKAGES)
+def test_only_a_draft_is_ever_changed(tmp_path, product):
+    """A published release, or none at all, is refused untouched; a failed
+    upload leaves the draft unpublished with its notes as they were."""
+    for name, draft in (("published", "false"), ("missing", "")):
+        result, calls = publish(tmp_path / name, product, DRAFT=draft)
+        assert result.returncode == 1, name
+        assert "has no draft release to publish" in result.stdout
+        assert calls == [f"release view {product}-v1.2.3 --json isDraft --jq .isDraft"]
+    if product == "sync":
+        result, calls = publish(tmp_path / "upload", product, FAIL_UPLOAD="1")
+        assert result.returncode != 0
+        assert not any(call.startswith("release edit") for call in calls)

@@ -13,13 +13,15 @@ and follows the [pre-production development policy](../specs/stewardship/operati
 
 ## Scope
 
-Pushing a release tag now builds the single-architecture `linux/amd64`
+A release tag builds the single-architecture `linux/amd64`
 application image from the tagged commit, pushes it to GHCR as
 `ghcr.io/<owner>/<repository>/stewardship:<version>` and `:<commit>` (the
-commit the annotated tag points to), and
+commit the tag points to), and
 records the pushed digest in the GitHub Release, so the operator copies the
-exact `ghcr.io/…/stewardship@sha256:…` reference into the deployment YAML. The
-human still pushes every release tag. A new command,
+exact `ghcr.io/…/stewardship@sha256:…` reference into the deployment YAML.
+Merging a release pull request makes the tag
+([Versioning and releases](../specs/intro/spec.md#versioning-and-releases)).
+A new command,
 `pk-stewardship retarget-image --config CONFIG --image IMAGE`, points a
 provisioned deployment at a newer approved image, re-rendering its generated
 documents and nothing else.
@@ -42,10 +44,10 @@ The deployment runbook is the next slice.
 ### The image is published by the release tag, and only then
 
 The release workflow refuses a tag that is not on `main` or whose version
-does not match `pyproject.toml`, then requires a successful full CI run on the
-tagged tree, apart from documentation
-([release evidence](stewardship-test-efficiency.md#release-evidence)), before
-publishing distributions; it does not repeat the suite. The image job runs after that
+does not match `src/parishkit/stewardship/version.py`, then requires a
+successful full CI run on the tagged tree, apart from documentation
+([release evidence](stewardship-test-efficiency.md#release-evidence)),
+starting one when there is none. The image job runs after that
 validation on the same tagged commit, with the workflow's own registry
 permission and the repository's package scope; no long-lived registry
 credential is stored. The digest, not a tag, is what the runtime admits: the
@@ -191,7 +193,7 @@ No schema change.
   Caddyfile and service documents unchanged and refuses a tag-form or
   development image under the real renderer; the release workflow's image
   job depends on validation, holds only the package scope, tags the
-  lowercase repository path with the version and the commit the annotated
+  lowercase repository path with the version and the commit the
   tag points to, and the release notes carry the digest.
 - The Compose contract, build contract, provisioning and release workflow
   suites pass with the scaffold removed; the development Compose merge and

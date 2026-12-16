@@ -42,11 +42,24 @@ def test_the_family_tab_compares_each_household_field():
     assert home.answer == "9 Census Way, Town, IN, US"
     # A Family address is always By hand: unreviewed reads To review.
     assert home.stage_label == "To review" and home.stage_look == ""
+    # No form asks for a mailing address (#3274), so a blank one is no answer.
     assert [(row.label, row.answer) for row in family.unchanged] == [
-        ("Mailing address", ""),
-        ("Opt out of all parish emails", "No"),
+        ("Opt out of regular parish emails", "No"),
     ]
     assert not family.reviewer_column
+
+
+def test_a_mailing_address_given_before_still_shows():
+    """#3274: an earlier answer stays on the Family tab, with its change where
+    it has one."""
+    answers = ANSWERS | {"family": ANSWERS["family"] | {"mailing_address": HOME}}
+    family = shape(answers, NAMES, ROWS).family
+    assert ("Mailing address", "1 Old Road, Town, IN, US") in [
+        (row.label, row.answer) for row in family.unchanged
+    ]
+    asked = change("family", "1234", "mailing_address", NEW_HOME)
+    family = shape(answers, NAMES, [*ROWS, asked]).family
+    assert [row.label for row in family.changed] == ["Home address", "Mailing address"]
 
 
 def test_member_tabs_follow_the_spec_order_with_their_marks():
@@ -240,7 +253,7 @@ def test_the_family_panel_is_the_only_one_drawn():
     assert 'id="hub-family-changed-caption"' in panel
     assert "Reviewer's value</th>" not in panel
     assert '<span class="status-word">To review</span>' in panel
-    assert "Show unchanged (2 fields)" in panel
+    assert "Show unchanged (1 field)" in panel
     # The menu leads to Census changes; the panel no longer does (#3180).
     region = panel.split('id="hub-family-content"')[1].split('role="tabpanel"')[0]
     assert 'href="/admin/reports/census/"' not in region
@@ -452,6 +465,40 @@ def test_an_added_member_entered_by_hand_is_not_a_second_joined_tab():
         ("joined", 20),
         ("new", None),
     ]
+
+
+def test_an_added_member_taken_back_keeps_a_tab_for_its_change():
+    """#3292: the response no longer names Zed, whom staff had entered, so the
+    tab holds only the change to decide, named from the Family's last answer."""
+    answers = {
+        "family": ANSWERS["family"],
+        "members": {"3": member("Ann", "Adams")},
+        "proposed_members": {},
+    }
+    back = change("proposed_member", ZED, "new_member", None)
+    back["person"] = member("Zed", "Adams")
+    census = shape(answers, NAMES, [back])
+    zed = census.members[1]
+    assert (zed.label, zed.mark, zed.entity) == (
+        "Adams, Zed",
+        "removed",
+        ("proposed_member", ZED),
+    )
+    assert zed.addition.stage_label == "To review" and not zed.rows
+    panel = render("member-2", census).split('id="family-tabs-panel-member-2"')[1]
+    assert "Removing this Member:" in panel and "Adding this Member:" not in panel
+    assert "then removed them from its form" in panel
+    assert "answers for this Member" not in panel and "No changes:" not in panel
+    # ParishSoft lists the person staff added, until staff remove them: that is no
+    # Member who joined after the Family answered.
+    roster = [("77", "Zed", "Adams", "Child", None)]
+    listed = shape(answers, NAMES, [back], roster, {ZED: 77})
+    assert [item.mark for item in listed.members] == ["", "removed"]
+    other = shape(answers, NAMES, [back], roster, {ZED: 78})
+    assert [item.mark for item in other.members] == ["", "joined", "removed"]
+    # Withdrawn before anyone entered them, they have no tab, as before.
+    gone = back | {"submitted_value": member("Zed", "Adams"), "execution": "cancelled"}
+    assert len(shape(answers, NAMES, [gone]).members) == 1
 
 
 def test_with_no_response_the_roster_tabs_are_unchanged(monkeypatch):

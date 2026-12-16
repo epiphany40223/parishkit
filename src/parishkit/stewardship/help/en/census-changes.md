@@ -29,7 +29,9 @@ download are [recorded](help:questions#recorded).
 1. Leave **Stage** on **To review and Conflict**.
 2. Compare the [Baseline](help:glossary#baseline) with the Family's answer.
    The Baseline is blank where ParishSoft's value can't be read, as for every
-   Family address.
+   mailing address. A home address's Baseline is ParishSoft's Home address,
+   with no country. It's a mailing address only where one was typed as the
+   Home address in ParishSoft.
 3. Choose an icon in the row: **Accept** it, **Edit** it to accept another
    value, or **Ignore** it.
 
@@ -38,6 +40,10 @@ the Reviewer's value.
 
 A blank Family's answer means the Family removed the value. Accept it, then
 remove the value in ParishSoft. To keep the value, choose **Ignore**.
+
+The email opt-out is about regular parish emails, such as the bulletin.
+Campaign emails still go to a Family that has opted out. Its Baseline is the
+Family's no-mail setting in ParishSoft.
 
 Moved, Deceased, the email opt-out and a New Member can't be edited. Accept
 or ignore them. [Using the review lists](help:review-lists) has notes,
@@ -76,7 +82,70 @@ A refresh looks for what you entered.
 - **Entered incorrectly**: correct ParishSoft, then choose **Entered by hand**
   again.
 - **Not seen in ParishSoft**: check that it was typed for the right Family or
-  Member.
+  Member. A home address also stays here where a mailing address was typed as
+  the Home address in ParishSoft.
+
+## When a Family takes back an entered change {#taken-back}
+
+A Family may change its mind after you type its answer into ParishSoft. Its
+new answer then comes back to **To review**, with the line “Withdrawn by the
+Family after it was entered”, the value you entered, and “Check ParishSoft and
+correct it if needed”.
+
+The old and new values can look the same, because ParishSoft has not been read
+again yet.
+
+1. Choose **Accept** on that row.
+2. In ParishSoft, put the Family's answer back in place of the value you
+   entered. If the row says “ParishSoft already holds this value”, there is
+   nothing to type.
+3. Choose **Entered by hand** on the row.
+
+To keep the value you entered, choose **Ignore** instead. It then stays in
+ParishSoft, against the Family's last answer.
+
+The row you marked before stays at Entered by hand with the same line. Leave it
+as it is. For a change the parish added, both lines say “Turned down by the
+Family after it was entered”.
+
+## When a Family takes back a move, a death or a New Member {#taken-back-report}
+
+A report can be a mistake, such as the wrong person marked as having died. If
+the Family corrects its form after you entered the report, a new row comes back
+to **To review** with the same line. **What changed** on that row ends with
+“(taken back by the Family)”, or “(removed by the Family)” for a New Member.
+
+Please look at these rows soon, so that nobody is treated as having died, or
+moved away, by mistake.
+
+Choose **Accept**, put ParishSoft right as below, and then choose **Entered by
+hand**.
+
+- “No longer in this household”: make the Member active in this Family again.
+- “Deceased”: mark the Member as living again. Check the date of death too.
+- “Death date”: remove the date. The Member may still have died. The Member's
+  tab on the [Family's page](help:timeline) is marked as deceased if the
+  Family's last answers say so.
+- “New Member”: remove the person you added. Ignore any Ministry request from
+  that person too. The row asks for no Member DUID. No refresh confirms it, so it
+  stays at Entered by hand.
+
+If you aren't sure, call the Family before you change anything. If the report
+was right after all, choose **Ignore**: ParishSoft then stays as it is.
+
+A Family that reports a move and then a death has not taken the move back. A row
+that asked you to undo the move goes to History by itself. Enter the death. If
+you ignore the death instead, or the Family takes it back, check that ParishSoft
+doesn't still show the Member as moved out.
+
+A Family can't always take a report back on its form. Once a
+[ParishSoft refresh](help:glossary#parishsoft-refresh) has read a move or a
+death, the form leaves that Member out. It leaves out a New Member from the
+moment you enter them until a refresh lists them.
+
+The Family may then write to you in its message, or call. Put ParishSoft right
+in the same way. There is no new row to mark. After the next refresh the form
+shows a Member you put back, and no longer shows a New Member you removed.
 
 ## Changes sent automatically {#automatic}
 
@@ -115,7 +184,8 @@ written to ParishSoft.
 
 ## Add a change {#add}
 
-Use **Add** for a change no Family sent, such as one made by phone.
+Use **Add** for a change no Family sent, such as one made by phone. Add
+doesn't offer a mailing address: type it straight into ParishSoft.
 
 1. Choose **Add**, above the table.
 2. Choose what changed, and enter the Family's [DUID](help:glossary#duid).
@@ -149,6 +219,13 @@ and, for a change you ignored, ParishSoft's value where the form can show it,
 otherwise the Family's own answer. Edit a Family's answer only to make it
 consistent (for example “St.” for “Street”) or to make a correction the Family
 asked for.
+
+The form doesn't ask for a mailing address. A change of one made before it was
+removed stays in this list for you to decide. The Family can't see it or take
+it back, and it stays as it is when they submit again.
+
+It may be the home address they had then. If they have moved since, check
+with them before you type it into ParishSoft.
 
 ## In Testing mode {#testing}
 

@@ -318,8 +318,8 @@ def sample_email(runtime, campaign, offer):
     from .configuration_models import AppliedIntegration
     from .content_forms import (
         SAMPLE_FAMILY,
-        SAMPLE_ORIGIN,
         counts_now,
+        sample_generic_family_url,
         sample_responded,
     )
     from .content_models import ContentVersion
@@ -379,7 +379,9 @@ def sample_email(runtime, campaign, offer):
                 if name in FAMILY_NAME_PLACEHOLDERS and name not in PRIVATE_NAMES
             }
             | {
-                "generic_family_url": SAMPLE_ORIGIN + "/",
+                # This site's own sign-in address, as every sample shows it
+                # (#3227 D20).
+                "generic_family_url": sample_generic_family_url(),
                 "pronoun": "We",
                 # The count now; the new send takes its own when it starts.
                 "families_responded": sample_responded(content),

@@ -51,7 +51,17 @@ def main():
         request = json.loads(payload)
         if request["url"].rstrip("/").endswith("organizations/search"):
             responses = iter(pages)
-        result = next(responses)
+        if request["url"].endswith("/contribution/summary/list"):
+            # The Registration dates (#3306), of a Family the pages lack.
+            result = [
+                {
+                    "recordCount": 1,
+                    "family_DUID": 999,
+                    "membership_Date": "2001-05-06T00:00:00",
+                }
+            ]
+        else:
+            result = next(responses)
         check()
         return b"200\n" + json.dumps(result).encode()
 

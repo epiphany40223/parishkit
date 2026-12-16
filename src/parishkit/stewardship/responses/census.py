@@ -13,7 +13,7 @@ from types import MappingProxyType
 
 import pycountry
 
-from .comparison import ADDRESS_COMPONENTS, ValueKind, canonical_value
+from .comparison import ADDRESS_COMPONENTS, ValueKind
 from .merge import KnownValue
 
 ADDRESS_LIMITS = MappingProxyType(
@@ -40,9 +40,19 @@ class HouseholdField:
 FAMILY_FIELDS = (
     HouseholdField("home_address", "Home address", ValueKind.ADDRESS),
     HouseholdField("mailing_address", "Mailing address", ValueKind.ADDRESS),
-    HouseholdField("email_opt_out", "Opt out of all parish emails", ValueKind.BOOLEAN),
+    HouseholdField(
+        "email_opt_out", "Opt out of regular parish emails", ValueKind.BOOLEAN
+    ),
 )
 HOUSEHOLD_FIELDS = frozenset(field.name for field in FAMILY_FIELDS)
+# The household fields the Family form asks for. It no longer asks for the
+# mailing address (#3274): no ParishSoft read returns one, so the form could
+# only show it empty. The field stays in ``FAMILY_FIELDS``, because answers
+# given before are still kept, shown and worked, and every stored response
+# still has it: ``reviewed.carried_mailing`` supplies it.
+FORM_FIELDS = tuple(field for field in FAMILY_FIELDS if field.name != "mailing_address")
+# What a tab loaded before #3274 still sends for it, which is ignored.
+RETIRED_ANSWERS = frozenset({"mailing_address", "mailing_same_as_home"})
 
 
 class InvalidHousehold(ValueError):
@@ -127,6 +137,126 @@ def us_region_choices():
     )
 
 
+@cache
+def _us_region_keys():
+    """Each US region's code and displayed name, as ``source_address`` reads one.
+
+    Keys are upper case without periods ("KY", "KENTUCKY", "US VIRGIN
+    ISLANDS"), so "Ky." and "D.C." read too, as the Family form carries typed
+    region text over to its State drop-down. Frozen migration 0242 has the
+    same table; a test compares the two.
+    """
+    names = {
+        label.rsplit(" (", 1)[0].upper().replace(".", ""): code
+        for code, label in us_region_choices()
+    }
+    return names | {code: code for code in us_regions()}
+
+
+# A run of white space or control characters, which the form's one-line parts
+# cannot hold: the whole set ``str.strip`` removes, the others below U+0021,
+# and DEL. SQL's copy is in frozen migration 0242.
+_SPACES = re.compile(
+    "[\x01-\x20\x7f\x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+"
+)
+_SOURCE_ZIP = re.compile(r"([0-9]{5})[- ]?([0-9]{4})?")
+_PLUS_FOUR = re.compile(r"[0-9]{4}")
+_US_ZIP = re.compile(r"[0-9]{5}(?:-[0-9]{4})?")
+
+
+def source_address(fields):
+    """ParishSoft's primary address as the Family form's parts, or None if blank.
+
+    ``fields`` are the snapshot's primary address fields. This is the one
+    reading of that address (#3257): the form's home address, the old value
+    Staff see and the refresh checks all use it, and the SQL
+    ``stewardship_response_source_address_v1`` (frozen migration 0242) must
+    give the same text. It only tidies what ParishSoft holds, so that a
+    Family leaving the address as drawn sends back this very text: white
+    space becomes single spaces, the second and third lines are joined, a US
+    state's name becomes its code, and a US ZIP code takes ParishSoft's
+    separate last four digits. Text that fits no rule stays as it is; a part
+    too long for the form is left blank rather than cut. ParishSoft gives no
+    country, so ``country`` is always blank (see ``inferred_country``).
+    """
+
+    def part(*names):
+        """The named fields' text, joined and tidied; blank when absent or null."""
+        text = " ".join(fields.get(name) or "" for name in names)
+        return _SPACES.sub(" ", unicodedata.normalize("NFC", text)).strip(" ")
+
+    region, postal = part("primaryState"), part("primaryPostalCode")
+    code = (
+        _us_region_keys().get(region.upper().replace(".", ""))
+        if region.isascii()
+        else None
+    )
+    if code is not None:
+        region = code
+        if found := _SOURCE_ZIP.fullmatch(postal):
+            plus = part("primaryZipPlus")
+            four = found[2] if found[2] not in {None, "0000"} else plus
+            kept = _PLUS_FOUR.fullmatch(four) and four != "0000"
+            postal = f"{found[1]}-{four}" if kept else found[1]
+    value = {
+        "line1": part("primaryAddress1"),
+        "line2": part("primaryAddress2", "primaryAddress3"),
+        "city": part("primaryCity"),
+        "region": region,
+        "postal_code": postal,
+        "country": "",
+    }
+    value = {
+        component: text if len(text) <= ADDRESS_LIMITS[component] else ""
+        for component, text in value.items()
+    }
+    return value if any(value.values()) else None
+
+
+def inferred_country(address):
+    """``"US"`` for an address with no country that can only be a US one, else "".
+
+    It is one whose region is a US region's code and whose postal code is a
+    ZIP code or ZIP+4. Nothing stores the answer as ParishSoft's: the Family
+    form shows it (``form_address``) and the comparison reads such an address
+    as a US one (``comparison.canonical_value`` and its SQL twin), so a
+    Family that leaves it makes no change.
+    """
+    region = address["region"].strip().casefold()
+    us = region in {code.casefold() for code in us_regions()}
+    return "US" if us and _US_ZIP.fullmatch(address["postal_code"].strip()) else ""
+
+
+def form_address(value):
+    """An address as the Family form draws it: its country filled in when the
+    address can only be a US one, else left for the Family to choose."""
+    if value is None:
+        return blank_address()
+    return value | {"country": value["country"] or inferred_country(value)}
+
+
+def address_complete(value):
+    """Whether the Family form takes the drawn address ``value`` as it is."""
+    try:
+        validate_address(value)
+    except InvalidHousehold:
+        return False
+    return True
+
+
+def source_opt_out(family):
+    """ParishSoft's email opt-out: the Family record's ``sendNoMail`` flag.
+
+    It says whether the Family opted out of regular parish emails, such as
+    the weekly bulletin (Administrator, 2026-12-15, #3273). Campaign emails
+    never look at it. A record without the flag has no known answer, which
+    is not a No. The SQL ``stewardship_response_household_source_v1``
+    (frozen migration 0243) reads the same.
+    """
+    flag = family.get("sendNoMail")
+    return KnownValue(True, flag) if type(flag) is bool else KnownValue(False)
+
+
 def blank_address():
     """Provide a fresh empty browser representation, never a fabricated source."""
     return dict.fromkeys(ADDRESS_COMPONENTS, "")
@@ -207,12 +337,12 @@ def validate_address(payload):
 
 
 def validate_household(payload, sources):
-    """Validate the complete household answer with trusted source availability.
+    """Validate the household answer the form asks for (``FORM_FIELDS``).
 
     None on an opt-out control means an untouched unavailable source value, not
-    False. An explicit boolean expresses the Family's choice. Same-as-home is
-    a UI convenience captured in the answer; both actual addresses must still
-    be supplied and agree, so Submit never silently copies incomplete input.
+    False. An explicit boolean expresses the Family's choice. A tab loaded
+    before #3274 also sends a mailing address (``RETIRED_ANSWERS``), which is
+    left out of the result: the response's own is ``reviewed.carried_mailing``.
     """
     if (
         type(sources) is not dict
@@ -220,32 +350,17 @@ def validate_household(payload, sources):
         or any(not isinstance(value, KnownValue) for value in sources.values())
     ):
         raise TypeError("Trusted household source availability is required.")
-    if type(payload) is not dict or set(payload) != (
-        HOUSEHOLD_FIELDS | {"mailing_same_as_home"}
-    ):
+    if type(payload) is not dict or set(payload) - RETIRED_ANSWERS != {
+        field.name for field in FORM_FIELDS
+    }:
         raise InvalidHousehold({"family": "Review every household census field."})
     errors, result = {}, {}
-    for field in ("home_address", "mailing_address"):
-        try:
-            result[field] = validate_address(payload[field])
-        except InvalidHousehold as error:
-            errors.update(
-                {f"{field}.{key}": value for key, value in error.fields.items()}
-            )
-    same = payload["mailing_same_as_home"]
-    if type(same) is not bool:
-        errors["mailing_same_as_home"] = "Review the mailing-address choice."
-    elif (
-        same
-        and all(field in result for field in ("home_address", "mailing_address"))
-        and (
-            result["home_address"] is None
-            or canonical_value(ValueKind.ADDRESS, result["home_address"])
-            != canonical_value(ValueKind.ADDRESS, result["mailing_address"])
+    try:
+        result["home_address"] = validate_address(payload["home_address"])
+    except InvalidHousehold as error:
+        errors.update(
+            {f"home_address.{key}": value for key, value in error.fields.items()}
         )
-    ):
-        errors["mailing_same_as_home"] = "Complete matching home and mailing addresses."
-    result["mailing_same_as_home"] = same
     opt_out, source = payload["email_opt_out"], sources["email_opt_out"]
     if type(opt_out) is not bool and not (
         opt_out is None and (not source.available or source.value is None)

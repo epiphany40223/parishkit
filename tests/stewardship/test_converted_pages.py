@@ -301,9 +301,12 @@ CONVERTED_PARTS_GROUPS = {
         "mail-queue-rest.html",
         "mail-queue-status.html",
         "delivery-answer.html",
+        # A row of the report email editor's Blocks list (#3279).
+        "report-email-block.html",
     },
-    # A5c. Part 4's share options fields (#2774); part 5's Go live step bar
-    # and the review answers its pages' dialogs alone draw (#2775).
+    # A5c. Part 4's share options fields (#2774, a table since #2995); part
+    # 5's Go live step bar and the review answers its pages' dialogs alone
+    # draw (#2775).
     "campaign": {
         # The email editors' fields, and the invitation's advice on
         # families_responded that they draw (#3261).
@@ -312,10 +315,15 @@ CONVERTED_PARTS_GROUPS = {
         "components/html-content-editor.html",
         "components/send-count-notice.html",
         "share-fields.html",
+        "share-row.html",
+        "share-error.html",
+        "share-preview.html",
         "go-live-steps.html",
         "go-live-start-review.html",
         "go-live-confirm-review.html",
         "production-cancel-review.html",
+        # Preview and test email's test states as badges (#3227).
+        "components/mail-test-badge.html",
     },
     # A7: Automation access's notices region (part 2); the leader reviews
     # are answers the dialog draws, not includes (#3073). The Users page's
@@ -466,7 +474,7 @@ def test_only_a_new_base_loads_the_family_layer_and_its_sheets(name):
     links the shared partials' sheet (#2756); a converted page may link a
     page sheet of its own (CONVERTED_SHEETS) and, with the partials only it
     draws, name the family's icons (as #2633's Family pages do) and the
-    shared toggletip (#2648)."""
+    shared toggletip (#2648) or drag to reorder (#2995)."""
     text = source(name)
     if name != "admin-base.html":
         assert "classic-bridge" not in text
@@ -475,8 +483,19 @@ def test_only_a_new_base_loads_the_family_layer_and_its_sheets(name):
     for partial in FAMILY_PARTIALS:
         text = text.replace(f'{{% include "{partial}"', "{% include")
     if name in CONVERTED:
-        for shared in ("icons.svg", "toggletip.css", "toggletip.js"):
+        for shared in (
+            "icons.svg",
+            "toggletip.css",
+            "toggletip.js",
+            # Drag to reorder (#2995, UI-R-019), where a page has such a list.
+            "reorder.css",
+            "reorder.js",
+        ):
             text = text.replace("{% static 'parishkit/" + shared + "' %}", "")
+    if name == "share-settings.html":
+        # What Families will see draws a part of a Family page at the Family
+        # pages' size (UI-V-004, #2995).
+        text = text.replace("{% static 'parishkit/comfortable.css' %}", "")
     if name == "admin-shell.html":
         # The sidebar loads the shared menu groups' script (UI-R-008, #2685).
         text = text.replace("{% static 'parishkit/nav-groups.js' %}", "")

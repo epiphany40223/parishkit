@@ -159,17 +159,20 @@ def test_an_edited_change_shows_the_reviewers_value_and_keeps_it(response_servic
 def test_an_ignored_change_shows_parishsoft_and_stays_ignored(response_service):
     """Ignored: a Member's field shows ParishSoft's value, unmarked, and stays
     Ignored when sent back; re-entering the Family's value reopens it To
-    review. A Family address, whose ParishSoft value the form cannot show,
-    shows the Family's own answer, unmarked."""
+    review. So does the home address (#3257). An email opt-out ParishSoft
+    has no flag for shows the Family's own answer, unmarked."""
     harness, _, staff, rows = prepared(response_service)
-    decide(harness, staff, [rows["first_name"], rows["home_address"]], "ignore")
+    ignored = ("first_name", "home_address", "email_opt_out")
+    decide(harness, staff, [rows[name] for name in ignored], "ignore")
     form, _ = again(harness)
     name = member_field(form, "first_name")
     assert (name["value"], name["changed"]) == ("Member", False)
     home = household_field(form, "home_address")
-    assert home["value"] == rows["home_address"].submitted_value
-    assert home["changed"] is False
-    for field in ("first_name", "home_address"):
+    assert home["value"]["line1"] == "1 Example Street"
+    assert (home["value"]["country"], home["changed"]) == ("US", False)
+    opted = household_field(form, "email_opt_out")
+    assert (opted["value"], opted["changed"]) == (True, False)
+    for field in ignored:
         (row,) = rows_for(field)
         assert (row.decision, row.execution) == ("ignored", "pending")
     again(harness)
@@ -611,6 +614,7 @@ HOUSEHOLD_KEYS = {
     "label",
     "kind",
     "value",
+    "incomplete",
     "available",
     "changed",
     "conflict",
@@ -642,7 +646,7 @@ def test_the_payload_carries_no_pipeline_detail(response_service):
         for field in entry["fields"]:
             assert set(field) == FIELD_KEYS, field["name"]
     for field in form["household"]["fields"]:
-        assert set(field) == HOUSEHOLD_KEYS, field["name"]
+        assert set(field) - {"retired"} == HOUSEHOLD_KEYS, field["name"]
     payload = {key: value for key, value in form.items() if key != "content"}
     text = json.dumps(payload)
     for word in (*PIPELINE_WORDS, "Typo", "Not needed", "staff@example.org"):

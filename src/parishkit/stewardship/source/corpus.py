@@ -245,7 +245,7 @@ def _address(corpus, kind, identifier, fields, publishable):
     """Retain a known primary address without inventing home/mailing equivalence.
 
     Neither v1 nor v2 Family search returns separate home/mailing read fields or
-    a country/registration date. Preserve availability faithfully; later census
+    a country. Preserve availability faithfully; later census
     field mapping cannot treat unavailable fields as verified blank source data.
     """
     values = _fields(fields, ADDRESS_FIELDS)

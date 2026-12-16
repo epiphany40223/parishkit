@@ -39,8 +39,11 @@ def test_the_setup_final_load_logs_giving_left_out_for_an_unlisted_owner(
     monkeypatch.setattr(
         final,
         "load_full_source",
-        lambda *args, **kwargs: SimpleNamespace(evidence=evidence, counts={}),
+        lambda *args, **kwargs: SimpleNamespace(
+            evidence=evidence, counts={}, corpus={"family": {}}
+        ),
     )
+    monkeypatch.setattr(final, "add_registration_dates", lambda *a, **k: None)
     monkeypatch.setattr(final, "log_organizations", lambda *a, **k: None)
     monkeypatch.setattr(
         final, "log_unlisted_giving", lambda *a, **k: logged.append((a, k))

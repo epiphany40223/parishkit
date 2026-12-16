@@ -36,6 +36,8 @@ from parishkit.stewardship.pipeline import (
 )
 from parishkit.stewardship.responses.capabilities import capability
 from parishkit.stewardship.responses.census import (
+    FAMILY_FIELDS,
+    FORM_FIELDS,
     address_editor,
 )
 from parishkit.stewardship.responses.census_additions import (
@@ -102,6 +104,7 @@ from .census_changes import (
     OPEN_STAGES,
     REOPENED,
     STAGES,
+    change_label,
 )
 
 # The census stream's identity columns, in the shared column order (UX
@@ -257,9 +260,15 @@ def _last_decision(row):
 
 
 def _stage_note(row):
-    """The census line under a row's stage (``REFRESH_CONFLICT``,
-    ``ALREADY_HELD`` for a change ParishSoft already holds before its step,
-    #1890, ``MEMBER_DUID``), or empty."""
+    """The census line under a row's stage: what a Family's answer did to a
+    value entered in ParishSoft (``census_changes.entry_note``, #3281), then
+    ``_source_note``."""
+    return f"{row.get('entry_note', '')} {_source_note(row)}".strip()
+
+
+def _source_note(row):
+    """``REFRESH_CONFLICT``, ``ALREADY_HELD`` for a change ParishSoft already
+    holds before its step (#1890), or ``MEMBER_DUID``; else empty."""
     if row.get("refresh_conflict"):
         return REFRESH_CONFLICT
     if row.get("already_held"):
@@ -271,8 +280,13 @@ def _stage_note(row):
 
 def _new_member(row):
     """Whether ``row`` is a New Member, whose Entered by hand asks for the
-    Member's ParishSoft Member DUID (#1749)."""
-    return row["entity_kind"] == "proposed_member" and row["field"] == "new_member"
+    Member's ParishSoft Member DUID (#1749). Not one the Family took back
+    (#3292): there is no Member to look for."""
+    return (
+        row["entity_kind"] == "proposed_member"
+        and row["field"] == "new_member"
+        and row["submitted_value"] is not None
+    )
 
 
 def _correctable(row):
@@ -305,6 +319,14 @@ def _entered_template(row):
     return CORRECT_TEMPLATE if _correctable(row) else MEMBER_TEMPLATE
 
 
+def _name(row):
+    """The row as its buttons and dialogs name it: what changed, and whose. A New
+    Member the Family took back (#3292) is named once, after what happened."""
+    if row["entity_kind"] == "proposed_member" and not _new_member(row):
+        return f"{row['label']}{row['who'].removeprefix('New Member')}"
+    return f"{row['label']} for {row['who']}"
+
+
 def worklist_rows(rows):
     """The review worklist's rows for one page of shaped census rows.
 
@@ -329,7 +351,7 @@ def worklist_rows(rows):
             row
             | {
                 "id": str(row["id"]),
-                "name": f"{row['label']} for {row['who']}",
+                "name": _name(row),
                 "by_hand": not row["automatic"],
                 "withheld": _withheld(row),
                 "family": _family(row),
@@ -346,11 +368,15 @@ def worklist_rows(rows):
                 "remark": _remark(row),
                 "remark_room": MEMBER_ID_ROOM if _new_member(row) else None,
                 # A Family's reviewed form (#1705) shows ParishSoft's value
-                # for an Ignored change of a Member's field or request; it
-                # cannot show a Family address or the email opt-out from
-                # ParishSoft, so it shows the Family's own answer for those,
-                # and it leaves an Ignored New Member out.
-                "shown_baseline": row["entity_kind"] == "member",
+                # for an Ignored change of a Member's field or request, or of
+                # a Family field it has a value for (the home address, #3257,
+                # and the email opt-out, #3273). It has none for a mailing
+                # address, which the form does not show at all (#3274), and
+                # it leaves an Ignored New Member out.
+                "shown_baseline": row["entity_kind"] == "member"
+                or (row["entity_kind"] == "family" and row["current_available"]),
+                # Its windows never say that the Family will see the value.
+                "unshown": (row["entity_kind"], row["field"]) in UNSHOWN,
                 # A change the parish added offers its own steps, not its
                 # stage's review actions (#2041).
                 "offers": census_addition_actions(ADDITION_STATES[row["stage"]])
@@ -486,6 +512,12 @@ WITHDRAW_ENTERED_BODY = (
     "Entered by hand is undone and the added change is withdrawn: it moves to "
     "History. The Family will no longer see it. Say why."
 )
+# The same for a field the Family form does not show (``UNSHOWN``).
+WITHDRAW_UNSHOWN_BODY = "It moves to History."
+WITHDRAW_UNSHOWN_ENTERED_BODY = (
+    "Entered by hand is undone and the added change is withdrawn: it moves to "
+    "History. Say why."
+)
 NOT_ENTERED = "Not entered yet"
 NOT_ENTERED_TITLE = "Mark {name} not entered yet?"
 NOT_ENTERED_DONE = "marked not entered yet."
@@ -512,7 +544,8 @@ BULK_NOT_ENTERED = (
 BULK_WITHDRAW_TITLE = "Withdraw {count} changes the parish added?"
 BULK_WITHDRAW_BODY = (
     "The ticked changes the parish added are withdrawn: nothing is entered in "
-    "ParishSoft, they move to History, and the Family no longer sees them. "
+    "ParishSoft, they move to History, and the Family no longer sees any "
+    "that its form showed. "
     "Withdrawing one that is Entered by hand undoes its mark too, which needs "
     "a note."
 )
@@ -542,7 +575,11 @@ def _addition_icons(row):
         elif action is Action.WITHDRAW:
             icon["label"] = icon["title"] = WITHDRAW_LABEL.format(name=name)
             icon["title_one"] = WITHDRAW_TITLE
-            icon["body"] = WITHDRAW_ENTERED_BODY if entered else WITHDRAW_BODY
+            icon["body"] = (
+                (WITHDRAW_UNSHOWN_ENTERED_BODY if entered else WITHDRAW_UNSHOWN_BODY)
+                if row.get("unshown")
+                else (WITHDRAW_ENTERED_BODY if entered else WITHDRAW_BODY)
+            )
             icon["choice"] = REOPEN if entered else ""
 
 
@@ -559,6 +596,13 @@ def _accept_words(row):
     for icon in row["icons"]:
         if icon["active"] and not icon["undo"] and icon["action"] in ACCEPTS:
             icon["warning"] = ACCEPT_WITHDRAWS.format(added=added)
+
+
+# The census fields whose earlier changes Staff still work but the Family form
+# no longer shows (#3274).
+UNSHOWN = frozenset(
+    ("family", field.name) for field in FAMILY_FIELDS if field not in FORM_FIELDS
+)
 
 
 def _added_words(row, replacements):
@@ -665,7 +709,7 @@ def notice_name(proposal):
         if proposal.entity_kind == "proposed_member"
         else f"Member DUID {proposal.entity_key}"
     )
-    label = LABELS.get(proposal.field, proposal.field)
+    label = change_label(proposal.entity_kind, proposal.field, proposal.submitted_value)
     return f"{label} for {who} in Family DUID {proposal.submission.family.family_duid}"
 
 

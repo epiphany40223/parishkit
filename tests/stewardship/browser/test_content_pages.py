@@ -2,7 +2,7 @@
 
 A5c part 3 of #2420: Pages and emails, the page and email editor with its
 review, Content history and its earlier versions, Preview and test email
-and Send to chosen Families stand on admin-page.html in the family look.
+and Try this email as real Families stand on admin-page.html in the family look.
 Each state here loads no ui-v1.css or stepper-v1.css, fits 1366 and 320 px
 with no sideways page scroll (UI-R-030), passes axe in light and dark
 (UI-A-002), keeps the heading the base draws with its About panel first
@@ -10,7 +10,7 @@ after it (Content history has none), and keeps a family notice's icon
 beside its text. An email sample stays in the light scheme in dark, as the
 email is read, and its plain text wraps on a phone. The dialogs (Delete
 email templates, the editor's review, which scrolls in its body with its
-title and buttons in view) and the open Find a Family to add results fit
+title and buttons in view) and the open Add a Family results fit
 too. Their behaviour (the change gate, the review and Apply, Save and go
 back and Keep as is and go back inside the wizard, the test send's
 in-place status, the chosen-Family search) is the existing browser and
@@ -41,7 +41,7 @@ CATALOG = "Pages and emails"
 HISTORY = "Content history"
 EARLIER = "Earlier version"
 MAIL = "Preview and test email"
-FAMILIES = "Send to chosen Families"
+FAMILIES = "Try this email as real Families"
 # Each page state and its heading.
 PAGES = {
     catalog.CATALOG: CATALOG,
@@ -69,8 +69,8 @@ PAGES = {
     "/campaign-mail-pending": MAIL,
     mail_test.WIZARD: MAIL,
     family_test.CHECK: FAMILIES,
-    family_test.REVIEW: FAMILIES,
-    family_test.REFUSED: FAMILIES,
+    family_test.CHOSEN: FAMILIES,
+    family_test.UNSENDABLE: FAMILIES,
     family_test.SENT: FAMILIES,
     family_test.PENDING: FAMILIES,
     family_test.PICK: FAMILIES,
@@ -253,9 +253,9 @@ def test_the_delete_dialog_and_the_family_search_fit(
     page, component_origin, axe_source, width, scheme
 ):
     """Pages and emails' Delete confirmation opens in the family's dialog
-    look inside the window, and Send to chosen Families' open Find a Family
-    to add results stay inside the page column over the Family DUIDs box,
-    which does not move; both pass axe."""
+    look inside the window, and Try this email as real Families' open Add
+    a Family results stay inside the page column over the Chosen Families
+    table, which does not move; both pass axe."""
     problems = open_page(
         page, component_origin, catalog.CATALOG, width=width, scheme=scheme
     )
@@ -277,7 +277,7 @@ def test_the_delete_dialog_and_the_family_search_fit(
     problems = open_page(
         page, component_origin, family_test.PICK, width=width, scheme=scheme
     )
-    duids = page.locator("#id_families")
+    duids = page.locator("#family-test-chosen table")
     before = duids.bounding_box()
     page.locator("#family-test-search").fill("examp")
     results = page.locator("#family-test-search-results")
@@ -291,3 +291,53 @@ def test_the_delete_dialog_and_the_family_search_fit(
     assert page.evaluate(LAYOUT)["sideways"] is False
     assert axe_violations(page, axe_source) == []
     assert problems == []
+
+
+# The colours of the highlight in the sample's subject, its body and the
+# legend (#3291), and whether each is the system's Mark in forced colours.
+HIGHLIGHTS = """() => {
+  const colours = (mark) => {
+    const style = getComputedStyle(mark);
+    return [style.backgroundColor, style.color];
+  };
+  const subject = document.querySelector('.content-sample-subject mark');
+  const body = document.querySelector('.content-sample mark');
+  const legend = document.querySelector('.content-sample-legend mark');
+  const probe = document.createElement('span');
+  document.body.append(probe);
+  const system = ['Mark', 'MarkText'].map((name) => {
+    probe.style.color = name;
+    return getComputedStyle(probe).color;
+  });
+  probe.remove();
+  return {
+    subject: subject && colours(subject),
+    body: body && colours(body),
+    legend: legend && colours(legend),
+    system,
+  };
+}"""
+
+
+@pytest.mark.parametrize("mode", ["light", "dark", "forced"])
+def test_a_family_value_in_the_subject_is_highlighted_like_the_body(
+    page, component_origin, mode
+):
+    """On Preview and test email, a Family value in the email's subject has
+    the amber of the body's and the legend's highlight, not the browser's
+    own bright yellow (#3291), in both schemes; in forced colours all three
+    are the system's Mark and MarkText (UI-A-006)."""
+    scheme = "dark" if mode == "dark" else "light"
+    open_page(page, component_origin, mail_test.PAGE, width=1366, scheme=scheme)
+    if mode == "forced":
+        page.emulate_media(forced_colors="active")
+        assert page.evaluate("matchMedia('(forced-colors: active)').matches")
+    visible(page.locator(".content-sample-subject mark").first)
+    found = page.evaluate(HIGHLIGHTS)
+    assert found["subject"] is not None, "the sample's subject holds no highlight"
+    assert found["subject"] == found["body"] == found["legend"]
+    if mode == "forced":
+        assert found["subject"] == found["system"]
+    else:
+        # Not the browser's own yellow mark (UA stylesheet: yellow on black).
+        assert found["subject"][0] != "rgb(255, 255, 0)"

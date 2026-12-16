@@ -103,11 +103,37 @@ def test_an_added_value_is_drawn_and_marked_where_it_differs():
     assert (same.value.value, same.changed) == ("Dave", False)
 
 
+@pytest.mark.parametrize(
+    ("source", "decision", "changed"),
+    [
+        (KnownValue(True, "Bob"), "unreviewed", False),
+        (KnownValue(True, "Dave"), "unreviewed", True),
+        (KnownValue(False), "unreviewed", True),
+        # An Ignored one, drawn only while ParishSoft has no value for the
+        # field, is never marked.
+        (KnownValue(False), "ignored", False),
+    ],
+)
+def test_an_answer_set_back_is_drawn_over_a_value_read_since(source, decision, changed):
+    """The Family went back to "Bob"; a refresh then read the entered "Dave".
+    The form still draws the Family's answer (#3281)."""
+    back = SimpleNamespace(
+        baseline_available=True,
+        baseline_value="Bob",
+        submitted_value="Bob",
+        decision=decision,
+        submission_id=None,
+    )
+    drawn = census_draw(nickname(source), entry(Shown.FAMILY, "c"), back, None)
+    assert (drawn.value.value, drawn.changed, drawn.conflict) == ("Bob", changed, False)
+
+
 def test_the_parish_fields_are_census_adds_but_a_death_date():
-    """Every Member ordinary field and both addresses; no request field."""
+    """Every Member ordinary field and the home address; no request field, and
+    not the mailing address, which the form does not show (#3274)."""
     assert ("member", "nickname") in PARISH_FIELDS
     assert ("family", "home_address") in PARISH_FIELDS
-    assert ("family", "mailing_address") in PARISH_FIELDS
+    assert ("family", "mailing_address") not in PARISH_FIELDS
     assert ("member", "death_date") not in PARISH_FIELDS
     assert ("family", "email_opt_out") not in PARISH_FIELDS
 

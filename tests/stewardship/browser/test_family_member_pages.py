@@ -1284,7 +1284,7 @@ def test_the_email_opt_out_is_a_checkbox(
     box = show(page, page.locator("#family-email_opt_out"))
     expect(box).to_have_attribute("type", "checkbox")
     expect(
-        page.get_by_role("checkbox", name="Opt out of all parish emails")
+        page.get_by_role("checkbox", name="Opt out of regular parish emails")
     ).to_have_count(1)
     if record:
         expect(box).to_be_checked()
@@ -1339,7 +1339,7 @@ def test_an_opt_out_refusal_takes_its_own_line(page, component_origin):
     refusal = page.locator("#family-email_opt_out-error")
     expect(refusal).to_have_text(text)
     assert refusal.evaluate("e => e.closest('label') === null")
-    expect(box).to_have_accessible_name("Opt out of all parish emails")
+    expect(box).to_have_accessible_name("Opt out of regular parish emails")
     expect(box).to_have_accessible_description(re.compile(re.escape(text)))
     # The line kept its room: the status below the box did not move.
     assert status.evaluate(PAGE_TOP) - box.evaluate(PAGE_TOP) == pytest.approx(

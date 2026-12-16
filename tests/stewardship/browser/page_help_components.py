@@ -31,6 +31,7 @@ from parishkit.stewardship.help import control, rendering, topics
 
 from . import review_wizard_components as review
 from .menu_components import CAMPAIGN
+from .settings_components import share_preview_words
 
 CONVERTED = "/page-help/share-options"
 CLASSIC = "/page-help/parish-settings"
@@ -128,6 +129,7 @@ def components(context, admin):
             },
             "formset": ShareOptions(None, prefix="options", previous=options),
             "short_only": False,
+            "preview_words": share_preview_words(),
             "base_digest": "a" * 64,
             "page_url": CONVERTED,
             "refresh_url": CONVERTED,
