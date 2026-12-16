@@ -462,7 +462,8 @@ the specs do, so copies cannot drift:
     so a screen reader hears a temporary refusal politely and a failure at
     once. A script that adds a `role="status"` notice to the page also says
     its words in the page's polite live region, since an added status is
-    not read by itself.
+    not read by itself. A modal dialog makes the page behind it inert, so
+    such a notice shown in one is said in a live region of the dialog's own.
   - A refusal that must not reveal its reason is one notice for every
     reason, so it is always the error and its level reveals nothing.
   - A standing state that a page reads again on every load and poll, such
@@ -480,12 +481,11 @@ the specs do, so copies cannot drift:
     the levels kept equal to the mapping by a test. No product keeps a copy
     of its own.
   - **Where it applies.** Stewardship applies it to every Admin error page
-    ([#3100](https://github.com/epiphany40223/parishkit/issues/3100)).
-    Its refusals drawn in place and in page regions follow with
-    [#3186](https://github.com/epiphany40223/parishkit/issues/3186) (pull
-    request [#3201](https://github.com/epiphany40223/parishkit/pull/3201)),
-    and its signed-out refusal and a review dialog's refusal line with
-    [#3198](https://github.com/epiphany40223/parishkit/issues/3198). Its
+    ([#3100](https://github.com/epiphany40223/parishkit/issues/3100)), to
+    its refusals drawn in place and in page regions
+    ([#3186](https://github.com/epiphany40223/parishkit/issues/3186)), and
+    to its signed-out refusal and its dialogs' refusal line
+    ([#3198](https://github.com/epiphany40223/parishkit/issues/3198)). Its
     [refusal levels](../stewardship/ui-conventions/spec.md#accessibility-and-client-behavior)
     name the pages that stand apart. Sync adopts the rule when its work
     resumes.

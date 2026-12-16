@@ -1,9 +1,17 @@
-{% load i18n %}{% comment %}
+{% comment %}
   An in-place step refused because the Administrator's session ended
   between admission and the write (``signed_out``, #1547): an hour idle,
   signed out in another tab, or access removed. Nothing was done.
+
+  In a region it is the shared refusal notice (refusal-notice.html) at the
+  level of the 403 every view answers it with: the error notice with the
+  error icon and role="alert" (#3198). In a review dialog the dialog's own
+  refusal line is that notice already, so it is a plain paragraph there,
+  like the fragment's other refusals; its role="alert" is also how the
+  command line finds its words.
   Include with:
     marker=<the region's refusal attribute, e.g. "backup-refused">: drawn as
       data-<marker>="signed_out", the hook tests and scripts read.
     outcome=<sentence saying nothing was done, e.g. "Nothing was changed.">
-{% endcomment %}<p class="notice notice-error" data-{{ marker }}="signed_out" role="alert">{% translate "Your sign-in has ended, for example after an hour without activity or after signing out in another tab." %} {{ outcome }} <a href="{% url 'admin:login' %}">{% translate "Sign in again" %}</a>{% translate ", then try again." %}</p>
+    in_dialog=True inside a data-review-refusal fragment.
+{% endcomment %}{% if in_dialog %}<p data-{{ marker }}="signed_out" role="alert">{% include 'stewardship/components/signed-out-words.html' %}</p>{% else %}{% include 'stewardship/components/refusal-notice.html' with status=403 reason="signed_out" words_template='stewardship/components/signed-out-words.html' %}{% endif %}
