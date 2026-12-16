@@ -7,13 +7,14 @@ import pytest
 
 from parishkit.stewardship.responses.census import (
     ADDRESS_LIMITS,
-    FAMILY_FIELDS,
+    FORM_FIELDS,
     blank_address,
     country_choices,
     us_region_choices,
     us_regions,
 )
 from parishkit.stewardship.responses.inputs import MEMBER_FIELDS
+from parishkit.stewardship.responses.presentation import retired_mailing
 
 from ..census_factory import member
 from .conftest import NOW
@@ -192,8 +193,11 @@ def form_payload(*, testing=False):
                     "changed": False,
                     "conflict": False,
                 }
-                for field in FAMILY_FIELDS
-            ],
+                for field in FORM_FIELDS
+            ]
+            # As the server sends it, for an older tab only (#3274): this
+            # page's script must leave it out everywhere.
+            + [retired_mailing()],
             "mailing_same_as_home": False,
             "address_limits": dict(ADDRESS_LIMITS),
             "countries": country_choices(),

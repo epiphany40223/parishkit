@@ -548,7 +548,8 @@ def test_a_refresh_that_changed_the_ministries_clears_all_correct(
 
 
 def main_answers(cannot):
-    """What main sent, before the Ministry card, for the same clicks (#2998).
+    """What main sent, before the Ministry card, for the same clicks (#2998),
+    less the mailing address the form no longer asks for (#3274).
 
     The census card's All correct, "cannot participate" when ``cannot``,
     then Review and Submit: the service fixture's Member, unchanged. The
@@ -563,8 +564,6 @@ def main_answers(cannot):
         "family": {
             "email_opt_out": None,
             "home_address": blank,
-            "mailing_address": blank,
-            "mailing_same_as_home": False,
         },
         "members": {
             "3": {

@@ -1898,7 +1898,7 @@ ParishSoft capability registry, not guessed in views. The initial registry is:
 
 | Change | Handling |
 | --- | --- |
-| Family home/mailing contact/address fields | Manual: the v2 Family contact PUT accepts them, but no read returns the mailing address or says which address is the primary one (the only one read) ([Review and publication](#review-and-publication)) |
+| Family home/mailing contact/address fields | Manual: the v2 Family contact PUT accepts them, but no read returns the mailing address (the primary address, always the Home address, is the only one read) ([Review and publication](#review-and-publication)) |
 | Member first/middle/last/nickname/maiden names | ParishSoft v2 Member contact PUT |
 | Member birth date, language | ParishSoft v2 Member contact PUT where semantically sufficient |
 | Member gender | Manual: the v2 Member contact PUT accepts a one-character `gender` but the write never changes the Member ([#1603](https://github.com/epiphany40223/parishkit/issues/1603)) |
@@ -3017,10 +3017,10 @@ through the
 report, and Ministry rosters through the
 [Ministry follow-up](../admin-portal/spec.md#follow-up-workflows) requests.
 Family home and mailing addresses are not written: no read returns the
-mailing address, and none says which address block the one it returns, the
-primary address, is
+mailing address, and the one it returns, the primary address, is always the
+Home address
 ([Family addresses](../review-pipeline/spec.md#family-addresses)), so
-publication could not confirm a write; they are worked by
+publication could not confirm a mailing write; they are worked by
 hand. Every entity written records an audit event naming the fields, never
 their values: the event's subject is the attempt's outcome row, whose
 immutable plan rows name the fields. In Testing mode publication stops after preflight and writes

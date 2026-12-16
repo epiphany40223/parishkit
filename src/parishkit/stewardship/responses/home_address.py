@@ -8,8 +8,10 @@ open change more strictly than an entered one would call an address Staff
 typed correctly a Conflict until they marked it.
 
 ParishSoft gives no country and keeps a ZIP+4's last four digits apart, so
-neither tells its address from the answer. It does not say which address is
-the primary one either, so a Family's may be its mailing address.
+neither tells its address from the answer. Its primary address is the home
+one, but it may hold a mailing address that was typed as the home one, which
+the Family's own mailing answer, given before the form stopped asking for one
+(#3274), can show.
 """
 
 import re

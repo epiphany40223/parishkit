@@ -21,6 +21,12 @@ modules remain explicitly owned by Phase 3B's subsequent increments. This
 boundary reduces review size without releasing the integrated Gate 2 or
 enabling real source writes, delivery, deployment or release.
 
+The form asked for a mailing address, with "same as home", until
+[#3274](https://github.com/epiphany40223/parishkit/issues/3274)
+removed it. What this guide says about one describes the increment as it was
+built; the [portal specification](../specs/stewardship/parishioner-portal/spec.md#family-census)
+has the present rules.
+
 ## Internal checkpoints
 
 1. Define typed household fields, availability and country-aware validation.

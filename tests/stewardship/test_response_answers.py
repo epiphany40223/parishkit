@@ -64,8 +64,6 @@ def test_complete_answer_is_normalized_without_mutating_input(answers):
         "ministries": {},
         "family": {
             "home_address": None,
-            "mailing_address": None,
-            "mailing_same_as_home": False,
             "email_opt_out": None,
         },
         "members": {

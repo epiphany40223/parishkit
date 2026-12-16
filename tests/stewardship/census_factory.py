@@ -36,8 +36,6 @@ def household(**changes):
     """An untouched browser answer represents every currently unavailable field."""
     return {
         "home_address": blank_address(),
-        "mailing_address": blank_address(),
-        "mailing_same_as_home": False,
         "email_opt_out": None,
         **changes,
     }

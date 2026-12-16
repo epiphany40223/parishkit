@@ -35,6 +35,7 @@ from .ministry_requests import derive_ministry_requests
 from .models import Submission
 from .proposals import derive_proposals
 from .receipts import create_submission_receipt, receipt_sender
+from .reviewed import carried_mailing
 from .validation import validate_baseline
 
 
@@ -126,6 +127,12 @@ def submit_family(request, service, *, baseline_id, payload):
             if "census" not in validated.current.modules
             else frozenset(),
         )
+        if "census" in validated.current.modules:
+            # The form does not ask for a mailing address, and the stored
+            # response must have one (#3274).
+            answers["family"] |= carried_mailing(
+                validated, answers["family"]["home_address"]
+            )
         mode = "test" if session.mode == "testing" else "live"
         sequence = (
             Submission.objects.filter(campaign=campaign, mode=mode).aggregate(

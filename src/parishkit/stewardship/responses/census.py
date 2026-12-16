@@ -13,7 +13,7 @@ from types import MappingProxyType
 
 import pycountry
 
-from .comparison import ADDRESS_COMPONENTS, ValueKind, canonical_value
+from .comparison import ADDRESS_COMPONENTS, ValueKind
 from .merge import KnownValue
 
 ADDRESS_LIMITS = MappingProxyType(
@@ -45,6 +45,14 @@ FAMILY_FIELDS = (
     ),
 )
 HOUSEHOLD_FIELDS = frozenset(field.name for field in FAMILY_FIELDS)
+# The household fields the Family form asks for. It no longer asks for the
+# mailing address (#3274): no ParishSoft read returns one, so the form could
+# only show it empty. The field stays in ``FAMILY_FIELDS``, because answers
+# given before are still kept, shown and worked, and every stored response
+# still has it: ``reviewed.carried_mailing`` supplies it.
+FORM_FIELDS = tuple(field for field in FAMILY_FIELDS if field.name != "mailing_address")
+# What a tab loaded before #3274 still sends for it, which is ignored.
+RETIRED_ANSWERS = frozenset({"mailing_address", "mailing_same_as_home"})
 
 
 class InvalidHousehold(ValueError):
@@ -329,12 +337,12 @@ def validate_address(payload):
 
 
 def validate_household(payload, sources):
-    """Validate the complete household answer with trusted source availability.
+    """Validate the household answer the form asks for (``FORM_FIELDS``).
 
     None on an opt-out control means an untouched unavailable source value, not
-    False. An explicit boolean expresses the Family's choice. Same-as-home is
-    a UI convenience captured in the answer; both actual addresses must still
-    be supplied and agree, so Submit never silently copies incomplete input.
+    False. An explicit boolean expresses the Family's choice. A tab loaded
+    before #3274 also sends a mailing address (``RETIRED_ANSWERS``), which is
+    left out of the result: the response's own is ``reviewed.carried_mailing``.
     """
     if (
         type(sources) is not dict
@@ -342,32 +350,17 @@ def validate_household(payload, sources):
         or any(not isinstance(value, KnownValue) for value in sources.values())
     ):
         raise TypeError("Trusted household source availability is required.")
-    if type(payload) is not dict or set(payload) != (
-        HOUSEHOLD_FIELDS | {"mailing_same_as_home"}
-    ):
+    if type(payload) is not dict or set(payload) - RETIRED_ANSWERS != {
+        field.name for field in FORM_FIELDS
+    }:
         raise InvalidHousehold({"family": "Review every household census field."})
     errors, result = {}, {}
-    for field in ("home_address", "mailing_address"):
-        try:
-            result[field] = validate_address(payload[field])
-        except InvalidHousehold as error:
-            errors.update(
-                {f"{field}.{key}": value for key, value in error.fields.items()}
-            )
-    same = payload["mailing_same_as_home"]
-    if type(same) is not bool:
-        errors["mailing_same_as_home"] = "Review the mailing-address choice."
-    elif (
-        same
-        and all(field in result for field in ("home_address", "mailing_address"))
-        and (
-            result["home_address"] is None
-            or canonical_value(ValueKind.ADDRESS, result["home_address"])
-            != canonical_value(ValueKind.ADDRESS, result["mailing_address"])
+    try:
+        result["home_address"] = validate_address(payload["home_address"])
+    except InvalidHousehold as error:
+        errors.update(
+            {f"home_address.{key}": value for key, value in error.fields.items()}
         )
-    ):
-        errors["mailing_same_as_home"] = "Complete matching home and mailing addresses."
-    result["mailing_same_as_home"] = same
     opt_out, source = payload["email_opt_out"], sources["email_opt_out"]
     if type(opt_out) is not bool and not (
         opt_out is None and (not source.available or source.value is None)

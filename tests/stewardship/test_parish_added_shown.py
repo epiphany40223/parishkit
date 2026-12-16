@@ -104,10 +104,11 @@ def test_an_added_value_is_drawn_and_marked_where_it_differs():
 
 
 def test_the_parish_fields_are_census_adds_but_a_death_date():
-    """Every Member ordinary field and both addresses; no request field."""
+    """Every Member ordinary field and the home address; no request field, and
+    not the mailing address, which the form does not show (#3274)."""
     assert ("member", "nickname") in PARISH_FIELDS
     assert ("family", "home_address") in PARISH_FIELDS
-    assert ("family", "mailing_address") in PARISH_FIELDS
+    assert ("family", "mailing_address") not in PARISH_FIELDS
     assert ("member", "death_date") not in PARISH_FIELDS
     assert ("family", "email_opt_out") not in PARISH_FIELDS
 

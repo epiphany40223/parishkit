@@ -637,12 +637,19 @@ def shape(answers, names, rows, roster=(), entered=None, *, census=True):
         return HubCensus(census=census)
     family = None
     if census:
+        # The form no longer asks for a mailing address (#3274), so a blank
+        # one is no answer; one given before still shows.
+        given = {
+            name: value
+            for name, value in answers["family"].items()
+            if name != "mailing_address" or value is not None
+        }
         family = Subject(
             "family",
             _("Family"),
             field_rows(
                 [field.name for field in FAMILY_FIELDS],
-                answers["family"],
+                given,
                 changes.get(("family", ""), {}),
             ),
         )

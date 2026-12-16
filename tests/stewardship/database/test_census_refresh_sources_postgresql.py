@@ -71,15 +71,17 @@ def refresh(harness, *, member=None, family=None):
     return promote(snapshot, claim, harness.campaign, harness.rings)
 
 
-def answered(harness, edit):
-    """A live response whose answers ``edit`` changed, its rows, and Staff.
+def answered(harness, edit, *, live=True):
+    """A response whose answers ``edit`` changed, its rows, and Staff; a
+    Testing one with ``live`` false.
 
     The promoted data before the Family answers has Family 1 opted in
     (``sendNoMail`` false), so a refresh can compare with it.
     """
     start(harness)
     refresh(harness, family={"sendNoMail": False})
-    harness = activate_response_service(harness)
+    if live:
+        harness = activate_response_service(harness)
     with web_login():
         form = load_form(harness)
         answers = answers_for(form)

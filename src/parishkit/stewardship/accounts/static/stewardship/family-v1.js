@@ -46,7 +46,6 @@
   let form = null, answers = null, initial = null, busy = false, finished = false;
   let accepted = false, submissionAttempted = false;
   let uncertainSubmission = false;
-  let separateMailing = null;
   // Per address: the country shown and both region controls' values, kept
   // outside the answer so a rebuilt form (Review, then Edit) shows the same
   // choice for a blank address and restores the hidden region (#1777).
@@ -374,7 +373,6 @@
     // asking code stops at its guard, since the form is gone.
     if (dialog?.open) dialog.close();
     form = answers = initial = null;
-    separateMailing = null;
     addressDrafts = {};
     requests = initialRequests = {};
     conflicts.clear();
@@ -466,7 +464,9 @@
     const previous = answers, before = initial, previousForm = form;
     const previousFinancial = form?.financial;
     const previousRequests = requests, beforeRequests = initialRequests;
-    const mailingDraft = separateMailing;
+    // A field the form no longer asks for, sent only for a tab loaded before
+    // it was retired (#3274; responses/presentation.py), is never drawn or sent.
+    if (next.household) next.household.fields = next.household.fields.filter((field) => !field.retired);
     form = next;
     // Financial choices still open survive a refresh (carryFinancial): this
     // tab's value is unchanged while one is open, but the refreshed records
@@ -485,7 +485,6 @@
     const keptAside = preserve ? new Map(setAside) : new Map();
     setAside.clear();
     if (next.financial) answers.financial = structuredClone(next.financial.answers);
-    if (next.household) answers.family.mailing_same_as_home = next.household.mailing_same_as_home;
     if (next.ministries) ["members", "proposed_members"].forEach((group) => {
       Object.entries(next.ministries[group]).forEach(([id, entry]) => {
         answers.ministries[group][id] = {join: [...entry.join], ...(group === "members" ? {leave: [...entry.leave]} : {})};
@@ -496,7 +495,6 @@
         answers.service[group][id] = {cannot_serve: entry.cannot_serve};
       });
     });
-    separateMailing = null;
     requests = {};
     next.members.forEach((member) => {
       answers.members[member.id] = Object.fromEntries(member.fields.map(
@@ -526,18 +524,6 @@
           }
         }
       });
-      // Refresh never uses a convenience flag to overwrite a competing address.
-      if (next.household) {
-      const requestedSame = previous.family.mailing_same_as_home !== before.family.mailing_same_as_home ?
-        previous.family.mailing_same_as_home : initial.family.mailing_same_as_home;
-      const addressChoice = conflicts.has("family.home_address") || conflicts.has("family.mailing_address") ||
-        canonical(answers.family.home_address, "address") !== canonical(answers.family.mailing_address, "address");
-      answers.family.mailing_same_as_home = requestedSame && !addressChoice;
-      if (requestedSame && addressChoice) {
-        conflicts.set("family.mailing_same_as_home", {edited: true, refreshed: false});
-      }
-      separateMailing = mailingDraft;
-      }
       // Only actual edits survive. A removed person/field is never rendered or
       // resent; untouched fields adopt the newly admitted effective values.
       Object.entries(answers.members).forEach(([id, fields]) => {
@@ -2712,11 +2698,10 @@
   }
   function householdEditor(editor) {
     // The Family information page's fields (#2690): one family panel each
-    // for the home address, the mailing address (with "same as home" and
-    // its choices) and the parish email opt-out, inside the census section
-    // that Next, Review and server refusals find by its id.
+    // for the home address and the parish email opt-out, inside the census
+    // section that Next, Review and server refusals find by its id.
     const section = node("section", null, editor, {id: "household-section", tabindex: "-1", "aria-label": "Family census"});
-    const controls = new Map(), validators = [];
+    const validators = [];
     let reviewRequested = false;
     // Country comes first (#1777): it decides how State and the postal code
     // are asked for. A US address picks its State from the codes the server
@@ -2757,17 +2742,6 @@
       // ParishSoft's address lacks a part the form needs, or may not be in
       // the United States, so its country is the Family's to choose (#3257).
       else if (definition.incomplete && !definition.conflict) output.textContent = "Please complete this address.";
-    }
-    function stopMailingCopy(restore = answers.family.mailing_same_as_home) {
-      // Restore before applying a newly selected conflict value. The abandoned
-      // copy is never allowed to become a new "separate" mailing draft.
-      if (restore && separateMailing) {
-        answers.family.mailing_address = structuredClone(separateMailing);
-      }
-      answers.family.mailing_same_as_home = false;
-      document.getElementById("family-mailing_same_as_home").checked = false;
-      controls.get("mailing_address").group.disabled = false;
-      controls.get("mailing_address").repaint();
     }
     form.household.fields.forEach((definition) => {
       const name = definition.name, path = "family." + name;
@@ -2831,14 +2805,13 @@
       // Draw the answer into the controls and clear their checks.
       function repaint() {
         if (name !== "email_opt_out") {
-          // Draw an assigned address (a copy, a restore or a chosen record)
-          // without changing it. Only a blank address shows a default
-          // country (the last one chosen, else United States); one with
-          // parts but no country shows none, so its "complete this field"
-          // error matches what the Family sees. A mailing copy shows home's.
+          // Draw an assigned address (a chosen record) without changing
+          // it. Only a blank address shows a default country (the last one
+          // chosen, else United States); one with parts but no country
+          // shows none, so its "complete this field" error matches what the
+          // Family sees.
           const value = answers.family[name], country = value.country.toUpperCase();
-          const copy = name === "mailing_address" && answers.family.mailing_same_as_home;
-          const draft = addressDrafts[copy ? "home_address" : name] || {};
+          const draft = addressDrafts[name] || {};
           inputs.country.value = country || (textParts.some((key) => value[key].trim()) ? "" : draft.country || "US");
           const us = inputs.country.value === "US", listed = us ? value.region : draft.list || "";
           const code = usCode(listed);
@@ -2928,15 +2901,9 @@
               if (component === "country") showCountry(true);
               readAddress();
               addressDrafts[name] = {country: inputs.country.value, list: regionList.value, text: regionText.value};
-              if (name === "mailing_address") separateMailing = structuredClone(answers.family[name]);
               input.setCustomValidity("");
               validate();
-              document.getElementById("family-mailing_same_as_home")?.setCustomValidity("");
               status(definition, output);
-              if (name === "home_address" && answers.family.mailing_same_as_home) {
-                answers.family.mailing_address = structuredClone(answers.family.home_address);
-                controls.get("mailing_address").repaint();
-              }
             });
             input.addEventListener("blur", () => { touched.add(component); validate(); });
             if (input.tagName === "SELECT") input.addEventListener("change", () => { touched.add(component); validate(); });
@@ -2968,7 +2935,6 @@
         });
       }
       validators.push(validate);
-      controls.set(name, {group, panel, repaint});
       repaint();
       const conflict = conflicts.get(path);
       if (conflict) {
@@ -2981,127 +2947,17 @@
           radio.checked = conflict.choice === index;
           wrapper.append(document.createTextNode(" " + label + ": " + householdDisplay(value)));
           radio.addEventListener("change", () => {
-            if (name !== "email_opt_out" && answers.family.mailing_same_as_home) stopMailingCopy();
             answers.family[name] = structuredClone(value);
-            if (name === "mailing_address") separateMailing = structuredClone(value);
             conflict.choice = index;
             group.disabled = false;
             repaint();
-            const mailingChoice = conflicts.get("family.mailing_same_as_home");
-            if (mailingChoice && name !== "email_opt_out") {
-              mailingChoice.choice = undefined;
-              answers.family.mailing_same_as_home = false;
-              document.getElementById("family-mailing_same_as_home").checked = false;
-              root.querySelectorAll('[name="resolve-mailing-choice"]').forEach((radio) => { radio.checked = false; });
-              controls.get("mailing_address").group.disabled = conflicts.has("family.mailing_address") &&
-                conflicts.get("family.mailing_address").choice === undefined;
-            }
           });
         });
       }
     });
-    // "Same as home" leads the Mailing address panel, under its status and
-    // before the address it copies into.
-    const mailingPanel = controls.get("mailing_address").panel;
-    const wrapper = node("label", null, null);
-    controls.get("mailing_address").group.before(wrapper);
-    const same = node("input", null, wrapper, {type: "checkbox", id: "family-mailing_same_as_home"});
-    const sameMessage = "Provide a home address before selecting same as home.";
-    const sameError = errorLine(null, "family-mailing_same_as_home-constraint", [sameMessage]);
-    wrapper.after(sameError.parentElement);
-    same.setAttribute("aria-describedby", sameError.id);
-    wrapper.append(document.createTextNode(" Mailing address is the same as home address"));
-    same.checked = answers.family.mailing_same_as_home;
-    // Resolve competing records independently before offering an address copy.
-    same.disabled = ["home_address", "mailing_address"].some((name) => conflicts.has("family." + name));
-    controls.get("mailing_address").group.disabled ||= same.checked;
-    async function applySame() {
-      // Apply the box's state; true unless the Family kept a separate
-      // mailing address when asked.
-      same.setCustomValidity("");
-      showError(sameError, "");
-      same.setAttribute("aria-invalid", "false");
-      if (same.checked) {
-        const distinct = canonical(answers.family.home_address, "address") !== canonical(answers.family.mailing_address, "address");
-        if (distinct && Object.values(answers.family.mailing_address).some(Boolean)) {
-          const replace = await ask({title: "Replace the mailing address with the home address?",
-            body: "Unchecking this option restores your separate mailing address in this tab.",
-            yes: "Replace it", no: "Keep it", from: same});
-          // The session may have ended while the question was open (clear()).
-          if (finished || !form) return false;
-          if (!replace) {
-            same.checked = false;
-            return false;
-          }
-        }
-        if (!separateMailing || distinct) separateMailing = structuredClone(answers.family.mailing_address);
-        answers.family.mailing_address = structuredClone(answers.family.home_address);
-      } else stopMailingCopy();
-      answers.family.mailing_same_as_home = same.checked;
-      controls.get("mailing_address").group.disabled = same.checked;
-      controls.get("mailing_address").repaint();
-      return true;
-    }
-    same.addEventListener("change", applySame);
-    const sameConflict = conflicts.get("family.mailing_same_as_home");
-    if (sameConflict) {
-      const choices = node("fieldset", null, mailingPanel, {"data-conflict": "family.mailing_same_as_home"});
-      node("legend", "Addresses changed: choose how to use the mailing address", choices);
-      node("p", "Keeping addresses separate restores the separate mailing value you last entered or selected.", choices);
-      ["Keep addresses separate", "Copy home to mailing"].forEach((label, index) => {
-        const wrapper = node("label", null, choices);
-        const radio = node("input", null, wrapper, {type: "radio", name: "resolve-mailing-choice"});
-        radio.checked = sameConflict.choice === index;
-        wrapper.append(document.createTextNode(" " + label));
-        radio.addEventListener("change", async () => {
-          if (["home_address", "mailing_address"].some((name) =>
-            conflicts.get("family." + name)?.choice === undefined && conflicts.has("family." + name))) {
-            radio.checked = false;
-            say("Choose both address values before deciding whether to copy the home address.");
-            return;
-          }
-          // Both final choices begin from the same explicitly retained value,
-          // regardless of intermediate copies or address-radio exploration.
-          stopMailingCopy(true);
-          if (index === 1) {
-            same.checked = true;
-            if (!(await applySame())) { radio.checked = false; return; }
-          }
-          sameConflict.choice = index;
-        });
-      });
-    }
-    if (separateMailing && !same.checked && !same.disabled &&
-        canonical(separateMailing, "address") !== canonical(answers.family.mailing_address, "address")) {
-      // The button ends the Mailing address panel, in a slot that keeps its
-      // room once it is used and goes, so the Parish email panel below never
-      // moves up under the pointer (UI-R-011).
-      const slot = node("div", null, mailingPanel, {class: "restore-slot"});
-      const restore = node("button", "Restore separate mailing draft", slot, {type: "button"});
-      restore.addEventListener("click", async () => {
-        const replace = await ask({title: "Replace the displayed mailing address with your separate mailing draft?",
-          yes: "Replace it", no: "Keep it", from: restore});
-        // The session may have ended while the question was open (clear()).
-        if (finished || !form || !replace) return;
-        same.checked = answers.family.mailing_same_as_home = false;
-        controls.get("mailing_address").group.disabled = false;
-        if (sameConflict) {
-          sameConflict.choice = 0;
-          root.querySelectorAll('[name="resolve-mailing-choice"]').forEach((radio, index) => { radio.checked = index === 0; });
-        }
-        answers.family.mailing_address = structuredClone(separateMailing);
-        controls.get("mailing_address").repaint();
-        slot.style.minHeight = slot.offsetHeight + "px";
-        restore.remove();
-      });
-    }
     return () => {
       reviewRequested = true;
       validators.forEach((validate) => validate());
-      same.setCustomValidity(same.checked && !Object.values(answers.family.home_address).some((text) => text.trim()) ?
-        sameMessage : "");
-      showError(sameError, same.validationMessage);
-      same.setAttribute("aria-invalid", String(!same.checkValidity()));
     };
   }
   function stepText(step, number, total, title) {
@@ -3738,15 +3594,9 @@
       if (registered) fact(householdList, "Registration date", calendarDate(registered));
       form.household.fields.forEach((definition) => {
         const value = answers.family[definition.name];
-        // While "same as home" is checked, the mailing address is a copy of
-        // home's and says so (#3084), rather than repeating the home address
-        // as if it were entered separately. The label also requires the two
-        // addresses to match, so Review never names a copy that would not be
-        // sent. Updated is decided as for any value: the server's changed
-        // flag, or the submitted value differing from the loaded one.
-        const copy = definition.name === "mailing_address" && answers.family.mailing_same_as_home &&
-          canonical(answers.family.home_address, "address") === canonical(value, "address");
-        const display = fact(householdList, definition.label, copy ? "Same as home address" : householdDisplay(value));
+        // Updated is decided as for any value: the server's changed flag, or
+        // the submitted value differing from the loaded one.
+        const display = fact(householdList, definition.label, householdDisplay(value));
         if (definition.changed || canonical(value, definition.name) !==
             canonical(initial.family[definition.name], definition.name)) markChanged(display);
       });

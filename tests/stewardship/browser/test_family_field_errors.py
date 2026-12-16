@@ -510,24 +510,6 @@ def test_a_share_details_error_moves_nothing(page, component_origin, axe_source,
 
 
 @WIDTHS
-def test_a_same_as_home_error_moves_nothing(page, component_origin, axe_source, width):
-    """Same as home without a home address: the same look and reserved room."""
-    page.set_viewport_size({"width": width, "height": 900})
-    prepare(page, component_origin)
-    same = show(page, page.locator("#family-mailing_same_as_home"))
-    same.check()
-    before = page.evaluate(PLACES)
-    next_page(page)
-    line = page.locator("#family-mailing_same_as_home-constraint")
-    assert_line(line, "Provide a home address before selecting same as home.")
-    assert_unmoved(page, before)
-    assert_axe(page, axe_source)
-    same.uncheck()
-    expect(line).to_be_hidden()
-    assert_unmoved(page, before)
-
-
-@WIDTHS
 @pytest.mark.parametrize("kind", ["removed", "discard"])
 def test_a_required_check_error_moves_nothing(
     page, component_origin, axe_source, width, kind

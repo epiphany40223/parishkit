@@ -339,12 +339,14 @@ def test_sql_takes_a_member_id_only_on_a_new_members_mark(response_service):
 
 
 def home(answers, mailing=None):
-    """The Family gives a home address (and a different mailing one)."""
+    """The Family gives a home address, and the same or a different mailing
+    one where the form still asked for it (the ``mailing_asked`` fixture)."""
     answers["family"]["home_address"] = address()
     answers["family"]["mailing_address"] = mailing or address()
     answers["family"]["mailing_same_as_home"] = mailing is None
 
 
+@pytest.mark.usefixtures("mailing_asked")
 def test_an_entered_home_address_is_confirmed_by_the_primary_address(
     response_service,
     started,  # noqa: F811
@@ -385,6 +387,7 @@ def test_a_removed_home_address_is_confirmed_by_a_blank_one(
     assert checks(proposal=change) == ["unchanged", "confirmed"]
 
 
+@pytest.mark.usefixtures("mailing_asked")
 def test_a_primary_address_holding_the_mailing_answer_is_no_evidence(
     response_service,
 ):
@@ -692,6 +695,7 @@ def test_the_worker_login_moves_an_updated_change_to_conflict(response_service):
     assert (moved.execution, moved.decision) == ("conflict", "unreviewed")
 
 
+@pytest.mark.usefixtures("mailing_asked")
 def test_the_worker_login_checks_new_members_and_home_addresses(response_service):
     """The worker reads a New Member's recorded ID and a home address's
     mailing answer and primary address under its grants: one New Member

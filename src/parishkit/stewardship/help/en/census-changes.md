@@ -29,9 +29,9 @@ download are [recorded](help:questions#recorded).
 1. Leave **Stage** on **To review and Conflict**.
 2. Compare the [Baseline](help:glossary#baseline) with the Family's answer.
    The Baseline is blank where ParishSoft's value can't be read, as for every
-   mailing address. A home address's Baseline is ParishSoft's primary address,
-   with no country. For a few Families the primary address is really their
-   mailing address, so check which one you are changing.
+   mailing address. A home address's Baseline is ParishSoft's Home address,
+   with no country. It's a mailing address only where one was typed as the
+   Home address in ParishSoft.
 3. Choose an icon in the row: **Accept** it, **Edit** it to accept another
    value, or **Ignore** it.
 
@@ -82,8 +82,8 @@ A refresh looks for what you entered.
 - **Entered incorrectly**: correct ParishSoft, then choose **Entered by hand**
   again.
 - **Not seen in ParishSoft**: check that it was typed for the right Family or
-  Member. A home address also stays here when ParishSoft's primary address is
-  the mailing one.
+  Member. A home address also stays here where a mailing address was typed as
+  the Home address in ParishSoft.
 
 ## Changes sent automatically {#automatic}
 
@@ -122,7 +122,8 @@ written to ParishSoft.
 
 ## Add a change {#add}
 
-Use **Add** for a change no Family sent, such as one made by phone.
+Use **Add** for a change no Family sent, such as one made by phone. Add
+doesn't offer a mailing address: type it straight into ParishSoft.
 
 1. Choose **Add**, above the table.
 2. Choose what changed, and enter the Family's [DUID](help:glossary#duid).
@@ -156,6 +157,13 @@ and, for a change you ignored, ParishSoft's value where the form can show it,
 otherwise the Family's own answer. Edit a Family's answer only to make it
 consistent (for example “St.” for “Street”) or to make a correction the Family
 asked for.
+
+The form doesn't ask for a mailing address. A change of one made before it was
+removed stays in this list for you to decide. The Family can't see it or take
+it back, and it stays as it is when they submit again.
+
+It may be the home address they had then. If they have moved since, check
+with them before you type it into ParishSoft.
 
 ## In Testing mode {#testing}
 

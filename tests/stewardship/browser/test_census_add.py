@@ -349,7 +349,7 @@ def test_the_add_dialog_fits_and_has_no_wcag_violation(
     page.set_viewport_size({"width": width, "height": 900})
     page.goto(component_origin + PATH)
     dialog = open_add(page)
-    dialog.get_by_label("What changed").select_option("mailing_address")
+    dialog.get_by_label("What changed").select_option("home_address")
     visible(dialog.get_by_label("Street", exact=True))
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     assert_accessible(page, axe_source)
