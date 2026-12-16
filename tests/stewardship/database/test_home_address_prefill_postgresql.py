@@ -32,7 +32,13 @@ from parishkit.stewardship.responses.models import (
 from ..census_factory import address
 from ..test_home_address import ADDRESSES
 from .earlier_guards import definition_before
-from .response_builders import answers_for, load_form, post, response_source
+from .response_builders import (
+    answers_for,
+    form_asking_for_mailing,
+    load_form,
+    post,
+    response_source,
+)
 from .role_grants import web_login
 from .source_builders import prepare, promote
 from .task_logins import task_login
@@ -170,7 +176,7 @@ def test_sql_and_python_agree_on_every_region_name_and_odd_text():
 
 def test_a_family_that_leaves_its_address_proposes_nothing(live_response_service):
     """The form draws ParishSoft's address, with United States; sending it
-    back, twice, makes no change, and the mailing address stays blank."""
+    back, twice, makes no change."""
     harness = live_response_service
     with web_login():
         form = load_form(harness)
@@ -181,8 +187,6 @@ def test_a_family_that_leaves_its_address_proposes_nothing(live_response_service
             False,
             False,
         )
-        mailing = form["household"]["fields"][1]
-        assert (mailing["name"], mailing["available"]) == ("mailing_address", False)
         send(harness, form, answers_for(form))
         form = revisit(harness)
         assert home(form)["value"] == DRAWN and not home(form)["changed"]
@@ -234,24 +238,6 @@ def test_an_edit_asks_staff_and_shows_them_the_old_address(live_response_service
     )
     assert row["family_answer"] == "9 Elm Street, Town, KY, 40000, US"
     assert row["parishsoft_read"] and not row["already_held"]
-
-
-def test_the_same_mailing_address_works_with_the_drawn_home(live_response_service):
-    """ "Same as home" proposes only the mailing address, as ever."""
-
-    def same(family):
-        """The Family ticks the box and leaves its home address."""
-        family["mailing_address"] = dict(family["home_address"])
-        family["mailing_same_as_home"] = True
-
-    harness = live_response_service
-    answer(harness, same)
-    change = ProposedChange.objects.get()
-    assert (change.field, change.baseline_available) == ("mailing_address", False)
-    with web_login():
-        form = revisit(harness)
-    assert form["household"]["mailing_same_as_home"] is True
-    assert census_row(harness, change)["parishsoft_read"] is False
 
 
 PARTIAL = {
@@ -423,15 +409,17 @@ TYPED = {
 
 
 def moved_to(harness, answer):
-    """A Family asks for home address ``answer`` and a mailing PO box; its
-    home address change, the harness and a Staff member."""
+    """A Family asks for home address ``answer`` and, while the form asked for
+    one (#3274), a mailing PO box; its home address change, the harness and a
+    Staff member."""
 
     def edit(answers):
         """The Family types both addresses."""
         answers["family"]["home_address"] = dict(answer)
         answers["family"]["mailing_address"] = DRAWN | {"line1": "PO Box 99"}
 
-    harness, staff, rows = answered(harness, edit)
+    with form_asking_for_mailing():
+        harness, staff, rows = answered(harness, edit)
     return rows["home_address"], harness, staff
 
 

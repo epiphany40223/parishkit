@@ -269,7 +269,7 @@ def test_an_empty_logo_file_is_refused_at_once(page, component_origin):
 
 def test_an_unknown_subject_placeholder_holds_preview(page, component_origin):
     """Pages and emails: a subject naming a placeholder that doesn't exist
-    keeps Preview changes unavailable with the subject rule's words."""
+    keeps Preview changes unavailable, and the reason names it (#3268)."""
     failures = watch(page)
     page.goto(component_origin + "/content-settings")
     subject = page.get_by_label("Email subject").first
@@ -278,7 +278,7 @@ def test_an_unknown_subject_placeholder_holds_preview(page, component_origin):
     assert preview.is_disabled()
     has_text(
         page.locator("#content-complete-hint"),
-        "Use only the documented placeholders, on one line.",
+        "{{ nope }} isn't a placeholder. Check its spelling, or remove it.",
     )
     subject.fill("Thanks, {{ parish_name }}")
     assert preview.is_enabled()

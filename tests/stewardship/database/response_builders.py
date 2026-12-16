@@ -1,5 +1,6 @@
 """Source-backed Family sessions for the real baseline/response owner tests."""
 
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from uuid import UUID, uuid4
 
@@ -202,6 +203,51 @@ def earlier_rule(monkeypatch):
     monkeypatch.setattr(baselines, "_shown", lambda *args: (False, None))
 
 
+@contextmanager
+def form_asking_for_mailing():
+    """Submits inside store the mailing address their answers post (#3274).
+
+    The Family form once asked for one, and those answers and their changes
+    are still kept and worked. Only where the stored mailing answer comes
+    from differs inside: everything else about submit, and every database
+    guard, is the production path. Answers that post none are unchanged.
+    """
+    from parishkit.stewardship.responses import submission
+    from parishkit.stewardship.responses.census import validate_address
+
+    validate, carried = submission.validate_answers, submission.carried_mailing
+    posted = {}
+
+    def validated(payload, *args, **rest):
+        """Note what the form posted, then validate it as ever."""
+        posted.clear()
+        posted.update(payload["family"])
+        return validate(payload, *args, **rest)
+
+    def given(validation, home):
+        """The posted mailing address and "same as home"."""
+        if "mailing_address" not in posted:
+            return carried(validation, home)
+        return {
+            "mailing_address": validate_address(posted["mailing_address"]),
+            "mailing_same_as_home": posted.get("mailing_same_as_home", False),
+        }
+
+    submission.validate_answers, submission.carried_mailing = validated, given
+    try:
+        yield
+    finally:
+        submission.validate_answers, submission.carried_mailing = validate, carried
+
+
+@pytest.fixture
+def mailing_asked():
+    """A test whose answers were given while the form asked for a mailing
+    address (``form_asking_for_mailing``)."""
+    with form_asking_for_mailing():
+        yield
+
+
 def follow_up(store, actor, item, *, needed=True, done=False, note=""):
     """Bring an Additional information request to the follow-up flags given,
     as the worklist's decisions do (``decide_information``).
@@ -278,11 +324,16 @@ def revisit(harness):
 
 
 def answers_for(form):
-    """Construct the complete declared aggregate exactly as the in-memory UI does."""
+    """Construct the complete declared aggregate exactly as the in-memory UI does.
+
+    A retired household field (the mailing address, #3274) is left out, as
+    the page leaves it out.
+    """
     return {
         "family": {
-            **{field["name"]: field["value"] for field in form["household"]["fields"]},
-            "mailing_same_as_home": form["household"]["mailing_same_as_home"],
+            field["name"]: field["value"]
+            for field in form["household"]["fields"]
+            if not field.get("retired")
         }
         if form["household"]
         else {},

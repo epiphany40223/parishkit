@@ -646,7 +646,7 @@ def test_the_payload_carries_no_pipeline_detail(response_service):
         for field in entry["fields"]:
             assert set(field) == FIELD_KEYS, field["name"]
     for field in form["household"]["fields"]:
-        assert set(field) == HOUSEHOLD_KEYS, field["name"]
+        assert set(field) - {"retired"} == HOUSEHOLD_KEYS, field["name"]
     payload = {key: value for key, value in form.items() if key != "content"}
     text = json.dumps(payload)
     for word in (*PIPELINE_WORDS, "Typo", "Not needed", "staff@example.org"):

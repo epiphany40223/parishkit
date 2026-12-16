@@ -36,6 +36,9 @@ from django.core.exceptions import ValidationError
 from django.utils.translation import gettext_lazy as _
 
 from parishkit.stewardship.accounts import schedule_local
+from parishkit.stewardship.accounts.content_editor import editor_tools
+from parishkit.stewardship.accounts.content_forms import GENERATE_LABEL
+from parishkit.stewardship.accounts.content_refusals import placeholder_problems
 from parishkit.stewardship.accounts.policy_schema import normalized_email
 from parishkit.stewardship.campaigns.intervals import resolve_local
 from parishkit.stewardship.campaigns.report_values import (
@@ -51,6 +54,7 @@ from parishkit.stewardship.wall_clock import WEEKDAYS
 from parishkit.stewardship.web.admin_forms import AdminForm
 from parishkit.stewardship.web.content import (
     SEND_ONLY_MESSAGE,
+    file_references,
     names_placeholder,
     prepare_content,
 )
@@ -466,17 +470,14 @@ class EditorForm(AdminForm):
         label=_("Send only when there is something to report"), required=False
     )
     # The introduction's fields keep the content editors' names, so their
-    # "Generate plain text from HTML" panel (ui-v1.js, data-plain-text)
-    # serves this editor too.
+    # plain-text panel (ui-v1.js, data-plain-text) serves this editor too.
     html = forms.CharField(
         label=_("Introduction (HTML)"),
         required=False,
         strip=False,
         widget=forms.Textarea(attrs={"rows": 6}),
     )
-    generate_text = forms.BooleanField(
-        label=_("Generate plain text from HTML"), required=False
-    )
+    generate_text = forms.BooleanField(label=GENERATE_LABEL, required=False)
     text = forms.CharField(
         label=_("Introduction (plain text)"),
         required=False,
@@ -498,7 +499,7 @@ class EditorForm(AdminForm):
         ``sent`` says the report has made a scheduled send, which fixes
         whether it sends once or repeats (spec, "Report list").
         """
-        super().__init__(data, auto_id="report-%s")
+        super().__init__(data, auto_id="report-%s", label_suffix="")
         self.campaign, self.campaign_id = campaign, str(campaign_id)
         self.saved, self.others = saved, others
         self.users, self.now, self.sent = users, now, sent
@@ -751,6 +752,11 @@ class EditorForm(AdminForm):
             return chart_choice(self.saved)
         return stored_charts(ticked, self.saved, self.campaign)
 
+    @property
+    def tools(self):
+        """What the HTML content editor offers for the Introduction (#3268)."""
+        return editor_tools("report", None)
+
     def values(self):
         """The report's complete values, once the form is valid."""
         return self._values
@@ -788,6 +794,9 @@ def _introduction(html, text, *, generate):
 CONTENT_REFUSED = _(
     "Check the subject and introduction: use only the listed placeholders, "
     "and no files or images."
+)
+NO_FILES = _(
+    "A report email can’t hold a file or an image from Hosted files. Remove it."
 )
 
 
@@ -890,6 +899,33 @@ def _send_only_problems(values):
     ]
 
 
+def _content_problems(values):
+    """What is wrong with the subject's and introduction's placeholders.
+
+    Each mistake is named at its field (#3268), in the content editors' words;
+    empty when none can be, so the caller says CONTENT_REFUSED. Plain text
+    made from the introduction repeats its mistakes, so they are said once.
+    """
+    known = editor_tools("report", None).known
+    found, said = [], set()
+    for key, field in (
+        ("subject", "subject"),
+        ("intro_html", "html"),
+        ("intro_text", "text"),
+    ):
+        value = values.get(key)
+        if type(value) is not str:
+            continue
+        for message in placeholder_problems(value, known, html=field == "html"):
+            if field == "text" and message in said:
+                continue
+            said.add(message)
+            found.append((field, ValidationError(message, code="content_refused")))
+        if field != "text" and (file_references(value) or "<img" in value):
+            found.append((field, ValidationError(NO_FILES, code="content_refused")))
+    return found
+
+
 def name_taken(name, others):
     """The refusal of a name another report of the campaign has, or None.
 
@@ -926,9 +962,13 @@ def value_problems(values, *, saved, others, users, campaign, now, sent):
     for part in refused:
         if part == "recipients" and problems:
             continue  # Already named by the recipient check.
-        send_only = _send_only_problems(values) if part == "content" else []
-        if send_only:
-            problems += send_only
+        named = (
+            _send_only_problems(values) + _content_problems(values)
+            if part == "content"
+            else []
+        )
+        if named:
+            problems += named
             continue
         field, message, code = PART_PROBLEMS[part]
         problems.append((field, ValidationError(message, code=code)))

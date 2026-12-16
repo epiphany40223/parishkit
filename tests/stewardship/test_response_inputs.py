@@ -435,9 +435,9 @@ def test_form_projection_is_pinned(inputs):
     )
     pinned = replace(built, definition_digest="0" * 64).projection_digest
     assert (PROJECTION_VERSION, COMPARISON_VERSION, pinned) == (
-        "family-inputs-v12",
+        "family-inputs-v13",
         "family-comparison-v2",
-        "83d8494e8131819cc862b57a3aaf276a2ca990cc7a4e14db0599855753b06cd1",
+        "e6261b3c5634b45d46461d52612e9ff4a76aff034281a5386d9c6040bc476d9c",
     ), (
         "A Family form's values now read or compare differently. Raise"
         " COMPARISON_VERSION for a comparison rule, else PROJECTION_VERSION, or"

@@ -1905,7 +1905,7 @@ ParishSoft capability registry, not guessed in views. The initial registry is:
 
 | Change | Handling |
 | --- | --- |
-| Family home/mailing contact/address fields | Manual: the v2 Family contact PUT accepts them, but no read returns the mailing address or says which address is the primary one (the only one read) ([Review and publication](#review-and-publication)) |
+| Family home/mailing contact/address fields | Manual: the v2 Family contact PUT accepts them, but no read returns the mailing address (the primary address, always the Home address, is the only one read) ([Review and publication](#review-and-publication)) |
 | Member first/middle/last/nickname/maiden names | ParishSoft v2 Member contact PUT |
 | Member birth date, language | ParishSoft v2 Member contact PUT where semantically sufficient |
 | Member gender | Manual: the v2 Member contact PUT accepts a one-character `gender` but the write never changes the Member ([#1603](https://github.com/epiphany40223/parishkit/issues/1603)) |
@@ -2138,7 +2138,8 @@ that browser editors write become paragraphs, `<b>`/`<i>` become
 `<strong>`/`<em>`, and markup-free text keeps blank-line paragraphs and line
 breaks; already-sanitized content is unchanged. The visual editor starts new
 paragraphs as `<p>`, Shift+Enter inserts a line break (`<br>`) on every
-platform, and the editor keeps the line breaks of pasted plain text. While the
+platform, and the editor keeps the line breaks of pasted plain text; its tools
+are [the content editor's](../admin-portal/spec.md#the-content-editor). While the
 Admin edits the HTML source, the visual editor stays visible: after a short
 pause the source is sent to the server's sanitizer, and the editor is redrawn
 only from the sanitized result (never from the raw source), dimmed and
@@ -2149,9 +2150,9 @@ plain text. Generated
 plain text separates paragraphs with a blank line, starts list items with a
 hyphen (or a number), writes each link as `label: URL`, and drops lines that
 hold only spaces or tabs (such as those left by indented HTML source). While
-"Generate plain text from HTML" is checked, the editor shows the server's
-generated plain text read-only; editing it (or "Edit plain text") unchecks
-the box and keeps the text, a saved revision whose plain text was edited
+"Make the plain text from the email text" is checked, the editor shows the
+server's generated plain text read-only; editing it (or, on New and Edit
+scheduled email, "Edit plain text") unchecks the box and keeps the text, a saved revision whose plain text was edited
 opens unchecked, and the server refuses typed plain text that differs from
 the generated text while the box is checked instead of silently dropping it. Previews and
 setup email tests fill Family placeholders with realistic but plainly
@@ -3023,10 +3024,10 @@ through the
 report, and Ministry rosters through the
 [Ministry follow-up](../admin-portal/spec.md#follow-up-workflows) requests.
 Family home and mailing addresses are not written: no read returns the
-mailing address, and none says which address block the one it returns, the
-primary address, is
+mailing address, and the one it returns, the primary address, is always the
+Home address
 ([Family addresses](../review-pipeline/spec.md#family-addresses)), so
-publication could not confirm a write; they are worked by
+publication could not confirm a mailing write; they are worked by
 hand. Every entity written records an audit event naming the fields, never
 their values: the event's subject is the attempt's outcome row, whose
 immutable plan rows name the fields. In Testing mode publication stops after preflight and writes

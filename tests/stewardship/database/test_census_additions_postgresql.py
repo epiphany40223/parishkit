@@ -61,7 +61,7 @@ def member_form(rows, field, value, *, member="3", in_place_of=""):
     }
 
 
-def address_form(rows, field="mailing_address", **parts):
+def address_form(rows, field="home_address", **parts):
     """The Add dialog's fields for a Family address."""
     return {
         "value_field": [field],
@@ -95,16 +95,24 @@ def test_an_address_add_follows_the_familys_address_rules(response_service):
     harness, _, staff, rows = prepared(response_service)
     campaign = campaign_of(rows)
     with pytest.raises(AddRefusal) as refused:
+        add(harness, staff, campaign, address_form(rows, "mailing_address"))
+    # No form asks for a mailing address any more (#3274).
+    assert (refused.value.code, refused.value.field_ids) == (
+        "add_field",
+        ("value_field",),
+    )
+    # The Family's own home address change is open, so it is ignored first.
+    decide(harness, staff, [rows["home_address"]], "ignore")
+    with pytest.raises(AddRefusal) as refused:
         add(harness, staff, campaign, address_form(rows, postal_code="402"))
     assert refused.value.field_ids == ("value_postal_code",)
     assert refused.value.code == "add_value"
     addition, _ = add(harness, staff, campaign, address_form(rows, line1="5 New St"))
     assert addition.entity_kind == "family"
-    # A Family address is never read from ParishSoft: no known baseline.
-    assert CensusAddition.objects.get(pk=addition.pk).baseline == {
-        "available": False,
-        "value": None,
-    }
+    # ParishSoft's own home address is its baseline (#3257).
+    baseline = CensusAddition.objects.get(pk=addition.pk).baseline
+    assert baseline["available"] is True
+    assert baseline["value"]["line1"] == "1 Example Street"
     assert addition.entity_key == str(family_duid(rows))
     assert addition.value["line1"] == "5 New St"
 

@@ -10,7 +10,7 @@ from parishkit.stewardship.accounts.content_forms import ContentForm
 from parishkit.stewardship.web.content import sanitize_html
 from parishkit.stewardship.web.security import CSP
 
-from .waits import hidden, visible
+from .waits import visible
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -264,7 +264,7 @@ def test_pasted_lines_become_paragraphs(page, component_origin):
 def test_generated_plain_text_is_shown_read_only_and_never_silently_dropped(
     page, component_origin
 ):
-    """Checked: read-only server preview. Edit: unchecks and keeps the text."""
+    """Ticked: read-only server preview. Unticked: the text, kept, to edit."""
     from playwright.sync_api import expect
 
     from parishkit.stewardship.web.content import prepare_content
@@ -283,15 +283,18 @@ def test_generated_plain_text_is_shown_read_only_and_never_silently_dropped(
     assert box.is_checked()
     expect(text).to_have_value("Hello Sample Family")
     assert not text.is_editable()
-    visible(page.get_by_text("Generated from the HTML version"))
+    page.locator("[data-plain-text] > summary").click()
+    state = page.locator("[data-plain-text] > summary")
+    assert "Made from the email text" in state.inner_text()
     # Editing the visual content refreshes the generated preview.
     caret_to_end(page)
     page.keyboard.press("Enter")
     page.keyboard.type("Second paragraph")
     expect(text).to_have_value("Hello Sample Family\n\nSecond paragraph")
-    # "Edit plain text" unchecks generation and keeps the generated text.
-    page.get_by_role("button", name="Edit plain text").click()
-    assert not box.is_checked() and text.is_editable()
+    # Unticking keeps the text, and the fold says so even while it is shut.
+    box.uncheck()
+    assert text.is_editable()
+    assert "Written by hand" in state.inner_text()
     assert text.input_value() == "Hello Sample Family\n\nSecond paragraph"
     text.press("End")
     text.type(" (edited)")
@@ -325,6 +328,7 @@ def test_typing_into_generated_text_switches_to_editing(page, component_origin):
     page.goto(component_origin + "/content-settings")
     text = page.locator('textarea[name="text"]')
     expect(text).not_to_have_value("")
+    page.locator("[data-plain-text] > summary").click()
     text.click()
     text.press("End")
     page.keyboard.press("x")
@@ -365,7 +369,7 @@ def test_source_edits_redraw_the_visual_pane_from_the_sanitizer(page, component_
     requests.clear()
     visual = page.locator("[data-visual-content]")
     editor = page.locator("[data-content-editor]")
-    page.get_by_text("HTML source", exact=True).click()
+    page.locator("[data-html-source] > summary").click()
     page.locator('textarea[name="html"]').fill(
         "<script>window.__pwned = true</script>"
         '<p onclick="window.__pwned = true">Hello <b>Alex</b></p>'
@@ -383,8 +387,8 @@ def test_source_edits_redraw_the_visual_pane_from_the_sanitizer(page, component_
     assert editor.inner_html() == "<p>Hello <strong>Alex</strong></p>"
     assert editor.locator("script, img, [onclick]").count() == 0
     assert page.evaluate("() => window.__pwned") is None
-    notice = page.locator("[data-visual-removed]")
-    visible(notice)
+    notice = page.locator("[data-source-status]")
+    expect(notice).to_contain_text("was removed:")
     for removed in (
         "image not from the hosted file library",
         "<script> element and its content",
@@ -401,24 +405,25 @@ def test_source_edits_redraw_the_visual_pane_from_the_sanitizer(page, component_
     expect(page.locator("[data-content-editor]")).to_have_js_property(
         "textContent", "Hello again"
     )
-    hidden(notice)
+    expect(notice).to_have_text("The text above matches this.")
 
 
 def test_unavailable_source_preview_keeps_the_pane_visible_and_read_only(
     page, component_origin
 ):
     """A failed preview explains itself; the stale pane cannot be edited."""
+    from playwright.sync_api import expect
+
     page.route("**/admin/content/plain-text", lambda route: route.fulfill(status=503))
     page.goto(component_origin + "/content-settings")
-    page.get_by_text("HTML source", exact=True).click()
+    page.locator("[data-html-source] > summary").click()
     page.locator('textarea[name="html"]').fill("<p>Changed</p>")
-    unavailable = page.locator("[data-visual-unavailable]")
-    unavailable.wait_for()
+    status = page.locator("[data-source-status]")
+    expect(status).to_contain_text("could not be updated from this just now")
     visible(page.locator("[data-visual-content]"))
     editor = page.locator("[data-content-editor]")
     assert editor.get_attribute("contenteditable") == "false"
     assert editor.inner_text() == "Hello Sample Family"
-    hidden(page.locator("[data-visual-updating]"))
 
 
 def test_a_late_answer_for_older_source_never_unlocks_the_pane(page, component_origin):
@@ -438,7 +443,7 @@ def test_a_late_answer_for_older_source_never_unlocks_the_pane(page, component_o
     page.route("**/admin/content/plain-text", hold_first)
     page.goto(component_origin + "/content-settings")
     expect(page.locator('textarea[name="text"]')).not_to_have_value("")
-    page.get_by_text("HTML source", exact=True).click()
+    page.locator("[data-html-source] > summary").click()
     source = page.locator('textarea[name="html"]')
     source.fill("<p>First</p>")
     page.wait_for_timeout(1000)  # let the 800 ms debounce send the request

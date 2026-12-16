@@ -6,6 +6,7 @@ import pytest
 
 from parishkit.stewardship.responses.census import (
     ADDRESS_LIMITS,
+    FORM_FIELDS,
     InvalidHousehold,
     blank_address,
     country_choices,
@@ -156,8 +157,6 @@ def test_no_change_unavailable_household_manufactures_no_boolean_or_address():
     original = deepcopy(payload)
     assert validate_household(payload, sources()) == {
         "home_address": None,
-        "mailing_address": None,
-        "mailing_same_as_home": False,
         "email_opt_out": None,
     }
     assert payload == original
@@ -186,19 +185,20 @@ def test_known_null_opt_out_and_explicit_address_clear_are_not_false_defaults():
     assert result["home_address"] is None
 
 
-def test_household_collects_both_addresses_errors_without_echoing_input():
-    """One response identifies every malformed address rather than dropping a side."""
+def test_household_collects_every_error_without_echoing_input():
+    """One response identifies every malformed part rather than only the first."""
     with pytest.raises(InvalidHousehold) as denied:
         validate_household(
             household(
-                home_address=address(postal_code="private invalid zip"),
-                mailing_address=address(country="ZZ"),
+                home_address=address(postal_code="private invalid zip", city=""),
+                email_opt_out="private",
             ),
             sources(),
         )
     assert set(denied.value.fields) == {
         "home_address.postal_code",
-        "mailing_address.country",
+        "home_address.city",
+        "email_opt_out",
     }
     assert "private" not in str(denied.value.fields)
 
@@ -219,35 +219,23 @@ def test_opt_out_does_not_coerce_other_types(value):
     assert "email_opt_out" in denied.value.fields
 
 
-def test_same_as_home_requires_complete_matching_addresses():
-    """The server validates both submitted values rather than silently copying one."""
-    payload = household(
-        home_address=address(),
-        mailing_address=address(line1="123 SAMPLE STREET"),
-        mailing_same_as_home=True,
+@pytest.mark.parametrize(
+    "retired",
+    [
+        {"mailing_address": address(), "mailing_same_as_home": False},
+        {"mailing_address": {"line1": "1 Half St"}, "mailing_same_as_home": "yes"},
+        {"mailing_address": None},
+        {"mailing_same_as_home": True},
+    ],
+)
+def test_a_mailing_address_from_a_tab_loaded_before_is_ignored(retired):
+    """#3274: the form asks for none. A tab loaded before the upgrade still
+    sends one after it reloaded its form: never an error, never an answer."""
+    asked = household(home_address=address())
+    assert validate_household(asked | retired, sources()) == validate_household(
+        asked, sources()
     )
-    result = validate_household(payload, sources())
-    assert result["mailing_same_as_home"] is True
-    assert result["mailing_address"]["line1"] == "123 SAMPLE STREET"
-    for mailing in (blank_address(), address(line1="456 Different Street")):
-        with pytest.raises(InvalidHousehold) as denied:
-            validate_household(payload | {"mailing_address": mailing}, sources())
-        assert "mailing_same_as_home" in denied.value.fields
-
-
-def test_same_as_home_cannot_mean_two_unavailable_addresses():
-    """Selecting this convenience requires an actual home address to share."""
-    with pytest.raises(InvalidHousehold) as denied:
-        validate_household(household(mailing_same_as_home=True), sources())
-    assert "mailing_same_as_home" in denied.value.fields
-
-
-@pytest.mark.parametrize("value", [None, 0, 1, "false", [], {}])
-def test_same_as_home_choice_is_an_exact_boolean(value):
-    """A missing or coerced convenience flag is a malformed complete answer."""
-    with pytest.raises(InvalidHousehold) as denied:
-        validate_household(household(mailing_same_as_home=value), sources())
-    assert "mailing_same_as_home" in denied.value.fields
+    assert {field.name for field in FORM_FIELDS} == {"home_address", "email_opt_out"}
 
 
 def test_household_shapes_and_source_owner_are_closed():

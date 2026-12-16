@@ -15,6 +15,7 @@ from django.db import DatabaseError, IntegrityError, connection, transaction
 
 from parishkit.stewardship.pipeline import Stage
 from parishkit.stewardship.responses.census import source_opt_out
+from parishkit.stewardship.responses.inputs import PROJECTION_VERSION
 from parishkit.stewardship.responses.merge import KnownValue
 from parishkit.stewardship.responses.models import (
     FamilyFormBaseline,
@@ -347,7 +348,7 @@ def test_a_form_open_across_the_upgrade_is_reloaded_and_submits(
     assert changes == ({} if flag else {"email_opt_out": False})
     assert (
         FamilyFormBaseline.objects.get(pk=renewed["baseline"]).projection_version
-        == "family-inputs-v12"
+        == PROJECTION_VERSION
     )
 
 

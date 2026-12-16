@@ -18,4 +18,8 @@ Recipients can be Administrators, Staff, All Administrators, All Staff, or
 other addresses, but not Ministry leaders. An outside address gets the whole
 report, including Family names and request text.
 
+The introduction is optional. It is written as
+[a page or email's text](help:pages-and-emails#write) is, with the parish's and
+the campaign's placeholders only.
+
 Nothing changes until you review and apply the change.

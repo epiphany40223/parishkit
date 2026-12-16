@@ -42,11 +42,24 @@ def test_the_family_tab_compares_each_household_field():
     assert home.answer == "9 Census Way, Town, IN, US"
     # A Family address is always By hand: unreviewed reads To review.
     assert home.stage_label == "To review" and home.stage_look == ""
+    # No form asks for a mailing address (#3274), so a blank one is no answer.
     assert [(row.label, row.answer) for row in family.unchanged] == [
-        ("Mailing address", ""),
         ("Opt out of regular parish emails", "No"),
     ]
     assert not family.reviewer_column
+
+
+def test_a_mailing_address_given_before_still_shows():
+    """#3274: an earlier answer stays on the Family tab, with its change where
+    it has one."""
+    answers = ANSWERS | {"family": ANSWERS["family"] | {"mailing_address": HOME}}
+    family = shape(answers, NAMES, ROWS).family
+    assert ("Mailing address", "1 Old Road, Town, IN, US") in [
+        (row.label, row.answer) for row in family.unchanged
+    ]
+    asked = change("family", "1234", "mailing_address", NEW_HOME)
+    family = shape(answers, NAMES, [*ROWS, asked]).family
+    assert [row.label for row in family.changed] == ["Home address", "Mailing address"]
 
 
 def test_member_tabs_follow_the_spec_order_with_their_marks():
@@ -240,7 +253,7 @@ def test_the_family_panel_is_the_only_one_drawn():
     assert 'id="hub-family-changed-caption"' in panel
     assert "Reviewer's value</th>" not in panel
     assert '<span class="status-word">To review</span>' in panel
-    assert "Show unchanged (2 fields)" in panel
+    assert "Show unchanged (1 field)" in panel
     # The menu leads to Census changes; the panel no longer does (#3180).
     region = panel.split('id="hub-family-content"')[1].split('role="tabpanel"')[0]
     assert 'href="/admin/reports/census/"' not in region

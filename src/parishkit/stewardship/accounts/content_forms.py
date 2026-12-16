@@ -38,6 +38,8 @@ from parishkit.stewardship.web.presentation import phone as format_phone
 from parishkit.stewardship.web.refusals import UserFacingError
 
 from .content_defaults import default_data, drawn_values, retired_data
+from .content_editor import editor_tools
+from .content_refusals import placeholder_problems, size_problem
 
 PAGE_LABELS = {
     "welcome": _("Family welcome"),
@@ -121,12 +123,16 @@ def page_slots(campaign):
     return {slot: label for slot, label in PAGE_LABELS.items() if slot not in excluded}
 
 
-# Field-level messages for a part that is too large or names a placeholder
-# that doesn't exist (#563); the placeholders are listed in the page's help.
+# Field-level messages for a part whose placeholders are refused (#563) where
+# content_refusals.placeholder_problems can name no mistake (#3268), and for
+# an email subject, whose format rule the browser checks too.
 BOUNDED_MESSAGE = _(
-    "Use only the documented placeholders, and keep the text within the size limit."
+    "A placeholder here isn't one this text can use. Check each one, such as "
+    "{{ parish_name }}."
 )
-SUBJECT_MESSAGE = _("Use only the documented placeholders, on one line.")
+SUBJECT_MESSAGE = _(
+    "Use only placeholders that exist, such as {{ parish_name }}, on one line."
+)
 # An email subject's placeholders, checked by the browser and the server
 # alike (#1577): what validate_template(subject=True) admits. A subject's
 # further rules for some emails (no Family code or link, a digest's public
@@ -140,10 +146,19 @@ SUBJECT_RULE = FieldRule(
 )
 PART_LABELS = {
     "subject": _("The email subject"),
-    "html": _("The HTML version"),
+    "html": _("The email text"),
     "text": _("The plain-text version"),
-    "generated": _("The plain text generated from the HTML version"),
+    "generated": _("The plain text made from the email text"),
 }
+# What a missing part of an invitation or reminder is, as the editor's Must
+# include line names it.
+ACCESS_LABELS = {
+    "family_url": _("the Family's link"),
+    "family_code": _("the Family's code"),
+}
+# The box beside the plain text, named by the refusals that send a reader
+# to it. One label wherever the form is drawn.
+GENERATE_LABEL = _("Make the plain text from the email text")
 
 
 def family_access_message(part, problem, names, *, generated):
@@ -151,8 +166,8 @@ def family_access_message(part, problem, names, *, generated):
 
     Names which version has which problem; when the generated plain text is
     the one missing a placeholder, says how to fix that (placeholders only in
-    a link's address are kept as "label: URL", so usually the HTML version
-    lacks it too; otherwise uncheck generation and edit the plain text).
+    a link's address are kept as "label: URL", so usually the email text
+    lacks it too; otherwise untick generation and edit the plain text).
     """
     label = PART_LABELS["generated" if part == "text" and generated else part]
     listed = " and ".join("{{ " + name + " }}" for name in names)
@@ -163,18 +178,19 @@ def family_access_message(part, problem, names, *, generated):
         ) % {"part": label, "names": listed}
     if problem == "reserved":
         return _(
-            "%(part)s contains a reserved system marker. Remove it and use the "
-            "documented placeholders instead."
+            "%(part)s contains a reserved system marker. Remove it and use a "
+            "placeholder, such as {{ family_code }}, instead."
         ) % {"part": label}
-    fix = (
-        _(
-            " Add it to the HTML version as visible text or as a link, or uncheck "
-            "“Generate plain text from HTML” and add it to the plain text."
-        )
-        if part == "text" and generated
-        else _(" Add it where the Family should see it.")
-    )
-    return _("%(part)s is missing %(names)s.") % {"part": label, "names": listed} + fix
+    listed = " and ".join(f"{ACCESS_LABELS[name]} ({{{{ {name} }}}})" for name in names)
+    if part == "text" and generated:
+        return _(
+            "%(part)s needs %(names)s. Add it to the email text, as words or as a "
+            "link, or untick “%(generate)s” and add it to the plain text."
+        ) % {"part": label, "names": listed, "generate": GENERATE_LABEL}
+    # The field it is said at names the version.
+    return _("This text needs %(names)s. Add it where the Family should see it.") % {
+        "names": listed
+    }
 
 
 class ContentForm(AdminForm):
@@ -190,7 +206,7 @@ class ContentForm(AdminForm):
         widget=forms.Textarea(attrs={"rows": 12}),
     )
     generate_text = forms.BooleanField(
-        label=_("Generate plain text from HTML"), required=False, initial=True
+        label=GENERATE_LABEL, required=False, initial=True
     )
     text = forms.CharField(
         label=_("Plain-text version"),
@@ -199,29 +215,22 @@ class ContentForm(AdminForm):
         strip=False,
         widget=forms.Textarea(attrs={"rows": 8}),
     )
-    clear = forms.BooleanField(label=_("Remove this selected content"), required=False)
+    # Posted alone by the editor's Delete this email or Remove this page's text
+    # (content-settings.html), which has a form of its own, never drawn here.
+    clear = forms.BooleanField(widget=forms.HiddenInput(), required=False)
+    # The family's labels end in no colon.
+    label_end = ""
 
-    def __init__(
-        self, *args, kind, slot=None, banner=None, clear_unavailable=None, **kwargs
-    ):
+    def __init__(self, *args, kind, slot=None, banner=None, **kwargs):
         """Page content cannot carry a subject or masquerade as an email template.
 
         ``banner`` is whether this campaign email currently shows the campaign
         banner (#248); it is None where the choice does not apply (pages, Admin
         emails, and the setup wizard, which has no campaign artwork yet).
-        ``clear_unavailable`` is why "Remove this selected content" can't be
-        used now (content_views.removal_reason), or None: the box is then
-        drawn disabled in place with that reason as its help, which the box
-        names (aria-describedby, #563). Only the drawn box is disabled: a
-        tick posted anyway still reaches the server's own refusal (nothing
-        to remove, or revision_patch's schedule refusal with its fix).
         """
         self.kind = kind
         self.slot = slot
-        super().__init__(*args, **kwargs)
-        if clear_unavailable and "clear" in self.fields:
-            self.fields["clear"].widget.attrs["disabled"] = True
-            self.fields["clear"].help_text = clear_unavailable
+        super().__init__(*args, label_suffix=self.label_end, **kwargs)
         if banner is not None:
             self.fields["show_banner"] = forms.BooleanField(
                 label=_("Show the campaign banner at the top of this email"),
@@ -242,39 +251,59 @@ class ContentForm(AdminForm):
             del self.fields["text"]
         elif slot in {"initial", "reminder"}:
             self.fields["text"].help_text = _(
-                "Both the formatted and plain-text versions must include "
-                "{{ family_code }} and {{ family_url }}, which give each Family "
-                "its own code and link. Generated plain text writes each link as "
-                "“label: URL”. Never put the code or link in the subject."
+                "It must include {{ family_code }} and {{ family_url }} too."
             )
-        if "clear" in self.fields:
-            self._removal_fields(available=not clear_unavailable)
-
-    def _removal_fields(self, *, available):
-        """Grey the content's fields while "Remove" is ticked (#563, #750).
-
-        While the box is ticked a removal is all the form asks for, so the
-        subject, the HTML source, the generated-text box and the plain text
-        are greyed in place and not sent (``data-enabled-when``; the visual
-        editor follows the HTML source, ui-v1.js), and the subject is
-        required only while the box is unticked, as the browser reads the
-        greyed field. The banner box is left alone: an unsent box would read
-        as unticked and change the banner choice. A drawn-unavailable box
-        needs no marks; a tick posted anyway still lifts the requirement so
-        the server's own refusal of the removal is what answers.
-        """
-        if available:
-            for name in ("subject", "html", "generate_text", "text"):
-                if name in self.fields:
-                    self.fields[name].widget.attrs["data-enabled-when"] = "clear!=on"
+        # A removal is all its form asks for, so it needs no subject.
         if (
             self.is_bound
-            and "subject" in self.fields
+            and {"clear", "subject"} <= self.fields.keys()
             and self.fields["clear"].widget.value_from_datadict(
                 self.data, self.files, self.add_prefix("clear")
             )
         ):
             self.fields["subject"].required = False
+
+    @property
+    def tools(self):
+        """What the HTML content editor offers for this page or email (#3268)."""
+        return editor_tools(self.kind, self.slot)
+
+    def summary_field(self, name):
+        """How an error summary names a field and where its link leads.
+
+        An HTML source error is about the text in the writing area, where it
+        is shown (the source is folded away); anything else is its own
+        field's.
+        """
+        if name != "html":
+            return None
+        label = _("Email text") if self.kind == "email" else _("Page text")
+        return label, "content-editor-pane"
+
+    def _problems(self, part, value, *, html=False):
+        """What is wrong with one refused part's placeholders, named (#3268).
+
+        General words when nothing can be named, so a refusal never goes
+        unsaid.
+        """
+        known = self.tools.known
+        general = SUBJECT_MESSAGE if part == "subject" else BOUNDED_MESSAGE
+        return placeholder_problems(value, known, html=html) or [general]
+
+    def _name_subject_problems(self):
+        """The subject's format refusal, as what is wrong with it."""
+        if not self.has_error("subject", "invalid_subject"):
+            return
+        value = self.fields["subject"].widget.value_from_datadict(
+            self.data, self.files, self.add_prefix("subject")
+        )
+        problems = placeholder_problems(value or "", self.tools.known)
+        if problems:
+            del self._errors["subject"]
+            for message in problems:
+                self.add_error(
+                    "subject", forms.ValidationError(message, code="invalid_subject")
+                )
 
     def _part_field(self, part, generated):
         """The field a problem in one part of the content is shown at (#563).
@@ -295,6 +324,8 @@ class ContentForm(AdminForm):
         (a receipt's or a digest's required content) stay above the form.
         """
         values = super().clean()
+        if "subject" in self.fields:
+            self._name_subject_problems()
         if self.errors or values.get("clear"):
             return values
         # Slots without plain-text controls always generate it from the HTML.
@@ -304,7 +335,10 @@ class ContentForm(AdminForm):
             prepared = prepare_content(values["html"])
         except ValueError:
             self.add_error(
-                "html", forms.ValidationError(BOUNDED_MESSAGE, code="unbounded_content")
+                "html",
+                forms.ValidationError(
+                    size_problem(values["html"]), code="unbounded_content"
+                ),
             )
             return values
         if not generate:
@@ -313,7 +347,9 @@ class ContentForm(AdminForm):
             except ValueError:
                 self.add_error(
                     "text",
-                    forms.ValidationError(BOUNDED_MESSAGE, code="unbounded_content"),
+                    forms.ValidationError(
+                        size_problem(typed), code="unbounded_content"
+                    ),
                 )
                 return values
         parts = [("html", prepared.html), ("text", prepared.text)]
@@ -327,22 +363,32 @@ class ContentForm(AdminForm):
             if self.kind == "email" and self.slot in FAMILY_SEND_EMAILS | {None}
             else FAMILY_SEND_PLACEHOLDERS
         )
+        # A receipt never carries a Family's code or link.
+        private = (
+            FAMILY_CREDENTIAL_PLACEHOLDERS
+            if (self.kind, self.slot) == ("email", "confirmation")
+            else frozenset()
+        )
         for part, value in parts:
             try:
-                if not validate_template(value, subject=part == "subject") & refused:
+                names = validate_template(value, subject=part == "subject")
+                if names & refused:
+                    messages, code = [SEND_ONLY_MESSAGE], "send_only_placeholder"
+                elif names & private:
+                    messages = self._problems(part, value, html=part == "html")
+                    code = "invalid_placeholders"
+                else:
                     continue
-                message, code = SEND_ONLY_MESSAGE, "send_only_placeholder"
             except ValueError:
-                message, code = (
-                    (SUBJECT_MESSAGE, "invalid_subject")
-                    if part == "subject"
-                    else (BOUNDED_MESSAGE, "unbounded_content")
-                )
-            # Generated text's problem is its HTML source's, said once.
+                messages = self._problems(part, value, html=part == "html")
+                code = "invalid_subject" if part == "subject" else "unbounded_content"
+            # Generated text's problem is its email text's, said once.
             field = self._part_field(part, generate)
             if not self.has_error(field):
-                self.add_error(field, forms.ValidationError(message, code=code))
+                for message in messages:
+                    self.add_error(field, forms.ValidationError(message, code=code))
         if self.errors:
+            self._missing_access(prepared.html)
             return values
         try:
             if (
@@ -356,11 +402,11 @@ class ContentForm(AdminForm):
                     "text",
                     forms.ValidationError(
                         _(
-                            "This plain text differs from the text generated from "
-                            "the HTML version, and “Generate plain text from HTML” "
-                            "is checked. Uncheck it to keep your plain text, or "
-                            "clear the plain text to use the generated version."
-                        ),
+                            "This plain text differs from what the email text "
+                            "makes, and “%(generate)s” is ticked. Untick it to "
+                            "keep your plain text, or clear the plain text."
+                        )
+                        % {"generate": GENERATE_LABEL},
                         code="text_conflict",
                     ),
                 )
@@ -378,8 +424,8 @@ class ContentForm(AdminForm):
                 None,
                 forms.ValidationError(
                     _(
-                        "Use bounded content and only the documented placeholders. "
-                        "Email subjects must be one line."
+                        "This text contains a reserved system marker. Remove it and "
+                        "use a placeholder instead."
                     ),
                     code="invalid_placeholders",
                 ),
@@ -406,6 +452,10 @@ class ContentForm(AdminForm):
                 values["subject"], prepared.html, prepared.text
             )
             for part, problem, names in problems:
+                # Plain text made from the email text lacks what that lacks,
+                # which is said once, where it is fixed.
+                if generate and part == "text" and ("html", problem, names) in problems:
+                    continue
                 self.add_error(
                     self._part_field(part, generate),
                     forms.ValidationError(
@@ -417,6 +467,26 @@ class ContentForm(AdminForm):
                 return values
         values["prepared"] = prepared
         return values
+
+    def _missing_access(self, html):
+        """Say what an invitation or reminder still lacks beside its mistakes.
+
+        family_email_problems cannot read a text with a placeholder that does
+        not exist, so a missing code or link would wait for a second Preview.
+        """
+        missing = [
+            name
+            for name, _label in self.tools.needs
+            if not names_placeholder(name, html)
+        ]
+        if missing and self.has_error("html"):
+            self.add_error(
+                "html",
+                forms.ValidationError(
+                    family_access_message("html", "missing", missing, generated=False),
+                    code="family_access",
+                ),
+            )
 
     def values(self, *, campaign_id, slot):
         """Return one canonical revision payload, or explicit removal intent.
@@ -988,7 +1058,7 @@ def revision_patch(document, campaign, previous, values):
 def text_is_generated(values):
     """Whether saved content's plain text is exactly what its HTML generates.
 
-    Editors open such content with "Generate plain text from HTML" checked;
+    Editors open such content with GENERATE_LABEL's box checked;
     hand-written plain text opens with it unchecked, so a save never replaces
     it without the Admin choosing to.
     """

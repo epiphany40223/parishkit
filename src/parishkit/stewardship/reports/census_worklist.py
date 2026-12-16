@@ -36,6 +36,8 @@ from parishkit.stewardship.pipeline import (
 )
 from parishkit.stewardship.responses.capabilities import capability
 from parishkit.stewardship.responses.census import (
+    FAMILY_FIELDS,
+    FORM_FIELDS,
     address_editor,
 )
 from parishkit.stewardship.responses.census_additions import (
@@ -369,10 +371,12 @@ def worklist_rows(rows):
                 # for an Ignored change of a Member's field or request, or of
                 # a Family field it has a value for (the home address, #3257,
                 # and the email opt-out, #3273). It has none for a mailing
-                # address, so the form shows the Family's own answer there,
-                # and it leaves an Ignored New Member out.
+                # address, which the form does not show at all (#3274), and
+                # it leaves an Ignored New Member out.
                 "shown_baseline": row["entity_kind"] == "member"
                 or (row["entity_kind"] == "family" and row["current_available"]),
+                # Its windows never say that the Family will see the value.
+                "unshown": (row["entity_kind"], row["field"]) in UNSHOWN,
                 # A change the parish added offers its own steps, not its
                 # stage's review actions (#2041).
                 "offers": census_addition_actions(ADDITION_STATES[row["stage"]])
@@ -508,6 +512,12 @@ WITHDRAW_ENTERED_BODY = (
     "Entered by hand is undone and the added change is withdrawn: it moves to "
     "History. The Family will no longer see it. Say why."
 )
+# The same for a field the Family form does not show (``UNSHOWN``).
+WITHDRAW_UNSHOWN_BODY = "It moves to History."
+WITHDRAW_UNSHOWN_ENTERED_BODY = (
+    "Entered by hand is undone and the added change is withdrawn: it moves to "
+    "History. Say why."
+)
 NOT_ENTERED = "Not entered yet"
 NOT_ENTERED_TITLE = "Mark {name} not entered yet?"
 NOT_ENTERED_DONE = "marked not entered yet."
@@ -534,7 +544,8 @@ BULK_NOT_ENTERED = (
 BULK_WITHDRAW_TITLE = "Withdraw {count} changes the parish added?"
 BULK_WITHDRAW_BODY = (
     "The ticked changes the parish added are withdrawn: nothing is entered in "
-    "ParishSoft, they move to History, and the Family no longer sees them. "
+    "ParishSoft, they move to History, and the Family no longer sees any "
+    "that its form showed. "
     "Withdrawing one that is Entered by hand undoes its mark too, which needs "
     "a note."
 )
@@ -564,7 +575,11 @@ def _addition_icons(row):
         elif action is Action.WITHDRAW:
             icon["label"] = icon["title"] = WITHDRAW_LABEL.format(name=name)
             icon["title_one"] = WITHDRAW_TITLE
-            icon["body"] = WITHDRAW_ENTERED_BODY if entered else WITHDRAW_BODY
+            icon["body"] = (
+                (WITHDRAW_UNSHOWN_ENTERED_BODY if entered else WITHDRAW_UNSHOWN_BODY)
+                if row.get("unshown")
+                else (WITHDRAW_ENTERED_BODY if entered else WITHDRAW_BODY)
+            )
             icon["choice"] = REOPEN if entered else ""
 
 
@@ -581,6 +596,13 @@ def _accept_words(row):
     for icon in row["icons"]:
         if icon["active"] and not icon["undo"] and icon["action"] in ACCEPTS:
             icon["warning"] = ACCEPT_WITHDRAWS.format(added=added)
+
+
+# The census fields whose earlier changes Staff still work but the Family form
+# no longer shows (#3274).
+UNSHOWN = frozenset(
+    ("family", field.name) for field in FAMILY_FIELDS if field not in FORM_FIELDS
+)
 
 
 def _added_words(row, replacements):

@@ -18,15 +18,16 @@ from parishkit.stewardship.web.presentation import parish_date, parish_instant
 
 from .census import (
     ADDRESS_LIMITS,
-    FAMILY_FIELDS,
+    FORM_FIELDS,
     HOUSEHOLD_FIELDS,
     address_complete,
+    blank_address,
     country_choices,
     form_address,
     us_region_choices,
     us_regions,
 )
-from .comparison import ValueKind, canonical_value
+from .comparison import ValueKind
 from .effective import (
     RESOLVED_EXECUTIONS,
     census_submission,
@@ -223,9 +224,7 @@ def form_presentation(form):
         "family": family,
         "modules": list(form.inputs.modules),
         "effective_member_count": member_count,
-        "household": _household_presentation(values, census_prior, added)
-        if census
-        else None,
+        "household": _household_presentation(values, added) if census else None,
         "members": members,
         "proposed_members": proposed,
         "ministries": ministries,
@@ -380,7 +379,7 @@ def _proposed_rows(pairs):
     ]
 
 
-def _household_presentation(values, prior, added=frozenset()):
+def _household_presentation(values, added=frozenset()):
     """Expose effective household values once, without raw competing source data.
 
     ``added`` are the census fields drawn with a change the parish added
@@ -393,7 +392,7 @@ def _household_presentation(values, prior, added=frozenset()):
         field.field: field.effective for field in values if field.entity == "family"
     }
     fields = []
-    for definition in FAMILY_FIELDS:
+    for definition in FORM_FIELDS:
         effective = indexed[definition.name]
         value = effective.value.value
         if address := definition.kind is ValueKind.ADDRESS:
@@ -414,25 +413,38 @@ def _household_presentation(values, prior, added=frozenset()):
                 ),
             }
         )
-    home = indexed["home_address"].value.value
-    mailing = indexed["mailing_address"].value.value
-    # A historical convenience flag cannot copy a newly changed home address
-    # over an independently merged mailing value during an otherwise no-change
-    # revisit. Only retain that flag when the effective addresses still agree.
-    same = bool(
-        prior
-        and prior.answers["family"].get("mailing_same_as_home", False)
-        and home is not None
-        and canonical_value(ValueKind.ADDRESS, home)
-        == canonical_value(ValueKind.ADDRESS, mailing)
-    )
     return {
-        "fields": fields,
-        "mailing_same_as_home": same,
+        "fields": [*fields, retired_mailing()],
+        "mailing_same_as_home": False,
         "address_limits": dict(ADDRESS_LIMITS),
         "countries": country_choices(),
         "us_regions": sorted(us_regions()),
         "us_region_choices": us_region_choices(),
+    }
+
+
+def retired_mailing():
+    """The mailing address as a form still carries it, only for an older tab.
+
+    A tab loaded before #3274 runs the family-v1.js of its day, which cannot
+    draw a refreshed form without this field (and ``mailing_same_as_home``
+    beside it) and would lose the Family's edits. It gets the field blank,
+    under a heading that says it is no longer used; the present family-v1.js
+    drops a ``retired`` field, and ``census.validate_household`` ignores its
+    answer. All three must stay until no such tab can remain open; #3285 removes
+    them.
+    """
+    return {
+        "name": "mailing_address",
+        "label": "Mailing address (no longer used)",
+        "kind": ValueKind.ADDRESS.value,
+        "value": blank_address(),
+        "incomplete": False,
+        "available": True,
+        "changed": False,
+        "conflict": False,
+        "added": False,
+        "retired": True,
     }
 
 

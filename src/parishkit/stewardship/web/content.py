@@ -677,7 +677,11 @@ def offered_placeholders(kind, slot):
     """The placeholders an editor offers for one page or email, sorted."""
     if kind == "email" and slot in FAMILY_SEND_EMAILS:
         return sorted(PLACEHOLDERS)
-    return sorted(PLACEHOLDERS - FAMILY_SEND_PLACEHOLDERS)
+    names = PLACEHOLDERS - FAMILY_SEND_PLACEHOLDERS
+    if (kind, slot) == ("email", "confirmation"):
+        # A receipt refuses them (validate_receipt_content).
+        names -= FAMILY_CREDENTIAL_PLACEHOLDERS
+    return sorted(names)
 
 
 def validate_page_content(html, text):

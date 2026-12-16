@@ -103,8 +103,9 @@ def test_a_census_family_page_shows_its_matched_changes(response_service, google
         assert f'<tr id="{row_id}"' in drawn
         assert str(home.pk) not in drawn
         assert 'id="review-family-changed-caption"' in drawn
-        # The unchanged fields stay behind Show unchanged, as on the hub.
-        assert "Show unchanged" in drawn
+        # The Family changed both household fields the form asks for, so none
+        # is left for Show unchanged (``test_review_sections`` has one that is).
+        assert "Show unchanged" not in drawn
         assert (
             '<p class="help" data-review-filtered-out>1 more in this stream for '
             "this Family is filtered out.</p>"

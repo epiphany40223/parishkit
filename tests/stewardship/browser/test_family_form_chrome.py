@@ -6,18 +6,14 @@ Next is the filled, primary button; parish headings never outrank the h1;
 and the form asks in a native <dialog>, never window.confirm.
 """
 
-from copy import deepcopy
-
 import pytest
 
-from ..census_factory import address
 from .test_family_ministry import begin
 from .test_family_pages import AXE, next_page, paged_form
 from .test_family_remaining_pages import at_end
 from .test_family_response import (
     answer,
     expect,
-    form_payload,
     prepare,
     review,
     show,
@@ -206,65 +202,6 @@ def test_declining_to_remove_a_proposed_member_keeps_them(page, component_origin
     answer(page, yes=False)
     expect(first).to_have_value("New")
     expect(page.locator(f"#member-{identity}-last_name")).to_have_value("Household")
-
-
-def test_declining_to_restore_the_mailing_draft_keeps_the_address(
-    page, component_origin
-):
-    """Keep it and Escape leave the displayed mailing address as it is.
-
-    The Family copies home to mailing over a separate mailing address; a
-    refresh then changes the home address, so the copy is no longer the
-    same and the separate draft is offered back.
-    """
-    form = form_payload()
-    form["household"]["fields"][0] |= {"value": address(), "available": True}
-    form["household"]["fields"][1] |= {
-        "value": address(line1="456 Separate Street"),
-        "available": True,
-    }
-    fresh = deepcopy(form)
-    fresh["household"]["fields"][0]["value"] = address(line1="Other home")
-    prepare(
-        page,
-        component_origin,
-        form=form,
-        submit=lambda route: route.fulfill(
-            status=409, json={"error": "review_required", "form": fresh}
-        ),
-    )
-    show(page, page.get_by_label("Mailing address is the same as home address")).check()
-    answer(page)
-    review(page)
-    page.get_by_role("button", name="Submit to Sample Parish").click()
-    restore = show(
-        page,
-        page.get_by_role(
-            "button", name="Restore separate mailing draft", include_hidden=True
-        ),
-    )
-    line1 = page.locator("#family-mailing_address-line1")
-    expect(line1).to_have_value("123 Sample Street")
-    restore.click()
-    answer(page, yes=False)
-    expect(line1).to_have_value("123 Sample Street")
-    restore.click()
-    expect(page.locator("#family-dialog")).to_be_visible()
-    page.keyboard.press("Escape")
-    expect(page.locator("#family-dialog")).to_be_hidden()
-    expect(restore).to_be_focused()
-    expect(line1).to_have_value("123 Sample Street")
-    # The offer was real: yes brings the separate draft back. The used button
-    # leaves its room behind, so the Parish email panel below it never moves
-    # up under the pointer (#2690, UI-R-011).
-    below = page.locator("#family-email_opt_out-panel")
-    where = "e => e.getBoundingClientRect().top + scrollY"
-    before = below.evaluate(where)
-    restore.click()
-    answer(page)
-    expect(line1).to_have_value("456 Separate Street")
-    expect(restore).to_have_count(0)
-    assert abs(below.evaluate(where) - before) < 1
 
 
 def test_cancel_and_sign_out_is_busy_and_takes_one_press(page, component_origin):

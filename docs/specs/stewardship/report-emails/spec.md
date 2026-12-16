@@ -1292,10 +1292,13 @@ order:
    ([sending only when there is content](#sending-only-when-there-is-content)).
 5. **Introduction** (optional), the one HTML and plain-text editor every
    authored email part uses (`components/html-content-editor.html`, the
-   Pages and emails editor): the visual editor with its formatting tools,
-   the HTML source folded under it, the server's sanitizer redrawing the
-   pane, and "Generate plain text from HTML" with the server's own
-   generated text. No second editor is built for it.
+   Pages and emails editor; [its tools](../admin-portal/spec.md#the-content-editor),
+   offering only the placeholders a report takes): the writing area,
+   then the plain-text version and the HTML source folded under it, with
+   "Make the plain text from the email text" and the server's own generated
+   text, and the server's sanitizer redrawing the area after an edit of the
+   source. A refusal names the mistake and leads to it, as there. No second
+   editor is built for it.
 6. On Edit, the report's **past sends** and **Delete**.
 
 The primary button reads **Add the report email** on New and **Review
