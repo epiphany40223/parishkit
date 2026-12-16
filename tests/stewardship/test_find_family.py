@@ -394,7 +394,7 @@ def test_the_script_sets_up_every_box_and_adds_without_repeats():
     assert "clearTimeout(told);" in script
 
 
-def _chosen_families(find_family):
+def _chosen_families(find_family, families=()):
     """Try this email as real Families with (or without) the header's box."""
     from parishkit.stewardship.accounts.campaign_family_test_views import (
         FamilyTestForm,
@@ -423,12 +423,37 @@ def _chosen_families(find_family):
             "limit": 10,
             "available": 10,
             "form": FamilyTestForm(),
-            "families": [],
+            "families": families,
             "items": [],
             "refresh_url": "/admin/campaign/content/test/x/families/",
         },
         request=RequestFactory().get("/admin/"),
     )
+
+
+def test_a_chosen_row_is_removed_by_the_trash_can():
+    """A row's Remove draws the trash can other tables' Delete draws, not a
+    circle, and is still named Remove (UI-R-032)."""
+    from parishkit.stewardship.accounts.campaign_family_test_views import _row
+
+    families = [
+        _row(SimpleNamespace(name=name, duid=duid, eligible=ready, reason=reason))
+        for name, duid, ready, reason in (
+            ("Sample, Carol", 7, True, "eligible"),
+            ("Example, Ivy", 8, False, "stale_source"),
+        )
+    ]
+    html = _chosen_families(None, families)
+    body = html[html.index("<tbody>") : html.index("</tbody>")]
+    ready, blocked = re.findall(r"<tr.*?</tr>", body, re.S)
+    trash = render_to_string(
+        "stewardship/components/action-icon.html", {"icon": "delete"}
+    ).strip()
+    for row, name in ((ready, "Sample, Carol"), (blocked, "Example, Ivy")):
+        button = re.search(r"<button.*?</button>", row, re.S)[0]
+        assert trash in button and "<circle" not in button
+        assert f'aria-label="Remove {name}"' in button
+        assert f'title="Remove {name}"' in button
 
 
 def test_chosen_families_offers_its_own_box_outside_the_checked_region():

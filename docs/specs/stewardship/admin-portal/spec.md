@@ -6895,7 +6895,8 @@ review step (D10).
   DUID on the list and checks it, and the **Chosen Families** table shows
   each Family by name, as the Campaign Family directory names it, with its
   Family DUID in a column of its own, a **Ready** badge and a Remove icon
-  button named for the row ("Remove Example, Anna and Ben"). Remove takes
+  button, a trash can named for the row ("Remove Example, Anna and Ben";
+  [UI-R-032](../../ui-conventions/spec.md#tables)). Remove takes
   the Family off and checks the list again; focus moves to the next row's
   Remove, or to Add a Family when none is left. With nothing chosen the
   table's one row says "No Families chosen yet. Find one above and select

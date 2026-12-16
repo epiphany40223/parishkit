@@ -5924,7 +5924,12 @@ inventory on #879 lists.
   review", [decision toggles](#decision-toggles)), and a
   guard checks every review worklist tooltip (R38). The
   icons are drawn inline, so they need no request and stay inside the
-  content security policy. A destructive action with another name uses its
+  content security policy. An action that removes its row draws Delete's
+  trash can whatever its word
+  ([UI-R-032](../../ui-conventions/spec.md#tables)), as Remove on
+  [Try this email as real Families](../admin-portal/spec.md#production-transition)
+  does; Past campaigns' Remove, older than that rule, still draws a circled
+  minus. A destructive action that ends something else uses its
   own word and icon in Delete's place and works the same way; so far only
   Revoke ("Revoke nightly export") on Automation access. An action that
   records rather than removes, and that the row's other action undoes, also
