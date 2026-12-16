@@ -2466,6 +2466,9 @@
     // A section of the pledge panel under a divider, not a box in its box
     // (#2681); stewardship-family-form.css draws its outline only when no
     // method is chosen, in a border it always keeps, so nothing moves.
+    // Share options' What Families will see (share-preview.html, #2995) shows
+    // Staff this question, its options and their details boxes: change both
+    // together (test_share_options_preview.py compares them).
     const shares = node("fieldset", null, conditional, {class: "choice-group share-group"});
     node("legend", "How would you like to share? (choose at least one)", shares);
     const sharesMessage = "Choose at least one way to share your pledge.";

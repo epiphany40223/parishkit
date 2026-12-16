@@ -189,7 +189,8 @@ decides by a page's base template:
   stacked under their own labels where its panel is narrower than 50rem (a
   container query, since the sidebar takes part of the window). It is the first user of the
   family's [reordering](../../ui-conventions/spec.md#controls-and-saving)
-  (UI-R-019). What it holds is in the
+  (UI-R-019). Under the form, What Families will see draws the options at
+  the [size of Family pages](#size-of-family-pages). What both hold is in the
   [admin portal spec](../admin-portal/spec.md#campaign-configuration).
 - **Share options, Campaign images and the WorkGroup keep their reviews
   and fixed slots.** On the converted base, Share options, Campaign
@@ -843,7 +844,10 @@ recommended answer to each question:
 
 Family and public pages use the family's comfortable size
 ([UI-V-004](../../ui-conventions/spec.md#density)). Admin pages use the
-standard size.
+standard size, except inside What Families will see on
+[Share options](../admin-portal/spec.md#campaign-configuration), which shows
+part of a Family page
+([#2995](https://github.com/epiphany40223/parishkit/issues/2995)).
 
 ## Colour scheme of Family pages
 

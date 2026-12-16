@@ -4461,6 +4461,34 @@ The campaign editor includes:
     and go with their row when it moves. A placeholder that is not in the
     list is named ("{{ stock }} is not in the list of words above."); a
     label past its limit is marked, never cut short without a word.
+  - **What Families will see**, below the form, shows the options as a
+    Family reads them on its
+    [Financial stewardship page](../parishioner-portal/spec.md#financial-stewardship),
+    in the order and with the words now in the table, saved or not.
+    - The words that fill themselves in show this campaign's own values.
+      **For a household of** One or Two or more, beside the panel's heading,
+      picks "I" or "We". Two or more is chosen at first.
+    - Deleted rows and rows with no full label are left out. With nothing
+      left, it says "There are no options to show."
+    - An option that asks for details shows its details box, with "This box
+      opens when the Family chooses the option."
+    - An option whose full label is refused or unfinished is a note, "Option
+      3 shows here once its full label is fixed.", so its braces are never
+      shown as a Family's words. The label's own check decides, so the panel
+      and the mark at the field agree.
+    - It is for reading only. Nothing in it can be ticked, focused or sent,
+      and the household choice is no change to save. A screen reader meets a
+      region with the panel's name and a plain list; it is not a live region,
+      so typing in the table announces nothing.
+    - It stands under everything the person is using, at every width, because
+      its height follows the options
+      ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)). Inside
+      the campaign wizard that puts it before Save and continue. If a shorter
+      panel would make the browser scroll the page, the panel keeps that much
+      of its old height until the next change.
+    - A locked campaign shows it too.
+    - The Family form stays the one source of its words and look:
+      `test_share_options_preview.py` draws both and fails when they differ.
   - Rejected: full labels in one-line boxes, which hid the end of a default
     label; and a fully read-only page on a locked campaign (#1569, below).
 
