@@ -135,11 +135,15 @@ def test_state_counts_use_the_plain_words_elsewhere():
 def test_test_email_results_use_the_shared_words():
     """Test-email results read like the same result on Sent mail (#678).
 
-    A chosen-Family test is an outbox message, so it uses the outbox labels
-    as they are; setup's test states map to their nearest outbox words, and
-    a Slack test names Slack rather than the mail service.
+    A chosen-Family test is an outbox message, so it uses Sent mail's
+    outcome words as they are (#3227: its badge, not the state's "where");
+    setup's test states map to their nearest outbox words, and a Slack test
+    names Slack rather than the mail service.
     """
-    assert campaign_family_test_views.MESSAGE_LABELS is STATE_LABELS
+    status = campaign_family_test_views._status
+    for state, word in OUTCOMES.items():
+        item = {"state": "prepared", "message_state": state, "behind_unknown": False}
+        assert str(status(item)[1]) == str(word), state
     words = {str(label) for label in STATE_LABELS.values()}
     assert {str(label) for label in setup_mail_views.LABELS.values()} <= words
     assert str(setup_mail_views.LABELS["delivery_unknown"]) == "Not sure it arrived"

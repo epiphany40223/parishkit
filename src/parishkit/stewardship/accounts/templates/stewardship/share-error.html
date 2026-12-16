@@ -1,0 +1,10 @@
+{% comment %}
+One Share options field's reserved error line (share-row.html), as
+file-size-field.html draws it: the server's errors and the page's own live
+checks (ui-v1.js) share the one .errorlist, "<field id>_error", a polite
+live region whose line keeps its height while empty. The invisible copies
+(error_sizes) keep room for the tallest message the page says there.
+``note`` puts "Removed when you save." in the same room, which
+stewardship-options.css shows in place of the errors while the row is marked
+for deletion, so neither moves the rows below.
+{% endcomment %}{% load i18n static %}<div class="field-error-line" role="status"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg>{% for size in field.field.error_sizes %}<span class="field-error-size" aria-hidden="true">{{ size }}</span>{% endfor %}<ul class="errorlist" id="{{ field.auto_id }}_error"{% if not field.errors %} hidden{% endif %}>{% for error in field.errors %}<li>{{ error }}</li>{% empty %}<li></li>{% endfor %}</ul>{% if note %}<span class="share-removed-note">{% translate "Removed when you save." %}</span>{% endif %}</div>

@@ -198,9 +198,10 @@ def test_the_openssl_code_waits_for_all_sixteen_digits(page, component_origin):
     ready(check, hint)
 
 
-def test_a_share_row_ticked_delete_greys_its_fields_in_place(page, component_origin):
-    """Delete greys the row's label, free text and order without moving
-    anything; unticking gives them back; a restored tick greys them again."""
+def test_a_deleted_share_row_greys_its_fields_in_place(page, component_origin):
+    """Delete greys the row's label, details choice and position without
+    moving anything; Undo gives them back; a restored tick of its hidden
+    Delete box greys them again."""
     failures = []
     page.on("pageerror", lambda error: failures.append(str(error)))
     page.goto(component_origin + "/share-settings")
@@ -209,19 +210,21 @@ def test_a_share_row_ticked_delete_greys_its_fields_in_place(page, component_ori
     order = page.locator("#id_options-1-ORDER")
     delete = page.locator("#id_options-1-DELETE")
     after = page.locator("#id_options-2-label")
-    where = (spot(label), spot(after), spot(delete))
-    delete.check()
+    button = page.locator("[data-share-delete]").nth(1)
+    where = (spot(label), spot(after))
+    button.click()
     for control in (label, free, order):
         assert control.is_disabled()
     assert page.locator("#id_options-1-id").is_enabled()
-    assert (spot(label), spot(after), spot(delete)) == where
+    assert (spot(label), spot(after)) == where
     # Other rows are untouched.
     assert after.is_enabled()
-    delete.uncheck()
+    button.click()
     for control in (label, free, order):
         assert control.is_enabled()
     assert label.input_value()
     delete.evaluate("e => { e.checked = true; }")
     page.evaluate(RESTORE)
     assert label.is_disabled()
+    assert button.inner_text().startswith("Undo")
     assert not failures

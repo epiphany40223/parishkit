@@ -28,9 +28,14 @@ from uuid import UUID
 from django.template.loader import render_to_string
 
 from parishkit.stewardship.accounts.admin_editing import summary_errors
-from parishkit.stewardship.accounts.option_editing import option_changes
+from parishkit.stewardship.accounts.option_editing import (
+    label_words,
+    option_changes,
+    preview_words,
+)
 from parishkit.stewardship.accounts.parish_views import TIMEZONE_NOTE, ParishForm
 from parishkit.stewardship.accounts.share_forms import (
+    OPTION_LIMIT,
     ShareOptions,
     default_share_options,
 )
@@ -52,6 +57,12 @@ SHARE_LIVE = "/share-in-place-live"
 # Share options drawn again with Option 2's short label refused as another's
 # (#1569): the server marks both options that have it.
 SHARE_DUPLICATE = "/share-in-place-duplicate"
+# The table editor (#2995) with made-up options, one of them long, open and
+# on a locked campaign; with none at all; and at its 100-option limit.
+SHARE_TABLE = "/share-table"
+SHARE_TABLE_LOCKED = "/share-table-locked"
+SHARE_EMPTY = "/share-table-empty"
+SHARE_FULL = "/share-table-full"
 # The live check's answers (#944), by the end date the browser test types.
 STRANDING = "Some scheduled emails would no longer fit the campaign."
 PASSED = "Choose an end date that has not already passed."
@@ -69,6 +80,30 @@ POSTS = {
     PARISH: (303, PARISH_APPLIED, ""),
     SHARE: (303, SHARE_APPLIED, ""),
 }
+# The sample campaign's commitment period, for the words a label may hold.
+PERIOD = {"financial": {"start": "2055-01-01", "end": "2055-12-31"}}
+TABLE = (
+    (
+        "{{ pronoun }} will have a bank send a check (or this is already set up)",
+        "Bank check",
+    ),
+    (
+        "{{ pronoun }} will use {{ parish_name }}'s online giving. For "
+        "{{ financial_period }} the parish may change the amount, the day or the "
+        "account of a gift that already repeats, so that it matches this pledge, "
+        "and the parish office will telephone before the first changed gift if "
+        "anything about it is unclear.",
+        "Online",
+    ),
+    (
+        "{{ pronoun }} will start to use {{ parish_name }}'s electronic giving",
+        "New e-giving",
+    ),
+    ("A stock gift to {{ parish_name }}", "Stock gift"),
+    ("An IRA distribution sent directly to {{ parish_name }}", "IRA"),
+    ("Offertory envelopes (the parish will have these sent to you)", "Envelopes"),
+    ("Other", "Other"),
+)
 STEPS = ("Make changes", "Review", "Apply")
 VALUES = {
     "name": "Sample Parish",
@@ -91,6 +126,12 @@ def _steps(current):
         }
         for index, label in enumerate(STEPS)
     ]
+
+
+def share_preview_words():
+    """The sample campaign's words, as any page that draws Share options
+    gives them to What Families will see (#2995)."""
+    return preview_words(label_words("Sample Parish", PERIOD))
 
 
 def components(context, admin):
@@ -127,6 +168,16 @@ def components(context, admin):
     refused_parish.is_valid()
 
     options = default_share_options()
+    words = label_words("Sample Parish", PERIOD)
+    table = [
+        {
+            "id": str(UUID(int=2995 + number)),
+            "label": label,
+            "short_label": short,
+            "free_text": short == "Other",
+        }
+        for number, (label, short) in enumerate(TABLE)
+    ]
 
     def share(data=None, previous=None, digest="a" * 64, short_only=False):
         """Share options, its formset bound to ``data`` if given.
@@ -138,7 +189,10 @@ def components(context, admin):
         locked campaign's form (#1569).
         """
         formset = ShareOptions(
-            data, prefix="options", previous=previous or options, short_only=short_only
+            data,
+            prefix="options",
+            previous=options if previous is None else previous,
+            short_only=short_only,
         )
         return (
             "text/html",
@@ -153,6 +207,8 @@ def components(context, admin):
                     },
                     "formset": formset,
                     "short_only": short_only,
+                    "words": words,
+                    "preview_words": share_preview_words(),
                     "base_digest": digest,
                     "page_url": SHARE,
                     "refresh_url": SHARE_SETTLED,
@@ -228,6 +284,19 @@ def components(context, admin):
             ),
         ),
         SHARE: share(),
+        SHARE_TABLE: share(previous=table),
+        SHARE_TABLE_LOCKED: share(previous=table, short_only=True),
+        SHARE_EMPTY: share(previous=[]),
+        SHARE_FULL: share(
+            previous=[
+                {
+                    "id": str(UUID(int=number)),
+                    "label": f"Made-up option {number}",
+                    "free_text": False,
+                }
+                for number in range(1, OPTION_LIMIT + 1)
+            ]
+        ),
         SHARE_LIVE: share(short_only=True),
         SHARE_REVIEW: (
             "text/html",

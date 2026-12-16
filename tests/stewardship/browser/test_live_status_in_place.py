@@ -99,7 +99,7 @@ def test_recent_family_tests_update_themselves(page, component_origin):
     page.goto(component_origin + FAMILY_TESTS_PENDING)
     page.evaluate(MARK)
     assert refresh_controls(page).count() == 0
-    hidden(page.get_by_text("Sending Family tests…"))
+    hidden(page.get_by_text("Sending test emails…"))
     assert page.evaluate(MARKED) == "kept"
     assert page.evaluate("document.activeElement === document.body")
     assert len(reads) == 1

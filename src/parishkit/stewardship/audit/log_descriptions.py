@@ -379,7 +379,8 @@ DESCRIPTIONS = {
     ),
     "admin_cmd_test_families": _(
         "An automation session sent a test of one email for chosen Families "
-        "to the Testing recipient, as the Send to chosen Families page does."
+        "to the Testing recipient, as the Try this email as real Families page "
+        "does."
     ),
     "admin_cmd_system_backup_now": _(
         "An automation session asked the server to take a backup now, as "
@@ -507,8 +508,8 @@ DESCRIPTIONS = {
     ),
     "admin_cmd_export_family_test_names": _(
         "An automation session requested an export of the names behind a "
-        "chosen-Family test review, which the Send to chosen Families page "
-        "shows."
+        "chosen-Family test review, which the Try this email as real Families "
+        "page shows."
     ),
     "admin_cmd_export_exact_create": _(
         "An automation session requested an exact daily export of the latest data."

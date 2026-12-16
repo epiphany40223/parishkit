@@ -194,8 +194,9 @@ def test_structure_fixed_once_live(auth_service, google):
     assert refused.status_code == 409
     refused = refused.content.decode()
     assert "This campaign is locked, so only the short labels can change." in refused
-    # The campaign went live, so Go live leads to its activation.
-    _opened(browser, "go_live", navigation.ALREADY_LIVE, "production_progress")
+    # The campaign went live and waits for its start, so Go live names
+    # Cancel go-live and leads to its activation, where that is (#3226).
+    _opened(browser, "go_live", navigation.CANCEL_GO_LIVE_FIRST, "production_progress")
 
 
 def test_archived_campaign(auth_service, google):

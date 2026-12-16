@@ -7,46 +7,76 @@
 Preview and test email (campaign_mail_views). A converted page (#2773, A5c
 part 3 of #2420): the family look on admin-page.html, which draws the
 heading, the campaign's name on its data line and, inside the campaign
-wizard, the stepper and its action row. The TEST notice is a family
-warning notice, as every Testing and sample notice is (#2999); the
-sample, Send this test email and Recent test results are family panels
-laid out by stewardship-content.css, and the sample (content-sample.html)
-keeps its markup, drawn in the light scheme by stewardship-parts.css as
-the email is read.
+wizard, the stepper and its action row.
+
+Laid out for a campaign leader (#3227): a lead sentence, one information
+notice saying where tests go (D3: a plain notice, not the yellow warning,
+since nothing in it is a caution, UI-R-024), then the two tests as panels
+(D2), then the email itself. "Send a sample test" is the test Go live
+needs; its header badge (D4, UI-R-022) says whether it is Needed to go
+live, Done for go-live, or Doesn't count for go-live (no invitation or
+reminder sends this email), and only in a Testing draft. "Try it as real
+Families" (D1) shows only when this email can be tried that way, and with
+Choose Families to try unavailable, its reason beside it, while that is
+temporarily blocked (D5, UI-R-013, UI-R-014); without it, the sample panel
+loses its number. The sample, last, marks every value filled in for each
+Family (D19, content-sample.html).
 {% endcomment %}
-{% aboutpage "campaign-mail" %}<p>{% translate "The test is a fictional sample with a prominent TEST banner. It does not count as a scheduled email, and its placeholder code and link let nobody sign in." %}</p>
-<p>{% translate "“Accepted” means the mail service took the message, not that it reached the inbox. Check the Testing recipient's inbox to be sure." %}</p>{% endaboutpage %}
+{% aboutpage "campaign-mail" %}<p>{% translate "A sample test is not one of the campaign's scheduled emails: sending it sends no scheduled email and marks none as sent." %}</p>{% endaboutpage %}
 <div class="content-page">
-<div class="notice notice-warning"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><div class="notice-body"><p>{% translate "TEST — a fictional sample, not a real Family's message. You can send it even before the campaign starts. It is sent only to" %} {{ testing_recipient }}.</p></div></div>
-<section class="panel" aria-labelledby="campaign-sample-title"><div class="panel-header"><h2 id="campaign-sample-title">{% translate "Reviewed email sample" %}</h2></div><div class="panel-body">{% include 'stewardship/content-sample.html' %}</div></section>
+<p>{% blocktranslate trimmed %}This is the {{ noun }} Families will get. Read it over below, then send yourself a test.{% endblocktranslate %}</p>
+<div class="notice notice-info" role="note"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-mail"/></svg><div class="notice-body"><p class="notice-title">{% translate "Tests come to you, never to Families" %}</p><p>{% if go_live %}{% blocktranslate trimmed with address=testing_recipient %}While the campaign is in Testing, every email goes to one parish address, the Testing recipient: <strong>{{ address }}</strong>. No Family gets anything until you go live.{% endblocktranslate %}{% else %}{% blocktranslate trimmed with address=testing_recipient %}Every test goes to one parish address, the Testing recipient: <strong>{{ address }}</strong>.{% endblocktranslate %}{% endif %}</p></div></div>
+{% with numbered=families_url %}
+<section class="panel" aria-labelledby="campaign-test-title"><div class="panel-header"><h2 id="campaign-test-title">{% if numbered %}{% translate "1. Send a sample test" %}{% else %}{% translate "Send a sample test" %}{% endif %}</h2>{% comment %}
+  The go-live badge is a region of its own (#3227 D4): Send's answer redraws
+  every region, and the settled test's quiet follow-up lists it in
+  data-in-place-only, so the badge turns to Done for go-live in place.
+{% endcomment %}<span id="campaign-test-go-live" data-in-place-region>{% if go_live == "done" %}<span class="badge badge-success"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-check"/></svg>{% translate "Done for go-live" %}</span>{% elif go_live == "needed" %}<span class="badge badge-warning"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg>{% translate "Needed to go live" %}</span>{% elif go_live == "other" %}<span class="badge badge-neutral"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-minus"/></svg>{% translate "Doesn't count for go-live" %}</span>{% endif %}</span></div>
+<div class="panel-body">
+<p>{% blocktranslate trimmed with address=testing_recipient %}Sends this {{ noun }} to {{ address }}, filled in for a made-up Family. Check that it arrives and looks right. Its Family code and own link are samples and open nothing.{% endblocktranslate %}</p>
+{% if go_live == "other" %}<p class="help">{% translate "Go live needs a sample test of an invitation or reminder, and no invitation or reminder schedule sends this email." %}</p>{% elif go_live %}<p class="help">{% translate "Go live needs one sample test sent after your last change to the campaign's emails or settings." %}</p>{% endif %}
 {% comment %}
-  Send this test email posts in place (ui-v1.js, form[data-in-place], #519):
-  the view redirects back to this page, whose two regions are swapped in
-  without a reload. The first holds the pending and "may have arrived"
-  notices and the form, whose preview is new for every send. The second is
-  Recent test results, named by the form's fragment: its heading takes focus
-  (data-in-place-focus) and "Test email requested." is announced. While a
+  Send sample test posts in place (ui-v1.js, form[data-in-place], #519):
+  the view redirects back to this page, whose regions are swapped in
+  without a reload. This one holds the "may have arrived" notice, the form,
+  whose preview is new for every send, and Send's status line (UI-R-010),
+  which describes Send: when the newest test of this email was requested
+  and how it stands, or, while another test is still sending, that Send
+  waits for it. Nothing is drawn above Send while a test is pending, so
+  Send never moves under the pointer (UI-R-011, #3227 review); the line is
+  reserved, two lines on a phone, so it moves nothing when it fills. The
+  list below is named by the form's fragment: its heading takes focus
+  (data-in-place-focus) and "Sample test requested." is announced. While a
   test is queued or being sent, live-status-v1.js re-reads this page (a
-  passive read that never renews idle time, as Send to chosen Families does)
-  and swaps in the fresh list. The list names the page's address
-  (data-live-url), because live-status-v1.js starts watching a swapped-in
-  list before the redirect's address is in the address bar. Once it settles, the hidden follow-up link
-  (data-live-follow) re-reads only the form's region, quietly, so Send, the
-  acknowledgement and a fresh preview come back from the server while focus
-  stays where it is. In Campaign setup it also re-reads the stepper and its
-  action row (data-in-place-only lists them, #1583): Send's own answer is
-  drawn while the test is still queued, so only the settled re-read can mark
-  the step done and show Continue; without them Continue appeared only
-  after a second Send. Elsewhere the page draws neither, so nothing more is
-  swapped. There is no manual refresh link. A refusal is the
-  view's error page, which draws neither region, so it is shown whole.
-{% endcomment %}<div id="campaign-test-send" data-in-place-region>{% if pending %}<p role="status" id="campaign-test-pending">{% translate "A test is pending. Its result appears below by itself; another test cannot be sent until it settles." %}</p>{% endif %}
-{% if unknown %}<div class="notice notice-warning" role="alert"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><div class="notice-body"><p>{% translate "We are not sure the previous test arrived: it may have. It is not retried automatically. Check the Testing recipient's inbox first; to send another test anyway, check the box below." %}</p></div></div>{% endif %}
-<form method="post" action="#campaign-tests" class="panel content-send-form" data-in-place="campaign-test-send" data-in-place-message="{% translate 'Test email requested.' %}">{% csrf_token %}{{ form.preview_token }}{{ form.preview_token.errors }}{{ form.non_field_errors }}{% if unknown %}<p>{{ form.acknowledge_unknown }}<label for="{{ form.acknowledge_unknown.id_for_label }}">{{ form.acknowledge_unknown.label }}</label>{{ form.acknowledge_unknown.errors }}</p>{% endif %}{% button type="submit" disabled=pending aria-describedby=pending|yesno:"campaign-test-pending,"|default:None %}{% translate "Send this test email" %}{% endbutton %}</form></div>
-<div id="campaign-tests" data-in-place-region><section class="panel" aria-labelledby="campaign-tests-heading"><div class="panel-header"><h2 id="campaign-tests-heading" tabindex="-1" data-in-place-focus>{% translate "Recent test results" %}</h2></div>
-<div class="panel-body" aria-live="polite" data-live-status="campaign-tests"{% if page_url %} data-live-url="{{ page_url }}"{% endif %}{% if pending %} data-live-pending data-live-running{% endif %}><ul class="content-items">{% for item in items %}<li>{{ item.label }} — <time data-local-instant datetime="{{ item.created_at|date:'c' }}">{{ item.created_at|date:'c' }}</time>{% if not item.current %} ({% translate "earlier configuration or template" %}){% endif %}</li>{% empty %}<li>{% translate "No tests have been requested. Select Send this test email to send one." %}</li>{% endfor %}</ul>
-{% if not pending and page_url %}<a hidden data-live-follow data-in-place data-in-place-quiet data-in-place-only="campaign-stepper campaign-step-actions" href="{{ page_url }}#campaign-test-send">{% translate "Show the settled test" %}</a>{% endif %}</div>
-</section></div>
-{% if families_url %}<p><a href="{{ families_url }}">{% translate "Send this email to chosen real Families (Testing recipient only)" %}</a></p>{% endif %}
+  passive read that never renews idle time, as Try this email as real
+  Families does) and swaps in the fresh list. The list names the page's
+  address (data-live-url), because live-status-v1.js starts watching a
+  swapped-in list before the redirect's address is in the address bar.
+  Once it settles, the hidden follow-up link (data-live-follow) re-reads
+  only this region and the go-live badge, quietly, so Send, the
+  acknowledgement, its status line and a fresh preview come back from the
+  server while focus stays where it is. In Campaign setup it also re-reads
+  the stepper and its action row (data-in-place-only lists them, #1583):
+  Send's own answer is drawn while the test is still queued, so only the
+  settled re-read can mark the step done and show Continue; without them
+  Continue appeared only after a second Send. Elsewhere the page draws
+  neither, so nothing more is swapped. There is no manual refresh link. A
+  refusal is the view's error page, which draws no region, so it is shown
+  whole.
+{% endcomment %}<div id="campaign-test-send" data-in-place-region>{% if unknown %}<div class="notice notice-warning" role="alert"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><div class="notice-body"><p>{% translate "We are not sure the previous test arrived: it may have. It is not retried automatically. Check the Testing recipient's inbox first; to send another test anyway, check the box below." %}</p></div></div>{% endif %}
+<form method="post" action="#campaign-tests" class="content-send-form" data-in-place="campaign-test-send" data-in-place-message="{% translate 'Sample test requested.' %}">{% csrf_token %}{{ form.preview_token }}{{ form.preview_token.errors }}{{ form.non_field_errors }}{% if unknown %}<p>{{ form.acknowledge_unknown }}<label for="{{ form.acknowledge_unknown.id_for_label }}">{{ form.acknowledge_unknown.label }}</label>{{ form.acknowledge_unknown.errors }}</p>{% endif %}{% button type="submit" disabled=pending aria-describedby="campaign-test-status" %}{% translate "Send sample test" %}{% endbutton %}<p class="status-line" id="campaign-test-status">{% if pending and latest.state != "queued" and latest.state != "submitting" %}<span>{% translate "A sample test is still sending; send another once it settles." %}</span>{% elif latest %}<span>{% translate "Requested" %}&nbsp;<time data-local-instant datetime="{{ latest.created_at|date:'c' }}">{{ latest.created_at|date:'c' }}</time>: {% if latest.state == "accepted" %}{% translate "delivered to the mail service." %}{% elif latest.state == "queued" or latest.state == "submitting" %}{% translate "still sending." %}{% elif latest.state == "delivery_unknown" %}{% translate "not sure it arrived." %}{% elif latest.state == "not_sent" %}{% translate "failed, not sent." %}{% else %}{% translate "cancelled, not sent." %}{% endif %}</span>{% endif %}</p></form></div>
+<div id="campaign-tests" data-in-place-region><h3 id="campaign-tests-heading" tabindex="-1" data-in-place-focus>{% translate "Sample tests sent" %}</h3>
+<div aria-live="polite" data-live-status="campaign-tests"{% if page_url %} data-live-url="{{ page_url }}"{% endif %}{% if pending %} data-live-pending data-live-running{% endif %}><ul class="content-items" aria-labelledby="campaign-tests-heading">{% for item in items %}<li><time data-local-instant datetime="{{ item.created_at|date:'c' }}">{{ item.created_at|date:'c' }}</time> {% include "stewardship/components/mail-test-badge.html" with state=item.state label=item.label %} {% if item.counts %}{% translate "Counts for go-live." %}{% elif item.why == "changed" %}{% translate "Doesn't count: sent before your last change." %}{% elif item.why == "other" %}{% translate "Doesn't count: no invitation or reminder sends its email." %}{% elif not go_live and not item.current %}{% translate "Sent before your last change, or of another email." %}{% endif %}</li>{% empty %}<li>{% translate "No sample test has been sent yet. Select Send sample test to send one." %}</li>{% endfor %}</ul>
+{% if not pending and page_url %}<a hidden data-live-follow data-in-place data-in-place-quiet data-in-place-only="campaign-test-go-live campaign-stepper campaign-step-actions" href="{{ page_url }}#campaign-test-send">{% translate "Show the settled test" %}</a>{% endif %}</div></div>
+<p class="help">{% blocktranslate trimmed with address=testing_recipient %}Delivered means the mail service took the email. Look in {{ address }}'s inbox to be sure it arrived.{% endblocktranslate %}</p>
+</div></section>
+{% if families_url %}<section class="panel" aria-labelledby="campaign-families-title"><div class="panel-header"><h2 id="campaign-families-title">{% translate "2. Try it as real Families" %}</h2><span class="badge badge-neutral"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-info"/></svg>{% translate "Optional" %}</span></div>
+<div class="panel-body">
+<p>{% blocktranslate trimmed with address=testing_recipient %}Sends up to ten real Families' own {{ nouns }}, with their real sign-in codes and links, to {{ address }}. Open one there and select its link to see the form exactly as that Family will, and fill it in.{% endblocktranslate %}</p>
+<p class="help">{% translate "This does not count for go-live. Answers given while testing are deleted when you go live." %}</p>
+{% if families_reason %}<p>{% button type="button" variant="secondary" aria-disabled=True aria-describedby="campaign-families-unavailable" %}{% translate "Choose Families to try" %}{% endbutton %}</p><p class="status-line" id="campaign-families-unavailable">{{ families_reason }}</p>{% else %}<p>{% button href=families_url variant="secondary" %}{% translate "Choose Families to try" %}{% endbutton %}</p>{% endif %}
+</div></section>{% endif %}
+{% endwith %}
+<section class="panel" aria-labelledby="campaign-sample-title"><div class="panel-header"><h2 id="campaign-sample-title">{% blocktranslate trimmed %}The {{ noun }}, as a made-up Family gets it{% endblocktranslate %}</h2></div><div class="panel-body">{% include 'stewardship/content-sample.html' %}</div></section>
 {% comment %}The page this test was opened from, when the breadcrumb does not already lead there (navigation rules 3 and 5).{% endcomment %}{% if return_link %}<p><a href="{{ return_link.url }}">{% blocktranslate with page=return_link.label %}Return to {{ page }}{% endblocktranslate %}</a></p>{% endif %}
 </div>{% endblock %}

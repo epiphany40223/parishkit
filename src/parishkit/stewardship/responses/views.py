@@ -121,7 +121,10 @@ def submit(request):
         # Separate cookie namespace middleware clears this empty Family store;
         # the independently authenticated Admin cookie remains untouched.
         request.session = import_module(settings.SESSION_ENGINE).SessionStore()
-        return _json({"accepted": True})
+        # The Thank You page names the confirmation email's From only when
+        # one was queued (#3092); the rest of its recap is the tab's own
+        # submitted answers, which this reply need not repeat.
+        return _json({"accepted": True, "confirmation": result.confirmation})
     except (
         *UNAVAILABLE,
         InvalidAnswers,

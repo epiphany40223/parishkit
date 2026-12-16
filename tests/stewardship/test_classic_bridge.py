@@ -353,6 +353,46 @@ def test_one_dark_bridged_value_has_one_light_value():
         assert light_of.setdefault(tokens.hex6(dark[name]), value) == value, name
 
 
+GREYED_CLASSES = {
+    "admin-tip",
+    "is-shown",
+    "is-tapped",
+    "disabled-control",
+    "disabled-control-link",
+}
+
+
+def greyed_rules(css):
+    """The rules of a greyed control and its tip: ``{selectors: body}``."""
+    return {
+        " ".join(found.split()): " ".join(body.split())
+        for found, body in RULE.findall(css)
+        if re.search(r"\.(admin-tip|disabled-control)\b", found)
+    }
+
+
+def test_a_greyed_link_in_the_help_panel_has_the_converted_pages_look():
+    """The guard keeps ui-v1.css's greyed control off the help panel, so the
+    bridge repeats stewardship-parts.css's rules for it, word for word
+    (#3202), in the Stewardship layer, under the classic body's own."""
+    layer = BRIDGE.split("@layer stewardship {")[1].split("\n}")[0]
+    bridged = greyed_rules(layer)
+    assert bridged == greyed_rules(read(STATIC / "stewardship-parts.css"))
+    assert len(bridged) == 5
+    assert class_names(layer) == GREYED_CLASSES
+    # Outside the layer the bridge has no such rule, and in a classic body
+    # ui-v1.css sets every property these do, so none shows through.
+    assert greyed_rules(BRIDGE.replace(layer, "")) == {}
+    classic = greyed_rules(CLASSIC)
+    for selectors, body in bridged.items():
+        assert properties(body) <= properties(classic[selectors]), selectors
+
+
+def properties(body):
+    """The names of the properties a rule's body sets."""
+    return {part.partition(":")[0].strip() for part in body.split(";") if part.strip()}
+
+
 def test_the_bridge_names_no_class_but_the_shared_ones():
     """It restyles no classic component and, outside its guard, no shell
     part."""
@@ -373,6 +413,8 @@ def test_the_bridge_names_no_class_but_the_shared_ones():
         # page (rule 5: UI-R-024's caution, #3100's refusals and failures).
         "notice-body",
         "notice-danger",
+        # A help topic's greyed links and their tips (rule 6, #3202).
+        *GREYED_CLASSES,
     }
 
 

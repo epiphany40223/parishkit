@@ -5,14 +5,13 @@ from datetime import timedelta
 from uuid import uuid4
 
 from django.db import connection
-from django.db.models import Count, Exists, OuterRef, Q
+from django.db.models import Count, Exists, Q
 from django.utils.translation import gettext as _
 
 from parishkit.stewardship.campaigns.credential_models import FamilyCampaign
 from parishkit.stewardship.campaigns.domain import Percentage
 from parishkit.stewardship.campaigns.models import ScheduleRevision
 from parishkit.stewardship.jobs.models import TaskRun
-from parishkit.stewardship.responses.models import Submission
 from parishkit.stewardship.source.refresh_status import (
     full_refresh_status,
     refresh_schedule,
@@ -110,6 +109,7 @@ def summary(actor, configuration, now):
             .first()
         )
         if allows(actor, Capability.CAMPAIGN_REPORT):
+            from parishkit.stewardship.reports.responded import answers, responded
             from parishkit.stewardship.reports.response_dashboard import counted_now
 
             # Home's Responses tiles count the answers that count now
@@ -117,11 +117,7 @@ def summary(actor, configuration, now):
             # is in Testing mode with one, the live ones otherwise, as every
             # report page does. (One small epoch read, in Testing mode only.)
             scope = counted_now(campaign.pk, configuration.mode)
-            answered = Submission.objects.filter(
-                family=OuterRef("pk"),
-                mode=scope.response_mode,
-                rehearsal_epoch_id=scope.rehearsal_epoch_id,
-            )
+            answered = answers(scope)
             # Home's one response population (#1673) is the campaign
             # Families, the rule's ``portal_eligible`` rows: "eligible" and
             # "eligible_responded" (#2331). (The row's ``active`` column is
@@ -140,9 +136,8 @@ def summary(actor, configuration, now):
                     ),
                 ),
                 eligible=Count("id", filter=Q(portal_eligible=True)),
-                eligible_responded=Count(
-                    "id", filter=Q(portal_eligible=True) & Q(Exists(answered))
-                ),
+                # The rule the emails' {{ families_responded }} shares (#3261).
+                eligible_responded=Count("id", filter=responded(scope)),
             )
             result["families"] = counts
             result["family_tiles"] = family_tiles(

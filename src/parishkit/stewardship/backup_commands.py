@@ -18,7 +18,6 @@ import re
 import sys
 from pathlib import Path
 
-from parishkit import __version__
 from parishkit.config import ConfigError
 
 from .backup import MANIFEST, SCHEDULED_LOCK_SECONDS, BackupKeyUnusable
@@ -32,6 +31,7 @@ from .backup_sealing import (
 )
 from .deployment import load_deployment
 from .observability import Event, FailureKind, configure_logging, emit, emit_failure
+from .version import VERSION
 
 # A passphrase file's first line is read from at most this many bytes.
 MAX_PASSPHRASE_FILE = 4096
@@ -101,11 +101,11 @@ def _other_release_hint(source):
         return ""
     if not isinstance(version, str) or not _SAFE_TEXT.fullmatch(version):
         return ""
-    if version == __version__:
+    if version == VERSION:
         return ""
     text = (
         f" This set was taken by release {version}, and a set is opened with"
-        f" that set's own release image, not release {__version__}"
+        f" that set's own release image, not release {VERSION}"
     )
     if isinstance(image, str) and _SAFE_TEXT.fullmatch(image):
         text += f"; use {image}"

@@ -9,9 +9,11 @@ grandfathering rule its check step applies, run with stand-ins for
 commitlint and gh.
 """
 
+import importlib.util
 import json
 import os
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -300,3 +302,187 @@ def test_labels_are_read_again_and_a_lost_read_fails(tmp_path):
     assert result.returncode == 1
     assert len(gh_calls(calls)) == 3
     assert "::warning::Commit messages: GitHub did not return" in result.stdout
+
+
+TITLE_STEP = "Check the pull request's title"
+SPEC_FILE = importlib.util.spec_from_file_location(
+    "ci_release_please", ROOT / "tools" / "ci" / "release_please.py"
+)
+release_please = importlib.util.module_from_spec(SPEC_FILE)
+SPEC_FILE.loader.exec_module(release_please)
+OWN = ["src/parishkit/stewardship/cli.py", "docs/a.md", "tests/test_a.py"]
+
+
+def block(*entries):
+    """A description with a commit override block, as GitHub stores it."""
+    text = "\n\n".join(entries)
+    return f"Why.\n\nBEGIN_COMMIT_OVERRIDE\n{text}\nEND_COMMIT_OVERRIDE\n".replace(
+        "\n", "\r\n"
+    )
+
+
+@pytest.mark.parametrize(
+    ("message", "expected"),
+    [
+        ("feat(stewardship)!: drop PostgreSQL 18", "major"),
+        ("docs!: drop it", "major"),
+        ("fix(ui): a\n\nWhy.\n\nBREAKING CHANGE: needs PostgreSQL 19", "major"),
+        ("fix(ui): a\n\nThis is no BREAKING CHANGE: it only says so.", "patch"),
+        ("feat: a page", "minor"),
+        ("fix(ui): a", "patch"),
+        ("perf: a", "patch"),
+        ("revert: feat: a page", "patch"),
+        ("refactor(stewardship): a", "none"),
+        ("chore(release): release stewardship 1.49.0", "none"),
+        # Old-style commits, as in a grandfathered pull request.
+        ("stewardship: a page", "none"),
+        ("Merge branch 'main'", "none"),
+    ],
+)
+def test_the_rank_is_the_version_change_release_please_makes(message, expected):
+    """Breaking over feat over fix, perf and revert, over everything else."""
+    ranked = release_please.RANKS[release_please.rank(message)]
+    # An old-style "area: text" header has a form Release Please can parse,
+    # but no type that changes a version.
+    assert ranked == expected
+
+
+@pytest.mark.parametrize(
+    ("title", "body", "messages", "error"),
+    [
+        ("fix(sync): a", None, [], None),
+        ("feat: a", "", ["fix: a", "feat: b", "test: c"], None),
+        # Stronger than its commits is fine: it may say more than they do.
+        ("feat: a", "", ["refactor: a"], None),
+        # A commit written before the last release is never read, so a weaker
+        # title would lose its version change.
+        ("fix: a", "", ["test: a", "feat: b"], "'feat: b' gives a minor one"),
+        ("refactor: a", "", ["fix: b"], "gives a patch one"),
+        ("feat: a", "", ["feat!: b"], "gives a major one"),
+        ("docs: a", "", ["fix: b\n\nBREAKING CHANGE: c"], "gives a major one"),
+        # The old-style commits of a grandfathered pull request have no type.
+        ("fix: a", "", ["stewardship: a page", "tests: b"], None),
+        ("stewardship: a page", "", ["stewardship: a page"], "not a commit header"),
+        ("Bump grype from 1 to 2", "", [], "not a commit header"),
+        # Release Please cannot parse "!" in a merge commit's body.
+        ("feat!: a", "Why.", ["feat!: a"], "also needs a BEGIN_COMMIT_OVERRIDE"),
+        ("feat!: a", block("feat!: a", "fix: b"), ["feat!: a"], None),
+        # The block replaces the title and the commits, so it must rank as
+        # high as both.
+        ("fix: a", block("fix: a", "feat: b\n\nWhy b."), ["feat: c"], None),
+        ("feat: a", block("fix: a"), [], "strongest entry gives a patch"),
+        ("feat: a", block("feat: a"), ["feat!: c"], "theirs a major one"),
+        ("feat: a", block("feat: a", "BREAKING CHANGE: c"), ["feat!: c"], None),
+        ("feat: a", block("- feat: a"), [], "must start with a commit header"),
+        ("feat: a", block("oops: a"), [], "'oops: a' is not a commit header"),
+        ("feat: a", block(""), [], "must start with a commit header"),
+        # Release Please takes any mention for the block (#3241).
+        ("feat: a", "A BEGIN_COMMIT_OVERRIDE block.", [], "outside a block"),
+        ("feat: a", "See `BEGIN_COMMIT_OVERRIDE`.\n" + block("feat: a"), [], "outside"),
+        ("feat: a", block("feat: a") + block("fix: a"), [], "outside a block"),
+        ("feat: a", "BEGIN_COMMIT_OVERRIDE\nfeat: a", [], "outside a block"),
+        ("feat: a", "    BEGIN_COMMIT_OVERRIDE\nfeat: a", [], "outside a block"),
+        ("feat: a", "END_COMMIT_OVERRIDE", [], "outside a block"),
+    ],
+)
+def test_a_title_or_its_override_carries_the_strongest_change(
+    title, body, messages, error
+):
+    """What Release Please would read of the pull request alone must give the
+    version its commits earn."""
+    found = release_please.problems(title, body, messages, OWN)
+    if error is None:
+        assert found == []
+    else:
+        assert len(found) == 1 and error in found[0]
+
+
+@pytest.mark.parametrize(
+    ("path", "products"),
+    [
+        ("src/parishkit/stewardship/a.py", None),
+        ("src/parishkit/ui/a.css", "stewardship and sync"),
+        ("src/parishkit/sync/a.py", "stewardship and sync"),
+        ("docs/guides/a.md", None),
+    ],
+)
+def test_a_breaking_change_touches_one_products_files(path, products):
+    """Files, not scopes, decide whose release a change is in, so shared code
+    beside a breaking change would give the other product a major version. A
+    change that breaks nothing may touch both."""
+    body = block("feat(stewardship)!: a")
+    found = release_please.problems("feat(stewardship)!: a", body, [], [*OWN, path])
+    assert bool(found) == bool(products)
+    if products:
+        assert f"here {products}" in found[0]
+    assert release_please.problems("feat: a", "", [], [*OWN, path]) == []
+
+
+@pytest.mark.parametrize("refused", [False, True])
+def test_the_title_step_reads_the_pull_request_as_it_is_now(tmp_path, refused):
+    """In a real test merge commit, with stand-ins for gh and commitlint: the
+    title comes from the API, the commits and files from git, and commitlint
+    judges every header without ever seeing the token."""
+    shutil.copytree(ROOT / "tools/ci", tmp_path / "tools/ci", ignore=_no_modules)
+    configurations = ROOT / ".github/release-please"
+    shutil.copytree(configurations, tmp_path / ".github/release-please")
+    fake = tmp_path / "tools/ci/commitlint/node_modules/.bin/commitlint"
+    fake.parent.mkdir(parents=True)
+    fake.write_text(
+        "#!/bin/sh\n"
+        '[ -z "${GH_TOKEN-}" ] || exit 9\n'
+        "read -r header\n"
+        'echo "judged $header"\n'
+        "grep -q '^Signed-off-by: ' || exit 1\n"
+        f"exit {int(refused)}\n"
+    )
+    fake.chmod(0o755)
+    identity = ["-c", "user.name=T", "-c", "user.email=t@example.org"]
+
+    def git(*args):
+        subprocess.run(
+            ["git", *identity, *args], cwd=tmp_path, check=True, capture_output=True
+        )
+
+    git("init", "-q", "-b", "main")
+    git("commit", "-q", "--allow-empty", "-m", "feat!: main's own")
+    git("checkout", "-q", "-b", "topic")
+    (tmp_path / "a.py").write_text("a\n")
+    git("add", "a.py")
+    git("commit", "-q", "-m", "feat(stewardship): a page\n\nWhy.")
+    git("checkout", "-q", "main")
+    git("merge", "-q", "--no-ff", "-m", "Merge", "topic")
+    check = step(TITLE_STEP)
+    assert "${{" not in check["run"] and "if" not in check
+    outputs = []
+    for title in ("feat(stewardship): a page", "fix(stewardship): a page"):
+        (tmp_path / "answer").write_text(json.dumps({"title": title, "body": None}))
+        stand_in = 'gh() { echo "gh $*" >&2; cat answer; }\n'
+        result = subprocess.run(
+            ["bash", "-eo", "pipefail", "-c", stand_in + check["run"]],
+            cwd=tmp_path,
+            env={
+                **os.environ,
+                **check["env"],
+                "GH_TOKEN": "t",
+                "GH_REPO": "owner/repo",
+                "NUMBER": "7",
+                "RUNNER_TEMP": str(tmp_path),
+            },
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        assert result.stderr == "gh api repos/owner/repo/pulls/7\n"
+        assert f"judged {title}\n" in result.stdout
+        outputs.append((result.returncode, result.stdout))
+    (good, _), (weak, said) = outputs
+    assert (good, weak) == (int(refused), 1)
+    assert "::error::Pull request title: its type gives a patch" in said
+    assert ("commitlint refuses" in said) == refused
+
+
+def _no_modules(_directory, names):
+    """shutil.copytree's ignore: an installed commitlint, left out."""
+    return [name for name in names if name in ("node_modules", "__pycache__")]

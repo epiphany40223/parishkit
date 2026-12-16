@@ -13,8 +13,11 @@ from ..tiers import require
 
 require("PARISHKIT_RUN_SYNC_PROCESS_TESTS")
 
+import dataclasses  # noqa: E402
+import fcntl  # noqa: E402
 import json  # noqa: E402
 import os  # noqa: E402
+import shutil  # noqa: E402
 import signal  # noqa: E402
 import sys  # noqa: E402
 import threading  # noqa: E402
@@ -24,6 +27,7 @@ from pathlib import Path  # noqa: E402
 import pytest  # noqa: E402
 
 from parishkit.sync.host import paths, syscalls  # noqa: E402
+from parishkit.sync.host.host import Host  # noqa: E402
 from parishkit.sync.host.supervise import (  # noqa: E402
     Call,
     Child,
@@ -189,6 +193,134 @@ def test_a_child_gets_only_the_descriptors_its_spawn_names(machine, output):
     # Only the directory ls itself opened to list them, never the two the
     # tool was left.
     assert len(extra) <= 1, read(output)
+
+
+# Quiet calls and calls run through a held descriptor (cosign's checks,
+# task 7.2e). The 30 s and 10 s limits below are the hang guards every
+# Call must have for a real child, not claims about how long one takes.
+# Every held program is a copy of dash, a binary of its own whatever
+# argv[0] says (unlike a multi-call coreutils, which picks its utility
+# by argv[0]); argv[0] is cosign's path, the one name a held call may
+# give (supervise.HELD_PROGRAMS), and only a name: the file held runs.
+
+# Writes 5 MiB, past OUTPUT_LIMIT, to standard output, then a line to
+# standard error.
+LOUD = (
+    "import sys; sys.stdout.buffer.write(bytes(5 << 20)); "
+    "sys.stdout.flush(); sys.stderr.write('said\\n')"
+)
+COSIGN = str(paths.COSIGN)
+DASH = "/usr/bin/dash"
+# dash's arguments that end with 0 (as true does), and those that list
+# its own descriptors, the ones it was given, through ls.
+EXIT_0 = ("-c", "exit 0")
+LIST = ("-c", "ls -l /proc/$$/fd")
+# What takes a held program's name, run by name: a script that ends
+# with 1 whatever its arguments (its interpreter, not argv[0], says what
+# runs it).
+EXIT_1 = "#!/bin/sh\nexit 1\n"
+
+
+def test_a_quiet_calls_file_holds_its_standard_error_alone(machine):
+    # P1: what a quiet call writes to standard output never reaches its
+    # file in /run, so it cannot overflow; without quiet it does.
+    supervisor, reports = machine
+    loud = Call("loud", (sys.executable, "-c", LOUD), 30, 1, quiet=True)
+    result = Host(supervisor).run(loud)
+    assert (result.ended.status, result.ended.overflowed) == (0, False)
+    assert (result.output, reports) == (b"said\n", [])
+    control = Host(supervisor).run(dataclasses.replace(loud, quiet=False))
+    assert control.ended.overflowed
+
+
+def held(path):
+    """``path`` opened read-only and non-inheritable, as the installer
+    holds cosign, at a descriptor above ``syscalls.PROGRAM``."""
+    fd = os.open(path, os.O_RDONLY | os.O_CLOEXEC)
+    try:
+        return fcntl.fcntl(fd, fcntl.F_DUPFD_CLOEXEC, 10)
+    finally:
+        os.close(fd)
+
+
+def listed(text):
+    """``ls -l``'s lines of a descriptor directory, as {fd: target}."""
+    lines = [line.split(" -> ") for line in text.splitlines()[1:]]
+    return {line[0].split()[-1]: line[1] for line in lines}
+
+
+def test_a_call_through_a_held_descriptor_runs_the_file_held(machine, trusted, output):
+    # P2: the file open at the descriptor runs, though another took its
+    # name since; by its name, the other runs. The child gets that one
+    # descriptor more, at 3, and no other.
+    supervisor, _ = machine
+    program = trusted / "prog"
+    shutil.copy2(DASH, program)
+    fd = held(program)
+    try:
+        Path(trusted / "other").write_text(EXIT_1)
+        os.chmod(trusted / "other", 0o755)
+        os.rename(trusted / "other", program)
+        call = Call("prog", (COSIGN, *EXIT_0), 10, 1, program_fd=fd)
+        assert supervisor.run(call).status == 0
+        by_name = Call("prog", (str(program), *EXIT_0), 10, 1)
+        assert supervisor.run(by_name).status == 1
+    finally:
+        os.close(fd)
+    lister = trusted / "dash"
+    shutil.copy2(DASH, lister)
+    fd = held(lister)
+    try:
+        call = Call(
+            "dash", (COSIGN, *LIST), 10, 1, output=output.fileno(), program_fd=fd
+        )
+        assert supervisor.run(call).status == 0, read(output)
+    finally:
+        os.close(fd)
+    # 0, 1, 2, the held file at 3, and at most the directory ls opened
+    # to list them (dash may exec ls in its own place).
+    found = listed(read(output))
+    assert found["3"] == str(lister), read(output)
+    extra = set(found) - {"0", "1", "2", "3"}
+    assert len(extra) <= 1 and all("/fd" in found[fd] for fd in extra), read(output)
+
+
+# A tool whose held descriptor is exactly 3 already, so the spawn copies
+# it onto itself: glibc (2.29 on, its bug 23640) then clears close-on-exec,
+# and the program runs through it with 3 still open. Its own process, so
+# the test process's descriptors are never moved; 3 must be free there,
+# so the open takes it, and nothing of the tool's is overwritten.
+TOOL_HOLDS_ITS_PROGRAM_AT_3 = r"""
+import os, sys, tempfile
+from parishkit.sync.host import paths, supervise, syscalls
+assert not os.path.exists("/proc/self/fd/3"), "descriptor 3 is taken"
+fd = os.open(sys.argv[1], os.O_RDONLY | os.O_CLOEXEC)
+assert fd == syscalls.PROGRAM == 3 and not os.get_inheritable(fd)
+sup = supervise.Supervisor(syscalls.Syscalls(), lambda text: None)
+sup.prepare()
+with tempfile.TemporaryFile() as out:
+    argv = (str(paths.COSIGN), "-c", "ls -l /proc/$$/fd")
+    call = supervise.Call("dash", argv, 10, 1, output=out.fileno(),
+                          program_fd=fd)
+    status = sup.run(call).status
+    out.seek(0)
+    print(status, out.read().decode(), sep="\n", end="")
+"""
+
+
+def test_a_program_held_at_3_already_runs_through_it_left_open(
+    machine, trusted, output
+):
+    # P3: the held descriptor at exactly 3 in the tool, copied onto
+    # itself by the spawn, reaches the child open (not close-on-exec).
+    supervisor, _ = machine
+    lister = trusted / "dash"
+    shutil.copy2(DASH, lister)
+    call = tool(TOOL_HOLDS_ITS_PROGRAM_AT_3, str(lister), output=output.fileno())
+    assert supervisor.run(call).status == 0, read(output)
+    status, _, listing = read(output).partition("\n")
+    assert status == "0", read(output)
+    assert listed(listing)["3"] == str(lister), read(output)
 
 
 # The facts: a child's mask and dispositions (R-PROC-14, R-PROC-18).

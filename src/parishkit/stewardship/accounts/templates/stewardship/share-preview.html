@@ -1,0 +1,30 @@
+{% comment %}
+What Families will see (share-settings.html, #2995): the share options as a
+Family reads them on the Financial stewardship page, in the order and with
+the words now in the table above, saved or not. share-preview-v1.js draws
+them from the form's rows with the templates below; preview_words holds what
+each word stands for, for each household (option_editing.preview_words).
+
+It is a picture of the Family form, not a form. Its boxes are real controls
+so they look the same, but inert (and hidden from assistive technology, for
+tools that do not know inert): they take no focus or click, and they stand
+outside the form, so nothing in them is sent. A screen reader meets a region with its name and a plain list;
+it is no live region, so typing above announces nothing. The household
+choice belongs to the Admin, so it stands in the panel's header, outside
+that region, and is not sent either.
+
+The question, the rows and the details box are family-v1.js's (the share
+group of the Financial page), at the Family pages' size: data-density puts
+comfortable.css on this region alone (UI-V-004). test_share_options_preview.py
+draws both and fails when their words or look differ.
+{% endcomment %}{% load i18n %}<div class="panel share-preview" data-share-preview data-words="{{ preview_words }}">
+<div class="panel-header"><h2 id="share-seen-title">{% translate "What Families will see" %}</h2>
+<div class="share-seen-household"><span id="share-seen-household">{% translate "For a household of" %}</span><div class="segmented" role="group" aria-labelledby="share-seen-household"><button type="button" aria-pressed="false" data-share-household="one">{% translate "One" %}</button><button type="button" aria-pressed="true" data-share-household="many">{% translate "Two or more" %}</button></div></div></div>
+<section class="panel-body" aria-labelledby="share-seen-title" data-share-seen><div class="share-seen" data-density="comfortable">
+<p class="share-seen-question">{% translate "How would you like to share? (choose at least one)" %}</p>
+<ul role="list"></ul>
+<p class="share-seen-note" data-share-seen-none hidden>{% translate "There are no options to show." %}</p>
+</div></section>
+<template data-share-seen-option><li><span class="check"><input type="checkbox" tabindex="-1" aria-hidden="true" inert><span data-share-seen-label></span></span><div data-share-seen-details><span class="label"><span>{% blocktranslate trimmed %}Details for <span data-share-seen-label></span>{% endblocktranslate %}</span></span><textarea class="textarea" rows="3" tabindex="-1" aria-hidden="true" inert></textarea><p class="share-seen-note">{% translate "This box opens when the Family chooses the option." %}</p></div></li></template>
+<template data-share-seen-unfinished><li><p class="share-seen-note"><span>{% blocktranslate trimmed %}Option <span data-share-seen-number></span> shows here once its full label is fixed.{% endblocktranslate %}</span></p></li></template>
+</div>

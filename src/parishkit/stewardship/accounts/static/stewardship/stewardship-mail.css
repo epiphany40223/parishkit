@@ -269,18 +269,44 @@ fieldset.choice-question { margin: 0; padding: 0; border: 0; }
 .report-schedule-preview .table-scroll { margin: 0; }
 .report-schedule-preview .data-table :is(th, td) { overflow-wrap: normal; }
 .report-schedule-preview .bulk-bar { margin: 0 0 var(--s2); }
-/* The Blocks list: each block a row in order, its options and its Move
-   up, Move down and Remove under its name. */
-.report-blocks { margin: 0 0 var(--s4); padding-inline-start: var(--s5); }
-.report-blocks:empty { margin: 0; }
-.report-block { padding: var(--s3) 0; border-bottom: 1px solid var(--border); }
-.report-block:first-child { padding-top: 0; }
-.report-block > p { margin: 0; }
-.report-block > .help { margin-top: var(--s1); }
-.report-block > :is(.field, fieldset) { margin: var(--s3) 0 0; }
-.report-block-label { font-size: var(--text-md); }
-.report-block-actions { display: flex; flex-wrap: wrap; gap: var(--s2); margin: var(--s2) 0 0; }
-.report-block-actions .btn { height: auto; min-height: var(--control-h-sm); font-size: var(--text-sm); }
+/* The Blocks list: one grid for the headings and every row, as Share
+   options' table is: the position with its drag handle (reorder.css), the
+   block's name, help and options, then Remove. Its own width, not the
+   window's, says whether that fits: narrower than 36rem, each row stacks
+   (the last rules here). An empty list draws no headings. */
+.report-block-table { container: report-blocks / inline-size; margin: 0 0 var(--s4); }
+.report-blocks-head, .report-block { display: grid; grid-template-columns: 5.75rem minmax(0, 1fr) auto; column-gap: var(--s4); }
+.report-blocks-head { padding: 0 0 var(--s2); border-bottom: 1px solid var(--border); font-size: var(--text-md); font-weight: 600; }
+.report-blocks-head > :first-child { padding-inline-start: 1.5rem; }
+.report-block-table:not(:has(.report-block)) > .report-blocks-head { display: none; }
+.report-blocks { margin: 0; padding: 0; list-style: none; }
+.report-block { align-items: start; padding: var(--s3) 0; border-bottom: 1px solid var(--border); }
+.report-block-position { display: flex; align-items: center; min-height: var(--control-h); }
+.report-block-position > .select { min-width: 0; padding-inline: var(--s3) var(--s6); }
+.report-block-fixed { color: var(--text-muted); font-size: var(--text-sm); }
+.report-block-body { min-width: 0; }
+/* The name is level with the menu and Remove. */
+.report-block-label { margin: 0; padding-block: calc((var(--control-h) - 1lh) / 2) 0; font-size: var(--text-md); }
+.report-block-body > .help { margin-top: var(--s1); }
+.report-block-body > :is(.field, fieldset) { margin: var(--s3) 0 0; }
+/* The headings label the column; the menu's whole label is for a screen
+   reader (.visually-hidden), and its one word shows where rows stack. */
+.report-block-word { display: none; }
+@container report-blocks (width < 36rem) {
+  .report-blocks-head { display: none; }
+  .report-blocks:has(> .report-block) { border-top: 1px solid var(--border); }
+  .report-block { grid-template-columns: minmax(0, 1fr) auto; row-gap: var(--s2); }
+  .report-block-position { gap: var(--s2); }
+  .report-block-word { display: inline; }
+  .report-block-position > .select { width: 4.5rem; }
+  .report-block-action { grid-row: 1; grid-column: 2; }
+  .report-block-body { grid-column: 1 / -1; }
+  .report-block-label { padding: 0; }
+  /* What was just done wraps in room kept for it, so it moves nothing. */
+  .report-block-table > .status-line { align-items: flex-start; min-height: 2lh; }
+}
+/* On a phone, or a window as narrow, the menu alone moves a row. */
+@media (max-width: 48rem) { .report-block .reorder-handle { display: none; } }
 /* A checkbox before its label: Send only when there is something to
    report, a Charts box, and the review's Send after the campaign ends. */
 .report-editor :is(.choice, #report-charts > div:has(> input)) { display: flex; align-items: flex-start; gap: var(--s2); }

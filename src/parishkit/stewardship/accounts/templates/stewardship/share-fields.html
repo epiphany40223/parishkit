@@ -1,13 +1,25 @@
 {% load i18n static stewardship %}{% comment %}
-Share options' fields (share-settings.html), drawn only on that converted
-page (#2774), so they use the family's markup: the locked campaign's note is
-a family information notice with the lock icon, and each option is a
-section of the form's panel, its legend the section's heading
-(stewardship-options.css). The fields inside are Django's field groups,
-whose markup the review and refusal machinery shares.
-{% endcomment %}{% if short_only %}{# A locked campaign (#1569): only the short labels stay open; the other fields are shown disabled, each with the reason in its tip, and no label can change, so the placeholders are not described. #}<div class="notice notice-info"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-lock"/></svg><div class="notice-body"><p>{% translate "This campaign is locked, so only the short labels can change. Admin tables and charts show them, and Families always see the full label." %}</p></div></div>
-{% else %}<p>{% translate "Edit labels, set their order, or explicitly delete options. The blank last row adds an option. After saving, another blank row is available. Up to 100 options are supported." %}</p>
-<p>{% translate "Labels support parish_name, pronoun, campaign_year, financial_period, financial_start and financial_end placeholders inside double braces. The Family portal chooses This household, I or We from the effective active Member count. Proposed Members count; Members marked deceased or no longer in the household do not." %}</p>
-{% endif %}
-{{ formset.management_form }}{{ formset.non_form_errors }}
-{% for form in formset %}<fieldset class="share-option"><legend>{% translate "Option" %} {{ forloop.counter|number }}</legend>{{ form.as_div }}</fieldset>{% endfor %}
+Share options' table editor (share-settings.html, #2995), drawn only on that
+converted page (#2774). One row an option (share-row.html): its drag handle
+and Position menu, Full label, Short label, Asks for details, and Delete.
+Each column's heading says who reads it. In the markup it is an ordered
+list, because the order has meaning and each field keeps its own label; the
+headings are for the eye (aria-hidden), and the words under them describe
+their column's fields (share_forms.COLUMN_NOTES). stewardship-options.css
+lays it out, stacking each row on a narrow screen, and share-options-v1.js
+moves, adds and removes rows; the family's reorder.js drags them (UI-R-019).
+The script's own words are the list's data attributes.
+
+A locked campaign (short_only, #1569) shows the same rows with only the
+short labels open: the notice says why, and describes every unavailable
+control. No label can change there, so the words that fill themselves in are
+left out.
+{% endcomment %}{% if short_only %}<div class="notice notice-info" id="share-locked-note"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-lock"/></svg><div class="notice-body"><p>{% translate "This campaign is locked, so only the short labels can change. Admin tables and charts show them, and Families always see the full label." %}</p></div></div>
+{% else %}<p class="share-intro">{% translate "How a Family can choose to share its pledge, in the order the Family sees the choices." %}</p>
+<details class="share-words"><summary>{% translate "Words that fill themselves in" %}</summary><p class="help">{% translate "Type a word with its braces in a full label. Families read what it stands for." %}</p><dl>{% for item in words %}<div><dt>{% templatetag openvariable %} {{ item.word }} {% templatetag closevariable %}</dt><dd>{{ item.meaning }}</dd></div>{% endfor %}</dl></details>
+{% endif %}{{ formset.management_form }}{{ formset.non_form_errors }}
+<div class="share-head" aria-hidden="true"><div><strong>{% translate "Position" %}</strong></div><div><strong>{% translate "Full label" %}</strong><span id="share-full-note">{% translate "Families read this on their form." %}</span></div><div><strong>{% translate "Short label" %}</strong><span id="share-short-note">{% translate "For Admin tables and charts. Up to 12 characters." %}</span></div><div><strong>{% translate "Asks for details" %}</strong><span id="share-details-note">{% translate "The Family types a note." %}</span></div><div></div></div>
+<ol class="share-rows" role="list" aria-label="{% translate 'Share options, in order' %}" data-share-rows{% if not short_only %} data-reorder{% endif %} data-limit="{{ formset.max_num }}" data-new-name="{% translate 'new option' %}" data-which="{% translate 'option {number}' %}" data-which-removed="{% translate 'removed option' %}" data-said-moved="{% translate '{name} moved to position {number} of {count}.' %}" data-said-removed="{% translate '{name} will be removed when you save.' %}" data-said-back="{% translate '{name} is back at position {number}.' %}" data-said-gone="{% translate 'The new option is gone.' %}">
+{% for form in formset %}{% include "stewardship/share-row.html" %}{% endfor %}</ol>
+<p class="help share-empty">{% translate "There are no share options. Go live needs at least one." %}</p>
+<div class="share-add">{% if short_only %}{% button type="button" variant="secondary" aria-disabled="true" aria-describedby="share-locked-note" %}<svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-plus"/></svg>{% translate "Add an option" %}{% endbutton %}{% else %}{% button type="button" variant="secondary" data-share-add %}<svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-plus"/></svg>{% translate "Add an option" %}{% endbutton %}<p class="status-line" role="status" data-share-said></p><p class="help" id="share-limit" hidden>{% blocktranslate trimmed with limit=formset.max_num %}A list holds at most {{ limit }} options, and a deleted one counts until you save.{% endblocktranslate %}</p>{% endif %}</div>

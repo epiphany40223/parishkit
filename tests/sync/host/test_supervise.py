@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 
 import pytest
 
-from parishkit.sync.host import supervise
+from parishkit.sync.host import paths, supervise
 from parishkit.sync.host.supervise import (
     BadAnswer,
     Call,
@@ -895,6 +895,10 @@ def test_the_exit_status_without_signals_or_leftovers_is_the_runs_own(supervisor
     assert supervisor.exit_status(4) == 4
 
 
+# A call of the one program a held descriptor may run.
+HELD = (str(paths.COSIGN), "verify")
+
+
 @pytest.mark.parametrize(
     "fields",
     [
@@ -926,6 +930,22 @@ def test_the_exit_status_without_signals_or_leftovers_is_the_runs_own(supervisor
         {"terminal": 1},
         {"terminal": "yes"},
         {"terminal": True, "output": 7},
+        {"quiet": 1},
+        {"quiet": "yes"},
+        # cosign's, so only the guard each names refuses it.
+        {"argv": HELD, "program_fd": 2},
+        {"argv": HELD, "program_fd": -1},
+        {"argv": HELD, "program_fd": True},
+        {"argv": HELD, "program_fd": "5"},
+        {"argv": HELD, "program_fd": 7, "output": 7},
+        {"quiet": True, "terminal": True},
+        {"argv": HELD, "program_fd": 5, "terminal": True},
+        {"quiet": True, "locks": (4,)},
+        {"argv": HELD, "program_fd": 5, "locks": (4,)},
+        # Only cosign runs through a held descriptor: Podman's guards read
+        # argv[0], which then is not what runs (M1).
+        {"program_fd": 5},
+        {"argv": ("/usr/bin/cosign",), "program_fd": 5},
     ],
 )
 def test_a_call_with_bad_fields_is_refused(fields):
@@ -939,6 +959,18 @@ def test_a_good_call_is_accepted():
     good = Call("podman pull", ("/usr/bin/podman",), 5, 2, (("HOME", "/root"),), 7)
     assert (good.env, good.output, good.terminal) == ((("HOME", "/root"),), 7, False)
     assert Call("cosign", ("/usr/bin/cosign",), 5, 2, terminal=True).terminal
+    # Quiet, through a held descriptor (3, the lowest, too), or both.
+    cosign = (str(paths.COSIGN), "verify")
+    assert cosign[:1] == supervise.HELD_PROGRAMS
+    for settings in ({"quiet": True}, {"program_fd": 3}, {"quiet": True, "output": 7}):
+        assert Call("cosign", cosign, 5, 2, **settings)
+    both = Call("cosign", cosign, 5, 2, quiet=True, program_fd=9)
+    assert (both.quiet, both.program_fd, call().quiet, call().program_fd) == (
+        True,
+        9,
+        False,
+        None,
+    )
 
 
 def test_an_unexpected_error_while_following_still_stops_and_reaps(fake, supervisor):

@@ -9,9 +9,11 @@
 //     any letter case), so a user's own address adds that user; any other
 //     valid address becomes an outside address, with the spec's one-line
 //     warning;
-//   - the Blocks list: Add a block, Move up, Move down and Remove act in
-//     place, keep focus on the moved row's control (or the next one) and say
-//     what happened; each row holds its hidden block field, in order;
+//   - the Blocks list: Add a block, each row's Position menu and drag handle
+//     (the family's parishkit/reorder.js, UI-R-019) and Remove act in place,
+//     keep focus on the control used (or the next one) and say what
+//     happened; each row holds its hidden block field, in order, so moving a
+//     row is all that changes what is posted;
 //   - the repeating schedule's Basic choices, which write the Advanced fields
 //     (ParishEditorMode's adapter);
 //   - the live Next sends table, read from the server as the fields change
@@ -138,45 +140,38 @@
   const addButton = form.querySelector("[data-block-add]");
   const help = form.querySelector("[data-block-help]");
   const reason = form.querySelector("[data-block-reason]");
+  const said = form.querySelector("[data-block-said]");
   const templates = document.getElementById("report-block-templates");
   const labelOf = (row) => row.querySelector(".report-block-label")?.textContent.trim() || "";
   const rows = () => [...list.querySelectorAll(":scope > [data-block]")];
-  const announce = (text) => { if (reason) reason.textContent = text; };
-  // Move up on the first row and Move down on the last (or before a block
-  // that stays last) are unavailable, saying why in the row's own line.
+  const announce = (text) => { said.textContent = text; };
+  // The rows that have a Position: all but a block that stays last.
+  const movable = () => rows().filter((row) => !row.hasAttribute("data-reorder-last"));
+  // Each Position menu offers the places its row may take and shows its own.
   const refresh = () => {
-    const all = rows();
-    const movable = all.filter((row) => !row.hasAttribute("data-block-last"));
-    all.forEach((row) => {
-      const at = movable.indexOf(row);
-      const up = row.querySelector("[data-block-up]");
-      const down = row.querySelector("[data-block-down]");
-      const line = row.querySelector("[data-block-reason]");
-      const first = at === 0;
-      const last = at === movable.length - 1;
-      up?.setAttribute("aria-disabled", String(first));
-      down?.setAttribute("aria-disabled", String(last));
-      if (line && !row.hasAttribute("data-block-last")) {
-        line.textContent = first && last ? form.dataset.onlyBlock
-          : first ? form.dataset.firstBlock
-            : last ? form.dataset.lastBlock : "";
+    const places = movable();
+    places.forEach((row, at) => {
+      const menu = row.querySelector("[data-block-position]");
+      while (menu.options.length > places.length) menu.remove(places.length);
+      while (menu.options.length < places.length) {
+        menu.add(new Option(String(menu.options.length + 1)));
       }
+      menu.selectedIndex = at;
     });
     const empty = select.options.length === 0;
     addButton.setAttribute("aria-disabled", String(empty));
     select.disabled = empty;
     if (help) help.textContent = select.selectedOptions[0]?.dataset.help || "";
-    if (empty && reason) reason.textContent = reason.dataset.allIn;
+    reason.textContent = empty ? reason.dataset.allIn : "";
   };
-  const position = (row) => rows().indexOf(row) + 1;
   // Put block ``key``'s row in the list (before a block that stays last)
   // and take it out of Add a block; the row, or null for an unknown key.
   const listBlock = (key) => {
     const source = templates?.content.querySelector(`[data-block="${CSS.escape(key)}"]`);
     if (!source) return null;
     const row = source.cloneNode(true);
-    const stays = rows().find((item) => item.hasAttribute("data-block-last"));
-    if (stays && !row.hasAttribute("data-block-last")) list.insertBefore(row, stays);
+    const stays = rows().find((item) => item.hasAttribute("data-reorder-last"));
+    if (stays && !row.hasAttribute("data-reorder-last")) list.insertBefore(row, stays);
     else list.append(row);
     select.querySelector(`option[value="${CSS.escape(key)}"]`)?.remove();
     return row;
@@ -201,29 +196,37 @@
     announce(fill(form.dataset.added, {name: labelOf(row)}));
   });
   list?.addEventListener("click", (event) => {
-    const button = event.target instanceof Element && event.target.closest("button");
-    const row = button?.closest("[data-block]");
-    if (!row || button.getAttribute("aria-disabled") === "true") return;
-    const name = labelOf(row);
-    if (button.hasAttribute("data-block-remove")) {
-      const next = row.nextElementSibling?.querySelector("[data-block-remove]");
-      unlistBlock(row);
-      refresh();
-      changed(form);
-      (next || select).focus();
-      announce(fill(form.dataset.removed, {name}));
-      return;
-    }
-    const up = button.hasAttribute("data-block-up");
-    const other = up ? row.previousElementSibling : row.nextElementSibling;
-    if (!other || other.hasAttribute("data-block-last")) return;
-    if (up) list.insertBefore(row, other);
-    else list.insertBefore(other, row);
+    const row = event.target.closest("[data-block-remove]")?.closest("[data-block]");
+    if (!row) return;
+    const next = row.nextElementSibling?.querySelector("[data-block-remove]");
+    unlistBlock(row);
+    refresh();
+    changed(form);
+    (next || select).focus();
+    announce(fill(form.dataset.removed, {name: labelOf(row)}));
+  });
+  // A row has moved: renumber the menus, tell the gates and say so once.
+  const moved = (row) => {
     refresh();
     changed(row.querySelector('input[name="block"]'));
-    button.focus();
-    announce(fill(form.dataset.moved, {name, position: position(row), count: rows().length}));
+    const places = movable();
+    announce(fill(form.dataset.moved,
+      {name: labelOf(row), position: places.indexOf(row) + 1, count: places.length}));
+  };
+  list?.addEventListener("change", (event) => {
+    const menu = event.target;
+    if (!menu.matches("[data-block-position]")) return;
+    const row = menu.closest("[data-block]");
+    const others = movable().filter((other) => other !== row);
+    // With no row to stand before, it goes to the end, which the shared
+    // code keeps before a block that stays last.
+    window.ParishKitReorder.move(row, others[menu.selectedIndex] || null);
+    moved(row);
+    // The page moves only if the row went out of view; the menu in use comes
+    // last, since a row with options can be taller than the window.
+    [row, menu].forEach((node) => node.scrollIntoView({block: "nearest", behavior: "instant"}));
   });
+  list?.addEventListener("parishkit:reorder", (event) => moved(event.target));
   if (list && select) refresh();
 
   // ------------------------------------------- Basic and Advanced modes

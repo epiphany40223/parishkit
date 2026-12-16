@@ -9,9 +9,11 @@ import pytest
 from PIL import Image
 
 from ..test_financial_answers import CHECK
+from .keyboard import tab_to_next
 from .test_family_financial import financial_form
 from .test_family_ministry import begin, ministry_form
 from .test_family_response import (
+    answer,
     expect,
     locked,
     member_field,
@@ -514,12 +516,19 @@ def test_review_needs_every_page_even_from_browser_history(
 def test_welcome_page_has_no_duplicate_heading_or_session_deadline(
     page, component_origin
 ):
-    """The welcome text brings its own heading; the session deadline is not shown."""
+    """Welcome text that brings its own heading shows it in place of the
+    page's, then the answer's panel (#3091); the session deadline is not
+    shown."""
     form = paged_form()
     form["content"]["welcome"] = "<h2>Welcome to the renewal</h2><p>Hello.</p>"
     begin(page, component_origin, form, None)
     welcome = page.get_by_role("heading", name="Welcome", exact=True, level=1)
     expect(welcome).to_have_class(re.compile(r"\bvisually-hidden\b"))
+    expect(welcome).to_be_focused()
+    headings = page.locator('[data-page="intro"]').get_by_role("heading")
+    expect(headings).to_have_text(
+        ["Welcome", "Welcome to the renewal", "Attending Mass and prayer services"]
+    )
     expect(page.get_by_text("Session deadline")).to_have_count(0)
     expect(page.locator(".family-submitted")).to_have_count(0)
 
@@ -695,15 +704,18 @@ def test_campaign_banner_and_page_icons(page, component_origin, axe_source, widt
     begin(page, component_origin, form, None)
     intro = page.locator('[data-page="intro"]')
     # The wide banner is for emails only; Welcome shows just its icon, first
-    # (no returning-Family notice here) and above the intro text.
+    # (no returning-Family notice here), above the Welcome heading as on
+    # the other pages, and so above the intro text and the answer (#3091).
     expect(page.locator("img.family-banner")).to_have_count(0)
     icon = intro.locator("img.family-page-icon")
     expect(icon).to_be_visible()
     assert icon.get_attribute("alt") == ""
-    assert icon.evaluate(
-        "i => Boolean(i.compareDocumentPosition(i.parentElement"
-        ".querySelector('.content-block')) & Node.DOCUMENT_POSITION_FOLLOWING)"
-    )
+    for later in ("h1", ".content-block", ".welcome-panel"):
+        assert icon.evaluate(
+            "(i, later) => Boolean(i.compareDocumentPosition(i.parentElement"
+            ".querySelector(later)) & Node.DOCUMENT_POSITION_FOLLOWING)",
+            later,
+        ), later
     assert icon.evaluate("e => e.getBoundingClientRect().width") <= 100
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     page.evaluate(axe_source)
@@ -921,18 +933,31 @@ WELCOME_ORDER = """() => {
     : e.matches('.family-submitted') ? 'notice'
     : e.matches('#family-flow > .fam-context') ? 'family'
     : e.matches('[data-page=intro] img.family-page-icon') ? 'icon'
-    : e.matches('[data-page=intro] h1:not(.visually-hidden)') ? 'welcome' : null;
+    : e.matches('[data-page=intro] h1:not(.visually-hidden)') ? 'welcome'
+    : e.matches('[data-page=intro] .welcome-panel') ? 'answer'
+    : e.matches('[data-page=intro] .content-block') ? 'text' : null;
   return [...document.querySelectorAll('main *')].filter(e => e.getClientRects().length)
     .map(tag).filter(Boolean);
 }"""
 
 
+@pytest.mark.parametrize(
+    ("text", "shown"),
+    [
+        ("", ["welcome"]),
+        ("<p>Welcome, all.</p>", ["welcome", "text"]),
+        ("<h2>Hello</h2><p>Welcome, all.</p>", ["text"]),
+    ],
+    ids=["no-text", "text", "text-with-heading"],
+)
 @pytest.mark.parametrize("testing", [True, False])
 @pytest.mark.parametrize("submitted", [True, False])
 def test_welcome_order_banner_notice_family_icon(
-    page, component_origin, testing, submitted
+    page, component_origin, testing, submitted, text, shown
 ):
-    """#292: Testing banner, last-submitted notice, Family heading, then icon."""
+    """#292: Testing banner, last-submitted notice, Family heading, then
+    icon; then the Welcome heading (unless the parish's text brings its
+    own), that text and the answer (#3091)."""
     from .test_family_response import prepare
 
     page.route(
@@ -941,7 +966,7 @@ def test_welcome_order_banner_notice_family_icon(
     )
     form = paged_form()
     form["testing"] = testing
-    form["content"]["welcome"] = ""
+    form["content"]["welcome"] = text
     form["images"] = {
         "welcome": {"url": "/branding/welcome.png", "width": 256, "height": 256},
     }
@@ -953,7 +978,7 @@ def test_welcome_order_banner_notice_family_icon(
     expected = (
         (["banner"] if testing else [])
         + (["notice"] if submitted else [])
-        + ["family", "icon", "welcome"]
+        + ["family", "icon", *shown, "answer"]
     )
     assert page.evaluate(WELCOME_ORDER) == expected
     # The focused Welcome heading is described by the notice, so screen
@@ -1054,10 +1079,11 @@ def test_button_row_keeps_back_left_action_centered_next_right(
 ):
     """#1933: one three-slot row on every step, so no button ever moves.
 
-    Back is at the bar's left edge, the action (Cancel and sign out, or Submit
-    on Review) centered and Next at the right edge, on every step including the
-    first, where Back is absent, all on one line at every width. A phone shows
-    short labels ("Back · Cancel · Next", "Back · Submit") with 44 px tap
+    Back is at the bar's left edge, the action (Cancel and sign out) centered
+    and Next at the right edge, on every step including the first, where Back
+    is absent, all on one line at every width. On Review, Submit takes Next's
+    slot at the right edge (#3087) and the middle is empty. A phone shows
+    short labels ("Back · Sign out · Next", "Back · Submit") with 44 px tap
     targets, while each button keeps its full label as its accessible name.
     """
     page.set_viewport_size({"width": width, "height": 900})
@@ -1085,14 +1111,14 @@ def test_button_row_keeps_back_left_action_centered_next_right(
         if index == 0:
             expected = ["action", "next"]
         elif index == count:
-            expected = ["back", "action"]
+            expected = ["back", "next"]
         assert slots == expected, (index, row)
         # Full accessible names everywhere; a phone shows only the first word,
         # except Cancel and sign out, which reads "Sign out", as its dialog
         # says (#3089).
         names = {"back": "Back", "action": "Cancel and sign out", "next": "Next"}
         if index == count:
-            names = {"back": "Back to edit", "action": submit}
+            names = {"back": "Back to edit", "next": submit}
         for button in row["buttons"]:
             slot = button["slot"]
             assert button["name"] == names[slot], (index, button)
@@ -1108,8 +1134,10 @@ def test_button_row_keeps_back_left_action_centered_next_right(
                 assert button["right"] == 0, (index, button)
             else:
                 assert abs(button["center"]) <= 1, (index, button)
-            # Nothing moves between steps: each slot keeps its place.
-            across = button["center"] if slot == "action" else button["left"]
+            # Nothing moves between steps: each slot keeps its place, by the
+            # edge it is held to (Review's Submit is wider than Next).
+            across = {"back": "left", "action": "center", "next": "right"}[slot]
+            across = button[across]
             place = (across, button["top"])
             assert seen.setdefault(slot, place) == place, (index, slot, place)
         # One line on every step at every width.
@@ -1129,6 +1157,106 @@ def test_button_row_keeps_back_left_action_centered_next_right(
     expect(cancel).to_have_count(1)
     expect(cancel).to_have_attribute("form", "family-cancel")
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    assert not errors
+
+
+# Review's own Cancel and sign out (#3087): its form, its look, and where it
+# sits against the last Review panel and the bar, with the page scrolled to
+# its end.
+REVIEW_CANCEL = """() => {
+  const form = document.getElementById('family-cancel');
+  const button = form.querySelector('button');
+  const style = getComputedStyle(button), box = button.getBoundingClientRect();
+  const panels = [...document.querySelectorAll('#family-flow .review-panel')];
+  const last = panels.at(-1);
+  const bar = [...document.querySelectorAll('.family-nav')]
+    .find(n => n.checkVisibility()).getBoundingClientRect();
+  return {method: form.method, action: new URL(form.action).pathname,
+    token: Boolean(form.querySelector('[name=csrfmiddlewaretoken]')?.value),
+    type: button.type, border: style.borderTopColor,
+    background: style.backgroundColor,
+    afterPanels: panels.length > 0 && panels.every(panel =>
+      panel.compareDocumentPosition(form) & Node.DOCUMENT_POSITION_FOLLOWING),
+    belowLast: box.top >= last.getBoundingClientRect().bottom,
+    aboveBar: box.bottom <= bar.top,
+    size: [Math.round(box.width), Math.round(box.height)]};
+}"""
+TRANSPARENT = "rgba(0, 0, 0, 0)"
+
+
+@pytest.mark.parametrize(("width", "height"), [(320, 640), (390, 844), (1366, 768)])
+def test_review_keeps_submit_right_and_cancel_quiet_at_the_end(
+    page, component_origin, axe_source, width, height
+):
+    """#3087: Review's Submit sits where Next does, apart from Back.
+
+    Submit takes Next's slot at the bar's right edge, on Next's line, as the
+    primary button does on every page (UI-R-040, Nielsen 4), and Back to edit
+    is well clear of it (UI-A-004: at least the row's two gaps, never the
+    touching buttons a centred Submit gave at 320 px). Cancel and sign out
+    is a quiet link at the end of the Review content, after every panel and
+    clear of the bar, and in focus order before the bar's Back and Submit,
+    as drawn (Stepper button row: the document order is the visual order;
+    WCAG 2.4.3). It is still its form's submit button: pressing it posts the
+    sign-out with the CSRF token, as before. The page is axe-clean.
+    """
+    page.set_viewport_size({"width": width, "height": height})
+    page.emulate_media(color_scheme="light")
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    begin(page, component_origin, paged_form(), None)
+    show(page, page.get_by_label("Annual pledge in dollars")).fill("0")
+    editing = {b["slot"]: b for b in page.evaluate(BUTTON_ROW)["buttons"]}
+    assert review(page)
+    submit = page.get_by_role("button", name="Submit to Sample Parish")
+    expect(submit).to_be_visible()
+    row = page.evaluate(BUTTON_ROW)
+    found = {b["slot"]: b for b in row["buttons"]}
+    assert list(found) == ["back", "next"], row
+    back, submitted = found["back"], found["next"]
+    assert submitted["name"] == "Submit to Sample Parish", row
+    assert back["left"] == 0 and back["top"] == editing["back"]["top"], row
+    assert submitted["right"] == editing["next"]["right"] == 0, (editing, row)
+    assert submitted["top"] == editing["next"]["top"], (editing, row)
+    gap = row["width"] - back["width"] - submitted["width"]
+    assert gap >= 16, row
+    # The page's own Cancel, quiet, last in the content above the bar.
+    cancels = page.get_by_role("button", name="Cancel and sign out")
+    expect(cancels).to_have_count(1)
+    cancel = page.locator("#family-cancel").get_by_role(
+        "button", name="Cancel and sign out"
+    )
+    expect(cancel).to_be_visible()
+    page.evaluate("window.scrollTo(0, 1e6)")
+    place = page.evaluate(REVIEW_CANCEL)
+    assert place["method"] == "post" and place["action"] == "/family/logout"
+    assert place["token"] and place["type"] == "submit", place
+    assert place["border"] == TRANSPARENT and place["background"] == TRANSPARENT
+    assert place["afterPanels"] and place["belowLast"] and place["aboveBar"], place
+    assert min(place["size"]) >= 24, place
+    # Focus goes from the content's end to the bar: Cancel, Back, Submit.
+    cancel.focus()
+    tab_to_next(page)
+    expect(page.get_by_role("button", name="Back to edit")).to_be_focused()
+    tab_to_next(page)
+    expect(submit).to_be_focused()
+    page.evaluate(axe_source)
+    assert page.evaluate(AXE) == []
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    # It still signs out: a POST of the form, with its token.
+    sign_outs = []
+
+    def sign_out(route):
+        """Record the sign-out sent, and answer it."""
+        sign_outs.append((route.request.method, route.request.post_data or ""))
+        route.fulfill(body="Signed out")
+
+    page.route("**/family/logout", sign_out)
+    cancel.click()
+    answer(page)
+    expect(page.locator("body")).to_have_text("Signed out")
+    assert len(sign_outs) == 1
+    assert sign_outs[0][0] == "POST" and "csrfmiddlewaretoken=" in sign_outs[0][1]
     assert not errors
 
 

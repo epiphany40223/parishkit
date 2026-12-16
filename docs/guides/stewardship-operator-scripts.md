@@ -116,90 +116,95 @@ appends it to its own log (`SESSION_DIR/pk-admin.log`, see the
   a run that plainly failed only in them; a cancelled or timed-out run still
   fails (see
   [release evidence](stewardship-test-efficiency.md#release-evidence)).
-- [`tools/stewardship-ops/release.sh`](../../tools/stewardship-ops/release.sh)
-  publishes a release once its version bump has merged. It releases one
-  commit, chosen once: the SHA given with `--commit` (such as
-  `merge-train.sh`'s `RELEASE-COMMIT`), or else main's head as it reads it
-  first. Every check runs against that commit and the tag names exactly it,
-  so main may move on meanwhile. It checks that main's history holds the
-  commit and that the commit's version is the one given, finds the full CI
-  run that `release.yml` will accept as its
-  [release evidence](stewardship-test-efficiency.md#release-evidence) (a
-  `CI (jobs: all)` or `CI (stewardship: all)` run on the same tree, or one
-  differing only in documentation or Sync's own paths, whose Stewardship
-  and shared jobs passed: the run you name, an existing one such as the
-  release train's run or the `Nightly evidence` run on main's head, or, when none passed or is running, one it
-  dispatches on main with all jobs, but only while main is still the
-  release commit; otherwise it refuses and prints the commands below), runs
-  the checks `release.yml` will run on the
-  tagged tree when that run's tree differs (documentation, and the
-  re-check of Sync's changed paths, where only Sync's own failed tests
-  print a `WARNING:` and let the release go ahead), pushes the annotated
-  tag `stewardship-vVERSION` after you type its name (it refuses when that
-  tag, or the old-form `vVERSION`, already exists; see
-  [Versioning and releases](../specs/intro/spec.md#versioning-and-releases);
-  run it from a worktree at the release commit, or for main's head from a
-  checkout of current main: `release.yml` applies the tagged tree's own
-  copy of the evidence rule, and a copy from before 1.24.0 would push an
-  old-form tag that no longer starts `release.yml`),
-  waits for the
-  release run, verifies the image's
-  [build provenance](stewardship-release-image.md#the-pushed-digest-is-smoke-tested-and-attested)
-  with `gh attestation verify` (refusing, with nothing on stdout, if it
-  fails), and prints the published image digest for the
-  [scripted upgrade](stewardship-deployment-runbook.md#scripted-upgrade).
-  Its arguments and output are unchanged by the verification, but it needs
-  a `gh` whose `attestation verify` has `--signer-workflow`, `--source-ref`
-  and `--deny-self-hosted-runners`; it checks that first and refuses an
-  older `gh` before it tags anything. It also refuses a tree that carries a
-  frozen schema file needing an earlier release to have shipped another one
-  (the digest retirement, 0171, needs a previous release with the report
-  email conversion, 0161; the table is in `release_evidence.py`), since such
-  a release could never be deployed. Pushing a release tag needs a human's
-  explicit authorization; running the script is that act.
 
-A release of a chosen commit, such as a train's `RELEASE-COMMIT`, runs from
-a worktree at that commit:
+### Making a release
+
+A Stewardship release is one action: **merge its release pull request**,
+`chore(release): release stewardship X.Y.Z`, once a human has authorized that
+release
+([Versioning and releases](../specs/intro/spec.md#versioning-and-releases)).
+Its changelog is the release notes, so read it first;
+[What Release Please reads](../specs/intro/spec.md#what-release-please-reads)
+says how to correct it. Merge it on GitHub, with a merge commit and all its
+required checks green, or with `release.sh`. Everything else happens by
+itself:
+
+1. Release Please tags the merge commit and drafts the GitHub Release. From
+   here `main` may move on.
+2. `release.yml` checks the tag and the release order, and starts a full CI
+   run on the tag unless a full run already covers the release (the `Nightly
+   evidence` run or a train's, if `main` has gained nothing since but
+   documentation or Sync's own paths).
+3. When that run has passed, it builds the image, pushes it, smoke-tests what
+   it pushed, attests its provenance, and publishes the GitHub Release, whose
+   notes name the digest to deploy.
+
+That takes a few minutes when a run already covers the release, and otherwise
+45 to 75 minutes for the full run, or longer while other CI runs hold the
+runners.
+
+If it fails, normally nothing is published and no installation is offered
+anything. The release run's summary says whether that is so and what to do:
+re-run what failed when the cause was not the code, and otherwise delete the
+draft and the tag and fix forward under the next version number. A release that
+was published stands: never delete it or its tag
+([A release that fails after its tag](../specs/intro/spec.md#versioning-and-releases)).
+
+The pull request is rebuilt within about an hour of `main` moving. To have
+main's newest changes in its changelog sooner, run
+`gh workflow run release-please.yml -f product=stewardship` and wait for its
+checks. Without that, `release.yml` lists them in the release notes itself.
+
+### From a terminal: `release.sh`
+
+[`tools/stewardship-ops/release.sh`](../../tools/stewardship-ops/release.sh)
+is optional. It makes the same merge, after checking what would otherwise be
+found only once the version number was spent, then waits for the release and
+prints the digest:
 
 ```sh
-git fetch origin main
-git worktree add --detach ../parishkit.release <RELEASE-COMMIT>
-cd ../parishkit.release
-tools/stewardship-ops/release.sh --commit <RELEASE-COMMIT> <VERSION>
+tools/stewardship-ops/release.sh X.Y.Z
 ```
 
-Add a run id as a last argument (`... <VERSION> <RUN_ID>`) to name the
-evidence run. When no passing or pending full run covers the commit and
-main is no longer that commit, `release.sh` refuses, since a dispatch on
-main would test another commit, and prints the commands for either way to
-start a run that covers it:
+It asks you to type the tag's name before it merges, and refuses a pull
+request that:
 
-- On a branch at the commit, which always works: push the commit to a
-  branch, dispatch a full run there, and once it appears run `release.sh`
-  again with its id. Keep the branch until the release run has passed.
+- was not built on main's current head by a Release Please run that succeeded
+  there (rebuild it, as above);
+- has not passed every check main's branch rules require, or that GitHub says
+  cannot be merged. It reads both itself, twice, because GitHub lets some
+  logins merge past its own rules;
+- carries another version, or one already tagged;
+- carries a frozen schema file needing an earlier release to have shipped
+  another one (the digest retirement, 0171, needs a previous release with the
+  report email conversion, 0161; the table is in `release_evidence.py`), since
+  such a release could never be deployed;
+- is covered by a full CI run that failed.
 
-  ```sh
-  git push origin <RELEASE-COMMIT>:refs/heads/release-evidence/<VERSION>
-  gh workflow run ci.yml --ref release-evidence/<VERSION> -f jobs=all
-  tools/stewardship-ops/release.sh --commit <RELEASE-COMMIT> <VERSION> <RUN_ID>
-  ```
+It ends by verifying the image's
+[build provenance](stewardship-release-image.md#the-pushed-digest-is-smoke-tested-and-attested)
+with `gh attestation verify` (refusing, with nothing on stdout, if it fails),
+and prints the published image digest for the
+[scripted upgrade](stewardship-deployment-runbook.md#scripted-upgrade). (After
+a merge on GitHub, whoever deploys runs that command, as the runbook says.) It
+needs a `gh` whose `attestation verify` has
+`--signer-workflow`, `--source-ref` and `--deny-self-hosted-runners`, and
+checks that first. Once it has merged it cannot be run again for that release:
+follow the release run with `ci-watch.sh`, and take the digest from the GitHub
+Release.
 
-- On main, when main has moved past the commit only in docs-safe paths or
-  Sync's own, so that
-  `tools/stewardship-ops/release_evidence.py covers --evidence <main's head> --commit <RELEASE-COMMIT>`
-  exits 0: a full Stewardship run on main. The `Nightly evidence` run
-  dispatches one by itself; to have it now, run
-  `gh workflow run ci.yml --ref main -f jobs=all -f product=stewardship`
-  (Stewardship only, so a run covering Sync on main stays Sync's evidence),
-  then pass that run's id the same way. Its tree covers the commit, so
-  `release.sh` accepts it.
+### A major version, or one with manual prerequisites
 
-Whenever the evidence run's tree differs from the release commit (a train
-that ended `TREE-COVERED`, or the run on main above), `release.sh` runs the
-documentation checks and the re-check on the commit before it tags. They
-need `STEWARDSHIP_PYTHON` to be a development environment
-(`requirements.txt` installed) and take longer (the re-check's limit is 75
-minutes), so allow for them in the maintenance window.
+Test it before the merge, because its failure would cost more than a number.
+Rebuild the pull request, merge nothing else to main until it is released,
+start a full run on main, and give its id to `release.sh`, which waits for it
+and merges only once it has passed. `release.sh` refuses a major version
+without `--test-first`:
+
+```sh
+gh workflow run ci.yml --ref main -f jobs=all -f product=stewardship
+tools/stewardship-ops/release.sh --test-first X.Y.Z RUN_ID
+```
 
 ## Upgrades
 

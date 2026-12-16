@@ -76,6 +76,9 @@ def test_page_content_apply_sanitizes_samples_and_replays(auth_service, google):
         ),
     )
     assert b"Hi Sample<" in response.content and b"steal()" not in response.content
+    # The review says once what its highlighted sample values are (#3227 D19).
+    assert response.content.count(b'class="help content-sample-legend"') == 1
+    assert b"text is filled in for each Family; here it shows" in response.content
     proposal = token(response)
     accepted = post(browser, path, {"action": "confirm", "preview": proposal})
     apply(store, accepted)
@@ -507,7 +510,7 @@ def test_empty_content_editor_can_start_from_the_default(auth_service, google):
     assert b"Start from the default text" in empty.content
     started = browser.get(path + "?start=default")
     assert started.status_code == 200
-    assert b"Personal prayer" in started.content
+    assert b"Spend time in personal prayer" in started.content
     assert b"Start from the default text" not in started.content
     # The form posts to the clean path; a POST accepts no query string. The
     # tag's other attributes may come in any order.
@@ -543,7 +546,7 @@ def test_configured_content_editor_can_reset_to_the_default(auth_service, google
     requests = ConfigurationChangeRequest.objects.count()
     reset = browser.get(path + "?start=default")
     assert reset.status_code == 200
-    assert b"Personal prayer" in reset.content
+    assert b"Spend time in personal prayer" in reset.content
     assert b"will replace the current text" in reset.content
     assert b"Reset to the default text" not in reset.content
     # The default filled in can be previewed as shown.

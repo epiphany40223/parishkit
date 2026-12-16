@@ -81,7 +81,7 @@ def test_page_data_starts_on_a_laptop_screen(page, component_origin, path):
 # readiness later), each with the caution or data line that must stay
 # visible while its help is closed.
 CONVERTED_PAGES = {
-    "/campaign-mail": "It is sent only to",
+    "/campaign-mail": "goes to one parish address, the Testing recipient",
     "/live-family-tests-later": "never to the Family",
     "/presence": "Families with the Family form open",
     "/source-refresh": "Refresh now",

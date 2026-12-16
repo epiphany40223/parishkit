@@ -28,7 +28,7 @@
 {% url 'admin:system_health' as apply_url %}{% reviewapply id="debug-off-review-apply" url=apply_url action="debug_off_confirm" confirm="privileged" %}<input type="hidden" name="key" value="{{ preview.key }}" data-review-preview>{% endreviewapply %}
 </div>{% endwith %}
 {% elif debug_off.requested %}<p hidden data-pk-outcome="saved">{% translate "Debug logging turned off." %}</p>{% include 'stewardship/system-health-debug-off.html' %}
-{% else %}<div data-review-refusal>{% if debug_off.refused == "signed_out" %}{% translate "Nothing was changed." as signed_out_outcome %}{% include 'stewardship/components/signed-out-refusal.html' with marker="debug-off-refused" outcome=signed_out_outcome %}
+{% else %}<div data-review-refusal>{% if debug_off.refused == "signed_out" %}{% translate "Nothing was changed." as signed_out_outcome %}{% include 'stewardship/components/signed-out-refusal.html' with marker="debug-off-refused" outcome=signed_out_outcome in_dialog=True %}
 {% elif debug_off.refused == "busy" %}<p data-debug-off-refused="busy">{% translate "Debug logging has already been turned off, so nothing was changed. The line under Turn off debug logging says who did it and when." %}</p>
 {% elif debug_off.refused == "denied" %}<p data-debug-off-refused="denied">{% translate "The server refused to turn off debug logging, so nothing was changed. System logs record why; ask the server operator to check the database grants." %}</p>
 {% else %}<p data-debug-off-refused="invalid">{% if debug_off.refusal_text %}{{ debug_off.refusal_text }}{% else %}{% translate "That request could not be read. Nothing was changed; try again." %}{% endif %}</p>{% endif %}</div>{% endif %}

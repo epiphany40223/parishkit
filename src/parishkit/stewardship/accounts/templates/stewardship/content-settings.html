@@ -41,7 +41,8 @@ back focuses data-direct-focus: the page's row, or the email's mail type
 heading).
 {% endcomment %}{% with admin_chrome.campaign_wizard.direct as direct %}
 {% aboutpage "content-editor" %}<p>{% translate "Use a placeholder name inside double braces. Only these names are supported:" %} {% for name in placeholders %}<code>{{ name }}</code>{% if not forloop.last %}, {% endif %}{% endfor %}.</p>
-{% include 'stewardship/placeholder-names.html' %}
+{% include 'stewardship/placeholder-names.html' %}{% if "families_responded" in placeholders %}
+<p>{% blocktranslate trimmed %}<code>families_responded</code> is how many campaign Families had responded at this email's scheduled time, or when its first email was planned if that is later, for example 212. Every Family gets the same number, even after mail is paused and resumed. It can be 0 or 1, so write it to read well with any number, for example “Families who have already responded: 212”.{% endblocktranslate %}</p>{% endif %}
 <p>{% translate "To link a file from the parish's hosted files, use its placeholder, for example" %} <code>{% templatetag openvariable %} file.ministry-guide {% templatetag closevariable %}</code>, {% translate "and copy the placeholder from" %} <a href="{% url 'admin:hosted_files' %}">{% translate "Hosted files" %}</a>.</p>
 {% if direct %}<p>{% translate "No email is sent by this editor. Preview and test email shows an email filled in with fictional sample data." %}</p>{% else %}<p>{% translate "Preview uses fictional sample data and nonfunctional sample links. No email is sent by this editor." %}</p>{% endif %}{% endaboutpage %}
 <div class="content-page">

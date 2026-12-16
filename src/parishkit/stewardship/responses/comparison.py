@@ -4,7 +4,8 @@ This is comparison, not answer validation or display formatting. Callers retain
 the original display value and separately validate the owning field's required,
 range and availability rules. In particular, unavailable upstream data must not
 be passed as a fabricated blank. Only an explicitly available value is compared.
-The version is part of the trusted form dependency projection.
+The version is part of the Family form's definition: raise it with any change
+to these rules, and a form already open reloads (#3265).
 """
 
 import re

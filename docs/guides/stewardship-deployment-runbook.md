@@ -16,8 +16,11 @@ delivery pauses and unknown deliveries during the campaign are the
 [backup runbook](stewardship-backup-runbook.md).
 
 Nothing here authorizes a release, a deployment or a Production activation by
-itself. The human pushes release tags, installs on the production host and
-approves the launch at the pre-launch gate.
+itself. A human authorizes each release before its release pull request is
+merged
+([Versioning and releases](../specs/intro/spec.md#versioning-and-releases)),
+installs on the production host, and approves the launch at the pre-launch
+gate.
 
 ## Before you start
 
@@ -358,10 +361,10 @@ Families by email without mailing the whole parish:
    dates, so no scheduled invitation is due yet. Those reports, like every
    scheduled email, wait for the start.
 2. On the campaign's content page, open the Family email's test page and
-   choose **Send this email to chosen real Families (Testing recipient
-   only)**. Enter up to ten Family DUIDs, choose
-   **Check these Families**, review each Family's status and
-   choose **Send 3 Family tests** (the button counts the
+   choose **Choose Families to try**, in its **Try it as real Families**
+   panel. Add up to ten Families with **Add a Family** (by name, envelope
+   number, street or Family DUID); each shows Ready once checked. Then
+   choose **Send 3 test emails** (the button counts the
    Families). If the page says the rehearsal has not started yet, wait for
    the scheduler's next pass; if it says the Family links are not made yet,
    run a full ParishSoft refresh.
@@ -1071,8 +1074,12 @@ among the things the upgrade check itself verifies. It does install the
 it runs, since that step is safe to repeat.
 
 The [operator helper scripts](stewardship-operator-scripts.md) cover the
-steps around it: `tools/stewardship-ops/release.sh` publishes a release
-and prints the digest to pass as `STEWARDSHIP_IMAGE`, and
+steps around it: `tools/stewardship-ops/release.sh` makes a release, by
+merging its release pull request, which is then tested in full before it is
+published, and prints the digest to pass as `STEWARDSHIP_IMAGE`. (Merging it
+on GitHub does as much; the release's notes then name the digest.) A release
+that fails its tests stays a draft, which no upgrade is ever offered
+([making a release](stewardship-operator-scripts.md#releases)).
 `tools/stewardship-ops/predeploy-check.sh` is a read-only look, just
 before running the upgrade, for background work it would interrupt and
 Families who are active.

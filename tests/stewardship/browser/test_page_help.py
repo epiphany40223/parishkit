@@ -11,7 +11,9 @@ failed page's Help control to give focus back to. At 320 px it is a
 full-width sheet and at 1366 px it floats; in both schemes the page with the
 panel open is free of
 WCAG 2.2 AA violations. The panel's own behaviour is the shared
-component's (test_help_panel_component).
+component's (test_help_panel_component). A topic's link to a page the menu
+greys out is the greyed control there too, with its tip, on both bases
+(#3202).
 """
 
 from urllib.parse import urlsplit
@@ -31,6 +33,7 @@ from .page_help_components import (
     CLASSIC,
     CONVERTED,
     ERROR,
+    GREYED,
     REVIEW,
     REVIEW_WITHOUT,
     TOPICS,
@@ -40,7 +43,14 @@ from .pledges_components import HELP_PAGE as PLEDGES_HELP
 from .response_dashboard_components import HELP_PAGE as DASHBOARD_HELP
 from .review_wizard_components import HELP_HOME_PATH, HELP_START_PATH
 from .timeline_components import HELP_PAGE as TIMELINE_HELP
-from .waits import eventually, focused, has_attribute, hidden, visible
+from .waits import (
+    eventually,
+    focused,
+    has_attribute,
+    has_class,
+    hidden,
+    visible,
+)
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -289,6 +299,232 @@ def test_an_error_page_keeps_the_failed_pages_help(page, component_origin, reads
     hidden(panel)
     focused(control)
     has_attribute(control, "aria-expanded", "false")
+
+
+REASON = "ParishSoft data has not been downloaded yet"
+GREYED_PATHS = list(GREYED.values())
+# What draws a greyed control and its tip, to compare the two bases.
+LOOK = """(link) => {
+    const of = (each, ...names) => names.map(
+        (name) => getComputedStyle(each).getPropertyValue(name));
+    const tip = document.getElementById(link.getAttribute('aria-describedby'));
+    return [
+        of(link, 'color', 'text-decoration-line', 'cursor', 'font-size'),
+        of(link.parentElement, 'display', 'position'),
+        of(tip, 'display', 'position', 'z-index', 'max-width', 'padding',
+            'border-radius', 'border-top-width', 'background-color', 'color',
+            'font-size', 'line-height', 'box-shadow'),
+    ];
+}"""
+
+
+# Where each part of the panel's topic is, tips apart.
+TOPIC_PLACES = """() => [...document.querySelectorAll(
+    '[data-help-topic] *:not(.admin-tip)')].map((each) => {
+    const box = each.getBoundingClientRect();
+    return [each.tagName, box.left, box.top, box.width, box.height];
+})"""
+
+
+def greyed_link(page, panel):
+    """The greyed Ministries link in the panel's topic, and its tip, hidden
+    until the link is used."""
+    link = panel.get_by_role("link", name="Ministries", exact=True)
+    link.scroll_into_view_if_needed()
+    tip_id = link.get_attribute("aria-describedby")
+    assert tip_id == "help-users-link-ministries-1-tip"
+    assert link.get_attribute("href") is None
+    has_attribute(link, "aria-disabled", "true")
+    tip = page.locator(f"#{tip_id}")
+    assert tip.count() == 1
+    assert tip.text_content() == REASON
+    hidden(tip)
+    return link, tip
+
+
+def in_view(page, tip, *, tapped=False):
+    """The shown tip is wholly in the window, clear of the scrollbar's
+    reserved gutter, where it would be cut off, and nothing is drawn over it
+    (a tapped tip lets the pointer through, so only its place is checked)."""
+    box = tip.bounding_box()
+    size = page.viewport_size
+    right = page.evaluate(
+        "Math.min(document.documentElement.clientWidth,"
+        " document.documentElement.offsetWidth)"
+    )
+    assert box["x"] >= 0 and box["x"] + box["width"] <= right
+    assert box["y"] >= 0 and box["y"] + box["height"] <= size["height"]
+    assert tapped or tip.evaluate(
+        "(tip) => { const box = tip.getBoundingClientRect();"
+        " return tip.contains(document.elementFromPoint("
+        "box.left + box.width / 2, box.top + box.height / 2)); }"
+    )
+
+
+@pytest.mark.parametrize("path", GREYED_PATHS)
+def test_a_greyed_link_in_the_panel_shows_its_tip_and_escape_hides_it(
+    page, component_origin, reads, path
+):
+    """Hover and focus show the menu's reason. Escape hides the tip alone
+    and leaves focus and the panel; the next Escape closes the panel. The
+    tip goes first because it is over the panel (WCAG 1.4.13)."""
+    page.set_viewport_size({"width": 1366, "height": 800})
+    control, panel = opened(page, component_origin + path)
+    link, tip = greyed_link(page, panel)
+    link.hover(force=True)
+    visible(tip)
+    in_view(page, tip)
+    # Focus is still on the panel's heading, where opening it put it.
+    focused(page.locator("#help-panel-heading"))
+    page.keyboard.press("Escape")
+    hidden(tip)
+    visible(panel)
+    focused(page.locator("#help-panel-heading"))
+    page.mouse.move(5, 5)
+    link.focus()
+    visible(tip)
+    in_view(page, tip)
+    page.keyboard.press("Escape")
+    hidden(tip)
+    visible(panel)
+    focused(link)
+    # Choosing it goes nowhere and only shows the reason.
+    page.keyboard.press("Enter")
+    link.click(force=True)
+    visible(tip)
+    assert page.url.endswith(path)
+    assert len(reads) == 1
+    page.keyboard.press("Escape")
+    hidden(tip)
+    visible(panel)
+    page.keyboard.press("Escape")
+    hidden(panel)
+    focused(control)
+
+
+@pytest.mark.parametrize("path", GREYED_PATHS)
+def test_a_greyed_links_tip_moves_nothing(page, component_origin, reads, path):
+    """The topic comes with its links greyed, so nothing in the panel moves
+    once it is drawn, and the tip, beside its link, moves nothing either."""
+    page.set_viewport_size({"width": 1366, "height": 800})
+    _control, panel = opened(page, component_origin + path)
+    link, tip = greyed_link(page, panel)
+    before = page.evaluate(TOPIC_PLACES)
+    assert len(before) > 10
+    link.hover(force=True)
+    visible(tip)
+    assert page.evaluate(TOPIC_PLACES) == before
+    # Placed by its link: right of it, or just above or below it.
+    at, words = tip.bounding_box(), link.bounding_box()
+    across = at["x"] - (words["x"] + words["width"])
+    over = words["y"] - (at["y"] + at["height"])
+    under = at["y"] - (words["y"] + words["height"])
+    assert any(0 <= gap <= 12 for gap in (across, over, under))
+
+
+@pytest.mark.parametrize("path", GREYED_PATHS)
+def test_escape_hides_the_pages_own_tip_before_the_panel(
+    page, component_origin, reads, path
+):
+    """The page's own greyed link, beside the open panel, has the same
+    order: its tip, then the panel, with focus left on the link."""
+    page.set_viewport_size({"width": 1366, "height": 800})
+    _control, panel = opened(page, component_origin + path)
+    link = page.locator("#own-links").get_by_role("link", name="Ministries")
+    tip = page.locator("#ministries-link-tip")
+    # The link ends just left of the panel, where "beside" would put its tip
+    # under the panel (#3202): the tip is placed clear of it instead, so its
+    # reason can be read and the Escape that hides it is not spent unseen.
+    edge = panel.bounding_box()["x"]
+    link.evaluate(
+        "(link, edge) => { link.style.position = 'fixed';"
+        " link.style.top = '300px';"
+        " link.style.left = `${edge - link.offsetWidth - 4}px`; }",
+        edge,
+    )
+    link.focus()
+    visible(tip)
+    in_view(page, tip)
+    assert tip.bounding_box()["x"] + tip.bounding_box()["width"] <= edge
+    page.keyboard.press("Escape")
+    hidden(tip)
+    visible(panel)
+    page.keyboard.press("Escape")
+    hidden(panel)
+    focused(link)
+
+
+@pytest.mark.parametrize("path", GREYED_PATHS)
+def test_a_tap_shows_a_greyed_links_tip_in_the_sheet(
+    browser_engine, component_origin, path
+):
+    """On a phone the panel is a sheet: a tap shows the tip, whole and over
+    the sheet, and a tap elsewhere hides it and leaves the sheet open; so
+    does Escape."""
+    context = browser_engine.new_context(
+        has_touch=True, viewport={"width": 390, "height": 844}
+    )
+    try:
+        page = context.new_page()
+        serve_topics(page, [])
+        _control, panel = opened(page, component_origin + path)
+        link, tip = greyed_link(page, panel)
+        link.tap(force=True)
+        visible(tip)
+        has_class(tip, "is-tapped")
+        in_view(page, tip, tapped=True)
+        assert page.url.endswith(path)
+        panel.get_by_role("heading", level=2).tap()
+        hidden(tip)
+        visible(panel)
+        link.tap(force=True)
+        visible(tip)
+        page.keyboard.press("Escape")
+        hidden(tip)
+        visible(panel)
+    finally:
+        context.close()
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_a_greyed_link_looks_the_same_in_the_panel_on_both_bases(
+    page, component_origin, reads, scheme
+):
+    """A classic page's panel draws the greyed link and its tip as a
+    converted page's does (the bridge's rule 6)."""
+    page.emulate_media(color_scheme=scheme)
+    page.set_viewport_size({"width": 1366, "height": 800})
+    looks = []
+    for path in GREYED_PATHS:
+        _control, panel = opened(page, component_origin + path)
+        link, tip = greyed_link(page, panel)
+        link.focus()
+        visible(tip)
+        looks.append(link.evaluate(LOOK))
+        # Closed, so the next page does not open it again.
+        panel.get_by_role("button", name="Close help").click()
+        hidden(panel)
+    assert looks[0] == looks[1]
+
+
+@pytest.mark.parametrize("path", GREYED_PATHS)
+@pytest.mark.parametrize("width", [320, 1366])
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_the_panel_with_a_greyed_links_tip_is_accessible(
+    page, component_origin, reads, axe_source, path, width, scheme
+):
+    """Beside the page's own greyed link, with the topic's tip shown, the
+    page passes axe and does not scroll sideways."""
+    page.emulate_media(color_scheme=scheme)
+    page.set_viewport_size({"width": width, "height": 800})
+    _control, panel = opened(page, component_origin + path)
+    link, tip = greyed_link(page, panel)
+    link.focus()
+    visible(tip)
+    in_view(page, tip)
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.evaluate(axe_source)
+    assert page.evaluate(AXE) == []
 
 
 @pytest.mark.parametrize("path", [*PAGES, REVIEW])

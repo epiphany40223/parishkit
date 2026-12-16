@@ -1,0 +1,11 @@
+{% load i18n %}{% comment %}
+  What the marks in a marked sample mean (#3227 D19), one sentence per kind
+  of mark the sample holds, so every sentence is true for what is shown
+  (content_forms._mark_groups): ``marks`` holds "family" (values filled in
+  for each Family), "address" or "sample_address" (the sign-in address,
+  this site's own or a made-up one) and "parish" (a parish contact detail
+  that is a sample because it is not set). ``email`` is whether the sample
+  is an email (it has a subject), which is filled in "when it is sent".
+  Drawn above the subject by content-sample.html, or once above both of
+  the editor review's samples (content-review.html).
+{% endcomment %}<p class="help content-sample-legend">{% if "family" in marks %}{% if email %}{% blocktranslate trimmed %}<mark>Highlighted</mark> text is filled in for each Family when the email is sent; here it shows made-up sample values.{% endblocktranslate %}{% else %}{% blocktranslate trimmed %}<mark>Highlighted</mark> text is filled in for each Family; here it shows made-up sample values.{% endblocktranslate %}{% endif %}{% endif %}{% if "address" in marks %} {% blocktranslate trimmed %}The <mark>highlighted</mark> sign-in address is your site's own, the same for every Family.{% endblocktranslate %}{% elif "sample_address" in marks %} {% blocktranslate trimmed %}The <mark>highlighted</mark> sign-in address is a made-up sample, since this site's address is not set.{% endblocktranslate %}{% endif %}{% if "parish" in marks %} {% url "admin:parish_settings" as parish_url %}{% blocktranslate trimmed %}<mark>Highlighted</mark> parish contact details are made-up samples until you set them in <a href="{{ parish_url }}">Parish settings</a>.{% endblocktranslate %}{% endif %}</p>

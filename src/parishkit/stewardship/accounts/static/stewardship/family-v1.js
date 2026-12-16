@@ -9,7 +9,8 @@
   const csrf = cancel.querySelector('[name="csrfmiddlewaretoken"]').value;
   // The page's own Cancel and sign out button, below the flow. While an
   // editing page shows, the button row carries Cancel in its middle slot
-  // instead (cancelSlot), so this one is hidden then (#1933).
+  // instead (cancelSlot), so this one is hidden then (#1933). Review shows
+  // it as a quiet link at the end of its content (#3087).
   const cancelButton = cancel.querySelector("button");
   // The button row's home: main's last child, after the flow, so the row
   // stays along the bottom of the screen on every page (#2063,
@@ -212,7 +213,8 @@
     });
   }
   function block(slot, parent) {
-    if (!form.content[slot]) return;
+    // Draw the parish's text for one slot; returns it, or null without any.
+    if (!form.content[slot]) return null;
     const element = node("div", null, parent, {class: "content-block"});
     // Only the owning server's render_template output is HTML. Every answer,
     // label and error elsewhere in this file is assigned through textContent.
@@ -232,6 +234,17 @@
       link.target = "_blank";
       link.rel = "noopener noreferrer";
     });
+    return element;
+  }
+  function opensWithHeading(element) {
+    // Whether parish text (block) starts with a heading of its own. A
+    // picture or an empty line above the heading doesn't count as words.
+    const heading = [...element.querySelectorAll("h2, h3, h4, h5, h6")].find((found) => found.textContent.trim());
+    if (!heading) return false;
+    const before = document.createRange();
+    before.setStart(element, 0);
+    before.setEndBefore(heading);
+    return !before.toString().trim();
   }
   function demoteHeadings(element) {
     // Parish-written content is drawn under the page's own h1 (#2648), so
@@ -1376,20 +1389,26 @@
       // on screen while the facts above it redraw and the details below it
       // close; the form keeps its height until the next page (as edit()).
       const top = anchor?.getBoundingClientRect().top;
-      // Only the height the window's place needs, so closing the details
-      // never caps the scroll (the answer stays put) and leaves no blank
-      // page below the form.
-      if (anchor && !details.hidden) fitHeight();
-      cardChoices.set(key, value);
-      if (value === "ok") ok?.();
-      radios[value].checked = true;
-      Object.values(radios).forEach((radio) => radio.parentElement.classList.toggle("is-chosen", radio.checked));
-      details.hidden = value !== "edit";
-      // All correct over a field that shows an error lists that error and
-      // says so, rather than "Marked correct" (Next would stop on it anyway).
-      if (value === "ok") draw();
-      say();
-      if (anchor) window.scrollBy(0, anchor.getBoundingClientRect().top - top);
+      // Closing the details must not cap the scroll (the answer stays put),
+      // so the form is a window taller until the answer is back in place,
+      // then keeps only the height the window's place needs, which leaves no
+      // blank page below it. Trimmed even if drawing the answer fails.
+      const closing = anchor && !details.hidden;
+      if (closing) root.style.minHeight = root.offsetHeight + innerHeight + "px";
+      try {
+        cardChoices.set(key, value);
+        if (value === "ok") ok?.();
+        radios[value].checked = true;
+        Object.values(radios).forEach((radio) => radio.parentElement.classList.toggle("is-chosen", radio.checked));
+        details.hidden = value !== "edit";
+        // All correct over a field that shows an error lists that error and
+        // says so, rather than "Marked correct" (Next would stop on it anyway).
+        if (value === "ok") draw();
+        say();
+        if (anchor) window.scrollBy(0, anchor.getBoundingClientRect().top - top);
+      } finally {
+        if (closing) fitHeight();
+      }
     }
     cards.set(key, {choose, paint: refresh});
     return {details, settle({insist = false} = {}) {
@@ -2316,7 +2335,8 @@
       tabindex: "-1"});
     node("legend", "Financial stewardship", group, {class: "visually-hidden"});
     node("h2", "Your " + form.financial.year_label + " pledge", group);
-    financialSource(group);
+    // The box comes straight after the heading: all it hides, the giving
+    // history too, is below it, so it never moves (#3276, UI-R-011).
     const unable = node("label", null, group, {for: "financial-cannot-give", class: "limitation"});
     const unableBox = node("input", null, unable, {type: "checkbox", id: "financial-cannot-give"});
     unableBox.checked = answers.financial.cannot_give;
@@ -2344,7 +2364,8 @@
             Object.assign(answers.financial, structuredClone(unableConflict.pledge ||
               {annual_pledge: "", frequency: "", shares: {}}), {cannot_give: false});
           }
-          edit("financial-cannot-give");
+          // The choice goes with the rebuild; the box it is about stays put.
+          edit("financial-cannot-give", {anchor: "financial-cannot-give"});
         });
       });
     }
@@ -2363,14 +2384,21 @@
       // and Review) while the box is checked, and shown again with the
       // restored pledge when it is unchecked, so a value another device
       // changed is never restored over without a choice (#784).
-      edit("financial-cannot-give");
+      // The box sits above all it hides or shows, so only the window losing
+      // its place in the rebuild could move it; anchored, as "cannot
+      // participate" is, it stays where it is on screen (#3251, UI-R-011).
+      edit("financial-cannot-give", {anchor: "financial-cannot-give"});
     });
     // A disabled fieldset takes its controls out of validation, so hidden
     // pledge fields never block a Family that cannot contribute.
     const pledge = node("fieldset", null, group, {class: "financial-pledge", "data-unsent-when-disabled": ""});
     node("legend", "Your pledge", pledge, {class: "visually-hidden"});
     pledge.hidden = pledge.disabled = answers.financial.cannot_give;
-    // Inside the pledge fieldset, so it hides with the pledge it describes.
+    // Inside the pledge fieldset, so the giving history, its notices and the
+    // period hide with the pledge they support: while the box is checked the
+    // panel is only its heading and the box (#3276), and any choice above
+    // still to make. Review still says that the records changed.
+    financialSource(pledge);
     pledgePeriod(pledge);
     // A money field (#2192): a plain label whose unit only screen readers
     // hear, and a "$" before the field that they skip, so it is said once.
@@ -2484,6 +2512,9 @@
     // A section of the pledge panel under a divider, not a box in its box
     // (#2681); stewardship-family-form.css draws its outline only when no
     // method is chosen, in a border it always keeps, so nothing moves.
+    // Share options' What Families will see (share-preview.html, #2995) shows
+    // Staff this question, its options and their details boxes: change both
+    // together (test_share_options_preview.py compares them).
     const shares = node("fieldset", null, conditional, {class: "choice-group share-group"});
     node("legend", "How would you like to share? (choose at least one)", shares);
     const sharesMessage = "Choose at least one way to share your pledge.";
@@ -2593,6 +2624,15 @@
     validators.push(validateShares);
     setConditional();
   }
+  function pledgeSentence(cents, frequency) {
+    // The pledge and its schedule, as Review and the Thank You page's recap
+    // (#3092) both say it. year_label is the upcoming period's years, so it
+    // agrees with Review's start date (#1923).
+    const each = installment(cents, frequency);
+    return "Your " + form.financial.year_label + " pledge: " + moneyDisplay(cents) + (!each ? "" : each.exact ?
+      " (" + each.amount + " per " + each.unit + ")" :
+      " (approximately " + each.amount + " per " + each.unit + "; the final payment may differ slightly)");
+  }
   function financialReview() {
     if (!form.financial) return;
     const panel = reviewPanel("Financial stewardship", "financial-section");
@@ -2602,13 +2642,8 @@
       node("p", "Because of financial limitations, I/we cannot contribute financially at this time.", panel, {class: "changed"});
       return;
     }
-    const cents = moneyCents(financial.annual_pledge), each = installment(cents, financial.frequency);
-    // year_label is the upcoming period's years, so it agrees with the start
-    // date below (#1923).
-    node("p", "Your " + form.financial.year_label + " pledge: " + moneyDisplay(cents) + (!each ? "" : each.exact ?
-      " (" + each.amount + " per " + each.unit + ")" :
-      " (approximately " + each.amount + " per " + each.unit + "; the final payment may differ slightly)"),
-      panel, {class: "changed"});
+    const cents = moneyCents(financial.annual_pledge);
+    node("p", pledgeSentence(cents, financial.frequency), panel, {class: "changed"});
     if (cents > 0) {
       // A positive pledge's start date, in bold; "began" once it has passed.
       const dates = window.ParishDates, start = form.financial.upcoming.start;
@@ -3121,24 +3156,41 @@
     navNote("");
     return true;
   }
-  function edit(target = null, {anchor = null} = {}) {
+  function edit(target = null, options = {}) {
+    // Draw the form again (rebuild()). An anchored rebuild holds the form
+    // taller than its content until it ends, so if it fails part way, drop
+    // that height and show the top, as an unanchored one would end up: the
+    // Family never faces a long blank page (#3251). The error still goes on.
+    try {
+      rebuild(target, options);
+    } catch (error) {
+      if (options.anchor) {
+        root.style.minHeight = "";
+        window.scrollTo(0, 0);
+      }
+      throw error;
+    }
+  }
+  function rebuild(target, {anchor = null}) {
+    // Called only by edit(), which cleans up if this fails part way.
     // ``anchor`` (an element id) keeps the page still around a control that
     // changed the form's shape (#384 L5). The rebuild below starts by
     // scrolling to the top (heading), and focusing the target afterwards
     // scrolls again wherever the browser likes, so on a phone the page
     // jumped. With an anchor, the rebuilt anchor is scrolled back to where
     // it was on screen and the target is focused without scrolling, all in
-    // this one task, so nothing moves between frames. The form also keeps at
-    // least its old height: when the change removes content below the
-    // anchor near the end of the page, a shorter page would cap the scroll
-    // and the anchor would still move. Once the anchor is back in place,
-    // the form keeps only the height the window's place needs, so a change
-    // that removed most of the page (a Member moved out, #3051) leaves no
-    // long blank page below it. That space lasts until the Family moves to
-    // another page (showPage).
+    // this one task, so nothing moves between frames. The form is also kept
+    // a window taller than it was meanwhile: when the change removes content
+    // below the anchor near the end of the page, a shorter page would cap the
+    // scroll and the anchor would still move. (Its old height alone falls
+    // short by its last child's bottom margin, which a minimum height takes
+    // in, #3251.) Once the anchor is back in place, the form keeps only the
+    // height the window's place needs, so a change that removed most of the
+    // page (a Member moved out, #3051) leaves no long blank page below it.
+    // That space lasts until the Family moves to another page (showPage).
     const anchored = anchor ? document.getElementById(anchor) : null;
     const anchorTop = anchored?.getBoundingClientRect().top;
-    const keptHeight = anchored ? root.offsetHeight + "px" : "";
+    const keptHeight = anchored ? root.offsetHeight + innerHeight + "px" : "";
     frame("welcome");
     root.style.minHeight = keptHeight;
     // The "last submitted" notice sits above the Family heading (below the
@@ -3164,24 +3216,26 @@
     watchPresses(editor);
     const fields = [];
     // The wide campaign banner is for emails only; the Welcome page shows just
-    // its icon, below the Family heading (and any "last submitted" notice
-    // above it) and above the intro text.
-    const intro = addPage(editor, "intro", "Welcome", "welcome");
-    // The welcome text carries its own heading; keep "Welcome" only for
-    // screen readers and focus, so it isn't shown twice.
-    if (form.content.welcome) intro.element.querySelector("h1").classList.add("visually-hidden");
+    // its icon, above the Welcome heading, as the other pages do (below the
+    // Family heading and any "last submitted" notice above it).
+    const intro = addPage(editor, "intro", "Welcome", "welcome", "welcome");
     // The "last submitted" notice sits above the focused Welcome heading and
     // is inserted already filled, so a live region may stay silent; the
     // heading is described by it instead, and read when it takes focus.
     if (form.last_submitted_display) {
       intro.element.querySelector("h1").setAttribute("aria-describedby", "family-last-submitted");
     }
-    artwork("welcome", intro.element, "family-page-icon");
-    // Without welcome text the visible "Welcome" heading follows the icon, so
-    // the page reads icon, then heading or text, either way.
-    if (!form.content.welcome) intro.element.append(intro.element.querySelector("h1"));
-    block("welcome", intro.element);
-    const attend = node("label", null, intro.element, {for: "cannot-attend", class: "limitation"});
+    // The parish's text, always in full, comes before the answer's panel, as
+    // on Financial (Administrator, #3091). Text that opens with its own
+    // heading ("Welcome to ...") shows that one; "Welcome" is then only for
+    // screen readers and focus, so the page never shows two in a row.
+    const welcome = block("welcome", intro.element);
+    if (welcome && opensWithHeading(welcome)) intro.element.querySelector("h1").classList.add("visually-hidden");
+    // The page's one answer, in a family panel like Financial's pledge, so
+    // it reads as the thing to do here after however long a text.
+    const worship = node("div", null, intro.element, {class: "panel welcome-panel"});
+    node("h2", "Attending Mass and prayer services", worship);
+    const attend = node("label", null, worship, {for: "cannot-attend", class: "limitation"});
     const attendBox = node("input", null, attend, {type: "checkbox", id: "cannot-attend"});
     attendBox.checked = answers.cannot_attend;
     attend.append(document.createTextNode(" Because of physical limitations, I/we cannot attend Mass or prayer services at this time."));
@@ -3242,7 +3296,7 @@
     node("p", null, nav, {class: "notice notice-danger family-nav-error", role: "alert",
       id: "family-nav-error", "data-nav-error": "", hidden: ""});
     // One three-slot row on every page (#1933): Back left, the action
-    // (Cancel and sign out here, Submit on Review) centered, Next right.
+    // (Cancel and sign out) centered, Next right (Submit on Review, #3087).
     // Each button names its slot and stewardship-family-form.css places it
     // there, so a hidden Back or Next leaves its slot empty and nothing else
     // moves.
@@ -3346,8 +3400,15 @@
     // that the scroll position holds, so an anchored change never caps it,
     // and no more, so a change that removed most of the page leaves no
     // long blank page below the form. It lasts until the next page.
-    const rootTop = root.getBoundingClientRect().top + scrollY;
-    root.style.minHeight = Math.max(0, Math.ceil(scrollY + innerHeight - rootTop)) + "px";
+    //
+    // What sits below the form (the button row and spacing) fills part of
+    // the window too, so a page that fits the window gains no scroll. That
+    // is measured as the page's height past the form, so the caller first
+    // makes the form a window taller: a page shorter than the window would
+    // count the empty space below it as content.
+    const {top, bottom} = root.getBoundingClientRect();
+    const below = document.documentElement.scrollHeight - (bottom + scrollY);
+    root.style.minHeight = Math.max(0, Math.ceil(innerHeight - top - below)) + "px";
   }
   function localMemberId() {
     // A local UUID that starts with the time (version 7), so the added
@@ -3461,6 +3522,53 @@
       });
     });
   }
+  function responseRecap(payload) {
+    // What this submission sends, for the Thank You page (#3092), read from
+    // its payload before clear() empties the form: Review's pledge sentence
+    // when it pledges more than zero, and each Member who asks to join
+    // Ministries, with the Ministries' shown names. A part with nothing in
+    // it is null or empty, and the page leaves it out.
+    const financial = form.financial ? payload.financial : null;
+    const cents = financial && !financial.cannot_give ? moneyCents(financial.annual_pledge) : null;
+    // Without the Ministry module the payload still carries the answers'
+    // empty Ministry shape, so the form, not the payload, decides.
+    const joins = !form.ministries ? [] : allMembers().map((member, index) => {
+      const ids = payload.ministries?.[member.proposed ? "proposed_members" : "members"]?.[member.id]?.join || [];
+      return {member: memberName(member, index),
+        names: form.ministries.options.filter((option) => ids.includes(option.id)).map((option) => option.name)};
+    }).filter((entry) => entry.names.length);
+    return {pledge: cents > 0 ? pledgeSentence(cents, financial.frequency) : null, joins};
+  }
+  function drawRecap(recap, confirmation) {
+    // The Thank You page's recap (#3092), under the success notice and above
+    // the parish's Thank You text: who the confirmation email comes from,
+    // only when the server queued one, then "Your response", only when it
+    // has a pledge or a Ministry to join. Testing draws it the same way; its
+    // receipt goes to the Testing recipient, as all Testing mail does.
+    // One wording, true for every reader: the Family, a household adult
+    // whose own address may not be the one on file, Staff in an Open form
+    // session, and a tester. "held" (a paused delivery holds the receipt
+    // until resume) says it will be sent rather than that it is on its way.
+    if (confirmation?.address) {
+      const from = confirmation.name ? confirmation.name + " (" + confirmation.address + ")" : confirmation.address;
+      node("p", (confirmation.held ? "A confirmation email will be sent" : "A confirmation email is on its way") +
+        " to the household's email address on file, from " + from +
+        (confirmation.held ? ". If it doesn't arrive, check the spam folder." :
+          ". If it doesn't arrive soon, check the spam folder."), root, {class: "family-receipt"});
+    }
+    if (!recap.pledge && !recap.joins.length) return;
+    const panel = node("section", null, root, {class: "panel family-recap", "aria-labelledby": "family-recap-heading"});
+    node("h2", "Your response", panel, {id: "family-recap-heading"});
+    if (recap.pledge) node("p", recap.pledge, panel);
+    recap.joins.forEach((entry) => nameList(entry.member + " asked to join:", entry.names, panel));
+    if (!recap.joins.length) return;
+    // The old Ministry text's promise (#2998), kept where a join is made, in
+    // words that do not assume the reader is the one contacted. One distinct
+    // Ministry is "the ministry", however many Members join it.
+    const one = new Set(recap.joins.flatMap((entry) => entry.names)).size === 1;
+    node("p", one ? "Someone from the ministry will be in touch." :
+      "Someone from each ministry will be in touch.", panel);
+  }
   function review() {
     frame("review");
     const step = stepHeader(root);
@@ -3518,17 +3626,22 @@
     // The same sticky bar as the editing pages, so Submit stays in reach,
     // in the same place at the end of main (#2063); its Submit button joins
     // the confirmation form by id.
-    const bar = node("div", null, actions, {class: "actions family-nav"});
-    // The same three slots as the editing pages (#1933): Back to edit left,
-    // Submit centered, the Next slot empty. Cancel and sign out shows below
-    // the flow again, as the page's own button.
+    const bar = node("div", null, actions, {class: "actions family-nav family-nav-review"});
+    // The editing pages' slots (#1933): Back to edit left, the middle empty,
+    // and Submit at the right, where Next was on every page before (#3087,
+    // UI-R-040). Cancel and sign out shows below the flow again, as the
+    // page's own button, but as a quiet link at the end of the content, so
+    // Submit is the one emphasized action and nothing outlined sits above
+    // the row. It is still its form's submit button (a POST with the CSRF
+    // token), only drawn quietly.
     cancelButton.hidden = false;
+    quietCancel(true);
     const back = navButton("Back", " to edit", bar, {type: "button", class: "button-secondary",
       "data-nav-slot": "back"}, "left");
     back.addEventListener("click", () => { edit(); pushPage({familyPage: currentPage}, ""); });
     // Submit is Review's one filled, primary button (#2648).
     const submit = navButton("Submit", submitRest, bar, {type: "submit", form: confirmation.id,
-      class: "btn btn-primary", "data-nav-slot": "action"});
+      class: "btn btn-primary", "data-nav-slot": "next"});
     confirmation.addEventListener("submit", async (event) => {
       event.preventDefault();
       if (busy || !confirmation.reportValidity()) return;
@@ -3553,6 +3666,10 @@
         payload.service = form.service ? Object.fromEntries(["members", "proposed_members"].map((group) => [group,
           Object.fromEntries(Object.keys(payload.ministries[group]).map((id) => [id,
             answers.service[group][id] || {cannot_serve: false}]))])) : {};
+        // The recap is a courtesy: a fault in it must never stop the answers
+        // being sent, so the Thank You page then simply goes without it.
+        let recap = {pledge: null, joins: []};
+        try { recap = responseRecap(payload); } catch { /* drawn without a recap */ }
         const result = await send("/family/submit", {baseline: form.baseline, answers: payload});
         if (!result) return;
         if (!result.accepted) submissionAttempted = uncertainSubmission;
@@ -3568,6 +3685,10 @@
           // Said plainly, as the family's success notice with its tick (#2681).
           familyNotice("success", "Your response was submitted. You are now signed out.", root,
             {class: "family-thanks"});
+          // The answers are committed by now: a fault in the recap must not
+          // reach the catch below, which would call the submission uncertain
+          // and skip the parish's text. The page just goes without it.
+          try { drawRecap(recap, result.confirmation); } catch { /* drawn without a recap */ }
           if (submittedThankYou) {
             // The parish's words, under the page's h1 like every parish
             // block, so its headings never outrank it (#2648).
@@ -3619,7 +3740,8 @@
   const entry = document.getElementById("family-entry");
   function quietCancel(quiet) {
     // On the load-failure and maintenance screens Cancel and sign out is a
-    // quiet link under Try again, the one emphasized action (#3086).
+    // quiet link under Try again, the one emphasized action (#3086); on
+    // Review, under the content, with Submit the one emphasized (#3087).
     cancelButton.classList.toggle("btn-quiet", quiet);
     cancel.classList.toggle("family-cancel-quiet", quiet);
   }

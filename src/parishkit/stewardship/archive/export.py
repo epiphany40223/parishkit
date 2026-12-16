@@ -30,15 +30,15 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
-from parishkit import __version__
 from parishkit.stewardship.campaigns.intervals import local_day
 from parishkit.stewardship.reports.facts import FactUnavailable
+from parishkit.stewardship.version import VERSION
 
 from .workbook import SCHEMA, SCHEMA_VERSION, financial_answer, write_archive
 
 SOURCE_SYSTEM = "ParishKit Stewardship"
 SOURCE_FILES = "none (read from the campaign database)"
-CONVERTER = f"parishkit {__version__} archive export"
+CONVERTER = f"parishkit {VERSION} archive export"
 DEDUP_RULE = (
     "Each Family's latest live submission version counts; earlier versions "
     "stay in submissions."

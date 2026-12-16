@@ -2104,6 +2104,24 @@ access-denied text that is exactly its earlier default, which read "the
 exactly their earlier default, which repeated the sign-in page's fixed
 "Can't find your code?" line. A page is drawn anew only when its untouched
 earlier default contradicts or repeats what the Family pages now show.
+A default that only became shorter or better is not a reason: the Welcome
+and Financial defaults were shortened
+([#3091](https://github.com/epiphany40223/parishkit/issues/3091)), and a
+campaign that already exists keeps the text it has, even a copy that was
+never edited (Administrator). That copy still reads as Default text; a
+campaign created afterwards, or a page the Administrator resets to the
+default text, gets the shorter one.
+The Thank You text is not drawn anew
+([#3092](https://github.com/epiphany40223/parishkit/issues/3092)): a
+campaign that already exists keeps the text it has, even a copy that was
+never edited (Administrator), and that copy still reads as Default text.
+The earlier default repeats the page's "Thank you!" heading, says the
+Family may close the page, and always promises the confirmation email, which
+the page now names only when one is sent
+([Thank You page](../parishioner-portal/spec.md#review-and-submission)). So
+an Administrator whose campaign was created before that change reviews its
+Thank You text, edited or not, and drops what the page now shows itself (the
+editor's label says what that is) or resets it to the default text.
 
 Initial, reminder and confirmation templates, and report email subjects and
 introductions (report values, not templates; the retired daily and weekly
@@ -2190,6 +2208,21 @@ page fills them from the same effective projection as the rest of the page.
 `parish_email` is the configured outgoing-mail Reply-to
 address, and `online_giving_url` is the Parish profile's optional HTTPS online
 giving page, falling back to the parish website when none is configured.
+`families_responded` ([#3261](https://github.com/epiphany40223/parishkit/issues/3261))
+is how many campaign Families had responded at
+[one instant of the email's send](../background-processing/spec.md#the-count-of-families-responded),
+its due time or when its first email was planned if that is later, the same for
+every email of the send. It is a whole number with thousands separators and
+never who they are. Its rule is the Response dashboard's default one, the
+campaign Families of today with an answer that counts ([reports](../reports/spec.md#response-dashboard)), from
+the one definition in `reports/responded.py`: a Family that left is out, a
+response Staff entered counts, and Testing mail counts the rehearsal's Testing
+answers. Only an invitation or reminder belongs to a send, so only they offer
+it: a Family page, the confirmation email and report emails refuse it at the
+field that uses it, saying so. Fictional samples show the count now and say
+that they do, since it is their one value read from the campaign's Families.
+The number can be 0 or 1, and an Initial invitation's is normally 0, which its
+editor warns of and does not refuse.
 Unknown placeholders are validation failures, not empty text.
 Page and email bodies may also link to files in the deployment's hosted
 file library (`stewardship_hosted_file`) with `{{ file.<slug> }}` and show
@@ -2688,12 +2721,33 @@ required for this review. Missing/expired or mismatched baseline references
 cannot be accepted; they require a fresh authorized form instead. Loading the
 form again in the same session replaces the session's earlier open baseline,
 and a deploy that changes the form schema or projection version invalidates
-it. A release that changes what the form's definition takes from the code, such
-as a field's label, choices or whether it is required, therefore raises the
-projection version; without that, an open form's stored digests cannot be
-rebuilt and its submission fails. After such a refusal the tab fetches a fresh
-authorized form itself and follows the same review path, so its unsaved edits
-survive.
+it. After such a refusal the tab fetches a fresh authorized form itself and
+follows the same review path, so its unsaved edits survive.
+
+A form whose definition has changed under it is out of date in the same way,
+even when the release did not raise the projection version
+([#3265](https://github.com/epiphany40223/parishkit/issues/3265)). The
+definition digest covers what the form takes from the code (the telephone
+library's version, the version of the comparison rules, and each field's label,
+choices, limit and whether it is required) as well as the campaign's
+configuration, so a release that only upgrades that library changes it. Submit
+rebuilds the form's inputs from its own retained snapshot and configuration and
+compares both stored digests. The projection digest includes the definition
+digest, so a real change of definition moves both: Submit answers 409
+`reload_required`, stores nothing, and leaves the baseline open until the fresh
+form replaces it. Retained inputs the new release can no longer read are out of
+date too.
+
+A release that reads or compares values differently under an unchanged
+definition must still raise a version: the comparison version, which is part of
+the definition, for a comparison rule, and the projection version for anything
+else. A unit test pins the projection of fixed inputs to both versions. One
+digest that differs alone is a fault, either in the stored baseline or in a
+release that raised neither version, and stays an internal error that stores
+nothing.
+
+A response accepted before the upgrade is not affected: its session ended with
+it, so a retry gets the signed-out answer, not a reload.
 
 Under the shared source-promotion and Family submission locks, repeat the
 effective-version comparison, relevant-source comparison, complete validation,

@@ -12,7 +12,9 @@ It judges only the PR's own ``pull_request`` run on the current head, which
 the branch ruleset reads, never a dispatched run: a one-product dispatch
 turns the other product's outputs false, so its skips would look like filter
 skips. A PR whose base is not main (an unretargeted stacked PR) is not
-ready. In that run:
+ready, nor is one whose title or commit override block Release Please would
+misread (``release_please.problems``, #3241): CI checks that too, but editing
+either starts no run. In that run:
 
 - any job that concluded other than success or skipped is a reason;
 - the aggregates (``AGGREGATES``) judge their own jobs' skips
@@ -70,10 +72,12 @@ a reason, as that job's failure.
 """
 
 import argparse
+import importlib.util
 import json
 import re
 import subprocess
 import sys
+from pathlib import Path
 
 REPO = "epiphany40223/parishkit"
 WORKFLOW = "ci.yml"
@@ -198,6 +202,19 @@ ENGINE_IN_NAME = re.compile(r"(\w+):\d+/\d+")
 EXIT = {"READY": 0, "NOT READY": 1, "WAIT": 3}
 GH_TIMEOUT = 120
 GIT_TIMEOUT = 300
+
+
+def load_release_please():
+    """The title check CI's commits job runs (release_please.py), loaded by
+    its path beside this file, which need not be on ``sys.path``."""
+    path = Path(__file__).resolve().with_name("release_please.py")
+    spec = importlib.util.spec_from_file_location("ci_release_please", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+release_please = load_release_please()
 
 
 def run(args, limit):
@@ -558,6 +575,18 @@ def fetch_jobs(fetch, repo, run_id):
         page += 1
 
 
+def commit_messages(fetch, repo, number):
+    """The messages of a pull request's commits but merge commits (GitHub
+    lists its first 250)."""
+    messages, page = [], 1
+    while True:
+        commits = fetch(f"repos/{repo}/pulls/{number}/commits?per_page=100&page={page}")
+        messages += [c["commit"]["message"] for c in commits if len(c["parents"]) < 2]
+        if len(commits) < 100:
+            return messages
+        page += 1
+
+
 def check(
     number,
     fetch=None,
@@ -587,6 +616,11 @@ def check(
         reasons.append("PR is a draft (its heavy jobs do not run)")
     if base != "main":
         reasons.append(f"base is {base}, not main (retarget it, then rerun CI)")
+    messages = commit_messages(fetch, repo, number)
+    reasons += [
+        f"title: {problem}"
+        for problem in release_please.problems(pr["title"], pr["body"], messages)
+    ]
 
     runs_path = f"repos/{repo}/actions/workflows/{WORKFLOW}/runs"
     runs = fetch(f"{runs_path}?head_sha={sha}&per_page=100")["workflow_runs"]

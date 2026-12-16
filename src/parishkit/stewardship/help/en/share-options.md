@@ -12,11 +12,32 @@ opens only when the campaign includes Financial stewardship.
 
 ## Change the options {#change}
 
-Change a label, set the order, or tick Delete. Fill in the blank last row to
-add an option. A short label is what the Admin tables and charts show.
-Families always see the full label.
+Each row is one option, in the order Families see them.
+
+- **Full label** is what Families read. Open **Words that fill themselves in**
+  to see the words you can use, such as the parish's name.
+- **Short label** is what the Admin tables and charts show.
+- **Asks for details** gives the Family a box to type a note in.
+- **Add an option** adds a row at the end.
 
 Choose **Save** to review the changes, then choose Apply.
 
 Once the campaign goes live or is scheduled to, only the short labels can
 change.
+
+## See what Families will read {#preview}
+
+**What Families will see**, below the table, shows the question as it will
+look on the Family form. It changes as you type, before you save. Choose
+**One** or **Two or more** to read it as that size of household would.
+
+Nothing in it can be ticked. If an option shows only a note, fix its full
+label in the table first.
+
+## Move or delete an option {#order}
+
+To move an option, choose its new number under **Position**. With a mouse you
+can also drag the dots beside the number. Press Esc to stop a drag.
+
+To delete an option, choose its trash can. It stays, crossed out, until you
+save. **Undo** brings it back. A new row with nothing in it goes at once.

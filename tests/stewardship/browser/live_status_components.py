@@ -158,12 +158,14 @@ def components(context, admin):
         )
 
     def family_tests(items, pending=False):
-        """Send to chosen Families with these recent tests, one of them on
-        its way while ``pending``."""
+        """Try this email as real Families with these earlier tests, one of
+        them on its way while ``pending``."""
         return family_tests_page(
             context,
             admin,
-            confirm=False,
+            confirm=None,
+            sendable=False,
+            unavailable="Choose at least one Family first.",
             families=[],
             items=items,
             refresh=pending,
@@ -379,7 +381,16 @@ def components(context, admin):
     failed = CredentialSummary(
         "failed", now, "ParishSoft did not accept the new API key.", REQUEST
     )
-    tested = [{"duid": 1234, "label": "Sent", "created_at": now - timedelta(minutes=1)}]
+    tested = [
+        {
+            "name": "Sample, Carol",
+            "duid": 1234,
+            "badge": "accepted",
+            "label": "Delivered",
+            "help": "delivered",
+            "created_at": now - timedelta(minutes=1),
+        }
+    ]
     pages = {
         CHANGE_RUNNING: change("staged", RUNNING),
         "/live-running-pending": change("staged", RUNNING),

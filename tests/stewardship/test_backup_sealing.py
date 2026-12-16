@@ -16,7 +16,6 @@ import os
 import re
 import shutil
 import subprocess
-import tomllib
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 
@@ -35,9 +34,9 @@ from cryptography.hazmat.primitives.asymmetric import (
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
-from parishkit import __version__
 from parishkit.stewardship import backup_sealing as sealing
 from parishkit.stewardship.accounts import backup_key
+from parishkit.stewardship.version import VERSION
 
 from .backup_keys import (
     FIXTURES,
@@ -1221,7 +1220,7 @@ def test_production_links_the_runbook_at_its_release_tag(settings):
     url = backup_key.runbook_url("1.38.0")
     assert url == RUNBOOK_LINK.format("stewardship-v1.38.0")
     assert backup_key.page_context()["runbook_url"] == RUNBOOK_LINK.format(
-        "stewardship-v" + __version__
+        "stewardship-v" + VERSION
     )
 
 
@@ -1259,15 +1258,6 @@ def test_the_runbook_link_names_a_runbook_heading_and_a_release_tag():
     release_tags = module_from_spec(spec)
     spec.loader.exec_module(release_tags)
     assert release_tags.TAG_PREFIX == backup_key.RELEASE_TAG_PREFIX
-
-
-def test_the_package_version_equals_the_pyproject_version():
-    """``parishkit.__version__`` is a hand-edited copy of pyproject.toml's
-    version, which the release workflow requires to equal the tag; the
-    runbook link names a tag built from it, so a bump that misses one of
-    them would link the previous release's runbook (#2612)."""
-    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    assert __version__ == project["project"]["version"]
 
 
 def openssl_with_ml_kem():
