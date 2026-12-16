@@ -262,6 +262,9 @@ def test_a_conflict_with_an_unknown_parishsoft_value_waits():
     assert icons(worklist, 1) == [("ignore", False)]
 
 
+OPTED = {"field": "email_opt_out", "submitted_value": True}
+
+
 @pytest.mark.parametrize(
     ("values", "shown"),
     [
@@ -269,22 +272,27 @@ def test_a_conflict_with_an_unknown_parishsoft_value_waits():
         # ParishSoft has no address record: the form shows the Family's own.
         ({"field": "home_address", "current_available": False}, False),
         ({"field": "mailing_address", "current_available": False}, False),
+        # The email opt-out, with and without ParishSoft's flag (#3273).
+        (OPTED | {"current_available": True, "current_value": False}, True),
+        (OPTED | {"current_available": False}, False),
     ],
-    ids=["read", "no record", "mailing"],
+    ids=["read", "no record", "mailing", "opt-out", "no flag"],
 )
-def test_ignoring_a_home_address_says_what_the_family_will_see(values, shown):
-    """The Ignore dialog promises ParishSoft's address only where the form
-    shows it (#3257)."""
+def test_ignoring_a_family_field_says_what_the_family_will_see(values, shown):
+    """The Ignore dialog promises ParishSoft's value only where the form
+    shows it (#3257, #3273)."""
     worklist, _html = page(
         [
             shaped(
-                entity_kind="family",
-                handling="manual",
-                current_value=address(country="")
-                if values["current_available"]
-                else None,
-                submitted_value=address(line1="9 Elm St"),
-                **values,
+                **{
+                    "entity_kind": "family",
+                    "handling": "manual",
+                    "current_value": address(country="")
+                    if values["current_available"]
+                    else None,
+                    "submitted_value": address(line1="9 Elm St"),
+                }
+                | values
             )
         ]
     )

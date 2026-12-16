@@ -116,7 +116,7 @@ def terminal(**request):
 
 
 def opt_out(answers):
-    """The Family asks to opt out of all parish emails."""
+    """The Family asks to opt out of regular parish emails."""
     answers["family"]["email_opt_out"] = True
 
 
@@ -203,12 +203,12 @@ def test_a_death_needs_the_member_in_the_family(response_service):
 
 
 def test_an_entered_opt_out_is_confirmed_by_send_no_mail(response_service, started):  # noqa: F811
-    """The Family's sendNoMail flag confirms the entered opt-out. Its
-    baseline was never read, so the old flag is unchanged and, after two
-    full refreshes, Not seen; never Entered incorrectly."""
+    """The Family's sendNoMail flag confirms the entered opt-out. The old
+    flag is unchanged and, after two full refreshes, Not seen; a yes or no
+    is never Entered incorrectly."""
     harness, staff, rows = answered(response_service, opt_out)
     proposal = entered(harness, staff, rows["email_opt_out"])
-    assert not proposal.current_available
+    assert (proposal.baseline_value, proposal.current_value) == (False, False)
     refresh(harness, family={"sendNoMail": False})
     refresh(harness, family={"sendNoMail": False})
     assert checks(proposal=proposal) == ["unchanged", "unchanged"]

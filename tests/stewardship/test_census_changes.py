@@ -133,8 +133,32 @@ def test_a_home_address_shows_parishsofts_beside_the_answer():
     assert ignored["now_matches"] and not ignored["already_held"]
 
 
+@pytest.mark.parametrize(("old", "asked"), [(False, True), (True, False)])
+def test_an_opt_out_shows_parishsofts_beside_the_answer(old, asked):
+    """ParishSoft's flag is the Baseline, either way round (#3273); a No is a
+    value, never a blank, and once ParishSoft holds the answer its row says so."""
+    words = {True: "Yes", False: "No"}
+    values = dict(
+        entity_kind="family",
+        field="email_opt_out",
+        handling="manual",
+        baseline_available=True,
+        baseline_value=old,
+        submitted_value=asked,
+        current_available=True,
+    )
+    found = shape(row(**values, current_value=old))
+    assert found["baseline"] == found["parishsoft_now"] == words[old]
+    assert found["family_answer"] == words[asked]
+    assert found["parishsoft_read"] and not found["already_held"]
+    assert shape(row(**values, current_value=asked))["already_held"]
+    ignored = shape(row(**values, current_value=asked, decision="ignored"))
+    assert ignored["now_matches"] and not ignored["already_held"]
+
+
 def test_shape_names_who_and_hides_unread_family_values():
-    """The opt-out has no ParishSoft value; a new Member is named."""
+    """An opt-out ParishSoft has no flag for has no value; a new Member is
+    named."""
     family = shape(
         row(
             entity_kind="family",
@@ -145,7 +169,7 @@ def test_shape_names_who_and_hides_unread_family_values():
     )
     assert family["who"] == "Family" and family["parishsoft_now"] == ""
     assert family["parishsoft_read"] is False
-    assert family["label"] == "Opt out of all parish emails"
+    assert family["label"] == "Opt out of regular parish emails"
     assert family["route_label"] == "By hand"
     new = shape(
         row(

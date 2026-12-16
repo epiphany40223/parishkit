@@ -105,7 +105,7 @@ def test_show_unchanged_opens_below_without_moving_its_toggle(page, component_or
     summary.click()
     unchanged = panel.get_by_role("table", name="Unchanged fields")
     visible(unchanged)
-    assert unchanged.get_by_role("row", name="Opt out of all parish emails").count()
+    assert unchanged.get_by_role("row", name="Opt out of regular parish emails").count()
     assert summary.bounding_box()["y"] == pytest.approx(before["y"], abs=0.5)
     assert panel.get_by_role("table", name="Changed fields", exact=True).bounding_box()[
         "y"

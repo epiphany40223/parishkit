@@ -159,9 +159,8 @@ def test_an_edited_change_shows_the_reviewers_value_and_keeps_it(response_servic
 def test_an_ignored_change_shows_parishsoft_and_stays_ignored(response_service):
     """Ignored: a Member's field shows ParishSoft's value, unmarked, and stays
     Ignored when sent back; re-entering the Family's value reopens it To
-    review. So does the home address (#3257). The email opt-out, whose
-    ParishSoft value the form cannot show, shows the Family's own answer,
-    unmarked."""
+    review. So does the home address (#3257). An email opt-out ParishSoft
+    has no flag for shows the Family's own answer, unmarked."""
     harness, _, staff, rows = prepared(response_service)
     ignored = ("first_name", "home_address", "email_opt_out")
     decide(harness, staff, [rows[name] for name in ignored], "ignore")

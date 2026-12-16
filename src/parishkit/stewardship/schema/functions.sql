@@ -9896,9 +9896,10 @@ $$;
 
 -- ParishSoft's primary address is the Family's home address (#1688's write
 -- test; #3257), tidied as responses/census.py (source_address) tidies it by a
--- function frozen migration 0242 owns. No read returns a mailing address, and
--- the all-parish email flag is not the form's opt-out. Prove the exact
--- Family/snapshot identity and retain explicit unavailability for those.
+-- function frozen migration 0242 owns. The Family record's sendNoMail flag is
+-- its email opt-out (#3273; frozen migration 0243). No read returns a mailing
+-- address. Prove the exact Family/snapshot identity and retain explicit
+-- unavailability for a value ParishSoft does not have.
 CREATE FUNCTION public.stewardship_response_household_source_v1(
     input_snapshot uuid, input_family uuid, input_key text, input_field text)
     RETURNS jsonb LANGUAGE sql STABLE
@@ -9908,6 +9909,9 @@ AS $$
             AND jsonb_typeof(address.fields)='object'
         THEN jsonb_build_object('available',true,
             'value',public.stewardship_response_source_address_v1(address.fields))
+        WHEN stewardship_response_household_source_v1.input_field='email_opt_out'
+            AND jsonb_typeof(record.no_mail)='boolean'
+        THEN jsonb_build_object('available',true,'value',record.no_mail)
         ELSE jsonb_build_object('available',false,'value',NULL) END
     FROM public.stewardship_snapshot_family membership
     JOIN public.stewardship_family_campaign family ON membership.source_key=family.family_duid::text
@@ -9916,6 +9920,9 @@ AS $$
         JOIN public.stewardship_source_address source ON source.id=held.payload_id
         WHERE held.snapshot_id=membership.snapshot_id
           AND held.source_key='family:'||family.family_duid::text||':primary') address ON true
+    LEFT JOIN LATERAL (SELECT source.canonical::jsonb->'sendNoMail' AS no_mail
+        FROM public.stewardship_source_family source
+        WHERE source.id=membership.payload_id) record ON true
     WHERE membership.snapshot_id=stewardship_response_household_source_v1.input_snapshot
       AND family.id=stewardship_response_household_source_v1.input_family
       AND family.family_duid::text=stewardship_response_household_source_v1.input_key

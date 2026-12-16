@@ -1050,14 +1050,14 @@ def _holds(row, answer):
 
     That value is the latest refresh's (reconciliation keeps it current
     while the change is open). Only a Member's field and the Family's home
-    address have a verified read; no other has a ParishSoft value here. A
-    Member's field compares by the census compare rules, and a home address
-    as its refresh check does (``holds_answer``, #3257).
+    address and email opt-out have a verified read; no other has a ParishSoft
+    value here. A home address compares as its refresh check does
+    (``holds_answer``, #3257), every other field by the census compare rules.
     """
     kind = ORDINARY_KINDS.get((row["entity_kind"], row["field"]))
     if kind is None or not row["current_available"]:
         return False
-    if row["entity_kind"] == "family":
+    if row["field"] == "home_address":
         baseline = KnownValue(row["baseline_available"], row["baseline_value"])
         return holds_answer(row["current_value"], baseline, answer)
     return canonical_value(kind, row["current_value"]) == canonical_value(kind, answer)
@@ -1102,9 +1102,8 @@ def family_answer(row):
 def shape(row):
     """Word one proposal row for the page and the downloads."""
     # Whether ParishSoft's current value was read and verified: never for the
-    # mailing address or the email opt-out. The page tells a field never read
-    # ("(not read)") from one read empty ("(blank)") (#1472); the downloads
-    # leave both blank.
+    # mailing address. The page tells a field never read ("(not read)") from
+    # one read empty ("(blank)") (#1472); the downloads leave both blank.
     read = bool(row["current_available"])
     place = _place(row)
     shown = row | {

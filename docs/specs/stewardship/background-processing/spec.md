@@ -1753,6 +1753,13 @@ One personalized message is due only when:
 - it has no effective live submission for live mail; and
 - that Family/schedule occurrence has not succeeded.
 
+A Family's ParishSoft `sendNoMail` flag, and its answer to the form's email
+opt-out, are not among these conditions. They are about regular parish
+emails, such as the weekly bulletin, so the invitation and reminders still go
+to a Family that has opted out (Administrator, 2026-12-15,
+[#3273](https://github.com/epiphany40223/parishkit/issues/3273); [what the
+flag means](../data/spec.md#proposed-changes)).
+
 An occurrence is materialized for every otherwise qualifying Family. At
 execution, an Email-deliverable Family has at least one unsuppressed valid email
 among active `get_family_heads()` Members and may receive an outbox row. A

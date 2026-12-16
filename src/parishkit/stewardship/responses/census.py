@@ -40,7 +40,9 @@ class HouseholdField:
 FAMILY_FIELDS = (
     HouseholdField("home_address", "Home address", ValueKind.ADDRESS),
     HouseholdField("mailing_address", "Mailing address", ValueKind.ADDRESS),
-    HouseholdField("email_opt_out", "Opt out of all parish emails", ValueKind.BOOLEAN),
+    HouseholdField(
+        "email_opt_out", "Opt out of regular parish emails", ValueKind.BOOLEAN
+    ),
 )
 HOUSEHOLD_FIELDS = frozenset(field.name for field in FAMILY_FIELDS)
 
@@ -232,6 +234,19 @@ def address_complete(value):
     except InvalidHousehold:
         return False
     return True
+
+
+def source_opt_out(family):
+    """ParishSoft's email opt-out: the Family record's ``sendNoMail`` flag.
+
+    It says whether the Family opted out of regular parish emails, such as
+    the weekly bulletin (Administrator, 2026-12-15, #3273). Campaign emails
+    never look at it. A record without the flag has no known answer, which
+    is not a No. The SQL ``stewardship_response_household_source_v1``
+    (frozen migration 0243) reads the same.
+    """
+    flag = family.get("sendNoMail")
+    return KnownValue(True, flag) if type(flag) is bool else KnownValue(False)
 
 
 def blank_address():

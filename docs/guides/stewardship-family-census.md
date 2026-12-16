@@ -40,8 +40,12 @@ invent home/mailing equivalence, a default source country, or a blank source
 registration date. Unsupported source values retain explicit availability;
 untouched unavailable fields must not manufacture proposed updates.
 
-The source's `sendNoMail` is not the parish-wide email opt-out. Email opt-out is
-manual follow-up and never changes campaign mail eligibility. The registered
+The source's `sendNoMail` flag is the Family's opt-out of regular parish
+emails, such as the weekly bulletin (Administrator, 2026-12-15,
+[#3273](https://github.com/epiphany40223/parishkit/issues/3273); this guide first
+said it was not). The form's opt-out starts from it. The opt-out is
+manual follow-up and never changes campaign mail eligibility: a Family that
+opted out still gets the invitation and reminders. The registered
 address API capability is potential future handling, not permission to publish
 or proof that a complete safe write payload is currently reconstructable.
 
@@ -58,8 +62,8 @@ require a supported state/territory/military abbreviation and ZIP/ZIP+4 syntax.
 Region/postal fields remain bounded optional text for other countries. A fully
 blank address normalizes to null; it is not a fabricated upstream address.
 
-Email opt-out preserves null only when the trusted source is unavailable or
-known-null; explicit true/false remains distinguishable. The same-as-home flag
+Email opt-out preserves null only when the trusted source has no flag;
+explicit true/false remains distinguishable. The same-as-home flag
 requires two explicitly submitted matching nonblank addresses. The server does
 not silently copy a partially supplied value, and the browser must separately
 preserve a distinct mailing draft until its confirmation flow completes.

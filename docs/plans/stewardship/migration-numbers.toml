@@ -182,3 +182,9 @@ number = 242
 issue = 3257
 branch = "pr/home-address-prefill"
 status = "reserved"
+
+[[reservation]]
+number = 243
+issue = 3273
+branch = "pr/email-opt-out-prefill"
+status = "reserved"

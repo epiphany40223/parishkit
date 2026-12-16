@@ -525,7 +525,7 @@ When census is enabled, show:
 - registration date, read-only, only when there is one;
 - structured home address;
 - structured mailing address plus "same as home"; and
-- "opt out of all parish emails."
+- "opt out of regular parish emails."
 
 The envelope number has a panel at the top of the page, which also shows the
 registration date when there is one, followed by the parish's census text. No
@@ -610,13 +610,22 @@ other parts but no country shows no country selected, and its check asks for
 one. The US rule is the parish's, not ParishSoft's (which stores any text);
 the server and database apply the same checks whatever the browser shows.
 
-"Opt out of all parish emails" is a checkbox. Checked sends yes; unchecked
-sends no, except that when the parish record has no answer, an unchecked box
-sends no answer, as before, so leaving it alone changes nothing
+"Opt out of regular parish emails" is a checkbox about the parish's regular
+emails, such as the weekly bulletin. It starts from the Family's ParishSoft
+`sendNoMail` flag ([#3273](https://github.com/epiphany40223/parishkit/issues/3273)),
+so leaving it alone changes nothing. Ticking or unticking it is a change, with
+ParishSoft's value beside it for Staff. Checked sends yes; unchecked
+sends no, except that when the parish record has no flag, the status says
+"Not available in parish records." and an unchecked box
+sends no answer, so leaving it alone changes nothing there either
 ([#2668](https://github.com/epiphany40223/parishkit/issues/2668)). Its error
-line follows the box's row, outside its label.
+line follows the box's row, outside its label. The box may start ticked, so
+its "i" tip speaks of a change, not a request: the parish follows up if the
+Family changes it, and emails about this campaign do not change.
 The email-opt-out answer becomes a manual census proposal for the parish's
-source systems. It does not alter mail from this campaign. Because reminders go
+source systems. Neither it nor the flag alters mail from this campaign
+([who gets campaign email](../background-processing/spec.md#family-invitations-and-reminders)).
+Because reminders go
 only to Families without any live submission, a submitted Family receives no
 later reminder anyway. The non-sensitive submission receipt is transactional
 campaign mail and is still sent.

@@ -752,13 +752,13 @@ def shown_value(stream, placement, *, baseline_shown=True):
     Family's own latest answer; a decided item its carried-forward value
     (the reviewer's value when edited or added by the parish, else the
     Family's); Ignored the current baseline, where the form can show it as
-    an answer (``baseline_shown``: a census field other than the addresses
-    and the email opt-out, a Ministry choice), else the Family's own
-    answer. A Confirmed item and History have no shown item (None): the
-    form shows the plain baseline. The pledge is the exception: it is one
-    item per Family that stays the Family's answer after Confirmed, so a
-    Confirmed pledge shows its carried-forward answer. Cannot participate
-    and Additional information always show the Family's own answer.
+    an answer (``baseline_shown``: a census field ParishSoft has a value for,
+    a Ministry choice), else the Family's own answer. A Confirmed item and
+    History have no shown item (None): the form shows the plain baseline. The
+    pledge is the exception: it is one item per Family that stays the
+    Family's answer after Confirmed, so a Confirmed pledge shows its
+    carried-forward answer. Cannot participate and Additional information
+    always show the Family's own answer.
     """
     stream = Stream(stream)
     stage = placement.stage

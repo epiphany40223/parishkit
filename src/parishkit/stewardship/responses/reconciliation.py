@@ -13,7 +13,7 @@ from .baselines import _pin_admission
 from .census import FAMILY_FIELDS
 from .comparison import canonical_value
 from .diagnostics import record_unusable_source
-from .home_address import counted_address, mailing_answers
+from .home_address import counted_value, mailing_answers
 from .inputs import (
     MEMBER_FIELDS,
     MemberSourceUnavailable,
@@ -28,6 +28,8 @@ from .source_inputs import primary_addresses
 
 # The executions reconciliation still acts on.
 OPEN_EXECUTIONS = ("pending", "conflict", "queued", "failed")
+# The Family fields ParishSoft has a value for (``family_field_value``).
+READ_FAMILY_FIELDS = frozenset({"home_address", "email_opt_out"})
 # The executions an approval resting on a now stale accepted base is sent
 # back to To review from (#528, ADM-09.03): never queued, since the publish
 # worker owns a queued change, and never final.
@@ -113,16 +115,17 @@ def proposals_current(corpus, *, campaign_id):
         return False
 
 
-def _home_address(field, row, corpus, addresses):
-    """ParishSoft's home address for a home address change, or None.
+def _household_value(field, row, corpus, addresses):
+    """ParishSoft's value for a home address or email opt-out change, or None.
 
     None, so the change is left as it is (rule 4), for a Family that left
-    the data or is not active in it, and for one it has no address record of.
+    the data or is not active in it, and for one whose value it lacks (no
+    address record, or no ``sendNoMail`` flag).
     """
     family = corpus["family"].get(row.entity_key)
     if family is None or family.get("active") is not True:
         return None
-    current = family_field_value(field, addresses.get(row.family_duid))
+    current = family_field_value(field, family, addresses.get(row.family_duid))
     return current if current.available else None
 
 
@@ -177,17 +180,17 @@ def _proposal_updates(corpus, campaign_id, *, snapshot=None, record=True):
             # requested household/deceased action, and a death date is separate.
             continue
         unusable = False
-        if row.entity_kind == "family" and row.field == "home_address":
+        if row.entity_kind == "family" and row.field in READ_FAMILY_FIELDS:
             field = household_definitions[row.field]
-            current = _home_address(field, row, corpus, addresses)
+            current = _household_value(field, row, corpus, addresses)
             if current is None:
                 continue
         elif row.entity_kind == "family" and row.field in household_definitions:
-            # No verified source read exists for these semantics yet. Retain
-            # submitted household intent even if the Family becomes inactive;
-            # loss of portal eligibility revokes access, not its prior history.
+            # No source read returns a mailing address. Retain submitted
+            # household intent even if the Family becomes inactive; loss of
+            # portal eligibility revokes access, not its prior history.
             field = household_definitions[row.field]
-            current = family_field_value(field)
+            current = family_field_value(field, {})
             if (row.current_available, row.current_value) != (
                 current.available,
                 current.value,
@@ -262,9 +265,14 @@ def _proposal_updates(corpus, campaign_id, *, snapshot=None, record=True):
         if row.entity_kind == "family":
             # A home address is compared as the check after its Entered by
             # hand mark compares it, so an address Staff typed correctly
-            # before marking it is never a Conflict (#3257).
-            compared = counted_address(
-                current, baseline, carried, mailings.get(row.submission_id)
+            # before marking it is never a Conflict (#3257), and an opt-out
+            # answered before the form read ParishSoft's is none (#3273).
+            compared = counted_value(
+                row.field,
+                current,
+                baseline,
+                carried,
+                mailings.get(row.submission_id),
             )
         result = merge_value(field.kind, compared, PriorChange(baseline, carried))
         # An Edit back to the baseline value (C = A) takes the merge's
@@ -293,7 +301,7 @@ def _proposal_updates(corpus, campaign_id, *, snapshot=None, record=True):
             if unusable or (third and not caught_up)
             else "pending"
         )
-        # ParishSoft's value, read but no evidence (``counted_address``),
+        # ParishSoft's value, read but no evidence (``counted_value``),
         # leaves the change's approval as it is.
         unrelated = current.available and not compared.available
         reset = resets_approval(row, execution, caught_up=caught_up or unrelated)

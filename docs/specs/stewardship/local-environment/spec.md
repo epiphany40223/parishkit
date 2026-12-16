@@ -819,7 +819,7 @@ Code: `stewardship/local/fake_edits.py`. The kinds:
   ParishSoft records both.
 - **Family fields**: likewise (`email`, `phone`, `mailing`, `address1`,
   `address2`, `city`, `state`, `postal`, `envelope`, `group`, and `no_mail`,
-  the `sendNoMail` flag the census email opt-out is confirmed against), plus
+  the `sendNoMail` flag, which is the census email opt-out), plus
   the names, `primaryPhone`, `primaryAddress3`, `primaryZipPlus`, the
   participation status, `registeredOrganizationID` (another organization
   makes the Family a non-parishioner) and the status and publish flags. A

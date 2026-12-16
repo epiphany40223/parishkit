@@ -761,6 +761,9 @@ FROZEN = {
     "0242_home_address_prefill.sql": (
         "0ccc3ff87496bb4285539ce5f1424d68d4ea2fad191dd9af2b21e8ccfe7eb891"
     ),
+    "0243_email_opt_out_prefill.sql": (
+        "880d692bb7bc1ada88deb77eb5d5baaa4a25f7aca04ec87e9a3856db70fe9c8a"
+    ),
 }
 
 

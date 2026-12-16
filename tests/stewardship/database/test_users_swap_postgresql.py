@@ -717,7 +717,9 @@ def test_the_swap_check_refuses_each_old_definition(tmp_path, name):
 # 0242 (#3257) creates the one reading of ParishSoft's primary address
 # (``HOME_ADDRESS_READS``) and replaces the refresh checks' census source and
 # the completeness check, which 0137's, 0138's and 0238's reruns bring back
-# older: handled the same way, last of all.
+# older: handled the same way, after 0240.
+# 0243 (#3273) only replaces the household source, which 0242's rerun brings
+# back older: it runs again whole, last of all.
 HOME_ADDRESS_READS = ("public.stewardship_response_source_address_v1(jsonb)",)
 # The columns 0185 (#2202) adds, by table.
 SERIES_IN_FORCE_COLUMNS = (
@@ -3135,8 +3137,9 @@ def swap_pending():
             # 0238 (#3151), after everything its closing check reads is
             # back, with the functions it replaces, then 0239 (#3173), whose
             # twins read 0238's selection, 0240 (#3258), whose submission
-            # guard 0231's rerun put back older, and 0242 (#3257) last, which
-            # replaces 0238's completeness check.
+            # guard 0231's rerun put back older, 0242 (#3257), which
+            # replaces 0238's completeness check, and 0243 (#3273) last,
+            # which replaces 0242's household source.
             for function in (
                 *SCOPED_STREAM_READS,
                 *SCOPED_PLEDGE_EDITS,
@@ -3148,6 +3151,7 @@ def swap_pending():
                 ("stewardship_reports", "0065_testing_pledge_edits"),
                 ("stewardship_responses", "0036_optional_language"),
                 ("stewardship_responses", "0037_home_address_prefill"),
+                ("stewardship_responses", "0038_email_opt_out_prefill"),
             ):
                 module = sys.modules[loader.disk_migrations[key].__module__]
                 cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
