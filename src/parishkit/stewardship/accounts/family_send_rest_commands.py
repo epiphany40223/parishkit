@@ -288,7 +288,8 @@ def content_change(template_id):
 
 
 def sample_email(runtime, campaign, offer):
-    """The See the email sample: ``{"subject", "html"}``, or None.
+    """The See the email sample, or None: ``{"subject", "html", "counts_now"}``
+    (the last whether it shows the count of Families responded now, #3261).
 
     One email of the new send, compiled by the real send's own renderer
     (``render_family_mail``) from the applied email the schedule sends,
@@ -315,7 +316,12 @@ def sample_email(runtime, campaign, offer):
 
     from .branding_context import banner_for_email
     from .configuration_models import AppliedIntegration
-    from .content_forms import SAMPLE_FAMILY, SAMPLE_ORIGIN
+    from .content_forms import (
+        SAMPLE_FAMILY,
+        SAMPLE_ORIGIN,
+        counts_now,
+        sample_responded,
+    )
     from .content_models import ContentVersion
     from .hosted_file_content import links_for
     from .hosted_files import public_origin
@@ -342,6 +348,12 @@ def sample_email(runtime, campaign, offer):
         return None
     values = campaign.active_configuration.values
     origin = public_origin()
+    content = {
+        "campaign_id": campaign.pk,
+        "subject": template.subject,
+        "html": template.html,
+        "text": template.text,
+    }
     try:
         render = render_family_mail(
             identity=DeliveryIdentity(
@@ -366,7 +378,12 @@ def sample_email(runtime, campaign, offer):
                 for name, value in SAMPLE_FAMILY.items()
                 if name in FAMILY_NAME_PLACEHOLDERS and name not in PRIVATE_NAMES
             }
-            | {"generic_family_url": SAMPLE_ORIGIN + "/", "pronoun": "We"},
+            | {
+                "generic_family_url": SAMPLE_ORIGIN + "/",
+                "pronoun": "We",
+                # The count now; the new send takes its own when it starts.
+                "families_responded": sample_responded(content),
+            },
             sender=sender,
             reply_to=reply_to,
             intended_recipients=(SAMPLE_ADDRESS,),
@@ -385,7 +402,11 @@ def sample_email(runtime, campaign, offer):
     html = html.replace(LINK_PLACEHOLDER, SAMPLE_FAMILY["family_url"])
     # The markup is sanitized content plus server-built banners, so safe to
     # draw; only its link addresses are dropped.
-    return {"subject": render.subject, "html": mark_safe(_HREF.sub("", html))}
+    return {
+        "subject": render.subject,
+        "html": mark_safe(_HREF.sub("", html)),
+        "counts_now": counts_now(content),
+    }
 
 
 def preview(caller, service):

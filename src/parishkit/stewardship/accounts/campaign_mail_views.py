@@ -146,8 +146,9 @@ def campaign_mail(request, campaign_id, revision_id):
                 "sample": {
                     "subject": "[TEST] " + preview.sample.subject,
                     "html": preview.sample.html,
-                    "text": preview.sample.text,
+                    "text": preview.text,
                 },
+                "counts_now": preview.counts_now,
                 "testing_recipient": preview.sample.recipient,
                 # Real chosen-Family sends exist only for a Testing draft whose
                 # schedules use this template.

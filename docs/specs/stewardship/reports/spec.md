@@ -948,7 +948,9 @@ figures already emailed never change
   send already made keeps its figures.
 - **Home.** Home's Campaign Families responded tile reads each Family's
   first response, late ones included, so it agrees with the reports after
-  the close as it does before.
+  the close as it does before. Its rule is the one definition an invitation's
+  or reminder's [`families_responded`](../data/spec.md#content-and-email-templates) shares
+  (`reports/responded.py`).
 - **Campaign archive.** The archive export's cutoff is capped at the report
   end rather than the end date, so the file covers the same dates as the
   reports; how the file marks its late submissions is in

@@ -234,6 +234,19 @@ def test_a_later_override_is_refused_naming_it():
         oneoff.check(Call("podman run", argv, 5, 1))
 
 
+def test_the_check_refuses_any_program_but_cosign_through_a_held_descriptor():
+    # Call refuses such a call first (M1); one that got past it, with
+    # argv[0] naming something else, is refused before it starts, Podman
+    # or not, since argv[0] is not then what runs.
+    cosign = Call("cosign", (str(paths.COSIGN), "verify"), 5, 1, program_fd=9)
+    oneoff.check(cosign)
+    for argv in ((str(paths.PODMAN), "run", "image"), ("/usr/bin/true",)):
+        unchecked = Call("x", argv, 5, 1)
+        object.__setattr__(unchecked, "program_fd", 9)
+        with pytest.raises(oneoff.Unsafe, match=f"only {paths.COSIGN} may run"):
+            oneoff.check(unchecked)
+
+
 @pytest.mark.parametrize(
     "argv",
     [

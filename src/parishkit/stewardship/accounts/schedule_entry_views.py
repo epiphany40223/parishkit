@@ -120,7 +120,7 @@ from .admin_editing import (
 )
 from .authentication import runtime
 from .campaign_mail import admits_test_mail
-from .content_forms import sample_banner, sample_render
+from .content_forms import counts_now, sample_banner, sample_render
 from .content_views import _records
 from .limiting import LimiterUnavailable
 from .policy import Capability, allows
@@ -2195,7 +2195,10 @@ def _entry(request, campaign_id, schedule_id=None):
                 schedule_email.refuse(email, TOO_LARGE, "too_large")
                 return _entry_page(request, context, status=400)
             if key is None:
-                reviewed = reviewed | {"email": _sample(service, campaign, added)}
+                reviewed = reviewed | {
+                    "email": _sample(service, campaign, added),
+                    "counts_now": counts_now(added["values"]),
+                }
         if key is None:
             reviewed = reviewed | {
                 "series_notes": _series_notes(reviewed)

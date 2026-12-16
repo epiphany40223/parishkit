@@ -479,8 +479,8 @@ td > .live-changed:not([hidden]) + br { display: none; }
 
 /* ---- Notices, panels and live lines a partial or ui-v1.js draws ---------- */
 
-/* The classic error notice (the form's error summary, a dialog's refusal):
-   the family's danger notice. */
+/* The classic error notice (the form's error summary, a dialog's
+   consequence line): the family's danger notice. */
 .notice-error { background: var(--danger-soft); border-color: var(--danger-border); color: var(--text); }
 .notice-error > h2 { margin: 0 0 var(--s1); font-size: var(--text-base); }
 .notice-error > ul { margin: 0; padding-inline-start: var(--s5); }
@@ -490,8 +490,8 @@ td > .live-changed:not([hidden]) + br { display: none; }
 .notice-error > ul > li + li { margin-top: var(--s1); }
 .page > .notice-error { margin-bottom: var(--s4); }
 /* A classic notice a partial or ui-v1.js draws without the family's icon
-   and body (the delivery holds notice, a signed-out refusal, a review's
-   note, the edits-lost, re-read and polling failure lines): one block,
+   and body (the delivery holds notice, a review's note, the edits-lost,
+   re-read and polling failure lines): one block,
    never a row of flex items, in the family notice's plain background, or
    its danger look as .notice-error (the Mail pages draw theirs in the
    information look, stewardship-mail.css). A family notice with its tone
@@ -757,6 +757,10 @@ div.notice-body > :where(:not(.notice-title)) + * { margin-top: var(--s2); }
    whatever the page's: light-dark() resolves to its light half inside it. */
 .content-sample { padding: var(--s4); border: 1px dashed var(--border-control); border-radius: var(--radius); color-scheme: light; background: var(--surface); color: var(--text); overflow-wrap: anywhere; white-space: pre-wrap; }
 .content-sample img { max-width: 100%; height: auto; }
+/* What a sample's values are (content-sample.html, #3261): help about the
+   sample, set apart from the subject below it, which it would otherwise
+   touch. */
+.content-sample-legend { margin-bottom: var(--s3); }
 
 /* ---- More shared partials, first drawn by the Sent mail pages (#2770) --- */
 

@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 from datetime import date
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from django import forms
 from django.urls import reverse
@@ -11,10 +11,14 @@ from django.utils.translation import gettext_lazy as _
 from parishkit.stewardship.web.admin_forms import AdminForm
 from parishkit.stewardship.web.content import (
     FAMILY_CREDENTIAL_PLACEHOLDERS,
+    FAMILY_SEND_EMAILS,
+    FAMILY_SEND_PLACEHOLDERS,
     MAX_TEXT_BYTES,
     PLACEHOLDERS,
+    SEND_ONLY_MESSAGE,
     family_email_problems,
     generated_text_matches,
+    names_placeholder,
     prepare_content,
     removed_markup,
     render_template,
@@ -27,7 +31,7 @@ from parishkit.stewardship.web.field_rules import (
     RuleField,
     placeholder_text_pattern,
 )
-from parishkit.stewardship.web.presentation import campaign_year, parish_date
+from parishkit.stewardship.web.presentation import campaign_year, number, parish_date
 from parishkit.stewardship.web.presentation import phone as format_phone
 from parishkit.stewardship.web.refusals import UserFacingError
 
@@ -308,24 +312,29 @@ class ContentForm(AdminForm):
         parts = [("html", prepared.html), ("text", prepared.text)]
         if self.kind == "email":
             parts.append(("subject", values["subject"]))
+        # Only an invitation or reminder has a send's facts (#3261). An email
+        # with no slot is New scheduled email before its mail type is chosen,
+        # which that page refuses itself.
+        refused = (
+            frozenset()
+            if self.kind == "email" and self.slot in FAMILY_SEND_EMAILS | {None}
+            else FAMILY_SEND_PLACEHOLDERS
+        )
         for part, value in parts:
             try:
-                validate_template(value, subject=part == "subject")
+                if not validate_template(value, subject=part == "subject") & refused:
+                    continue
+                message, code = SEND_ONLY_MESSAGE, "send_only_placeholder"
             except ValueError:
-                # Generated text's problem is its HTML source's, said once.
-                field = self._part_field(part, generate)
-                if not self.has_error(field):
-                    self.add_error(
-                        field,
-                        forms.ValidationError(
-                            SUBJECT_MESSAGE if part == "subject" else BOUNDED_MESSAGE,
-                            code=(
-                                "invalid_subject"
-                                if part == "subject"
-                                else "unbounded_content"
-                            ),
-                        ),
-                    )
+                message, code = (
+                    (SUBJECT_MESSAGE, "invalid_subject")
+                    if part == "subject"
+                    else (BOUNDED_MESSAGE, "unbounded_content")
+                )
+            # Generated text's problem is its HTML source's, said once.
+            field = self._part_field(part, generate)
+            if not self.has_error(field):
+                self.add_error(field, forms.ValidationError(message, code=code))
         if self.errors:
             return values
         try:
@@ -572,6 +581,37 @@ def sample_banner(campaign, slot, *, show=None):
     return email_banner(image, campaign["name"])
 
 
+def counts_now(*values):
+    """Whether a sample of any of these texts shows the count now (#3261).
+
+    Its page then says so (``content-sample-count.html``), since every other
+    sample value is made up or the campaign's own. A value may be None.
+    """
+    return any(
+        names_placeholder(
+            "families_responded", value["subject"], value["html"], value["text"]
+        )
+        for value in values
+        if value is not None
+    )
+
+
+def sample_responded(value):
+    """``{{ families_responded }}`` in a sample: the count now (#3261).
+
+    The one sample value read from the campaign's Families, because it is a
+    total that names nobody. It is read only for an email that uses it, so
+    any other sample costs no query. A saved or reviewed text names its
+    campaign, as text; any other is the current campaign's.
+    """
+    if not counts_now(value):
+        return "0"
+    from parishkit.stewardship.reports.responded import responded_now
+
+    owner = value.get("campaign_id")
+    return number(responded_now(None if owner is None else UUID(str(owner))))
+
+
 def _sample_render(value, *, parish, campaign, confirmation=False, receipt_block=None):
     """The fictional sample itself, before any campaign banner.
 
@@ -615,6 +655,7 @@ def _sample_render(value, *, parish, campaign, confirmation=False, receipt_block
             if campaign["financial"]
             else "Sample commitment period"
         ),
+        "families_responded": sample_responded(value),
     }
     assert set(substitutions) == PLACEHOLDERS
     from .hosted_file_content import links_for

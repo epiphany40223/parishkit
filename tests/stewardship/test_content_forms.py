@@ -331,11 +331,14 @@ def test_parish_and_civil_date_placeholders_use_campaign_values():
     )
 
 
-def test_every_placeholder_has_a_realistic_fictional_sample():
+def test_every_placeholder_has_a_realistic_fictional_sample(monkeypatch):
     """Samples read like real mail, but no sample link or code can be live."""
     from parishkit.stewardship.accounts.cryptography import ALPHABET, canonical_code
+    from parishkit.stewardship.reports import responded
     from parishkit.stewardship.web.content import PLACEHOLDERS
 
+    # The one value that is a real total (#3261).
+    monkeypatch.setattr(responded, "responded_now", lambda owner=None: 212)
     value = {
         "subject": None,
         "html": "".join(f"<p>{name}={{{{ {name} }}}}</p>" for name in PLACEHOLDERS),

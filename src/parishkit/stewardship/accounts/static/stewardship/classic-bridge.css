@@ -3,10 +3,11 @@
  *
  * admin-base.html loads it first, before ui-v1.css and the page's own
  * classic sheets, and marks the page's own content with the classic-body
- * class. It goes when the last page converts (Z of #2420). It does five
- * things, the first four checked by test_classic_bridge.py and the fifth
- * by both test_classic_bridge.py (its line's colour) and the browser tests
- * test_irreversible_caution.py and test_refusal_notices.py (its look):
+ * class. It goes when the last page converts (Z of #2420). It does six
+ * things, the first four and the last checked by test_classic_bridge.py and
+ * the fifth by both test_classic_bridge.py (its line's colour) and the
+ * browser tests test_irreversible_caution.py and test_refusal_notices.py
+ * (its look):
  *
  * 1. It loads the family layer, the shared shell and Stewardship's sheets
  *    inside cascade layers. A layered rule loses to every rule of
@@ -27,6 +28,8 @@
  * 5. It draws the family's notices that classic pages share (the
  *    irreversible caution, UI-R-024, and the refusal and failure notices
  *    of #3100) in a classic body as on a converted page.
+ * 6. It draws a help topic's greyed links in the help panel (#3202), off
+ *    which 4 keeps ui-v1.css's, as on a converted page.
  */
 
 @layer classic-first, parishkit, shell, stewardship, classic-body;
@@ -248,3 +251,20 @@ html.admin-document.admin-document .classic-body .notice:has(> .notice-body) { -
 .classic-body .notice:has(> .notice-body) > div.notice-body > * { margin: 0; }
 .classic-body .notice:has(> .notice-body) > div.notice-body > * + * { margin-top: var(--s2); }
 .classic-body .notice:has(> .notice-body) > div.notice-body > ul { padding-inline-start: var(--s5); }
+
+/* ---- 6. A help topic's greyed links ------------------------------------- */
+
+/* The help panel stands outside the classic body, so the guard (4, above)
+   keeps ui-v1.css's greyed control and its tip off a topic's link to a page
+   the menu greys out (components/disabled-control.html, #3202). These are
+   stewardship-parts.css's rules for both, word for word (the bridge does not
+   import that sheet, which names classic classes; test_classic_bridge.py
+   holds the two alike). In the Stewardship layer, so ui-v1.css still draws
+   both in the classic body. */
+@layer stewardship {
+  .admin-tip { display: none; position: fixed; z-index: 30; left: 0; top: 0; width: max-content; max-width: min(20rem, calc(100vw - 1rem)); padding: var(--s1) var(--s2); border-radius: var(--radius); background: var(--text); color: var(--surface); font-size: var(--text-sm); line-height: 1.4; box-shadow: var(--shadow-pop); }
+  .admin-tip.is-shown { display: block; }
+  .admin-tip.is-tapped { pointer-events: none; }
+  .disabled-control { position: relative; display: inline-block; }
+  .disabled-control-link, .disabled-control-link:hover { color: var(--text-subtle); text-decoration: none; cursor: not-allowed; }
+}

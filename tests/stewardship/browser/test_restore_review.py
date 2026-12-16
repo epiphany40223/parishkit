@@ -204,7 +204,7 @@ def test_refusals_answer_inside_the_region(page, component_origin):
     expect(region.get_by_text("Something changed since you looked")).to_be_visible()
     assert _top(resend) == pytest.approx(before[1], abs=1)
     release.click()
-    alert = region.locator('p[role="alert"][data-restore-refused="signed_out"]')
+    alert = region.locator('[role="alert"][data-restore-refused="signed_out"]')
     expect(alert).to_contain_text("Your sign-in has ended")
     expect(alert).to_contain_text("Nothing was changed.")
     expect(alert.get_by_role("link", name="Sign in again")).to_be_visible()
