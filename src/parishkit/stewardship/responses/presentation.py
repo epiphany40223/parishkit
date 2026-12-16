@@ -119,7 +119,9 @@ def form_presentation(form):
         for field in values
         if field.entity == "member_context"
     }
-    for identifier in form.inputs.member_duids:
+    # Heads of household first (#3259). Only the order shown: every answer is
+    # keyed by the Member's DUID.
+    for identifier in form.inputs.shown_duids:
         fields = []
         for definition in MEMBER_FIELDS if census else ():
             effective = indexed[identifier, definition.name]

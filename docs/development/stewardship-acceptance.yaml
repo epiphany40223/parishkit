@@ -580,6 +580,7 @@ sections:
     "New pages and in-page panes": [ADM-03]
     "Table column order": [ADM-03, RPT-01]
     "Default row order": [ADM-03, RPT-01]
+    "Order of a Family's Members": [ADM-03, RPT-01]
     "Family and Member names": [ADM-03, RPT-01]
     "Members and Families no longer in ParishSoft": [ADM-03, RPT-01]
     "Admin users who acted": [ADM-03]

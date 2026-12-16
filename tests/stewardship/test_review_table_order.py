@@ -22,6 +22,7 @@ from parishkit.stewardship.reports import (
     ministry_worklist,
     pledge_review_views,
 )
+from parishkit.stewardship.source.household import FAMILY_PLACE, entity_order
 from parishkit.stewardship.web.tables import Sorting, name_order, paginate
 
 # One submission time for every row, so a Submitted sort leaves them all
@@ -142,14 +143,16 @@ def test_sorting_then_keeps_the_default_order_for_ties_in_either_direction():
     assert ids(sorting.sort_rows(rows, "-size")) == [2, 1, 3]
 
 
-def test_census_changes_order_by_family_who_duid_what_and_id():
-    """Family name, Family DUID, Who, What changed, then the change's id."""
+def test_census_changes_order_by_family_member_what_and_id():
+    """Family name, Family DUID, the Member's place, What changed, the id."""
     rows = [
-        row | {"who": "Ann", "label": "Email", "member_duid": None}
+        row
+        | {"who": "Ann", "label": "Email", "member_duid": None}
+        | {"place": entity_order("member", "8", "Head")}
         for row in family_rows(status="to_review", submitted_at=SAME_TIME)
     ]
-    # One Family's several changes: Who first ("Family" before a Member's
-    # name), then What changed, then the id.
+    # One Family's several changes: the Family's own first, then a child's
+    # after the head's ("Ann"), then What changed, then the id.
     rows += [
         {
             "id": f"d{key}",
@@ -159,6 +162,9 @@ def test_census_changes_order_by_family_who_duid_what_and_id():
             "label": label,
             "member_duid": None,
             "submitted_at": SAME_TIME,
+            "place": FAMILY_PLACE
+            if who == "Family"
+            else entity_order("member", "7", "Child"),
         }
         for key, who, label in (
             (1, "Smith, Zoe", "Email"),
@@ -167,9 +173,9 @@ def test_census_changes_order_by_family_who_duid_what_and_id():
             (4, "Family", "Home phone"),
         )
     ]
-    # The DUID comes before Who, so the Family 12's rows ("Ann", then
-    # "Family", then "Smith, Zoe") stay together ahead of the Family 30's.
-    expected = ["a1", "b1", "d2", "d4", "d3", "d1", "b2", "b3", "b4", "c1", "a0"]
+    # The DUID comes before the Member, so the Family 12's rows ("Family",
+    # then "Ann", then "Smith, Zoe") stay together ahead of the Family 30's.
+    expected = ["a1", "d2", "d4", "b1", "d3", "d1", "b2", "b3", "b4", "c1", "a0"]
     sorting = census_change_views.SORTING
     assert sorting.default == "family"
     assert_stable(sorting, rows, expected)
@@ -180,14 +186,18 @@ def test_census_changes_order_by_family_who_duid_what_and_id():
 
 
 def test_census_changes_reversed_family_keeps_ties_in_the_default_order():
-    """Z to A by Family; within one name the rows stay DUID, Who and id order."""
-    rows = [row | {"who": "Ann", "label": "Email"} for row in family_rows()]
+    """Z to A by Family; within one name the rows stay DUID, Member and id order."""
+    rows = [
+        row | {"who": "Ann", "label": "Email", "place": FAMILY_PLACE}
+        for row in family_rows()
+    ]
     expected = ["c1", "b1", "b2", "b3", "b4", "a1", "a0"]
     assert_stable(census_change_views.SORTING, rows, expected, sort="-family")
 
 
 def test_limitations_order_by_family_member_duid_and_id():
-    """Family name, DUID, Member name (the Family's own answer first), id."""
+    """Family name, DUID, the Family's own answer, then its Members in
+    household order, id."""
     rows = [row | {"submitted_at": SAME_TIME} for row in family_rows()]
     rows += [
         {
@@ -196,10 +206,15 @@ def test_limitations_order_by_family_member_duid_and_id():
             "family_duid": 12,
             "member_name": member,
             "submitted_at": SAME_TIME,
+            "place": entity_order("member", "7", kind),
         }
-        for key, member in ((1, "Smith, Zoe"), (2, "smith, al"), (3, "Smith, Zoe"))
+        for key, member, kind in (
+            (1, "Smith, Zoe", "Wife"),
+            (2, "smith, al", "Child"),
+            (3, "Smith, Zoe", "Wife"),
+        )
     ]
-    expected = ["a1", "b1", "m2", "m1", "m3", "b2", "b3", "b4", "c1", "a0"]
+    expected = ["a1", "b1", "m1", "m3", "m2", "b2", "b3", "b4", "c1", "a0"]
     sorting = limitation_worklist.SORTING
     assert sorting.default == "family"
     assert_stable(sorting, rows, expected)
@@ -287,6 +302,7 @@ def test_the_hub_tabs_list_their_rows_in_the_default_order(monkeypatch):
             "family_duid": 1,
             "who": "",
             "label": "",
+            "place": FAMILY_PLACE,
         }
 
     rows = [row("10", "Smith"), row("9", "Smith"), row("2", "Étienne"), row("1", "Zed")]

@@ -36,6 +36,7 @@ from parishkit.stewardship.reports.timeline_views import (
 )
 from parishkit.stewardship.reports.timelines import (
     KINDS,
+    TIMELINE_SORTING,
     Email,
     Engagement,
     Submitted,
@@ -580,6 +581,23 @@ def test_request_lines_follow_their_response_and_have_their_own_kind():
     page = render(Timeline(TIMELINE.summary, lines))
     assert f'<th scope="row">Asked for a census change</th><td>{asked}</td>' in page
     assert '<option value="requests">Census and Ministry requests</option>' in page
+
+
+def test_a_responses_request_lines_read_alike_in_both_directions():
+    """One response's request lines happened together, so heads of household
+    stay first newest first too (#3259); the response itself still reverses."""
+    asked = [(SECOND.at, "Asked", name) for name in ("Head", "Wife", "Child")]
+    later = SECOND.at + timedelta(days=1)
+    lines = events([], [SECOND], requests=[*asked, (later, "Asked", "Again")])
+    assert [line.rank for line in lines] == [0, 1, 1, 1, 4]
+
+    def shown(token):
+        """The lines' details in one sort direction."""
+        return [line.detail for line in TIMELINE_SORTING.sort_rows(lines, token)]
+
+    first = lines[0].detail
+    assert shown("when") == [first, "Head", "Wife", "Child", "Again"]
+    assert shown("-when") == ["Again", "Head", "Wife", "Child", first]
 
 
 def test_open_form_is_unavailable_with_its_reason():

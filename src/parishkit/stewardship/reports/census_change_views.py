@@ -128,7 +128,8 @@ def _text(value):
 # The list is complete in memory, so every column sorts here. Rows equal in
 # the chosen column keep the default order (UX conventions, "Default row
 # order", #2124): the Family's name, its DUID (so a Family's rows stay together), then
-# Who, What changed and the change's own id.
+# the Family's own changes and each Member's in household order (#3259),
+# What changed and the change's own id.
 SORTING = Sorting.by_column(
     {
         "family": lambda row: fold(row["family_name"]) or None,
@@ -149,7 +150,7 @@ SORTING = Sorting.by_column(
     then=lambda row: name_order(
         row["family_name"],
         row["family_duid"],
-        _text(row["who"]),
+        row["place"],
         _text(row["label"]),
         str(row["id"]),
     ),

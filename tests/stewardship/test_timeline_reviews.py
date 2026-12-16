@@ -7,6 +7,7 @@ test (``database/test_timeline_reviews_postgresql.py``) checks the
 statement against rows the real review services store.
 """
 
+import json
 from datetime import timedelta
 from uuid import uuid4
 
@@ -652,6 +653,27 @@ def test_request_lines_name_what_a_response_asked_for():
     ]
     # The words are their own, never a review word.
     assert not {str(word) for word in ASKED.values()} & WORDS
+
+
+def test_request_lines_list_the_family_then_its_members_in_household_order():
+    """#3259: within one response; an earlier response's lines stay before."""
+
+    def asked(key, kind, name, at=START, **values):
+        """One census change a Member's answers asked for."""
+        facts = {"source_type": kind, "answer_first": json.dumps(name)}
+        line = row("census_asked", key, 0, actor=None, entity_key=key)
+        return line | facts | values | {"at": at}
+
+    rows = [
+        asked("9", "Wife", "Early", at=START - MINUTE),
+        asked("1", "Child", "Cy", source_birthdate="2015-01-01"),
+        asked("2", "Child", "Di", source_birthdate="2011-01-01"),
+        asked("3", "Wife", "Wanda"),
+        asked("0-local", None, "New", entity_kind="proposed_member"),
+        asked("4", "Head", "Hal"),
+    ]
+    names = [detail.rsplit(", ", 1)[1] for _at, _what, detail in requests(rows)]
+    assert names == ["Early", "Hal", "Wanda", "Di", "Cy", "New"]
 
 
 def test_parish_added_items_read_added_by_the_parish():

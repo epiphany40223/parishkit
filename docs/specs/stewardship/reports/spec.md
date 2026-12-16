@@ -1830,8 +1830,10 @@ request that replaced the same join or leave still in progress. A reviewed
 form's request chosen again over a decided one (an Ignored join ticked
 again, or the Family's own Ministry over an Edit into another) is asked
 again, so it is listed. A response's request lines share its instant and
-keep a steady order among themselves: the Family's first, then each
-Member's, by field. So a
+keep a steady order among themselves, in either direction of When: the
+Family's first, then each Member's in
+[household order](../ui-conventions/spec.md#order-of-a-familys-members), by
+field. So a
 Family that submits again with the same answers is not listed twice. A
 request or change Staff added has no such line: it is the **Added by the
 parish** review line. The review steps on each item stay review lines, so
@@ -4063,7 +4065,8 @@ The page shows the current campaign's newest plan, whoever made it, with
 plans are not listed; their history is in [System
 logs](#system-logs) and Background work. The plan table is a shared [Admin
 table](../ui-conventions/spec.md#admin-tables), grouped by Family and then
-Member, with sorting and paging in place, and the Census changes columns
+Member (in [household order](../ui-conventions/spec.md#order-of-a-familys-members)),
+with sorting and paging in place, and the Census changes columns
 that apply, in the same order: Family, Family DUID, Who, Member DUID, What
 changed, **ParishSoft at the check**, **Will write**, and **Outcome**:
 

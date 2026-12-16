@@ -28,6 +28,7 @@ from django.utils.datastructures import MultiValueDict
 from django.utils.translation import gettext_lazy as _
 
 from parishkit.stewardship.pipeline import TERMS, Decision, Stage
+from parishkit.stewardship.source.household import FAMILY_PLACE
 
 from .family_links import family_record_ids
 from .ministry_contacts import scoped
@@ -109,7 +110,7 @@ def _census(campaign_id, values, principal, *, scope=None):
                 duid=row["family_duid"],
                 stage=row["stage"],
                 submitted_at=row["submitted_at"],
-                member_name=None if kind == FAMILY else row["who"],
+                place=row["place"],
             )
         )
     return _keep(items, values.get("stage", WAITING))
@@ -259,7 +260,7 @@ def _limitations(campaign_id, values, principal, *, scope=None):
                 duid=row["family_duid"],
                 stage=row["placement"].stage.value,
                 submitted_at=row.get("submitted_at"),
-                member_name=row.get("member_name") if member else None,
+                place=row["place"] if member else FAMILY_PLACE,
             )
         )
     return _keep(items, values.get("stage", WAITING))

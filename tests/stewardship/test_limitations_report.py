@@ -17,7 +17,11 @@ from zoneinfo import ZoneInfo
 import pytest
 from openpyxl import load_workbook
 
-from parishkit.stewardship.reports import limitation_worklist, pdf_design
+from parishkit.stewardship.reports import (
+    limitation_worklist,
+    limitations,
+    pdf_design,
+)
 from parishkit.stewardship.reports.limitations import (
     FAMILY_CAPTION,
     MEMBER_CAPTION,
@@ -390,6 +394,30 @@ def test_a_proposed_member_reads_new_member_and_sorts_last():
     assert table.index(duid("Member DUID", 3)) < table.index("New Member")
 
 
+def test_each_familys_members_are_in_household_order(monkeypatch):
+    """#3259: the page, its files and the wizard list heads first; the
+    Families keep the order the selection gives them."""
+    types = {"3": ("Child", "2015-01-01"), "8": ("Wife", None), "9": ("Head", None)}
+    monkeypatch.setattr(limitations, "member_types", lambda source, duids: types)
+    row = result()["members"][0]
+    added = {"kind": "proposed_member", "member_duid": None}
+    rows = [
+        row | {"family_duid": 20, "member_key": "8"},
+        row | added | {"member_key": str(UUID(int=5))},
+        row | {"member_key": "3"},
+        row | {"member_key": "8"},
+        row | {"member_key": "9"},
+    ]
+    limitations.order_members("source", rows)
+    assert [(each["family_duid"], each["member_key"]) for each in rows] == [
+        (20, "8"),
+        (10, "9"),
+        (10, "8"),
+        (10, "3"),
+        (10, str(UUID(int=5))),
+    ]
+
+
 def test_the_stage_filter_lists_and_counts_each_stage():
     """The Family's accepted answer is To handle; the Member's is To review."""
     html = page(result(), stage="to_review")
@@ -543,7 +571,7 @@ def test_cannot_contribute_needs_pledges_access_and_show_everything(monkeypatch)
     from uuid import uuid4
 
     from parishkit.stewardship.accounts.policy import Principal
-    from parishkit.stewardship.reports import limitations, pledge_review_views
+    from parishkit.stewardship.reports import pledge_review_views
 
     nobody = Principal(uuid4(), frozenset(), frozenset())
     staff = Principal(uuid4(), frozenset({"staff"}), frozenset())

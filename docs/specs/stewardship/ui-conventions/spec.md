@@ -6346,11 +6346,11 @@ table's rows). Downloads keep their own documented orders. Per stream:
 
 | Table | Default order |
 | --- | --- |
-| Census changes | Family name, Family DUID, Who (the Member, "Family" or "New Member: …"), What changed, the change's id |
+| Census changes | Family name, Family DUID, the Family's own changes and then its [Members in household order](#order-of-a-familys-members), What changed, the change's id |
 | Ministry requests | Member name, Member DUID, Ministry name, the request's id |
 | Pledges | Family name, Family DUID, the response's id |
 | Additional information | Family name, Family DUID, the request's id |
-| Limitations | Family name, Family DUID, Member name (none for the Family's own answer, which comes first), the answer's id |
+| Limitations | Family name, Family DUID, the Family's own answer and then its [Members in household order](#order-of-a-familys-members), the answer's id |
 
 A row with no DUID (a New Member, a proposed Member) follows those with one.
 The default is that first identity column's own A-Z sort, so its heading
@@ -6366,6 +6366,41 @@ row reviewed on one page could reappear on the next (Administrator,
 **Shared code.** `name_order` and `Sorting`'s `then` key in
 `web/tables.py`; each stream's `SORTING` (`WORKLIST_SORTING` for
 Ministry requests). **Precedent.** #2124.
+
+### Order of a Family's Members
+
+**Rule.** Wherever one Family's Members are listed together (the Family form's
+pages and Review, the Family hub's tabs, the rows of one Family in a review
+table, the review wizard, the Timeline, an email's or page's name
+placeholders, an export grouped by Family), they are in household order:
+
+1. the heads of household: Head, then Husband, then Wife;
+2. the other adults, which is every ParishSoft Member type that is neither a
+   head's nor a child's, a blank or unknown one included;
+3. the children (Child, Son, Daughter), oldest first, those with no birth
+   date in ParishSoft after the dated ones.
+
+Equal Members are in Member DUID order. A type is compared exactly, as the
+rule that finds the heads of household compares it. A Member who moved out
+or died keeps their place, and one whose record ParishSoft no longer has is
+placed as another adult unless the page still holds the record the Family
+answered from. The Family itself, where it is listed too, comes before its
+Members, and the Members the Family added on its form come last, in the order
+added. The order never shows or names a Member's type. It changes neither
+which Families come first nor a column the reader sorts by.
+**Order is only shown.** Nothing stored follows it: the form's projection, its
+digests, the answers and their keys stay in Member DUID order, a page or tab
+is found by its Member and never by its place, and so a type that changes in
+ParishSoft moves a Member in the list and no answer or link to another
+Member. **Exception.** A Family's own display name ("Squyres, Tracy and
+Jeff") keeps its heads in Member DUID order, in which SQL also builds,
+searches and sorts it. **Why.** Member DUID order is only the order the
+records were created in, so a child whose record is older than the parents'
+was always listed first (Administrator, 2026-12-15,
+[#3259](https://github.com/epiphany40223/parishkit/issues/3259)).
+**Shared code.** `household_order` in `parishkit/parishsoft.py`, and
+`entity_order` in `source/household.py` for lists that also hold the Family
+or added Members. **Precedent.** #3259.
 
 ### Family and Member names
 

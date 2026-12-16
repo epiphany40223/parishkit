@@ -413,7 +413,13 @@ Steps are assembled from enabled modules:
 2. Family census, when enabled.
 3. One Member page per current active Member when census or Ministry
    stewardship is enabled; its census and Ministry subsections appear only when
-   their respective modules are enabled. The Member census introduction
+   their respective modules are enabled. The pages, and Review's panels, are in
+   [household order](../ui-conventions/spec.md#order-of-a-familys-members):
+   heads of household first, then other adults, then children, oldest first
+   ([#3259](https://github.com/epiphany40223/parishkit/issues/3259)). The order
+   follows ParishSoft's records, never an edit on the form, and a page is
+   found by its Member, so a refresh that reorders the pages keeps the Family
+   on the same Member's page with the same answers. The Member census introduction
    appears at the top of the first Member page only. The Ministry
    introduction appears once, on the first Member page with Ministry
    choices, just above that Member's Ministry participation card, which it
@@ -811,7 +817,13 @@ resolve the household.
 ## Proposed Members
 
 When census is enabled, "Add a household member" creates a proposed Member with
-a local UUID and the same non-terminal census fields. The Family may remove a
+a local UUID and the same non-terminal census fields. Their pages follow the
+existing Members', in the order added: the UUID begins with the time
+(version 7), so every later list by UUID, here and in the Admin portal, keeps
+that order ([#3259](https://github.com/epiphany40223/parishkit/issues/3259)).
+Members added on the form before this change keep their earlier ids, so a
+Member added after the upgrade can be listed ahead of them; no answer moves.
+The Family may remove a
 proposed Member before Submit. At least first/last names are required; unknown
 rules match existing Members. A proposed Member has no parish record to compare
 with, so its fields are never marked Updated or "Not available in parish

@@ -2618,12 +2618,15 @@ subjects:
    are adjacent: its Family page first, when the Family itself has a
    matching item (a household field in Census changes; in Limitations,
    the Cannot contribute financially or Cannot attend Mass answer), then
-   a page for each Member with a matching item: ParishSoft Members by
-   DUID, then the New Members the Family added, by name, as the Family
-   hub's Member tabs list them (`hub_census.shape`; a Member the hub
-   lists after the others because only earlier requests keep them sorts
-   here by DUID with the rest). A Family with only Member items has no
-   Family page. A New Member the Family added is a Member page in that
+   a page for each Member with a matching item, in
+   [household order](../ui-conventions/spec.md#order-of-a-familys-members)
+   with the New Members the Family added last, as the Family hub's Member
+   tabs list them (`household.entity_order`, #3259). A Member ParishSoft no
+   longer lists keeps their place in the Family hub, ordered by the type and
+   birth date of their last ParishSoft record. Census changes, the wizard
+   and the Timeline read the current record, which they no longer have, so
+   they order that Member with the other adults. A Family with only Member
+   items has no Family page. A New Member the Family added is a Member page in that
    order. In Limitations the Family's financial answer is read from the
    Pledges stream's read with the run's Stage and Search, and every other
    answer from Limitations' own read, so each answer is in the sequence

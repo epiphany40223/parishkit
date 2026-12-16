@@ -1921,8 +1921,12 @@ def family_is_parishioner(family: dict[str, Any], org_id: int | str | None) -> b
     return int(family["registeredOrganizationID"]) == int(org_id)
 
 
-# The ``memberType`` values that make a member a head of household.
-HEAD_MEMBER_TYPES = frozenset({"Head", "Husband", "Wife"})
+# The ``memberType`` values that make a member a head of household, in the
+# order heads are listed.
+HEAD_MEMBER_TYPE_ORDER = ("Head", "Husband", "Wife")
+HEAD_MEMBER_TYPES = frozenset(HEAD_MEMBER_TYPE_ORDER)
+# The ``memberType`` values that make a member a child of the household.
+CHILD_MEMBER_TYPES = frozenset({"Child", "Son", "Daughter"})
 
 
 def get_family_heads(family: dict[str, Any]) -> dict[int, dict[str, Any]]:
@@ -1936,6 +1940,27 @@ def get_family_heads(family: dict[str, Any]) -> dict[int, dict[str, Any]]:
         for member in family.get("py members", [])
         if member.get("memberType") in HEAD_MEMBER_TYPES
     }
+
+
+def household_order(member: dict[str, Any]) -> tuple[int, int, str, int]:
+    """Return the sort key that lists one family's members in household order.
+
+    Heads of household come first (Head, then Husband, then Wife), then the
+    other adults, then the children, oldest first; a child without a birth
+    date follows the dated ones, and equal members are in member DUID order.
+    Types are compared exactly, as ``get_family_heads`` compares them: any
+    other, unknown or differently spelled type is another adult's.
+
+    The key is only for showing members. Nothing stored may depend on it: a
+    member's type and birth date can change with any refresh.
+    """
+    kind, duid = member.get("memberType"), int(member["memberDUID"])
+    if kind in HEAD_MEMBER_TYPES:
+        return (0, HEAD_MEMBER_TYPE_ORDER.index(kind), "", duid)
+    if kind in CHILD_MEMBER_TYPES:
+        born = str(member.get("birthdate") or "")
+        return (2, 0 if born else 1, born, duid)
+    return (1, 0, "", duid)
 
 
 def member_is_deceased(member: dict[str, Any]) -> bool:

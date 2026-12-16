@@ -11638,25 +11638,29 @@ no change. A field with no change in force is unchanged: the Family's answer
 matched ParishSoft when it answered, so its one value is both the Baseline
 and the Family's answer.
 
-**Members.** One tab per Member, in this order: each existing Member of the
-response, by Member DUID, then each active, living Member of the Family in
-the current ParishSoft data whom the response does not name, by Member DUID
-(ParishSoft added the Member to the Family after it answered, #2319), among
-them any Member whose only rows are kept requests from an earlier response
-whom ParishSoft lists in the Family again (#2321), then each other Member
-whose only rows are kept requests from an earlier response (ParishSoft no
-longer lists the Member in this Family), then each Member the Family added,
-by name. A current Member who is a Member the Family added, because staff
+**Members.** One tab per Member: each existing Member of the
+response; each active, living Member of the Family in
+the current ParishSoft data whom the response does not name
+(ParishSoft added the Member to the Family after it answered, #2319); each
+Member whose only rows are kept requests from an earlier response, whether
+ParishSoft lists them in the Family again (#2321) or no
+longer does; and each Member the Family added. The tabs are in
+[household order](../ui-conventions/spec.md#order-of-a-familys-members),
+whatever their marks, with the added Members last in the order added
+(#3259). A current Member who is a Member the Family added, because staff
 marked that addition Entered by hand with the Member's ParishSoft Member DUID
 (#1749), is not a second tab: the New Member tab stands for them (#2321). A Member's tab is
 labelled with the Member's name, "Last, first"
 ([Family and Member names](../ui-conventions/spec.md#family-and-member-names)),
 from the Family's answer, else the ParishSoft record the Family answered
-from; its address key is the tab's place in that order (`member-1`,
+from. Its address key is a number (`member-1`,
 `member-2`, ...), so no Member identifier enters the address or the browser
-history. Member tabs always show (Administrator, R39 finding 8): before the
+history. The number is not the tab's place: Members are numbered by group in
+the sequence just given (kept ones ParishSoft lists again with the second
+group), by Member DUID within it and the added ones by name, so a Member
+whose type changes keeps the address. Member tabs always show (Administrator, R39 finding 8): before the
 Family's first response with census answers, there is one tab per active,
-living Member of the Family in the current ParishSoft data, by Member DUID,
+living Member of the Family in the current ParishSoft data, in household order,
 labelled with the ParishSoft name, and the Family tab says it has no census
 answers yet. Such a tab shows no census part, only its mark: **No
 submission yet** when the Family has no response, saying the Member's

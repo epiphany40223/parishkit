@@ -32,7 +32,7 @@ MEMBERS = dict(
 
 
 def test_household_names_use_every_active_head_and_every_listed_member():
-    """Heads in DUID order, whether or not they have an email; Members likewise.
+    """Every head, whether or not they have an email, and every listed Member.
 
     Inactive and deceased Members are never named, as the Family form never
     lists them; the heads need no eligible email address, so an email greets
@@ -44,6 +44,19 @@ def test_household_names_use_every_active_head_and_every_listed_member():
         "family_member_names": "Andrew and Betty Test",
         "all_family_member_names": "Andrew, Betty and Cy Test",
     }
+
+
+def test_household_names_follow_the_order_the_form_lists():
+    """#3259: heads by type, not DUID, then the others; a child whose record
+    is older than the parents' is named last."""
+    kinds = {"11": "Wife", "12": "Husband", "13": "Child"}
+    members = {
+        key: value | {"memberType": kinds.get(key)} for key, value in MEMBERS.items()
+    }
+    members["9"] = members.pop("13") | {"memberDUID": 9}
+    names = household_names(FAMILY, members)
+    assert names["head_salutation"] == "Betty and Andrew Test"
+    assert names["all_family_member_names"] == "Betty, Andrew and Cy Test"
 
 
 def test_household_names_fall_back_to_the_family_display_name():

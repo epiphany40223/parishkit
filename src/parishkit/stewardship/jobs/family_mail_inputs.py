@@ -7,6 +7,7 @@ authority and never overlays a proposed census value onto recipient selection.
 from dataclasses import dataclass, field
 from uuid import UUID
 
+from parishkit.parishsoft import household_order
 from parishkit.stewardship.campaigns.credential_models import CampaignCredentialState
 from parishkit.stewardship.campaigns.work_locks import require_work_order
 from parishkit.stewardship.source.families import FamilyRecipients, family_recipients
@@ -52,18 +53,25 @@ def household_names(family, members):
     The heads are the Family's ``active_head_duids``, every one of them, not
     only those with an eligible email address, so an email greets the same
     people a Family page does. Every active, listed (not deceased) Member is
-    named in DUID order, exactly the Members the Family form lists
-    (``responses.source_inputs``). A missing name falls back to the Family's
-    display name, as the Testing banner and receipts always did.
+    named, exactly the Members the Family form lists
+    (``responses.source_inputs``) and in its order (``household_order``,
+    #3259). A missing name falls back to the Family's display name, as the
+    Testing banner and receipts always did.
     """
     family_name = family_display_name(family, "Family")
-    heads = [_name(members[str(head)]) for head in sorted(family["active_head_duids"])]
+    heads = [members[str(head)] for head in family["active_head_duids"]]
     listed = [
-        _name(member)
-        for key, member in sorted(members.items(), key=lambda item: int(item[0]))
+        member
+        for member in members.values()
         if member["active"] is True and not member["deceased"]
     ]
-    return name_placeholders(family_name, heads, listed)
+    return name_placeholders(
+        family_name,
+        *(
+            [_name(member) for member in sorted(group, key=household_order)]
+            for group in (heads, listed)
+        ),
+    )
 
 
 def load_family_mail_source(family):
