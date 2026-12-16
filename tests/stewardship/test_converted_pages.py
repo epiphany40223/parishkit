@@ -305,6 +305,12 @@ CONVERTED_PARTS_GROUPS = {
     # A5c. Part 4's share options fields (#2774); part 5's Go live step bar
     # and the review answers its pages' dialogs alone draw (#2775).
     "campaign": {
+        # The email editors' fields, and the invitation's advice on
+        # families_responded that they draw (#3261).
+        "content-fields.html",
+        "schedule-email.html",
+        "components/html-content-editor.html",
+        "components/send-count-notice.html",
         "share-fields.html",
         "go-live-steps.html",
         "go-live-start-review.html",

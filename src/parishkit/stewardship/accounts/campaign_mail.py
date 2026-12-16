@@ -17,7 +17,7 @@ from parishkit.stewardship.jobs.campaign_mail_values import document_parish
 from parishkit.stewardship.jobs.receipt_preview import confirmation_block
 from parishkit.stewardship.jobs.storage import enqueue
 from parishkit.stewardship.observability import current_correlation
-from parishkit.stewardship.readiness_mail import ReadinessMail
+from parishkit.stewardship.readiness_mail import ReadinessMail, counted_text
 from parishkit.stewardship.sender_name import resolved_sender_name
 from parishkit.stewardship.storage import StaleRecordError
 from parishkit.stewardship.web.refusals import UserFacingMissing, load_preview
@@ -25,7 +25,7 @@ from parishkit.stewardship.web.refusals import UserFacingMissing, load_preview
 from .admin_editing import editable_configuration, principal
 from .campaign_mail_models import CampaignMailTest
 from .configuration_models import AppliedIntegration
-from .content_forms import sample_banner, sample_render
+from .content_forms import counts_now, sample_banner, sample_render
 from .content_models import ContentVersion
 
 TASK_TYPE = "campaign_mail_test"
@@ -44,6 +44,11 @@ class MailPreview:
     digest: str
     # Where chosen-Family tests of this template are offered, if anywhere.
     families_url: str | None = None
+    # The sample's plain text as the page shows it, and whether the sample
+    # shows the count of Families responded now (#3261), which the page says.
+    # The test's own plain text then starts with that note.
+    text: str = ""
+    counts_now: bool = False
 
     def binding(self):
         """A changed configuration, recipient or key invalidates an unsent preview.
@@ -185,6 +190,18 @@ def prepare(request, service, campaign_id, revision_id, *, request_key=None, tex
             if not admits_test_mail(runtime.mode, campaign):
                 raise not_open_refusal()
             raise StaleRecordError("Campaign test preview is not currently available.")
+        content = text or {
+            key: getattr(template, key) for key in ("subject", "html", "text")
+        }
+        rendered = sample_render(
+            content,
+            parish=document_parish(version.canonical_document),
+            campaign=campaign.active_configuration.values,
+            confirmation=template.slot == "confirmation",
+            receipt_block=confirmation_block(version.canonical_document, campaign_id),
+            banner=sample_banner(campaign.active_configuration.values, template.slot),
+        )
+        counted = counts_now(content)
         sample = ReadinessMail(
             delivery_id=row.pk,
             sender=email.settings["sender"],
@@ -194,19 +211,9 @@ def prepare(request, service, campaign_id, revision_id, *, request_key=None, tex
                 email.settings.get("sender_name"),
                 document_parish(version.canonical_document)["name"],
             ),
-            **sample_render(
-                text
-                or {key: getattr(template, key) for key in ("subject", "html", "text")},
-                parish=document_parish(version.canonical_document),
-                campaign=campaign.active_configuration.values,
-                confirmation=template.slot == "confirmation",
-                receipt_block=confirmation_block(
-                    version.canonical_document, campaign_id
-                ),
-                banner=sample_banner(
-                    campaign.active_configuration.values, template.slot
-                ),
-            ),
+            subject=rendered["subject"],
+            html=rendered["html"],
+            text=counted_text(rendered["text"]) if counted else rendered["text"],
             banner_origin=_public_origin(),
         )
         row.mail = sample.payload()
@@ -217,6 +224,8 @@ def prepare(request, service, campaign_id, revision_id, *, request_key=None, tex
             sample,
             f"{version.digest}:{campaign.readiness_revision}",
             _families_link(runtime, campaign, revision_id),
+            text=rendered["text"],
+            counts_now=counted,
         )
 
 

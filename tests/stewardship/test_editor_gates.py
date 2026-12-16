@@ -228,6 +228,7 @@ class Unbound:
     """A form stub as _page reads it: unbound, with empty HTML."""
 
     is_bound = False
+    kind, slot = "page", "welcome"
 
     def __getitem__(self, name):
         """Each field's value is empty."""

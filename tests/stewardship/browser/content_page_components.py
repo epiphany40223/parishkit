@@ -13,6 +13,8 @@ Rendered from the real templates, so the converted-page checks
   Re-save recommended warning, with a placeholder only inside the removed
   markup); ``EDITOR_BLOCKED`` one that can't be sent until fixed, with a
   refused Preview's own explanation too (two danger notices).
+- ``EDITOR_INITIAL``: the Initial invitation's editor with its real
+  placeholder list; nothing in its text uses ``families_responded`` yet.
 - ``FAMILY_NOTICES``: Send to chosen Families before the Testing rehearsal
   starts, while campaign work holds the tests and just after a send, so
   every notice it can show is drawn; ``FAMILY_LINKS`` the same before the
@@ -26,7 +28,7 @@ from django.template.loader import render_to_string
 
 from parishkit.stewardship.accounts.campaign_family_test_views import FamilyTestForm
 from parishkit.stewardship.accounts.content_forms import ContentForm
-from parishkit.stewardship.web.content import sanitize_html
+from parishkit.stewardship.web.content import offered_placeholders, sanitize_html
 
 from .family_test_components import family_tests_page
 
@@ -36,6 +38,7 @@ HISTORY_EMAIL = "/content-history-email"
 EDITOR_DEFAULT = "/content-editor-default"
 EDITOR_STALE = "/content-editor-stale"
 EDITOR_BLOCKED = "/content-editor-blocked"
+EDITOR_INITIAL = "/content-editor-initial"
 FAMILY_NOTICES = "/family-tests-notices"
 FAMILY_LINKS = "/family-tests-links"
 # One unbroken plain-text line longer than a phone is wide.
@@ -62,11 +65,11 @@ def _history(context, admin, *, entries, sample=None):
     )
 
 
-def _editor(context, admin, **values):
-    """A saved Reminder email's editor, with ``values`` over it."""
+def _editor(context, admin, slot="reminder", **values):
+    """A saved email's editor (a Reminder's by default), ``values`` over it."""
     form = ContentForm(
         kind="email",
-        slot="reminder",
+        slot=slot,
         initial={
             "base_digest": "a" * 64,
             "subject": "Please respond",
@@ -142,6 +145,13 @@ def components(context, admin):
                 "link": "/schedules",
                 "link_label": "Open Dates and mail schedules",
             },
+        ),
+        EDITOR_INITIAL: _editor(
+            context,
+            admin,
+            slot="initial",
+            label="Initial invitation",
+            placeholders=offered_placeholders("email", "initial"),
         ),
         FAMILY_NOTICES: family_tests_page(
             context, admin, epoch_ready=False, **families

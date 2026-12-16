@@ -15,6 +15,7 @@ from parishkit.stewardship.web.content import (
     prepare_content,
     validate_admin_digest_content,
     validate_family_email,
+    validate_page_content,
     validate_receipt_content,
     validate_template,
 )
@@ -110,6 +111,8 @@ def validate_content_records(document):
                     )
             elif value["subject"] is not None:
                 invalid()
+            else:
+                validate_page_content(value["html"], value["text"])
             if (kind, slot) == ("email", "confirmation"):
                 validate_receipt_content(
                     value["subject"] or "", value["html"], value["text"]

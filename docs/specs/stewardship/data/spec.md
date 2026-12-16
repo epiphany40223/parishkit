@@ -2157,6 +2157,21 @@ page fills them from the same effective projection as the rest of the page.
 `parish_email` is the configured outgoing-mail Reply-to
 address, and `online_giving_url` is the Parish profile's optional HTTPS online
 giving page, falling back to the parish website when none is configured.
+`families_responded` ([#3261](https://github.com/epiphany40223/parishkit/issues/3261))
+is how many campaign Families had responded at
+[one instant of the email's send](../background-processing/spec.md#the-count-of-families-responded),
+its due time or when its first email was planned if that is later, the same for
+every email of the send. It is a whole number with thousands separators and
+never who they are. Its rule is the Response dashboard's default one, the
+campaign Families of today with an answer that counts ([reports](../reports/spec.md#response-dashboard)), from
+the one definition in `reports/responded.py`: a Family that left is out, a
+response Staff entered counts, and Testing mail counts the rehearsal's Testing
+answers. Only an invitation or reminder belongs to a send, so only they offer
+it: a Family page, the confirmation email and report emails refuse it at the
+field that uses it, saying so. Fictional samples show the count now and say
+that they do, since it is their one value read from the campaign's Families.
+The number can be 0 or 1, and an Initial invitation's is normally 0, which its
+editor warns of and does not refuse.
 Unknown placeholders are validation failures, not empty text.
 Page and email bodies may also link to files in the deployment's hosted
 file library (`stewardship_hosted_file`) with `{{ file.<slug> }}` and show

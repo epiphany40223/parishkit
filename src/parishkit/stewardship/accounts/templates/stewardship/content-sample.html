@@ -1,1 +1,6 @@
-{% load i18n %}{% if sample %}{% if sample.subject %}<h3>{{ sample.subject }}</h3>{% endif %}<div class="content-sample light-card">{{ sample.html|safe }}</div><details><summary>{% translate "Plain-text version" %}</summary><pre>{{ sample.text }}</pre></details>{% else %}<p>{% translate "Empty — no content will be shown in this slot." %}</p>{% endif %}
+{% load i18n %}{% comment %}
+  An email or page sample (content_forms.sample_render). While ``counts_now``
+  (content_forms.counts_now) it says above the subject what the number of
+  Families responded is (#3261); ``legend=False`` leaves that out, for a page
+  that says it once above several samples (the editor's review).
+{% endcomment %}{% if sample %}{% if counts_now and legend is not False %}<p class="help content-sample-legend">{% include 'stewardship/content-sample-count.html' %}</p>{% endif %}{% if sample.subject %}<h3>{{ sample.subject }}</h3>{% endif %}<div class="content-sample light-card">{{ sample.html|safe }}</div><details><summary>{% translate "Plain-text version" %}</summary><pre>{{ sample.text }}</pre></details>{% else %}<p>{% translate "Empty — no content will be shown in this slot." %}</p>{% endif %}

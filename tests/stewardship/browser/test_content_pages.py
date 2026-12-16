@@ -54,6 +54,7 @@ PAGES = {
     content.EDITOR_DEFAULT: "Reminder",
     content.EDITOR_STALE: "Reminder",
     content.EDITOR_BLOCKED: "Reminder",
+    content.EDITOR_INITIAL: "Initial invitation",
     stepper.EDITOR: "Welcome page",
     stepper.EDITOR_DIRECT: "Welcome page",
     stepper.EDITOR_DIRECT_REFUSED: "Welcome page",
