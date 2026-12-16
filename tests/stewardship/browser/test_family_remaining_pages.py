@@ -112,6 +112,31 @@ def test_review_sections_are_panels_with_edit_on_the_heading_row(
     assert errors == []
 
 
+@pytest.mark.parametrize("date", [None, "2001-05-06"])
+def test_the_registration_date_shows_only_when_there_is_one(
+    page, component_origin, date
+):
+    """No line says "Not available" for a date no read supplies (#3260)."""
+    form = paged_form()
+    form["family"]["registration_date"] = date
+    prepare(page, component_origin, form=form)
+    show(page, page.locator("#household-section"))
+    shown = ["Registration date: May 6, 2001"] if date else []
+    # The envelope number keeps its panel either way.
+    expect(page.locator(".family-summary p")).to_have_text(
+        ["Envelope number: 123", *shown]
+    )
+    pledge(page)
+    assert review(page)
+    census = page.locator(".review-panel", has_text="Family census")
+    terms = census.locator("dt").all_text_contents()
+    assert terms[0] == "Envelope number"
+    assert terms.count("Registration date") == len(shown)
+    if date:
+        assert terms[1] == "Registration date"
+        expect(census.locator("dd").nth(1)).to_have_text("May 6, 2001")
+
+
 def shown_text(locator):
     """A control's words as drawn, without its screen-reader-only part."""
     return locator.evaluate(

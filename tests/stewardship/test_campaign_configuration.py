@@ -111,21 +111,41 @@ def test_invalid_campaign_fields(key, value):
         {"comparison_fund_duids": [1, 1]},
         {"overlap_confirmed": 1},
         {"start": "9999-01-01", "end": "9999-12-30"},
-        {"start": "2054-01-01", "end": "2054-12-31"},
     ],
 )
 def test_invalid_financial_periods(overrides):
-    """Both periods obey whole-year semantics and overlap requires explicit
-    confirmation.
-    """
+    """Both periods obey whole-year semantics, and the retired overlap answer
+    is still a boolean."""
     with pytest.raises(ConfigError):
         campaign_values(
             campaign(modules=["financial"], financial=financial(**overrides))["values"]
         )
 
 
+@pytest.mark.parametrize("confirmed", [False, True])
+@pytest.mark.parametrize(
+    ("start", "end"),
+    [
+        ("2027-01-01", "2027-12-31"),
+        ("2027-01-15", "2028-01-14"),
+        ("2027-02-08", "2028-02-07"),
+    ],
+)
+def test_the_commitment_period_may_overlap_the_campaign(start, end, confirmed):
+    """A period starting before, during or after the campaign is valid,
+    whatever the retired overlap answer says (#3256)."""
+    campaign_values(
+        campaign(
+            start_date="2027-01-05",
+            end_date="2027-02-07",
+            modules=["financial"],
+            financial=financial(start=start, end=end, overlap_confirmed=confirmed),
+        )["values"]
+    )
+
+
 def test_overlap_and_leap_anniversary():
-    """Confirmed overlap and leap-start financial years use the shared resolver."""
+    """Overlapping and leap-start financial years use the shared resolver."""
     values = campaign(
         modules=["financial"],
         financial=financial(

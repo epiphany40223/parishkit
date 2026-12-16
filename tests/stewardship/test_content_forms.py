@@ -331,11 +331,14 @@ def test_parish_and_civil_date_placeholders_use_campaign_values():
     )
 
 
-def test_every_placeholder_has_a_realistic_fictional_sample():
+def test_every_placeholder_has_a_realistic_fictional_sample(monkeypatch):
     """Samples read like real mail, but no sample link or code can be live."""
     from parishkit.stewardship.accounts.cryptography import ALPHABET, canonical_code
+    from parishkit.stewardship.reports import responded
     from parishkit.stewardship.web.content import PLACEHOLDERS
 
+    # The one value that is a real total (#3261).
+    monkeypatch.setattr(responded, "responded_now", lambda owner=None: 212)
     value = {
         "subject": None,
         "html": "".join(f"<p>{name}={{{{ {name} }}}}</p>" for name in PLACEHOLDERS),
@@ -363,6 +366,268 @@ def test_every_placeholder_has_a_realistic_fictional_sample():
         assert ".example.invalid/" in samples[name]
     assert samples["parish_email"].endswith(".invalid")
     assert samples["online_giving_url"] == samples["parish_website"]
+
+
+MARKED_EMAIL = (
+    "<p>Dear {{ head_salutation }},</p>"
+    '<p><a href="{{ family_url }}"><strong>Open your Family form</strong></a></p>'
+    "<p>Go to {{ generic_family_url }} and enter <strong>{{ family_code }}</strong>."
+    ' Write to <a href="mailto:{{ parish_email }}">{{ parish_email }}</a> or call'
+    " {{ parish_phone }}. {{ parish_name }}</p>"
+)
+
+
+def marked_sample(**parish):
+    """A marked sample of an email using Family and parish placeholders."""
+    value = content(
+        "example",
+        kind="email",
+        slot="initial",
+        subject="For {{ family_name }} from {{ parish_name }}",
+        html=MARKED_EMAIL,
+        text="Hello {{ family_name }} {{ family_code }} {{ family_url }}",
+    )["values"]
+    options = {"parish": {"name": "St. Example"} | parish, "campaign": campaign()}
+    options["campaign"] = options["campaign"]["values"]
+    return sample_render(value, **options, mark=True), sample_render(value, **options)
+
+
+def test_sample_values_are_marked_in_text_only():
+    """The page's sample marks each value filled in for each Family (#3227
+    D19): <mark title> in text, never inside an attribute; a link whose
+    address is a Family value has its text marked; a parish detail is
+    marked only while it is a made-up sample. Without the marks it is
+    exactly the unmarked sample, and the plain text is never marked."""
+    import re
+
+    marked, plain = marked_sample(phone="+12125550100")
+    html = marked["html"]
+    assert marked["marked"] is True
+    assert '<mark title="Filled in with each Family&#x27;s own names">' in html
+    assert ">Alex and Sam Sample</mark>" in html
+    assert ">ABCDEFGH</mark>" in html
+    # The Family link keeps its address; its text is marked inside it.
+    assert re.search(
+        r'<a href="https://stewardship\.example\.invalid/access/sample-household-'
+        r'link" rel="noopener noreferrer"><mark title="Filled in with each '
+        r'Family&#x27;s own link"><strong>Open your Family form</strong></mark></a>',
+        html,
+    )
+    assert ">https://stewardship.example.invalid/</mark>" in html
+    # The unset email is a sample, so marked; the set phone is not.
+    assert ">office@parish.example.invalid</mark></a>" in html
+    assert 'href="mailto:office@parish.example.invalid"' in html
+    assert "<mark" not in html.split("call", 1)[1]
+    # No private-use bracket survives anywhere, and no mark is in a tag.
+    assert not re.search("[-]", html + marked["marked_subject"])
+    assert not re.search(r"<[^>]*<mark", html)
+    assert re.sub(r'<mark title="[^"]*">|</mark>', "", html) == plain["html"]
+    assert marked["text"] == plain["text"] and "<mark" not in marked["text"]
+    assert marked["subject"] == plain["subject"] == "For Sample from St. Example"
+    assert marked["marked_subject"] == (
+        'For <mark title="Filled in with each Family&#x27;s own name">Sample'
+        "</mark> from St. Example"
+    )
+    # An unmarked sample (the one a test sends) has no marks at all.
+    assert "marked" not in plain and "<mark" not in plain["html"]
+
+
+def test_a_sample_without_family_values_is_not_marked():
+    """A sample with nothing filled in for each Family has no marks, so the
+    page draws no legend (content-sample.html)."""
+    from django.template.loader import render_to_string
+
+    value = content("example", kind="email", slot="initial", html="<p>Hi</p>")
+    rendered = sample_render(
+        value["values"],
+        parish={"name": "St. Example"},
+        campaign=campaign()["values"],
+        mark=True,
+    )
+    assert rendered["marked"] is False and "<mark" not in rendered["html"]
+    assert "content-sample-legend" not in render_to_string(
+        "stewardship/content-sample.html", {"sample": rendered}
+    )
+    marked, _ = marked_sample()
+    drawn = render_to_string("stewardship/content-sample.html", {"sample": marked})
+    assert drawn.index("content-sample-legend") < drawn.index("<h3 ")
+    assert "<mark>Highlighted</mark> text is filled in for each Family when" in drawn
+    assert '<h3 class="content-sample-subject">For <mark title=' in drawn
+    # A page that draws one legend for several samples leaves it out.
+    assert "content-sample-legend" not in render_to_string(
+        "stewardship/content-sample.html", {"sample": marked, "legend": False}
+    )
+
+
+def legend(sample):
+    """The legend content-sample.html draws above ``sample``, or ""."""
+    import re
+
+    from django.template.loader import render_to_string
+
+    drawn = render_to_string("stewardship/content-sample.html", {"sample": sample})
+    found = re.search(r'<p class="help content-sample-legend">(.*?)</p>', drawn)
+    return found[1] if found else ""
+
+
+def test_the_legend_says_only_what_the_sample_marks(settings):
+    """Each legend sentence matches a kind of mark the sample holds (#3227
+    D19 review): Family values, the sign-in address (this site's own, or a
+    made-up one while it is not set) and unset parish contact details, so
+    no sentence is untrue for what is shown."""
+    from parishkit.stewardship.accounts.content_forms import sample_render
+
+    options = {"parish": {"name": "St. Example"}, "campaign": campaign()["values"]}
+
+    def drawn(html, **parish):
+        """The legend over a marked email whose body is ``html``."""
+        value = content("x", kind="email", slot="initial", html=html)["values"]
+        return legend(
+            sample_render(
+                value, **options | {"parish": options["parish"] | parish}, mark=True
+            )
+        )
+
+    # Only an unset parish detail: no Family sentence.
+    words = drawn("<p>{{ parish_phone }}</p>")
+    assert "filled in for each Family" not in words and "sign-in" not in words
+    assert "parish contact details are made-up samples until you set them" in words
+    assert 'href="/admin/parish/settings/"' in words
+    # A set parish detail is not marked, so no legend at all.
+    assert drawn("<p>{{ parish_phone }}</p>", phone="+12125550100") == ""
+    # The sign-in address: a made-up one until this site's address is set.
+    assert "is a made-up sample" in drawn("<p>{{ generic_family_url }}</p>")
+    settings.STEWARDSHIP_PUBLIC_ORIGIN = "https://stewardship.parish.example"
+    words = drawn("<p>{{ generic_family_url }}</p>")
+    assert "is your site's own, the same for every Family" in words
+    assert "made-up" not in words and "for each Family when" not in words
+    # A Family value: filled in for each Family, nothing about addresses.
+    words = drawn("<p>{{ family_name }}</p>")
+    assert "filled in for each Family when the email is sent" in words
+    assert "sign-in" not in words and "parish" not in words
+
+
+def test_a_confirmation_legend_names_no_code_or_link():
+    """A confirmation has no Family code or link, so its legend never
+    promises them (#3227 D19 review)."""
+    from parishkit.stewardship.accounts.content_forms import sample_render
+
+    rendered = sample_render(
+        None,
+        parish={"name": "St. Example", "phone": "+12125550100", "email": "a@b.org"}
+        | {"website": "https://parish.example/"},
+        campaign=campaign()["values"],
+        confirmation=True,
+        mark=True,
+    )
+    words = legend(rendered)
+    assert rendered["marks"] <= {"family"}
+    assert "code" not in words and "link" not in words
+
+
+@pytest.mark.parametrize("where", ["body", "subject", "parish name"])
+# The first and last opener in use, one past them, the last private-use
+# character the old pattern read as an opener, and the closer alone.
+@pytest.mark.parametrize("character", ["", "", "", "", ""])
+def test_a_private_use_character_in_the_content_draws_it_unmarked(where, character):
+    """A template or configured value holding the marks' private-use
+    characters (nh3 keeps them) never fails the page: the sample is drawn
+    unmarked, exactly as before marks (#3227 review A, P2-1: an opener out
+    of range, then the closer, raised IndexError)."""
+    from parishkit.stewardship.accounts.content_forms import sample_render
+
+    odd = f"{character}x"
+    value = content(
+        "x",
+        kind="email",
+        slot="initial",
+        subject=(odd if where == "subject" else "Hi")
+        + " {{ family_name }} {{ parish_name }}",
+        html=f"<p>{odd if where == 'body' else ''} {{{{ family_name }}}}</p>"
+        "<p>{{ parish_name }}</p>",
+    )["values"]
+    options = {
+        "parish": {"name": odd if where == "parish name" else "St. X"},
+        "campaign": campaign()["values"],
+    }
+    plain = sample_render(value, **options)
+    marked = sample_render(value, **options, mark=True)
+    assert odd in plain["html"] + plain["subject"]
+    assert marked["html"] == plain["html"]
+    assert marked["marked"] is False and marked["marked_subject"] is None
+
+
+def test_a_private_use_character_no_mark_uses_is_plain_text():
+    """A private-use character outside the openers in use is only text:
+    the sample is still marked, and the character kept (#3227 review A)."""
+    from parishkit.stewardship.accounts.content_forms import sample_render
+
+    value = content(
+        "x", kind="email", slot="initial", html="<p> {{ family_name }}</p>"
+    )["values"]
+    marked = sample_render(
+        value, parish={"name": "St. X"}, campaign=campaign()["values"], mark=True
+    )
+    assert marked["marked"] is True
+    assert marked["html"].startswith('<p> <mark title="')
+
+
+def test_only_a_links_address_marks_its_text():
+    """A Family value in another attribute (a title) does not mark the
+    link's text; values inside a fixed link keep their own marks (#3227
+    review A, P3-1)."""
+    from parishkit.stewardship.accounts.content_forms import sample_render
+
+    value = content(
+        "x",
+        kind="email",
+        slot="initial",
+        html='<p><a href="https://x.example/" title="{{ family_name }}">z '
+        "{{ family_code }}</a></p>",
+    )["values"]
+    html = sample_render(
+        value,
+        parish={"name": "St. X"},
+        campaign=campaign()["values"],
+        mark=True,
+    )["html"]
+    assert '">z <mark title="Filled in with each Family&#x27;s own code">' in html
+    assert "own name" not in html
+
+
+def test_a_bracketed_render_that_changes_the_sample_is_drawn_unmarked(monkeypatch):
+    """Marking may never change what the sample says or links to: if the
+    marked copy, without its marks, differs from the unmarked one, the page
+    draws the unmarked sample, with no legend."""
+    from parishkit.stewardship.accounts import content_forms
+
+    monkeypatch.setattr(content_forms, "_apply_marks", lambda html: html + "x")
+    marked, plain = marked_sample()
+    assert marked["html"] == plain["html"] and marked["marked"] is False
+    assert marked["marked_subject"] is None
+
+
+def test_the_sample_sign_in_address_is_this_sites(settings):
+    """``{{ generic_family_url }}`` is this site's sign-in address when the
+    public origin is set, as real mail fills it, else the .invalid sample
+    (#3227 D20); the Family link and code stay samples."""
+    value = content(
+        "example",
+        kind="email",
+        slot="initial",
+        html="<p>{{ generic_family_url }} {{ family_url }} {{ family_code }}</p>",
+    )["values"]
+    options = {"parish": {"name": "St. Example"}, "campaign": campaign()["values"]}
+    assert (
+        "https://stewardship.example.invalid/ "
+        in sample_render(value, **options)["html"]
+    )
+    settings.STEWARDSHIP_PUBLIC_ORIGIN = "https://stewardship.parish.example"
+    html = sample_render(value, **options)["html"]
+    assert html.startswith("<p>https://stewardship.parish.example/ ")
+    assert "https://stewardship.example.invalid/access/sample-household-link" in html
+    marked = sample_render(value, **options, mark=True)["html"]
+    assert ">https://stewardship.parish.example/</mark>" in marked
 
 
 @pytest.mark.parametrize("slot", ["welcome", "financial", "thank_you", None])

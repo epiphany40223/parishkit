@@ -1,7 +1,7 @@
 /*
  * Pages and emails, the page and email editor, Content history, Preview and
- * test email and Send to chosen Families on the converted Admin base, in
- * the family look (#2773, A5c part 3 of #2420).
+ * test email and Try this email as real Families on the converted Admin
+ * base, in the family look (#2773, A5c part 3 of #2420).
  *
  * Each page wraps its content in .content-page, and every rule here is held
  * to it, so nothing reaches another converted page. The pages' own sections
@@ -35,9 +35,13 @@
 /* A list of pages, emails or tests: one to a line. */
 .content-page .content-items { margin: 0; padding-inline-start: var(--s5); font-size: var(--text-md); }
 .content-page .content-items > li + li { margin-top: var(--s1); }
-/* A form drawn as a panel (Send this test email, Check these Families)
-   starts at its panel's room: its hidden fields take none. */
+/* A form drawn as a panel (the page and email editor's) starts at its
+   panel's room: its hidden fields take none. */
 .content-page form.panel > input[type=hidden] + :not(input[type=hidden]) { margin-top: 0; }
+/* Send sample test's status line (#3227): its sentence wraps onto a second
+   line on a phone, so it reserves two there, and filling it or changing it
+   from pending to settled moves nothing below it (UI-R-011). */
+@media (max-width: 40rem) { .content-page .content-send-form .status-line { min-height: 2lh; } }
 /* A checkbox beside its label (an acknowledgement before a send). */
 .content-page p:has(> input[type=checkbox] + label) { display: flex; align-items: flex-start; gap: var(--s2); }
 .content-page p > input[type=checkbox] + label { margin: 0; font-weight: 400; }
@@ -99,18 +103,19 @@
 
 .content-page .panel-body > h3:has(+ .content-sample) { margin: 0 0 var(--s2); font-size: var(--text-base); }
 
-/* ---- Send to chosen Families ------------------------------------------------ */
+/* ---- Try this email as real Families ---------------------------------------- */
 
-/* Find a Family to add: the results open under the field's own positioned
-   wrapper, which holds the Add status line at a reserved height (two
-   lines, three on a phone), so filling it moves neither the open results
-   nor the Family DUIDs box below; the script caps the results' height so
-   they end above that box (#531). */
+/* Add a Family (#531, #3227): the results open over the page under the
+   field's own positioned wrapper, which holds the Add status line at a
+   reserved height (two lines, three on a phone), so filling it moves
+   neither the open results nor the Chosen Families table below (UI-R-011).
+   A sentence naming a very long Family name is clamped to that height; the
+   status role still reads it whole. */
 .content-page .find-family-pick { max-width: 40rem; }
 .content-page .find-family-pick form { margin: 0; }
 .content-page .find-family-field { position: relative; }
-.content-page .find-family-added { min-height: 2lh; margin: var(--s1) 0 0; }
-@media (max-width: 40rem) { .content-page .find-family-added { min-height: 3lh; } }
+.content-page .find-family-added { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; min-height: 2lh; margin: var(--s1) 0 0; }
+@media (max-width: 40rem) { .content-page .find-family-added { -webkit-line-clamp: 3; min-height: 3lh; } }
 .content-page .find-family-results { position: absolute; z-index: 15; inset-inline: 0; top: calc(100% + var(--s1)); max-height: min(28rem, 70vh); padding: var(--s2); overflow-y: auto; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow-pop); }
 .content-page .find-family-results[hidden] { display: none; }
 /* Its answer (find-family-pick-results.html): a summary line, then each
@@ -122,7 +127,3 @@
 .content-page .find-family-pick .find-family-name { font-weight: 600; }
 .content-page .find-family-pick .find-family-detail { display: block; color: var(--text-muted); font-size: var(--text-sm); }
 .content-page .find-family-pick-row form { flex: none; }
-/* How many tests may still be requested, with its "i". */
-.content-page .label-row { font-size: var(--text-md); }
-/* Check these Families: the DUIDs box, then the button and its hint. */
-.content-page .content-check-form .btn { margin-top: var(--s3); }

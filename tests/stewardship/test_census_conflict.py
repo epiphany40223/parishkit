@@ -15,7 +15,7 @@ from parishkit.stewardship.responses.census_review import resolvable
 from parishkit.stewardship.responses.publication import Outcome, plan_entity
 from parishkit.stewardship.responses.reconciliation import resets_approval
 
-from .census_factory import row
+from .census_factory import address, row
 from .test_response_publication import outcomes, payload, proposal
 
 
@@ -42,7 +42,14 @@ from .test_response_publication import outcomes, payload, proposal
         # Accept).
         ({"execution": "conflict", "handling": "manual", "field": "suffix"}, True),
         (
-            {"execution": "conflict", "entity_kind": "family", "field": "home_address"},
+            {
+                "execution": "conflict",
+                "entity_kind": "family",
+                "field": "home_address",
+                "submitted_value": address(),
+                "current_available": True,
+                "current_value": address(line1="9 Elm St", country=""),
+            },
             True,
         ),
     ],

@@ -29,7 +29,9 @@ download are [recorded](help:questions#recorded).
 1. Leave **Stage** on **To review and Conflict**.
 2. Compare the [Baseline](help:glossary#baseline) with the Family's answer.
    The Baseline is blank where ParishSoft's value can't be read, as for every
-   Family address.
+   mailing address. A home address's Baseline is ParishSoft's primary address,
+   with no country. For a few Families the primary address is really their
+   mailing address, so check which one you are changing.
 3. Choose an icon in the row: **Accept** it, **Edit** it to accept another
    value, or **Ignore** it.
 
@@ -76,7 +78,8 @@ A refresh looks for what you entered.
 - **Entered incorrectly**: correct ParishSoft, then choose **Entered by hand**
   again.
 - **Not seen in ParishSoft**: check that it was typed for the right Family or
-  Member.
+  Member. A home address also stays here when ParishSoft's primary address is
+  the mailing one.
 
 ## Changes sent automatically {#automatic}
 

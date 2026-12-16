@@ -26,7 +26,7 @@ from parishkit.stewardship.reports.census_changes import (
     status,
 )
 
-from .census_factory import SUBMITTED, row
+from .census_factory import SUBMITTED, address, row
 
 
 def workbook(result, zone):
@@ -100,19 +100,51 @@ def test_family_answer_words_an_unknown_birth_date():
     )
 
 
+def test_a_home_address_shows_parishsofts_beside_the_answer():
+    """The old address names no country, since ParishSoft gives none (#3257);
+    once ParishSoft holds the answer, the row says so."""
+    old = address(country="")
+    values = dict(
+        entity_kind="family",
+        field="home_address",
+        handling="manual",
+        baseline_available=True,
+        baseline_value=old,
+        submitted_value=address(line1="9 Elm St"),
+        current_available=True,
+    )
+    found = shape(row(**values, current_value=old))
+    assert (
+        found["baseline"]
+        == found["parishsoft_now"]
+        == ("123 Sample Street, Louisville, KY, 40223")
+    )
+    assert found["family_answer"] == "9 Elm St, Louisville, KY, 40223, US"
+    assert found["parishsoft_read"] and not found["already_held"]
+    held = address(line1="9 ELM ST", country="")
+    assert shape(row(**values, current_value=held))["already_held"]
+    # As ParishSoft holds what Staff typed: with a ZIP+4 of its own.
+    plus = held | {"postal_code": "40223-1234"}
+    assert shape(row(**values, current_value=plus))["already_held"]
+    assert not shape(row(**values, current_value=old | {"postal_code": "40223-1234"}))[
+        "already_held"
+    ]
+    ignored = shape(row(**values, current_value=plus, decision="ignored"))
+    assert ignored["now_matches"] and not ignored["already_held"]
+
+
 def test_shape_names_who_and_hides_unread_family_values():
-    """A Family field has no ParishSoft value; a new Member is named."""
+    """The opt-out has no ParishSoft value; a new Member is named."""
     family = shape(
         row(
             entity_kind="family",
             field="email_opt_out",
             handling="manual",
-            current_available=True,
-            current_value=False,
             submitted_value=True,
         )
     )
     assert family["who"] == "Family" and family["parishsoft_now"] == ""
+    assert family["parishsoft_read"] is False
     assert family["label"] == "Opt out of all parish emails"
     assert family["route_label"] == "By hand"
     new = shape(

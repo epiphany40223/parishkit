@@ -3,8 +3,8 @@
 A setup credential step keeps Save and continue unavailable while an earlier
 step is not done, named by the reason; otherwise it waits for a key the
 server needs. ParishSoft connection's organization choice waits for a
-selectable organization (#1554). Send to chosen Families waits for a DUID
-before Check, and shows Send unavailable with its reason. Each hint sits
+selectable organization (#1554). Try this email as real Families shows
+Send unavailable with its reason. Each hint sits
 after its button, so it never moves the control just used, and every state
 is worked out again on pageshow, when a page restored from history gets
 back its values without events.
@@ -120,32 +120,23 @@ def test_a_blocked_credential_step_shows_save_unavailable_with_its_reason(
     assert failures == []
 
 
-def test_family_tests_wait_for_a_duid_and_show_send_unavailable_with_why(
-    page, component_origin
-):
-    """Check waits while the DUID box is empty or only spaces; Send is shown
-    unavailable, named by the reason it cannot be sent."""
+def test_family_tests_show_send_unavailable_with_why(page, component_origin):
+    """Try this email as real Families: Send is shown unavailable, named by
+    the reason it cannot be sent (UI-R-013), also once the page is shown
+    again from the back/forward cache; there is no Check button to wait
+    for, since each Family is checked as it is added (#3227 D7)."""
     failures = []
     page.on("pageerror", lambda error: failures.append(str(error)))
     page.goto(component_origin + "/family-tests-check")
-    check = page.get_by_role("button", name="Check these Families")
-    hint = page.locator("#family-test-check-hint")
-    box = page.get_by_label("Family DUIDs, one per line (at most ten)")
-    waits_with(check, hint, "Enter at least one Family DUID to check.")
-    where = (spot(box), spot(check))
-    box.fill("   ")
-    waits_with(check, hint, "Enter at least one Family DUID to check.")
-    box.fill("1234")
-    assert check.is_enabled()
-    hidden(hint)
-    assert (spot(box), spot(check)) == where
-    box.evaluate("node => { node.value = ''; }")
-    page.evaluate(RESTORE)
-    waits_with(check, hint, "Enter at least one Family DUID to check.")
-    send = page.get_by_role("button", name="Send these Family tests")
-    assert send.is_disabled()
-    reason = page.locator("#family-test-unavailable")
-    visible(reason)
-    assert reason.text_content() == "Only 1 more Family test may be requested now."
-    assert send.get_attribute("aria-describedby") == "family-test-unavailable"
+    assert page.get_by_role("button", name="Check these Families").count() == 0
+    send = page.get_by_role("button", name="Send test emails")
+    reason = page.locator("#family-test-reason")
+    for _ in range(2):
+        # Focusable while unavailable (UI-R-013): aria-disabled, not disabled.
+        assert send.get_attribute("aria-disabled") == "true"
+        assert send.get_attribute("disabled") is None
+        visible(reason)
+        assert reason.text_content() == "Only 1 more Family test may be requested now."
+        assert send.get_attribute("aria-describedby") == "family-test-reason"
+        page.evaluate(RESTORE)
     assert failures == []

@@ -30,12 +30,11 @@ from .census_components import (
     ENTERED,
     ENTERED_NOTICE,
     INCORRECT,
-    MEMBER_ADD_UNDER_ENTERED,
     MEMBER_CORRECTED,
     MEMBER_CORRECTED_NOTICE,
     MEMBER_ENTERED,
+    MEMBER_ENTERED_NO_DUID,
     MEMBER_ENTERED_NOTICE,
-    MEMBER_ID_UNDER_ENTERED,
     NEW_MEMBER,
     PATH,
     REENTERED,
@@ -663,47 +662,55 @@ def test_a_new_members_entered_by_hand_asks_for_its_member_id(
     has_text(row(page, 4).locator(".help"), "Accepted. ParishSoft Member DUID 7.")
     assert page.evaluate(MARKED) == "kept"
     words = row(page, 4).locator(".decision-word").all_inner_texts()
-    assert words[-1] == "Fix ID", words
+    assert words[-1] == "Fix DUID", words
     assert actions.evaluate("node => node.getBoundingClientRect().width") == width
 
 
-# Row 4's Entered by hand and its Member DUID correction, which share a column
-# of the Actions cell's grid on these pages: each one's own width (drawn at
-# its start, not stretched to the column), and the column's width (the
-# correction's, stretched to it).
-COLUMN_WIDTHS = """(row) => {
-  const [mark, correct] = row.querySelectorAll('[data-row-action="entered_by_hand"]');
-  const width = (node) => node.getBoundingClientRect().width;
-  const column = width(correct);
-  const left = [mark, correct].map((node) => node.getBoundingClientRect().left);
-  for (const node of [mark, correct]) node.style.justifySelf = "start";
-  const own = [width(mark), width(correct)];
-  for (const node of [mark, correct]) node.style.justifySelf = "";
-  return {left, column, mark: own[0], correct: own[1],
-          word: correct.querySelector(".decision-word").textContent};
+# The Actions column's width, the table's narrowest width (min-content,
+# measured by sizing it so for a moment), its box's, and row 4's words.
+# With ``alone``, row 4 is the table's only row: no row with Edit over
+# Entered then sets the width its own buttons must keep.
+ACTIONS_COLUMN = """(alone) => {
+  const table = document.querySelector('.review-table');
+  const shown = document.querySelector('#census-row-4');
+  if (alone) shown.parentNode.replaceChildren(shown);
+  const width = table.tHead.rows[0].lastElementChild.getBoundingClientRect().width;
+  const button = shown.querySelector('.decision-buttons > *');
+  const height = button.getBoundingClientRect().height;
+  table.style.width = 'min-content';
+  const narrowest = table.getBoundingClientRect().width;
+  table.style.width = '';
+  return {width, height, narrowest, box: table.closest('.table-scroll').clientWidth,
+          words: [...shown.querySelectorAll('.decision-word')].map(
+            (word) => word.textContent)};
 }"""
 
 
+@pytest.mark.parametrize("width", [1366, 1280])
 @pytest.mark.parametrize(
-    "path,word",
-    [(MEMBER_ID_UNDER_ENTERED, "Fix ID"), (MEMBER_ADD_UNDER_ENTERED, "Add ID")],
+    "path,word", [(MEMBER_ENTERED, "Fix DUID"), (MEMBER_ENTERED_NO_DUID, "Add DUID")]
 )
-def test_the_member_id_correction_is_no_wider_than_entered(
-    page, component_origin, path, word
+def test_the_member_id_correction_never_widens_the_actions_column(
+    page, component_origin, path, word, width
 ):
-    """Fix ID and Add ID (#2768), in the same grid column as Entered, leave
-    that column at Entered's own width: a row gaining one once marked never
-    widens the Actions column (UI-R-011). Measured at a 1366 px window,
-    where the buttons draw their icons and words."""
-    page.set_viewport_size({"width": 1366, "height": 900})
-    page.goto(component_origin + path)
-    page.evaluate("document.fonts.ready.then(() => true)")
-    shown = row(page, 4).evaluate(COLUMN_WIDTHS)
-    assert shown["word"] == word, shown
-    # The fixture's own point: the two share a column.
-    assert abs(shown["left"][0] - shown["left"][1]) < 0.5, shown
-    assert shown["correct"] <= shown["mark"], shown
-    assert abs(shown["column"] - shown["mark"]) < 0.5, shown
+    """A New Member's row keeps the room for Fix DUID and Add DUID (#3262),
+    which are wider than its other words, before it is marked: gaining
+    either leaves the Actions column its width (UI-R-011) and its buttons
+    their height, and the table still fits its box. At 1366 px the buttons
+    draw their icons and words, at 1280 px the words alone."""
+    page.set_viewport_size({"width": width, "height": 900})
+    for alone in (False, True):
+        found = []
+        for shown in (NEW_MEMBER, path):
+            page.goto(component_origin + shown)
+            page.evaluate("document.fonts.ready.then(() => true)")
+            found.append(page.evaluate(ACTIONS_COLUMN, alone))
+        before, after = found
+        assert before["words"] == ["Accept", "Ignore", "Entered"], before
+        assert after["words"] == [*before["words"], word], after
+        assert abs(after["width"] - before["width"]) < 0.5, (alone, before, after)
+        assert abs(after["height"] - before["height"]) < 0.5, (alone, before, after)
+        assert after["narrowest"] <= after["box"], (alone, after)
 
 
 def test_correcting_a_new_members_member_id(page, component_origin, axe_source):

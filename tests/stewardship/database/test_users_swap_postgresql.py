@@ -711,7 +711,14 @@ def test_the_swap_check_refuses_each_old_definition(tmp_path, name):
 # guards of those streams: handled the same way, after 0237.
 # 0239 (#3173) creates the scoped twins of the pledge Edits' two definers
 # (``SCOPED_PLEDGE_EDITS``), which read 0238's selection: handled the same
-# way, last of all.
+# way, after 0238.
+# 0240 (#3258) only replaces the submission guard, which 0231's rerun brings
+# back older: it runs again whole, after 0239.
+# 0242 (#3257) creates the one reading of ParishSoft's primary address
+# (``HOME_ADDRESS_READS``) and replaces the refresh checks' census source and
+# the completeness check, which 0137's, 0138's and 0238's reruns bring back
+# older: handled the same way, last of all.
+HOME_ADDRESS_READS = ("public.stewardship_response_source_address_v1(jsonb)",)
 # The columns 0185 (#2202) adds, by table.
 SERIES_IN_FORCE_COLUMNS = (
     ("stewardship_daily_fact_set", "pledge_edits"),
@@ -1818,6 +1825,12 @@ def rerun_old_bodies(cursor, migrations):
 # after 0108's and 0112's reruns; 0138's body keeps 0096's, 0108's, 0112's,
 # 0113's, 0118's and 0133's rules, so only the latest replacement runs.
 CLOSURE_REPLACED_ONLY = {
+    # 0241 (#3256) replaces 0161's campaign and schedule guard, which 0161's
+    # rerun (CLOSURE_CREATED) puts back with the overlap rule.
+    "stewardship_campaign_projection_v1": (
+        ("stewardship_campaigns", "0030_commitment_overlap"),
+        "campaign (#3256), so nothing compares their dates.",
+    ),
     # 0141 (#1670) replaces both Ministry selections last, reading added
     # Member links; 0140's rerun (CLOSURE_REPLACED) can put 0140's bodies
     # back, and 0141 creates a table, so only its replacements run again.
@@ -2894,15 +2907,16 @@ def swap_pending():
         cursor.execute(
             "DROP FUNCTION public.stewardship_review_record_retention_v1() CASCADE"
         )
-        # 0233's, 0234's, 0235's, 0238's (#3151) and 0239's (#3173), which a
-        # full migration in the test creates again too; ``finally`` runs their
-        # files again last.
+        # 0233's, 0234's, 0235's, 0238's (#3151), 0239's (#3173) and 0242's
+        # (#3257), which a full migration in the test creates again too;
+        # ``finally`` runs their files again last.
         for function in (
             *SCOPED_MINISTRY_READS,
             *SCOPED_PLEDGE_READS,
             *OPEN_ANSWERS,
             *SCOPED_STREAM_READS,
             *SCOPED_PLEDGE_EDITS,
+            *HOME_ADDRESS_READS,
         ):
             cursor.execute(f"DROP FUNCTION {function}")
         # 0236's and 0237's (#3151), for the same reason.
@@ -3119,13 +3133,21 @@ def swap_pending():
             ]
             cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
             # 0238 (#3151), after everything its closing check reads is
-            # back, with the functions it replaces, and 0239 (#3173) last,
-            # whose twins read 0238's selection.
-            for function in (*SCOPED_STREAM_READS, *SCOPED_PLEDGE_EDITS):
+            # back, with the functions it replaces, then 0239 (#3173), whose
+            # twins read 0238's selection, 0240 (#3258), whose submission
+            # guard 0231's rerun put back older, and 0242 (#3257) last, which
+            # replaces 0238's completeness check.
+            for function in (
+                *SCOPED_STREAM_READS,
+                *SCOPED_PLEDGE_EDITS,
+                *HOME_ADDRESS_READS,
+            ):
                 cursor.execute(f"DROP FUNCTION IF EXISTS {function}")
             for key in (
                 ("stewardship_responses", "0035_testing_review_streams"),
                 ("stewardship_reports", "0065_testing_pledge_edits"),
+                ("stewardship_responses", "0036_optional_language"),
+                ("stewardship_responses", "0037_home_address_prefill"),
             ):
                 module = sys.modules[loader.disk_migrations[key].__module__]
                 cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))

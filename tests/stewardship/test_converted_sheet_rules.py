@@ -149,7 +149,6 @@ SHARED_COPIES = {
     },
     "stewardship-content.css": {
         ".content-page .content-form .errorlist": FIELDS,
-        ".content-page .label-row": FIELDS,
     },
     "stewardship-mail.css": {
         ".report-editor fieldset.choice-pair": FIELDS,

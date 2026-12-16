@@ -13,6 +13,7 @@ from .baselines import _pin_admission
 from .census import FAMILY_FIELDS
 from .comparison import canonical_value
 from .diagnostics import record_unusable_source
+from .home_address import counted_address, mailing_answers
 from .inputs import (
     MEMBER_FIELDS,
     MemberSourceUnavailable,
@@ -23,6 +24,7 @@ from .member_requests import REQUEST_FIELDS
 from .merge import KnownValue, MergeState, PriorChange, merge_value
 from .models import ProposedChange, Submission
 from .open_answers import answers_open
+from .source_inputs import primary_addresses
 
 # The executions reconciliation still acts on.
 OPEN_EXECUTIONS = ("pending", "conflict", "queued", "failed")
@@ -45,7 +47,9 @@ def resets_approval(row, execution, *, caught_up=False):
     an open change ParishSoft ``caught_up`` with (strict phase order,
     #1890): it stays pending with nothing left to write, so the stale base
     protects nothing and the change keeps its stage (Ready to update, To
-    enter by hand); 0159's derived guard admits it.
+    enter by hand); 0159's derived guard admits it. A home address change
+    whose Family's primary address is its mailing one keeps it too, as an
+    entered one keeps its stage: ParishSoft's value is not about it (#3257).
     """
     if caught_up and execution == "pending":
         return False
@@ -70,7 +74,9 @@ def reconcile_proposals(snapshot, corpus, *, campaign_id):
     """
     require_work_order()
     count = 0
-    for row, current, execution, decision in _proposal_updates(corpus, campaign_id):
+    for row, current, execution, decision in _proposal_updates(
+        corpus, campaign_id, snapshot=snapshot
+    ):
         pin_snapshot(
             snapshot.pk,
             parent_kind="submission",
@@ -107,12 +113,26 @@ def proposals_current(corpus, *, campaign_id):
         return False
 
 
-def _proposal_updates(corpus, campaign_id, *, record=True):
+def _home_address(field, row, corpus, addresses):
+    """ParishSoft's home address for a home address change, or None.
+
+    None, so the change is left as it is (rule 4), for a Family that left
+    the data or is not active in it, and for one it has no address record of.
+    """
+    family = corpus["family"].get(row.entity_key)
+    if family is None or family.get("active") is not True:
+        return None
+    current = family_field_value(field, addresses.get(row.family_duid))
+    return current if current.available else None
+
+
+def _proposal_updates(corpus, campaign_id, *, snapshot=None, record=True):
     """Yield ``(row, current, execution, decision)`` for each proposal changed.
 
     The one decision ``reconcile_proposals`` applies and ``proposals_current``
     reads. ``record`` logs an unusable source value, as reconciliation does;
-    the read-only check passes False.
+    the read-only check passes False. ``snapshot`` is the one being promoted,
+    whose rows give the home addresses when ``corpus`` carries none.
 
     A row is yielded only when ParishSoft's value for it changed, so an
     Administrator's accepted base at its old source reference (#528,
@@ -132,6 +152,17 @@ def _proposal_updates(corpus, campaign_id, *, record=True):
             execution__in=OPEN_EXECUTIONS,
         )
     ).annotate(family_duid=F("submission__family__family_duid"))
+    homes = proposals.filter(entity_kind="family", field="home_address")
+    addresses = primary_addresses(
+        snapshot and snapshot.pk,
+        set(homes.values_list("family_duid", flat=True)),
+        corpus,
+    )
+    mailings = (
+        mailing_answers(homes.values_list("submission_id", flat=True))
+        if addresses
+        else {}
+    )
     for row in proposals.iterator(chunk_size=500):
         if row.entity_kind == "proposed_member" and row.field == "new_member":
             # A local UUID has no provider identity to poll. Only the future
@@ -145,7 +176,13 @@ def _proposal_updates(corpus, campaign_id, *, record=True):
             # loss of portal eligibility. A disappearance is not proof of the
             # requested household/deceased action, and a death date is separate.
             continue
-        if row.entity_kind == "family" and row.field in household_definitions:
+        unusable = False
+        if row.entity_kind == "family" and row.field == "home_address":
+            field = household_definitions[row.field]
+            current = _home_address(field, row, corpus, addresses)
+            if current is None:
+                continue
+        elif row.entity_kind == "family" and row.field in household_definitions:
             # No verified source read exists for these semantics yet. Retain
             # submitted household intent even if the Family becomes inactive;
             # loss of portal eligibility revokes access, not its prior history.
@@ -159,42 +196,42 @@ def _proposal_updates(corpus, campaign_id, *, record=True):
                     "The household source comparison requires a verified adapter."
                 )
             continue
-        if row.entity_kind != "member" or row.field not in definitions:
+        elif row.entity_kind != "member" or row.field not in definitions:
             raise StorageInvariantError(
                 "The response reconciliation schema is unavailable."
             )
-        field = definitions[row.field]
-        member = corpus["member"].get(row.entity_key)
-        if member is None or (
-            member["family_key"] != str(row.family_duid)
-            or (
-                row.field != "death_date"
-                and (not member["active"] or member["deceased"])
-            )
-        ):
-            # Rule 4 (review pipeline spec, #1738): the Member left the
-            # Family (gone, moved, inactive or deceased), so this refresh
-            # holds no value for the change, which keeps its stage; the
-            # worklist shows the shared ParishSoft status badge. Cancelling
-            # it is not needed for safety: publication refuses a Member the
-            # promoted data no longer lists in the change's Family
-            # (``publication_plans.unlisted_changes``). A death date is read
-            # whatever the Member's status, so it needs only the Family.
-            continue
-        unusable = False
-        try:
-            current = member_field_value(
-                member, corpus["contact"].get("member:" + row.entity_key), field
-            )
-        except MemberSourceUnavailable as error:
-            # Do not leave an apparently actionable proposal compared against
-            # an obsolete value. Block it without blocking the whole refresh.
-            current = KnownValue(False)
-            unusable = True
-            if not row.current_available and row.execution == "conflict":
+        else:
+            field = definitions[row.field]
+            member = corpus["member"].get(row.entity_key)
+            if member is None or (
+                member["family_key"] != str(row.family_duid)
+                or (
+                    row.field != "death_date"
+                    and (not member["active"] or member["deceased"])
+                )
+            ):
+                # Rule 4 (review pipeline spec, #1738): the Member left the
+                # Family (gone, moved, inactive or deceased), so this refresh
+                # holds no value for the change, which keeps its stage; the
+                # worklist shows the shared ParishSoft status badge. Cancelling
+                # it is not needed for safety: publication refuses a Member the
+                # promoted data no longer lists in the change's Family
+                # (``publication_plans.unlisted_changes``). A death date is read
+                # whatever the Member's status, so it needs only the Family.
                 continue
-            if record:
-                record_unusable_source(error)
+            try:
+                current = member_field_value(
+                    member, corpus["contact"].get("member:" + row.entity_key), field
+                )
+            except MemberSourceUnavailable as error:
+                # Do not leave an apparently actionable proposal compared against
+                # an obsolete value. Block it without blocking the whole refresh.
+                current = KnownValue(False)
+                unusable = True
+                if not row.current_available and row.execution == "conflict":
+                    continue
+                if record:
+                    record_unusable_source(error)
         old_key = (
             canonical_value(field.kind, row.current_value)
             if row.current_available
@@ -220,14 +257,16 @@ def _proposal_updates(corpus, campaign_id, *, record=True):
         # (C): the reviewer's value when it was Edited, else the Family's
         # answer (review pipeline spec, "Baseline refresh re-evaluation").
         carried = row.admin_value if row.admin_value_set else row.submitted_value
-        result = merge_value(
-            field.kind,
-            current,
-            PriorChange(
-                KnownValue(row.baseline_available, row.baseline_value),
-                carried,
-            ),
-        )
+        baseline = KnownValue(row.baseline_available, row.baseline_value)
+        compared = current
+        if row.entity_kind == "family":
+            # A home address is compared as the check after its Entered by
+            # hand mark compares it, so an address Staff typed correctly
+            # before marking it is never a Conflict (#3257).
+            compared = counted_address(
+                current, baseline, carried, mailings.get(row.submission_id)
+            )
+        result = merge_value(field.kind, compared, PriorChange(baseline, carried))
         # An Edit back to the baseline value (C = A) takes the merge's
         # unchanged-answer path; read it as publication does
         # (``publication._MERGE_OUTCOMES``): ParishSoft still at it holds
@@ -254,7 +293,10 @@ def _proposal_updates(corpus, campaign_id, *, record=True):
             if unusable or (third and not caught_up)
             else "pending"
         )
-        reset = resets_approval(row, execution, caught_up=caught_up)
+        # ParishSoft's value, read but no evidence (``counted_address``),
+        # leaves the change's approval as it is.
+        unrelated = current.available and not compared.available
+        reset = resets_approval(row, execution, caught_up=caught_up or unrelated)
         decision = "unreviewed" if reset else row.decision
         yield row, current, execution, decision
 

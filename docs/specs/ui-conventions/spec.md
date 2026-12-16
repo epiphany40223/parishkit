@@ -496,7 +496,8 @@ the specs do, so copies cannot drift:
     so a screen reader hears a temporary refusal politely and a failure at
     once. A script that adds a `role="status"` notice to the page also says
     its words in the page's polite live region, since an added status is
-    not read by itself.
+    not read by itself. A modal dialog makes the page behind it inert, so
+    such a notice shown in one is said in a live region of the dialog's own.
   - A refusal that must not reveal its reason is one notice for every
     reason, so it is always the error and its level reveals nothing.
   - A standing state that a page reads again on every load and poll, such
@@ -514,12 +515,11 @@ the specs do, so copies cannot drift:
     the levels kept equal to the mapping by a test. No product keeps a copy
     of its own.
   - **Where it applies.** Stewardship applies it to every Admin error page
-    ([#3100](https://github.com/epiphany40223/parishkit/issues/3100)).
-    Its refusals drawn in place and in page regions follow with
-    [#3186](https://github.com/epiphany40223/parishkit/issues/3186) (pull
-    request [#3201](https://github.com/epiphany40223/parishkit/pull/3201)),
-    and its signed-out refusal and a review dialog's refusal line with
-    [#3198](https://github.com/epiphany40223/parishkit/issues/3198). Its
+    ([#3100](https://github.com/epiphany40223/parishkit/issues/3100)), to
+    its refusals drawn in place and in page regions
+    ([#3186](https://github.com/epiphany40223/parishkit/issues/3186)), and
+    to its signed-out refusal and its dialogs' refusal line
+    ([#3198](https://github.com/epiphany40223/parishkit/issues/3198)). Its
     [refusal levels](../stewardship/ui-conventions/spec.md#accessibility-and-client-behavior)
     name the pages that stand apart. Sync adopts the rule when its work
     resumes.
@@ -544,6 +544,9 @@ the specs do, so copies cannot drift:
 - **UI-R-032 Row actions.**
   - A row's actions are same-sized icon buttons in its last column, each
     named for the row and with a tooltip.
+  - An action that removes or deletes its row draws the trash can icon,
+    whichever of the two words its name uses. (Administrator, 2026-12-15,
+    [#3227](https://github.com/epiphany40223/parishkit/issues/3227).)
   - A destructive action asks first in a native `<dialog>` that names what
     will happen, never with `window.confirm()`.
   - Actions a person's role can never use are hidden. Actions unavailable
@@ -556,7 +559,8 @@ the specs do, so copies cannot drift:
     which steps are done and what comes next. A step that cannot open yet
     is unavailable, with its reason.
   - **Buttons:** one primary button per step, at the right, with Back at
-    the left. Changed 2026-11-29: Stewardship centres the primary action.
+    the left. Changed 2026-11-29: Stewardship's review wizard centres Finish on its
+    last page.
   - **Primary label:** it reads "Continue to …" while the step is
     unchanged, and "Save and continue" once it has changes.
   - **Back:** it never saves. With unsaved changes, it asks before
@@ -569,7 +573,8 @@ the specs do, so copies cannot drift:
 - **UI-R-050 ParishSoft's names for its numbers.** User-facing text calls
   a ParishSoft Family's or Member's number a **Family DUID** or
   **Member DUID** ("Family DUIDs" for several), never "Family ID",
-  "Member ID", "Family id" or "Member id".
+  "Member ID", "Family id" or "Member id". A button or label with no room
+  for the whole name says **DUID** ("Fix DUID"), never "ID" alone.
   - It covers every label, heading, help line, help topic, dialog,
     notice, refusal, download heading and command-line message, and the
     specs and guides that quote them.
@@ -582,11 +587,15 @@ the specs do, so copies cannot drift:
     templates, scripts, stylesheets and help topics whole, comments
     included, so their comments say DUID as the page does, and its Python
     string literals (not docstrings or frozen migrations). It fails on a
-    retired name, also one a line break splits.
+    retired name, also one a line break splits, and on a whole button or
+    label whose "ID" names no owner ("Fix ID"); "Client ID", or "ID number"
+    where the text explains what a DUID is, passes.
   - Added 2026-12-15 by the Administrator
     ([#3227](https://github.com/epiphany40223/parishkit/issues/3227),
     decision D9;
-    [#3233](https://github.com/epiphany40223/parishkit/issues/3233)).
+    [#3233](https://github.com/epiphany40223/parishkit/issues/3233)); short
+    buttons and labels, the same day
+    ([#3262](https://github.com/epiphany40223/parishkit/issues/3262)).
 
 ## Supported browsers
 
@@ -1089,6 +1098,37 @@ column alone.
   ([UI-R-013](#controls-and-saving)).
 - A long name wraps in the sidebar, never scrolling sideways.
 
+**A box round each menu group** (Administrator, 2026-12-15,
+[#3263](https://github.com/epiphany40223/parishkit/issues/3263)). In a tall
+menu the entries of one group ran into the next, so each group with a
+heading stands in a box of its own, in `shell.css`, for every product.
+
+- **The box** is `--surface` on the sidebar's `--surface-subtle`, as a card
+  is, with a one-pixel `--border` edge and `--radius-lg` corners. It has
+  8 px of padding above and below and 4 px at the sides, and 12 px between
+  it and what comes before. It has no shadow, which is for floating layers.
+- **The heading** is in the entries' own `--text`, at `--text-sm` and
+  weight 650: smaller than the entries and bolder, never weaker than they
+  are.
+- **A group with no heading** (Home, or Sync's Dashboard) has no box, and
+  neither has the foot navigation.
+- **The box takes no width from its entries.** It reaches past them, into
+  the sidebar's margin, so an entry is as wide as one outside a box and
+  level with it, and a label that fits on one line keeps to it, also in a
+  wide font beside a scroll bar.
+- **It clips nothing**, so the focus ring of an entry at its edge is whole
+  ([UI-A-005](#accessibility)), and in forced colours its edge still shows
+  the group. A collapsed group is the same box round its heading alone.
+- **Not chosen**, from the four drawn for the Administrator: dividers with
+  indented entries (lighter, and what
+  [#449](https://github.com/epiphany40223/parishkit/issues/449) had used in
+  the old menu; he preferred the boxes); dividers alone (heading and entries
+  share one edge); and a vertical guide line beside the entries (it reads as
+  a file tree, makes a long entry wrap and does not part collapsed groups).
+  A colour for each group was not drawn: colour already means status and the
+  current page. #449 had turned boxes down as too heavy; this decision
+  supersedes it.
+
 **Below 60rem** a top bar replaces the sidebar. It holds the menu button
 and the parish name, cut short with "…" when long, and the sidebar becomes
 a drawer. The sheet and the script use the one query
@@ -1166,7 +1206,11 @@ too.
   nothing above it and leaves its button where it was; only what follows
   the group moves up. In a menu scrolled to its end, where the browser
   would pull the shorter menu back down, room is added below the menu so
-  the button stays put; the room goes when a group opens again.
+  the button stays put, also when the shorter menu would fit the window.
+  Opening a group works out the room again, so its button stays put too
+  while another group is still collapsed; the room is never negative, and
+  none is left once the menu is long enough without it, also after a
+  resize.
 - **Focus.** Collapsing the group that holds focus moves focus to its
   button, so focus never falls out of the menu or out of the open drawer.
   The drawer below 60rem behaves the same as the sidebar.

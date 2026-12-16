@@ -270,20 +270,26 @@ The stored configuration keeps its keys: the period is still
 rewrote no data and every emailed Family code and link keeps working. The
 period still exists only while Financial stewardship is enabled.
 
-- **Validation.** The commitment period starts after the campaign ends: a
-  start on or before the campaign end date is refused, at the field, on
-  Campaign settings, on Dates and mail schedules (including a live
-  campaign's end date) and so from the command line. The pages' form error
-  carries the code `commitment_before_campaign_end`, which the command line
-  reports as `invalid` at the field. The rule is judged only when the campaign end date or the
-  commitment period start changes. This replaced the overlap confirmation,
-  which let a period that overlapped the campaign be saved once confirmed.
-  Configurations saved before keep their stored `overlap_confirmed` value
-  (so a campaign saved with a confirmed overlap still saves its other
-  changes), and new saves store `false`; the deprecated commands' documents
-  that still carry the retired member are accepted and it is ignored.
+- **Validation.** The commitment period is exactly one year long, and it may
+  start before, during or after the campaign (the Administrator,
+  [#3256](https://github.com/epiphany40223/parishkit/issues/3256),
+  2026-12-15): a parish that pledges for calendar 2027 may ask in January
+  and February 2027. Nothing compares the two, on any page, from the
+  command line or in the database (migration 0241). This replaced the rule
+  that the period starts after the campaign ends (#2293), which had
+  replaced an overlap confirmation. The stored `overlap_confirmed` key
+  stays and is read by nothing: a saved value is kept and new saves store
+  `false`; the deprecated commands' documents that still carry the retired
+  member are accepted and it is ignored.
+- **Suggested dates.** Create the campaign suggests the next calendar year,
+  with this one as the comparison period
+  ([first page](../admin-portal/spec.md#create-the-campaign)).
 - **Pledges** are matched by `pledgeStartDate` inside the commitment
   period, as before ([Financial stream](../review-pipeline/spec.md#financial-stream)).
+- **Giving history** is the comparison period's alone. Once the commitment
+  period has begun, a refresh also reads the gifts dated in it, and no
+  figure counts them: the Family form, Financial stewardship and the
+  statistics each total only records dated in the comparison period.
 - **Ministry hand-entry checks** read ParishSoft's Ministry memberships as
   of the later of the refresh's own date and the commitment period start
   ([Ministry roster date](../review-pipeline/spec.md#ministry-roster-date)).
@@ -1782,12 +1788,39 @@ frequency, share-option stable IDs and optional Other text, and additional
 information. Share-option labels are snapshotted so later edits cannot change
 the meaning of prior answers.
 
+The submission guard (`stewardship_submission_guard_v1`) checks a Member's
+answers again in SQL, for existing and proposed Members alike. First name,
+last name and gender are never blank. Every other Member field may be:
+`null` where the parish record holds no value, `""` where it holds one that
+is blank or that the Family cleared (a birth date of Unknown is always
+`null`). The primary spoken language joined them with forward migration 0240
+([#3258](https://github.com/epiphany40223/parishkit/issues/3258)), which only
+widens the rule, so responses stored before it stay valid.
+
 ### Proposed changes
 
 After submission, reconciliation derives one `ProposedChange` per atomic field
 or semantic request. It records entity type/identifier, field, baseline,
 submitted, current, Admin-edited proposed value, writability classification,
 and provenance.
+
+A home address's baseline is ParishSoft's primary address
+([#3257](https://github.com/epiphany40223/parishkit/issues/3257)), tidied as the
+[Family form](../parishioner-portal/spec.md#family-census) draws it. Its
+`country` is always `""`, since ParishSoft gives none. The census comparison
+reads an address with no country, a US region and a ZIP code as a United
+States one, so the Family's unchanged answer, which names the United States,
+equals it. Python (`responses/census.py`, `source_address`) and SQL
+(`stewardship_response_source_address_v1`, forward migration 0242) each read
+ParishSoft's record, and the derived guard refuses any other old value. A
+Family with no address record has an unavailable baseline, as every home
+address answered before 0242 does. Those keep it: a refresh stores
+ParishSoft's address beside the answer and never makes such a change a
+conflict, since nobody knows what the address was when the Family answered.
+The [refresh checks](../review-pipeline/spec.md#refresh-checks) say how an open
+home address change compares with ParishSoft's.
+A form opened before the upgrade is refused at Submit with
+`reload_required`, and the page keeps its edits on the fresh form.
 
 Decision and execution are orthogonal:
 
@@ -1850,7 +1883,7 @@ ParishSoft capability registry, not guessed in views. The initial registry is:
 
 | Change | Handling |
 | --- | --- |
-| Family home/mailing contact/address fields | Manual until a verified address read exists; the v2 Family contact PUT accepts them, but they cannot be read back to confirm ([Review and publication](#review-and-publication)) |
+| Family home/mailing contact/address fields | Manual: the v2 Family contact PUT accepts them, but no read returns the mailing address or says which address is the primary one (the only one read) ([Review and publication](#review-and-publication)) |
 | Member first/middle/last/nickname/maiden names | ParishSoft v2 Member contact PUT |
 | Member birth date, language | ParishSoft v2 Member contact PUT where semantically sufficient |
 | Member gender | Manual: the v2 Member contact PUT accepts a one-character `gender` but the write never changes the Member ([#1603](https://github.com/epiphany40223/parishkit/issues/1603)) |
@@ -2142,6 +2175,21 @@ page fills them from the same effective projection as the rest of the page.
 `parish_email` is the configured outgoing-mail Reply-to
 address, and `online_giving_url` is the Parish profile's optional HTTPS online
 giving page, falling back to the parish website when none is configured.
+`families_responded` ([#3261](https://github.com/epiphany40223/parishkit/issues/3261))
+is how many campaign Families had responded at
+[one instant of the email's send](../background-processing/spec.md#the-count-of-families-responded),
+its due time or when its first email was planned if that is later, the same for
+every email of the send. It is a whole number with thousands separators and
+never who they are. Its rule is the Response dashboard's default one, the
+campaign Families of today with an answer that counts ([reports](../reports/spec.md#response-dashboard)), from
+the one definition in `reports/responded.py`: a Family that left is out, a
+response Staff entered counts, and Testing mail counts the rehearsal's Testing
+answers. Only an invitation or reminder belongs to a send, so only they offer
+it: a Family page, the confirmation email and report emails refuse it at the
+field that uses it, saying so. Fictional samples show the count now and say
+that they do, since it is their one value read from the campaign's Families.
+The number can be 0 or 1, and an Initial invitation's is normally 0, which its
+editor warns of and does not refuse.
 Unknown placeholders are validation failures, not empty text.
 Page and email bodies may also link to files in the deployment's hosted
 file library (`stewardship_hosted_file`) with `{{ file.<slug> }}` and show
@@ -2640,8 +2688,33 @@ required for this review. Missing/expired or mismatched baseline references
 cannot be accepted; they require a fresh authorized form instead. Loading the
 form again in the same session replaces the session's earlier open baseline,
 and a deploy that changes the form schema or projection version invalidates
-it. The tab then fetches a fresh authorized form itself and follows the same
-review path, so its unsaved edits survive.
+it. After such a refusal the tab fetches a fresh authorized form itself and
+follows the same review path, so its unsaved edits survive.
+
+A form whose definition has changed under it is out of date in the same way,
+even when the release did not raise the projection version
+([#3265](https://github.com/epiphany40223/parishkit/issues/3265)). The
+definition digest covers what the form takes from the code (the telephone
+library's version, the version of the comparison rules, and each field's label,
+choices, limit and whether it is required) as well as the campaign's
+configuration, so a release that only upgrades that library changes it. Submit
+rebuilds the form's inputs from its own retained snapshot and configuration and
+compares both stored digests. The projection digest includes the definition
+digest, so a real change of definition moves both: Submit answers 409
+`reload_required`, stores nothing, and leaves the baseline open until the fresh
+form replaces it. Retained inputs the new release can no longer read are out of
+date too.
+
+A release that reads or compares values differently under an unchanged
+definition must still raise a version: the comparison version, which is part of
+the definition, for a comparison rule, and the projection version for anything
+else. A unit test pins the projection of fixed inputs to both versions. One
+digest that differs alone is a fault, either in the stored baseline or in a
+release that raised neither version, and stays an internal error that stores
+nothing.
+
+A response accepted before the upgrade is not affected: its session ended with
+it, so a retry gets the signed-out answer, not a reload.
 
 Under the shared source-promotion and Family submission locks, repeat the
 effective-version comparison, relevant-source comparison, complete validation,
@@ -2909,9 +2982,11 @@ through the
 [Financial stewardship detail](../reports/spec.md#financial-stewardship-detail)
 report, and Ministry rosters through the
 [Ministry follow-up](../admin-portal/spec.md#follow-up-workflows) requests.
-Family home and mailing addresses are not written until a verified
-ParishSoft address read exists, since without one publication can neither
-detect a conflict nor confirm the write; until then they are worked by
+Family home and mailing addresses are not written: no read returns the
+mailing address, and none says which address block the one it returns, the
+primary address, is
+([Family addresses](../review-pipeline/spec.md#family-addresses)), so
+publication could not confirm a write; they are worked by
 hand. Every entity written records an audit event naming the fields, never
 their values: the event's subject is the attempt's outcome row, whose
 immutable plan rows name the fields. In Testing mode publication stops after preflight and writes

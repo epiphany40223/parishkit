@@ -44,7 +44,7 @@ def configured_talent_options(configuration):
     No campaign offers talents now (#970), but ``inputs.definition_digest``
     still hashes this list exactly as before: a Family's form issued earlier
     keeps its stored definition digest, and a different digest for the same
-    configuration would refuse that Family's submission as unverifiable.
+    configuration would make that Family's form reload for nothing.
     Only Ministry-enabled campaigns name talents; a never-edited list
     resolves to ``DEFAULT_TALENTS``. Never use this to offer talents.
     """

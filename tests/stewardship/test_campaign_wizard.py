@@ -1229,7 +1229,7 @@ def test_go_live_summary_says_what_each_step_holds():
         "Pages and emails": "3 edited, 2 kept as is, 14 default text, 1 empty",
         "Dates and mail schedules": "1 invitation, 3 reminders",
         "Campaign images": "changed",
-        "Preview and test email": "test accepted",
+        "Preview and test email": "sample test sent",
     }
 
 
@@ -1247,13 +1247,31 @@ def test_go_live_summary_of_a_campaign_just_created():
         "Pages and emails": "1 default text",
         "Dates and mail schedules": "1 reminder",
         "Campaign images": "not done yet",
-        "Preview and test email": "not done yet",
+        # Named for the test Go live needs (#3227 D14).
+        "Preview and test email": "no sample test since your last change",
     }
     # Without Financial stewardship there is no Share options line; with no
     # item and no Family mail, the lines say so.
     lines = go_live_summary(wizard.Progress(done=frozenset({"settings"})))
     assert lines["Pages and emails"] == "no pages or emails yet"
     assert lines["Dates and mail schedules"] == "no Family mail scheduled yet"
+
+
+def test_go_live_summary_lines_name_their_step():
+    """Each line carries its step's key, so Check words Preview and test
+    email's line by its own readiness rule (#3227 D14, go-live-check.html),
+    with the same words as the stepper's."""
+    stepper = wizard.build(True, "go_live", done={"settings"}, mail_test_url=TEST_URL)
+    lines = wizard.summary_lines(
+        stepper.steps, wizard.Progress(done=frozenset()), content={}, schedules={}
+    )
+    assert [line.key for line in lines] == [
+        step.key for step in stepper.steps if step.key != "go_live"
+    ]
+    assert str(wizard.mail_test_words(True)) == "sample test sent"
+    assert str(wizard.mail_test_words(False)) == (
+        "no sample test since your last change"
+    )
 
 
 def test_the_action_row_draws_the_discard_dialog_outside_its_region():

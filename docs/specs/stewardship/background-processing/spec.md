@@ -1817,6 +1817,43 @@ counts these skips separately ("Skipped: No-reminders WorkGroup"), never as owed
 or remaining, and the Family's
 [Timeline](../reports/spec.md#timeline) names them.
 
+### The count of Families responded
+
+`{{ families_responded }}` in an invitation or reminder
+([#3261](https://github.com/epiphany40223/parishkit/issues/3261); what it
+counts is in the
+[data spec](../data/spec.md#content-and-email-templates)) is one number for a
+whole send, although each email is rendered on its own: when it is prepared,
+and again under the work-order lock just before each attempt to send it. No
+email's values are stored, so the number is not either. It is counted as of
+one instant (`jobs/family_mail_counts.py`): the send's due time (its schedule
+revision's) or, when later, when the send's first email was planned (its first
+occurrence created), as after an activation past the due time. A send is one
+revision of one schedule in one mode and Production cycle, as Family email
+history counts it. Planning goes on while mail is paused, so a send paused at
+its due time keeps that instant, and its number, however late it resumes.
+
+The count at that instant cannot change, but for the two cases below: it reads
+each Family's membership from the append-only eligibility history and its
+answers from their immutable submission instants, and every response and
+ParishSoft refresh commits under the same lock the sent render holds. A later
+response, a Family that leaves, a retry, a pause and a worker restart
+therefore all leave the number as it was. An email prepared before its due
+time holds a draft number, which the render that is sent replaces. Moving or
+editing a schedule, or sending a stopped send to the rest, makes a new send
+with a number of its own. A chosen-Family test counts as of the request that
+made it. Only an email that uses the placeholder runs the count's queries.
+
+Two rare cases are accepted rather than prevented:
+
+- **A go-live cancelled before its Testing cleanup ran.** The next rehearsal
+  prepares the earlier one's unsent emails again, and their send keeps the
+  earlier rehearsal's instant. No answer of the new rehearsal was given by
+  then, so those Testing emails show 0. Testing mail only.
+- **A restored backup** taken before a send's instant has lost the answers and
+  eligibility changes made between the two, so the emails sent after the
+  restore can show another number than those sent before it.
+
 ### Addresses refused for now
 
 One email goes to all of a Family's addresses at once, and the provider may

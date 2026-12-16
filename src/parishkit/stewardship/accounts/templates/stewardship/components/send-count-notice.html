@@ -1,0 +1,10 @@
+{% load i18n static %}{% comment %}
+  The advice an Initial invitation's text gets when it uses
+  families_responded (#3261): the number is normally 0 there. It refuses
+  nothing. Drawn hidden after the plain text, the last field that can show
+  it, so no field the reader types in moves when it appears or goes
+  (UI-R-011); its status role announces it. ui-v1.js (data-send-count-notice)
+  shows it while the subject, the HTML or typed plain text of the form around
+  it uses the placeholder, and, where the page chooses the mail type
+  (schedule-kind), while that is Initial invitation.
+{% endcomment %}<div class="notice notice-warning" role="status" data-send-count-notice hidden><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><div class="notice-body"><p>{% blocktranslate trimmed %}This email uses <code>families_responded</code>. In an Initial invitation the number is normally 0, because it goes out before Families can respond. You can still use it.{% endblocktranslate %}</p></div></div>

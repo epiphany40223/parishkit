@@ -685,9 +685,109 @@ def test_the_in_place_script_keeps_the_python_mapping():
     )
     show = script[script.index("const showRefusal = ") :]
     show = show[: show.index("\n  };\n")]
-    assert "refusalNotice(status)" in show
+    assert "const level = refusalLevel(status);" in show
+    assert "drawRefusal(note, level, [line]);" in show
     assert '"notice notice-error"' not in show
     assert 'setAttribute("role", "alert")' not in show
+
+
+# What a dialog says when no refused answer gives a status (#3198), and the
+# level each takes. An unreachable server and a saved change still waiting to
+# apply are what only waiting clears; a status that can no longer be read and
+# a change that did not apply are not.
+STATUSLESS = {
+    "CONFIRM_UNREACHABLE": (WARNING, "The server could not be reached. Reload"),
+    "REVIEW_UNREACHABLE": (WARNING, "The server could not be reached, so nothing"),
+    "CONFIRM_WAITING": (WARNING, "The change is saved but not applied yet, so"),
+    "CONFIRM_STATUS_LOST": (ERROR, "The change was saved, but its status can no"),
+    "CONFIRM_NOT_APPLIED": (ERROR, "The change was not applied."),
+}
+
+
+def script_function(name):
+    """The source of ui-v1.js's ``const name = (…) => {…};``."""
+    script = UI_SCRIPT.read_text(encoding="utf-8")
+    assert script.count(f"  const {name} = ") == 1
+    text = script[script.index(f"  const {name} = ") :]
+    return text[: re.search(r"^  \}\)?;$", text, re.M).end()]
+
+
+def test_a_dialogs_refusal_takes_its_status_level():
+    """A dialog's refusal line (refuseConfirm) is drawn by the same code as a
+    refusal in place, at the level the refused answer's status gives, never
+    the classic error line it always was."""
+    answer = script_function("answerRefusal")
+    assert "level: refusalLevel(response.status)," in answer
+    refuse = script_function("refuseConfirm")
+    assert "drawRefusal(error, level, nodes);" in refuse
+    # A drawn refusal's sentences and a warning's spoken copy follow the
+    # level too.
+    assert 'line.setAttribute("role", level.role);' in refuse
+    assert "if (level === REFUSAL_WARNING) sayInDialog(state, words);" in refuse
+    assert "notice-error" not in refuse
+    assert '"alert"' not in refuse
+
+
+def test_a_dialogs_message_without_a_status_names_its_level():
+    """Each message a dialog says without a refused answer is one constant
+    with its level, and the script holds no other."""
+    script = UI_SCRIPT.read_text(encoding="utf-8")
+    found = re.findall(
+        r'^  const (\w+) = \{\n    level: (\w+),\n    text: "([^"]+)",\n  \};$',
+        script,
+        re.M,
+    )
+    levels = {
+        name: (script_level(level), text.startswith(STATUSLESS[name][1]))
+        for name, level, text in found
+    }
+    assert levels == {
+        name: (at(level), True) for name, (level, _) in STATUSLESS.items()
+    }
+
+
+def test_every_dialog_refusal_comes_with_a_level():
+    """Each caller hands the dialog a refused answer's refusal or one of the
+    messages above, never bare words."""
+    script = UI_SCRIPT.read_text(encoding="utf-8")
+    calls = re.findall(r"\brefuseConfirm\(\w+,\s*(\{level: \w+|\w+)", script)
+    assert sorted(set(calls)) == [
+        "CONFIRM_STATUS_LOST",
+        "CONFIRM_UNREACHABLE",
+        "CONFIRM_WAITING",
+        "REVIEW_UNREACHABLE",
+        "answerRefusal",
+        "refusal",  # openReview's, below, or followChange's answerRefusal
+        "{level: CONFIRM_NOT_APPLIED",
+    ]
+    assert len(calls) == len(re.findall(r"\brefuseConfirm\(", script))
+    reviews = re.findall(
+        r"\bopenReview\([\w.]+, [\w.]+, \w+, null,\s*([^;]+?)\);", script
+    )
+    assert sorted(reviews) == [
+        "REVIEW_UNREACHABLE",
+        "answer ? answerRefusal(answer) : REVIEW_UNREACHABLE, step",
+        "answerRefusal(answer)",
+    ]
+
+
+@pytest.mark.parametrize("review", [False, True], ids=["confirm", "review"])
+def test_a_dialog_draws_its_refusal_line_at_the_error_level(review):
+    """Both dialogs' markup: the line empty and hidden at the error level
+    until the script fills it, after a live region of the dialog's own (the
+    page's is inert behind it)."""
+    html = render_to_string(
+        "stewardship/components/confirm-dialog.html",
+        {"dialog_id": "ask", "title": "Do it?", "review": review},
+    )
+    tone, role, _icon = at(ERROR)
+    said = '<p class="visually-hidden" role="status" data-confirm-said></p>'
+    line = (
+        f'<div class="notice notice-{tone}" role="{role}" data-confirm-error '
+        "hidden></div>"
+    )
+    assert f"{said}\n{line}\n" in html
+    assert html.count("data-confirm-error") == html.count("data-confirm-said") == 1
 
 
 @pytest.mark.parametrize("base", ["admin-base.html", "admin-page.html"])
@@ -835,6 +935,78 @@ def test_a_region_refusal_keeps_its_words(template, name, result, hook, words):
     )
     region_refusal(html, hook)
     assert words in html
+
+
+def signed_out_cases():
+    """Each region that can be refused because the sign-in ended: its
+    template, its step's result name and extra context, its hook and its
+    view's status map."""
+    from parishkit.stewardship.accounts import (
+        restore_review_views,
+        system_health_views,
+    )
+    from parishkit.stewardship.jobs import mail_queue_views
+
+    health = system_health_views._REFUSALS
+    stops = mail_queue_views._STOP_REFUSALS
+    restore = restore_review_views._REFUSALS
+    outcome = "components/restore-review-outcome.html"
+    return [
+        ("system-health-accept.html", "accept", {}, "accept-refused", health),
+        ("mail-queue-stop.html", "stop", {}, "stop-refused", stops),
+        ("mail-queue-stop.html", "stop", {"flow": "rest"}, "rest-refused", stops),
+        (outcome, "step", {}, "restore-refused", restore),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("template", "name", "extra", "hook", "statuses"),
+    signed_out_cases(),
+    ids=lambda value: value if isinstance(value, str) else "",
+)
+def test_a_signed_out_refusal_in_a_region_is_the_error_notice(
+    template, name, extra, hook, statuses
+):
+    """A step refused because the sign-in ended (#3198): the shared notice,
+    its error icon included, at the level its view's status gives, with its
+    words and the way back in."""
+    result = {"refused": "signed_out", "status": statuses["signed_out"]}
+    html = render_to_string(
+        f"stewardship/{template}",
+        {name: result | extra, "review": SimpleNamespace(needed=0)},
+    )
+    level = refusal_level(statuses["signed_out"])
+    assert level is ERROR
+    expected = (level.tone, level.role, "signed_out", level.icon)
+    assert region_refusal(html, hook) == expected
+    assert re.search(
+        r'<div class="notice-body"><p>Your sign-in has ended, [^<]* Nothing was '
+        r'\w+\. <a href="[^"]+">Sign in again</a>, then try again\.</p></div>',
+        html,
+    ), html
+
+
+@pytest.mark.parametrize(
+    ("template", "name", "hook"),
+    [
+        ("system-health-backup-review.html", "backup_now", "backup-refused"),
+        ("system-health-debug-off-review.html", "debug_off", "debug-off-refused"),
+        ("system-health-debug-allow-review.html", "debug_off", "debug-allow-refused"),
+    ],
+)
+def test_a_signed_out_refusal_in_a_dialog_is_one_notice(template, name, hook):
+    """A review dialog draws what the server answers in its own refusal line,
+    which is the notice and has the icon, so the fragment holds a paragraph
+    only, never a notice inside the notice."""
+    html = render_to_string(
+        f"stewardship/{template}", {name: {"refused": "signed_out"}}
+    )
+    assert html.strip().startswith(
+        f'<div data-review-refusal><p data-{hook}="signed_out" role="alert">'
+        "Your sign-in has ended"
+    )
+    assert 'class="notice' not in html and "<svg" not in html
+    assert ">Sign in again</a>, then try again.</p>" in html
 
 
 @pytest.mark.parametrize(

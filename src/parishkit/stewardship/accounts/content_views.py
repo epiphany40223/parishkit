@@ -25,7 +25,7 @@ from parishkit.stewardship.jobs.campaign_mail_values import document_parish
 from parishkit.stewardship.jobs.send_progress import owed_afresh
 from parishkit.stewardship.storage import StaleRecordError
 from parishkit.stewardship.web.content import (
-    PLACEHOLDERS,
+    offered_placeholders,
     prepare_content,
     removed_markup,
     sanitize_html,
@@ -56,6 +56,7 @@ from .content_defaults import default_initial, drawn_values
 from .content_forms import (
     OFFERED_EMAIL_LABELS,
     ContentForm,
+    counts_now,
     matches_default,
     page_slots,
     revision_patch,
@@ -505,7 +506,7 @@ def _page(
             # Names the page or email in the Admin breadcrumb trail.
             "breadcrumb_label": label,
             "visual": visual,
-            "placeholders": sorted(PLACEHOLDERS),
+            "placeholders": offered_placeholders(form.kind, form.slot),
             "default_url": default_url,
             "saved": saved,
             "started_from_default": started,
@@ -680,6 +681,8 @@ def review_change(
         campaign_values = campaign.active_configuration.values
         # "Before" is today's receipt, including any retired closing note;
         # "after" has none, because this request folds it into the email.
+        # Both are drawn in the review only, so their Family values are
+        # marked (#3227 D19); nothing compares the two.
         before = sample_render(
             previous["values"] if previous else None,
             parish=parish,
@@ -687,6 +690,7 @@ def review_change(
             banner=sample_banner(campaign_values, slot) if form.kind == "email" else "",
             confirmation=confirmation,
             receipt_block=confirmation_block(base.document(), campaign.pk),
+            mark=True,
         )
         # The proposed sample follows the checkbox being previewed (#248).
         after = sample_render(
@@ -699,6 +703,7 @@ def review_change(
             if form.kind == "email"
             else "",
             confirmation=confirmation,
+            mark=True,
         )
         token = sign_preview(
             actor=actor,
@@ -729,6 +734,14 @@ def review_change(
     return {
         "before": before,
         "after": after,
+        # One legend above both samples (content-review.html), for every
+        # kind of mark either holds (#3227 D19).
+        "legend": frozenset().union(
+            *((sample or {}).get("marks", ()) for sample in (before, after))
+        ),
+        "legend_email": form.kind == "email",
+        # Said once above both samples (content-review.html, #3261).
+        "counts_now": counts_now(previous["values"] if previous else None, values),
         "affected": upcoming,
         "already_sent": sent,
         "stays_stopped": stopped,
@@ -799,6 +812,9 @@ def _preview(
             "label": label,
             "before": result["before"],
             "after": result["after"],
+            "legend": result["legend"],
+            "legend_email": result["legend_email"],
+            "counts_now": result["counts_now"],
             "affected": result["affected"],
             "already_sent": result["already_sent"],
             "stays_stopped": result["stays_stopped"],

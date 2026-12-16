@@ -226,6 +226,19 @@ fills these fields for a key that reaches several organizations; that
 `organizationID` names the organization a Member was returned for is an
 assumption to confirm with such a key if one becomes available.
 
+**Family registration date**
+([#3260](https://github.com/epiphany40223/parishkit/issues/3260)). In both
+published documents as fetched on 2026-12-15, no response field is a Family's
+registration date. The Family reads (`families/search`,
+`families/quick-search`, `families/{id}`, and v1's equivalents) return only
+`dateModified`; the `families/search` request can filter by
+`registrationDateFrom` and `registrationDateTo` but does not return the date;
+and Member reads return only a registration status. The one
+candidate is `membership_Date` ("The membership date") in
+`offering/{org}/contribution/summary/list`, a giving report ParishKit does not
+call. Whether it holds the registration date, and for which Families, is
+untested.
+
 Additional v2 capabilities, in priority order:
 
 1. **`families/change/list` (FamilyChanges)** — an incremental "what changed

@@ -32,19 +32,23 @@ def form_and_answers(harness):
     """Use the actual authorized field projection as a browser would receive it."""
     form = issue_baseline(harness.request, harness.service)
     members = {}
+    from parishkit.stewardship.responses.census import form_address
     from parishkit.stewardship.responses.member_census import (
         MEMBER_FIELDS,
         browser_value,
     )
 
+    family = household()
     definitions = {field.name: field for field in MEMBER_FIELDS}
     for field in form.inputs.fields:
+        if field.field == "home_address":
+            family["home_address"] = form_address(field.source.value)
         if field.entity == "member" and field.field in definitions:
             members.setdefault(str(field.identity), {})[field.field] = browser_value(
                 definitions[field.field], field.source
             )
     return form, {
-        "family": household(),
+        "family": family,
         "members": members,
         "proposed_members": {},
         "ministries": {},

@@ -20,7 +20,7 @@ from django.db import DatabaseError, connection, transaction
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.pipeline import Stage
 from parishkit.stewardship.reports.census_worklist import worklist_rows
-from parishkit.stewardship.responses import refresh_checks
+from parishkit.stewardship.responses import home_address, refresh_checks
 from parishkit.stewardship.responses.census_resolution import InvalidMemberId
 from parishkit.stewardship.responses.census_review import decide_census_changes
 from parishkit.stewardship.responses.models import ProposalResolution, ProposedChange
@@ -364,6 +364,27 @@ def test_an_entered_home_address_is_confirmed_by_the_primary_address(
     assert checks(proposal=mailing) == []
 
 
+def test_a_removed_home_address_is_confirmed_by_a_blank_one(
+    response_service,
+    started,  # noqa: F811
+):
+    """The form shows ParishSoft's address, so a Family can clear it (#3257):
+    a By hand change like any other, confirmed once ParishSoft's is blank."""
+
+    def removed(answers):
+        """The Family clears every part of its home address."""
+        answers["family"]["home_address"] = dict.fromkeys(address(), "")
+
+    harness, staff, rows = answered(response_service, removed)
+    change = entered(harness, staff, rows["home_address"])
+    assert (change.handling, change.submitted_value) == ("manual", None)
+    assert change.baseline_value["line1"] == "1 Example Street"
+    refresh(harness)
+    assert checks(proposal=change) == ["unchanged"]
+    refresh(harness, family=dict.fromkeys((*PRIMARY, "primaryAddress3")))
+    assert checks(proposal=change) == ["unchanged", "confirmed"]
+
+
 def test_a_primary_address_holding_the_mailing_answer_is_no_evidence(
     response_service,
 ):
@@ -441,7 +462,7 @@ ADDRESSES = {
 def test_the_sql_home_address_agrees_with_census_source(
     response_service, variant, active
 ):
-    """Migration 0138's stewardship_refresh_census_source_v1 reads the home
+    """Migration 0242's stewardship_refresh_census_source_v1 reads the home
     address exactly as ``refresh_checks.census_source`` does, and the
     address keys agree, so the guard never refuses a check a promotion
     owes."""
@@ -459,7 +480,7 @@ def test_the_sql_home_address_agrees_with_census_source(
         entity_key="1",
         field="home_address",
         family_duid=1,
-        primary_address=corpus["address"].get("family:1:primary"),
+        primary_address=corpus["address"]["family:1:primary"]["fields"],
     )
     expected = census_source(row, corpus)
     with connection.cursor() as cursor:
@@ -478,7 +499,7 @@ def test_the_sql_home_address_agrees_with_census_source(
                 " IS NOT DISTINCT FROM stewardship_refresh_address_key_v1(%s::jsonb)",
                 [json.dumps(value), json.dumps(address(country="CA"))],
             )
-            python = refresh_checks._address_key(value) == refresh_checks._address_key(
+            python = home_address.address_key(value) == home_address.address_key(
                 address(country="CA")
             )
             assert cursor.fetchone()[0] is python
@@ -505,11 +526,17 @@ def _body(source, name):
 def test_do_block_refuses_the_old_definitions(db):
     """The closing check passes as installed and raises once a guard is put
     back to its earlier body, the constraint is narrowed again, or the new
-    column is gone. Each runs on 0138's own refresh check guard, rolled
-    back: a later file (0189, #2293) replaces it with one that reads the
-    roster as of the Ministry roster date, which 0138's check predates."""
-    own = _body(
-        "0138_published_refresh_conflicts.sql", "stewardship_refresh_check_guard_v1"
+    column is gone. Each runs on 0138's own refresh check guard and census
+    source, rolled back: later files replace the first with one that reads
+    the roster as of the Ministry roster date (0189, #2293) and the second
+    with one that reads the home address as the Family form does (0242,
+    #3257), which 0138's check predates."""
+    own = "\n".join(
+        _body("0138_published_refresh_conflicts.sql", name)
+        for name in (
+            "stewardship_refresh_check_guard_v1",
+            "stewardship_refresh_census_source_v1",
+        )
     )
     with transaction.atomic(), connection.cursor() as cursor:
         cursor.execute(own)

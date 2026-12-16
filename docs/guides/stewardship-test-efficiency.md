@@ -280,7 +280,7 @@ skip them all. So a Sync-only change runs `validate`'s checkout,
 installation and lint, then Sync's jobs and their aggregate, `sync`, and
 nothing else. `sync-browser-engine` (#2458, #2490) runs
 Sync's Playwright and axe tests, `tests/sync/browser`, once per engine
-(WebKit in three shards, Firefox and Chromium in two; each shard is its own
+(WebKit and Firefox in three shards, Chromium in two; each shard is its own
 job and pytest process, and WebKit's start first) in Stewardship's pinned
 Playwright image, with the same Python pins
 (`requirements/browser.txt`, which is therefore infrastructure

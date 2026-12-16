@@ -13,6 +13,7 @@ import pytest
 from ..census_factory import address
 from .test_family_ministry import begin
 from .test_family_pages import AXE, next_page, paged_form
+from .test_family_remaining_pages import at_end
 from .test_family_response import (
     answer,
     expect,
@@ -77,6 +78,8 @@ def test_the_chrome_is_the_family_layers(page, component_origin, axe_source, wid
     ]
     assert max(box["y"] for box in boxes) - min(box["y"] for box in boxes) < 2
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    # At the page's end, where the sticky button row covers no field.
+    at_end(page)
     page.evaluate(axe_source)
     assert page.evaluate(AXE) == []
     assert errors == []

@@ -28,7 +28,6 @@ from parishkit.stewardship.campaigns.readiness_families import (
     FamilyImpactEvidence,
     family_impact,
 )
-from parishkit.stewardship.campaigns.withdrawal_models import ProductionWithdrawal
 from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.jobs.admission import _scope
 from parishkit.stewardship.reports.report_email_models import ReportEmailTest
@@ -39,6 +38,7 @@ from parishkit.stewardship.source.version_models import SnapshotFund, SnapshotMi
 from parishkit.stewardship.storage import StaleRecordError
 
 from .admin_editing import editable_configuration, principal
+from .campaign_mail import counting_tests
 from .campaign_mail_models import CampaignMailTest
 from .content_views import resave_recommended
 from .go_live_configuration import ConfigurationReadiness, configuration_readiness
@@ -271,26 +271,20 @@ def _receipts(records, problems):
 
 
 def _mail_test(configuration, campaign_id, config, records):
-    """Only successful current selected Family mail counts, never a generic receipt."""
+    """Only successful current selected Family mail counts, never a generic receipt.
+
+    The rule is ``campaign_mail.counting_tests``, which Preview and test
+    email's go-live badge reads too (#3227 D4).
+    """
     fingerprint = (
         records.get("google_workspace", {})
         .get("values", {})
         .get("credential_fingerprint")
     )
-    rows = CampaignMailTest.objects.filter(
-        campaign_id=campaign_id,
-        configuration_id=configuration.active_configuration_id,
-        template__record_id__in=config.family_templates,
-        fingerprint=fingerprint,
-        state="accepted",
+    rows = counting_tests(
+        campaign_id,
+        configuration.active_configuration_id,
+        config.family_templates,
+        fingerprint,
     )
-    withdrawal = (
-        ProductionWithdrawal.objects.filter(
-            confirmation__request__campaign_id=campaign_id
-        )
-        .order_by("-created_at")
-        .first()
-    )
-    if withdrawal:
-        rows = rows.filter(created_at__gt=withdrawal.created_at)
     return rows.order_by("-finished_at", "-id").values_list("id", flat=True).first()

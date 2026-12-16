@@ -43,16 +43,17 @@ pytestmark = pytest.mark.django_db(transaction=True)
 COMMITMENT_START = "2055-01-01"
 
 
-def dated_source(joined=COMMITMENT_START):
+def dated_source(joined=COMMITMENT_START, left="2054-12-31"):
     """The Ministry fixture with Member 3's roster entered for the period.
 
     Member 3's Choir (4) membership ends the day before the commitment
     period starts, and a Food pantry (9) membership starts on ``joined``,
     by default the period's first day: the leave and the join the Family
-    asks for, entered by hand as staff are told to date them.
+    asks for, entered by hand as staff are told to date them. ``left`` is
+    the Choir membership's last day.
     """
     data = ministry_source()
-    data.ministry_type_memberships[4]["membership"][0]["endDate"] = "2054-12-31"
+    data.ministry_type_memberships[4]["membership"][0]["endDate"] = left
     data.ministry_type_memberships[9]["membership"].append(
         {
             "memberId": 3,
@@ -65,21 +66,23 @@ def dated_source(joined=COMMITMENT_START):
     return data
 
 
-def refresh(harness, *, joined=COMMITMENT_START, as_of=None):
-    """Promote a full refresh of ``dated_source(joined)``, made on ``as_of``
-    (by default today, with no recorded refresh date); returns the snapshot.
+def refresh(harness, *, joined=COMMITMENT_START, left="2054-12-31", as_of=None):
+    """Promote a full refresh of ``dated_source(joined, left)``, made on
+    ``as_of`` (by default today, with no recorded refresh date); returns the
+    snapshot.
     """
-    snapshot, claim = prepare(dated_source(joined), as_of=as_of)
+    snapshot, claim = prepare(dated_source(joined, left), as_of=as_of)
     return promote(snapshot, claim, harness.campaign, harness.rings)
 
 
-def responded(harness, *, commitment, joined=COMMITMENT_START):
+def responded(harness, *, commitment, joined=COMMITMENT_START, period=()):
     """A live response joining Food pantry and leaving Choir, on the dated roster.
 
     ``commitment`` gives the campaign a commitment period (Financial
     stewardship on), else it has none. Returns the harness and the Family
     form's current Ministries for Member 3, as the form drew them. The
-    join is dated ``joined``.
+    join is dated ``joined``; ``period`` is the commitment period's (start,
+    end) when it is not the fixture's.
     """
     harness.snapshot = refresh(harness, joined=joined)
     values = {
@@ -87,7 +90,11 @@ def responded(harness, *, commitment, joined=COMMITMENT_START):
         "ministry_duids": [4, 9],
     }
     if commitment:
-        values["financial"] = financial(fund_duids=[9], comparison_fund_duids=[9])
+        values["financial"] = financial(
+            fund_duids=[9],
+            comparison_fund_duids=[9],
+            **dict(zip(("start", "end"), period, strict=False)),
+        )
     store = harness.service.store
     receipt = change(
         store,
@@ -211,6 +218,78 @@ def test_once_the_period_is_under_way_the_refresh_date_decides(
     assert roster_day(harness.campaign.pk, late.pk) == date(2055, 3, 1)
     assert checks(request=join) == ["unchanged", "confirmed"]
     assert checks(request=leave) == ["confirmed"]
+
+
+@pytest.mark.parametrize(
+    ("period", "left", "early", "late"),
+    [
+        # The period begins before the campaign (2054-10-01 to 2054-10-31):
+        # no refresh made while Families answer is before its start.
+        pytest.param(
+            ("2054-09-01", "2055-08-31"),
+            "2054-08-31",
+            date(2054, 10, 5),
+            date(2054, 10, 20),
+            id="before-the-campaign",
+        ),
+        # It begins during the campaign, between the two refreshes.
+        pytest.param(
+            ("2054-10-15", "2055-10-14"),
+            "2054-10-14",
+            date(2054, 10, 5),
+            date(2054, 10, 20),
+            id="during-it",
+        ),
+    ],
+)
+def test_hand_entries_are_confirmed_for_a_period_the_campaign_overlaps(
+    response_service, started, period, left, early, late
+):
+    """A period that starts before or during the campaign (#3256): a join
+    dated its first day and a leave ending the day before are confirmed by a
+    refresh made while the campaign runs, and the roster date is the later
+    of that refresh and the period's start, never earlier than either."""
+    start = date.fromisoformat(period[0])
+    harness, current = responded(
+        response_service, commitment=True, joined="2055-09-01", period=period
+    )
+    # Today's roster, as always, is what the Family answered against.
+    assert current == [4]
+    staff = actor(harness, {"staff"}, ())
+    join, leave = accepted(harness, staff)
+    for request in (join, leave):
+        decide(
+            harness,
+            staff,
+            "entered_by_hand",
+            MinistryRequest.objects.get(pk=request.pk),
+        )
+    # Staff have entered nothing yet: neither is confirmed on either day.
+    for day in (early, late):
+        snapshot = refresh(harness, joined="2055-09-01", as_of=day)
+        assert roster_day(harness.campaign.pk, snapshot.pk) == max(day, start)
+    assert set(checks(request=join)) == {"unchanged"}
+    assert set(checks(request=leave)) == {"unchanged"}
+    refresh(harness, joined=period[0], left=left, as_of=early)
+    assert checks(request=join)[-1] == "confirmed"
+    assert checks(request=leave)[-1] == "confirmed"
+
+
+def test_the_calendar_year_case_reads_january_first_then_the_refresh_day(
+    response_service,
+):
+    """For calendar 2027 the guard's roster date is 2027-01-01 while the
+    campaign is prepared in December and the refresh's own day from then on."""
+    harness, _ = responded(
+        response_service, commitment=True, period=("2027-01-01", "2027-12-31")
+    )
+    for day, expected in (
+        (date(2026, 12, 15), date(2027, 1, 1)),
+        (date(2027, 1, 1), date(2027, 1, 1)),
+        (date(2027, 1, 20), date(2027, 1, 20)),
+    ):
+        snapshot = refresh(harness, as_of=day)
+        assert roster_day(harness.campaign.pk, snapshot.pk) == expected
 
 
 def roster_day(campaign, snapshot):

@@ -948,7 +948,9 @@ figures already emailed never change
   send already made keeps its figures.
 - **Home.** Home's Campaign Families responded tile reads each Family's
   first response, late ones included, so it agrees with the reports after
-  the close as it does before.
+  the close as it does before. Its rule is the one definition an invitation's
+  or reminder's [`families_responded`](../data/spec.md#content-and-email-templates) shares
+  (`reports/responded.py`).
 - **Campaign archive.** The archive export's cutoff is capped at the report
   end rather than the end date, so the file covers the same dates as the
   reports; how the file marks its late submissions is in
@@ -3499,7 +3501,8 @@ badge), with its Family DUID on the line under it, then:
   together and mark both entered.
 - the worklist's shared columns: **Baseline** (ParishSoft's value when the
   Family answered; blank where no verified ParishSoft read exists for the
-  field, today every Family household field), **Family's answer**,
+  field, today the mailing address and the email opt-out; a home address
+  with no country, since ParishSoft gives none), **Family's answer**,
   **Reviewer's value** (an Edit's value), **ParishSoft now** (on Conflict
   rows only), **Stage** (with the decision behind it, an earlier decision a
   Conflict holds but that is not in force, and a failed update), **Submitted**

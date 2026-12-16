@@ -6,16 +6,21 @@ options on admin-page.html, ``CLASSIC``, Parish settings on
 admin-base.html, and ``REVIEW``, Review one at a time's Member page
 (review_wizard_components' second page), whose Help opens its topic at a
 section, and ``ERROR``, Users' stale-page refusal (error.html), which keeps
-the failed page's Help. None draws an About panel. The panel's read of a topic is
-answered by ``answer``, the real view's fragment, which a test routes.
+the failed page's Help. None draws an About panel. ``GREYED`` are a converted and
+a classic page before the first ParishSoft download, whose own link to
+Ministries is greyed out, as is the one in the topic their Help opens
+(#3202). The panel's read of a topic is
+answered by ``answer``, the real view's fragment, which a test routes, with
+that same menu.
 """
 
 from types import SimpleNamespace
 from uuid import UUID
 
+from django.template import engines
 from django.template.loader import render_to_string
 
-from parishkit.stewardship.accounts import help_views
+from parishkit.stewardship.accounts import admin_context, help_views
 from parishkit.stewardship.accounts.parish_views import ParishForm
 from parishkit.stewardship.accounts.policy import Principal
 from parishkit.stewardship.accounts.share_forms import (
@@ -25,32 +30,63 @@ from parishkit.stewardship.accounts.share_forms import (
 from parishkit.stewardship.help import control, rendering, topics
 
 from . import review_wizard_components as review
+from .menu_components import CAMPAIGN
 
 CONVERTED = "/page-help/share-options"
 CLASSIC = "/page-help/parish-settings"
 REVIEW = "/page-help/review-wizard"
 ERROR = "/page-help/error"
+# A page on each base, by its base, whose topic links a page greyed out now.
+GREYED = {
+    "admin-page.html": "/page-help/greyed-converted",
+    "admin-base.html": "/page-help/greyed-classic",
+}
 # Each page's topic, which its Help control opens.
 TOPICS = {
     CONVERTED: "share-options",
     CLASSIC: "parish-settings",
     REVIEW: "review-one-at-a-time",
     ERROR: "users",
+    **dict.fromkeys(GREYED.values(), "users"),
 }
 # The same page without its Help control, as review_wizard_components
 # serves it.
 REVIEW_WITHOUT = review.PAGE_PATHS[1]
 READER = Principal(UUID(int=1), frozenset({"administrator"}))
 
+# A page whose own link to Ministries is greyed out too, with the Help control
+# where its base has it.
+GREYED_PAGE = (
+    "{{% extends 'stewardship/{base}' %}}{{% load stewardship %}}"
+    "{{% block heading %}}Users{{% endblock %}}{{% block content %}}{heading}"
+    '<p id="own-links">The page links {{% menu_link "ministries" "Ministries" %}}'
+    ' and <a href="/admin/">Home</a>.</p>{{% endblock %}}'
+)
+CLASSIC_HEADING = '<h1>Users</h1>{% include "stewardship/help-control.html" %}'
+
+
+def menu():
+    """The chrome's menu before the first ParishSoft download, which greys
+    out Ministries: the entries and the state ``menu_link`` reads."""
+    configuration = SimpleNamespace(mode="testing")
+    state = admin_context.menu_state(CAMPAIGN, configuration, False)
+    items = admin_context._navigation_items(
+        READER, True, CAMPAIGN, configuration, state.parishsoft_data
+    )
+    return {"entries": {item.name: item for item in items}, "menu_state": state}
+
 
 def answer(path):
     """``(status, headers, body)`` of the panel's read of ``path``, as
-    ``help_views.help_topic`` answers it for an Administrator."""
+    ``help_views.help_topic`` answers it for an Administrator before the
+    first ParishSoft download. No request: the chrome it would add is given.
+    """
     slug = path.removeprefix("/admin/help/").strip("/")
     topic = topics.load_topics().get(slug)
     if topic is None:
         return 404, {"Content-Type": "text/plain"}, ""
-    response = help_views._panel_answer(help_views.panel_context(READER, topic))
+    context = help_views.panel_context(READER, topic) | {"admin_chrome": menu()}
+    response = help_views._panel_answer(None, context)
     response["Cache-Control"] = "no-store"
     return 200, dict(response.items()), response.content.decode()
 
@@ -123,4 +159,13 @@ def components(context, admin):
             "home_label": "Administration home",
         },
     )
+    for base, path in GREYED.items():
+        heading = CLASSIC_HEADING if base == "admin-base.html" else ""
+        source = GREYED_PAGE.format(base=base, heading=heading)
+        chrome = admin | menu() | {"page_help": rendering.topic_url(TOPICS[path])}
+        pages[path] = (
+            engines["django"]
+            .from_string(source)
+            .render(context | {"admin_chrome": chrome})
+        )
     return {path: ("text/html", html) for path, html in pages.items()}

@@ -133,8 +133,8 @@ def test_the_primary_button_has_the_thicker_edge(opened):
 
 def test_review_marks_submit_and_its_bar(page, component_origin):
     """On Review, Submit is the primary action (2 px edge beside the 1 px of
-    Back to edit and of Cancel and sign out, below the flow) and the bar's
-    Review segment is the Highlight one."""
+    Back to edit and of Cancel and sign out, the quiet link ending the
+    content, #3087) and the bar's Review segment is the Highlight one."""
     forced(page, component_origin)
     show(page, page.get_by_label("Annual pledge in dollars")).fill("0")
     review(page)
