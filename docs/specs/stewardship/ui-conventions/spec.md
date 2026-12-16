@@ -2770,14 +2770,12 @@ Undo gives them back (#563,
 [#2995](https://github.com/epiphany40223/parishkit/issues/2995)). A new row
 with nothing in it has nothing to give back, so it goes at once.
 
-In the Pages and emails editor, ticking "Remove this selected content" greys
-the email subject, the HTML source, "Generate plain text from HTML" and the
-plain text in place (`data-enabled-when` on the Remove box), and the visual
-editor and its formatting buttons stop accepting edits, so nothing moves and
-none of the text is sent; the subject is required only while the box is
-unticked, and the server reads it the same way. The campaign banner box
-stays available, so a removal never changes the banner choice by leaving it
-out (#563, #750).
+The Pages and emails editor greyed its fields while a "Remove this selected
+content" box was ticked (#563, #750). Since
+[#3268](https://github.com/epiphany40223/parishkit/issues/3268) a removal is a
+button with a form of its own
+([the content editor](../admin-portal/spec.md#the-content-editor)), so nothing
+is greyed for it.
 
 ### Binary choices
 

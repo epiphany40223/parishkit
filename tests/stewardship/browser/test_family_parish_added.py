@@ -25,7 +25,7 @@ pytestmark = pytest.mark.parametrize(
 )
 
 ADDED_NICKNAME = "Dave"
-ADDED_MAILING = {
+ADDED_HOME = {
     "line1": "5 New St",
     "line2": "",
     "city": "Louisville",
@@ -36,16 +36,16 @@ ADDED_MAILING = {
 
 
 def parish_added_form():
-    """A census form whose nickname and mailing address are parish-added."""
+    """A census form whose nickname and home address are parish-added."""
     form = ministry_form()
     form["ministries"] = None
     form["modules"] = ["census"]
     nickname = field(form, "nickname")
     nickname.update(value=ADDED_NICKNAME, changed=True, added=True)
     for entry in form["household"]["fields"]:
-        entry["added"] = entry["name"] == "mailing_address"
+        entry["added"] = entry["name"] == "home_address"
         if entry["added"]:
-            entry.update(value=dict(ADDED_MAILING), changed=True)
+            entry.update(value=dict(ADDED_HOME), changed=True)
     return form
 
 
@@ -125,30 +125,29 @@ def test_a_parish_added_value_is_in_its_field_with_a_badge(
     nickname.fill(ADDED_NICKNAME)
     after = offset()
     assert same_place(after, before), (after, before)
-    mailing = page.locator("#family-mailing_address-added")
-    show(page, mailing)
-    expect(mailing).to_have_text("Added by the parish")
-    expect(page.locator("#family-mailing_address-line1")).to_have_value("5 New St")
-    group = mailing.locator("xpath=ancestor::fieldset[1]")
-    assert group.get_attribute("aria-describedby") == "family-mailing_address-added"
-    line1 = page.locator("#family-mailing_address-line1")
+    home = page.locator("#family-home_address-added")
+    show(page, home)
+    expect(home).to_have_text("Added by the parish")
+    expect(page.locator("#family-home_address-line1")).to_have_value("5 New St")
+    group = home.locator("xpath=ancestor::fieldset[1]")
+    assert group.get_attribute("aria-describedby") == "family-home_address-added"
+    line1 = page.locator("#family-home_address-line1")
     assert (
-        "family-mailing_address-added"
-        in line1.get_attribute("aria-describedby").split()
+        "family-home_address-added" in line1.get_attribute("aria-describedby").split()
     )
     # Under the address fields: after the last control of the fieldset.
-    assert mailing.evaluate(
+    assert home.evaluate(
         "node => !node.nextElementSibling ||"
         " !node.nextElementSibling.matches('input, select, label')"
     )
-    country = page.locator("#family-mailing_address-country")
-    assert box(mailing)[1] >= box(country)[1] + box(country)[3]
+    country = page.locator("#family-home_address-country")
+    assert box(home)[1] >= box(country)[1] + box(country)[3]
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     assert axe_violations(page, axe_source) == []
     send_unchanged(page)
     (sent,) = submissions
     assert sent["members"]["3"]["nickname"] == ADDED_NICKNAME
-    assert sent["family"]["mailing_address"]["line1"] == "5 New St"
+    assert sent["family"]["home_address"]["line1"] == "5 New St"
     assert not errors
 
 

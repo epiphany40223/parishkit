@@ -539,7 +539,7 @@ def build_answers(form, answers):
 
     Every Member field is answered with its current value (the form's own
     ``browser_value``), the household with the home address the form draws
-    (a blank one when the form would refuse it), no mailing address and the
+    (a blank one when the form would refuse it) and the
     email opt-out the form draws, and the timeline's abstract answers map
     onto the modules the campaign enabled: a pledge onto the financial
     section, Ministry interest onto one adult's join choices, a census edit
@@ -590,8 +590,6 @@ def build_answers(form, answers):
     payload = {
         "family": {
             "home_address": home if address_complete(home) else blank_address(),
-            "mailing_address": blank_address(),
-            "mailing_same_as_home": False,
             "email_opt_out": True
             if answers.get("email_opt_out")
             else drawn.get("email_opt_out"),

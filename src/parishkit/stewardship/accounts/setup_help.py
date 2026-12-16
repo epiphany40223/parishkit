@@ -270,16 +270,11 @@ for name in ("ministry_duids", "fund_duids", "comparison_fund_duids"):
 
 CONTENT = {
     "subject": _("The subject line of this email."),
-    "html": _(
-        "The formatted body. Use the visual editor or edit the HTML directly. "
-        "Placeholders in double braces are replaced for each recipient."
-    ),
+    "html": _("The same text with its HTML tags. What you change here shows above."),
     "generate_text": _(
-        "Create the plain-text version automatically from the formatted body. "
-        "Email programs that cannot show formatting use the plain text."
+        "A few email programs show only the plain text. Untick this to write your "
+        "own; changes to the email text then no longer reach it."
     ),
-    "text": _("The plain-text version of the body."),
-    "clear": _("Clear this page text or email template back to empty."),
 }
 
 

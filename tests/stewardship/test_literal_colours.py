@@ -59,6 +59,9 @@ FILE_TOKEN_BLOCKS = {
     # The chart palette's dark block names every Admin page's dark scheme,
     # converted pages' too (#2759).
     "chart-v1.css": {'html[data-theme="dark"]'},
+    # The content editor's writing area, white in both schemes, as the email
+    # or page is read (#3268; values checked by test_content_editor.py).
+    "content-editor-v1.css": {":root"},
     "classic-bridge.css": {
         BRIDGE,
         f"{BRIDGE} .classic-body",

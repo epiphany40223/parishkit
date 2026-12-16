@@ -117,7 +117,9 @@ NEW_BASE = {"classic-bridge.css"} | {p.name for p in STATIC.glob("stewardship-*.
 TOKEN_ONLY = sorted(
     p.name
     for p in STATIC.glob("*.css")
-    if p.name not in {"ui-v1.css", "chart-v1.css", *NEW_BASE}
+    # The content editor's sheet is a converted page's too, and declares its
+    # writing area's colours (test_content_editor.py checks both, #3268).
+    if p.name not in {"ui-v1.css", "chart-v1.css", "content-editor-v1.css", *NEW_BASE}
 )
 
 

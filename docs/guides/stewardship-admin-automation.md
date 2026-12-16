@@ -753,8 +753,10 @@ pk-admin get content_history
   Testing draft's Save records the change directly, as the page does. A
   page or email the campaign does not show, or text the editor refuses, is
   the page's refusal at its field. The review's samples show the plain
-  text "Generate plain text from HTML" would save, so a separate preview of
-  the HTML is not needed.
+  text "Make the plain text from the email text" would save, so a separate
+  preview of the HTML is not needed. Delete this email, or Remove this page's
+  text, is a form of its own, `content-remove-form`, posted as drawn; its
+  review's Apply form is `content-remove-apply`.
 - **Delete.** Each email table's actions form (`email-SLOT-actions`, with
   each chosen `revision_id`) is the table's Delete, a destructive
   confirmation, so it needs `--yes`. It offers only unused emails; a

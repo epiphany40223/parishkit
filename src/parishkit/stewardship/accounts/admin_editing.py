@@ -292,8 +292,10 @@ def summary_errors(form):
     field's error (a stale version) has nothing to link to. A form's own
     error links nowhere, unless the form says it at a group of its controls
     (``summary_targets``, an error code to the field whose control the link
-    leads to: Campaign settings' modules, #3065). A formset's errors are its
-    own, then each row's.
+    leads to: Campaign settings' modules, #3065). A form whose page shows a
+    field somewhere else (the content editor's HTML, shown as its writing
+    area, #3268) names it and its place itself (``summary_field``). A
+    formset's errors are its own, then each row's.
     """
     if hasattr(form, "forms"):
         # A formset: its own errors, then each row's.
@@ -304,6 +306,7 @@ def summary_errors(form):
             errors.extend(summary_errors(row))
         return errors
     targets = getattr(form, "summary_targets", {})
+    shown = getattr(form, "summary_field", lambda name: None)
     errors = []
     for name, messages in form.errors.items():
         field = None if name == NON_FIELD_ERRORS else form[name]
@@ -321,11 +324,12 @@ def summary_errors(form):
             elif field.is_hidden:
                 errors.append({"field_id": None, "message": message})
             else:
+                label, target = shown(name) or (field.label, _link_target(field))
                 errors.append(
                     {
-                        "field_id": _link_target(field),
+                        "field_id": target,
                         "message": _("%(label)s: %(message)s")
-                        % {"label": field.label, "message": message},
+                        % {"label": label, "message": message},
                     }
                 )
     return errors

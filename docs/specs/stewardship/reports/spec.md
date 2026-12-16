@@ -3841,11 +3841,14 @@ asked for ([Reviewed stage](../review-pipeline/spec.md#reviewed-stage),
 [#1710](https://github.com/epiphany40223/parishkit/issues/1710)). Staff and
 Administrators see it; it is gone while other campaign work holds the
 campaign, as every action is. Its dialog asks, in order, what changed (a
-Member field Edit takes a value for, or the Family's home or mailing
-address), the Family DUID, the Member DUID for a Member field, and the new
+Member field Edit takes a value for, or the Family's home address), the
+Family DUID, the Member DUID for a Member field, and the new
 value in the editor Edit draws for that field; only the controls the chosen
 field needs are shown. It may name the Family's ignored change it is added
-in place of, and takes the optional note.
+in place of, and takes the optional note. A mailing address is not offered,
+as no form asks for one
+([#3274](https://github.com/epiphany40223/parishkit/issues/3274)); one added
+before keeps its row and its steps.
 
 The server checks it as the [Edit](#automatic-census-review) checks a value,
 by the handling registry's handling for the field (a Family address by the

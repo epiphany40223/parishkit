@@ -298,7 +298,7 @@ def test_visual_content_editor_never_executes_source_or_pasted_markup(
         "<strong>A visual edit</strong>"
         in page.locator('textarea[name="html"]').input_value()
     )
-    page.locator("[data-html-source] summary").click()
+    page.locator("[data-html-source] > summary").click()
     page.locator('textarea[name="html"]').fill(
         '<img src=x onerror="window.unsafe=true">'
     )

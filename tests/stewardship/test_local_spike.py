@@ -63,8 +63,12 @@ def form(**overrides):
     value = {
         "baseline": "baseline-id",
         "household": {
-            "fields": [field("line1", "1 Main St"), field("city", "Town")],
-            "mailing_same_as_home": True,
+            "fields": [
+                field("line1", "1 Main St"),
+                field("city", "Town"),
+                field("mailing_address", {}) | {"retired": True},
+            ],
+            "mailing_same_as_home": False,
         },
         "members": [
             {"id": "1", "fields": [field("first_name", "Ann")], "request": None},
@@ -109,7 +113,6 @@ def test_the_unchanged_submission_is_what_the_page_sends():
     assert payload["family"] == {
         "line1": "1 Main St",
         "city": "Town",
-        "mailing_same_as_home": True,
     }
     assert payload["members"] == {
         "1": {"first_name": "Ann"},

@@ -312,19 +312,6 @@ fieldset.choice-question { margin: 0; padding: 0; border: 0; }
 .report-editor :is(.choice, #report-charts > div:has(> input)) { display: flex; align-items: flex-start; gap: var(--s2); }
 .report-editor :is(.choice, #report-charts > div:has(> input)) > label { margin: 0; font-weight: 400; }
 .report-editor .choice + .help { margin: var(--s1) 0 0; }
-/* The Introduction's HTML source and plain text (Django field groups in
-   the shared content editor): the boxes the panel's width in a fixed-width
-   font, and Generate plain text from HTML's box before its label, its
-   notes and the plain text under them. */
-.report-editor :is([data-html-source], [data-plain-text]) textarea { max-width: none; font-family: var(--font-mono); font-size: var(--text-sm); }
-.report-editor [data-html-source] > label { margin-top: var(--s2); }
-.report-editor [data-plain-text] { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: var(--s1) var(--s2); margin-top: var(--s4); }
-.report-editor [data-plain-text] > input[type=checkbox] { grid-row: 1; grid-column: 1; margin-top: .2rem; }
-.report-editor [data-plain-text] > label:has(+ input[type=checkbox]) { grid-row: 1; grid-column: 2; margin: 0; }
-.report-editor [data-plain-text] > :not(input[type=checkbox], label:has(+ input[type=checkbox])) { grid-column: 1 / -1; margin: 0; }
-.report-editor [data-plain-text] > .help { max-width: none; }
-.report-editor [data-plain-text] > .help .btn { margin-inline-start: var(--s2); }
-.report-editor [data-plain-text] > label { margin-top: var(--s2); }
 /* The buttons after the panels: Review (or Add), Preview, Send a test to
    me and Cancel on one row that wraps, the unchanged hint beside them,
    then the test's status and the complete gate's hint on reserved

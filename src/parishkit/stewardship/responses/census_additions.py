@@ -69,9 +69,11 @@ from .models import (
 from .open_answers import additions_open, answers_open
 
 # What an Add may be for: the fields the worklist's Edit takes a value for,
-# a Member's first, then the Family's addresses (SQL lists the same).
+# a Member's first, then the Family's home address. Not its mailing address,
+# which no form asks for any more (#3274); SQL still lists it, for the
+# additions made before.
 MEMBER_ADD_FIELDS = tuple(name for name in FIELDS if name not in NOT_EDITABLE)
-FAMILY_ADD_FIELDS = ("home_address", "mailing_address")
+FAMILY_ADD_FIELDS = ("home_address",)
 ADD_FIELDS = MEMBER_ADD_FIELDS + FAMILY_ADD_FIELDS
 # An addition's id on the worklist, which tells it from a proposal's.
 ADDED_PREFIX = "add-"
