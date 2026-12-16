@@ -665,7 +665,11 @@ Questions use the same family components as the parts it shows.
   match. A glossary term's link to a term the search hides ends the search.
 - **A topic's link to a page** is greyed out, with the menu's reason, while
   the menu greys that page out
-  ([navigation rule 6](../ui-conventions/spec.md#navigation-rules)).
+  ([navigation rule 6](../ui-conventions/spec.md#navigation-rules)), on the
+  topic's own page and in the help panel alike
+  ([#3202](https://github.com/epiphany40223/parishkit/issues/3202)). The
+  panel shows the menu's state of the moment it read the topic, as the page
+  beside it shows that of its own load.
 - **A topic's address is its file name,** and stays. One the reader's role may
   not read is refused as
   [a page the role may not open](../ui-conventions/spec.md#pages-the-role-may-not-open);
