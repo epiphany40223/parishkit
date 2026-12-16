@@ -846,6 +846,35 @@ nothing more.
   move, repeats it for screen readers only. Either answer clears it.
 - Stopping on a card never opens its details.
 
+The answers are sent beside the form's answers and stored with the
+response, apart from them ([Response records](../data/spec.md#submission)).
+The server refuses a malformed entry, or one for a card the form did not
+draw, as other malformed input. It accepts a missing one: the browser asks,
+and what the Family submits is the same whichever answer it chose, so a form
+left open across the release that added this still submits.
+
+**A later visit starts with them**, like every other value from the earlier
+response of the same mode and rehearsal, staff-entered ones included. Such
+an answer counts as given, so the Family may go straight to Next. A field
+that needs the Family still opens Change details. Change details always
+carries over. All correct carries over only while the form still shows what
+the Family confirmed; otherwise the question is unanswered. The server
+decides this:
+
+- **Details.** Every value the new form draws must equal the one the Family
+  submitted. A value ParishSoft or staff changed, which the form then
+  shows, asks again. The Family's own change does not, once ParishSoft holds
+  it. Nor does a ParishSoft change to a field the Family also changed while
+  the form still shows the Family's value, as it does until the parish has
+  decided.
+- **Ministries.** The Ministries the Member ends up in must be the same: the
+  current ones, less the stops, plus the joins. So the Family's own join or
+  stop, made in ParishSoft, does not ask again, nor does a Ministry's new
+  name. For a Member who cannot participate the form stops every current
+  Ministry itself, so only a Ministry the earlier card did not list asks
+  again.
+- When the earlier records cannot tell, the question is unanswered.
+
 ### Household question
 
 Two mutually exclusive terminal choices precede the remaining fields. They
@@ -1325,6 +1354,8 @@ with the family's Updated badge (read as "Updated from parish records").
 Once the parish has reviewed changes (#1705), a live form instead shows the
 result of the parish's review, with the same markers and no new wording
 ([reviewed Family form](../review-pipeline/spec.md#reviewed-family-form)).
+Each Member's cards start with the answers the Family gave them last time
+([Answering each card](#answering-each-card)).
 
 The new final submission is a complete replacement effective answer, not a
 partial patch, while the old immutable version remains in history. Current

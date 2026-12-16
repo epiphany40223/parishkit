@@ -187,6 +187,10 @@ class Submission(ImmutableRecord):
     # response's form showed after the baseline itself is gone.
     reviewed_view = models.BooleanField(default=False, db_default=False)
     shown_items = models.JSONField(null=True)
+    # How each existing Member's cards were answered, All correct or Change
+    # details (#3319, migration 0247; ``card_answers``), or None from a form
+    # opened before that. Only the Family's next form reads it.
+    card_answers = models.JSONField(null=True)
 
     class Meta:
         db_table = "stewardship_submission"
@@ -225,6 +229,18 @@ class Submission(ImmutableRecord):
                 name="submission_not_own_predecessor",
             ),
             shown_shape("submission_shown_shape"),
+            models.CheckConstraint(
+                condition=models.Q(card_answers__isnull=True)
+                | Exact(
+                    Func(
+                        F("card_answers"),
+                        function="jsonb_typeof",
+                        output_field=models.TextField(),
+                    ),
+                    Value("object"),
+                ),
+                name="submission_card_answers_shape",
+            ),
         ]
 
 

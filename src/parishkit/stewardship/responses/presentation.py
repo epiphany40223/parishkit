@@ -16,6 +16,7 @@ from parishkit.stewardship.source.family_names import (
 )
 from parishkit.stewardship.web.presentation import parish_date, parish_instant
 
+from .card_answers import earlier_card_answers
 from .census import (
     ADDRESS_LIMITS,
     FORM_FIELDS,
@@ -229,6 +230,14 @@ def form_presentation(form):
         "proposed_members": proposed,
         "ministries": ministries,
         "service": _service_presentation(ministries, prior),
+        # What the Family answered on each Member's cards last time (#3319).
+        "card_answers": earlier_card_answers(
+            census_prior,
+            prior,
+            members=frozenset(row["id"] for row in members if not row["request"]),
+            drawn=indexed,
+            ministries=ministries,
+        ),
         "cannot_attend": bool(prior and prior.answers.get("cannot_attend")),
         "financial": financial_presentation(
             form.inputs.financial,

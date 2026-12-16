@@ -773,6 +773,9 @@ FROZEN = {
     "0246_household_order_names.sql": (
         "0cebc210da1f0787a5fe91dfabe71ebd48dcdb930effbf3eb46cdf285569532d"
     ),
+    "0247_card_answers.sql": (
+        "57296afd12ca09c65374530f2649bb20d7d5f4a2bc8148fe3cea6d0c0613d40f"
+    ),
 }
 
 

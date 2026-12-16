@@ -266,6 +266,7 @@ def form_payload(*, testing=False):
         "additional_enabled": True,
         "additional_max_length": 5000,
         "additional_information": "",
+        "card_answers": {"members": {}, "ministries": {}},
         "last_submitted_at": None,
         "last_submitted_display": None,
         "content": {"thank_you": "<p>Thank you for helping our parish.</p>"},

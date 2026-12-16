@@ -1,9 +1,10 @@
-"""Every Member card must be answered (#3319).
+"""Every Member card must be answered, and keeps its earlier answer (#3319).
 
 Next stops on a Member's page whose "Are these details right?" or "Are these
 ministries right?" has no answer, focuses the question and says what to do in
 the card's status line, where nothing moves. The check before Review covers
-every page again.
+every page again. The answers are sent beside the form's own, and a later
+visit starts with the ones the server gives back.
 """
 
 import os
@@ -15,16 +16,18 @@ import pytest
 from .test_components import axe_violations
 from .test_dark_scheme import family_colours, family_colours_of, family_leftovers
 from .test_family_ministry import SERVE, ministry_form
-from .test_family_ministry_card import card, option, refused_with, says
+from .test_family_ministry_card import card, facts, option, recorder, refused_with, says
 from .test_family_remaining_pages import at_end
 from .test_family_response import (
     advance,
+    answer_cards,
     current_page,
     expect,
     form_payload,
     household,
     prepare,
     review,
+    show,
 )
 from .test_family_service import service_form
 
@@ -350,3 +353,83 @@ def test_a_field_that_needs_the_family_answers_the_card(page, component_origin):
     choose_next(page)
     expect(page.get_by_label("Last name (required)")).to_be_focused()
     cleared(page, "3")
+
+
+@pytest.mark.parametrize("assisted", [False, True])
+def test_the_answers_are_sent_beside_the_form(page, component_origin, assisted):
+    """Sent once, at Submit, apart from the answers, by Families and staff;
+    a proposed Member and one who moved out have none."""
+    form, bodies = ministry_form(), []
+    second = deepcopy(form["members"][0])
+    second["id"] = "4"
+    form["members"].append(second)
+    form["ministries"]["members"]["4"] = {"current": [], "join": [], "leave": []}
+
+    def submit(route):
+        bodies.append(route.request.post_data_json)
+        route.fulfill(json={"accepted": True})
+
+    prepare(page, component_origin, form=form, submit=submit, assisted=assisted)
+    show(page, option(page, "edit", "3")).check()
+    option(page, "ok").check()
+    show(page, option(page, "ok", "4")).check()
+    household(page, "moved_household", member="4")
+    assert review(page)
+    page.get_by_role("button", name="Submit to Sample Parish").click()
+    expect(page.get_by_role("heading", name="Thank you!", exact=True)).to_be_visible()
+    assert set(bodies[0]) == {"baseline", "answers", "card_answers"}
+    assert bodies[0]["card_answers"] == {
+        "members": {"3": "edit"},
+        "ministries": {"3": "ok"},
+    }
+
+
+def test_a_later_visit_starts_with_the_earlier_answers(page, component_origin):
+    """They count as answered: the Family may go straight to Next."""
+    form, sent = ministry_form(), []
+    form["card_answers"] = {"members": {"3": "ok"}, "ministries": {"3": "edit"}}
+    errors = open_member(page, component_origin, form, recorder(sent))
+    expect(option(page, "ok", "3")).to_be_checked()
+    expect(page.locator("#member-3-details")).to_be_hidden()
+    expect(option(page, "edit")).to_be_checked()
+    expect(page.locator("#member-3-ministry-details")).to_be_visible()
+    assert facts(page) == [("Ministries", "Choir")]
+    choose_next(page)
+    expect(page.locator('[data-page="additional"]')).to_be_visible()
+    assert errors == []
+
+
+def test_an_earlier_answer_the_server_left_out_is_asked(page, component_origin):
+    """One card kept its answer; the other's facts changed, so Next asks."""
+    form = ministry_form()
+    form["card_answers"] = {"members": {}, "ministries": {"3": "ok"}}
+    open_member(page, component_origin, form)
+    expect(option(page, "ok")).to_be_checked()
+    choose_next(page)
+    stopped(page, "3")
+
+
+def test_a_field_that_needs_the_family_outranks_an_earlier_answer(
+    page, component_origin
+):
+    """An earlier All correct never covers a field Next would stop on."""
+    form = form_payload()
+    form["card_answers"] = {"members": {"3": "ok"}, "ministries": {}}
+    for field in form["members"][0]["fields"]:
+        if field["name"] == "last_name":
+            field["value"] = ""
+    open_member(page, component_origin, form)
+    expect(option(page, "edit", "3")).to_be_checked()
+    expect(page.get_by_label("Last name (required)")).to_be_visible()
+
+
+def test_a_form_from_before_the_answers_were_kept_opens(page, component_origin):
+    """A server reply without the key draws every question unanswered."""
+    form = ministry_form()
+    del form["card_answers"]
+    errors = open_member(page, component_origin, form)
+    expect(page.locator(".card-option input:checked")).to_have_count(0)
+    answer_cards(page)
+    choose_next(page)
+    expect(page.locator('[data-page="additional"]')).to_be_visible()
+    assert errors == []

@@ -34,6 +34,11 @@ EXCEPTIONS = {
             "the form's projection and its digests stay in Member DUID order"
         ),
     },
+    "stewardship/responses/source_inputs.py": {
+        "(int(value) for value in member_keys)": (
+            "the form's Ministry inputs stay in Member DUID order, as above"
+        ),
+    },
     "stewardship/source/corpus.py": {"heads": f"active_head_duids: {_STORED}"},
     "stewardship/archive/export.py": {
         '(choices.get("members") or {}).items() lambda item: int(item[0])': (

@@ -59,8 +59,11 @@
   // correct, "edit" for Change details), by the Member's id for the census
   // card and by id + "-ministry" for the Ministry card (#2998), and whether
   // More name fields is open, kept outside the markup so a rebuilt form
-  // draws them the same. Neither is ever sent: they only show or hide fields.
+  // draws them the same. The answers are sent beside the form's own (#3319),
+  // so a later visit starts with them; More name fields never is.
   const cardChoices = new Map(), moreOpen = new Map();
+  // The cards whose answer is an earlier visit's, until they are drawn.
+  const earlierChoices = new Set();
   // Per existing Member (#3051): a household answer chosen but not yet
   // confirmed, kept so a rebuilt form draws it the same, and the date of
   // death of an undone "Has passed away", kept so confirming it again
@@ -377,6 +380,7 @@
     requests = initialRequests = {};
     conflicts.clear();
     cardChoices.clear();
+    earlierChoices.clear();
     moreOpen.clear();
     householdPending.clear();
     deathDates.clear();
@@ -578,15 +582,23 @@
     }
     if (preserve) enforceLimitations(keptAside, true, before, previousFinancial);
     if (preserve) carryFinancial(openFinancial);
-    // A fresh form starts with no card answered and More name fields at its
-    // default. After a refresh, All correct stands only for a card whose
-    // facts did not change meanwhile: it confirmed other ones. For the
-    // census card those are the Member's parish values; for the Ministry
-    // card (#2998), the Member's Ministries (ministryRecord).
+    // A fresh form starts with the card answers of the Family's earlier
+    // response (#3319; the server leaves out an All correct whose facts
+    // changed since) and More name fields at its default. After a refresh,
+    // All correct stands only for a card whose facts did not change
+    // meanwhile: it confirmed other ones. For the census card those are the
+    // Member's parish values; for the Ministry card (#2998), the Member's
+    // Ministries (ministryRecord).
     if (!preserve) {
       cardChoices.clear(); moreOpen.clear(); householdPending.clear(); deathDates.clear(); languageTyping.clear();
-    }
-    cardChoices.forEach((choice, key) => {
+      earlierChoices.clear();
+      [["members", ""], ["ministries", "-ministry"]].forEach(([group, suffix]) => {
+        Object.entries(next.card_answers?.[group] || {}).forEach(([id, choice]) => {
+          cardChoices.set(id + suffix, choice);
+          earlierChoices.add(id + suffix);
+        });
+      });
+    } else cardChoices.forEach((choice, key) => {
       const ministry = /^(.+)-ministry$/.exec(key);
       if (choice === "ok" && (ministry ?
         ministryRecord(previousForm, before, ministry[1]) !== ministryRecord(form, initial, ministry[1]) :
@@ -1436,11 +1448,11 @@
       // The first answer: the Family's earlier one, else Change details while
       // a field needs the Family (a competing-value choice, or a required
       // value the parish record lacks), else none, with the details hidden.
-      // With ``insist`` (the Ministry card), an unanswered choice inside
-      // outranks an earlier All correct. The status joins the page already
-      // filled, so a rebuild says nothing.
+      // With ``insist`` (the Ministry card), or when the answer is an
+      // earlier visit's (#3319), that need outranks All correct. The status
+      // joins the page already filled, so a rebuild says nothing.
       const needed = unresolvedConflict(details) || details.querySelector(":is(input, select, textarea):invalid");
-      const value = (insist && needed ? "edit" : cardChoices.get(key)) || (needed ? "edit" : "");
+      const value = ((insist || earlierChoices.delete(key)) && needed ? "edit" : cardChoices.get(key)) || (needed ? "edit" : "");
       if (value) choose(value);
       else { details.hidden = true; draw(); }
       line.append(statusLine);
@@ -3560,6 +3572,15 @@
       });
     });
   }
+  function cardAnswers(payload) {
+    // How each Member's cards were answered (#3319), for the Members whose
+    // page has that card: not a proposed Member, nor one who moved out or
+    // died. The server keeps them with the response, apart from ``payload``.
+    const chosen = (ids, suffix) => Object.fromEntries(ids.filter((id) => cardChoices.has(id + suffix))
+      .map((id) => [id, cardChoices.get(id + suffix)]));
+    return {members: chosen(form.household ? Object.keys(payload.members).filter((id) => !requests[id]) : [], ""),
+      ministries: chosen(Object.keys(payload.ministries?.members || {}), "-ministry")};
+  }
   function responseRecap(payload) {
     // What this submission sends, for the Thank You page (#3092), read from
     // its payload before clear() empties the form: Review's pledge sentence
@@ -3708,7 +3729,8 @@
         // being sent, so the Thank You page then simply goes without it.
         let recap = {pledge: null, joins: []};
         try { recap = responseRecap(payload); } catch { /* drawn without a recap */ }
-        const result = await send("/family/submit", {baseline: form.baseline, answers: payload});
+        const result = await send("/family/submit", {baseline: form.baseline, answers: payload,
+          card_answers: cardAnswers(payload)});
         if (!result) return;
         if (!result.accepted) submissionAttempted = uncertainSubmission;
         if (result.accepted) {

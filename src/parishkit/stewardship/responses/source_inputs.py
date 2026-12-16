@@ -53,6 +53,38 @@ def primary_addresses(snapshot_id, family_duids, corpus=None):
     }
 
 
+def load_ministry_inputs(snapshot_id, member_keys, *, configuration):
+    """The campaign's Ministries, and those of the named Members, in a snapshot.
+
+    ``member_keys`` are Member DUIDs as text. The caller retains the snapshot,
+    as for ``load_census_inputs``.
+    """
+    selected = [str(value) for value in configuration["ministry_duids"]]
+    catalog = [
+        row.payload.payload
+        for row in SnapshotMinistry.objects.filter(
+            snapshot_id=snapshot_id, source_key__in=selected
+        ).select_related("payload")
+    ]
+    roster = [
+        row.payload.payload
+        for row in SnapshotRoster.objects.filter(
+            snapshot_id=snapshot_id,
+            payload__member_key__in=member_keys,
+            payload__ministry_key__in=selected,
+        ).select_related("payload")
+    ]
+    try:
+        return ministry_inputs(
+            catalog,
+            roster,
+            member_duids=tuple(sorted(int(value) for value in member_keys)),
+            selected_duids=configuration["ministry_duids"],
+        )
+    except InvalidMinistrySource:
+        raise FormInputsUnavailable("The Family form inputs are unavailable.") from None
+
+
 def load_census_inputs(
     snapshot_id,
     family_duid,
@@ -103,32 +135,9 @@ def load_census_inputs(
     )
     ministries = None
     if "ministry" in configuration["modules"]:
-        selected = [str(value) for value in configuration["ministry_duids"]]
-        catalog = [
-            row.payload.payload
-            for row in SnapshotMinistry.objects.filter(
-                snapshot_id=snapshot_id, source_key__in=selected
-            ).select_related("payload")
-        ]
-        roster = [
-            row.payload.payload
-            for row in SnapshotRoster.objects.filter(
-                snapshot_id=snapshot_id,
-                payload__member_key__in=active_ids,
-                payload__ministry_key__in=selected,
-            ).select_related("payload")
-        ]
-        try:
-            ministries = ministry_inputs(
-                catalog,
-                roster,
-                member_duids=tuple(sorted(int(value) for value in active_ids)),
-                selected_duids=configuration["ministry_duids"],
-            )
-        except InvalidMinistrySource:
-            raise FormInputsUnavailable(
-                "The Family form inputs are unavailable."
-            ) from None
+        ministries = load_ministry_inputs(
+            snapshot_id, active_ids, configuration=configuration
+        )
     return census_inputs(
         family.payload.payload,
         members,

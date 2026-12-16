@@ -206,3 +206,9 @@ number = 246
 issue = 3300
 branch = "pr/household-order-names"
 status = "reserved"
+
+[[reservation]]
+number = 247
+issue = 3319
+branch = "pr/require-card-answers"
+status = "reserved"
