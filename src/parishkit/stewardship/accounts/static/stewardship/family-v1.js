@@ -9,7 +9,8 @@
   const csrf = cancel.querySelector('[name="csrfmiddlewaretoken"]').value;
   // The page's own Cancel and sign out button, below the flow. While an
   // editing page shows, the button row carries Cancel in its middle slot
-  // instead (cancelSlot), so this one is hidden then (#1933).
+  // instead (cancelSlot), so this one is hidden then (#1933). Review shows
+  // it as a quiet link at the end of its content (#3087).
   const cancelButton = cancel.querySelector("button");
   // The button row's home: main's last child, after the flow, so the row
   // stays along the bottom of the screen on every page (#2063,
@@ -3386,7 +3387,7 @@
     node("p", null, nav, {class: "notice notice-danger family-nav-error", role: "alert",
       id: "family-nav-error", "data-nav-error": "", hidden: ""});
     // One three-slot row on every page (#1933): Back left, the action
-    // (Cancel and sign out here, Submit on Review) centered, Next right.
+    // (Cancel and sign out) centered, Next right (Submit on Review, #3087).
     // Each button names its slot and stewardship-family-form.css places it
     // there, so a hidden Back or Next leaves its slot empty and nothing else
     // moves.
@@ -3668,17 +3669,22 @@
     // The same sticky bar as the editing pages, so Submit stays in reach,
     // in the same place at the end of main (#2063); its Submit button joins
     // the confirmation form by id.
-    const bar = node("div", null, actions, {class: "actions family-nav"});
-    // The same three slots as the editing pages (#1933): Back to edit left,
-    // Submit centered, the Next slot empty. Cancel and sign out shows below
-    // the flow again, as the page's own button.
+    const bar = node("div", null, actions, {class: "actions family-nav family-nav-review"});
+    // The editing pages' slots (#1933): Back to edit left, the middle empty,
+    // and Submit at the right, where Next was on every page before (#3087,
+    // UI-R-040). Cancel and sign out shows below the flow again, as the
+    // page's own button, but as a quiet link at the end of the content, so
+    // Submit is the one emphasized action and nothing outlined sits above
+    // the row. It is still its form's submit button (a POST with the CSRF
+    // token), only drawn quietly.
     cancelButton.hidden = false;
+    quietCancel(true);
     const back = navButton("Back", " to edit", bar, {type: "button", class: "button-secondary",
       "data-nav-slot": "back"}, "left");
     back.addEventListener("click", () => { edit(); pushPage({familyPage: currentPage}, ""); });
     // Submit is Review's one filled, primary button (#2648).
     const submit = navButton("Submit", submitRest, bar, {type: "submit", form: confirmation.id,
-      class: "btn btn-primary", "data-nav-slot": "action"});
+      class: "btn btn-primary", "data-nav-slot": "next"});
     confirmation.addEventListener("submit", async (event) => {
       event.preventDefault();
       if (busy || !confirmation.reportValidity()) return;
@@ -3769,7 +3775,8 @@
   const entry = document.getElementById("family-entry");
   function quietCancel(quiet) {
     // On the load-failure and maintenance screens Cancel and sign out is a
-    // quiet link under Try again, the one emphasized action (#3086).
+    // quiet link under Try again, the one emphasized action (#3086); on
+    // Review, under the content, with Submit the one emphasized (#3087).
     cancelButton.classList.toggle("btn-quiet", quiet);
     cancel.classList.toggle("family-cancel-quiet", quiet);
   }

@@ -525,7 +525,8 @@ the specs do, so copies cannot drift:
     which steps are done and what comes next. A step that cannot open yet
     is unavailable, with its reason.
   - **Buttons:** one primary button per step, at the right, with Back at
-    the left. Changed 2026-11-29: Stewardship centres the primary action.
+    the left. Changed 2026-11-29: Stewardship's review wizard centres Finish on its
+    last page.
   - **Primary label:** it reads "Continue to …" while the step is
     unchanged, and "Save and continue" once it has changes.
   - **Back:** it never saves. With unsaved changes, it asks before

@@ -605,9 +605,16 @@ is the visual order (Back, action, Next), so Tab and screen readers meet
 them as they are drawn. Which line a slot uses depends only on the screen width,
 never on the step's labels, so every step of the flow looks the same.
 
-- **Family forms.** The action is Cancel and sign out, or Submit on the
-  final review. Next never wraps either; only the centered action may, when
-  its label is long (Submit with a long parish name). Where the full labels
+- **Family forms.** The action is Cancel and sign out. On the final review
+  Submit, the page's one primary button, takes Next's slot at the right
+  edge, where Next was on every step before it
+  ([UI-R-040](../../ui-conventions/spec.md#wizards),
+  [#3087](https://github.com/epiphany40223/parishkit/issues/3087)). Review
+  has no centered action, so Back to edit keeps only its own width and
+  Submit has the rest of the row, never crowding Back. Next never wraps
+  either; only the centered Cancel and sign out and Review's Submit may,
+  the latter when its label is long (a long parish name).
+  Where the full labels
   do not fit on one line (a phone), the row still stays one line: each long
   label shows a short form with tighter spacing, and keeps its full label
   (Back to edit, Cancel and sign out, Submit to the parish) as its
@@ -625,7 +632,7 @@ never on the step's labels, so every step of the flow looks the same.
   page shorter than the screen it sits at the screen's bottom edge, not
   right under the content, and on a longer page it stays there while the
   Family scrolls, to the page's end (on Review, the page's own Cancel and
-  sign out sits just above the row)
+  sign out, a quiet link, ends the content above the row)
   ([#2063](https://github.com/epiphany40223/parishkit/issues/2063)). The
   row never covers content: the page grows to fill the screen, and a
   focused field scrolls clear of the row. The session-ending warning that
@@ -655,8 +662,8 @@ never on the step's labels, so every step of the flow looks the same.
   same three slots, both above and below the page's content
   ([wizard navigation](../review-pipeline/spec.md#wizard-navigation)).
   The row stays one line at every width, unlike the Admin wizards' (a
-  Finish on a line of its own would make the last page's row, whose
-  Finish is in Next's slot, a line shorter). On a phone the buttons keep
+  Finish on a line of its own would make the last page's row, whose Next
+  slot is empty and Finish stays in the middle, a line shorter). On a phone the buttons keep
   their full labels and tap height with a smaller inline padding and gap,
   so all three fit at 320 px with the side slots sharing the free space
   equally; a side slot still never gets narrower than its label, so with

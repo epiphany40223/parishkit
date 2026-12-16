@@ -93,8 +93,11 @@ abuse limits still apply uniformly through the
 [secure-link anti-flood policy](../architecture/spec.md#identity-and-session-security).
 
 An explicit Cancel and sign out action is available throughout: centered in
-the button row of every editing page, and below the flow on Review, just
-above the button row, where Submit takes the row's middle. On a phone the
+the button row of every editing page, and on Review drawn as a quiet link
+at the end of the content, below the flow, while Submit takes Next's place
+at the right of the row
+([#3087](https://github.com/epiphany40223/parishkit/issues/3087)), so Submit
+is Review's one emphasized action. On a phone the
 row shows a [short form](../ui-conventions/spec.md#stepper-button-row) of
 each label. When the form
 has unsaved answers it first asks the Family, in a dialog, to confirm
@@ -381,9 +384,9 @@ Pages are action-first, because many Families answer on a phone. The Back/Next
 bar (Back to edit/Submit on Review) is sticky at the bottom of the screen, so
 the next action is always one tap away. It is the
 [stepper button row](../ui-conventions/spec.md#stepper-button-row): Back at
-the left, Cancel and sign out (Submit on Review) centered, Next at the right,
+the left, Cancel and sign out centered, Next (Submit on Review) at the right,
 on every step including Welcome. On a phone it stays one line, showing
-Back, Cancel and Next (Back and Submit on Review), while each button keeps
+Back, Sign out and Next (Back and Submit on Review), while each button keeps
 its full name for assistive technology. Next (Submit on Review) is the
 page's one filled, primary button; Back and Cancel are quieter. Parish-written
 text is always shown in full, exactly as the Administrator wrote it, with no
