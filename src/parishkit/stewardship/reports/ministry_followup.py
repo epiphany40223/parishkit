@@ -65,6 +65,8 @@ STATE_LABELS = STATES | {
 # own withdrawals are never edits.
 WITHDRAWN = "Withdrawn by the parish"
 HISTORY_STATES = STATE_LABELS | {"assigned": "Assigned", "cancelled": WITHDRAWN}
+# A New Member's request withdrawn because Staff ignored the New Member (#3307).
+PERSON_IGNORED = "Withdrawn: New Member ignored"
 # The Status filter's one extra choice for Staff and Administrators (#1217):
 # the current requests, of any status, whose Member ParishSoft no longer
 # lists in that Family, or lists as inactive or deceased. The default queue
@@ -438,6 +440,41 @@ def _admit(result, principal, *, empty=False):
         raise PermissionError("Ministry follow-up access is unavailable.")
 
 
+def person_ignored(rows):
+    """The ids of the withdrawn ``rows`` closed by an ignored New Member (#3307).
+
+    The response that withdrew a request is the last one whose form records it,
+    as a form records every request in force. The Family did not withdraw it if
+    that form had left the New Member out, as it does when Staff ignored them.
+    One statement, none when no row was withdrawn.
+    """
+    ids = [
+        row["id"]
+        for row in rows
+        if row["state"] == "cancelled" and not row.get("parish_added")
+    ]
+    if not ids:
+        return frozenset()
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT r.id::text FROM stewardship_ministry_request r "
+            "JOIN stewardship_submission s ON s.id=r.submission_id "
+            "CROSS JOIN LATERAL (SELECT later.shown_items "
+            "FROM stewardship_submission later WHERE later.family_id=s.family_id "
+            "AND later.campaign_id=s.campaign_id AND later.mode=s.mode "
+            "AND later.rehearsal_epoch_id IS NOT DISTINCT FROM s.rehearsal_epoch_id "
+            "AND EXISTS (SELECT 1 FROM jsonb_array_elements(later.shown_items) e "
+            "WHERE e->>'item'=r.id::text) "
+            "ORDER BY later.family_version DESC LIMIT 1) closing "
+            "WHERE r.id=ANY(%s::uuid[]) AND r.entity_kind='proposed_member' "
+            "AND EXISTS (SELECT 1 FROM jsonb_array_elements(closing.shown_items) e "
+            "WHERE e->>'stream'='census' AND e->>'entity'='proposed_member' "
+            "AND e->>'key'=r.entity_key AND e->>'shown'='baseline')",
+            [ids],
+        )
+        return frozenset(key for (key,) in cursor.fetchall())
+
+
 def followup_page(
     campaign_id,
     query,
@@ -484,6 +521,7 @@ def followup_page(
     _admit(result, principal, empty=empty)
     if request_id is not None and not result["rows"]:
         raise ObjectDoesNotExist("Ministry request is unavailable.")
+    ignored = person_ignored(result["rows"])
     for row in result["rows"]:
         # A request assigned before assignment was removed (#552) reads, and
         # is edited, as New; its next save stores New with no assignee.
@@ -496,6 +534,9 @@ def followup_page(
         # those withdrawn before keep this word.
         if row["state"] == "cancelled" and row.get("parish_added"):
             row["state_label"] = WITHDRAWN
+        row["person_ignored"] = row["id"] in ignored
+        if row["person_ignored"]:
+            row["state_label"] = PERSON_IGNORED
         # The exact outcome labels, by the row's kind of request (#1132).
         row["outcome_label"] = outcome_label(row["outcome"], row["action"])
         # A Member ParishSoft no longer lists here (#1217): marked with the

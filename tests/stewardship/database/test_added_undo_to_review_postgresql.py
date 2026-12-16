@@ -67,6 +67,13 @@ def previous(name):
     return statement((MIGRATIONS / PREVIOUS[name]).read_text(encoding="utf-8"), name)
 
 
+def installed(cursor):
+    """Put 0180's own bodies in place: 0246 (#3307) has since replaced one."""
+    text = FROZEN.read_text(encoding="utf-8")
+    for name in PREVIOUS:
+        cursor.execute(statement(text, name))
+
+
 def check():
     """0180's closing check: the grants it records first, and its DO block."""
     text = FROZEN.read_text(encoding="utf-8")
@@ -87,8 +94,9 @@ def normalized(body):
 
 
 def test_the_check_passes_as_installed():
-    """A fresh install has both new bodies, so the closing check passes."""
+    """With both of the file's bodies in place, the closing check passes."""
     with pytest.raises(Rollback), transaction.atomic(), connection.cursor() as cursor:
+        installed(cursor)
         cursor.execute(check())
         raise Rollback
 
@@ -103,6 +111,7 @@ def test_the_check_refuses_each_previous_body(name):
         transaction.atomic(),
         connection.cursor() as cursor,
     ):
+        installed(cursor)
         cursor.execute(body)
         cursor.execute(check())
 

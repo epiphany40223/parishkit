@@ -6042,27 +6042,55 @@ AS $$
     ORDER BY history.family_version DESC LIMIT 1
 $$;
 
--- The preceding census answer identifies proposed people the Family could
--- remove. Completed manual Member work is omitted from presentation, so an
--- unrelated response cannot withdraw its still-unresolved Ministry request.
--- Include cancelled/superseded proposals here because census derivation runs
--- first and can already have applied this very response's explicit removal.
+-- Whether this response may withdraw or replace a New Member's Ministry requests
+-- (review-pipeline spec, "Which requests a submit may withdraw"; #3307). Only
+-- when its form spoke for the person:
+-- 1. The form showed them, and the response still gives them.
+-- 2. The form showed them, and the Family removed them, unless Staff have
+--    entered them in ParishSoft since.
+-- 3. The form left them out because Staff had ignored them, and they are still
+--    ignored: nobody undid that, and the response does not send them again.
+-- Otherwise it says nothing about them, and their requests stay as they are.
+-- The form's own census record names the person's change, on whichever earlier
+-- response it is: an unchanged answer makes no change row. Closed changes count,
+-- because census derivation runs first and can already have applied this very
+-- response's removal. A change that says the Family took the New Member back
+-- (#3292) holds no person.
+-- A form drawn before the reviewed form records none. It speaks for a New Member
+-- the preceding census answer gives, with their change, unless entered.
+-- The application asks this function too (responses/ministry_requests.py).
 CREATE FUNCTION public.stewardship_ministry_proposed_scope_v1(
     response public.stewardship_submission, identity text) RETURNS boolean
     LANGUAGE sql STABLE SET search_path TO pg_catalog, public, pg_temp
 AS $$
     SELECT EXISTS (
+        SELECT 1 FROM public.stewardship_campaign_configuration config
+        WHERE config.configuration_id=response.configuration_id AND config.record_id=response.campaign_id
+          AND config.values->'modules' OPERATOR(pg_catalog.?) 'census'
+    ) AND CASE WHEN response.reviewed_view THEN EXISTS (
+        SELECT 1 FROM jsonb_array_elements(response.shown_items) shown
+        JOIN public.stewardship_proposed_change proposal ON proposal.id::text=shown->>'item'
+        JOIN public.stewardship_submission history ON history.id=proposal.submission_id
+        WHERE shown->>'stream'='census'
+          AND proposal.entity_kind='proposed_member' AND proposal.field='new_member'
+          AND proposal.entity_key=identity AND jsonb_typeof(proposal.submitted_value)='object'
+          AND history.family_id=response.family_id AND history.campaign_id=response.campaign_id
+          AND history.mode=response.mode
+          AND history.rehearsal_epoch_id IS NOT DISTINCT FROM response.rehearsal_epoch_id
+          AND history.family_version<response.family_version
+          AND CASE WHEN response.answers->'proposed_members' OPERATOR(pg_catalog.?) identity
+              THEN shown->>'shown'<>'baseline'
+              ELSE proposal.execution NOT IN ('published','resolved_upstream','resolved_external')
+                  AND (shown->>'shown'<>'baseline' OR proposal.decision='ignored') END
+    ) ELSE EXISTS (
         SELECT 1 FROM public.stewardship_submission prior
         JOIN public.stewardship_proposed_change proposal ON proposal.submission_id=prior.id
-        JOIN public.stewardship_campaign_configuration config
-          ON config.configuration_id=response.configuration_id AND config.record_id=response.campaign_id
         WHERE prior.id=public.stewardship_response_census_anchor_v1(response.prior_submission_id)
-          AND config.values->'modules' ? 'census'
-          AND prior.answers->'proposed_members' ? identity
+          AND prior.answers->'proposed_members' OPERATOR(pg_catalog.?) identity
           AND proposal.entity_kind='proposed_member' AND proposal.field='new_member'
           AND proposal.entity_key=identity
           AND proposal.execution NOT IN ('published','resolved_upstream','resolved_external')
-    );
+    ) END;
 $$;
 
 CREATE FUNCTION public.stewardship_ministry_request_guard_v1() RETURNS trigger
@@ -6323,6 +6351,15 @@ BEGIN
                               NEW,entity,member_key,identifier::text::integer)
                           AND decided.state IN ('resolved','closed_no_response')
                           AND decided.action=action_name)
+                       -- Nor does a choice repeating an open request of a New
+                       -- Member the form did not speak for (#3307).
+                       AND NOT (entity='proposed_member'
+                        AND NOT public.stewardship_ministry_proposed_scope_v1(NEW,member_key)
+                        AND EXISTS (SELECT 1 FROM public.stewardship_ministry_request untouched
+                        WHERE untouched.id=public.stewardship_ministry_predecessor_v1(
+                              NEW,entity,member_key,identifier::text::integer)
+                          AND untouched.state IN ('new','assigned','in_progress')
+                          AND untouched.action=action_name))
                        -- A response drawn as the reviewed form (#1705) left
                        -- a request it showed chosen as shown: the request,
                        -- on an earlier response of this Family and still in
@@ -6366,15 +6403,25 @@ BEGIN
            -- Family (reviewed rule 3): Staff sent it back to review, and
            -- it stays parish work until they decide (#2173).
            AND NOT prior.parish_added
-           -- An open request a reviewed form (#1705) showed chosen, left
-           -- chosen: it stays as it is (reviewed rule 1).
+           -- An open request left as a reviewed form (#1705) showed it stays
+           -- as it is (reviewed rule 1), also when Staff undid the decision
+           -- the form showed while it was open (#3307): its own Ministry
+           -- chosen, the one a reviewer's Edit gave it chosen, or, for an
+           -- Ignored one, its own not chosen.
            AND NOT (NEW.reviewed_view AND EXISTS (
                SELECT 1 FROM jsonb_array_elements(NEW.shown_items) shown
-               WHERE shown->>'stream'='ministry' AND shown->>'item'=prior.id::text
-                 AND shown->>'shown'='family'
-                 AND coalesce(NEW.answers#>ARRAY['ministries',
+               CROSS JOIN LATERAL (SELECT NEW.answers#>ARRAY['ministries',
                      CASE WHEN prior.entity_kind='member' THEN 'members' ELSE 'proposed_members' END,
-                     prior.entity_key,prior.action] OPERATOR(pg_catalog.@>) to_jsonb(prior.ministry_duid),false)))
+                     prior.entity_key,prior.action] AS chosen) answer
+               WHERE shown->>'stream'='ministry' AND shown->>'item'=prior.id::text
+                 AND coalesce(CASE shown->>'shown'
+                     WHEN 'family' THEN answer.chosen OPERATOR(pg_catalog.@>) to_jsonb(prior.ministry_duid)
+                     WHEN 'reviewer' THEN answer.chosen OPERATOR(pg_catalog.@>) (
+                         SELECT to_jsonb(edit.reviewed_ministry_duid)
+                         FROM public.stewardship_ministry_revision edit
+                         WHERE edit.id::text=shown->>'decision' AND edit.request_id=prior.id)
+                     WHEN 'baseline' THEN NOT answer.chosen OPERATOR(pg_catalog.@>) to_jsonb(prior.ministry_duid)
+                     END,false)))
            AND public.stewardship_response_ministry_visible_v1(
                NEW.validation_source_id,NEW.configuration_id,NEW.campaign_id,prior.ministry_duid)
            AND ((prior.entity_kind='member' AND (NEW.answers->'members') OPERATOR(pg_catalog.?) prior.entity_key)

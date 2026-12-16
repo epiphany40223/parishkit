@@ -100,7 +100,9 @@ Each choice of **Stage** shows how many requests are at it.
 - **Confirmed**: a [ParishSoft refresh](help:glossary#parishsoft-refresh) shows
   the change.
 - **History**: replaced or withdrawn, by the Family or earlier by the parish;
-  nothing to do. **Every stage** leaves these out.
+  nothing to do. **Every stage** leaves these out. “New Member ignored” means
+  Staff [ignored the person](help:census-changes), not that the Family changed
+  its mind.
 
 To enter by hand and Entered by hand also list requests for Members no longer
 in ParishSoft, and ones a later answer replaced. These offer only Entered by
@@ -187,7 +189,9 @@ again. To drop it, choose **Ignore**, which you can undo like any decision.
 - **Ignored**: declined; no change will be made.
 - **Confirmed**: a [ParishSoft refresh](help:glossary#parishsoft-refresh) shows
   the change.
-- **History**: replaced or withdrawn; nothing to do.
+- **History**: replaced or withdrawn; nothing to do. “New Member ignored” means
+  Staff ignored the person the Family added, not that the Family changed its
+  mind.
 
 ## If something looks out of date {#out-of-date roles=administrator,staff}
 

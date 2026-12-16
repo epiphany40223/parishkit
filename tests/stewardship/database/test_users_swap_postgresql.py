@@ -725,7 +725,10 @@ def test_the_swap_check_refuses_each_old_definition(tmp_path, name):
 # brings back older: handled as 0242 is, after 0243.
 # 0245 (#3292) does the same for reports about a Member
 # (``REPORT_BACK_READS``), and replaces 0244's census guard and 0242's
-# completeness check: handled the same way, last of all.
+# completeness check: handled the same way, after 0244.
+# 0246 (#3307) only replaces the Ministry scope rule and 0180's Ministry
+# completeness check, which the reruns above bring back older: it runs again
+# whole, last of all.
 HOME_ADDRESS_READS = ("public.stewardship_response_source_address_v1(jsonb)",)
 TAKEN_BACK_READS = (
     "public.stewardship_census_entry_taken_back_v1(uuid,text,text,text)",
@@ -3155,8 +3158,9 @@ def swap_pending():
             # guard 0231's rerun put back older, 0242 (#3257), which
             # replaces 0238's completeness check, 0243 (#3273), which
             # replaces 0242's household source, 0244 (#3281), which replaces
-            # 0238's census guard, and 0245 (#3292) last, which replaces
-            # 0244's census guard and 0242's completeness check.
+            # 0238's census guard, 0245 (#3292), which replaces 0244's
+            # census guard and 0242's completeness check, and 0246 (#3307)
+            # last, which replaces 0180's Ministry completeness check.
             for function in (
                 *SCOPED_STREAM_READS,
                 *SCOPED_PLEDGE_EDITS,
@@ -3173,6 +3177,7 @@ def swap_pending():
                 ("stewardship_responses", "0038_email_opt_out_prefill"),
                 ("stewardship_responses", "0039_census_taken_back"),
                 ("stewardship_responses", "0040_census_reports_taken_back"),
+                ("stewardship_responses", "0041_ministry_submit_refusals"),
             ):
                 module = sys.modules[loader.disk_migrations[key].__module__]
                 cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))

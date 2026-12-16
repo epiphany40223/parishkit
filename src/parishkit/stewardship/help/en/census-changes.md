@@ -49,6 +49,14 @@ Moved, Deceased, the email opt-out and a New Member can't be edited. Accept
 or ignore them. [Using the review lists](help:review-lists) has notes,
 undoing and deciding several, and [what a row shows](help:review-lists#row).
 
+If you ignore a New Member, the Ministry requests still open for that person
+are withdrawn the next time the Family submits its form. Requests already
+accepted stay, so ignore them too.
+
+If you undo the Ignore before then, the requests stay. If you undo it later,
+the withdrawn ones don't come back: ask the Family to choose the Ministries
+again.
+
 ## When ParishSoft changed too {#conflict}
 
 A **Conflict** means ParishSoft changed after the Family answered. Compare

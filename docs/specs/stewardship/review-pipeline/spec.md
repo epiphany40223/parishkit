@@ -977,7 +977,8 @@ stream, as the table above says. Notes on the table:
   same way and is not withdrawn by an untick either, and one Staff ignored
   is shown as the roster has it, so the Family choosing it again makes a
   new request of its own, To review, which the lists show in its place;
-  the Ignored one is not replaced and is listed under History
+  the Ignored one is not replaced and is listed under History (one no longer
+  Ignored at the submit is [replaced](#reviewed-form-implementation))
   ([#2173](https://github.com/epiphany40223/parishkit/issues/2173)).
 - **A moved, deceased or death-date request already entered** (Entered by
   hand or Updated in ParishSoft, not yet Confirmed) is presented in its
@@ -1104,7 +1105,9 @@ each item under the reviewed rule:
 
 - **A decision while the form is open** is kept for an item the Family did
   not change (rule 1) and replaced for one it did (rule 2). The submit
-  never refuses for it.
+  never refuses for it, nor for a decision undone while the form is open, and
+  withdraws no Ministry request over it that the Family did not take back, but
+  for the [limits listed](#reviewed-form-implementation).
 - **A refresh while the form is open** that changes a relevant ParishSoft
   value (including one that Confirms an item or finds a Conflict) is
   today's stale-form review: the tab fetches a fresh form, keeps its
@@ -1354,13 +1357,63 @@ derivation), where the design leaves a choice:
   open request the parish added left in force. An Ignored request the
   parish added that the Family chooses again is not replaced: it stays
   Ignored, listed under History, and the Family's new request, the latest
-  for that Member and Ministry, is the one the other stages show. On a form
-  drawn before the reviewed form, an added request back at To review that
-  the Family chooses is replaced by the Family's own request, as any open
-  request is, since the Family now asks for it itself (frozen file 0180,
-  [#2173](https://github.com/epiphany40223/parishkit/issues/2173)). An
-  Ignored New Member's Ministry requests are judged as before the reviewed
-  form, since the New Member itself is not shown.
+  for that Member and Ministry, is the one the other stages show. But an
+  added request back at To review is replaced by the Family's own when the
+  Family chooses it, as any open request is, since the Family now asks for it
+  itself, and nobody has two open requests for one Ministry. That is so on a
+  form drawn before the reviewed form (frozen file 0180,
+  [#2173](https://github.com/epiphany40223/parishkit/issues/2173)), and on a
+  reviewed form that showed the request as Ignored when Staff undid that while
+  it was open ([#3307](https://github.com/epiphany40223/parishkit/issues/3307)).
+- **Which requests a submit may withdraw.** A submit withdraws or replaces a
+  person's Ministry requests only when its form spoke for that person
+  ([#3307](https://github.com/epiphany40223/parishkit/issues/3307)). It does in
+  three cases:
+  1. The form showed the person, and the response still gives them. A request
+     the Family unticked is withdrawn, one for a Ministry it newly chose is
+     replaced, and one left as shown stays. Where an Edit made the form list a
+     Ministry for two requests
+     ([#3312](https://github.com/epiphany40223/parishkit/issues/3312)), its
+     choice counts for both.
+  2. The form showed a New Member, and the Family removed them. Their open
+     requests are withdrawn, unless Staff have entered the New Member since.
+  3. The form left a New Member out because Staff had ignored them, and they
+     are still ignored at the submit. Their open requests are withdrawn. That
+     includes a decided one Staff reopen after an earlier submit.
+
+  Otherwise the form says nothing about the person, and each of their requests
+  stays as it is. So it is for a New Member Staff entered before the form was
+  drawn, and for one whose Ignore Staff undid while it was open. So it is too
+  when the fresh form after a review lacks a New Member, ignored or entered, and
+  the tab keeps them and sends them again: nobody unticked their Ministries, and
+  only one they have no request for makes a new request. Submits without a change
+  in between make no difference. In cases 2 and 3 a decided request keeps its
+  decision. `stewardship_ministry_proposed_scope_v1` (frozen file 0246) is this
+  rule for New Members: the application, the request guard and the completeness
+  check all ask it.
+- **What Staff see of it.** A request withdrawn in case 3 reads "Withdrawn: New
+  Member ignored" in History and on its own page, not "Withdrawn by Family". A
+  form that did not show a New Member never makes a request read "Family
+  unticked".
+- **Limits of that rule.** Each of these is a fault to fix, not a choice:
+  - After Staff edit a request into a Ministry the campaign then stops offering,
+    the form shows no choice for it. If Staff undo the Edit while that form is
+    open, its submit withdraws the request.
+  - If Staff undo a New Member's Entered by hand while a form without them is
+    open, its submit withdraws the New Member. If they undo it after such a
+    submit, no later form shows the New Member. Either way the requests stay
+    with Staff.
+  - Removing a New Member whom Staff have entered since the form was drawn leaves
+    the open requests with Staff
+    ([#3310](https://github.com/epiphany40223/parishkit/issues/3310)), and
+    removing any New Member leaves their accepted requests to be entered.
+- **A decision undone while the form is open.** The completeness check admits an
+  open request left as the form showed it, whatever decision it showed: its own
+  Ministry chosen, an Edit's Ministry chosen, or an Ignored one not chosen
+  (frozen file 0246, #3307). It still refuses an open request that the Family
+  changed, or that the form did not show, when no Ministry work reconciles it.
+  Choosing the Family's own Ministry again replaces the reopened request, and the
+  new one keeps its workflow state and assignee.
 - **Pledge.** The pledge stage selection treats a response that sent back
   an edited pledge as shown as unchanged. Its row's Family's answer then
   shows what the response sent (the reviewer's amount), since the stream's

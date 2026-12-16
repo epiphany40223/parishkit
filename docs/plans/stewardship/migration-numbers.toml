@@ -200,3 +200,9 @@ number = 245
 issue = 3292
 branch = "pr/withdrawn-reports"
 status = "reserved"
+
+[[reservation]]
+number = 246
+issue = 3307
+branch = "pr/ignored-newmember-submit"
+status = "reserved"

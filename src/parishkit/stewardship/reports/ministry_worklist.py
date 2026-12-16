@@ -654,6 +654,8 @@ def _asked_again(rows):
     unticked, Family chose to continue). A request the parish added that
     Staff sent back to review (#2173) is read too, since an untick keeps it
     as well: after its latest revision, as it has no decision in force.
+    A form that did not show a New Member (Staff ignored or entered them) undid
+    nothing of theirs (#3307).
     A later response counts in the request's own answers scope (live, or
     its Testing rehearsal's, #3151). One statement, for the rows shown.
     """
@@ -682,7 +684,10 @@ def _asked_again(rows):
             "r.action] @> to_jsonb(CASE WHEN e->>'decision' IS NOT NULL THEN "
             "(SELECT v.reviewed_ministry_duid FROM stewardship_ministry_revision v "
             "WHERE v.id::text=e->>'decision' AND v.request_id=r.id) "
-            "ELSE r.ministry_duid END),false))) "
+            "ELSE r.ministry_duid END),false)) AND (r.entity_kind='member' OR EXISTS ("
+            "SELECT 1 FROM jsonb_array_elements(later.shown_items) p "
+            "WHERE p->>'stream'='census' AND p->>'entity'='proposed_member' "
+            "AND p->>'key'=r.entity_key AND p->>'shown'<>'baseline'))) "
             "FROM stewardship_ministry_request r "
             "CROSS JOIN LATERAL (SELECT CASE WHEN r.entity_kind='member' "
             "THEN 'members' ELSE 'proposed_members' END AS name) g "

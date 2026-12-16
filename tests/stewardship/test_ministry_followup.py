@@ -417,8 +417,9 @@ def test_incomplete_contact_names_the_missing_field(submitted, fields):
     assert _refusal_error(refusal, submitted)["field_id"] == FIELD_IDS[fields[0]]
 
 
-def render_refused(error):
-    """The request page rendered as a refusal of ``error`` re-renders it."""
+def render_refused(error, **fields):
+    """The request page rendered as a refusal of ``error`` re-renders it, with
+    the request's ``fields`` changed."""
     item = dict(
         id=str(uuid4()),
         member_name="Member",
@@ -430,6 +431,7 @@ def render_refused(error):
         open=True,
         latest=True,
     )
+    item.update(fields)
     form = dict(
         expected_version="1",
         state="resolved",
@@ -457,6 +459,14 @@ def render_refused(error):
             future_message=REFUSALS["contact_future"][0],
         ),
     )
+
+
+@pytest.mark.parametrize("ignored", [False, True])
+def test_a_past_request_says_who_ended_it(ignored):
+    """The Family did not withdraw a request over a New Member Staff ignored."""
+    page = render_refused(None, latest=False, person_ignored=ignored)
+    assert ("This New Member was ignored, so the request was" in page) == ignored
+    assert ("The Family has since replaced or withdrawn" in page) != ignored
 
 
 @pytest.mark.parametrize("code", sorted(REFUSALS))
