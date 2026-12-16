@@ -1,13 +1,18 @@
 {% load i18n stewardship %}{% comment %}
 One row of New and Edit report email's Blocks list (report-email-entry.html):
 the block's hidden field (its place in the list is its place in the email),
-its label and help (data-help, which Start from gives Add a block's
-option back), its options (Day by day table's days shown,
-Participation charts' Charts checkboxes, which need one ticked, checked live
-as data-require-one, #2009), and Move up, Move down and Remove, which
-report-email-editor-v1.js runs in place. A block placed after the dashboard
-button (block.last) stays last and has neither move button.
-{% endcomment %}<li class="report-block" data-block="{{ block.key }}" data-help="{{ block.help }}"{% if block.last %} data-block-last{% endif %} tabindex="-1"><input type="hidden" name="block" value="{{ block.key }}" data-change-setting>
+its drag handle and Position menu, its label and help (data-help, which
+Start from gives Add a block's option back), its options (Day by day table's
+days shown, Participation charts' Charts checkboxes, which need one ticked,
+checked live as data-require-one, #2009) and Remove.
+report-email-editor-v1.js fills the menu with the places the list has and
+runs it and Remove in place; the menu has no name, so it posts nothing, and
+autocomplete="off" keeps a browser from restoring an old place to it. A
+block placed after the dashboard button (block.last) stays last
+(data-reorder-last), so it has neither menu nor handle (UI-R-019).
+{% endcomment %}<li class="report-block" data-reorder-item data-block="{{ block.key }}" data-help="{{ block.help }}"{% if block.last %} data-reorder-last{% endif %} tabindex="-1"><input type="hidden" name="block" value="{{ block.key }}" data-change-setting>
+<div class="report-block-position">{% if block.last %}<span class="report-block-fixed">{% translate "Always last" %}</span>{% else %}<span class="reorder-handle" data-reorder-handle aria-hidden="true" title="{% translate 'Drag to move' %}"></span><label class="label" for="report-position-{{ block.key }}"><span class="report-block-word" aria-hidden="true">{% translate "Position" %}</span><span class="visually-hidden">{% blocktranslate with name=block.label %}Position of {{ name }}{% endblocktranslate %}</span></label><select class="select" id="report-position-{{ block.key }}" data-block-position autocomplete="off"></select>{% endif %}</div>
+<div class="report-block-body">
 <p class="report-block-label"><strong>{{ block.label }}</strong></p>
 <p class="help">{{ block.help }}{% if block.last %} {% translate "This block always follows the dashboard button." %}{% endif %}</p>
 {% if block.key == "day_by_day" %}<div class="field"><label for="report-days_shown">{% translate "Days shown" %}</label>
@@ -16,5 +21,5 @@ button (block.last) stays last and has neither move button.
 {% if block.key == "participation_charts" %}{% translate "Choose at least one chart." as charts_missing %}<fieldset class="field" id="report-charts" data-require-one data-missing-hint="{{ charts_missing }}"{% if form.charts.errors %} aria-describedby="report-charts_error"{% endif %}><legend>{% translate "Charts" %}</legend>
 {% for chart in block.charts %}<div><input type="checkbox" name="charts" value="{{ chart.key }}" id="report-charts_{{ forloop.counter0 }}"{% if chart.checked %} checked{% endif %}{% if form.charts.errors %} aria-invalid="true"{% endif %}> <label for="report-charts_{{ forloop.counter0 }}">{{ chart.label }}</label></div>
 {% endfor %}<div class="field-error-line" role="status"><span class="field-error-size" aria-hidden="true">{{ charts_missing }}</span><ul class="errorlist" id="report-charts_error"{% if not form.charts.errors %} hidden{% endif %}>{% for error in form.charts.errors %}<li>{{ error }}</li>{% empty %}<li></li>{% endfor %}</ul></div></fieldset>{% endif %}
-<p class="report-block-actions">{% if not block.last %}{% blocktranslate asvar up_label with name=block.label %}Move {{ name }} up{% endblocktranslate %}{% button type="button" variant="secondary" data-block-up aria-label=up_label %}{% translate "Move up" %}{% endbutton %} {% blocktranslate asvar down_label with name=block.label %}Move {{ name }} down{% endblocktranslate %}{% button type="button" variant="secondary" data-block-down aria-label=down_label %}{% translate "Move down" %}{% endbutton %} {% endif %}{% blocktranslate asvar remove_label with name=block.label %}Remove {{ name }}{% endblocktranslate %}{% button type="button" variant="secondary" data-block-remove aria-label=remove_label %}{% translate "Remove" %}{% endbutton %}</p>
-<p class="help reserve-line" data-block-reason></p></li>
+</div>
+<div class="report-block-action">{% blocktranslate asvar remove_label with name=block.label %}Remove {{ name }}{% endblocktranslate %}{% button type="button" variant="secondary" data-block-remove aria-label=remove_label %}{% translate "Remove" %}{% endbutton %}</div></li>
