@@ -83,6 +83,8 @@ def test_apply_posts_the_signed_preview_and_status_sits_below_the_buttons():
     actions = text.index('class="dialog-actions"')
     status = text.index('role="status" data-confirm-status')
     error = text.index('role="alert" data-confirm-error hidden')
+    said = text.index('<p class="visually-hidden" role="status" data-confirm-said></p>')
+    assert said < error
     assert text.index("data-review-body") < actions < status < error
     assert "Apply" in text[actions:status] and "Cancel" in text[actions:status]
     # Apply is the ordinary primary button, not the Delete dialog's danger.
@@ -605,10 +607,10 @@ def test_apply_may_post_another_action_and_a_drawn_refusal_is_shown():
     assert 'name="action" value="debug_off_confirm"' in named
     script = (TEMPLATES.parents[1] / "static/stewardship/ui-v1.js").read_text()
     assert '.querySelector("[data-review-refusal]")' in script
-    assert "refusalMarkup(answer.text)\n        || refusalText(" in script
+    assert "text: refusalMarkup(text) || refusalText(response.status, text)," in script
     # Review, Apply, a key confirmation's Apply (#1568) and a two-step
     # review's second step (#2419).
-    assert script.count("refusalMarkup(answer.text)") == 4
+    assert len(re.findall(r"[^\w]answerRefusal\(answer\)", script)) == 4
     # Redrawn from Apply's answer itself, without reading the page again.
     assert 'data-review-redraw="body"' in dialog(redraw_body=True)
     assert 'dialog.dataset.reviewRedraw === "body"' in script

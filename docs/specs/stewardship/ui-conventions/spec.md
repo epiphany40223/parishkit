@@ -421,18 +421,30 @@ and the Admin sign-in refusals take the same levels:
   change once and Clear the halt, Mail queue's Stop this send and Send to
   the rest, the restore review and Held emails) draws it through the shared
   notice with the status its view answers with, so their "changed since
-  you looked" (409) refusals are the error notice with the error icon. The
-  signed-out refusal and a review dialog's refusal line are not covered
-  yet.
+  you looked" (409) refusals are the error notice with the error icon. A
+  step refused in such a region because the sign-in ended
+  (`components/signed-out-refusal.html`) is that notice too, always the
+  error.
+- A confirmation or review dialog's refusal line, below its buttons, is the
+  same notice ([#3198](https://github.com/epiphany40223/parishkit/issues/3198);
+  ui-v1.js `refuseConfirm`), at the level of the refused answer's status,
+  whether the dialog says the refusal in its own sentence or shows the
+  server's as drawn. A warning's words are also said in the dialog's own
+  polite live region. A message that comes without a refused answer has a
+  level of its own: "The server could not be reached" and "saved but not
+  applied yet" are warnings, since only waiting clears them; a status that
+  can no longer be checked and a change that was not applied are errors.
 - **Shared code.** `web/refusal_levels.py` holds the mapping and
   `components/refusal-notice.html` draws it; `classic-bridge.css` draws
   that notice in a classic body as on a converted page. ui-v1.js keeps a
-  copy of the temporary statuses and the two levels for its in-place
-  notice. `tests/stewardship/test_refusal_levels.py` pins the mapping, holds
+  copy of the temporary statuses and the two levels for the notices it
+  draws in place and in a dialog, through one function (`drawRefusal`).
+  `tests/stewardship/test_refusal_levels.py` pins the mapping, holds
   ui-v1.js's copy equal to it, and pins every Admin error page's answer at
-  each status it gives, each region refusal, and the task and refresh
-  notices. It finds the Admin error pages by what the code draws at a 4xx
-  or 5xx status, not only by their file names.
+  each status it gives, each region refusal, the level of each dialog
+  message that comes without a status, and the task and refresh notices.
+  It finds the Admin error pages by what the code draws at a 4xx or 5xx
+  status, not only by their file names.
 
 A form posted with a field it does not have, a field repeated, an unknown
 action, or a hidden or always-sent field left out is still refused (400, code
@@ -2544,9 +2556,10 @@ the campaign wizard in #1404 PR 4).
   and the form keeps the reader's values at the version they came from,
   never the current one, so a stale page can never quietly propose undoing a
   change made elsewhere. A refusal the server draws itself (a fragment
-  marked `data-review-refusal`) is shown in the dialog as drawn. This holds
-  at the dialog's height limit too (#1482): a review too long for the
-  window stops short of the limit by room for a refusal (7rem, or a fifth
+  marked `data-review-refusal`) is shown in the dialog as drawn. Either is
+  one notice at its [refusal level](#accessibility-and-client-behavior).
+  The buttons stay put at the dialog's height limit too (#1482): a review
+  too long for the window stops short of the limit by room for a refusal (7rem, or a fifth
   of the window's height if less), and once a refusal shows the review
   keeps its height and the dialog grows into that room, so the buttons stay
   put. A refusal taller than the room (a long one on a phone) is never cut
@@ -6041,9 +6054,10 @@ inventory on #879 lists.
   region from the table's own address (keeping its sort and page) and closes
   the dialog, announcing what was removed. A
   refusal, or a change that failed to apply, is shown inside the dialog, below
-  its buttons so they never move, and nothing is redrawn; the server's
-  explanation is shown when it gives one. A page-wide `confirm()` is never
-  used.
+  its buttons so they never move, at its
+  [refusal level](#accessibility-and-client-behavior), and nothing is
+  redrawn; the server's explanation is shown when it gives one. A page-wide
+  `confirm()` is never used.
 - **Several rows.** A table that allows acting on several rows has the
   [selection column and bulk bar](#admin-tables) above; its only bulk action
   is usually Delete selected, which opens the same dialog naming the count.

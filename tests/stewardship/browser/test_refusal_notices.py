@@ -137,10 +137,12 @@ def test_a_failed_reload_is_the_error_notice_on_the_converted_settings_page(
         page, component_origin, INTEGRATION, width=width, scheme=scheme
     )
     styled(page)
-    notice = read(page, "main .notice-danger")
+    # Not a dialog's refusal line, the same notice, empty and hidden (#3198).
+    reload_notice = "main .notice-danger:not([data-confirm-error])"
+    notice = read(page, reload_notice)
     assert (notice["role"], notice["icon"]) == ("status", "i-error")
     assert notice["beside"], notice
-    failed = page.locator("main .notice-danger")
+    failed = page.locator(reload_notice)
     assert "did not finish" in failed.inner_text()
     button = failed.get_by_role("button", name="Run a full refresh now")
     inside = failed.bounding_box()
