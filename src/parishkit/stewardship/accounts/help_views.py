@@ -140,9 +140,19 @@ def panel_context(actor, topic):
     }
 
 
-def _panel_answer(context):
-    """The topic alone, as the Help panel reads it: no page round it."""
-    html = render_to_string("stewardship/help-panel-topic.html", context)
+def _panel_answer(request, context):
+    """The topic alone, as the Help panel reads it: no page round it.
+
+    Rendered with the request, so the Admin chrome is there for the topic's
+    links to grey out as the menu does (``help_links``). Reading the chrome
+    renews no sign-in and sets no cookie, so the read stays passive.
+    """
+    if request is not None:
+        # The topic shows no count, so the menu's open-item statement (its
+        # costliest part, and run again by every page load while the panel
+        # stays open) is skipped: ``_open_counts`` reuses this empty read.
+        request._stewardship_open_counts = {}
+    html = render_to_string("stewardship/help-panel-topic.html", context, request)
     response = HttpResponse(html, content_type="text/html; charset=utf-8")
     response[REGION] = "help"
     return response
@@ -181,7 +191,7 @@ def help_topic(request, topic):
         if not access.sees(actor, found):
             raise _refusal(found, actor)
         if panel:
-            response = _panel_answer(panel_context(actor, found))
+            response = _panel_answer(request, panel_context(actor, found))
         else:
             context = topic_context(actor, found)
             response = render(request, "stewardship/help-topic.html", context)

@@ -5958,7 +5958,12 @@ inventory on #879 lists.
   It shows after the pointer rests on the control, and at once on
   keyboard focus and on a tap; the pointer can move onto it (WCAG 1.4.13).
   Choosing an unavailable control only shows it; Escape or a tap elsewhere
-  hides it. The pointer reaching another control hides an unavailable
+  hides it. While a tip shows with the
+  [help panel](../../ui-conventions/spec.md#family-components) open, in the
+  panel or on the page, Escape hides only the tip, and the next Escape
+  closes the panel
+  ([#3202](https://github.com/epiphany40223/parishkit/issues/3202)).
+  The pointer reaching another control hides an unavailable
   control's tip at once; a cut-short name's tip hides 150 ms after the
   pointer leaves the name and its tip. A tapped tip lets the next tap
   through to whatever is under it, and a key press after a tap shows the
