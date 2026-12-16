@@ -497,11 +497,11 @@ first user is
 ([#1521](https://github.com/epiphany40223/parishkit/issues/1521)).
 Dragging a row to put a list in order is the family's rule and shared code,
 [UI-R-019](../../ui-conventions/spec.md#controls-and-saving), on every Admin
-page; its first user is
+page; its users are
 [Share options](../admin-portal/spec.md#campaign-configuration)
-([#2995](https://github.com/epiphany40223/parishkit/issues/2995)). The report
-email editor's blocks are not converted yet
-([exceptions](../ui/spec.md#exceptions)).
+([#2995](https://github.com/epiphany40223/parishkit/issues/2995)) and the
+report email editor's [blocks](../report-emails/spec.md#blocks-field)
+([#3279](https://github.com/epiphany40223/parishkit/issues/3279)).
 
 A checkbox or radio button sits on the same line as its own label, the
 box or circle first and the words beside it, and any help or reason for

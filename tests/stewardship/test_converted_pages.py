@@ -301,6 +301,8 @@ CONVERTED_PARTS_GROUPS = {
         "mail-queue-rest.html",
         "mail-queue-status.html",
         "delivery-answer.html",
+        # A row of the report email editor's Blocks list (#3279).
+        "report-email-block.html",
     },
     # A5c. Part 4's share options fields (#2774, a table since #2995); part
     # 5's Go live step bar and the review answers its pages' dialogs alone
