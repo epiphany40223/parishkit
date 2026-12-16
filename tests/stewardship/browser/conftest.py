@@ -1618,8 +1618,8 @@ def component_responses():
                 ),
             )
         ),
-        # Check waits for a DUID; a review over the allowance shows Send
-        # unavailable with its reason (#563).
+        # Two chosen Families over the allowance: Send is unavailable with
+        # its reason (#563, UI-R-013).
         (
             "/family-tests-check",
             "campaign-mail-families",
@@ -1631,11 +1631,19 @@ def component_responses():
                 "testing_recipient": "testing@example.org",
                 "epoch_ready": True,
                 "links_ready": True,
+                "limit": 10,
                 "available": 1,
                 "form": FamilyTestForm(),
                 "families": [
-                    {"name": "Sample Family", "duid": 1234, "label": "Eligible"},
-                    {"name": "Other Family", "duid": 5678, "label": "Eligible"},
+                    {
+                        "name": name,
+                        "called": name,
+                        "duid": duid,
+                        "eligible": True,
+                        "label": "Ready",
+                        "remove": f"Remove {name}",
+                    }
+                    for name, duid in (("Sample Family", 1234), ("Other", 5678))
                 ],
                 "confirm": True,
                 "sendable": False,

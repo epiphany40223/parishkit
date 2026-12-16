@@ -589,10 +589,12 @@ chosen Families before
 [#3227](https://github.com/epiphany40223/parishkit/issues/3227)) renders the current
 Testing draft's invitation or reminder for up to ten real Families, with
 their real codes and links, and sends it only to the Testing recipient,
-never to the Families. Its Check form (`preview`) takes the DUIDs, one
-field of up to ten separated by spaces, and draws
-the review; the review's send form takes the acknowledgement the page
-makes you tick, and, a privileged action, needs `--yes`. Read and post them
+never to the Families. Its check form (`preview`) takes the DUIDs, one
+field of up to ten separated by spaces (on the page it is the hidden list
+Add a Family and Remove keep), and draws each Family's status; the send
+form (`confirm`) takes only the signed review the check drew (there is no
+acknowledgement since #3227) and, a privileged action, needs `--yes`. Read
+and post them
 with `--out` from a full-scope session; `test families-preview`, `test
 families` and `test status` are retired
 ([#2780](https://github.com/epiphany40223/parishkit/issues/2780)).
@@ -601,12 +603,11 @@ families` and `test status` are retired
 pk-admin get campaign_mail_families revision_id=REVISION_ID --out families.json
 pk-admin post --from families.json --form preview "families=1234 5678" \
     --out review.json
-pk-admin post --from review.json --form FORM_ID acknowledge=on --yes \
-    --out sent.json
+pk-admin post --from review.json --form confirm --yes --out sent.json
 ```
 
-The review names each Family and whether it can be tested, and how many
-more tests may start. Sending it again sends nothing more. The dashboard
+The review names each Family and whether it is Ready or can't be tried,
+and, when fewer than ten remain, how many more tests may start. Sending it again sends nothing more. The dashboard
 shows an automation notice and System logs show `automation_fresh_gate`. An
 old review, a Family that can no longer be tested, or too many tests in
 progress is refused (`stale_version`): check again.

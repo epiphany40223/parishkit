@@ -117,11 +117,12 @@ def components(context, admin):
         "families": [],
         "confirm": None,
         "sendable": False,
+        "unavailable": "Campaign work is in progress.",
         "items": [],
         "refresh": False,
         "refresh_url": FAMILY_NOTICES,
         "held": True,
-        "sent": 2,
+        "sent": {"count": 2, "key": "sent", "revision": "sent"},
     }
     pages = {
         HISTORY: _history(context, admin, entries=entries),

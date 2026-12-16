@@ -323,8 +323,8 @@ def test_chosen_family_gets_its_own_code_and_only_the_testing_recipient(family_t
 def test_family_test_pages_show_their_email_trail_and_steps(family_test):
     """The sample and Family pages sit under the email's editor (#196).
 
-    The Family page shows choose, review, then send and follow as the Admin
-    moves through it.
+    The Family page shows Choose and send, then Open and try once a send is
+    made (#3227 D10): a check is part of choosing, with no Review step.
     """
     harness, browser, path, sample = family_test
     template = resolve(sample).kwargs["revision_id"]
@@ -345,11 +345,29 @@ def test_family_test_pages_show_their_email_trail_and_steps(family_test):
     body = page.content.decode()
     assert f'<li><a href="{sample}">Preview and test email</a></li>' in body
     assert f'<li><a href="{editor}">Initial invitation</a></li>' in body
-    assert current(page) == ["Choose Families"]
-    assert current(review(browser, path, [1])) == ["Review"]
+    assert current(page) == ["Choose and send"]
+
+    def chosen(page):
+        """The DUIDs of the Chosen Families table's rows."""
+        return [row["duid"] for row in page.context["families"]]
+
+    assert chosen(page) == []
+    assert current(review(browser, path, [1])) == ["Choose and send"]
+    # A reload draws the Families last checked (UI-R-012).
+    with web_login():
+        page = browser.get(path)
+    assert current(page) == ["Choose and send"] and chosen(page) == [1]
     request_tickets(browser, path, [1])
     with web_login():
-        assert current(browser.get(path)) == ["Send and follow"]
+        page = browser.get(path)
+    # The sent list is not kept for the next Choose and send.
+    assert current(page) == ["Open and try"] and chosen(page) == []
+    # Try more Families (an empty check) returns to Choose and send, with
+    # nothing chosen, also on a reload.
+    assert current(review(browser, path, [])) == ["Choose and send"]
+    with web_login():
+        page = browser.get(path)
+    assert current(page) == ["Choose and send"] and chosen(page) == []
 
 
 def test_the_worker_sends_the_code_that_signs_in_until_the_campaigns_end(
@@ -430,7 +448,14 @@ def test_intake_refuses_production_ineligible_families_and_a_forged_sign_in(
         for row in page.context["families"]
     }
     assert labels[1][0] and not labels[2][0] and not labels[999][0]
-    assert labels[999][1] == "Not a Family in this campaign"
+    assert labels[999][1] == "not part of this campaign"
+    assert labels[1][1] == "Ready"
+    # Add a Family's answer gives the same reasons, so a Family that can't
+    # be tried is never offered Add (#3227 D8); Web may read them.
+    with task_login(ServiceRole.WEB, exact=True), transaction.atomic():
+        reasons = intake.pick_reasons(harness.campaign.pk, [1, 2, 999])
+    assert reasons[1] is None
+    assert str(reasons[2]) == labels[2][1] and str(reasons[999]) == labels[999][1]
     assert page.context["confirm"] is not None and not page.context["sendable"]
     token = page.context["confirm"]["preview"].value()
     with web_login():
@@ -544,9 +569,9 @@ def test_scheduler_settles_stale_tickets_and_worker_cancels_their_tasks(family_t
         PortalUser.objects.filter(pk=first.requested_by_id).update(
             disabled=False, version=F("version") + 1
         )
-    with web_login():
-        page = browser.get(path)
-    assert page.status_code == 200, page.content
+    # Try more Families (an empty check) lists every earlier test, not
+    # only the last send's.
+    page = review(browser, path, [])
     assert {item["state"] for item in page.context["items"]} == {"cancelled", "failed"}
     assert all(item["duid"] is None for item in page.context["items"])
 
@@ -1275,12 +1300,15 @@ def test_an_old_sign_in_sends_and_shows_the_confirmation(family_test):
             page = browser.get(path)
     finally:
         age_session(-timedelta(minutes=10))
-    assert page.context["sent"] == 1 and page.context["refresh"]
+    assert page.context["sent"]["count"] == 1 and page.context["refresh"]
     assert b'data-live-status="family-tests" data-live-pending' in page.content
-    assert str(page.context["items"][0]["label"]).startswith("Queued")
+    (item,) = page.context["items"]
+    assert item["badge"] == "queued" and str(item["label"]) == "Still sending"
+    # Each test names its Family, as the review does (#3227).
+    assert item["name"] and item["name"].encode() in page.content
     with web_login():
-        # The confirmation stays while the test is still on its way...
-        assert browser.get(path).context["sent"] == 1
+        # Open and try stays on a reload...
+        assert browser.get(path).context["sent"]["count"] == 1
         # ...and a POST response (here an invalid review) never auto-reloads,
         # since reloading it would resubmit the form.
         invalid = post(browser, path, {"action": "preview", "families": "x"})
@@ -1292,15 +1320,15 @@ def test_an_old_sign_in_sends_and_shows_the_confirmation(family_test):
 
 
 def test_a_refused_list_has_an_error_summary(family_test):
-    """A list Check refuses (a repeated DUID) is the page again, 400, with
-    an error summary linking to the field, which an in-place Check focuses
-    and reads out (#519)."""
+    """A list the check refuses (a repeated DUID, which only the command
+    line can post) is the page again, 400, with an error summary linking to
+    Add a Family, since the list itself is never shown (#519, #3227)."""
     harness, browser, path, sample = family_test
     with web_login():
         refused = post(browser, path, {"action": "preview", "families": "1\n1"})
     assert refused.status_code == 400, refused.content
     assert b"data-error-summary" in refused.content
-    assert b'href="#id_families"' in refused.content
+    assert b'href="#family-test-search"' in refused.content
     assert b'id="family-test-review"' in refused.content
 
 
@@ -1471,14 +1499,14 @@ def test_test_held_behind_an_uncertain_email_says_why(family_test, waiting):
         assert second.state == "retry_wait"
     deliver(harness, first, Status.UNKNOWN)
     assert first.state == "delivery_unknown"
-    with web_login():
-        page = browser.get(path)
-    assert page.status_code == 200, page.content
+    # Earlier test emails (after Try more Families) lists both sends' tests.
+    page = review(browser, path, [])
     items = {item["id"]: item for item in page.context["items"]}
     held = items[FamilyMailTest.objects.get(outbox_id=second.pk).pk]
     uncertain = items[FamilyMailTest.objects.get(outbox_id=first.pk).pk]
     assert held["message_state"] == waiting and held["behind_unknown"]
-    assert "until then this test waits" in held["label"]
+    assert held["badge"] == "waiting" and str(held["label"]) == "Waiting"
+    assert b"Settle it on Sent mail" in page.content
     assert not uncertain["behind_unknown"]
     assert uncertain["label"] == "Not sure it arrived"
 

@@ -2000,6 +2000,11 @@
     }
     refusalNotes.set(key, note);
     markRefused(key, note, text);
+    // Tell a page script that posted the form itself (Try this email as real
+    // Families' check, find-family-v1.js) that no swap will follow, and why.
+    key.dispatchEvent(new CustomEvent("parishkit:refused", {
+      bubbles: true, detail: {reason: refusalText(status, text)},
+    }));
   };
   // The headers every in-place read sends: X-Requested-With, and on a page
   // that shows Family answers the answers it was drawn with (its head's
@@ -5074,12 +5079,11 @@
           // could wrap onto more lines on a phone and move what follows the
           // hint as the Admin types (#2082). The fixed words keep the hint
           // to one line at 320 px. A time field's other refusal (its
-          // browser zone, data-browser-zone-field), a DUID list (#1577) and
-          // a field with refusals of its own (data-refusals, #2548) say why
-          // themselves.
+          // browser zone, data-browser-zone-field) and a field with
+          // refusals of its own (data-refusals, #2548) say why themselves.
           || (missing.matches("[data-time-entry]") && readTimeField(missing).invalid
             && TIME_HINT)
-          || (missing.matches("[data-time-entry], [data-duid-list], [data-distinct], [data-refusals]")
+          || (missing.matches("[data-time-entry], [data-distinct], [data-refusals]")
             && missing.validity.customError && missing.validationMessage)
           // So does a send date outside the campaign (#1787, on New and
           // Edit scheduled email's gate, #2025), once the window check
@@ -5428,40 +5432,6 @@
       showKeyComputer();
     }));
     showKeyComputer();
-  };
-  // A list of Family DUIDs (data-duid-list, Test with Families, #1577) is
-  // read as the server's parse_family_duids reads it, with the rules it
-  // sends in the attribute: the value split at any white space (Python's,
-  // "space"), each entry a whole DUID ("token": digits, or digits grouped by
-  // commas) of at most "longest" characters naming a number from 1 to
-  // 2^63 - 1, at most "limit" of them, no number twice ("1,234" and
-  // "01234" are one number). A list that breaks a rule is invalid with the
-  // server's own words for it ("exact" or "distinct"), so the field is
-  // marked as it is left and the form's gate holds Check with them. No
-  // pattern can say "no number twice"; the shared case table
-  // (fixtures/field_rule_cases.json) runs the same examples through both.
-  const duidProblem = (value, rules) => {
-    const entries = value.split(new RegExp(`[${rules.space}]+`, "v")).filter(Boolean);
-    const token = new RegExp(`^(?:${rules.token})$`, "v");
-    const numbers = [];
-    for (const entry of entries) {
-      if (entry.length > rules.longest || !token.test(entry)) return rules.exact;
-      const number = BigInt(entry.replaceAll(",", ""));
-      if (number < 1n || number >= 2n ** 63n) return rules.exact;
-      numbers.push(number);
-    }
-    return numbers.length > rules.limit || new Set(numbers).size !== numbers.length
-      ? rules.distinct : "";
-  };
-  const wireDuidList = (root) => {
-    within(root, "textarea[data-duid-list]").forEach((field) => {
-      let rules;
-      try { rules = JSON.parse(field.dataset.duidList); } catch (_) { return; }
-      const check = () => field.setCustomValidity(duidProblem(field.value, rules));
-      patternCheck.set(field, check);
-      check();
-      patternChecks.push({field, check});
-    });
   };
   // No two values alike (#1569, Share options' short labels): every text
   // box of a form marked data-distinct="<group>" is compared with the
@@ -6026,7 +5996,6 @@
     wireNotBefore(root);
     wirePattern(root);
     wireKeyComputer(root);
-    wireDuidList(root);
     wireDistinct(root);
     wireComplete(root);
     wireNotFuture(root);

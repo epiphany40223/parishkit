@@ -936,11 +936,12 @@ FLOWS = {
         ("review", _("Review")),
         ("apply", _("Apply")),
     ),
-    # Sending one email to chosen real Families (Testing recipient only).
+    # Trying one email as chosen real Families (Testing recipient only).
+    # Each Family is checked as it is added, so there is no Review step
+    # (#3227 D10): choose and send, then open the email and try the form.
     "family_test": (
-        ("choose", _("Choose Families")),
-        ("review", _("Review")),
-        ("send", _("Send and follow")),
+        ("choose", _("Choose and send")),
+        ("send", _("Open and try")),
     ),
     # A report export: request it from a report, wait for it, download it.
     "export": (

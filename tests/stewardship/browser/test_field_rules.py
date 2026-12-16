@@ -38,11 +38,11 @@ FIELDS = {
     "email_subject": ("/content-settings", "Email subject"),
     "share_label": ("/share-settings", "Option label"),
     "share_short_label": ("/share-settings", "Short label"),
-    "family_test_duids": (
-        "/family-tests-check",
-        "Family DUIDs, one per line (at most ten)",
-    ),
 }
+# Case lists the server alone reads: Try this email as real Families' list
+# of chosen DUIDs is a hidden field its script writes (#3227 D6), with no
+# check in the page, so only its server parser runs them (test_field_rules.py).
+SERVER_ONLY = {"family_test_duids"}
 PHONE_RULE = "Enter a ten-digit US telephone number, such as (212) 555-1234."
 # The browser's whole verdict on a field's current value.
 VALID = "field => field.validity.valid"
@@ -76,9 +76,8 @@ def spot(locator):
 
 @pytest.mark.parametrize("name", sorted(FIELDS))
 def test_every_example_gets_the_servers_verdict(page, component_origin, name):
-    """The drawn pattern (or the page script's own check, for a DUID
-    list) admits exactly the examples the server admits."""
-    assert set(FIELDS) == set(CASES)
+    """The drawn pattern admits exactly the examples the server admits."""
+    assert set(FIELDS) == set(CASES) - SERVER_ONLY
     failures = watch(page)
     address, label = FIELDS[name]
     page.goto(component_origin + address)
@@ -235,25 +234,6 @@ def test_an_address_list_line_is_checked_at_its_field(page, component_origin):
     has_attribute(staff, "aria-invalid", "false")
     hidden(line)
     assert save.is_enabled()
-    assert not failures
-
-
-def test_check_these_families_waits_for_distinct_duids(page, component_origin):
-    """Test with Families: one Family twice (as 1,234 and 1234) keeps Check
-    these Families unavailable with the server's words; distinct DUIDs
-    release it."""
-    failures = watch(page)
-    page.goto(component_origin + "/family-tests-check")
-    field = page.get_by_label("Family DUIDs, one per line (at most ten)")
-    check = page.get_by_role("button", name="Check these Families")
-    hint = page.locator("#family-test-check-hint")
-    field.fill("1,234\n1234")
-    assert check.is_disabled()
-    has_text(hint, "Enter up to ten distinct Family DUIDs.")
-    field.fill("1,234 x")
-    has_text(hint, "Use an exact Family DUID.")
-    field.fill("1,234\n5678")
-    assert check.is_enabled()
     assert not failures
 
 

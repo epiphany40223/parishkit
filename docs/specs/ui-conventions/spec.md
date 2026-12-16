@@ -510,6 +510,9 @@ the specs do, so copies cannot drift:
 - **UI-R-032 Row actions.**
   - A row's actions are same-sized icon buttons in its last column, each
     named for the row and with a tooltip.
+  - An action that removes or deletes its row draws the trash can icon,
+    whichever of the two words its name uses. (Administrator, 2026-12-15,
+    [#3227](https://github.com/epiphany40223/parishkit/issues/3227).)
   - A destructive action asks first in a native `<dialog>` that names what
     will happen, never with `window.confirm()`.
   - Actions a person's role can never use are hidden. Actions unavailable

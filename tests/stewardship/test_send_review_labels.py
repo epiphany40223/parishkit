@@ -179,12 +179,21 @@ def test_held_emails_that_send_nothing_keep_their_confirm():
 
 
 @pytest.mark.parametrize(
-    ("count", "send"), [(1, "Send 1 Family test"), (3, "Send 3 Family tests")]
+    ("count", "send"), [(1, "Send 1 test email"), (3, "Send 3 test emails")]
 )
 def test_chosen_family_tests_name_the_send(count, send):
-    """Send to chosen Families' Send names how many Family tests it sends."""
+    """Try this email as real Families' Send names how many test emails it
+    sends (#3227 D7)."""
     families = [
-        {"name": "Sample", "duid": 1234 + n, "label": "Eligible"} for n in range(count)
+        {
+            "name": "Sample",
+            "called": "Sample",
+            "duid": 1234 + n,
+            "eligible": True,
+            "label": "Ready",
+            "remove": "Remove Sample",
+        }
+        for n in range(count)
     ]
     html = family_page(
         confirm=Value(preview=""),
@@ -192,4 +201,4 @@ def test_chosen_family_tests_name_the_send(count, send):
         families=families,
     )
     assert f">{send}</button>" in html
-    assert "Send these Family tests" not in html
+    assert "Send test emails" not in html

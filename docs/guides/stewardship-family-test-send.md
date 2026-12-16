@@ -11,7 +11,36 @@ fictional sample's test page as **Send this email to chosen real Families
 (Testing recipient only)**, so staff can validate the Family form as up to ten
 real Families at a time. The [deployment
 runbook](stewardship-deployment-runbook.md#staff-validation-checklist) says
-how staff use it.
+how staff use it. The page is now **Try this email as real Families**,
+redesigned for campaign leaders (see [Page redesign](#page-redesign)).
+
+## Page redesign
+
+[#3227](https://github.com/epiphany40223/parishkit/issues/3227) reworked the
+page after a design critique found it built around what the system needs
+(DUIDs, a review step, an acknowledgement) rather than the leader's
+question, "Can I see what a Family sees?". The
+[Admin portal specification](../specs/stewardship/admin-portal/spec.md#production-transition)
+describes the result; in short:
+
+- Two flow steps, Choose and send, then Open and try; no Review step.
+- Families are chosen only by **Add a Family** (name, envelope number,
+  street or Family DUID). The Family DUIDs box is gone: the list is a
+  hidden field the page script keeps and the command line still posts.
+  A search that finds one Family closes its results once that Family is
+  added, ready for the next search.
+- Each Family is checked in place as it is added, shown Ready or with why it
+  can't be tried, with a Remove button; a Family that can't be tried is not
+  offered Add in the search at all. Send refuses while any chosen Family
+  can't be tried rather than sending only the others.
+- After a send, each test is listed by Family name with its status, then
+  numbered next steps end with deleting the emails, since their codes keep
+  working after go-live.
+
+The send path itself is unchanged: the same signed review, tickets, worker
+and dispatch guards as below. The acknowledgement checkbox was removed
+earlier by #3228. The server's ticket checks are unchanged, and no schema
+changed.
 
 ## Design
 

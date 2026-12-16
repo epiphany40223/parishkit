@@ -95,6 +95,8 @@ PAGES = {
     # tabs' tables, sorted by heading.
     "/ministries-leaders?tab=leaders": "Ministries",
     "/ministries-leaders?tab=by-ministry": "Ministries",
+    # Try this email as real Families: the Chosen Families table (#3227).
+    "/family-test-chosen-one": "Try this email as real Families",
 }
 # The pages whose grids the page script draws after load.
 DRAWN = {
