@@ -9,4 +9,4 @@ file without importing the package, refuses a tag that does not match it.
 Keep this file a plain assignment: release evidence ignores changes to it.
 """
 
-VERSION = "1.49.0"  # x-release-please-version
+VERSION = "1.50.0"  # x-release-please-version
