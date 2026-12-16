@@ -48,6 +48,16 @@ def test_slots_and_module_visibility():
     assert "retired" in str(PAGE_LABELS["submission_confirmation"])
 
 
+def test_the_thank_you_label_says_what_the_page_already_shows():
+    """The page draws its own heading, email line and recap (#3092), so the
+    editor's label tells the Administrator not to repeat them, as the Closing
+    page's label says how its page is shown."""
+    assert str(PAGE_LABELS["thank_you"]) == (
+        'Thank You page (the page already shows its "Thank you!" heading, the '
+        "confirmation email line and a recap of the response; don't repeat them)"
+    )
+
+
 @pytest.mark.parametrize("generate", [False, True])
 def test_content_sanitized_and_plain_text_independent(generate):
     """Sanitize before storage, with explicit generated or edited plaintext."""

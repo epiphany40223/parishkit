@@ -1,5 +1,6 @@
 """Approved default page and email text passes every real content validator."""
 
+import hashlib
 from pathlib import Path
 from uuid import uuid4
 
@@ -718,3 +719,60 @@ def test_confirmation_default_has_no_email_button():
     assert "border-collapse:separate" not in email_document(
         rendered["html"], family=True
     )
+
+
+def test_thank_you_default_leaves_the_heading_and_email_to_the_page():
+    """The Thank You page draws its own "Thank you!" heading, success notice
+    and, only when one is sent, the confirmation email line (#3092), so the
+    default text repeats none of them and never promises an email."""
+    html = content_defaults.PAGES["thank_you"]
+    for repeated in ("<h", "close this page", "email", "spam"):
+        assert repeated not in html
+    assert "Thank you for taking the time" in html
+
+
+def test_a_running_site_keeps_its_earlier_thank_you_text(monkeypatch):
+    """A copy saved from the earlier Thank You default keeps its own words
+    even if it was never edited (#3092, Administrator), on the Family page
+    (render_pages) and in Admin samples, unlike the pages in REDRAWN_PAGES;
+    it still reads as Default text. Only a campaign that starts from today's
+    default shows the shorter text."""
+    from types import SimpleNamespace
+
+    from parishkit.stewardship.accounts import hosted_file_content, hosted_files
+    from parishkit.stewardship.accounts.content_defaults import (
+        drawn_values,
+        retired_data,
+    )
+    from parishkit.stewardship.accounts.content_forms import (
+        _DefaultForm,
+        default_values,
+        matches_default,
+    )
+    from parishkit.stewardship.responses import page_content
+
+    # Frozen: exactly the text shipped before #3092.
+    (data,) = retired_data("page", "thank_you")
+    assert hashlib.sha256(data["html"].encode()).hexdigest() == (
+        "fa0c7dd40bb7496b369f9e9a34d52f16e46d8b5c44baf6178d33bdcf7aa470cb"
+    )
+    form = _DefaultForm(data, kind="page", slot="thank_you")
+    assert form.is_valid()
+    owner = str(uuid4())
+    old = form.values(campaign_id=owner, slot="thank_you")
+    current = default_values("page", "thank_you", campaign_id=owner)
+    assert matches_default(old) and old != current
+    assert drawn_values(old) == old and drawn_values(current) == current
+
+    rows = [SimpleNamespace(slot="thank_you", html=old["html"], text=old["text"])]
+    fake = SimpleNamespace(objects=SimpleNamespace(filter=lambda *a, **k: rows))
+    monkeypatch.setattr(page_content, "ContentVersion", fake)
+    monkeypatch.setattr(hosted_file_content, "links_for", lambda *a, **k: {})
+    monkeypatch.setattr(hosted_files, "public_origin", lambda: "")
+    family = SimpleNamespace(record_id=owner, values={"content_versions": {}})
+    fill = {"parish_name": "Sample Parish"}
+    drawn = page_content.render_pages(1, family, {"thank_you"}, fill)["thank_you"]
+    sample = sample_render(old, parish=PARISH, campaign=CAMPAIGN)
+    for html in (drawn, sample["html"]):
+        assert "<h2>Thank You!</h2>" in html and "You may now close this page" in html
+        assert "you will receive an email" in html

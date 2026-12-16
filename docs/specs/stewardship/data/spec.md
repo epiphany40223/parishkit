@@ -2096,6 +2096,17 @@ campaign that already exists keeps the text it has, even a copy that was
 never edited (Administrator). That copy still reads as Default text; a
 campaign created afterwards, or a page the Administrator resets to the
 default text, gets the shorter one.
+The Thank You text is not drawn anew
+([#3092](https://github.com/epiphany40223/parishkit/issues/3092)): a
+campaign that already exists keeps the text it has, even a copy that was
+never edited (Administrator), and that copy still reads as Default text.
+The earlier default repeats the page's "Thank you!" heading, says the
+Family may close the page, and always promises the confirmation email, which
+the page now names only when one is sent
+([Thank You page](../parishioner-portal/spec.md#review-and-submission)). So
+an Administrator whose campaign was created before that change reviews its
+Thank You text, edited or not, and drops what the page now shows itself (the
+editor's label says what that is) or resets it to the default text.
 
 Initial, reminder and confirmation templates, and report email subjects and
 introductions (report values, not templates; the retired daily and weekly

@@ -1192,16 +1192,58 @@ If eligibility/campaign closes before submit, no answers save and an
 appropriate status page appears.
 
 On success, the response says "Your response was submitted. You are now
-signed out." in a success notice under the "Thank you!" heading, renders the
-campaign-versioned Thank You content below it,
+signed out." in a success notice under the "Thank you!" heading, draws the
+recap below it, renders the campaign-versioned Thank You content below that,
 clears all client form state, and revokes the Family session. In a session
 [Open form](../reports/spec.md#open-form) started, the ended screen's
 full-width **Return to the Admin portal** button
 ([above](#form-state-and-navigation)) follows the Thank You content, so
 Staff have a way back there too
 ([#3114](https://github.com/epiphany40223/parishkit/issues/3114)); a
-Family's own thank-you page has none. When a deliverable
-eligible Family-head address exists, it queues the receipt defined by
+Family's own thank-you page has none.
+
+The recap
+([#3092](https://github.com/epiphany40223/parishkit/issues/3092)) is drawn
+by the page itself, not by the parish's editable Thank You content, so every
+site shows it whatever its saved text. It holds only what this submission
+sent, and leaves out any part with nothing in it
+([conditional fields](../ui-conventions/spec.md#conditional-fields)):
+
+- a line naming who the confirmation email comes from (the configured From
+  name and address), shown only when the submission queued a receipt: "A
+  confirmation email is on its way to the household's email address on
+  file, from *From name* (*address*). If it doesn't arrive soon, check the
+  spam folder." The Submit reply carries that From, or nothing when no
+  receipt was queued or no outgoing mail is configured; it never carries a
+  recipient's address. When the campaign's delivery is paused, read in the
+  same transaction, the receipt waits for resume, so the reply marks it held
+  and the line reads "A confirmation email will be sent to the household's
+  email address on file, from …. If it doesn't arrive, check the spam
+  folder." A mail sender's halt is not known to the submission, so it does
+  not change the words;
+- a "Your response" panel, shown only when it has at least one of:
+  - the pledge and its schedule, in Review's words and money format ("Your
+    *year* pledge: $1,200 ($100 per month)"), for a pledge above zero; a
+    zero pledge or "cannot contribute" has none;
+  - each Member, including a new one, who asked to join Ministries, by
+    name, with the Ministries' shown names, then "Someone from the ministry
+    will be in touch." (or "from each ministry", for more than one distinct
+    Ministry).
+
+The recap's words are true for every reader of the page: the Family, a
+household adult whose own address may not be the one on file, Staff in an
+Open form session, and a tester. So it says "the household's email address
+on file" and "will be in touch", never "you will receive" or "will contact
+you". A fault while drawing the recap after the response was accepted leaves
+the recap out; the parish's Thank You content is still drawn and the
+submission is still reported done.
+
+Continuing in or stopping a current Ministry is not shown. The default Thank
+You text no longer repeats the page's heading or promises an email (see
+[content and email templates](../data/spec.md#content-and-email-templates)).
+
+When a deliverable eligible Family-head address exists, Submit queues the
+receipt defined by
 [background processing](../background-processing/spec.md#submission-confirmation).
 Having no deliverable recipient is a recorded non-error and never prevents the
 submission. The receipt gives parish, campaign, Family display name, UTC-derived
@@ -1263,10 +1305,12 @@ and a new live region would be silent on load in some screen readers and
 repeat in others
 ([#3115](https://github.com/epiphany40223/parishkit/issues/3115)).
 
-The Testing Thank You page is identical to Production's (the same heading, the
-parish's Thank You content and layout); the Testing banner at the top is the
-only difference. Test submissions are marked Test in administration views and
-do not:
+The Testing Thank You page is identical to Production's (the same heading,
+recap, parish's Thank You content and layout); the Testing banner at the top
+is the only difference. The recap counts the Testing answers just sent, and
+its email line names the same From, since a Testing submission queues the
+same receipt, routed to the Testing recipient as all Testing mail is.
+Test submissions are marked Test in administration views and do not:
 
 - count as participation or pledge;
 - suppress live invitation/reminder eligibility;

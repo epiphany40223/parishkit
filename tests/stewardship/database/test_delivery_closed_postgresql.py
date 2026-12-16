@@ -196,7 +196,7 @@ def submit_while_paused(item, settings, *, text="Please contact us"):
             {"baseline": form["baseline"], "answers": answers},
         )
         assert response.status_code == 200, response.content
-        assert response.json() == {"accepted": True}
+        assert response.json()["accepted"] is True
     return (
         SubmissionReceiptOccurrence.objects.filter(submission__family=family)
         .order_by("-submission__campaign_sequence")

@@ -121,7 +121,7 @@ def test_a_form_open_across_a_changed_definition_reloads_and_then_submits(
         assert not ProposedChange.objects.exists()
         assert not AdditionalInformationItem.objects.exists()
         fresh = load_form(harness)
-        assert submit(harness, fresh, answers).json() == {"accepted": True}
+        assert submit(harness, fresh, answers).json()["accepted"] is True
     stored = Submission.objects.get()
     assert stored.mode == ("live" if live else "test")
     assert str(stored.baseline_id) == fresh["baseline"] != old["baseline"]

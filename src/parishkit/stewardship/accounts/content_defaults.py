@@ -234,15 +234,13 @@ PAGES = {
         "<p>Please review your household’s answers below. You can go back to any "
         "section to make changes.</p>"
     ),
+    # The page's own "Thank you!" heading, its success notice and the
+    # confirmation email line (shown only when one is sent) come before this
+    # text (#3092), so it neither repeats them nor promises an email.
     "thank_you": (
         "<p>Thank you for taking the time to complete {{ parish_name }}’s "
         "electronic stewardship renewal. We appreciate your reflection in "
         "completing this for your household.</p>"
-        "<h2>Thank You!</h2>"
-        "<p>(You may now close this page.)</p>"
-        "<p>Within a few minutes, you will receive an email confirming the "
-        "successful submission of your renewal (please check your spam "
-        "folder!).</p>"
     ),
     "access_denied": (
         "<p>We couldn’t open your household’s renewal with that code or link. "
@@ -391,6 +389,19 @@ RETIRED_PAGES = {
         "<p>Enter the Family code from your invitation email, or use the personal "
         "link in that email.</p>",
     ),
+    # The Thank You text before #3092, which repeated the page's "Thank
+    # you!" heading, told the Family they could close a page that had
+    # already signed them out, and always promised a confirmation email.
+    "thank_you": (
+        "<p>Thank you for taking the time to complete {{ parish_name }}’s "
+        "electronic stewardship renewal. We appreciate your reflection in "
+        "completing this for your household.</p>"
+        "<h2>Thank You!</h2>"
+        "<p>(You may now close this page.)</p>"
+        "<p>Within a few minutes, you will receive an email confirming the "
+        "successful submission of your renewal (please check your spam "
+        "folder!).</p>",
+    ),
 }
 
 
@@ -443,7 +454,9 @@ def email_text(html):
 # The Welcome and Financial pages are deliberately absent: their defaults
 # only became shorter (#3091), and the Administrator decided that a running
 # site keeps the text it has, even a copy never edited; only a campaign
-# created afterwards starts from the shorter one.
+# created afterwards starts from the shorter one. The Thank You page is
+# absent by the same decision (#3092), although its earlier default repeats
+# what the page now shows, so a running site's staff review it.
 REDRAWN_PAGES = frozenset({"access_denied", "login_help", "ministry"})
 
 
