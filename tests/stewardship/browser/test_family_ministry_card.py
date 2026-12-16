@@ -5,8 +5,9 @@ the census card's component: the Member's current Ministries in the
 campaign, then "Are these ministries right?" answered All correct or Change
 details. Change details shows the Ministry choices right after the card;
 All correct hides them again, keeps every choice made, and the card lists
-those choices. Neither answer is sent or required. The leader-contact
-notice that used to open the choices is gone (Administrator, 2026-12-10).
+those choices. That an answer is required, and what is kept of it, is in
+test_family_card_required.py (#3319). The leader-contact notice that used to
+open the choices is gone (Administrator, 2026-12-10).
 
 The cases about layout run at 320, 390 and 1366 px, in the light and dark
 schemes; the cases about behaviour run at 390 px in the light scheme. Each
@@ -22,7 +23,7 @@ from .test_components import axe_violations
 from .test_dark_scheme import family_colours, family_colours_of, family_leftovers
 from .test_family_ministry import SERVE, ministry_form
 from .test_family_remaining_pages import at_end
-from .test_family_response import expect, form_payload, prepare, review
+from .test_family_response import advance, expect, form_payload, prepare, review
 from .test_family_service import service_form
 
 pytestmark = pytest.mark.parametrize(
@@ -179,7 +180,7 @@ def test_the_card_answers_in_place(page, component_origin, axe_source, width, sc
     Change details opens the choices after the card, so nothing above
     moves; All correct closes them with the chosen answer kept under the
     pointer while the facts grow, and focus stays on the radio button.
-    Neither answer changes what is sent.
+    Neither answer changes the answers that are sent.
     """
     sent = []
     errors = open_form(
@@ -252,7 +253,7 @@ def test_the_card_answers_in_place(page, component_origin, axe_source, width, sc
     expect(choir.get_by_label(STOP)).to_be_checked()
     expect(choices(page).locator(".ministry-joining li")).to_have_text(["Food pantry"])
     ok.check()
-    # Neither answer is sent; the choices are.
+    # The form's answers hold the choices, not how the card was answered.
     assert review(page)
     page.get_by_role("button", name="Submit to Sample Parish").click()
     expect(page.get_by_role("heading", name="Thank you!", exact=True)).to_be_visible()
@@ -674,7 +675,7 @@ def test_two_members_answer_alone(page, component_origin, axe_source):
     option(page, "ok").check()
     page.locator('[data-step-link="member-4"]').dispatch_event("click")
     while page.locator('[data-page="member-4"]').is_hidden():
-        page.locator("[data-page-next]").dispatch_event("click")
+        advance(page)
     expect(option(page, "ok", key="4-ministry")).not_to_be_checked()
     expect(page.locator("#member-4-ministry-card dd").first).to_have_text("Food pantry")
     option(page, "edit", key="4-ministry").check()

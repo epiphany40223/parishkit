@@ -18,7 +18,7 @@ from .test_components import axe_violations
 from .test_dark_scheme import family_colours, family_colours_of, family_leftovers
 from .test_family_pages import paged_form
 from .test_family_remaining_pages import at_end
-from .test_family_response import current_page, expect, prepare
+from .test_family_response import answer_cards, current_page, expect, prepare
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -74,6 +74,7 @@ def test_every_form_page_follows_the_device_and_passes_axe(
         if current_page(page) == "financial":
             # The annual pledge is required; zero is a valid answer.
             page.get_by_label("Annual pledge in dollars").fill("0")
+        answer_cards(page)
         # The last page's Next is the form's submit, which opens Review.
         page.get_by_role("button", name="Next", exact=True).click()
     submit = page.get_by_role("button", name="Submit to Sample Parish")

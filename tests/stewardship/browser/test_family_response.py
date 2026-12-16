@@ -37,13 +37,30 @@ def current_page(page):
     return page.locator("[data-page]:not([hidden])").get_attribute("data-page")
 
 
+def answer_cards(page):
+    """Choose All correct on every unanswered card of the page shown (#3319).
+
+    Next stops on a Member's card without an answer. A card the test already
+    answered, or that opened on Change details, keeps its answer. A page
+    without cards is left alone.
+    """
+    page.locator("[data-page]:not([hidden])").evaluate(
+        """e => e.querySelectorAll('.member-card').forEach((card) => {
+          if (card.querySelector('input:checked')) return;
+          card.querySelector('input[value=ok]').click();
+        })"""
+    )
+
+
 def advance(page, *, required=True):
     """Select Next once and return whether the form moved to the following page.
 
-    Next checks the page being left. By default a blocked Next fails the test;
-    with ``required=False`` the caller handles it.
+    Next checks the page being left, so its cards are answered first
+    (``answer_cards``). By default a blocked Next fails the test; with
+    ``required=False`` the caller handles it.
     """
     before = current_page(page)
+    answer_cards(page)
     page.locator("[data-page-next]").dispatch_event("click")
     moved = current_page(page) != before
     assert moved or not required, f"Next did not leave the {before} page"
@@ -128,8 +145,10 @@ def visit_every_page(page, *, required=True):
 
     Segments already available are opened directly; the rest are reached with
     Next from the page before, since the step bar never jumps ahead (#330).
-    Returns whether every page was reached: with ``required=False``, a page
-    whose own check blocks Next stops the walk there instead of failing.
+    Every Member's card without an answer is answered All correct, the last
+    page's included, so Review does not stop on one (#3319). Returns whether
+    every page was reached: with ``required=False``, a page whose own check
+    blocks Next stops the walk there instead of failing.
     """
     links = page.locator("[data-step-link]")
     # The step bar is built once the form loads; count only after it exists.
@@ -139,6 +158,7 @@ def visit_every_page(page, *, required=True):
             links.nth(index).dispatch_event("click")
         elif not advance(page, required=required):
             return False
+        answer_cards(page)
     return True
 
 

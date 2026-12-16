@@ -220,6 +220,7 @@ sections:
     "Common validation": [FAM-02, FAM-08]
     "Family census": [FAM-03]
     "Existing Member census": [FAM-04]
+    "Answering each card": [FAM-04]
     "Household question": [FAM-04]
     "Proposed Members": [FAM-04]
     "Ministry stewardship": [FAM-05]

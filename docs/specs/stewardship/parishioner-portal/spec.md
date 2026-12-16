@@ -742,10 +742,10 @@ fix wording above outranks all four. The line is the card's one polite
 live region, so what is announced is what is shown, and it keeps room for
 the wordings that page can show, decided once by whether the Ministry card
 or question is there, so changing the answer moves nothing
-([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)). Neither
-answer is sent or required, and neither changes an answer: every field
-sends its value either way, so a Member answered All correct submits
-exactly the values the form was drawn with, which a reviewed form's
+([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)). One of the
+two answers is [required](#answering-each-card). Neither changes an answer:
+every field sends its value either way, so a Member answered All correct
+submits exactly the values the form was drawn with, which a reviewed form's
 [shown items](../review-pipeline/spec.md#shown-items) already record.
 Listing every marked field means All correct never confirms, unseen, a
 value that differs from parish records, with one exception the form cannot
@@ -816,6 +816,35 @@ under the box, which says why; unticking turns the field back on, still empty
 and required ([conditional fields](../ui-conventions/spec.md#conditional-fields);
 [#1674](https://github.com/epiphany40223/parishkit/issues/1674)). The answer is
 one value, a date or Unknown, so a date is never sent with Unknown.
+
+### Answering each card
+
+Every card on a Member's page must be answered, All correct or Change
+details
+([#3319](https://github.com/epiphany40223/parishkit/issues/3319);
+Administrator, 2026-12-16, reversing the decision of 2026-12-10 on
+[#2998](https://github.com/epiphany40223/parishkit/issues/2998)). Either
+answer will do: Change details needs no edit, and the Family need not go
+back to All correct after editing. A card that opens on Change details
+because a field needs the Family is answered. The same form, and so the
+same rule, serves staff who enter a Family's answers
+([Open form](../reports/spec.md#open-form)). A page without a card asks
+nothing more.
+
+- **Next** marks every unanswered card on the page, as it marks every field
+  that needs the Family, and moves focus to the first one's question. The
+  check before Review covers every page again, so the browser's Back and
+  Forward buttons cannot skip a card; it opens the page it stops on. Enter
+  on a radio button or checkbox means Next, as it does in a text field, so
+  it passes no card either.
+- The card says "Choose All correct or Change details." in its status
+  line's room, with the error mark, and both answers take the error's
+  border, so nothing moves. The page scrolls only as far as it must for
+  the whole question, the message included, to show above the button row.
+  The message describes the answer that takes focus, so a screen reader
+  reads it once; pressing Enter on that answer again, where focus does not
+  move, repeats it for screen readers only. Either answer clears it.
+- Stopping on a card never opens its details.
 
 ### Household question
 
@@ -958,8 +987,8 @@ right?", answered **All correct** or **Change details**, the census card's
 labels word for word. Change details shows the Ministry choices, headed
 "Ministry choices", directly after the card; until then they are hidden.
 All correct hides them again and keeps every choice made, and the card
-then lists those choices. As on the census card, neither answer is sent or
-required, Next is never blocked by it, and choosing moves nothing: the
+then lists those choices. As on the census card, one of the two answers is
+[required](#answering-each-card), and choosing moves nothing: the
 chosen answer stays under the pointer while the facts repaint, focus stays
 on the radio button, and the status line, the card's one polite live
 region, keeps room for both of its wordings: "Marked correct. Choose Next

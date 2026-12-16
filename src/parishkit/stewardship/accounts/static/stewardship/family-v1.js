@@ -78,8 +78,8 @@
   let householdSaid = null;
   const ANNOUNCE_DELAY = 150;
   // The cards drawn by the last edit(), by their cardChoices key ({choose,
-  // paint}), and each existing Member's household question's repaint for
-  // a name typed below it (#3051), by member.id.
+  // paint, validate}), and each existing Member's household question's
+  // repaint for a name typed below it (#3051), by member.id.
   const cards = new Map(), renames = new Map();
   // The editor is one form split into pages. `currentPage` names the visible
   // page across rebuilds; `pages` is rebuilt by every edit() call.
@@ -1317,6 +1317,7 @@
   // when it carries a mark. Short names for the two long labels.
   const CARD_FACTS = ["birth_date", "marital_status", "language", "email", "mobile_phone"];
   const CARD_LABELS = {email: "Email", language: "Language"};
+  const CARD_UNANSWERED = "Choose All correct or Change details.";
   const AWAITING = "Your requested change is awaiting parish review.";
   function summaryCard(key, group, {title, question, status, paint, ok = null}) {
     // One summary card (#2668): a panel headed ``title`` listing facts, then
@@ -1326,12 +1327,13 @@
     // behave alike. Change details shows ``details`` (filled by the caller)
     // directly after the card, so nothing above moves; All correct hides it
     // again, keeps every edit made meanwhile, and repaints the facts, which
-    // then list those edits. Neither answer is sent or required: it only
-    // shows or hides fields. ``status`` holds the wordings this card's
-    // status line can show ({ok, edit} and, for census, fix), fixed for the
-    // page; ``paint(facts)`` fills the facts list and returns whether one
-    // shows an error (All correct then says "fix"). ``key`` names the
-    // answer in cardChoices and the card's ids ("member-" + key + ...).
+    // then list those edits. One of the two answers is required (#3319);
+    // either will do, and neither changes what the fields send.
+    // ``status`` holds the wordings this card's status line can show ({ok,
+    // edit} and, for census, fix), fixed for the page; ``paint(facts)``
+    // fills the facts list and returns whether one shows an error (All
+    // correct then says "fix"). ``key`` names the answer in cardChoices and
+    // the card's ids ("member-" + key + ...).
     // ``ok`` runs whenever All correct is chosen, before the facts repaint.
     // Returns {details, settle}; settle() runs once the details are drawn.
     const id = "member-" + key;
@@ -1345,9 +1347,10 @@
     const radios = {};
     [["ok", "All correct"], ["edit", "Change details"]].forEach(([value, words]) => {
       const label = node("label", null, options, {class: "card-option"});
-      radios[value] = node("input", null, label, {type: "radio", name: id + "-card", value, id: id + "-card-" + value});
+      radios[value] = node("input", null, label, {type: "radio", name: id + "-card", value, id: id + "-card-" + value,
+        required: "", "data-group-check": "", "aria-describedby": id + "-card-error"});
       label.append(" " + words);
-      radios[value].addEventListener("change", () => choose(value, label));
+      radios[value].addEventListener("change", () => { navNote(""); choose(value, label); });
     });
     radios.edit.setAttribute("aria-controls", id + "-details");
     // The status line keeps room for every wording this card can show
@@ -1357,6 +1360,12 @@
     Object.keys(status).forEach((value) =>
       statusWords(node("p", null, line, {class: "card-status card-status-size", "aria-hidden": "true"}), value));
     const statusLine = node("p", null, null, {id: id + "-card-status", class: "card-status", role: "status"});
+    // What Next and Review say when neither answer is chosen (#3319), in the
+    // same reserved room: the status line is empty until there is an answer.
+    // It is not a live region: the answer that takes focus is described by
+    // it, so it is read once.
+    reserveError(line, [CARD_UNANSWERED]);
+    const missing = node("p", "", line, {id: id + "-card-error", class: "error family-error", hidden: ""});
     const details = node("div", null, group, {id: id + "-details", class: "member-details",
       "data-member-details": key});
     function statusWords(element, value) {
@@ -1374,6 +1383,14 @@
       const value = cardChoices.get(key) || "";
       const words = value === "ok" && errors && status.fix ? "fix" : value;
       if (words !== said) statusWords(statusLine, said = words);
+    }
+    function mark(unanswered) {
+      // Show or clear the "choose one" message, and mark the two answers.
+      showError(missing, unanswered ? CARD_UNANSWERED : "");
+      Object.values(radios).forEach((radio) => {
+        radio.setAttribute("aria-invalid", String(unanswered));
+        radio.parentElement.classList.toggle("is-missing", unanswered);
+      });
     }
     function draw() {
       // The facts as the form holds them now.
@@ -1403,6 +1420,7 @@
         if (value === "ok") ok?.();
         radios[value].checked = true;
         Object.values(radios).forEach((radio) => radio.parentElement.classList.toggle("is-chosen", radio.checked));
+        mark(false);
         details.hidden = value !== "edit";
         // All correct over a field that shows an error lists that error and
         // says so, rather than "Marked correct" (Next would stop on it anyway).
@@ -1413,7 +1431,7 @@
         if (closing) fitHeight();
       }
     }
-    cards.set(key, {choose, paint: refresh});
+    cards.set(key, {choose, paint: refresh, validate: () => mark(!cardChoices.get(key))});
     return {details, settle({insist = false} = {}) {
       // The first answer: the Family's earlier one, else Change details while
       // a field needs the Family (a competing-value choice, or a required
@@ -3137,6 +3155,14 @@
     const button = document.getElementById(control.dataset.stopFocus || "");
     return button && !button.hidden ? button : control;
   }
+  function focusStop(target) {
+    // Focus what Next or Review stopped on. A card's question (#3319) is
+    // also brought wholly above the sticky button row: its answer may be in
+    // view already, so focus alone scrolls nothing, while the row covers the
+    // message below it.
+    target?.focus();
+    target?.closest(".card-choice")?.scrollIntoView({block: "nearest"});
+  }
   function pageValid(page) {
     // Validate only this page before moving forward; the final Review step
     // still validates every page, so skipping ahead cannot bypass a check.
@@ -3152,8 +3178,11 @@
       (input) => !input.disabled && !input.checkValidity());
     if (invalid) {
       const target = reveal(stopTarget(invalid));
-      navNote(inlineError(target) ? "" : "Please check " + questionName(invalid) + ".", target);
-      target.focus();
+      // Next pressed (Enter) on the card answer it would focus: focus does not
+      // move, so nothing would be read. The quiet note says it instead.
+      const again = document.activeElement === target && Boolean(target.closest(".card-choice"));
+      navNote(inlineError(target) && !again ? "" : "Please check " + questionName(invalid) + ".", target, again);
+      focusStop(target);
       return false;
     }
     navNote("");
@@ -3261,6 +3290,10 @@
         const start = fields.length;
         memberEditor(member, index, page.element, fields, () => reviewPointerDown);
         page.validators.push(...fields.slice(start));
+        // Each card the page shows must be answered (#3319).
+        [String(member.id), member.id + "-ministry"].forEach((key) => {
+          if (cards.has(key)) page.validators.push(cards.get(key).validate);
+        });
         if (form.household && index === members.length - 1) addMemberButton(page.element);
       });
       if (form.household && !members.length) addMemberButton(pages.at(-1).element);
@@ -3330,10 +3363,12 @@
     navButton("Next", "", nav, {type: "submit", form: editor.id, class: "button-secondary btn-primary",
       "data-page-review": "", "data-nav-slot": "next"}, "right");
     // Enter in a field (or a phone keyboard's Go) means Next on every page but
-    // the last, instead of implicitly submitting straight to Review.
+    // the last, instead of implicitly submitting straight to Review. So it
+    // does on a radio button or checkbox: the submit would pass the page,
+    // and a card Next stopped on (#3319), unchecked.
     editor.addEventListener("keydown", (event) => {
       if (event.key !== "Enter" || event.isComposing || !(event.target instanceof HTMLInputElement)) return;
-      if (["checkbox", "radio", "button", "submit"].includes(event.target.type)) return;
+      if (["button", "submit"].includes(event.target.type)) return;
       if (currentPage !== pages.at(-1).key) { event.preventDefault(); next.click(); }
     });
     editor.addEventListener("submit", (event) => {
@@ -3387,7 +3422,7 @@
           navNote("Please check " + questionName(invalid) + (title ? " on the “" + title + "” page" : "") + ".",
             target, inlineError(target));
         }
-        target?.focus();
+        focusStop(target);
       }
     });
     const targetElement = reveal(target ? document.getElementById(target) : null);

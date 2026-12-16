@@ -986,7 +986,10 @@ Ministry participation as a second summary card with its choices behind
 Change details, where the prototype always shows them, with a
 leader-contact notice the form no longer has
 ([Ministry stewardship](../parishioner-portal/spec.md#ministry-stewardship),
-[#2998](https://github.com/epiphany40223/parishkit/issues/2998)).
+[#2998](https://github.com/epiphany40223/parishkit/issues/2998)); or
+a card without an answer stopping Next, with its message
+([Answering each card](../parishioner-portal/spec.md#answering-each-card),
+[#3319](https://github.com/epiphany40223/parishkit/issues/3319)).
 
 **Decided (Administrator, 2026-12-05):** what closes a toggletip. For
 toggletip behaviour the Impeccable guidance is followed where it has an

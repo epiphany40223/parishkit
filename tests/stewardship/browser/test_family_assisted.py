@@ -17,6 +17,7 @@ from .test_family_pages import paged_form
 from .test_family_remaining_pages import at_end
 from .test_family_response import (
     answer,
+    answer_cards,
     current_page,
     expect,
     prepare,
@@ -120,6 +121,7 @@ def test_only_an_open_form_session_is_marked_on_every_page(
         if current_page(page) == "financial":
             # The annual pledge is required; zero is a valid answer.
             page.get_by_label("Annual pledge in dollars").fill("0")
+        answer_cards(page)
         page.get_by_role("button", name="Next", exact=True).click()
     submit = page.get_by_role("button", name="Submit to Sample Parish")
     expect(submit).to_be_visible()
