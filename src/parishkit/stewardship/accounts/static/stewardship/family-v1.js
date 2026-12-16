@@ -1403,20 +1403,26 @@
       // on screen while the facts above it redraw and the details below it
       // close; the form keeps its height until the next page (as edit()).
       const top = anchor?.getBoundingClientRect().top;
-      // Only the height the window's place needs, so closing the details
-      // never caps the scroll (the answer stays put) and leaves no blank
-      // page below the form.
-      if (anchor && !details.hidden) fitHeight();
-      cardChoices.set(key, value);
-      if (value === "ok") ok?.();
-      radios[value].checked = true;
-      Object.values(radios).forEach((radio) => radio.parentElement.classList.toggle("is-chosen", radio.checked));
-      details.hidden = value !== "edit";
-      // All correct over a field that shows an error lists that error and
-      // says so, rather than "Marked correct" (Next would stop on it anyway).
-      if (value === "ok") draw();
-      say();
-      if (anchor) window.scrollBy(0, anchor.getBoundingClientRect().top - top);
+      // Closing the details must not cap the scroll (the answer stays put),
+      // so the form is a window taller until the answer is back in place,
+      // then keeps only the height the window's place needs, which leaves no
+      // blank page below it. Trimmed even if drawing the answer fails.
+      const closing = anchor && !details.hidden;
+      if (closing) root.style.minHeight = root.offsetHeight + innerHeight + "px";
+      try {
+        cardChoices.set(key, value);
+        if (value === "ok") ok?.();
+        radios[value].checked = true;
+        Object.values(radios).forEach((radio) => radio.parentElement.classList.toggle("is-chosen", radio.checked));
+        details.hidden = value !== "edit";
+        // All correct over a field that shows an error lists that error and
+        // says so, rather than "Marked correct" (Next would stop on it anyway).
+        if (value === "ok") draw();
+        say();
+        if (anchor) window.scrollBy(0, anchor.getBoundingClientRect().top - top);
+      } finally {
+        if (closing) fitHeight();
+      }
     }
     cards.set(key, {choose, paint: refresh});
     return {details, settle({insist = false} = {}) {
@@ -2343,7 +2349,8 @@
       tabindex: "-1"});
     node("legend", "Financial stewardship", group, {class: "visually-hidden"});
     node("h2", "Your " + form.financial.year_label + " pledge", group);
-    financialSource(group);
+    // The box comes straight after the heading: all it hides, the giving
+    // history too, is below it, so it never moves (#3276, UI-R-011).
     const unable = node("label", null, group, {for: "financial-cannot-give", class: "limitation"});
     const unableBox = node("input", null, unable, {type: "checkbox", id: "financial-cannot-give"});
     unableBox.checked = answers.financial.cannot_give;
@@ -2371,7 +2378,8 @@
             Object.assign(answers.financial, structuredClone(unableConflict.pledge ||
               {annual_pledge: "", frequency: "", shares: {}}), {cannot_give: false});
           }
-          edit("financial-cannot-give");
+          // The choice goes with the rebuild; the box it is about stays put.
+          edit("financial-cannot-give", {anchor: "financial-cannot-give"});
         });
       });
     }
@@ -2390,14 +2398,21 @@
       // and Review) while the box is checked, and shown again with the
       // restored pledge when it is unchecked, so a value another device
       // changed is never restored over without a choice (#784).
-      edit("financial-cannot-give");
+      // The box sits above all it hides or shows, so only the window losing
+      // its place in the rebuild could move it; anchored, as "cannot
+      // participate" is, it stays where it is on screen (#3251, UI-R-011).
+      edit("financial-cannot-give", {anchor: "financial-cannot-give"});
     });
     // A disabled fieldset takes its controls out of validation, so hidden
     // pledge fields never block a Family that cannot contribute.
     const pledge = node("fieldset", null, group, {class: "financial-pledge", "data-unsent-when-disabled": ""});
     node("legend", "Your pledge", pledge, {class: "visually-hidden"});
     pledge.hidden = pledge.disabled = answers.financial.cannot_give;
-    // Inside the pledge fieldset, so it hides with the pledge it describes.
+    // Inside the pledge fieldset, so the giving history, its notices and the
+    // period hide with the pledge they support: while the box is checked the
+    // panel is only its heading and the box (#3276), and any choice above
+    // still to make. Review still says that the records changed.
+    financialSource(pledge);
     pledgePeriod(pledge);
     // A money field (#2192): a plain label whose unit only screen readers
     // hear, and a "$" before the field that they skip, so it is said once.
@@ -3281,24 +3296,41 @@
     navNote("");
     return true;
   }
-  function edit(target = null, {anchor = null} = {}) {
+  function edit(target = null, options = {}) {
+    // Draw the form again (rebuild()). An anchored rebuild holds the form
+    // taller than its content until it ends, so if it fails part way, drop
+    // that height and show the top, as an unanchored one would end up: the
+    // Family never faces a long blank page (#3251). The error still goes on.
+    try {
+      rebuild(target, options);
+    } catch (error) {
+      if (options.anchor) {
+        root.style.minHeight = "";
+        window.scrollTo(0, 0);
+      }
+      throw error;
+    }
+  }
+  function rebuild(target, {anchor = null}) {
+    // Called only by edit(), which cleans up if this fails part way.
     // ``anchor`` (an element id) keeps the page still around a control that
     // changed the form's shape (#384 L5). The rebuild below starts by
     // scrolling to the top (heading), and focusing the target afterwards
     // scrolls again wherever the browser likes, so on a phone the page
     // jumped. With an anchor, the rebuilt anchor is scrolled back to where
     // it was on screen and the target is focused without scrolling, all in
-    // this one task, so nothing moves between frames. The form also keeps at
-    // least its old height: when the change removes content below the
-    // anchor near the end of the page, a shorter page would cap the scroll
-    // and the anchor would still move. Once the anchor is back in place,
-    // the form keeps only the height the window's place needs, so a change
-    // that removed most of the page (a Member moved out, #3051) leaves no
-    // long blank page below it. That space lasts until the Family moves to
-    // another page (showPage).
+    // this one task, so nothing moves between frames. The form is also kept
+    // a window taller than it was meanwhile: when the change removes content
+    // below the anchor near the end of the page, a shorter page would cap the
+    // scroll and the anchor would still move. (Its old height alone falls
+    // short by its last child's bottom margin, which a minimum height takes
+    // in, #3251.) Once the anchor is back in place, the form keeps only the
+    // height the window's place needs, so a change that removed most of the
+    // page (a Member moved out, #3051) leaves no long blank page below it.
+    // That space lasts until the Family moves to another page (showPage).
     const anchored = anchor ? document.getElementById(anchor) : null;
     const anchorTop = anchored?.getBoundingClientRect().top;
-    const keptHeight = anchored ? root.offsetHeight + "px" : "";
+    const keptHeight = anchored ? root.offsetHeight + innerHeight + "px" : "";
     frame("welcome");
     root.style.minHeight = keptHeight;
     // The "last submitted" notice sits above the Family heading (below the
@@ -3508,8 +3540,15 @@
     // that the scroll position holds, so an anchored change never caps it,
     // and no more, so a change that removed most of the page leaves no
     // long blank page below the form. It lasts until the next page.
-    const rootTop = root.getBoundingClientRect().top + scrollY;
-    root.style.minHeight = Math.max(0, Math.ceil(scrollY + innerHeight - rootTop)) + "px";
+    //
+    // What sits below the form (the button row and spacing) fills part of
+    // the window too, so a page that fits the window gains no scroll. That
+    // is measured as the page's height past the form, so the caller first
+    // makes the form a window taller: a page shorter than the window would
+    // count the empty space below it as content.
+    const {top, bottom} = root.getBoundingClientRect();
+    const below = document.documentElement.scrollHeight - (bottom + scrollY);
+    root.style.minHeight = Math.max(0, Math.ceil(innerHeight - top - below)) + "px";
   }
   function localMemberId() {
     // A local UUID that starts with the time (version 7), so the added

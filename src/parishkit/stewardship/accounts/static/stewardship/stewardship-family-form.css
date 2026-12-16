@@ -319,9 +319,9 @@ label.limitation { margin-block: var(--s4); font-weight: 600; }
 
 /* ---- Financial, Review and Thank you (#2681) ---------------------------- */
 
-/* The pledge panel: its heading, the giving history and its notices, then
-   the pledge. */
-.fam-form .financial-panel > .notice { margin-block: var(--s3); }
+/* The pledge panel: its heading and the "cannot contribute" box, then the
+   part that box hides: the giving history and its notices, and the pledge. */
+.fam-form .financial-pledge > .notice { margin-block: var(--s3); }
 /* The share methods are a section of the pledge panel under a divider, not
    a box inside its box. The group keeps its whole border, transparent but
    for the divider, so the danger outline for no method chosen (the choice

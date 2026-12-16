@@ -16,8 +16,10 @@ from parishkit.stewardship.responses.financial_presentation import (
 
 from ..financial_factory import CAMPAIGN, configuration, cursor, record
 from ..test_financial_answers import CHECK, OTHER
+from .test_components import axe_violations
 from .test_family_ministry import begin, ministry_form
 from .test_family_response import expect, household, review, show, unseen
+from .waits import painted, same_place
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -613,16 +615,17 @@ def test_blank_pledge_asks_plainly_and_bad_input_shows_the_format(
     assert "$0.00" not in page.locator("main").inner_text()
 
 
-def test_financial_page_reads_history_checkbox_period_then_pledge(
+def test_financial_page_reads_checkbox_history_period_then_pledge(
     page, component_origin
 ):
-    """#295: history, the checkbox, one period sentence, then the pledge field."""
+    """#295, #3276: the checkbox, then all it hides: history, one period
+    sentence, then the pledge field."""
     begin(page, component_origin, financial_form(), None)
     section = show(page, page.locator("#financial-section"))
     text = section.inner_text()
     order = [
-        "As of ",
         "Because of financial limitations",
+        "As of ",
         "This pledge is for the stewardship period of January 1, 2055 – "
         "December 31, 2055. This form records your intention only. It does not "
         "take a payment or ask for bank or card details.",
@@ -632,6 +635,285 @@ def test_financial_page_reads_history_checkbox_period_then_pledge(
     assert positions == sorted(positions), text
     for gone in ("Upcoming stewardship period", "does not take effect", "began on"):
         assert gone not in text
-    # The period sentence belongs to the pledge, so it hides with it.
-    page.get_by_label("Because of financial limitations", exact=False).check()
-    expect(page.get_by_text("This pledge is for the stewardship period")).to_be_hidden()
+
+
+LIMITATION = (
+    "Because of financial limitations, I/we cannot contribute financially at this time."
+)
+HISTORY = "As of "
+UNAVAILABLE = "your giving history right now. You can still make your pledge."
+CHANGED = "Financial records or choices changed."
+PERIOD = "This pledge is for the stewardship period"
+
+
+def panel_words(page):
+    """The lines a sighted Family reads in the pledge panel (the legends for
+    screen readers only are left out)."""
+    panel = page.locator("#financial-section")
+    lines = [line.strip() for line in panel.inner_text().splitlines()]
+    return [line for line in lines if line and line != "Financial stewardship"]
+
+
+@pytest.mark.parametrize("opened", [False, True], ids=["ticked-here", "already-ticked"])
+@pytest.mark.parametrize(
+    ("records", "text"),
+    [
+        ("history", "<p>Please consider your gift.</p>" * 6),
+        ("partial", ""),
+        ("none", "<p>Please consider your gift.</p>" * 6),
+    ],
+    ids=["history", "partial-no-text", "none"],
+)
+@pytest.mark.parametrize("size", [(390, 844), (1366, 900)], ids=["phone", "laptop"])
+def test_cannot_contribute_leaves_only_the_heading_and_the_box(
+    page, component_origin, axe_source, size, records, text, opened
+):
+    """#3276: while the box is ticked, the panel is its heading and the box;
+    the giving history, its notices and the period hide with the pledge, from
+    screen readers too. The parish's text stays, and the box never moves."""
+    page.set_viewport_size({"width": size[0], "height": size[1]})
+    form = financial_form(available=records != "none")
+    form["content"]["financial"] = text
+    form["financial"]["refreshed"] = True
+    if records == "partial":
+        form["financial"]["pledge"]["available"] = False
+    shown = {
+        "history": [HISTORY, CHANGED, PERIOD],
+        "partial": [HISTORY, UNAVAILABLE, CHANGED, PERIOD],
+        "none": [UNAVAILABLE, CHANGED, PERIOD],
+    }[records]
+    if opened:
+        form["financial"]["answers"] = {
+            "annual_pledge": "",
+            "frequency": "",
+            "shares": {},
+            "cannot_give": True,
+        }
+    begin(page, component_origin, form, None)
+    box = show(page, page.locator("#financial-cannot-give"))
+    panel = page.locator("#financial-section")
+    parish = page.locator('[data-page="financial"] .content-block')
+
+    def check(ticked):
+        """The panel's words, on screen and for a screen reader."""
+        expect(box).to_be_checked(checked=ticked)
+        words, spoken = panel_words(page), panel.aria_snapshot()
+        if ticked:
+            assert words == ["Your 2055 pledge", LIMITATION]
+            for hidden in (HISTORY, UNAVAILABLE, CHANGED, PERIOD, "Annual pledge"):
+                assert hidden not in spoken, spoken
+        else:
+            joined = "\n".join(words)
+            places = [joined.index(part) for part in (LIMITATION, *shown)]
+            assert places == sorted(places), joined
+            assert all(part in spoken for part in shown), spoken
+            expect(page.get_by_label("Annual pledge in dollars")).to_be_visible()
+        # The parish's text is above the panel, whole, either way.
+        expect(parish).to_have_count(1 if text else 0)
+        if text:
+            expect(parish.locator("p")).to_have_count(6)
+            expect(parish.locator("p").last).to_be_visible()
+
+    check(opened)
+    if not opened:
+        page.get_by_label("Annual pledge in dollars").fill("1200")
+    for ticked in (not opened, opened):
+        painted(page)
+        place = box.bounding_box()
+        above = parish.bounding_box() if text else None
+        box.click()
+        check(ticked)
+        painted(page)
+        assert same_place(box.bounding_box(), place), ticked
+        if text:
+            assert same_place(parish.bounding_box(), above), ticked
+        expect(box).to_be_focused()
+        assert axe_violations(page, axe_source) == []
+    if not opened:
+        expect(page.get_by_label("Annual pledge in dollars")).to_have_value("1200")
+
+
+# Scroll the window so the "cannot contribute" box sits 80 px down the screen,
+# as far as the page allows; return how far the page is then scrolled.
+BOX_NEAR_TOP = """() => {
+  const box = document.getElementById("financial-cannot-give");
+  window.scrollBy(0, box.getBoundingClientRect().top - 80);
+  return window.scrollY;
+}"""
+
+
+@pytest.mark.parametrize(
+    ("text", "pledged"),
+    [("<p>Thank you for your generosity.</p>" * 30, True), ("", True), ("", False)],
+    ids=["long-text", "no-text", "page-end"],
+)
+def test_cannot_contribute_stays_where_it_is_ticked(
+    page, component_origin, text, pledged
+):
+    """#3251: on a scrolled phone page, ticking "cannot contribute" hides the
+    pledge, and unticking shows it again, without moving the box (UI-R-011).
+
+    The change rebuilds the form, and the window loses its place if the
+    rebuild is measured half done (as with Members on the form) or ends in a
+    shorter page. Without parish text or a pledge the page is short, so it is
+    scrolled to its very end, where getting any shorter would move the box.
+    """
+    page.set_viewport_size({"width": 390, "height": 844})
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    form = financial_form(census=True, ministry=True)
+    form["content"]["financial"] = text
+    begin(page, component_origin, form, None)
+    annual = show(page, page.get_by_label("Annual pledge in dollars"))
+    if pledged:
+        annual.fill("1200")
+        page.get_by_label("Pledge frequency").select_option("monthly")
+        page.get_by_label("I will send a check", exact=True).check()
+        page.get_by_label("I will share another way", exact=True).check()
+    box = page.locator("#financial-cannot-give")
+    for ticked in (True, False):
+        painted(page)
+        assert page.evaluate(BOX_NEAR_TOP) > 0, "the page is scrolled"
+        painted(page)
+        place = box.bounding_box()
+        box.click()
+        expect(box).to_be_checked(checked=ticked)
+        expect(annual).to_be_visible(visible=not ticked)
+        painted(page)
+        found = box.bounding_box()
+        assert same_place(found, place), (ticked, found, place)
+        expect(box).to_be_focused()
+    # Unticking brought the Family's pledge back.
+    expect(annual).to_have_value("1200" if pledged else "")
+    assert errors == []
+
+
+@pytest.mark.parametrize(
+    ("choice", "ticked"),
+    [("Use updated records: cannot contribute", True), ("Use my edit", False)],
+    ids=["updated-records", "my-edit"],
+)
+def test_choosing_which_pledge_to_keep_leaves_the_box_in_place(
+    page, component_origin, choice, ticked
+):
+    """#3251: settling "Choose which value to keep" on the same box holds it too.
+
+    Another device ticked "cannot contribute" while this tab changed the
+    pledge. The choice redraws the form like the box itself does, so the box
+    it is about must not jump on a scrolled phone page (UI-R-011).
+    """
+    page.set_viewport_size({"width": 390, "height": 844})
+    form = financial_form()
+    # Long text above the panel, so the page scrolls well past its top.
+    form["content"]["financial"] = "<p>Thank you for your generosity.</p>" * 30
+    form["financial"]["answers"] = {
+        "annual_pledge": "12.00",
+        "frequency": "annual",
+        "shares": {CHECK: ""},
+    }
+    fresh = deepcopy(form)
+    fresh["financial"]["answers"] = {
+        "annual_pledge": "",
+        "frequency": "",
+        "shares": {},
+        "cannot_give": True,
+    }
+    begin(
+        page,
+        component_origin,
+        form,
+        lambda route: route.fulfill(
+            status=409, json={"error": "review_required", "form": fresh}
+        ),
+    )
+    annual = show(page, page.get_by_label("Annual pledge in dollars"))
+    annual.fill("25.00")
+    final_submit(page)
+    box = show(page, page.locator("#financial-cannot-give"))
+    expect(box).to_be_disabled()
+    # Until it is settled the choice stays, under the box that another device
+    # ticked; the giving history and the pledge it hides are gone (#3276).
+    choose = page.locator('[data-conflict="financial.cannot_give"]')
+    expect(choose).to_be_visible()
+    history = page.get_by_text("you have contributed", exact=False)
+    expect(history).to_be_hidden()
+    expect(annual).to_be_hidden()
+    painted(page)
+    assert page.evaluate(BOX_NEAR_TOP) > 0, "the page is scrolled"
+    painted(page)
+    place = box.bounding_box()
+    page.get_by_role("radio", name=choice, exact=False).click()
+    # The settled choice leaves the page, and the box it was about takes over.
+    expect(choose).to_have_count(0)
+    expect(box).to_be_checked(checked=ticked)
+    expect(history).to_be_visible(visible=not ticked)
+    expect(box).to_be_focused()
+    painted(page)
+    found = box.bounding_box()
+    assert same_place(found, place), (found, place)
+
+
+# The form's kept height, where the window is, and how far it can scroll.
+ROOM = """() => ({
+  kept: document.getElementById("family-flow").style.minHeight,
+  scrolled: window.scrollY,
+  scrollable: document.documentElement.scrollHeight - window.innerHeight,
+})"""
+
+
+@pytest.mark.parametrize("size", [(390, 844), (1366, 900)], ids=["phone", "desktop"])
+def test_a_page_that_fits_the_window_gains_no_blank_scroll(
+    page, component_origin, size
+):
+    """#3251: the height kept for a still page counts what sits below the form.
+
+    Ticking the box at the top of a page that then fits the window must leave
+    nothing to scroll: the button row below the form takes its share.
+    """
+    page.set_viewport_size({"width": size[0], "height": size[1]})
+    form = financial_form()
+    form["content"]["financial"] = ""
+    begin(page, component_origin, form, None)
+    box = show(page, page.locator("#financial-cannot-give"))
+    page.evaluate("window.scrollTo(0, 0)")
+    painted(page)
+    # Dispatched, so the click itself cannot scroll the box into view.
+    box.dispatch_event("click")
+    expect(box).to_be_checked()
+    painted(page)
+    room = page.evaluate(ROOM)
+    assert room["scrolled"] == 0, room
+    assert room["scrollable"] <= 0, room
+
+
+def test_a_failed_redraw_leaves_no_tall_blank_page(page, component_origin):
+    """#3251: an error part way through an anchored redraw cleans up after it.
+
+    The form is held a window taller while it is redrawn. If that fails, the
+    Family must see the top of the page at its natural height, not a long
+    blank one, and the error is still reported.
+    """
+    page.set_viewport_size({"width": 390, "height": 844})
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    form = financial_form(census=True, ministry=True)
+    form["content"]["financial"] = "<p>Thank you for your generosity.</p>" * 30
+    begin(page, component_origin, form, None)
+    box = show(page, page.locator("#financial-cannot-give"))
+    painted(page)
+    assert page.evaluate(BOX_NEAR_TOP) > 0, "the page is scrolled"
+    # The pledge frequency is a select, so the redraw fails on that page.
+    page.evaluate(
+        """() => {
+          const create = document.createElement.bind(document);
+          document.createElement = (name, ...rest) => {
+            if (name === "select") throw new Error("forced redraw failure");
+            return create(name, ...rest);
+          };
+        }"""
+    )
+    box.click()
+    painted(page)
+    room = page.evaluate(ROOM)
+    assert (room["kept"], room["scrolled"]) == ("", 0), room
+    assert len(errors) == 1 and "forced redraw failure" in errors[0], errors
