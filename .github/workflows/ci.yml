@@ -749,9 +749,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # One job per shard of an engine's suite (#2490, #2531), each its own
-    # pytest process. The whole suite's test step, measured here in November
-    # and December 2026, per engine: WebKit 927-1122 s, Firefox about 805 s,
-    # Chromium 514-600 s; a shard is estimated at 6-8 minutes with setup.
+    # pytest process. The whole suite's test step, measured here in
+    # mid-December 2026, per engine: WebKit 860-1040 s, Firefox 930-1170 s
+    # (in halves, one reached the tests' limit on a slow runner, #3282),
+    # Chromium 610-700 s; a shard takes 5-8 minutes with setup.
     # WebKit's shards come first because WebKit holds the gate. Each `shard`
     # is I/N, as stewardship-browser-engine's are; a test checks that they
     # are whole (tests/test_ci_affected.py). A list of objects, not
@@ -764,14 +765,15 @@ jobs:
       # A limit on runner use: a dispatched run (which releases use) shares
       # the runner pool with Stewardship's jobs, so it starts at most 3 of
       # these at once; a pull request gets every shard at once.
-      max-parallel: ${{ github.event_name == 'pull_request' && 7 || 3 }}
+      max-parallel: ${{ github.event_name == 'pull_request' && 8 || 3 }}
       matrix:
         run:
           - {engine: webkit, shard: 1/3}
           - {engine: webkit, shard: 2/3}
           - {engine: webkit, shard: 3/3}
-          - {engine: firefox, shard: 1/2}
-          - {engine: firefox, shard: 2/2}
+          - {engine: firefox, shard: 1/3}
+          - {engine: firefox, shard: 2/3}
+          - {engine: firefox, shard: 3/3}
           - {engine: chromium, shard: 1/2}
           - {engine: chromium, shard: 2/2}
     # As stewardship-browser-engine: the image holds every engine and its
