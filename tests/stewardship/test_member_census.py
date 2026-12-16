@@ -187,10 +187,18 @@ def test_legacy_enum_can_only_be_retained_not_forged(name):
         validate(name, "Different", KnownValue(True, "Legacy"))
 
 
-@pytest.mark.parametrize("name", ["gender", "language", "first_name", "last_name"])
+@pytest.mark.parametrize("name", ["gender", "first_name", "last_name"])
 def test_missing_required_value_never_silently_becomes_unknown(name):
     with pytest.raises(InvalidMemberValue):
         validate(name, "")
+
+
+def test_a_blank_language_is_no_answer_or_clears_a_recorded_one():
+    """Optional since #3258: ParishSoft has none for most Members."""
+    assert not FIELDS["language"].required
+    assert validate("language", "") is None
+    assert validate("language", " ", KnownValue(True, None)) is None
+    assert validate("language", "", KnownValue(True, "French")) == ""
 
 
 @pytest.mark.parametrize("name", ["home_phone", "mobile_phone", "work_phone"])

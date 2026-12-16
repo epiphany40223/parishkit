@@ -19,7 +19,12 @@ from parishkit.stewardship.web.contracts import filters
 from .admin_editing import editable_configuration, error_response, principal
 from .authentication import runtime
 from .branding_context import branding_for
-from .content_forms import HISTORY_EMAIL_LABELS, PAGE_LABELS, sample_render
+from .content_forms import (
+    HISTORY_EMAIL_LABELS,
+    PAGE_LABELS,
+    counts_now,
+    sample_render,
+)
 from .integration_views import _checked
 from .limiting import LimiterUnavailable
 from .runtime_models import ConfigurationActivation
@@ -32,8 +37,9 @@ def retained_content(service, campaign_id, revision_id=None):
     (the campaign's retained configuration version), ``entries`` (each
     retained page and email: ``id``, ``kind``, ``slot``, the page's
     ``label`` and ``subject``, in the page's order), ``selected`` (the
-    chosen revision's record, or None) and ``sample`` (its fictional sample
-    render, or None). The page reads through it (``pk-admin content
+    chosen revision's record, or None), ``sample`` (its fictional sample
+    render, or None) and ``counts_now`` (whether the sample shows the count of
+    Families responded now, #3261). The page reads through it (``pk-admin content
     history`` did too, until #2780 retired it). An unknown, purged or unretained
     campaign, or an unknown revision, raises ``LookupError``.
     """
@@ -81,10 +87,12 @@ def retained_content(service, campaign_id, revision_id=None):
     selected = next((row for row in records if row["id"] == str(revision_id)), None)
     if revision_id is not None and selected is None:
         raise LookupError("Retained content revision is unavailable.")
+    # Drawn on the page only, so its Family values are marked (#3227 D19).
     sample = sample_render(
         selected["values"] if selected else None,
         parish=document_parish({"sections": sections}),
         campaign=campaign.active_configuration.values,
+        mark=True,
     )
     return {
         "campaign": campaign,
@@ -92,6 +100,7 @@ def retained_content(service, campaign_id, revision_id=None):
         "entries": entries,
         "selected": selected,
         "sample": sample,
+        "counts_now": counts_now(selected["values"] if selected else None),
     }
 
 

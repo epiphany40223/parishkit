@@ -22,7 +22,7 @@ from django.http import QueryDict
 from .campaigns.recurrence import RULE_ERRORS, canonical_rule, expand
 
 # The window's members. The overlap acknowledgement was retired (#2293):
-# a commitment period must start after the campaign ends. As with
+# a commitment period may overlap the campaign (#3256). As with
 # ``weekday`` (#2102), a document may still carry it (true, false or null),
 # so a script written for the old member keeps working; it is ignored.
 WINDOW_FIELDS = ("timezone", "start_date", "end_date")

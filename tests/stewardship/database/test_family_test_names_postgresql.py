@@ -102,9 +102,9 @@ def test_a_retained_export_renders_and_downloads_from_its_page(
 ):
     """The worker renders the CSV; the status page offers it for download.
 
-    The status page's trail runs through Send to chosen Families for the
-    email, so its crumb is the way back and no "Return to" repeats it
-    (#1345).
+    The status page's trail runs through Try this email as real Families
+    (Send to chosen Families before #3227) for the email, so its crumb is
+    the way back and no "Return to" repeats it (#1345).
     """
     _, _, row = paired(auth_service)
     made = retained(family_test, row.principal_id, [(1, "Example"), (999999, "")])
@@ -114,7 +114,8 @@ def test_a_retained_export_renders_and_downloads_from_its_page(
         status, body = read(browser, reverse("admin:report_export", args=[made.pk]))
     assert status.status_code == 200
     families = reverse("admin:campaign_mail_families", args=[revision(family_test)])
-    assert f'<li><a href="{families}">Send to chosen Families</a></li>'.encode() in body
+    crumb = f'<li><a href="{families}">Try this email as real Families</a></li>'
+    assert crumb.encode() in body
     assert b"Return to " not in body
     download = reverse("admin:report_export_download", args=[made.pk])
     with restricted_download_pool(settings):

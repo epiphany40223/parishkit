@@ -262,7 +262,7 @@ def test_refusals_answer_inside_the_region(page, component_origin):
     ).nth(1)
     before = (_top(resend), _top(assume))
     resend.click()
-    alert = region.locator('p[role="alert"][data-restore-refused="signed_out"]')
+    alert = region.locator('[role="alert"][data-restore-refused="signed_out"]')
     expect(alert).to_contain_text("Your sign-in has ended")
     expect(alert).to_contain_text("Nothing was changed.")
     expect(alert.get_by_role("link", name="Sign in again")).to_be_visible()

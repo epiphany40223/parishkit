@@ -76,6 +76,9 @@ def test_page_content_apply_sanitizes_samples_and_replays(auth_service, google):
         ),
     )
     assert b"Hi Sample<" in response.content and b"steal()" not in response.content
+    # The review says once what its highlighted sample values are (#3227 D19).
+    assert response.content.count(b'class="help content-sample-legend"') == 1
+    assert b"text is filled in for each Family; here it shows" in response.content
     proposal = token(response)
     accepted = post(browser, path, {"action": "confirm", "preview": proposal})
     apply(store, accepted)

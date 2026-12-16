@@ -857,15 +857,60 @@ CI pin tests updated.
       (at most 256 MiB, which the disk check counts); and a missing
       `/usr/local/lib` passes the trust walk, but `make_dir(LIB_DIR)`
       then fails (`FileNotFoundError`), in words of its own.
-  - [ ] 7.2e **Verification and pulls**; 7.2f **Host files and the dry
-    run**, each stacked on the one before. 7.2e runs cosign by its path
-    in `LIB_DIR`, already checked in this run (R-OTH-5), with its `HOME`
-    under the working directory; the fake cosign program arrives there.
-    In 7.2e and 7.2f every directory made under the working
-    directory (cosign's `HOME`, the extraction's) stays root's own,
-    0700: `Durable.remove_tree_at`'s accepted `rmdir` residual rests on
-    it. In 7.2e the Caddy reference is compared exactly, its tag
-    included.
+  - [x] 7.2e **cosign's calls** (planned as about 996, a cap of about
+    1,345; about 1,155 changed lines as built; needs 7.2d2; no flow
+    calls them yet): `Call.quiet`, standard output to `/dev/null` as the
+    release workflow's `> /dev/null` (an SBOM attestation's output can
+    pass R-PROC-22's bound), and `Call.program_fd`, a program run
+    through a descriptor the tool holds (`/proc/self/fd/3`), so cosign
+    runs as the file the run checked (N-1), cosign alone
+    (`supervise.HELD_PROGRAMS`); in `release`, the workflow's signer and
+    issuer, `identity` and `verify_calls`, the three checks held to the
+    workflow's own text; `paths.COSIGN_HOME`; the fake cosign. R-OTH-5,
+    R-PROC-22, R-LCK-11. Tiers L, S, P (three nodes: P1, a quiet call's
+    file holds its standard error alone; P2, a held descriptor's file
+    runs though its name was replaced; P3, one held at 3 already runs
+    through it, left open).
+  - [ ] 7.2e2 **Verification** (planned as about 920, a cap of about
+    1,242; needs 7.2e): cosign's `HOME` made under the working
+    directory, cosign opened as the file this run checked (R-OTH-5)
+    and held open while the three checks run through it, unheld,
+    before any pull, each failure in words. Every directory under the
+    working directory is root's and writable by root alone, and the
+    working directory itself is 0700: 7.2c2's accepted `rmdir` residual
+    in `Durable.remove_tree_at` rests on that. cosign's `HOME` (0700)
+    and the directories cosign makes in it with `MkdirAll` (0755)
+    satisfy it, as will 7.2f's extraction's. Tiers L, S. From 7.2e's
+    independent review (N-1 to N-3, N-5):
+    - [ ] `home` is root's and 0700 before the first check.
+    - [ ] The checks run through `Host.run` (so `oneoff.check`),
+      unheld, in order, before any pull.
+    - [ ] The identity is `identity()` of the installer's own version.
+    - [ ] Exactly the descriptor `opened_cosign` checked is passed (one
+      place holds it, `Installer.cosign_fd`, set by `opened_cosign`
+      alone), with the test that swaps cosign's name after that open.
+    - [ ] The descriptor is closed on every cleanup path.
+    - [ ] A descriptor below 3 (a tool started with 0, 1 or 2 closed),
+      which `Call` refuses, is copied above 2 (`F_DUPFD_CLOEXEC`) or
+      refused in words.
+    - [ ] `quiet`, `HOME` and `program_fd` are pinned in `acquired()`:
+      the fake cosign's scripted ends skip its own checks of them.
+    - [ ] The words for a failed exec name cosign's path, not
+      `/proc/self/fd/3`, which the system's error names.
+    - [ ] Before quiet calls rely on `/dev/null`, preflight checks it
+      is a character device: a regular file there would grow by the
+      SBOM's size on every run. That is older than 7.2e and needs root,
+      or a broken host, to arise.
+  - [ ] 7.2e3 **Pulls** (planned as about 1,160, a cap of about 1,350
+    with its trims; needs 7.2e2): the fake Podman's `pull` and `image
+    inspect`; Sync's image and its Caddy pulled by digest if absent,
+    each inspected once and read strictly as JSON, the architecture
+    and the version and Caddy labels checked, the Caddy reference
+    compared exactly, its tag included. R-OTH-6, R-OTH-7. Tiers L, S,
+    and two assertions in the Podman fact (CI only).
+  - [ ] 7.2f **Host files and the dry run** (needs 7.2e3). Every
+    directory under the working directory stays root's and writable by
+    root alone, as in 7.2e2.
 - [ ] 7.3 **Host changes** (about 1,400; needs 7.2): swapfile and `fstab`,
   `multipathd`, the account, the keyring and `create-key`, host files,
   the pending list's use, `sync.yaml`, units no longer shipped.
@@ -905,7 +950,8 @@ CI pin tests updated.
   The snapshot's `.new` copy, its `.for` file and the swap marker, which
   only an upgrade or rollback makes, join `state.NEVER_FIRST` (R-REF-2).
   It writes `state.json`'s `cosign` field (`version`, `path`, `sha256`)
-  from `release`'s constants (7.2d2), as the bash did.
+  from `release`'s constants (7.2d2), as the bash did, its `sha256` the
+  hash of the descriptor 7.2e2 checked.
   Tier L.
 - [ ] 7.5 **A change, part 2** (about 1,300; needs 7.4): the start through
   systemd's jobs (`--no-block` start and stop, and the polling against
@@ -964,7 +1010,25 @@ CI pin tests updated.
   (7.2d2): its release's URL redirects to GitHub's asset host, within
   `--max-redirs 5`; the asset is 147,143,814 bytes, under the 256 MiB
   bound; it hashes to the amd64 pin; and it runs from
-  `/usr/local/lib/parishkit-sync`.
+  `/usr/local/lib/parishkit-sync`. And the checks and pulls (7.2e to
+  7.2e3): the three cosign calls pass on a real release with `HOME`
+  under the working directory, standard output dropped, through
+  `/proc/self/fd/3`; cosign ends with status 1 for another identity,
+  in its standard-error form; the size of the SBOM attestation's
+  output is recorded from the first Sync release (none is published
+  yet), against R-PROC-22's bound; `podman pull --quiet` ends with 0,
+  and with 125 for an unknown digest; and Caddy's `tag@digest` pull is
+  inspected as amd64. It records the modes cosign gives what it makes
+  under `HOME`: 7.2-Q6 claims them writable by root alone, though
+  7.2c2's `rmdir` residual rests only on the working directory's 0700.
+  `verify_calls` takes no rehearsal's identity or image: `IDENTITY`
+  refuses one not of a `sync-v` tag and `SYNC_IMAGE` the rehearsal's
+  repository, and the test-stamped build's key verification must not
+  widen either (R-OTH-21). So 8.1 proves verification by running the
+  installer against the first published `sync-v` release, its real
+  identity and image through the real cosign on the real host, and the
+  refusal by running the same argument list by hand with one character
+  of the identity's tag changed, which must end with status 1.
   R-REF-8, R-LCK-15, R-OTH-15, R-OTH-3 (the test's own scrubbing), R-OTH-21
   (the split of the builds). Tiers L, E.
 - [ ] 8.2 **Remaining phases** (about 1,300; needs 8.1): an upgrade and a
@@ -1014,9 +1078,10 @@ CI pin tests updated.
   guide says what to do when the check fails (`sudo rm -f` the fresh
   copy, as the refusal says).
 
-That is thirty-five pull requests after the design: 5.1a to 5.1c, 5.2
+That is thirty-seven pull requests after the design: 5.1a to 5.1c, 5.2
 to 5.6, 6.1 and 6.2, 7.1a to 7.1e (7.1d and 7.1e in three each), 7.2 in
-seven (7.2b, 7.2c, 7.2c2, 7.2d, 7.2d2, 7.2e, 7.2f) and its `ci.yml` pull request
+nine (7.2b, 7.2c, 7.2c2, 7.2d, 7.2d2, 7.2e, 7.2e2, 7.2e3, 7.2f) and its
+`ci.yml` pull request
 ([#2961](https://github.com/epiphany40223/parishkit/pull/2961)), 7.3 to
 7.6, 8.1 and 8.2, 9.1 and 10.1.
 

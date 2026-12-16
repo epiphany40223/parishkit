@@ -27,7 +27,7 @@
 {% url 'admin:system_health' as apply_url %}{% reviewapply id="debug-allow-review-apply" url=apply_url action="debug_allow_confirm" confirm="privileged" %}<input type="hidden" name="key" value="{{ preview.key }}" data-review-preview>{% endreviewapply %}
 </div>{% endwith %}
 {% elif debug_off.allowed %}<p hidden data-pk-outcome="saved">{% translate "Debug logging allowed again." %}</p>{% include 'stewardship/system-health-debug-off.html' %}
-{% else %}<div data-review-refusal>{% if debug_off.refused == "signed_out" %}{% translate "Nothing was changed." as signed_out_outcome %}{% include 'stewardship/components/signed-out-refusal.html' with marker="debug-allow-refused" outcome=signed_out_outcome %}
+{% else %}<div data-review-refusal>{% if debug_off.refused == "signed_out" %}{% translate "Nothing was changed." as signed_out_outcome %}{% include 'stewardship/components/signed-out-refusal.html' with marker="debug-allow-refused" outcome=signed_out_outcome in_dialog=True %}
 {% elif debug_off.refused == "busy" %}<p data-debug-allow-refused="busy">{% translate "The debug-off switch is no longer set, so nothing was changed. The Debug logging details show who cleared it and when." %}</p>
 {% elif debug_off.refused == "production" %}<p data-debug-allow-refused="production">{% translate "In Production only the server operator can clear the debug-off switch, offline, with pk-stewardship debug-off-clear. Nothing was changed." %}</p>
 {% elif debug_off.refused == "denied" %}<p data-debug-allow-refused="denied">{% translate "The server refused to allow debug logging again, so nothing was changed. System logs record why; ask the server operator to check the database grants." %}</p>

@@ -9,7 +9,8 @@
   const csrf = cancel.querySelector('[name="csrfmiddlewaretoken"]').value;
   // The page's own Cancel and sign out button, below the flow. While an
   // editing page shows, the button row carries Cancel in its middle slot
-  // instead (cancelSlot), so this one is hidden then (#1933).
+  // instead (cancelSlot), so this one is hidden then (#1933). Review shows
+  // it as a quiet link at the end of its content (#3087).
   const cancelButton = cancel.querySelector("button");
   // The button row's home: main's last child, after the flow, so the row
   // stays along the bottom of the screen on every page (#2063,
@@ -67,6 +68,11 @@
   // brings the date back. Never sent: only the confirming button makes a
   // request.
   const householdPending = new Map(), deathDates = new Map();
+  // The languages, by the field's path, whose drop-down is on Another
+  // language with nothing typed yet (#3258). The answer is then "", as it
+  // is for Not given, so a rebuilt form needs this to draw it the same and
+  // Next still stops on it. Never sent.
+  const languageTyping = new Set();
   // The Member whose household answer was just confirmed, so its redrawn
   // line is announced, and how long after the redraw (a live region drawn
   // already filled is silent).
@@ -321,8 +327,13 @@
   function canonical(value, name) {
     if (value === undefined) return "missing";
     if (value === null || typeof value === "boolean" || typeof value === "number") return JSON.stringify(value);
-    if (typeof value === "object") return JSON.stringify(Object.keys(value).sort().map(
-      (key) => [key, canonical(value[key], key)]));
+    if (typeof value === "object") {
+      // An address compares without regard to case, as the server does, so
+      // retyping one in other capitals is no change (#3257).
+      const fold = "postal_code" in value && "line1" in value;
+      return JSON.stringify(Object.keys(value).sort().map(
+        (key) => [key, fold ? canonical(value[key], key).toLowerCase() : canonical(value[key], key)]));
+    }
     const result = value.normalize("NFC").trim();
     if (name === "annual_pledge") return String(moneyCents(result) ?? result);
     if (name.endsWith("_phone")) return JSON.stringify(phoneKey(result) || ["opaque", result]);
@@ -359,6 +370,7 @@
     moreOpen.clear();
     householdPending.clear();
     deathDates.clear();
+    languageTyping.clear();
     cards.clear();
     renames.clear();
     // The expired screen empties the form without heading(); drop any height
@@ -573,7 +585,9 @@
     // facts did not change meanwhile: it confirmed other ones. For the
     // census card those are the Member's parish values; for the Ministry
     // card (#2998), the Member's Ministries (ministryRecord).
-    if (!preserve) { cardChoices.clear(); moreOpen.clear(); householdPending.clear(); deathDates.clear(); }
+    if (!preserve) {
+      cardChoices.clear(); moreOpen.clear(); householdPending.clear(); deathDates.clear(); languageTyping.clear();
+    }
     cardChoices.forEach((choice, key) => {
       const ministry = /^(.+)-ministry$/.exec(key);
       if (choice === "ok" && (ministry ?
@@ -792,13 +806,14 @@
   function familySummary(parent) {
     // The Family name is every page's heading, so this panel only carries the
     // parish record details the census shows; without them there is no panel.
-    // Family information only: Review lists the same two facts in its Family
-    // census panel (#2681).
+    // Family information only: Review lists the same facts in its Family
+    // census panel (#2681). The registration date shows only when there is
+    // one: no ParishSoft read ParishKit makes returns it (#3260).
     if (!form.household) return;
     const panel = node("div", null, parent, {class: "panel family-summary"});
     node("p", "Envelope number: " + (form.family.envelopeNumber ?? "Not available"), panel);
-    node("p", "Registration date: " + (form.family.registration_date ?
-      calendarDate(form.family.registration_date) : "Not available"), panel);
+    const registered = form.family.registration_date;
+    if (registered) node("p", "Registration date: " + calendarDate(registered), panel);
   }
   function submittedBanner(parent) {
     // A returning Family learns when they last submitted and that submitting
@@ -1181,6 +1196,9 @@
             requests[terminal[1]] = structuredClone(value);
           } else if (value === undefined) delete answers.proposed_members[proposed[1]];
           else answers.proposed_members[proposed[1]] = structuredClone(value);
+          // The updated response's blank language is Not given, not this
+          // tab's Another language still to be typed.
+          if (proposed && index) languageTyping.delete(path + ".language");
           conflict.choice = index;
           edit();
         });
@@ -1592,11 +1610,12 @@
       // which shows "Which language?" directly under it (appearing below the
       // control, it moves nothing above). The answer stays the text box's
       // value (member-<id>-language); it is turned off and hidden, holding
-      // the chosen language, unless Another language is chosen.
+      // the chosen language, unless Another language is chosen. The language
+      // is optional (#3258): its blank choice uses the card's words for one.
       node("label", labelText, group, {for: id + "-choice"});
       language = node("select", null, group, {id: id + "-choice",
         "aria-describedby": id + "-choice-inline-error " + id + "-status"});
-      [["", "Choose an option"], ["English", "English"], ["Spanish", "Spanish"], ["other", "Another language"]].forEach(
+      [["", "Not given"], ["English", "English"], ["Spanish", "Spanish"], ["other", "Another language"]].forEach(
         ([value, label]) => node("option", label, language, {value}));
       language.required = definition.required;
       language.disabled = conflicts.has(path);
@@ -1630,7 +1649,7 @@
     // shares the drop-down's), so the line keeps room for every message and
     // status the field can show, and neither coming nor going moves anything.
     const line = errorLine(parent, id + "-inline-error", Object.values(fieldMessages({...definition,
-      required: definition.required || definition.kind === "date"}))).parentElement;
+      required: definition.required || definition.kind === "date" || Boolean(language)}))).parentElement;
     statusLine ||= line;
     const status = node("p", "", statusLine, {id: id + "-status", class: "muted family-status"});
     reserveError(statusLine, [definition.conflict ? AWAITING : "",
@@ -1658,7 +1677,7 @@
         validateField(input, {...definition, required: !unknown.checked});
       });
     }
-    // The language drop-down's own check: a choice is required.
+    // The language drop-down's own check, which also clears a refusal.
     const choiceDefinition = {...definition, choices: ["English"]};
     const validateChoice = () => validateField(language, choiceDefinition);
     if (language) {
@@ -1675,10 +1694,10 @@
       });
     }
     function languageState() {
-      // "Which language?" shows, and is asked, only for Another language.
+      // "Which language?" shows, and is required, only for Another language.
       other.hidden = language.value !== "other";
       input.disabled = language.value !== "other";
-      input.required = definition.required && !input.disabled;
+      input.required = !input.disabled;
     }
     function unknownState() {
       // A ticked Unknown greys the empty birth-date field (disabled, so it
@@ -1693,10 +1712,18 @@
         input.value = unknown.checked ? "" : value;
       } else input.value = definition.kind === "phone" ? Phone.format(value) : value;
       if (language) {
-        language.value = ["", "English", "Spanish"].includes(value) ? value : "other";
+        // Outer spaces never count, so a record of only spaces is Not given.
+        // A blank is Another language while its text is still to be typed.
+        const text = value.trim();
+        language.value = ["English", "Spanish"].includes(text) || (!text && !languageTyping.has(path)) ?
+          text : "other";
         languageState();
       }
     }
+    // A competing choice's "my edit" may be that unfinished language; kept
+    // with the choice, so going to the other value and back restores it.
+    const competing = language ? conflicts.get(path) : null;
+    if (competing) competing.typing ??= languageTyping.has(path);
     setValue(memberValues(member)[definition.name]);
     function update() {
       // A reformatted but unchanged phone keeps the parish record's exact
@@ -1708,6 +1735,8 @@
         definition.kind === "phone" && original !== undefined && Phone.same(input.value, original) ?
           original : input.value;
       memberValues(member)[definition.name] = value;
+      if (language?.value === "other" && !value.trim()) languageTyping.add(path);
+      else if (language) languageTyping.delete(path);
       if (["first_name", "last_name"].includes(definition.name)) {
         retitle("member-" + member.id, memberName(member, index));
         renames.get(member.id)?.();
@@ -1737,10 +1766,14 @@
     if (language) fields.push(validateChoice);
     fields.push(validate);
     conflictChoice(path, input, group, (value) => {
+      if (competing?.typing && !value.trim()) languageTyping.add(path);
       setValue(value);
       if (unknown) unknown.disabled = false;
       if (language) language.disabled = false;
     });
+    // The error that choosing Another language showed is drawn again, so the
+    // Member's card never says "Marked correct" over it.
+    if (languageTyping.has(path) && !input.disabled) validate();
   }
   function ministryChoices(member) {
     const group = member.proposed ? "proposed_members" : "members";
@@ -2690,6 +2723,9 @@
       output.textContent = definition.conflict ? "Your requested change is awaiting parish review." :
         changed ? "" : !definition.available ? "Not available in parish records." : "";
       if (changed && !definition.conflict) updated(output);
+      // ParishSoft's address lacks a part the form needs, or may not be in
+      // the United States, so its country is the Family's to choose (#3257).
+      else if (definition.incomplete && !definition.conflict) output.textContent = "Please complete this address.";
     }
     function stopMailingCopy(restore = answers.family.mailing_same_as_home) {
       // Restore before applying a newly selected conflict value. The abandoned
@@ -3354,7 +3390,7 @@
     node("p", null, nav, {class: "notice notice-danger family-nav-error", role: "alert",
       id: "family-nav-error", "data-nav-error": "", hidden: ""});
     // One three-slot row on every page (#1933): Back left, the action
-    // (Cancel and sign out here, Submit on Review) centered, Next right.
+    // (Cancel and sign out) centered, Next right (Submit on Review, #3087).
     // Each button names its slot and stewardship-family-form.css places it
     // there, so a hidden Back or Next leaves its slot empty and nothing else
     // moves.
@@ -3589,13 +3625,13 @@
       node("p", "Because of physical limitations, I/we cannot attend Mass or prayer services at this time.", welcome, {class: "changed"});
     }
     if (form.household) {
-      // The parish record's envelope number and registration date lead the
-      // Family's facts, rather than a panel of their own without a heading.
+      // The parish record's envelope number and any registration date lead
+      // the Family's facts, rather than a panel of their own without a heading.
       const household = reviewPanel("Family census", "household-section");
       const householdList = node("dl", null, household);
       fact(householdList, "Envelope number", String(form.family.envelopeNumber ?? "Not available"));
-      fact(householdList, "Registration date", form.family.registration_date ?
-        calendarDate(form.family.registration_date) : "Not available");
+      const registered = form.family.registration_date;
+      if (registered) fact(householdList, "Registration date", calendarDate(registered));
       form.household.fields.forEach((definition) => {
         const value = answers.family[definition.name];
         // While "same as home" is checked, the mailing address is a copy of
@@ -3636,17 +3672,22 @@
     // The same sticky bar as the editing pages, so Submit stays in reach,
     // in the same place at the end of main (#2063); its Submit button joins
     // the confirmation form by id.
-    const bar = node("div", null, actions, {class: "actions family-nav"});
-    // The same three slots as the editing pages (#1933): Back to edit left,
-    // Submit centered, the Next slot empty. Cancel and sign out shows below
-    // the flow again, as the page's own button.
+    const bar = node("div", null, actions, {class: "actions family-nav family-nav-review"});
+    // The editing pages' slots (#1933): Back to edit left, the middle empty,
+    // and Submit at the right, where Next was on every page before (#3087,
+    // UI-R-040). Cancel and sign out shows below the flow again, as the
+    // page's own button, but as a quiet link at the end of the content, so
+    // Submit is the one emphasized action and nothing outlined sits above
+    // the row. It is still its form's submit button (a POST with the CSRF
+    // token), only drawn quietly.
     cancelButton.hidden = false;
+    quietCancel(true);
     const back = navButton("Back", " to edit", bar, {type: "button", class: "button-secondary",
       "data-nav-slot": "back"}, "left");
     back.addEventListener("click", () => { edit(); pushPage({familyPage: currentPage}, ""); });
     // Submit is Review's one filled, primary button (#2648).
     const submit = navButton("Submit", submitRest, bar, {type: "submit", form: confirmation.id,
-      class: "btn btn-primary", "data-nav-slot": "action"});
+      class: "btn btn-primary", "data-nav-slot": "next"});
     confirmation.addEventListener("submit", async (event) => {
       event.preventDefault();
       if (busy || !confirmation.reportValidity()) return;
@@ -3737,7 +3778,8 @@
   const entry = document.getElementById("family-entry");
   function quietCancel(quiet) {
     // On the load-failure and maintenance screens Cancel and sign out is a
-    // quiet link under Try again, the one emphasized action (#3086).
+    // quiet link under Try again, the one emphasized action (#3086); on
+    // Review, under the content, with Submit the one emphasized (#3087).
     cancelButton.classList.toggle("btn-quiet", quiet);
     cancel.classList.toggle("family-cancel-quiet", quiet);
   }

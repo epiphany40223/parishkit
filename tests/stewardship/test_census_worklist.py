@@ -38,12 +38,13 @@ from parishkit.stewardship.responses.comparison import ADDRESS_COMPONENTS
 from parishkit.stewardship.responses.refresh_checks import CheckState
 from parishkit.stewardship.web.review_worklist import (
     BODIES,
+    IGNORE_SEEN,
     INCORRECT_BODIES,
     WORDS,
 )
 from parishkit.stewardship.web.tables import paginate
 
-from .census_factory import SUBMITTED, row
+from .census_factory import SUBMITTED, address, row
 
 
 @pytest.fixture(autouse=True)
@@ -60,7 +61,7 @@ ADMINISTRATOR = frozenset({"staff", "administrator"})
 
 def shaped(**values):
     """One shaped census row, with the worklist's query columns."""
-    return shape(row(reopened=False) | values)
+    return shape(row(**{"reopened": False} | values))
 
 
 def page(rows, *, stage="all", roles=STAFF, mutable=True, replacements=None, **extra):
@@ -259,6 +260,38 @@ def test_a_conflict_with_an_unknown_parishsoft_value_waits():
     worklist, _ = page(rows, stage="conflict")
     assert icons(worklist, 0) == [("accept", False), ("edit", False), ("ignore", False)]
     assert icons(worklist, 1) == [("ignore", False)]
+
+
+@pytest.mark.parametrize(
+    ("values", "shown"),
+    [
+        ({"field": "home_address", "current_available": True}, True),
+        # ParishSoft has no address record: the form shows the Family's own.
+        ({"field": "home_address", "current_available": False}, False),
+        ({"field": "mailing_address", "current_available": False}, False),
+    ],
+    ids=["read", "no record", "mailing"],
+)
+def test_ignoring_a_home_address_says_what_the_family_will_see(values, shown):
+    """The Ignore dialog promises ParishSoft's address only where the form
+    shows it (#3257)."""
+    worklist, _html = page(
+        [
+            shaped(
+                entity_kind="family",
+                handling="manual",
+                current_value=address(country="")
+                if values["current_available"]
+                else None,
+                submitted_value=address(line1="9 Elm St"),
+                **values,
+            )
+        ]
+    )
+    (ignore,) = [
+        icon for icon in worklist.rows[0]["icons"] if icon["action"] == "ignore"
+    ]
+    assert ignore["body"].endswith(IGNORE_SEEN) is shown
 
 
 def test_decisions_in_force_show_on_the_icons_and_the_last_decision():

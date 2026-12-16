@@ -147,3 +147,30 @@ def test_kept_check_is_out_of_date_once_anything_it_checked_changes(monkeypatch)
         request, "c", "a", inputs, True, "https://old.example.org", "test"
     )
     assert go_live_check.kept_check(request, "c", "a", inputs) is None
+
+
+def test_the_missing_test_names_the_sample_test(monkeypatch):
+    """Check's line for a missing test names the sample test, which alone
+    counts, so a campaign leader does not send real Families' emails for it
+    instead, and each email's link is "Test “…”" (#3227 D14, #3226)."""
+    from parishkit.stewardship.accounts import go_live_views
+
+    revision = UUID(int=3227)
+    monkeypatch.setattr(
+        go_live_views,
+        "_family_emails",
+        lambda preview: [(revision, "Your 2027 stewardship response")],
+    )
+    (line,) = go_live_views._problems(
+        SimpleNamespace(problems=("family_test_mail_required",))
+    )
+    text = str(line["text"])
+    assert text.startswith("Send a sample test of an invitation or reminder, after")
+    assert "Only the sample test counts" in text and "real Families" in text
+    assert "selected Family" not in text
+    assert line["links"] == [
+        (
+            reverse("admin:campaign_mail", args=[revision]),
+            "Test “Your 2027 stewardship response”",
+        )
+    ]

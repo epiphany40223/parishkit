@@ -223,6 +223,64 @@ def test_the_panel_reads_a_topic_alone_and_renews_no_sign_in(auth_service, googl
     assert json.loads(refused.content) == {"error": "signed_out"}
 
 
+def test_the_panel_greys_out_a_page_the_menu_greys_out_now(auth_service, google):
+    """Navigation rule 6 in the help panel too (#3202): its read draws the
+    viewer's chrome, so a topic's link to Share options, which this draft's
+    menu greys out, is the greyed-out control with the menu's reason, as on
+    the topic's own page. The read stays passive: no cookie, nothing written
+    to the session's row, and no audit event."""
+    browser = sign_in(auth_service, google, "administrator")
+    share = reverse("admin:share_settings")
+    home = browser.get("/admin/", **HTML).content.decode()
+    session = PortalSession.objects.values().get()
+    audited = AuditEvent.objects.count()
+    answer = browser.get(f"{CENTRE}before-the-campaign/", **PANEL_READ)
+    assert answer.status_code == 200
+    assert answer["X-ParishKit-Region"] == "help"
+    assert answer["Cache-Control"] == "no-store"
+    assert not answer.cookies
+    assert PortalSession.objects.values().get() == session
+    assert AuditEvent.objects.count() == audited
+    body = answer.content.decode()
+    assert f'href="{share}"' not in body
+    control = re.search(
+        r'<a class="disabled-control-link" role="link" aria-disabled="true"'
+        r' tabindex="0"'
+        r' aria-describedby="(help-before-the-campaign-link-share-settings-\d+-tip)"'
+        r' data-menu-tip>Share options</a><span class="admin-tip" id="\1"'
+        r' role="tooltip">([^<]+)</span>',
+        body,
+    )
+    assert control and control[2] in home
+    assert f'href="{reverse("admin:parish_settings")}"' in body
+    # No page round it: the chrome is read, never drawn.
+    assert body.lstrip().startswith("<h3>") and "<nav" not in body
+
+
+def test_the_panel_read_skips_the_menus_open_counts(auth_service, google, monkeypatch):
+    """The topic shows no count, so the panel's read (#3202) does not run
+    the menu's open-item statement, which every page load would pay again
+    while Help stays open; the full Help page and the menu keep theirs."""
+    from parishkit.stewardship.accounts import admin_context
+
+    reads = []
+    real = admin_context._read_open_counts
+
+    def spy(*args, **kwargs):
+        """The statement's reads, counted."""
+        reads.append(args)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(admin_context, "_read_open_counts", spy)
+    browser = sign_in(auth_service, google, "administrator")
+    browser.get("/admin/", **HTML)
+    assert len(reads) == 1
+    browser.get(f"{CENTRE}before-the-campaign/", **PANEL_READ)
+    assert len(reads) == 1
+    browser.get(f"{CENTRE}before-the-campaign/", **HTML)
+    assert len(reads) == 2
+
+
 @pytest.mark.parametrize("role", ["administrator", "staff"])
 def test_home_has_a_help_control_and_no_about_panel(auth_service, google, role):
     """An Administrator's Home has no About panel, and Staff's My review work

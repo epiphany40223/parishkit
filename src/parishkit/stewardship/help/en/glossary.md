@@ -13,8 +13,8 @@ What ParishSoft held when the Family answered.
 
 ## Commitment period {#commitment-period}
 
-The year Families pledge for, and join or leave Ministries for. It starts
-after the campaign ends.
+The year Families pledge for, and join or leave Ministries for. It may start
+before, during or after the campaign.
 
 ## Delivered {#delivered roles=administrator,staff}
 

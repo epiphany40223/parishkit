@@ -2,7 +2,7 @@
 
 import os
 import time
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
 from pathlib import Path
@@ -30,6 +30,7 @@ from parishkit.stewardship.accounts.campaign_family_test_views import FamilyTest
 from parishkit.stewardship.accounts.campaign_forms import (
     CampaignForm,
     CampaignSettingsForm,
+    suggest_periods,
 )
 from parishkit.stewardship.accounts.campaign_mail_views import CampaignMailForm
 from parishkit.stewardship.accounts.content_forms import ContentForm
@@ -1208,6 +1209,7 @@ def component_responses():
                 "items": [
                     {
                         "id": uuid4(),
+                        "state": "accepted",
                         "label": "Delivered",
                         "created_at": NOW,
                         "current": True,
@@ -1237,6 +1239,7 @@ def component_responses():
                 "items": [
                     {
                         "id": uuid4(),
+                        "state": "delivery_unknown",
                         "label": "Not sure it arrived",
                         "created_at": NOW,
                         "current": False,
@@ -1266,7 +1269,8 @@ def component_responses():
                 "items": [
                     {
                         "id": uuid4(),
-                        "label": "Still sending (queued)",
+                        "state": "queued",
+                        "label": "Still sending",
                         "created_at": NOW,
                         "current": True,
                     }
@@ -1415,8 +1419,8 @@ def component_responses():
             ),
         ),
         (
-            # A financial campaign: its window must end before the fixed
-            # commitment period starts (#2293).
+            # A financial campaign: its window may end in its fixed
+            # commitment period (#3256).
             "/schedule-editor-financial",
             "schedule-reconcile",
             schedule_page(financial_campaign, [], now=datetime(2054, 9, 1, tzinfo=UTC))
@@ -1615,8 +1619,8 @@ def component_responses():
                 ),
             )
         ),
-        # Check waits for a DUID; a review over the allowance shows Send
-        # unavailable with its reason (#563).
+        # Two chosen Families over the allowance: Send is unavailable with
+        # its reason (#563, UI-R-013).
         (
             "/family-tests-check",
             "campaign-mail-families",
@@ -1628,11 +1632,19 @@ def component_responses():
                 "testing_recipient": "testing@example.org",
                 "epoch_ready": True,
                 "links_ready": True,
+                "limit": 10,
                 "available": 1,
                 "form": FamilyTestForm(),
                 "families": [
-                    {"name": "Sample Family", "duid": 1234, "label": "Eligible"},
-                    {"name": "Other Family", "duid": 5678, "label": "Eligible"},
+                    {
+                        "name": name,
+                        "called": name,
+                        "duid": duid,
+                        "eligible": True,
+                        "label": "Ready",
+                        "remove": f"Remove {name}",
+                    }
+                    for name, duid in (("Sample Family", 1234), ("Other", 5678))
                 ],
                 "confirm": True,
                 "sendable": False,
@@ -1653,6 +1665,19 @@ def component_responses():
                 "prerequisite": (
                     "Not available yet: Save the outgoing email settings first.",
                     "/admin/setup/mail",
+                ),
+            },
+        ),
+        # Create the campaign offering its periods' suggested starts (#3256),
+        # as the server does for a day in December 2026.
+        (
+            "/campaign-create-suggested",
+            "campaign-create",
+            {
+                "admin_chrome": admin | {"campaign_wizard": campaign_wizard.creation()},
+                "form": suggest_periods(
+                    CampaignForm(previous={}, funds=[("9", "Offertory")]),
+                    date(2026, 12, 15),
                 ),
             },
         ),

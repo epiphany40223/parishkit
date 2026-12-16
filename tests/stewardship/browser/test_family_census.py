@@ -62,7 +62,8 @@ def test_household_addresses_and_untouched_opt_out_submit_once(
 
     prepare(page, component_origin, submit=submit)
     expect(show(page, page.locator("#family-email_opt_out"))).not_to_be_checked()
-    assert "Registration date: Not available" in page.locator("main").inner_text()
+    # Parish records hold no registration date, so no line names one (#3260).
+    expect(page.locator(".family-summary")).to_have_text("Envelope number: 123")
     home = address()
     mailing = address(country="GB", region="", postal_code="SW1A 1AA", city="London")
     fill_address(page, "home_address", home)
@@ -917,3 +918,143 @@ def test_family_information_is_three_panels(page, component_origin, axe_source, 
     assert address_violations(page, axe_source) == []
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     assert errors == []
+
+
+def prefilled(**changes):
+    """A form whose home address ParishSoft has (#3257), as the server draws it."""
+    form = form_payload()
+    form["household"]["fields"][0] |= {
+        "value": address(),
+        "available": True,
+        "incomplete": False,
+    } | changes
+    return form
+
+
+def test_parishsofts_home_address_is_drawn_and_left_alone(page, component_origin):
+    """#3257: left as drawn, the address is sent back as it came, with no
+    Updated mark; retyped in capitals it is still no change, and an edit is."""
+    submissions = []
+
+    def submit(route):
+        """Capture the one submission."""
+        submissions.append(route.request.post_data_json)
+        route.fulfill(json={"accepted": True})
+
+    prepare(page, component_origin, form=prefilled(), submit=submit)
+    line1 = show(page, page.locator("#family-home_address-line1"))
+    status = page.locator("#family-home_address-status")
+    expect(line1).to_have_value("123 Sample Street")
+    expect(page.locator("#family-home_address-country")).to_have_value("US")
+    expect(page.locator("#family-home_address-region")).to_have_value("KY")
+    expect(status).to_have_text("")
+    expect(page.locator("#family-mailing_address-status")).to_have_text(
+        "Not available in parish records."
+    )
+    line1.fill("123 SAMPLE STREET")
+    expect(status).to_have_text("")
+    line1.fill("9 Elm Street")
+    expect(status).to_contain_text("Updated")
+    line1.fill("123 Sample Street")
+    expect(status).to_have_text("")
+    assert review(page)
+    home = review_value(page, "Home address")
+    has_text(home, "123 Sample Street, Louisville, KY, 40223, US")
+    has_count(home.locator(".family-updated"), 0)
+    page.get_by_role("button", name="Submit to Sample Parish").click()
+    expect(page.get_by_role("heading", name="Thank you!", exact=True)).to_be_visible()
+    assert submissions[0]["answers"]["family"]["home_address"] == address()
+
+
+@pytest.mark.parametrize("width", [320, 1280])
+@pytest.mark.parametrize("country", ["US", "CA"])
+def test_an_incomplete_parishsoft_address_asks_the_family(
+    page, component_origin, axe_source, width, country
+):
+    """#3257: an address the form cannot take as drawn says so in plain words
+    and shows no country; Next names what to choose, on the same page, and
+    the Family completes it there."""
+    page.set_viewport_size({"width": width, "height": 900})
+    drawn = address(country="", region="Kentuky" if country == "US" else "Ontario")
+    if country == "CA":
+        drawn |= {"postal_code": "M5V 2T6"}
+    prepare(page, component_origin, form=prefilled(value=drawn, incomplete=True))
+    chosen = show(page, page.locator("#family-home_address-country"))
+    status = page.locator("#family-home_address-status")
+    expect(status).to_have_text("Please complete this address.")
+    expect(chosen).to_have_value("")
+    expect(page.locator("#family-home_address-region")).to_have_value(drawn["region"])
+    expect(page.locator("#family-home_address-line1")).to_have_value(
+        "123 Sample Street"
+    )
+    assert address_violations(page, axe_source) == []
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    assert not review(page)
+    expect(page.locator("#family-home_address-country-constraint")).to_have_text(
+        "Choose a country."
+    )
+    chosen.select_option(country)
+    expect(status).to_contain_text("Updated")
+    if country == "US":
+        assert not review(page)
+        expect(page.locator("#family-home_address-region-constraint")).to_have_text(
+            "Choose a state from the list."
+        )
+        page.locator("#family-home_address-region").select_option("KY")
+    assert review(page)
+    has_text(review_value(page, "Home address"), re.compile(rf", {country}\b"))
+
+
+def test_a_form_open_across_the_prefill_keeps_the_typed_address(page, component_origin):
+    """#3257: a form drawn before the upgrade is refused with reload_required;
+    its typed address is kept beside ParishSoft's for the Family to choose,
+    an untouched Family's is simply filled in, and the form then submits."""
+    loads, submissions = [], []
+
+    def load(route):
+        """The form before the upgrade, then the one after it."""
+        form = prefilled() if loads else form_payload()
+        loads.append(form["baseline"])
+        route.fulfill(json={"form": form})
+
+    def submit(route):
+        """Refuse the older baseline, as the server does."""
+        body = route.request.post_data_json
+        submissions.append(body)
+        if body["baseline"] == loads[0]:
+            route.fulfill(status=409, json={"error": "reload_required"})
+        else:
+            route.fulfill(json={"accepted": True})
+
+    prepare(page, component_origin, submit=submit, load=load)
+    fill_address(page, "home_address", address(line1="9 Elm Street"))
+    review(page)
+    page.get_by_role("button", name="Submit to Sample Parish").click()
+    expect(page.locator("#family-flow-message")).to_contain_text(
+        "Your edits are preserved"
+    )
+    mine = show(
+        page, page.get_by_role("radio", name="Use my edit:", include_hidden=True)
+    )
+    expect(page.locator('[data-conflict="family.home_address"]')).to_contain_text(
+        "Use updated records: 123 Sample Street"
+    )
+    mine.check()
+    assert review(page)
+    page.get_by_role("button", name="Submit to Sample Parish").click()
+    expect(page.get_by_role("heading", name="Thank you!", exact=True)).to_be_visible()
+    sent = submissions[-1]["answers"]["family"]["home_address"]
+    assert sent == address(line1="9 Elm Street")
+
+
+def test_the_drawn_home_address_copies_to_mailing(page, component_origin):
+    """#3257: "same as home" works with ParishSoft's address untouched."""
+    prepare(page, component_origin, form=prefilled())
+    same = show(page, page.get_by_label("Mailing address is the same as home address"))
+    same.check()
+    expect(page.locator("#family-mailing_address-line1")).to_have_value(
+        "123 Sample Street"
+    )
+    assert review(page)
+    has_text(review_value(page, "Mailing address"), re.compile("^Same as home address"))
+    has_count(review_value(page, "Home address").locator(".family-updated"), 0)

@@ -349,9 +349,9 @@ remains Production.
 
 All configured Family mail times must fall within the open campaign interval
 and be chronological. Financial stewardship describes a period whose inclusive
-end date is the day before the first anniversary of its start. An overlap
-between campaign dates and that period is allowed only after a visible warning
-and Admin confirmation.
+end date is the day before the first anniversary of its start. That period may
+start before, during or after the campaign
+([Commitment period](data/spec.md#commitment-period)).
 
 ### One campaign per installation
 

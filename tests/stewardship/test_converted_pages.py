@@ -306,6 +306,12 @@ CONVERTED_PARTS_GROUPS = {
     # 5's Go live step bar and the review answers its pages' dialogs alone
     # draw (#2775).
     "campaign": {
+        # The email editors' fields, and the invitation's advice on
+        # families_responded that they draw (#3261).
+        "content-fields.html",
+        "schedule-email.html",
+        "components/html-content-editor.html",
+        "components/send-count-notice.html",
         "share-fields.html",
         "share-row.html",
         "share-error.html",
@@ -314,6 +320,8 @@ CONVERTED_PARTS_GROUPS = {
         "go-live-start-review.html",
         "go-live-confirm-review.html",
         "production-cancel-review.html",
+        # Preview and test email's test states as badges (#3227).
+        "components/mail-test-badge.html",
     },
     # A7: Automation access's notices region (part 2); the leader reviews
     # are answers the dialog draws, not includes (#3073). The Users page's

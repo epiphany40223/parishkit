@@ -718,7 +718,7 @@ when there is one, else the Family's.
 
 | Stream | Decided | Ignored | Confirmed |
 | --- | --- | --- | --- |
-| Census field | the carried-forward value in the field, marked changed | the current ParishSoft value, unmarked; for a field whose baseline the form cannot show (the home and mailing addresses, the email opt-out), the Family's own latest answer, unmarked | the current ParishSoft value, unmarked |
+| Census field | the carried-forward value in the field, marked changed | the current ParishSoft value, unmarked; for a field whose baseline the form cannot show (the mailing address, the email opt-out), the Family's own latest answer, unmarked | the current ParishSoft value, unmarked |
 | Member moved, deceased, death date | the Member in that state, as the form shows it today, Entered by hand and Updated included | the Member as ParishSoft has them | the Member as ParishSoft has them |
 | Proposed Member | the Member's page with the carried-forward names and details, until Entered by hand (ParishSoft then lists the Member itself, so the New Member is not shown again) | not shown; its absence from the submit is rule 1 (it stays Ignored), and a Member added again has a new key, so it is a new item | a current Member, as ParishSoft has them |
 | Ministry join | the carried-forward Ministry selected and listed under "Joining:" (a join added by the parish too, [below](#what-the-reviewed-form-shows)) | not selected | a current Ministry, "Continue in this ministry" |
@@ -734,12 +734,13 @@ stream, as the table above says. Notes on the table:
   its baseline (usually no ParishSoft pledge) is not an answer the form can
   prefill; cannot participate, cannot attend and Additional information
   record what the Family said, have no baseline and no Edit, and Ignore on
-  them means "no action needed", not "wrong"; and an address or email
+  them means "no action needed", not "wrong"; and a mailing address or email
   opt-out baseline is unavailable to the form today. So each shows the
   Family's own latest answer, unmarked. Rule 1 keeps such an item Ignored
   when the Family leaves it, so showing it does not reopen it. A census
-  field gains a shown baseline once the form can show one (the home address
-  after [#1749](https://github.com/epiphany40223/parishkit/issues/1749)).
+  field gains a shown baseline once the form can show one, as the home
+  address has
+  ([#3257](https://github.com/epiphany40223/parishkit/issues/3257)).
 - **An edited pledge set to $0.00** shows a zero pledge, so the frequency
   and share methods are hidden and cleared as the Family form already does
   for a zero pledge; the shown value is compared in that cleared form.
@@ -963,7 +964,8 @@ each item under the reviewed rule:
   ParishSoft's value the next time it signs in." Census Add: "The Family
   will see this value on its form, marked Added by the parish, the next
   time it signs in." ([What the reviewed form shows](#what-the-reviewed-form-shows)).
-  Ignore on a Family address, the email
+  The home address says it too, where ParishSoft's was read. Ignore on a
+  mailing address, the email
   opt-out or a New Member says nothing either, as the form shows the
   Family's own answer, or leaves the New Member out.
 - Open form shows Staff the same reviewed form, with the same rules, and
@@ -1172,7 +1174,8 @@ The Administrator settled these on
 2026-10-19. The numbers are those of the questions posted there.
 
 1. **Ignored with no showable baseline** (a pledge, cannot participate,
-   cannot attend, Additional information, an address or email opt-out):
+   cannot attend, Additional information, a mailing address or email
+   opt-out; until #3257 the home address too):
    **confirmed:** show the Family's own latest answer, unmarked.
    *Rejected:* show the field empty, which would force a Family to retype a
    required pledge and would read a cleared answer as a withdrawal.
@@ -1482,8 +1485,12 @@ only when a value was recorded and ParishSoft holds another one.
 - **An entered home address** is confirmed against ParishSoft's primary
   address ([the smoke test's mapping](#family-addresses)): the street lines
   (ParishSoft's second and third lines joined), city, state and postal
-  code, ignoring the country and a ZIP+4 suffix, each compared as the
-  census address compare does. No read says which block is primary, so
+  code, ignoring the country and a ZIP+4 suffix, each read as the
+  [Family form](../parishioner-portal/spec.md#family-census) reads it
+  ([#3257](https://github.com/epiphany40223/parishkit/issues/3257))
+  and compared as the
+  census address compare does. A home address the Family removed is
+  confirmed once ParishSoft's is blank in every part. No read says which block is primary, so
   the refresh takes the primary fields as the home block, except when they
   hold the Family's own mailing answer and not its home answer, which shows
   the primary is the mailing block: then there is no check. A Family whose
@@ -1491,6 +1498,16 @@ only when a value was recorded and ParishSoft holds another one.
   value is unchanged (Not seen after the threshold), never Entered
   incorrectly. The mailing address stays Entered by hand (nothing confirms it). The
   Family must be active in the data, as for the email opt-out.
+- **An open home address change** is compared the same way
+  ([#3257](https://github.com/epiphany40223/parishkit/issues/3257)), so an
+  address Staff typed correctly before marking it never becomes a Conflict.
+  ParishSoft holds the answer when they differ only in the country or a
+  ZIP+4 suffix; when that suffix is all the change asks for, ParishSoft must
+  hold the same one. An old address that only gained a suffix has not
+  changed. When the primary address is evidently the mailing block, the
+  change keeps its stage and decision and its row shows what ParishSoft
+  holds. Any other address is a Conflict. The Family form says a home
+  address change awaits the parish only when its row is such a Conflict.
 - **The update run's queue step refuses a Member who left the Family** in
   the database too: the census guard lets the publish worker queue a change
   only while the current data lists its Member as an active, living Member
@@ -1546,6 +1563,10 @@ date (if any) is after it.
 - **Once the period is under way** the refresh's own date is the later
   day, so a join or leave staff enter late, dated after the start, is still
   confirmed by the next refresh instead of reading Not seen in ParishSoft.
+  For a period that starts before or during its campaign
+  ([#3256](https://github.com/epiphany40223/parishkit/issues/3256)) this is
+  already so while Families answer; entries dated as the guidance below
+  says are confirmed the same way.
 
 The refresh date is the day the refresh started, in the campaign's
 time zone (the load's `as_of_date`, the day each roster row's current flag
@@ -2742,7 +2763,9 @@ which closes the earlier open point about runs started at History.
   always in the middle and Next always on the right: page 1 keeps
   Previous's slot empty, and the last page keeps Next's slot empty while
   Finish stays in the middle (R52 Part W; the Administrator, 2026-10-25),
-  where it is then the primary button. The top row sits directly
+  where it is then the primary button (unlike the Family form's Review,
+  whose Submit takes Next's slot,
+  [#3087](https://github.com/epiphany40223/parishkit/issues/3087)). The top row sits directly
   under the one-line heading, above the section, so nothing above it
   changes height; the bottom row is pinned to the bottom of the screen as
   the Family form's is (#2063). Neither row moves as the content changes:
@@ -3267,12 +3290,11 @@ schemas (read 2026-10-18; no ParishSoft data was read):
   `primaryAddress` only as "Specify the family primary address" (a free
   string, no allowed values), which suggests it selects the primary block
   but does not say so.
-- **The Family form shows no address baseline.** The snapshot keeps the
-  primary address (`source/corpus.py`; the directories use it), but the
-  census form's home and mailing address fields are marked unavailable
-  (`responses/inputs.py`, `family_field_value`), so a Family types both
-  addresses afresh and every census address answer is a change against an
-  unavailable baseline.
+- **The Family form shows the primary address as the home address's
+  baseline** ([#3257](https://github.com/epiphany40223/parishkit/issues/3257);
+  [how it is read](../parishioner-portal/spec.md#family-census)), after the
+  smoke test below. The mailing address stays unavailable, so each mailing
+  answer is a change against an unavailable baseline.
 
 The human-run smoke test on the Test Family (2026-10-18, Administrator
 approved, recorded on
@@ -3308,8 +3330,12 @@ stays unconfirmable. No read says which block is primary, so
 [#1749](https://github.com/epiphany40223/parishkit/issues/1749) takes the
 primary fields as the home block unless they hold the Family's mailing
 answer, and never reads a difference as Entered incorrectly
-([refresh checks](#refresh-checks)). The same mapping would let the Family
-form show the primary address as the home block's baseline.
+([refresh checks](#refresh-checks)). By the same mapping the Family form
+shows the primary address as the home address's baseline
+([#3257](https://github.com/epiphany40223/parishkit/issues/3257)). A
+Family whose primary address is its mailing one sees that as its home
+address; it corrects it on the form, and Staff see both before either
+reaches ParishSoft.
 [#528](https://github.com/epiphany40223/parishkit/issues/528) records the
 schema reading above.
 

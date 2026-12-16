@@ -164,3 +164,21 @@ number = 239
 issue = 3173
 branch = "pr/testing-pledge-edits"
 status = "reserved"
+
+[[reservation]]
+number = 240
+issue = 3258
+branch = "pr/language-optional"
+status = "reserved"
+
+[[reservation]]
+number = 241
+issue = 3256
+branch = "pr/pledge-period-any"
+status = "reserved"
+
+[[reservation]]
+number = 242
+issue = 3257
+branch = "pr/home-address-prefill"
+status = "reserved"

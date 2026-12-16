@@ -14,13 +14,20 @@ can leave and come back.
 ## Check {#check}
 
 Check lists anything to fix, most with a link to the page that fixes it.
-Checking changes nothing. Going live needs an accepted
-[test email](help:pages-and-emails#test). If the campaign's dates have passed,
+Checking changes nothing. Going live needs a
+[sample test](help:pages-and-emails#test) of an invitation or reminder, sent
+after your last change; emails sent to real Families while testing don't
+count. If the campaign's dates have passed,
 choose **Review campaign dates**.
 
 A line says what going live now would do: start at once and send about so many
 Family emails, or wait for the start. **View Testing responses** lists the
 Families whose Testing answers will be deleted.
+
+Going live ends Testing. If the campaign waits for its start, Cancel
+go-live on Production activation brings Testing back until then; Family
+codes and links keep working. Once the campaign starts, Testing can't come
+back.
 
 Choose **Check readiness and public web address**. Once everything passes,
 choose **Start go-live**. Its dialog lists what will be deleted. An export of

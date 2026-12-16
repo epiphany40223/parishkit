@@ -200,7 +200,8 @@ def test_sql_phone_display_and_comparison_match_python(display):
         ("birth_date", "3000-01-01"),
         ("birth_date", "2025-02-29"),
         ("gender", "Invented"),
-        ("language", ""),
+        # Blank is allowed (#3258), but null only where records hold none.
+        ("language", None),
         ("prefix", " Not normalized "),
         ("nickname", "x" * 101),
         ("marital_status", "Invented"),

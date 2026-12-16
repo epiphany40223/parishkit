@@ -580,6 +580,56 @@ def test_each_lock_reaches_its_place_whatever_sits_there(output, kept):
     assert min(parked) > max(*kept, *places, syscalls.REPORT, output or 0)
 
 
+# A quiet call, and one run through a held descriptor (cosign's checks):
+# standard output to /dev/null, standard error alone to the call's file,
+# in that order; the held descriptor at PROGRAM once the standard ones are
+# set; spawned by HELD_PROGRAM_PATH, its argv[0] kept.
+
+OPEN = os.POSIX_SPAWN_OPEN
+NULL_IN = (OPEN, 0, "/dev/null", os.O_RDONLY, 0)
+NULL_OUT = (OPEN, 1, "/dev/null", os.O_WRONLY, 0)
+
+
+def cosign(**settings):
+    """A call of cosign, with ``settings``."""
+    return Call("cosign", (str(paths.COSIGN), "x"), 5, 1, **settings)
+
+
+@pytest.mark.parametrize(
+    ("settings", "actions"),
+    [
+        ({"output": 7}, [NULL_IN, (DUP2, 7, 1), (DUP2, 1, 2)]),
+        ({"output": 7, "quiet": True}, [NULL_IN, NULL_OUT, (DUP2, 7, 2)]),
+        ({"quiet": True}, [NULL_IN, NULL_OUT, (DUP2, 1, 2)]),
+        (
+            {"output": 7, "program_fd": 9},
+            [NULL_IN, (DUP2, 7, 1), (DUP2, 1, 2), (DUP2, 9, 3)],
+        ),
+        (
+            {"output": 3, "quiet": True, "program_fd": 9},
+            [NULL_IN, NULL_OUT, (DUP2, 3, 2), (DUP2, 9, 3)],
+        ),
+    ],
+    ids=["neither", "quiet", "quiet to null", "held", "both, the output at 3"],
+)
+def test_a_quiet_or_held_descriptor_calls_file_actions(settings, actions):
+    assert syscalls.file_actions(cosign(**settings)) == actions
+
+
+def test_a_call_through_a_held_descriptor_is_spawned_by_it_its_argv_kept():
+    assert syscalls.PROGRAM == 3
+    assert syscalls.spawn_path(cosign(program_fd=9)) == "/proc/self/fd/3"
+    assert syscalls.spawn_path(cosign(quiet=True)) == cosign().argv[0]
+
+
+@pytest.mark.parametrize("program", [podman(quiet=True), cosign(program_fd=9)])
+def test_a_holders_program_is_neither_quiet_nor_run_through_a_descriptor(fs, program):
+    tool = run(fs)
+    _, deployment = tool.locks.for_installer()
+    with pytest.raises(ValueError, match="neither quiet nor run"):
+        tool.locks.held(program, LAUNCHER, deployment)
+
+
 # The decision (R-LCK-8): every KILL of a held call goes to the holder's
 # group, on every path, timeouts included; nothing goes to the holder alone.
 

@@ -93,8 +93,11 @@ abuse limits still apply uniformly through the
 [secure-link anti-flood policy](../architecture/spec.md#identity-and-session-security).
 
 An explicit Cancel and sign out action is available throughout: centered in
-the button row of every editing page, and below the flow on Review, just
-above the button row, where Submit takes the row's middle. On a phone the
+the button row of every editing page, and on Review drawn as a quiet link
+at the end of the content, below the flow, while Submit takes Next's place
+at the right of the row
+([#3087](https://github.com/epiphany40223/parishkit/issues/3087)), so Submit
+is Review's one emphasized action. On a phone the
 row shows a [short form](../ui-conventions/spec.md#stepper-button-row) of
 each label. When the form
 has unsaved answers it first asks the Family, in a dialog, to confirm
@@ -381,9 +384,9 @@ Pages are action-first, because many Families answer on a phone. The Back/Next
 bar (Back to edit/Submit on Review) is sticky at the bottom of the screen, so
 the next action is always one tap away. It is the
 [stepper button row](../ui-conventions/spec.md#stepper-button-row): Back at
-the left, Cancel and sign out (Submit on Review) centered, Next at the right,
+the left, Cancel and sign out centered, Next (Submit on Review) at the right,
 on every step including Welcome. On a phone it stays one line, showing
-Back, Cancel and Next (Back and Submit on Review), while each button keeps
+Back, Sign out and Next (Back and Submit on Review), while each button keeps
 its full name for assistive technology. Next (Submit on Review) is the
 page's one filled, primary button; Back and Cancel are quieter. Parish-written
 text is always shown in full, exactly as the Administrator wrote it, with no
@@ -522,28 +525,65 @@ that Member and links to their section.
 When census is enabled, show:
 
 - envelope number, read-only;
-- registration date, read-only;
+- registration date, read-only, only when there is one;
 - structured home address;
 - structured mailing address plus "same as home"; and
 - "opt out of all parish emails."
 
-The envelope number and registration date share a panel at the top of the
-page, followed by the parish's census text. The fields follow in three
+The envelope number has a panel at the top of the page, which also shows the
+registration date when there is one, followed by the parish's census text. No
+ParishSoft read ParishKit makes returns a registration date
+([API analysis](../../../parishsoft-api-analysis.md#4-what-parishkit-uses-today-vs-what-is-available)),
+so today the line is left out here and on Review rather than shown as "Not
+available" to every Family
+([#3260](https://github.com/epiphany40223/parishkit/issues/3260)); the form's
+data keeps the field as unavailable, so the line returns by itself if a date
+is ever read. The fields follow in three
 family panels, each with its heading, as on a Member's page
 ([#2690](https://github.com/epiphany40223/parishkit/issues/2690)):
 **Home address**; **Mailing address**, which starts with "same as home" and
 also holds the mailing address's choices after a refresh and "Restore
 separate mailing draft"; and **Parish email**, the opt-out. An address's
-status (Updated, "Not available in parish records." or "Your requested
+status (Updated, "Not available in parish records.", "Please complete this
+address." or "Your requested
 change is awaiting parish review.") sits under its heading and keeps its
 room while empty, so typing that brings the Updated mark moves nothing
 below it; a used Restore button leaves its room behind for the same
 reason.
 
+The home address starts as ParishSoft's primary address of the Family
+([#3257](https://github.com/epiphany40223/parishkit/issues/3257)), which the
+[write test](../review-pipeline/spec.md#family-addresses) showed to be its
+home one. No ParishSoft read returns a mailing address, so that one starts
+blank, with "same as home" offered. The rules:
+
+- **Tidied, not changed.** Runs of white space become one space, ParishSoft's
+  second and third lines are joined, a US state's name becomes its code, and
+  a US ZIP code takes ParishSoft's separate last four digits. The form, the
+  old value Staff see and the submission check all use this one reading, so
+  a Family that leaves the address as drawn changes nothing, however
+  ParishSoft typed it. Only letter case is ignored in what the Family types;
+  adding or removing a ZIP+4 is an edit.
+- **Country.** ParishSoft gives none. The form shows United States only when
+  the state is a US one and the postal code is a ZIP code or ZIP+4;
+  otherwise Country shows none and the Family chooses. The country shown is
+  never recorded as ParishSoft's: the old value names none. A Family that
+  chooses another country, or chooses one the form could not tell, has made
+  a change, which Staff see.
+- **An address the form cannot take as drawn** (a part missing, a state or
+  ZIP code it does not know, a country it cannot tell) is still filled in
+  as far as it goes. Its status reads "Please complete this address." until
+  the Family changes it, and Next names each part to complete, on that page.
+  A part longer than its field takes is left blank, never cut. No address
+  ever keeps the form from opening.
+- **"Not available in parish records."** shows only where ParishSoft has no
+  address record for the Family, and on the mailing address. A record with
+  every part blank is a known blank: the fields are simply empty.
+
 Addresses contain country, line 1, optional line 2, city/locality,
 region/state, and postal code, in that order (#1777). Country comes first and
-defaults to United States, because it decides how the rest of the address is
-asked for:
+defaults to United States on a blank address, because it decides how the rest
+of the address is asked for:
 
 - **United States.** State is a drop-down of exactly the regions the server
   accepts: the US states, the District of Columbia, the territories, and the
@@ -598,8 +638,15 @@ shown to Families. For a non-terminal Member, census fields are:
 - home, mobile, and work phone, individually optional;
 - marital status: blank/Unknown, Annulled, Divorced, Married, Single,
   Separated, or Widowed; and
-- primary spoken language: English, Spanish, or Another language with
-  required text.
+- primary spoken language, optional: blank ("Not given"), English, Spanish,
+  or Another language with required text.
+
+The language is optional since ParishSoft has none for most Members, and
+asking every Family to answer it for every person held up their response
+(Administrator, 2026-12-15, on
+[#3258](https://github.com/epiphany40223/parishkit/issues/3258)). It follows
+the other optional fields: a blank that stays blank proposes nothing, and
+clearing a recorded language asks Staff to clear it.
 
 A Member's page groups these fields in panels, each with its heading
 ([#2668](https://github.com/epiphany40223/parishkit/issues/2668)): for an
@@ -682,10 +729,14 @@ starts open while one of its fields awaits a competing-value choice, and
 whatever moves focus to a field inside it (Next, Review, a refusal) opens
 it first. The Family's own opening or closing, and an opening to show a
 field, are kept when the form is redrawn; an opening by default lasts only
-while its reason does. The language is one drop-down (English, Spanish, Another
-language); "Which language?" appears directly under it, required, only
+while its reason does. The language is one drop-down (Not given, English,
+Spanish, Another language), marked optional; "Which language?" appears
+directly under it, required, only
 while Another language is chosen, and a recorded language that is neither
-English nor Spanish shows as Another language with its text.
+English nor Spanish shows as Another language with its text. Another language
+with nothing typed yet stays chosen when the form is redrawn, so Next and
+Review still stop on it; it never becomes "Not given" unless the Family
+chooses that.
 
 ParishSoft reads a Member's gender as a one-character code. The form shows `M`,
 `F` and `U` (any case, outer spaces ignored) as Male, Female and Unspecified,
@@ -994,10 +1045,8 @@ repeat the giving history, and neither Review nor its default text adds a
 On the Financial page the [commitment period](../data/spec.md#commitment-period)
 appears only in the "This pledge is for the stewardship period of …"
 sentence, which states its dates without claiming the start is in the
-future: a new period starts after the campaign ends, but a campaign saved
-with an overlapping period before that rule
-([#2293](https://github.com/epiphany40223/parishkit/issues/2293)) keeps it,
-and is still displayed accurately.
+future, since a period may start before, during or after the campaign
+([#3256](https://github.com/epiphany40223/parishkit/issues/3256)).
 
 Share methods are a multi-select of campaign-versioned options. Default content
 is based on:
@@ -1073,7 +1122,8 @@ is protected against double clicks.
 Each section is a panel whose heading row ends with its Edit button, which
 shows "Edit" and is named for its section ("Edit Family census")
 ([#2681](https://github.com/epiphany40223/parishkit/issues/2681)). The
-Family census panel lists the envelope number and registration date first.
+Family census panel lists the envelope number first, then the registration
+date when there is one.
 While "Mailing address is the same as home address" is checked and the two
 addresses match, the mailing address reads "Same as home address"; otherwise
 it shows the mailing address. It is marked Updated as any other value is (see

@@ -29,7 +29,11 @@ def test_household_http_complete_response_and_revisit(live_response_service, opt
     with web_login():
         form = load_form(harness)
         assert form["family"]["registration_date"] is None
-        assert all(not field["available"] for field in form["household"]["fields"])
+        assert {f["name"]: f["available"] for f in form["household"]["fields"]} == {
+            "home_address": True,
+            "mailing_address": False,
+            "email_opt_out": False,
+        }
         answers = answers_for(form)
         answers["family"].update(
             home_address=address(),
@@ -71,7 +75,8 @@ def test_household_http_complete_response_and_revisit(live_response_service, opt
     assert len(current) == 3
     assert all(row.entity_kind == "family" and row.entity_key == "1" for row in current)
     assert all(
-        not row.baseline_available and not row.current_available for row in current
+        row.baseline_available is row.current_available is (row.field == "home_address")
+        for row in current
     )
     assert all(
         row.execution == "pending" and row.decision == "unreviewed" for row in current
@@ -88,7 +93,7 @@ def test_source_refresh_never_invents_household_values(live_response_service, in
     """Preserve household intent, including an inactive Family's history."""
     harness = live_response_service
     form, answers = form_and_answers(harness)
-    answers["family"]["home_address"] = address()
+    answers["family"]["mailing_address"] = address()
     first = submit(harness, form, answers).submission
     data = response_source()
     data.families[1]["sendNoMail"] = True
@@ -112,9 +117,9 @@ def test_source_refresh_never_invents_household_values(live_response_service, in
         {"actor_id": None},
         {"actor_id": uuid4()},
         {"entity_kind": "member"},
-        {"baseline_available": True},
+        {"baseline_available": False, "baseline_value": None},
         {"baseline_value": address()},
-        {"current_available": True},
+        {"current_available": False, "current_value": None},
         {"current_value": address()},
         {"submitted_value": address(line1="Forged address")},
         {"handling": "api"},
@@ -148,6 +153,16 @@ def test_household_proposal_rejects_forged_ownership_or_values(
         ("home_address", address(), ValueKind.ADDRESS),
         ("mailing_address", address(line1="  Straße e\u0301  "), ValueKind.ADDRESS),
         ("home_address", None, ValueKind.ADDRESS),
+        # No country: a US one only where nothing else fits (#3257).
+        ("home_address", address(country=""), ValueKind.ADDRESS),
+        ("home_address", address(country=" ", region="\u017fC"), ValueKind.ADDRESS),
+        ("home_address", address(country="", region="Ontario"), ValueKind.ADDRESS),
+        ("home_address", address(country="", postal_code="4022"), ValueKind.ADDRESS),
+        (
+            "home_address",
+            address(country="", region=" pr ", postal_code=" 00901-1234 "),
+            ValueKind.ADDRESS,
+        ),
         ("email_opt_out", True, ValueKind.BOOLEAN),
         ("email_opt_out", False, ValueKind.BOOLEAN),
         ("email_opt_out", None, ValueKind.BOOLEAN),

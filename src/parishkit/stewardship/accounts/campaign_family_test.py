@@ -11,6 +11,7 @@ from dataclasses import dataclass, replace
 from uuid import UUID, uuid4, uuid5
 
 from django.urls import reverse
+from django.utils.translation import gettext_lazy as _
 
 from parishkit.stewardship.campaigns.credential_models import (
     CampaignCredentialState,
@@ -27,7 +28,6 @@ from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.jobs.delivery_metadata import (
     DUID_LONGEST,
     DUID_TEXT,
-    NOT_A_DUID,
     family_duid,
 )
 from parishkit.stewardship.jobs.family_mail_models import (
@@ -122,9 +122,11 @@ NOT_DISTINCT = "Enter up to ten distinct Family DUIDs."
 def parse_family_duids(value):
     """Accept at most ten distinct exact DUIDs, whitespace-separated; never names.
 
-    The Test with Families page reads a list the same way as it is typed
-    (``duid_list_rules``, ui-v1.js's data-duid-list); the shared case table
-    runs one set of examples through both.
+    Try this email as real Families never shows the list: its page script
+    (find-family-v1.js) keeps it as Families are added and removed, under
+    the same rules (``duid_list_rules``: ``token``, ``space``, ``longest``,
+    ``limit``). The shared case table (``family_test_duids``) runs through
+    this parser only.
     """
     if type(value) is not str or len(value) > 400:
         raise ValueError("Enter up to ten Family DUIDs.")
@@ -135,18 +137,17 @@ def parse_family_duids(value):
 
 
 def duid_list_rules():
-    """The rules parse_family_duids applies, for the page script's own check.
+    """The rules parse_family_duids applies, for the page script's own list.
 
-    ``space`` is what ``str.split`` splits at (Python's whitespace), as a
-    class body both engines read.
+    find-family-v1.js reads the list's DUIDs with them, to keep a Family off
+    it twice or past the limit. ``space`` is what ``str.split`` splits at
+    (Python's whitespace), as a class body both engines read.
     """
     return {
         "space": SPACE,
         "token": DUID_TEXT,
         "longest": DUID_LONGEST,
         "limit": FAMILY_TEST_LIMIT,
-        "exact": NOT_A_DUID,
-        "distinct": NOT_DISTINCT,
     }
 
 
@@ -168,6 +169,52 @@ def _choice(duid, row, population, current):
     ):
         return FamilyChoice(duid, row.pk, "stale_source")
     return FamilyChoice(duid, row.pk, "eligible")
+
+
+# Each ``_choice`` reason in a campaign leader's words, never the system's
+# (no "eligible", no "source reconciliation"): "Ready", else why a Family
+# can't be tried, completing "Can't be tried: …" in the Add a Family results
+# (#3227 D8) and drawn under a chosen row's "Can't be tried" badge. An
+# undeliverable Family's reason says why it matters although the test goes
+# to the Testing recipient: in the real campaign it gets no email.
+REASON_LABELS = {
+    "eligible": _("Ready"),
+    "unknown": _("not part of this campaign"),
+    "ineligible": _("left out of this campaign"),
+    "undeliverable": _(
+        "ParishSoft has no email address for this Family, so it gets no campaign email"
+    ),
+    "stale_source": _("waiting for the next ParishSoft update"),
+}
+
+
+def pick_reasons(campaign_id, duids):
+    """Why each found Family can't be tried, or None if it can (#3227 D8).
+
+    Try this email as real Families' Add a Family search (find_family with
+    ``pick=1``) offers Add only to a Family that can be tried now, and says
+    "Can't be tried: …" for the rest, so an ineligible Family is never
+    chosen. It reads what ``prepare`` reads (the campaign's population, the
+    current source and the Families' campaign records) in three queries for
+    the at most eight found Families; Send rechecks all of it. Returns each
+    DUID's ``REASON_LABELS`` words, None for a Family that is ready.
+    """
+    population = CampaignCredentialState.objects.filter(campaign_id=campaign_id).first()
+    current = SourceCurrent.objects.filter(singleton=True).first()
+    rows = {
+        row.family_duid: row
+        for row in FamilyCampaign.objects.filter(
+            campaign_id=campaign_id, family_duid__in=duids
+        )
+    }
+    reasons = {
+        duid: _choice(duid, rows.get(duid), population, current).reason
+        for duid in duids
+    }
+    return {
+        duid: None if reason == "eligible" else REASON_LABELS[reason]
+        for duid, reason in reasons.items()
+    }
 
 
 def _family_names(current, duids):
@@ -201,6 +248,48 @@ def families_link(runtime, campaign, revision_id):
     ):
         return None
     return reverse("admin:campaign_mail_families", args=[revision_id])
+
+
+# Why no chosen-Family test can be sent for now: the page's Send reason
+# (campaign_family_test_views._unavailable) and Preview and test email's
+# reason beside Choose Families to try (#3227 D5) say the same.
+NO_REHEARSAL = _(
+    "This campaign's Testing rehearsal has not started yet, so no Family "
+    "test can be sent."
+)
+NO_LINKS = _(
+    "This campaign's Family links are not made yet, so no Family test "
+    "can be sent. A full ParishSoft refresh makes them."
+)
+GO_LIVE_RUNNING = _("Go-live is in progress, so no Family test can be sent.")
+
+
+def families_offer(runtime, campaign, revision_id):
+    """``(url, reason)`` for Preview and test email's Try it as real Families.
+
+    ``url`` is ``families_link``'s: None hides the panel, since this email
+    can never be tried as real Families (#3227 D5, UI-R-014). ``reason``
+    says why no Family test can be sent for now (no rehearsal yet, go-live
+    running, Family links not made), so the panel shows Choose Families to
+    try unavailable with it (UI-R-013); None when one can. The page that
+    sends rechecks all of it.
+    """
+    from . import assisted_entry
+
+    url = families_link(runtime, campaign, revision_id)
+    if url is None:
+        return None, None
+    # The rehearsal as the send reads it: active, with the go-live gate
+    # open. While go-live runs the scheduler makes none (#3170).
+    refusal = assisted_entry.rehearsal_refusal(campaign.pk)
+    if refusal is not None:
+        running = refusal == assisted_entry.Refusal(
+            assisted_entry.StaffEntryRefusal.OTHER
+        )
+        return url, GO_LIVE_RUNNING if running else NO_REHEARSAL
+    if not links_current(campaign):
+        return url, NO_LINKS
+    return url, None
 
 
 def chosen_family_test_url(runtime, campaign):
@@ -446,11 +535,15 @@ def _behind_unknown(campaign_id, messages):
 
 
 def recent_tickets(campaign_id, *, limit=25):
-    """Status rows for the page: sequence, ticket state, message state and DUID.
+    """Status rows for the page: sequence, states, and the Family's DUID and name.
 
     A queued ticket still names its Family; a prepared one is followed through
     its outbox message, which keeps the Family until Testing cleanup. A
     waiting message also says whether it is held behind an uncertain email.
+    Each row names its Family as the review does (``_family_names``), so the
+    page lists Families by name rather than by DUID (#3227); a Family the
+    current source no longer has gets no name (the page then says "Not in
+    ParishSoft", as every Admin table does).
     """
     rows = list(
         FamilyMailTest.objects.filter(campaign_id=campaign_id)
@@ -480,6 +573,13 @@ def recent_tickets(campaign_id, *, limit=25):
             }
         ).values_list("id", "family_duid")
     )
+    names = (
+        _family_names(
+            SourceCurrent.objects.filter(singleton=True).first(), set(duids.values())
+        )
+        if duids
+        else {}
+    )
     items = []
     for row in rows:
         message = messages.get(row.outbox_id)
@@ -496,6 +596,7 @@ def recent_tickets(campaign_id, *, limit=25):
                 and message["state"] in {"pending", "retry_wait"}
                 and family_id in behind,
                 "duid": duids.get(family_id),
+                "name": names.get(duids.get(family_id), ""),
             }
         )
     return items

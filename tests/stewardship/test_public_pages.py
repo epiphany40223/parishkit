@@ -73,7 +73,20 @@ def test_before_setup_the_pages_name_the_parish_generically(client, name, url, h
     assert (
         "Questions about this site or your information go to the parish office." in html
     )
-    assert "Last updated: November 1, 2026" in html
+    assert "Last updated: December 15, 2026" in html
+
+
+def test_no_page_says_which_year_a_pledge_is_for(client):
+    """The commitment period may already have begun (#3256), so it is "yearly".
+
+    Before setup the pages describe everything the site can collect, so every
+    optional paragraph is on the page this reads.
+    """
+    pages = {name: _html(client.get(url)) for name, url, _heading in PAGES}
+    for name, html in pages.items():
+        assert "coming year" not in html, name
+    for name in ("public:about", "public:privacy"):
+        assert "make a yearly pledge" in pages[name], name
 
 
 def test_the_contact_comes_from_the_parish_profile_and_reply_to(client, monkeypatch):
@@ -137,7 +150,7 @@ CENSUS = "correct its household's information, add a household member"
 MINISTRY = "choose ministries to join or leave."
 LEADERS = "Ministry leaders see, for the ministries they lead only"
 FINANCIAL = "each Family's pledges and gifts (amount, date and fund)"
-PLEDGE = "make a pledge for the coming year"
+PLEDGE = "make a yearly pledge"
 INTENTION = "A pledge records an intention only."
 ADDITIONAL = "write a note to the parish."
 GENERAL = "this page describes everything the site can collect"

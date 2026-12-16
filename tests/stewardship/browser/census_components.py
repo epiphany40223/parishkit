@@ -120,14 +120,9 @@ MEMBER_CORRECTED_NOTICE = (
     "New Member for a New Member in Family DUID 1004 had its ParishSoft Member DUID "
     "corrected."
 )
-# The marked New Member with its Member DUID correction (#2768) under its
-# Entered by hand, in the same column of the Actions cell's two-column grid
-# (its icons as Accept, Entered by hand, Ignore, then the correction): the
-# real row puts it under Ignore, so this is the row where the correction's
-# word could widen a column only Entered by hand sets. Fix ID with the mark
-# naming Member DUID 7, Add ID with a mark naming none.
-MEMBER_ID_UNDER_ENTERED = "/census-changes-member-id-under-entered"
-MEMBER_ADD_UNDER_ENTERED = "/census-changes-member-add-under-entered"
+# The New Member marked with no Member DUID, whose correction is Add DUID
+# (#2768) where MEMBER_ENTERED's is Fix DUID.
+MEMBER_ENTERED_NO_DUID = "/census-changes-member-entered-no-duid"
 # The current Testing rehearsal's changes (#3151), for an Administrator:
 # listed read-only under the shared notice, with the export and Update
 # ParishSoft unavailable, each saying why.
@@ -282,7 +277,6 @@ def components(context, admin):
         added=False,
         step=(),
         phone=False,
-        under_entered=False,
         testing=False,
         chrome=None,
         **changes,
@@ -293,9 +287,7 @@ def components(context, admin):
         puts the parish-added row first, at ``step`` (``addition``'s
         arguments) when given, of Member 03's mobile phone with ``phone``.
         The additions are tied to the changes of their field as the view
-        ties them (``link_additions``). With ``under_entered``, a row's
-        Member DUID correction is drawn under its Entered by hand
-        (``MEMBER_ID_UNDER_ENTERED``). With ``testing`` they are a Testing
+        ties them (``link_additions``). With ``testing`` they are a Testing
         rehearsal's (#3151), drawn for an Administrator (``TESTING``).
         ``chrome``, when given, is the Admin chrome in place of the
         fixture's (``HELP_PAGE``'s, with the page's Help control)."""
@@ -315,12 +307,6 @@ def components(context, admin):
         worklist, table = worklist_page(
             result, query, table, PATH, mutable=True, testing=testing
         )
-        for shown in table.rows if under_entered else ():
-            # Accept, Ignore, Entered by hand, correction: swap the middle
-            # two, so Entered by hand and the correction share column 2.
-            icons = shown["icons"]
-            if icons and icons[-1].get("remark"):
-                icons[1], icons[2] = icons[2], icons[1]
         return (
             "text/html",
             render_to_string(
@@ -380,12 +366,7 @@ def components(context, admin):
         MEMBER_CORRECTED: page(
             size, MEMBER_CORRECTED_NOTICE, new_members=True, entered={4}, member=9
         ),
-        MEMBER_ID_UNDER_ENTERED: page(
-            size, new_members=True, entered={4}, under_entered=True
-        ),
-        MEMBER_ADD_UNDER_ENTERED: page(
-            size, new_members=True, entered={4}, member=None, under_entered=True
-        ),
+        MEMBER_ENTERED_NO_DUID: page(size, new_members=True, entered={4}, member=None),
         INCORRECT: page(size, incorrect={3}),
         REENTERED: page(size, REENTERED_NOTICE, entered={3}),
         RETURNED: page(size, RETURNED_NOTICE, accepted={3}),

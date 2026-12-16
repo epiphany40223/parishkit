@@ -421,18 +421,30 @@ and the Admin sign-in refusals take the same levels:
   change once and Clear the halt, Mail queue's Stop this send and Send to
   the rest, the restore review and Held emails) draws it through the shared
   notice with the status its view answers with, so their "changed since
-  you looked" (409) refusals are the error notice with the error icon. The
-  signed-out refusal and a review dialog's refusal line are not covered
-  yet.
+  you looked" (409) refusals are the error notice with the error icon. A
+  step refused in such a region because the sign-in ended
+  (`components/signed-out-refusal.html`) is that notice too, always the
+  error.
+- A confirmation or review dialog's refusal line, below its buttons, is the
+  same notice ([#3198](https://github.com/epiphany40223/parishkit/issues/3198);
+  ui-v1.js `refuseConfirm`), at the level of the refused answer's status,
+  whether the dialog says the refusal in its own sentence or shows the
+  server's as drawn. A warning's words are also said in the dialog's own
+  polite live region. A message that comes without a refused answer has a
+  level of its own: "The server could not be reached" and "saved but not
+  applied yet" are warnings, since only waiting clears them; a status that
+  can no longer be checked and a change that was not applied are errors.
 - **Shared code.** `web/refusal_levels.py` holds the mapping and
   `components/refusal-notice.html` draws it; `classic-bridge.css` draws
   that notice in a classic body as on a converted page. ui-v1.js keeps a
-  copy of the temporary statuses and the two levels for its in-place
-  notice. `tests/stewardship/test_refusal_levels.py` pins the mapping, holds
+  copy of the temporary statuses and the two levels for the notices it
+  draws in place and in a dialog, through one function (`drawRefusal`).
+  `tests/stewardship/test_refusal_levels.py` pins the mapping, holds
   ui-v1.js's copy equal to it, and pins every Admin error page's answer at
-  each status it gives, each region refusal, and the task and refresh
-  notices. It finds the Admin error pages by what the code draws at a 4xx
-  or 5xx status, not only by their file names.
+  each status it gives, each region refusal, the level of each dialog
+  message that comes without a status, and the task and refresh notices.
+  It finds the Admin error pages by what the code draws at a 4xx or 5xx
+  status, not only by their file names.
 
 A form posted with a field it does not have, a field repeated, an unknown
 action, or a hidden or always-sent field left out is still refused (400, code
@@ -600,9 +612,16 @@ is the visual order (Back, action, Next), so Tab and screen readers meet
 them as they are drawn. Which line a slot uses depends only on the screen width,
 never on the step's labels, so every step of the flow looks the same.
 
-- **Family forms.** The action is Cancel and sign out, or Submit on the
-  final review. Next never wraps either; only the centered action may, when
-  its label is long (Submit with a long parish name). Where the full labels
+- **Family forms.** The action is Cancel and sign out. On the final review
+  Submit, the page's one primary button, takes Next's slot at the right
+  edge, where Next was on every step before it
+  ([UI-R-040](../../ui-conventions/spec.md#wizards),
+  [#3087](https://github.com/epiphany40223/parishkit/issues/3087)). Review
+  has no centered action, so Back to edit keeps only its own width and
+  Submit has the rest of the row, never crowding Back. Next never wraps
+  either; only the centered Cancel and sign out and Review's Submit may,
+  the latter when its label is long (a long parish name).
+  Where the full labels
   do not fit on one line (a phone), the row still stays one line: each long
   label shows a short form with tighter spacing, and keeps its full label
   (Back to edit, Cancel and sign out, Submit to the parish) as its
@@ -620,7 +639,7 @@ never on the step's labels, so every step of the flow looks the same.
   page shorter than the screen it sits at the screen's bottom edge, not
   right under the content, and on a longer page it stays there while the
   Family scrolls, to the page's end (on Review, the page's own Cancel and
-  sign out sits just above the row)
+  sign out, a quiet link, ends the content above the row)
   ([#2063](https://github.com/epiphany40223/parishkit/issues/2063)). The
   row never covers content: the page grows to fill the screen, and a
   focused field scrolls clear of the row. The session-ending warning that
@@ -650,8 +669,8 @@ never on the step's labels, so every step of the flow looks the same.
   same three slots, both above and below the page's content
   ([wizard navigation](../review-pipeline/spec.md#wizard-navigation)).
   The row stays one line at every width, unlike the Admin wizards' (a
-  Finish on a line of its own would make the last page's row, whose
-  Finish is in Next's slot, a line shorter). On a phone the buttons keep
+  Finish on a line of its own would make the last page's row, whose Next
+  slot is empty and Finish stays in the middle, a line shorter). On a phone the buttons keep
   their full labels and tap height with a smaller inline padding and gap,
   so all three fit at 320 px with the side slots sharing the free space
   equally; a side slot still never gets narrower than its label, so with
@@ -922,11 +941,13 @@ never scrolls to show it (Administrator, pk-local review of
   whose heading takes focus, and lists the state and recipient lines,
   history, forms and bounce panel to replace too. An export's Retry and
   Cancel swap its status panel and hand focus to the panel's heading.
-  Preview and test email's Send this test email posts in place too: its
-  notices and form are one region and Recent test results another, whose
-  heading takes focus. The list updates by itself while a test is on its
-  way, and once the test settles a quiet follow-up re-reads only the
-  form's region, so Send, the acknowledgement and a fresh preview come
+  Preview and test email's Send sample test posts in place too: its
+  notices, form and status line are one region and Sample tests sent
+  another, whose heading takes focus. The list updates by itself while a
+  test is on its way, and once the test settles a quiet follow-up re-reads
+  only the form's region and the go-live badge's
+  ([#3227](https://github.com/epiphany40223/parishkit/issues/3227)), so
+  Send, the acknowledgement, a fresh preview and Done for go-live come
   back without moving focus; the page has no manual refresh link. In
   Campaign setup the follow-up also re-reads the stepper and its action
   row, so the first accepted test marks the step completed and shows
@@ -1032,10 +1053,15 @@ never scrolls to show it (Administrator, pk-local review of
   does the reader leaving the page, even for a download; a read that
   fails within 10 seconds of the reader starting to leave never falls
   back, however slow their navigation. So it never undoes a newer choice
-  or takes over the reader's own navigation. On Send to chosen
-  Families, Check these Families and Send (**Send N Family tests**) act in place.
-  That page's recent tests update by themselves only inside their status region, so
-  Family DUIDs typed but not yet checked are kept, and after
+  or takes over the reader's own navigation. On Try this email as real
+  Families, Add and Remove check the chosen Families quietly, redrawing only
+  the list, its count and Send, so the Add a Family search, its open results
+  and focus stay (results listing only the Family just added then
+  [close](../admin-portal/spec.md#production-transition)); Send (**Send N
+  test emails**) and Try more Families act in place too
+  ([#3227](https://github.com/epiphany40223/parishkit/issues/3227)).
+  That page's tests update by themselves only inside their status region, so
+  a search being typed is kept, and after
   Send the requested notice takes focus. A file upload is
   sent in place as the multipart body a native submission sends: on
   [Hosted files](../hosted-files/spec.md#admin-page), Upload follows its
@@ -1062,7 +1088,9 @@ never scrolls to show it (Administrator, pk-local review of
   again as the page's own was (dates, selections, copy buttons, charts, and
   a form's conditional fields and its
   [complete-before-submit](#prerequisite-gates) gate), and a
-  `parishkit:swap` event on it lets any other script do the same. A page
+  `parishkit:swap` event on it lets any other script do the same. A refusal
+  shown in place sends a `parishkit:refused` event with its reason from the
+  form, for a page script that posted the form itself. A page
   that watches background work (`live-status-v1.js`) stops watching a
   status region an in-place refresh replaced, and watches the fresh one
   while it is still pending, so a Dismiss or an action that brings back work
@@ -1737,10 +1765,12 @@ shown unavailable, named by that visible reason (`aria-describedby`), rather
 than left enabled or left out (#563). This covers Save and continue on a
 setup credential step while an earlier step is not done, Finish setup while
 setup is not ready, and Send on a campaign test email while a test is on its
-way. On Send to chosen Families, Send is unavailable with the first reason
-the reviewed Families cannot be sent: test codes not ready, campaign work in
-progress, a Family that cannot be sent a test, or more Families than the
-remaining allowance. Check these Families waits for a DUID. On the Off-site backups page,
+way. On Try this email as real Families, Send is unavailable with the first
+reason the chosen Families cannot be sent: test codes not ready, campaign
+work in progress, no Family chosen yet, a Family that can't be tried, or more
+Families than the remaining allowance; while an Add's or Remove's check is on
+its way it waits too, described by the Add status line's "Checking …", so it
+never sends an older list. On the Off-site backups page,
 Test access is unavailable until Google Workspace mail is set up, since the
 check signs in as its mailbox user, and in the local environment whenever
 it does not reach Google Drive (without a mail redirect, or under the fake
@@ -1915,15 +1945,9 @@ Three shared checks in
 `ui-v1.js` cover the common cases (#563): `data-not-before="<start id>"` on
 an end date (or a text amount) keeps it no earlier than its start, as the
 report and System logs filters and the campaign and commitment period end
-dates on Campaign settings do, and a date that must come strictly after
-its start also carries `data-strictly-after`, which makes the start's next
-day its min (the commitment period start after the campaign end date, so
-a start on the campaign's last day is held as the server refuses it; an
-end on its start's own day and a period that isn't exactly one year are
-refused by the server, at the field). A bound the page already knows (the
-day before a fixed commitment period starts, for the campaign end date on
-Dates and mail schedules) is the date's own `max`, with the server's words
-shown in its reserved error line when the field is left; `data-max-bytes` on a file input
+dates on Campaign settings do (an end on its start's own day and a period
+that isn't exactly one year are refused by the server, at the field);
+`data-max-bytes` on a file input
 refuses a file larger than the limit, or than the room left, at once (Hosted
 files);
 and `data-pattern` gives a textarea, which has no `pattern` of its own, a
@@ -2562,9 +2586,10 @@ the campaign wizard in #1404 PR 4).
   and the form keeps the reader's values at the version they came from,
   never the current one, so a stale page can never quietly propose undoing a
   change made elsewhere. A refusal the server draws itself (a fragment
-  marked `data-review-refusal`) is shown in the dialog as drawn. This holds
-  at the dialog's height limit too (#1482): a review too long for the
-  window stops short of the limit by room for a refusal (7rem, or a fifth
+  marked `data-review-refusal`) is shown in the dialog as drawn. Either is
+  one notice at its [refusal level](#accessibility-and-client-behavior).
+  The buttons stay put at the dialog's height limit too (#1482): a review
+  too long for the window stops short of the limit by room for a refusal (7rem, or a fifth
   of the window's height if less), and once a refusal shows the review
   keeps its height and the dialog grows into that room, so the buttons stay
   put. A refusal taller than the room (a long one on a phone) is never cut
@@ -4362,7 +4387,14 @@ The portal and the emails share one visual style
   notice-error`) says something failed or was refused; an information
   notice (`notice notice-info`) is neutral, with nothing to beware of, such
   as confirming what the reader just did. Testing and sample notices are
-  warnings, as the email notice is. A refusal is a warning only when
+  warnings, as the email notice is
+  ([#2999](https://github.com/epiphany40223/parishkit/issues/2999)), with
+  one exception: Preview and test email explains where its tests go in one
+  information notice, "Tests come to you, never to Families", since
+  nothing in it is a caution (Administrator, 2026-12-15,
+  [#3227](https://github.com/epiphany40223/parishkit/issues/3227) D3;
+  [UI-R-024](../../ui-conventions/spec.md#buttons-and-status) keeps the
+  warning look for cautions). A refusal is a warning only when
   waiting clears it
   ([UI-R-025](../../ui-conventions/spec.md#buttons-and-status)).
   All three share one shape and the ink
@@ -5313,8 +5345,8 @@ learned once. **Shared code.**
   invalid, and a closed editor holding such a send opens, as a refused
   Review opens it, so a date still being typed opens nothing. Dates or a
   zone the page cannot read yet judge nothing, and while the server
-  refuses the proposed dates themselves (an end date on or after the
-  commitment period start)
+  refuses the proposed dates themselves (a live campaign's end date
+  already past)
   it judges the schedules against the saved ones; the server stays the
   authority. **Shared code.**
   `schedule_forms.send_window_attrs` (`data-send-window`) and the page
@@ -5927,7 +5959,12 @@ inventory on #879 lists.
   review", [decision toggles](#decision-toggles)), and a
   guard checks every review worklist tooltip (R38). The
   icons are drawn inline, so they need no request and stay inside the
-  content security policy. A destructive action with another name uses its
+  content security policy. An action that removes its row draws Delete's
+  trash can whatever its word
+  ([UI-R-032](../../ui-conventions/spec.md#tables)), as Remove on
+  [Try this email as real Families](../admin-portal/spec.md#production-transition)
+  does; Past campaigns' Remove, older than that rule, still draws a circled
+  minus. A destructive action that ends something else uses its
   own word and icon in Delete's place and works the same way; so far only
   Revoke ("Revoke nightly export") on Automation access. An action that
   records rather than removes, and that the row's other action undoes, also
@@ -5989,7 +6026,12 @@ inventory on #879 lists.
   It shows after the pointer rests on the control, and at once on
   keyboard focus and on a tap; the pointer can move onto it (WCAG 1.4.13).
   Choosing an unavailable control only shows it; Escape or a tap elsewhere
-  hides it. The pointer reaching another control hides an unavailable
+  hides it. While a tip shows with the
+  [help panel](../../ui-conventions/spec.md#family-components) open, in the
+  panel or on the page, Escape hides only the tip, and the next Escape
+  closes the panel
+  ([#3202](https://github.com/epiphany40223/parishkit/issues/3202)).
+  The pointer reaching another control hides an unavailable
   control's tip at once; a cut-short name's tip hides 150 ms after the
   pointer leaves the name and its tip. A tapped tip lets the next tap
   through to whatever is under it, and a key press after a tap shows the
@@ -6067,9 +6109,10 @@ inventory on #879 lists.
   region from the table's own address (keeping its sort and page) and closes
   the dialog, announcing what was removed. A
   refusal, or a change that failed to apply, is shown inside the dialog, below
-  its buttons so they never move, and nothing is redrawn; the server's
-  explanation is shown when it gives one. A page-wide `confirm()` is never
-  used.
+  its buttons so they never move, at its
+  [refusal level](#accessibility-and-client-behavior), and nothing is
+  redrawn; the server's explanation is shown when it gives one. A page-wide
+  `confirm()` is never used.
 - **Several rows.** A table that allows acting on several rows has the
   [selection column and bulk bar](#admin-tables) above; its only bulk action
   is usually Delete selected, which opens the same dialog naming the count.

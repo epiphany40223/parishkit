@@ -175,19 +175,13 @@ def test_future_birth_and_language_other_are_validated_on_blur(page, component_o
     ).to_be_visible()
 
 
-@pytest.mark.parametrize("name", ["gender", "language"])
-def test_unavailable_required_choice_is_not_defaulted(page, component_origin, name):
+def test_unavailable_required_choice_is_not_defaulted(page, component_origin):
     form = form_payload()
-    member_field(form, name).update(value="", available=False)
+    member_field(form, "gender").update(value="", available=False)
     start(page, component_origin, form=form)
     assert not review(page)
-    # The language is asked by its one drop-down (#2668).
-    suffix = "-choice" if name == "language" else ""
-    expect(page.locator("#member-3-" + name + suffix)).to_be_focused()
-    if name == "gender":
-        show(page, page.locator("#member-3-gender")).select_option("Unspecified")
-    else:
-        show(page, page.locator("#member-3-language-choice")).select_option("English")
+    expect(page.locator("#member-3-gender")).to_be_focused()
+    show(page, page.locator("#member-3-gender")).select_option("Unspecified")
     review(page)
     expect(
         show(page, page.locator(".family-step", has_text="Review and submit"))

@@ -12,7 +12,9 @@
   - message: the refusal's sentence, or
   - bound: the reused export form's sentence (export-request-bound.html),
   - sentences: a list of sentences (error.html's closed messages); not
-    ``messages``, which Django's messages framework names.
+    ``messages``, which Django's messages framework names, or
+  - words_template: a template that draws the paragraph's words, for words
+    that hold a link (signed-out-words.html).
   - refusal_outcome (optional): a sentence run on after message in its
     paragraph, such as "Nothing was stopped." after a service's own reason
     (not ``outcome``, which a page's own context may name).
@@ -29,4 +31,4 @@
 
   The notice carries the role, so a script that reads an error page's
   refusal (ui-v1.js exportRefusal) still finds it and its first sentence.
-{% endcomment %}{% with level=status|refusal_level %}<div class="notice notice-{{ level.tone }}{% if notice_class %} {{ notice_class }}{% endif %}" role="{{ level.role }}"{% if marker %} data-{{ marker }}="{{ reason }}"{% endif %}><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-{{ level.icon }}"/></svg><div class="notice-body">{% if sentences %}<ul>{% for item in sentences %}<li>{{ item }}</li>{% endfor %}</ul>{% else %}<p>{% if bound %}{% include 'stewardship/export-request-bound.html' %}{% else %}{{ message }}{% endif %}{% if refusal_outcome %} {{ refusal_outcome }}{% endif %}</p>{% endif %}{% if detail %}<p>{{ detail }}</p>{% endif %}</div></div>{% endwith %}
+{% endcomment %}{% with level=status|refusal_level %}<div class="notice notice-{{ level.tone }}{% if notice_class %} {{ notice_class }}{% endif %}" role="{{ level.role }}"{% if marker %} data-{{ marker }}="{{ reason }}"{% endif %}><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-{{ level.icon }}"/></svg><div class="notice-body">{% if sentences %}<ul>{% for item in sentences %}<li>{{ item }}</li>{% endfor %}</ul>{% else %}<p>{% if bound %}{% include 'stewardship/export-request-bound.html' %}{% elif words_template %}{% include words_template %}{% else %}{{ message }}{% endif %}{% if refusal_outcome %} {{ refusal_outcome }}{% endif %}</p>{% endif %}{% if detail %}<p>{{ detail }}</p>{% endif %}</div></div>{% endwith %}

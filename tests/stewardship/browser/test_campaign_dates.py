@@ -1,5 +1,5 @@
-"""Campaign form conveniences: period end dates, the commitment period's
-start and long selections."""
+"""Campaign form conveniences: period dates, a commitment period that may
+overlap the campaign, and long selections."""
 
 import pytest
 
@@ -40,55 +40,85 @@ def test_period_start_fills_an_empty_end_one_year_minus_a_day(page, component_or
     assert value(page, "comparison_end") == "2029-01-15"
 
 
-def test_the_commitment_start_follows_the_campaign_end(page, component_origin):
-    """The commitment period's start must come after the campaign end
-    (#2293): its minimum is the day after, so the browser finds a start on
-    the campaign's last day as the server does, and the next day is
-    allowed; no overlap confirmation is offered any more."""
+@pytest.mark.parametrize(
+    ("start", "end"),
+    [
+        pytest.param("2027-01-01", "2027-12-31", id="before-the-campaign"),
+        pytest.param("2027-01-15", "2028-01-14", id="during-it"),
+        pytest.param("2027-02-07", "2028-02-06", id="on-its-last-day"),
+        pytest.param("2027-02-08", "2028-02-07", id="after-it"),
+    ],
+)
+def test_the_commitment_period_may_start_at_any_time(
+    page, component_origin, start, end
+):
+    """For a campaign of 2027-01-05 to 2027-02-07 no commitment start is out
+    of range (#3256), its end still follows one year on, and moving the
+    campaign's dates afterwards marks nothing."""
     financial(page, component_origin)
-    start = page.locator('[name="financial_start"]')
-    page.locator('[name="start_date"]').fill("2026-10-01")
-    page.locator('[name="end_date"]').fill("2026-10-31")
-    start.fill("2026-07-01")
-    assert start.get_attribute("min") == "2026-11-01"
-    assert start.evaluate("input => input.validity.rangeUnderflow")
-    # The boundary days: the campaign's last day is refused, the next is not.
-    start.fill("2026-10-31")
-    assert start.evaluate("input => input.validity.rangeUnderflow")
-    start.fill("2026-11-01")
-    assert not start.evaluate("input => input.validity.rangeUnderflow")
-    # The day after a year's last day is the next year's first.
-    page.locator('[name="end_date"]').fill("2026-12-31")
-    assert start.get_attribute("min") == "2027-01-01"
+    page.locator('[name="start_date"]').fill("2027-01-05")
+    page.locator('[name="end_date"]').fill("2027-02-07")
+    field = page.locator('[name="financial_start"]')
+    field.fill(start)
+    field.blur()
+    assert field.get_attribute("min") is None
+    assert field.evaluate("input => input.validity.valid")
+    assert field.get_attribute("aria-invalid") != "true"
+    assert value(page, "financial_end") == end
+    assert page.locator('[name="financial_end"]').get_attribute("min") == end
+    page.locator('[name="end_date"]').fill("2027-03-31")
+    assert field.evaluate("input => input.validity.valid")
     assert page.locator("[data-overlap-confirmation]").count() == 0
 
 
-def test_schedule_window_ends_before_the_commitment_period(page, component_origin):
-    """The schedules page has no acknowledgement either: its end date's
-    maximum is the day before the commitment period starts (2055-01-01), and
-    a later day is marked, as it is left, with the server's words in the
-    end date's reserved error line (#2293)."""
-    page.goto(component_origin + "/schedule-editor-financial")
-    assert page.locator("[data-overlap-confirmation]").count() == 0
-    end = page.locator('[name="window-end_date"]')
-    assert end.get_attribute("max") == "2054-12-31"
-    line = page.locator("#id_window-end_date_error")
-    end.fill("2055-01-01")
-    end.blur()
-    assert end.evaluate("input => input.validity.rangeOverflow")
-    assert end.get_attribute("aria-invalid") == "true"
-    visible(line)
-    assert line.inner_text() == (
-        "The campaign must end before its commitment period starts on "
-        "January 1, 2055: choose an earlier end date."
+def test_a_new_campaign_is_offered_the_next_calendar_year(page, component_origin):
+    """Ticking Financial stewardship the first time fills both empty period
+    starts with the server's suggestion (#3256) and their ends follow; an
+    unticked campaign sends none, and a date the Administrator changes stays
+    changed when the box is ticked again."""
+    page.goto(component_origin + "/campaign-create-suggested")
+    assert value(page, "financial_start") == value(page, "comparison_start") == ""
+    posted = "form => [...new FormData(form).keys()]"
+    form = page.locator("form[data-campaign-form]")
+    assert "financial_start" not in form.evaluate(posted)
+    box = page.get_by_label("Financial stewardship")
+    box.check()
+    shown = (
+        "financial_start",
+        "financial_end",
+        "comparison_start",
+        "comparison_end",
     )
-    # The browser refuses the submission itself: no review is asked for.
-    page.get_by_role("button", name="Review changes").click()
-    assert not page.locator("#schedule-dates-review").evaluate("dialog => dialog.open")
-    end.fill("2054-12-31")
-    assert not end.evaluate("input => input.validity.rangeOverflow")
-    assert end.get_attribute("aria-invalid") == "false"
-    assert line.is_hidden()
+    assert [value(page, name) for name in shown] == [
+        "2027-01-01",
+        "2027-12-31",
+        "2026-01-01",
+        "2026-12-31",
+    ]
+    for name in shown:
+        field = page.locator(f'[name="{name}"]')
+        assert field.evaluate("input => input.validity.valid"), name
+    # The suggestion is only a start: a fiscal year takes its place.
+    page.locator('[name="financial_start"]').fill("2027-07-01")
+    assert value(page, "financial_end") == "2028-06-30"
+    box.uncheck()
+    assert "financial_start" not in form.evaluate(posted)
+    box.check()
+    assert value(page, "financial_start") == "2027-07-01"
+
+
+def test_schedule_window_may_end_in_the_commitment_period(page, component_origin):
+    """The schedules page bounds the campaign's end date by nothing: an end
+    on or after its commitment period's start (2055-01-01) is not marked, and
+    Review changes asks for its review (#3256)."""
+    page.goto(component_origin + "/schedule-editor-financial")
+    end = page.locator('[name="window-end_date"]')
+    assert end.get_attribute("max") is None
+    for day in ("2055-01-01", "2055-01-05", "2054-12-31"):
+        end.fill(day)
+        end.blur()
+        assert end.evaluate("input => input.validity.valid")
+        assert end.get_attribute("aria-invalid") != "true"
     # No emails are saved yet: say so instead of offering an empty list.
     visible(page.get_by_text("No invitation or reminder emails are saved yet"))
     assert page.get_by_role("link", name="Create the emails").get_attribute("href") == (

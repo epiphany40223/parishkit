@@ -88,6 +88,49 @@ def test_future_period_reads_pledges_but_no_future_contributions(tmp_path):
     assert len(client.session.calls) == 2
 
 
+def test_a_period_already_begun_adds_its_own_giving_only(tmp_path):
+    """A commitment period that began before the campaign (#3256) has gifts of
+    its own by then: both periods are read, each gift is kept once with its
+    date, and the form's totals count the comparison period's alone."""
+    from parishkit.stewardship.responses.financial_inputs import family_total
+
+    commitment = GivingPeriod(date(2026, 8, 1), date(2027, 7, 31), (9,))
+    comparison = GivingPeriod(date(2025, 8, 1), date(2026, 7, 31), (9,))
+    client = initialized(
+        tmp_path,
+        [
+            page(
+                [
+                    pledge(1, pledgeStartDate="2025-08-01"),
+                    pledge(2, pledgeStartDate="2026-08-01", currentPledgeAmount=1500),
+                ]
+            ),
+            page(
+                [contribution(1, contributionDate="2026-08-20", contributionAmount=40)]
+            ),
+            page([contribution(2, contributionDate="2026-07-15")]),
+        ],
+    )
+    result = load_giving(
+        client,
+        corpus=normalize_core(source(), as_of=TODAY),
+        window=RefreshWindow(uuid4(), (commitment, comparison)),
+        as_of=TODAY,
+    )
+    asked = [call[2]["params"] for call in client.session.calls[2:]]
+    assert [(row["StartDate"], row["EndDate"]) for row in asked] == [
+        ("2026-08-01", TODAY.isoformat()),
+        ("2025-08-01", "2026-07-31"),
+    ]
+    assert len(result.pledges) == len(result.contributions) == 2
+    totals = [
+        family_total(rows.values(), period, family_duid=1, through_date=TODAY).canonical
+        for rows in (result.pledges, result.contributions)
+        for period in (comparison, commitment)
+    ]
+    assert totals == ["1200.00", "1500.00", "100.25", "40.00"]
+
+
 @pytest.mark.parametrize("amount", [1200, None, "legacy", 1.001])
 def test_out_of_period_pledge_history_is_never_returned_for_staging(tmp_path, amount):
     """Selected fund history is transient and never widens the retained window."""

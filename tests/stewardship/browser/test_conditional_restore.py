@@ -8,8 +8,6 @@ the value: bulk actions and their reason line, campaign modules, the
 commitment period's start and mail schedule rows.
 """
 
-from datetime import date, timedelta
-
 import pytest
 
 from .waits import visible
@@ -132,17 +130,18 @@ def test_campaign_modules_follow_a_restored_tick(page, component_origin):
     assert "financial_start" not in posted
 
 
-def test_the_commitment_start_follows_a_restored_value(page, component_origin):
-    """A restored commitment period start before the campaign end is out of
-    range, with the day after the campaign end as its minimum (#2293)."""
+def test_the_commitment_end_follows_a_restored_start(page, component_origin):
+    """A restored commitment period start, here before the campaign, has no
+    bound itself (#3256) and gives its end the one day it may be."""
     page.goto(component_origin + "/campaign-settings")
     page.locator("#id_financial_enabled").check()
     selector = '[name="financial_start"]'
     restore(page, selector, "field => { field.value = '2026-01-01'; }")
     start = page.locator(selector)
-    end = date.fromisoformat(page.locator('[name="end_date"]').input_value())
-    assert start.get_attribute("min") == (end + timedelta(days=1)).isoformat()
-    assert start.evaluate("input => input.validity.rangeUnderflow")
+    assert start.get_attribute("min") is None
+    assert start.evaluate("input => input.validity.valid")
+    end = page.locator('[name="financial_end"]')
+    assert end.get_attribute("min") == end.get_attribute("max") == "2026-12-31"
 
 
 def test_schedule_rows_follow_a_restored_mail_type(page, component_origin):

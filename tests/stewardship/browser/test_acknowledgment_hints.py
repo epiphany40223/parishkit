@@ -75,7 +75,7 @@ def test_a_button_the_server_disabled_gets_no_hint(page, component_origin):
 def test_a_shown_may_have_arrived_prompt_holds_send_with_a_hint(page, component_origin):
     """The test-email prompt is shown, so Send waits for it and says why."""
     page.goto(component_origin + "/campaign-mail-unknown")
-    send = page.get_by_role("button", name="Send this test email")
+    send = page.get_by_role("button", name="Send sample test")
     hint = hint_for(send)
     waits_with(send, hint, TICK)
     page.locator("input[data-acknowledgment]").check()

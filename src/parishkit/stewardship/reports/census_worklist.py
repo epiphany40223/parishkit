@@ -153,11 +153,13 @@ MEMBER_DUID = "ParishSoft Member DUID {}."
 # A New Member Entered by hand and not Confirmed may have its ParishSoft
 # Member DUID corrected, or added when its mark named none (#1773): the mark
 # made again, one row at a time, in a dialog of its own asking for the DUID.
-# Labelled, its words are "Fix ID" (Correct) and "Add ID" (Add), #2768: no
-# wider than Entered's button, so the row gaining one once marked never
-# widens the Actions column and moves the other rows' cells (UI-R-011;
-# test_census_worklist.py measures them); its name and tip say the rest,
-# with the full "Member DUID" (UI-R-050, #3233).
+# Labelled, its words are "Fix DUID" (Correct) and "Add DUID" (Add), #2768,
+# #3262; its name and tip say the rest, with the full "Member DUID"
+# (UI-R-050, #3233). They are wider than the row's other words, so every New
+# Member row keeps the room for the wider one, ``MEMBER_ID_ROOM``, from the
+# start: gaining the button once marked never widens the Actions column and
+# moves the other rows' cells (UI-R-011; test_census_worklist.py measures
+# both words).
 CORRECT_TEMPLATE = "stewardship/census-worklist-member-correct.html"
 CORRECT_BODY = (
     "Record the DUID of the Member you added. Check the Member in "
@@ -169,7 +171,7 @@ CORRECT_MEMBER_ID = Remark(
     title_one="Correct the ParishSoft Member DUID of {name}?",
     done="had its ParishSoft Member DUID corrected.",
     body=CORRECT_BODY,
-    button="Fix ID",
+    button="Fix DUID",
 )
 ADD_MEMBER_ID = Remark(
     icon="edit",
@@ -177,8 +179,9 @@ ADD_MEMBER_ID = Remark(
     title_one="Add the ParishSoft Member DUID of {name}?",
     done="had its ParishSoft Member DUID added.",
     body=CORRECT_BODY,
-    button="Add ID",
+    button="Add DUID",
 )
+MEMBER_ID_ROOM = ADD_MEMBER_ID.button
 
 
 def _family(row):
@@ -341,12 +344,15 @@ def worklist_rows(rows):
                 "stage_note": _stage_note(row),
                 "entered_template": _entered_template(row),
                 "remark": _remark(row),
+                "remark_room": MEMBER_ID_ROOM if _new_member(row) else None,
                 # A Family's reviewed form (#1705) shows ParishSoft's value
-                # for an Ignored change of a Member's field or request; it
-                # cannot show a Family address or the email opt-out from
-                # ParishSoft, so it shows the Family's own answer for those,
-                # and it leaves an Ignored New Member out.
-                "shown_baseline": row["entity_kind"] == "member",
+                # for an Ignored change of a Member's field or request, or of
+                # the home address (#3257); it cannot show a mailing address
+                # or the email opt-out from ParishSoft, so it shows the
+                # Family's own answer for those, and it leaves an Ignored New
+                # Member out.
+                "shown_baseline": row["entity_kind"] == "member"
+                or (row["field"] == "home_address" and row["current_available"]),
                 # A change the parish added offers its own steps, not its
                 # stage's review actions (#2041).
                 "offers": census_addition_actions(ADDITION_STATES[row["stage"]])

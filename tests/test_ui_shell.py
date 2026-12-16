@@ -164,6 +164,8 @@ def test_sync_keeps_no_copy_of_the_shell():
         "#sidebar { color: red; }",
         ":where(.sidebar) { color: red; }",
         ".js-required .page { color: red; }",
+        # A product's own box round a menu group (#3263).
+        ".nav-group:has(> .nav-heading) { border: 0; }",
     ],
 )
 def test_each_copy_of_the_shell_is_named(copy):
@@ -188,6 +190,27 @@ def test_the_shell_tokens():
     assert accent and not any(f"{t}:" in FAMILY for t in accent), accent
     family = used - declared - accent
     assert family and all(f"{t}:" in FAMILY for t in family), family
+
+
+def test_a_group_with_a_heading_has_a_box():
+    """The Administrator's choice of 2026-12-15 (#3263; the spec's "The
+    shell"), which an earlier redesign had lost: a box in the family's
+    surface, edge and corner, with a heading stronger than its entries. Only
+    a group with a heading has one."""
+    sheet = rules(SHEET)
+    group = sheet[("", ".nav-group:has(> .nav-heading)")]
+    assert group == {
+        "margin-inline": "calc(-1 * (var(--s1) + 1px))",
+        "padding": "var(--s2) var(--s1)",
+        "border": "1px solid var(--border)",
+        "border-radius": "var(--radius-lg)",
+        "background": "var(--surface)",
+    }
+    assert ("", ".nav-group") not in sheet
+    assert sheet[("", ".nav > * + .nav-group")] == {"margin-top": "var(--s3)"}
+    heading = sheet[("", ".nav-heading")]
+    assert heading["color"] == "var(--text)"
+    assert (heading["font-size"], heading["font-weight"]) == ("var(--text-sm)", "650")
 
 
 def test_the_sheet_has_no_literal_colour():

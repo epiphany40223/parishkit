@@ -332,13 +332,10 @@ def campaign_values(values):
             except (ValueError, OverflowError):
                 invalid()
             _duids(financial[prefix + "fund_duids"])
+        # The retired overlap confirmation (#2293), kept in stored values and
+        # read by nothing: the commitment period may start before, during or
+        # after the campaign (#3256).
         if type(financial["overlap_confirmed"]) is not bool:
-            invalid()
-        if (
-            financial["start"] <= values["end_date"]
-            and financial["end"] >= values["start_date"]
-            and not financial["overlap_confirmed"]
-        ):
             invalid()
     options = values["share_options"]
     _options(options, short_labels=True)

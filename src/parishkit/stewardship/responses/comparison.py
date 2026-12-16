@@ -4,7 +4,8 @@ This is comparison, not answer validation or display formatting. Callers retain
 the original display value and separately validate the owning field's required,
 range and availability rules. In particular, unavailable upstream data must not
 be passed as a fabricated blank. Only an explicitly available value is compared.
-The version is part of the trusted form dependency projection.
+The version is part of the Family form's definition: raise it with any change
+to these rules, and a form already open reloads (#3265).
 """
 
 import re
@@ -14,7 +15,7 @@ from decimal import Decimal, InvalidOperation
 from enum import StrEnum
 from uuid import UUID
 
-COMPARISON_VERSION = "family-comparison-v1"
+COMPARISON_VERSION = "family-comparison-v2"
 ADDRESS_COMPONENTS = ("line1", "line2", "city", "region", "postal_code", "country")
 
 
@@ -169,7 +170,9 @@ def canonical_value(kind, value, *, dialing_region=None):
     Email comparison is case-insensitive but preserves plus tags and dots.
     Enum inputs have already been mapped to the owning schema's canonical codes.
     Addresses require the complete normalized component set, so omitted fields
-    cannot silently become empty values in a form concurrency fingerprint.
+    cannot silently become empty values in a form concurrency fingerprint. One
+    with no country that can only be a US address compares as one (#3257):
+    ParishSoft gives no country, and the form shows United States there.
     """
     if not isinstance(kind, ValueKind):
         _invalid()
@@ -214,8 +217,12 @@ def canonical_value(kind, value, *, dialing_region=None):
     if kind is ValueKind.ADDRESS:
         if type(value) is not dict or set(value) != set(ADDRESS_COMPONENTS):
             _invalid()
-        return tuple(
-            (component, _text(value[component]).casefold())
+        from .census import inferred_country
+
+        parts = {
+            component: _text(value[component]).casefold()
             for component in ADDRESS_COMPONENTS
-        )
+        }
+        parts["country"] = parts["country"] or inferred_country(parts).casefold()
+        return tuple(parts.items())
     _invalid()
