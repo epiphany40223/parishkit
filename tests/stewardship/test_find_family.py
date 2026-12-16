@@ -433,7 +433,9 @@ def _chosen_families(find_family, families=()):
 
 def test_a_chosen_row_is_removed_by_the_trash_can():
     """A row's Remove draws the trash can other tables' Delete draws, not a
-    circle, and is still named Remove (UI-R-032)."""
+    circle, and is still named Remove (UI-R-032). A row that can't be tried
+    gives the page script its reason for the status line; a Ready one does
+    not."""
     from parishkit.stewardship.accounts.campaign_family_test_views import _row
 
     families = [
@@ -454,6 +456,8 @@ def test_a_chosen_row_is_removed_by_the_trash_can():
         assert trash in button and "<circle" not in button
         assert f'aria-label="Remove {name}"' in button
         assert f'title="Remove {name}"' in button
+    assert "data-family-reason" not in ready
+    assert 'data-family-reason="waiting for the next ParishSoft update"' in blocked
 
 
 def test_chosen_families_offers_its_own_box_outside_the_checked_region():

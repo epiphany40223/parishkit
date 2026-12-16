@@ -55,6 +55,9 @@ UNSENDABLE = "/family-test-unsendable"
 # addresses: the first pick_answer Family chosen, then the first two.
 ADDED_ONE = "/family-test-added-one"
 ADDED_TWO = "/family-test-added-two"
+# The first pick_answer Family chosen, but it stopped being testable between
+# the search and the check.
+ADDED_BLOCKED = "/family-test-added-blocked"
 # Routed answers to a check on SEND: the first two Families chosen, and
 # none (Try more Families' answer).
 SEND_TWO = "/family-test-send-two"
@@ -76,6 +79,9 @@ def chosen(name, duid, reason=None):
 
 FIRST = chosen("Example 1, Anna and Ben", 101)
 SECOND = chosen("Example 2, Anna and Ben", 102)
+BLOCKED = chosen(
+    "Example 1, Anna and Ben", 101, "waiting for the next ParishSoft update"
+)
 
 
 def family_tests_page(context, admin, **values):
@@ -262,6 +268,27 @@ def pick_answer():
     )
 
 
+def one_answer(index=1):
+    """The Add answer for a search only Example ``index`` matches."""
+    return render_to_string(
+        "stewardship/find-family-pick-results.html",
+        {
+            "rows": [
+                {
+                    "family_id": str(UUID(int=index)),
+                    "display_name": f"Example {index}, Anna and Ben",
+                    "family_duid": 100 + index,
+                    "envelope": str(500 + index),
+                    "reason": None,
+                }
+            ],
+            "total": 1,
+            "more": False,
+            "search": f"example {index}",
+        },
+    )
+
+
 def header_answer():
     """The header box's own answer: one Family, linked to its Timeline."""
     return render_to_string(
@@ -296,6 +323,14 @@ def components(context, admin):
         CHECK: _page(context, picker, CHECK),
         ADDED_ONE: _page(context, picker, CHECK, families=[FIRST]),
         ADDED_TWO: _page(context, picker, CHECK, families=[FIRST, SECOND]),
+        ADDED_BLOCKED: _page(
+            context,
+            picker,
+            CHECK,
+            families=[BLOCKED],
+            sendable=False,
+            unavailable="Remove the Families marked Can't be tried, then send.",
+        ),
         CHOSEN: _page(context, picker, CHOSEN, families=[FIRST, SECOND]),
         CHOSEN_ONE: _page(context, picker, CHOSEN, families=[SECOND]),
         CHOSEN_NONE: _page(context, picker, CHOSEN),

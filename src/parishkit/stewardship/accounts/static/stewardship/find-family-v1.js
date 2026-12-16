@@ -28,8 +28,10 @@
 // nothing) is posted, and ui-v1.js swaps in the Chosen Families table and
 // Send. A row's Remove (data-family-remove) takes its DUID off the list the
 // same way. Send waits while a check is on its way, so it never sends an
-// older list than the reader asked for. Every box on the page is set up on
-// its own, including one a swap brings in (Try more Families).
+// older list than the reader asked for. Once a check confirms the one Family
+// an answer lists, that answer has nothing left to add: it closes and the
+// field is emptied, ready for the next Family (finish). Every box on the page
+// is set up on its own, including one a swap brings in (Try more Families).
 (() => {
   const PAUSE = 300;
   const MINIMUM = 2;
@@ -72,12 +74,13 @@
   // gone (UI-R-010): the next row's, else the last, else the Add a Family
   // field. Null otherwise.
   let refocus = null;
-  // The status line's sentence once the list the reader asked for is in
-  // ("Added …", "Removed …"); until then it says "Checking …". Null when
-  // nothing is waiting.
-  let done = null;
-  // The Add a Family box's status line, its field and its tell(), once a
-  // box is set up.
+  // The last Add or Remove whose check is on its way, {name, added}: the
+  // Family's name and, for an Add, its DUID (null for a Remove). The status
+  // line says "Checking …" until the answer is in, then how it went
+  // (outcome). Null when nothing is waiting.
+  let latest = null;
+  // The Add a Family box's status line, its field, its tell() and its
+  // finish(), once a box is set up.
   let pickBox = null;
 
   const listOf = (field) => duidsIn(field.value, listRules(field)).map(String);
@@ -95,7 +98,7 @@
   const forget = () => {
     wanted = null;
     refocus = null;
-    done = null;
+    latest = null;
   };
 
   // Hold Send while a check is on its way, and release it once the answer
@@ -138,7 +141,7 @@
   // Put ``duid`` on the list of ``field`` unless it is there already or the
   // list holds its limit, check the list, and return the short sentence
   // for the status line, which names the Family (``name``): "Checking …"
-  // while its check is on its way, "Added …" (``done``) once it is in.
+  // while its check is on its way (``outcome`` gives the one after it).
   const addDuid = (field, duid, name) => {
     const rules = listRules(field);
     const list = wanted ?? listOf(field);
@@ -149,7 +152,7 @@
     if (list.length >= rules.limit) {
       return `${rules.limit} Families are chosen, the most at once.`;
     }
-    done = `Added ${name}.`;
+    latest = {name, added: number};
     check(field, [...list, number]);
     return `Checking ${name}…`;
   };
@@ -167,7 +170,7 @@
     refocus = buttons.indexOf(button);
     const number = String(BigInt(button.dataset.familyRemove));
     const name = button.dataset.familyName;
-    done = `Removed ${name}.`;
+    latest = {name, added: null};
     check(field, (wanted ?? listOf(field)).filter((duid) => duid !== number));
     pickBox?.tell(`Removing ${name}…`);
   });
@@ -208,6 +211,51 @@
     holdSend();
   });
 
+  // A check the server refused (a typed error, shown under the table by
+  // ui-v1.js, parishkit:refused) changed nothing: the list goes back to the
+  // one the page last drew, Send is released, and the status line says what
+  // was not done, so the reader can try again. The results stay open and may
+  // cover the refusal, so the line gives the reason too. A change asked for
+  // while that check was on its way is dropped with it, so when there is
+  // more than one the line names no single Family.
+  document.addEventListener("parishkit:refused", (event) => {
+    const field = event.target.querySelector?.("[data-duid-list]");
+    if (!field || wanted === null) {
+      return;
+    }
+    const asked = wanted;
+    field.value = field.defaultValue;
+    if (latest !== null) {
+      const drawn = listOf(field);
+      const changes = asked.filter((duid) => !drawn.includes(duid)).length
+        + drawn.filter((duid) => !asked.includes(duid)).length;
+      const verb = latest.added === null ? "remove" : "add";
+      const what = changes > 1 ? "change the chosen Families" : `${verb} ${latest.name}`;
+      pickBox?.tell(`Couldn't ${what}. ${event.detail.reason}`);
+    }
+    forget();
+    holdSend();
+  });
+
+  // How the ``latest`` Add or Remove went, as the checked ``region`` shows
+  // it, in one sentence for the status line. An Add succeeded only if its
+  // Family has a row that can be tried; then the box is finished with it.
+  const outcome = (region) => {
+    const {name, added} = latest;
+    if (added === null) {
+      return `Removed ${name}.`;
+    }
+    const row = region.querySelector(`[data-family-remove="${added}"]`)?.closest("tr");
+    if (!row) {
+      return `Couldn't add ${name}.`;
+    }
+    if (row.dataset.familyReason) {
+      return `${name} can't be tried: ${row.dataset.familyReason}.`;
+    }
+    pickBox?.finish(added);
+    return `Added ${name}.`;
+  };
+
   // The checked list ``field`` is in, inside the swapped ``region``: post
   // the list asked for if it differs (once this swap is done), else end
   // the wait as described above.
@@ -223,9 +271,9 @@
       return;
     }
     wanted = null;
-    if (done !== null) {
-      pickBox?.tell(done);
-      done = null;
+    if (latest !== null) {
+      pickBox?.tell(outcome(region));
+      latest = null;
     }
     if (refocus !== null) {
       const buttons = Array.from(region.querySelectorAll("[data-family-remove]"));
@@ -234,6 +282,25 @@
       target?.focus();
     }
   };
+
+  // Where and when the one-Family answer last closed under the pointer
+  // (finish), or null. Closing it uncovers the page below, where a row's
+  // Remove can lie just where Add was, so a second press made there at once
+  // (a double click, or an impatient one while the check was on its way)
+  // was meant for Add and does nothing (UI-R-011). A press anywhere else,
+  // or later, works as usual, and a key press has no place (detail 0).
+  const AGAIN = 500;
+  const NEAR = 8;
+  let closedAt = null;
+  window.addEventListener("click", (event) => {
+    if (closedAt !== null && event.detail > 0
+        && performance.now() - closedAt.time < AGAIN
+        && Math.abs(event.clientX - closedAt.x) <= NEAR
+        && Math.abs(event.clientY - closedAt.y) <= NEAR) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+  }, true);
 
   // The boxes already wired, so a swap that brings in a box wires only it.
   const wired = new WeakSet();
@@ -502,19 +569,57 @@
     // found again each time because a check replaces the region that holds
     // it, check the list, and say what happened in the box's reserved
     // status line. The results stay open and focus stays put (the check is
-    // quiet), so several Families can be added in turn.
+    // quiet), so several Families can be added in turn, until the answer's
+    // only Family is added (finish).
     if (pickTarget) {
-      pickBox = { tell, input, added };
+      // The last press on Add since the field was typed in: its DUID and,
+      // for a pointer, its place. Null when the reader has typed since.
+      let press = null;
+      // The check confirmed the Add of ``duid``. If the answer shown lists
+      // that one Family, nothing is left to add from it: close it and empty
+      // the field for the next search. Any search still on its way goes
+      // too (reset), so a late answer never opens the list again. The
+      // results float over the page, so nothing below them moves
+      // (UI-R-011). Focus goes to the field only from inside the box (an
+      // Add reached by keyboard is about to be hidden), never from where
+      // the reader moved on to; a field that has it is left alone, so the
+      // page does not scroll. Focus alone never opens the results.
+      const finish = (duid) => {
+        const rows = results.querySelectorAll("li");
+        if (press?.duid !== duid || rows.length !== 1
+            || !rows[0].querySelector(`[data-family-pick="${duid}"]`)) {
+          return;
+        }
+        if (press.place && !results.hidden) {
+          closedAt = { ...press.place, time: performance.now() };
+        }
+        press = null;
+        if (inBox() && document.activeElement !== input) {
+          input.focus();
+        }
+        input.value = "";
+        reset();
+        say("");
+      };
+      pickBox = { tell, input, added, finish };
       results.addEventListener("click", (event) => {
         const button = event.target.closest("[data-family-pick]");
         const field = document.getElementById(pickTarget);
         if (!button || !field) {
           return;
         }
+        press = {
+          duid: String(BigInt(button.dataset.familyPick)),
+          place: event.detail > 0 ? { x: event.clientX, y: event.clientY } : null,
+        };
         tell(addDuid(field, button.dataset.familyPick, button.dataset.familyName));
       });
-      // A new search starts afresh: the last Add's words no longer apply.
-      input.addEventListener("input", () => tell(""));
+      // A new search starts afresh: the last Add's words no longer apply,
+      // and its answer is not closed or emptied by that Add.
+      input.addEventListener("input", () => {
+        press = null;
+        tell("");
+      });
     }
 
     // Once focus or a click leaves the whole box, close the results and stop

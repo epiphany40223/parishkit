@@ -99,6 +99,9 @@ opens **Try this email as real Families**.
    subject starts with [TEST], and select its link to fill in the form as
    that Family. **Try more Families** starts again.
 
+When a search lists only one Family, the list closes once that Family is
+added, ready for your next search.
+
 Each email carries that Family's real code and link, has a TEST banner and
 goes only to the Testing recipient, never to the Family. The codes keep
 working after go-live, so delete the emails when you're done.

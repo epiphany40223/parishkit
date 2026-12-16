@@ -14,6 +14,7 @@ from urllib.parse import parse_qs
 import pytest
 
 from .family_test_components import (
+    ADDED_BLOCKED,
     ADDED_ONE,
     ADDED_TWO,
     CHECK,
@@ -31,6 +32,7 @@ from .family_test_components import (
     SEND_TWO,
     SENT,
     UNSENDABLE,
+    one_answer,
     pick_answer,
 )
 from .test_components import axe_violations
@@ -39,6 +41,7 @@ from .waits import (
     eventually,
     focused,
     has_text,
+    has_value,
     hidden,
     painted,
     recorded,
@@ -49,6 +52,8 @@ pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
 )
 
+# ui-v1.js's words for an outage (CONFIRM_UNAVAILABLE).
+OUTAGE = "This was not done: the server can't do it right now. Try again in a moment."
 VIEWPORT = {"width": 1280, "height": 720}
 FOCUSED = "selector => document.activeElement === document.querySelector(selector)"
 ADD_FIRST = "Add Example 1, Anna and Ben"
@@ -101,9 +106,10 @@ def answer_checks(page, origin, address, *fixtures, hold=False):
     return posts, release
 
 
-def answer_search(page):
-    """Answer every Add a Family search with the Add answer."""
-    body = pick_answer()
+def answer_search(page, body=None):
+    """Answer every Add a Family search with ``body``, or else the Add
+    answer that lists several Families."""
+    body = body or pick_answer()
     page.route(
         "**" + PICK_FIND + "*",
         lambda route: route.fulfill(
@@ -122,6 +128,20 @@ def search(page, origin, address):
     results = page.locator("#family-test-search-results")
     visible(results)
     return results
+
+
+def search_one(page, origin, address=CHECK, index=1):
+    """Open ``address``, mark it and search for a name only Example ``index``
+    has; return the open results, the search field and the status line."""
+    page.set_viewport_size(VIEWPORT)
+    answer_search(page, one_answer(index))
+    page.goto(origin + address)
+    page.evaluate(MARK)
+    field = page.get_by_role("searchbox", name="Add a Family")
+    field.fill(f"example {index}")
+    results = page.locator("#family-test-search-results")
+    visible(results)
+    return results, field, page.locator("[data-find-family-added]")
 
 
 def families_posted(post):
@@ -145,7 +165,9 @@ def test_add_checks_the_family_in_place(page, component_origin):
     visible(row.get_by_text("Ready"))
     visible(page.get_by_role("button", name="Send 1 test email"))
     has_text(page.locator("#family-test-count"), "1 of 10 chosen")
+    # Several Families are listed, so the list stays open for the next one.
     visible(results)
+    has_value(page.get_by_role("searchbox", name="Add a Family"), "examp")
     # A press on a result keeps focus where it was (find-family-v1.js), so
     # the next Family can be typed at once; the quiet check keeps it there.
     focused(page.get_by_role("searchbox", name="Add a Family"))
@@ -154,6 +176,256 @@ def test_add_checks_the_family_in_place(page, component_origin):
     assert len(posts) == 1 and posts[0]["action"] == ["preview"]
     assert families_posted(posts[0]) == ["101"]
     assert page.url == component_origin + CHECK
+
+
+def test_adding_the_only_family_listed_closes_the_list(page, component_origin):
+    """When the list shows one Family, it stays open until the check's
+    answer confirms the Add, then closes: the field is emptied and keeps
+    focus, the status line says "Added …", and nothing else on the page
+    moves or scrolls. Focus and Down arrow do not reopen it; a new search
+    does (the Administrator's batch 11 change to #3240)."""
+    results, field, status = search_one(page, component_origin)
+    posts, release = answer_checks(page, component_origin, CHECK, ADDED_ONE, hold=True)
+    before = page.evaluate(PLACES)
+    scrolled = page.evaluate("scrollY")
+    results.get_by_role("button", name=ADD_FIRST).click()
+    recorded(page, posts, 1)
+    has_text(status, "Checking Example 1, Anna and Ben…")
+    # Not on the press: the check has not answered yet.
+    visible(results)
+    has_value(field, "example 1")
+    release()
+    hidden(results)
+    has_value(field, "")
+    focused(field)
+    has_text(status, "Added Example 1, Anna and Ben.")
+    visible(page.locator("#family-test-chosen").get_by_text("Ready"))
+    after = page.evaluate(PLACES)
+    # The hidden list has no place; every control keeps its own.
+    assert after | {"results": None} == before | {"results": None}
+    assert page.evaluate("scrollY") == scrolled
+    field.press("ArrowDown")
+    field.blur()
+    field.focus()
+    painted(page)
+    hidden(results)
+    field.fill("example 1")
+    visible(results)
+    assert page.evaluate(MARKED) == "kept"
+    assert len(posts) == 1
+
+
+def test_the_keyboard_adds_the_only_family_and_returns_to_the_field(
+    page, component_origin
+):
+    """Enter on the only Add closes the list once the Family is added, and
+    focus, which was on that Add, moves to the emptied field."""
+    results, field, status = search_one(page, component_origin)
+    answer_checks(page, component_origin, CHECK, ADDED_ONE)
+    field.press("ArrowDown")
+    focused(results.get_by_role("button", name=ADD_FIRST))
+    page.keyboard.press("Enter")
+    hidden(results)
+    focused(field)
+    has_value(field, "")
+    has_text(status, "Added Example 1, Anna and Ben.")
+
+
+def test_escape_during_the_check_closes_the_list_for_good(page, component_origin):
+    """Escape closes the one-Family list at once; the answer then empties the
+    field, which has focus, and does not open the list again."""
+    results, field, status = search_one(page, component_origin)
+    posts, release = answer_checks(page, component_origin, CHECK, ADDED_ONE, hold=True)
+    results.get_by_role("button", name=ADD_FIRST).press("Enter")
+    recorded(page, posts, 1)
+    page.keyboard.press("Escape")
+    hidden(results)
+    focused(field)
+    release()
+    has_text(status, "Added Example 1, Anna and Ben.")
+    has_value(field, "")
+    focused(field)
+    hidden(results)
+
+
+def test_typing_during_the_check_keeps_the_new_search(page, component_origin):
+    """A reader who types the next name while the check is on its way keeps
+    it: the answer says the Family was added but neither empties the field
+    nor closes the list the new search opens."""
+    results, field, status = search_one(page, component_origin)
+    posts, release = answer_checks(page, component_origin, CHECK, ADDED_ONE, hold=True)
+    results.get_by_role("button", name=ADD_FIRST).click()
+    recorded(page, posts, 1)
+    field.fill("example 1, a")
+    release()
+    has_text(status, "Added Example 1, Anna and Ben.")
+    has_value(field, "example 1, a")
+    page.evaluate("() => new Promise((done) => setTimeout(done, 600))")
+    visible(results)
+    has_value(field, "example 1, a")
+    focused(field)
+
+
+def test_a_refused_add_keeps_the_list_open(page, component_origin):
+    """A check the server refuses adds nothing: the one-Family list stays
+    open with the search text, the status line says so and why (the list
+    covers the refusal), the refusal shows under the Chosen Families table,
+    which does not move (UI-R-011), and Send is released with the list the
+    page still shows. Add works again then."""
+    results, field, status = search_one(page, component_origin, SEND, index=2)
+    posts = []
+
+    def answer(route):
+        """Refuse the first check (an outage), answer the next."""
+        if route.request.method != "POST":
+            route.continue_()
+            return
+        posts.append(parse_qs(route.request.post_data or ""))
+        if len(posts) == 1:
+            route.fulfill(
+                status=503, content_type="application/json", body='{"errors": []}'
+            )
+            return
+        reply = route.fetch(url=component_origin + SEND_TWO, method="GET")
+        route.fulfill(response=reply)
+
+    page.route(lambda url: url.split("#")[0] == component_origin + SEND, answer)
+    before = page.evaluate(PLACES)
+    add = results.get_by_role("button", name=ADD_SECOND)
+    add.click()
+    has_text(status, f"Couldn't add Example 2, Anna and Ben. {OUTAGE}")
+    visible(page.locator("#family-test-chosen [data-in-place-refusal]"))
+    assert page.evaluate(PLACES) == before
+    visible(results)
+    has_value(field, "example 2")
+    focused(field)
+    has_value(page.locator("[data-duid-list]"), "101")
+    send = page.get_by_role("button", name="Send 1 test email")
+    assert send.get_attribute("aria-disabled") is None
+    add.click()
+    hidden(results)
+    has_text(status, "Added Example 2, Anna and Ben.")
+    visible(page.get_by_role("button", name="Send 2 test emails"))
+    hidden(page.locator("#family-test-chosen [data-in-place-refusal]"))
+    assert [families_posted(post) for post in posts] == [["101", "102"]] * 2
+
+
+def test_a_refusal_drops_a_second_add_and_says_so(page, component_origin):
+    """A second Add waiting for a check that is refused is dropped with it:
+    nothing more is posted, the list is as it was, and the status line says
+    the list was not changed rather than naming only the second Family."""
+    results = search(page, component_origin, CHECK)
+    waiting = []
+    page.route(
+        lambda url: url.split("#")[0] == component_origin + CHECK,
+        lambda route: waiting.append(route),
+    )
+    results.get_by_role("button", name=ADD_FIRST).click()
+    recorded(page, waiting, 1)
+    results.get_by_role("button", name=ADD_SECOND).click()
+    status = page.locator("[data-find-family-added]")
+    has_text(status, "Checking Example 2, Anna and Ben…")
+    waiting[0].fulfill(
+        status=503, content_type="application/json", body='{"errors": []}'
+    )
+    has_text(status, f"Couldn't change the chosen Families. {OUTAGE}")
+    visible(results)
+    has_value(page.locator("[data-duid-list]"), "")
+    painted(page)
+    assert len(waiting) == 1
+
+
+def test_an_add_that_cannot_be_tried_keeps_the_list_open(page, component_origin):
+    """A Family that stopped being testable after the search is on the list
+    but can't be tried: the status line says why, and the one-Family list
+    and its text stay."""
+    results, field, status = search_one(page, component_origin)
+    answer_checks(page, component_origin, CHECK, ADDED_BLOCKED)
+    results.get_by_role("button", name=ADD_FIRST).click()
+    has_text(
+        status,
+        "Example 1, Anna and Ben can't be tried: waiting for the next "
+        "ParishSoft update.",
+    )
+    visible(results)
+    has_value(field, "example 1")
+
+
+def test_a_late_search_answer_does_not_reopen_the_closed_list(page, component_origin):
+    """A search still on its way when the one-Family list closes is dropped:
+    its answer neither reopens the list nor fills it."""
+    results, field, status = search_one(page, component_origin)
+    answer_checks(page, component_origin, CHECK, ADDED_ONE)
+    searches = []
+    page.unroute("**" + PICK_FIND + "*")
+    page.route("**" + PICK_FIND + "*", lambda route: searches.append(route))
+    field.press("End")
+    field.press_sequentially(",")
+    recorded(page, searches, 1)
+    # The one Family of the earlier search is still listed, so it can be added.
+    results.get_by_role("button", name=ADD_FIRST).click()
+    hidden(results)
+    has_text(status, "Added Example 1, Anna and Ben.")
+    searches.pop().fulfill(
+        status=200, content_type="text/html; charset=utf-8", body=pick_answer()
+    )
+    painted(page)
+    page.evaluate("() => new Promise((done) => setTimeout(done, 300))")
+    hidden(results)
+    has_value(field, "")
+    assert results.locator("li").count() == 0
+
+
+def test_closing_the_list_keeps_focus_where_the_reader_moved(page, component_origin):
+    """A reader who left the box while the check was on its way keeps their
+    place: the answer empties the field but does not take focus back."""
+    results, field, status = search_one(page, component_origin)
+    posts, release = answer_checks(page, component_origin, CHECK, ADDED_ONE, hold=True)
+    results.get_by_role("button", name=ADD_FIRST).click()
+    recorded(page, posts, 1)
+    heading = page.locator("#family-tests-heading")
+    heading.evaluate("node => { node.tabIndex = -1; node.focus(); }")
+    hidden(results)
+    release()
+    has_text(status, "Added Example 1, Anna and Ben.")
+    has_value(field, "")
+    focused(heading)
+
+
+def test_a_second_press_where_add_was_does_nothing(page, component_origin):
+    """Closing the list uncovers the table, where Remove can lie just where
+    Add was. A second press at that place at once (a double click) removes
+    nothing; a press elsewhere, or later, works (UI-R-011)."""
+    results, _field, status = search_one(page, component_origin)
+    posts, _ = answer_checks(page, component_origin, CHECK, ADDED_ONE, CHOSEN_NONE)
+    box = results.get_by_role("button", name=ADD_FIRST).bounding_box()
+    place = [box["x"] + box["width"] / 2, box["y"] + box["height"] / 2]
+    # In the page, so the second press is sure to come at once: as soon as
+    # the list closes, press the new row's Remove at Add's place.
+    page.evaluate(
+        """([x, y]) => {
+            const results = document.querySelector("#family-test-search-results");
+            new MutationObserver((_, watch) => {
+                const remove = document.querySelector("[data-family-remove]");
+                if (!results.hidden || !remove) return;
+                watch.disconnect();
+                window.pressed = true;
+                remove.dispatchEvent(new MouseEvent("click", {
+                    bubbles: true, cancelable: true, detail: 2, clientX: x, clientY: y,
+                }));
+            }).observe(results, {attributes: true, attributeFilter: ["hidden"]});
+        }""",
+        place,
+    )
+    page.mouse.click(*place)
+    has_text(status, "Added Example 1, Anna and Ben.")
+    assert page.evaluate("window.pressed") is True
+    painted(page)
+    assert len(posts) == 1
+    # The reader's own Remove, at its own place, is not held.
+    page.get_by_role("button", name="Remove Example 1, Anna and Ben").click()
+    has_text(status, "Removed Example 1, Anna and Ben.")
+    assert [families_posted(post) for post in posts] == [["101"], []]
 
 
 def test_a_second_add_during_a_check_is_kept(page, component_origin):

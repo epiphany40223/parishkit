@@ -2000,6 +2000,11 @@
     }
     refusalNotes.set(key, note);
     markRefused(key, note, text);
+    // Tell a page script that posted the form itself (Try this email as real
+    // Families' check, find-family-v1.js) that no swap will follow, and why.
+    key.dispatchEvent(new CustomEvent("parishkit:refused", {
+      bubbles: true, detail: {reason: refusalText(status, text)},
+    }));
   };
   // The headers every in-place read sends: X-Requested-With, and on a page
   // that shows Family answers the answers it was drawn with (its head's

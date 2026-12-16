@@ -27,6 +27,8 @@ describes the result; in short:
 - Families are chosen only by **Add a Family** (name, envelope number,
   street or Family DUID). The Family DUIDs box is gone: the list is a
   hidden field the page script keeps and the command line still posts.
+  A search that finds one Family closes its results once that Family is
+  added, ready for the next search.
 - Each Family is checked in place as it is added, shown Ready or with why it
   can't be tried, with a Remove button; a Family that can't be tried is not
   offered Add in the search at all. Send refuses while any chosen Family

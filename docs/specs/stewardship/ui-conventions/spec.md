@@ -1042,8 +1042,9 @@ never scrolls to show it (Administrator, pk-local review of
   or takes over the reader's own navigation. On Try this email as real
   Families, Add and Remove check the chosen Families quietly, redrawing only
   the list, its count and Send, so the Add a Family search, its open results
-  and focus stay; Send (**Send N test emails**) and Try more Families act in
-  place too
+  and focus stay (results listing only the Family just added then
+  [close](../admin-portal/spec.md#production-transition)); Send (**Send N
+  test emails**) and Try more Families act in place too
   ([#3227](https://github.com/epiphany40223/parishkit/issues/3227)).
   That page's tests update by themselves only inside their status region, so
   a search being typed is kept, and after
@@ -1073,7 +1074,9 @@ never scrolls to show it (Administrator, pk-local review of
   again as the page's own was (dates, selections, copy buttons, charts, and
   a form's conditional fields and its
   [complete-before-submit](#prerequisite-gates) gate), and a
-  `parishkit:swap` event on it lets any other script do the same. A page
+  `parishkit:swap` event on it lets any other script do the same. A refusal
+  shown in place sends a `parishkit:refused` event with its reason from the
+  form, for a page script that posted the form itself. A page
   that watches background work (`live-status-v1.js`) stops watching a
   status region an in-place refresh replaced, and watches the fresh one
   while it is still pending, so a Dismiss or an action that brings back work

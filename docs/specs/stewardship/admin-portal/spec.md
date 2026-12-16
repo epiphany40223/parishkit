@@ -6990,9 +6990,37 @@ three on a phone), clamping a very long name, so filling it moves nothing
 sentence is announced again. The results open over the page under the
 search field and stay open, with focus where it was, so several Families
 can be added in turn; a second Add made while the first is being checked
-is kept and checked next. The list offers no "See all" (leaving the page
-would lose the Families chosen so far); when more match, it says to type
-more of the name. The search box sits outside the regions a check redraws,
+is kept and checked next.
+
+When the results list only one Family, they close once its check's answer
+confirms that it was added, not on the press, since nothing is left to add
+from them (Administrator, 2026-12-15).
+
+- The search field is emptied and has focus, ready for the next Family.
+  Focus does not reopen the results, and neither does the answer of a search
+  that was still on its way. A reader who left the box meanwhile keeps
+  their focus where it is.
+- The status line still says "Added Example, Anna and Ben."
+- The results float over the page, so closing them moves nothing
+  ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)). It does
+  uncover the Chosen Families table, whose Remove can lie just where Add
+  was, so a second press at that same place within half a second (a double
+  click) does nothing.
+- If the server refuses the check, the chosen list is as it was before, the
+  results and the search text stay, and Add can be selected again. The
+  status line says "Couldn't add Example, Anna and Ben." and why, since the
+  open results can cover the refusal, which shows under the Chosen Families
+  table so that the table does not move. When a second Add or Remove was
+  waiting for that check, neither is done, and the line says "Couldn't
+  change the chosen Families." and why.
+- A Family that stopped being testable after the search is on the list as
+  Can't be tried; the results stay and the status line gives the reason
+  ("Example, Anna and Ben can't be tried: waiting for the next ParishSoft
+  update.").
+
+The results offer no "See all" (leaving the page would lose the Families
+chosen so far); when more match, they say to type more of the name. The
+search box sits outside the regions a check redraws,
 so a check never clears it. The search reaches the route as the sidebar's
 does, with one extra field that asks for these Add results instead of
 Timeline links; the route refuses any other field. Choosing rows in the
