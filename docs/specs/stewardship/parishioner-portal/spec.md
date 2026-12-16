@@ -403,9 +403,8 @@ Help that every Family needs stays visible, including the birth-date Unknown
 explanation below and the pledge's "intention only" statement.
 
 Optional campaign images appear when the Admin has set them for the current
-campaign: a small icon (about 96 CSS pixels) above the heading of the Member,
-financial and closing pages, and on the Welcome page above the parish's intro
-text or, when there is none, above the "Welcome" heading.
+campaign: a small icon (about 96 CSS pixels) above the heading of the
+Welcome, Member, financial and closing pages.
 The wide campaign banner is used in emails only, not on the Family pages. They are
 decorative (empty text alternatives), since the headings and text already carry
 their meaning, and scale down to fit a phone screen.
@@ -456,11 +455,17 @@ in the campaign's time zone, stand in. In Testing mode it reports
 the Testing submission from the current rehearsal; live submissions and other
 rehearsals never count. Families that have never submitted see no banner.
 
-Below the welcome text the Family may check "Because of physical limitations,
-I/we cannot attend Mass or prayer services at this time." The answer is
-recorded with every response (unchecked by default, prefilled on a repeat
-visit), shown on Review when checked, and reported to Staff; it is never
-written to ParishSoft.
+The page shows its "Welcome" heading, then the parish's welcome text,
+always in full, then the page's one answer in a panel headed "Attending Mass
+and prayer services"
+([#3091](https://github.com/epiphany40223/parishkit/issues/3091)). When the
+parish's text opens with its own heading ("Welcome to …", as the default
+did before #3091), that heading shows and the page's "Welcome" is only for
+screen readers and focus, so two are never shown in a row. In the panel the
+Family may check "Because of physical limitations, I/we cannot attend Mass
+or prayer services at this time." The answer is recorded with every response
+(unchecked by default, prefilled on a repeat visit), shown on Review when
+checked, and reported to Staff; it is never written to ParishSoft.
 
 The sign-in page shows only its title, the parish's short sign-in
 instructions, the code field and, under Continue, one fixed help line: "Can't
@@ -992,9 +997,10 @@ and stays.
 
 ## Financial stewardship
 
-When enabled, the page shows the Admin's Financial text, then one panel
-headed "Your *year* pledge" (the commitment period's years, as on Review)
-that reads
+When enabled, the page shows the Admin's Financial text, always in full
+(Administrator, [#3091](https://github.com/epiphany40223/parishkit/issues/3091)),
+then one panel headed "Your *year* pledge" (the commitment period's years, as
+on Review) that reads
 ([#2681](https://github.com/epiphany40223/parishkit/issues/2681)):
 
 1. one read-only sentence of giving history from the latest promoted snapshot
@@ -1044,7 +1050,9 @@ repeat the giving history, and neither Review nor its default text adds a
 
 On the Financial page the [commitment period](../data/spec.md#commitment-period)
 appears only in the "This pledge is for the stewardship period of …"
-sentence, which states its dates without claiming the start is in the
+sentence and in any saved Financial text that names it, as the default did
+before [#3091](https://github.com/epiphany40223/parishkit/issues/3091). The
+sentence states its dates without claiming the start is in the
 future, since a period may start before, during or after the campaign
 ([#3256](https://github.com/epiphany40223/parishkit/issues/3256)).
 

@@ -516,12 +516,19 @@ def test_review_needs_every_page_even_from_browser_history(
 def test_welcome_page_has_no_duplicate_heading_or_session_deadline(
     page, component_origin
 ):
-    """The welcome text brings its own heading; the session deadline is not shown."""
+    """Welcome text that brings its own heading shows it in place of the
+    page's, then the answer's panel (#3091); the session deadline is not
+    shown."""
     form = paged_form()
     form["content"]["welcome"] = "<h2>Welcome to the renewal</h2><p>Hello.</p>"
     begin(page, component_origin, form, None)
     welcome = page.get_by_role("heading", name="Welcome", exact=True, level=1)
     expect(welcome).to_have_class(re.compile(r"\bvisually-hidden\b"))
+    expect(welcome).to_be_focused()
+    headings = page.locator('[data-page="intro"]').get_by_role("heading")
+    expect(headings).to_have_text(
+        ["Welcome", "Welcome to the renewal", "Attending Mass and prayer services"]
+    )
     expect(page.get_by_text("Session deadline")).to_have_count(0)
     expect(page.locator(".family-submitted")).to_have_count(0)
 
@@ -697,15 +704,18 @@ def test_campaign_banner_and_page_icons(page, component_origin, axe_source, widt
     begin(page, component_origin, form, None)
     intro = page.locator('[data-page="intro"]')
     # The wide banner is for emails only; Welcome shows just its icon, first
-    # (no returning-Family notice here) and above the intro text.
+    # (no returning-Family notice here), above the Welcome heading as on
+    # the other pages, and so above the intro text and the answer (#3091).
     expect(page.locator("img.family-banner")).to_have_count(0)
     icon = intro.locator("img.family-page-icon")
     expect(icon).to_be_visible()
     assert icon.get_attribute("alt") == ""
-    assert icon.evaluate(
-        "i => Boolean(i.compareDocumentPosition(i.parentElement"
-        ".querySelector('.content-block')) & Node.DOCUMENT_POSITION_FOLLOWING)"
-    )
+    for later in ("h1", ".content-block", ".welcome-panel"):
+        assert icon.evaluate(
+            "(i, later) => Boolean(i.compareDocumentPosition(i.parentElement"
+            ".querySelector(later)) & Node.DOCUMENT_POSITION_FOLLOWING)",
+            later,
+        ), later
     assert icon.evaluate("e => e.getBoundingClientRect().width") <= 100
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     page.evaluate(axe_source)
@@ -923,18 +933,31 @@ WELCOME_ORDER = """() => {
     : e.matches('.family-submitted') ? 'notice'
     : e.matches('#family-flow > .fam-context') ? 'family'
     : e.matches('[data-page=intro] img.family-page-icon') ? 'icon'
-    : e.matches('[data-page=intro] h1:not(.visually-hidden)') ? 'welcome' : null;
+    : e.matches('[data-page=intro] h1:not(.visually-hidden)') ? 'welcome'
+    : e.matches('[data-page=intro] .welcome-panel') ? 'answer'
+    : e.matches('[data-page=intro] .content-block') ? 'text' : null;
   return [...document.querySelectorAll('main *')].filter(e => e.getClientRects().length)
     .map(tag).filter(Boolean);
 }"""
 
 
+@pytest.mark.parametrize(
+    ("text", "shown"),
+    [
+        ("", ["welcome"]),
+        ("<p>Welcome, all.</p>", ["welcome", "text"]),
+        ("<h2>Hello</h2><p>Welcome, all.</p>", ["text"]),
+    ],
+    ids=["no-text", "text", "text-with-heading"],
+)
 @pytest.mark.parametrize("testing", [True, False])
 @pytest.mark.parametrize("submitted", [True, False])
 def test_welcome_order_banner_notice_family_icon(
-    page, component_origin, testing, submitted
+    page, component_origin, testing, submitted, text, shown
 ):
-    """#292: Testing banner, last-submitted notice, Family heading, then icon."""
+    """#292: Testing banner, last-submitted notice, Family heading, then
+    icon; then the Welcome heading (unless the parish's text brings its
+    own), that text and the answer (#3091)."""
     from .test_family_response import prepare
 
     page.route(
@@ -943,7 +966,7 @@ def test_welcome_order_banner_notice_family_icon(
     )
     form = paged_form()
     form["testing"] = testing
-    form["content"]["welcome"] = ""
+    form["content"]["welcome"] = text
     form["images"] = {
         "welcome": {"url": "/branding/welcome.png", "width": 256, "height": 256},
     }
@@ -955,7 +978,7 @@ def test_welcome_order_banner_notice_family_icon(
     expected = (
         (["banner"] if testing else [])
         + (["notice"] if submitted else [])
-        + ["family", "icon", "welcome"]
+        + ["family", "icon", *shown, "answer"]
     )
     assert page.evaluate(WELCOME_ORDER) == expected
     # The focused Welcome heading is described by the notice, so screen

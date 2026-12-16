@@ -123,6 +123,9 @@ def test_default_renders_every_placeholder_with_sample_values(kind, slot):
         # "the parish office", never "the <parish name> parish office" (#3089);
         # the page's header names the parish.
         "access_denied",
+        # Short, under the page's Welcome heading (#3091); the header names
+        # the parish and the campaign.
+        "welcome",
         # The report emails' subjects name the parish (#720); their intros
         # do not repeat it.
         "daily_digest",
@@ -322,6 +325,111 @@ def test_sign_in_and_denial_defaults_redraw_their_untouched_earlier_text(
     assert now in sample["html"] and shown not in sample["html"]
 
 
+def test_welcome_and_financial_defaults_are_short_and_repeat_nothing():
+    """#3091: the defaults are shorter; the Welcome text has no heading of
+    its own (the page's Welcome heading is shown), and the Financial text
+    names no commitment period (the pledge panel's sentence does)."""
+    from parishkit.stewardship.web.content import prepare_content
+
+    welcome, financial_text = PAGES["welcome"], PAGES["financial"]
+    assert "<h" not in welcome and "Welcome" not in welcome
+    (earlier,) = content_defaults.RETIRED_PAGES["financial"]
+    assert "{{ financial_start }} through {{ financial_end }}" in earlier
+    for name in ("financial_start", "financial_end", "financial_period"):
+        assert name not in financial_text
+    words = {
+        slot: len(prepare_content(PAGES[slot]).text.split())
+        for slot in ("welcome", "financial")
+    }
+    assert words["welcome"] <= 100 and words["financial"] <= 160, words
+
+
+@pytest.mark.parametrize(
+    "slot,index,now,before,shown",
+    [
+        (
+            "welcome",
+            0,
+            "How do we choose to use it?",
+            "Welcome to {{ parish_name }}'s",
+            "Welcome to Sample Parish's",
+        ),
+        (
+            "welcome",
+            1,
+            "How do we choose to use it?",
+            "Welcome to {{ parish_name }}’s",
+            "Welcome to Sample Parish’s",
+        ),
+        (
+            "financial",
+            0,
+            "from your IRA directly to the parish",
+            "the commitment you make here covers",
+            "covers January 1, 2055 through December 31, 2055",
+        ),
+    ],
+)
+def test_a_running_site_keeps_its_earlier_welcome_and_financial_text(
+    monkeypatch, slot, index, now, before, shown
+):
+    """A copy saved from an earlier Welcome or Financial default keeps its
+    own words even if it was never edited (#3091, Administrator), on the
+    Family pages (render_pages) and in Admin samples, unlike the pages in
+    REDRAWN_PAGES; it still reads as Default text. Only a campaign that
+    starts from today's default shows the shorter text."""
+    from types import SimpleNamespace
+
+    from parishkit.stewardship.accounts import hosted_file_content, hosted_files
+    from parishkit.stewardship.accounts.content_defaults import (
+        drawn_values,
+        retired_data,
+    )
+    from parishkit.stewardship.accounts.content_forms import (
+        _DefaultForm,
+        default_values,
+        matches_default,
+    )
+    from parishkit.stewardship.responses import page_content
+
+    data = retired_data("page", slot)[index]
+    assert before in data["html"] and before not in PAGES[slot]
+    assert now in PAGES[slot] and now not in data["html"]
+    form = _DefaultForm(data, kind="page", slot=slot)
+    assert form.is_valid()
+    owner = str(uuid4())
+    old = form.values(campaign_id=owner, slot=slot)
+    current = default_values("page", slot, campaign_id=owner)
+    edited = old | {"html": old["html"].replace("<p>", "<p>Please. ", 1)}
+    assert matches_default(old) and not matches_default(edited)
+    for values in (old, edited, current):
+        assert drawn_values(values) == values
+
+    rows = []
+    fake = SimpleNamespace(objects=SimpleNamespace(filter=lambda *a, **k: rows))
+    monkeypatch.setattr(page_content, "ContentVersion", fake)
+    monkeypatch.setattr(hosted_file_content, "links_for", lambda *a, **k: {})
+    monkeypatch.setattr(hosted_files, "public_origin", lambda: "")
+    family = SimpleNamespace(record_id=owner, values={"content_versions": {}})
+    fill = {
+        "parish_name": "Sample Parish",
+        "campaign_year": "2055",
+        "financial_start": "January 1, 2055",
+        "financial_end": "December 31, 2055",
+    }
+
+    def family_page(values):
+        """The page a Family sees for one stored copy."""
+        rows[:] = [SimpleNamespace(slot=slot, html=values["html"], text=values["text"])]
+        return page_content.render_pages(1, family, {slot}, fill)[slot]
+
+    assert shown in family_page(old) and now not in family_page(old)
+    assert shown in family_page(edited) and "Please." in family_page(edited)
+    assert now in family_page(current) and shown not in family_page(current)
+    sample = sample_render(old, parish=PARISH, campaign=CAMPAIGN)
+    assert before.split("{{")[0] in sample["html"] and now not in sample["html"]
+
+
 def test_ministry_instructions_match_the_family_form_controls():
     """The default names the Ministry card's exact answers from family-v1.js.
 
@@ -465,13 +573,20 @@ def test_content_saved_from_a_retired_default_still_matches_the_default():
     assert matches_default(retired) and matches_default(current)
     assert not matches_default(retired | {"subject": "Edited"})
     # A page saved from the earlier Welcome heading (straight apostrophe,
-    # before #385) still counts as the default too.
-    (page_data,) = retired_data("page", "welcome")
-    page_form = _DefaultForm(page_data, kind="page", slot="welcome")
-    assert page_form.is_valid()
-    old_page = page_form.values(campaign_id=owner, slot="welcome")
-    assert old_page != default_values("page", "welcome", campaign_id=owner)
-    assert matches_default(old_page)
+    # before #385), or from the Welcome and Financial texts before #3091,
+    # still counts as the default too.
+    earlier = [
+        (slot, data)
+        for slot in ("welcome", "financial")
+        for data in retired_data("page", slot)
+    ]
+    assert len(earlier) == 3
+    for slot, page_data in earlier:
+        page_form = _DefaultForm(page_data, kind="page", slot=slot)
+        assert page_form.is_valid()
+        old_page = page_form.values(campaign_id=owner, slot=slot)
+        assert old_page != default_values("page", slot, campaign_id=owner)
+        assert matches_default(old_page)
     # So does the Ministry text from before the Ministry card (#2998).
     (ministry_data,) = retired_data("page", "ministry")
     ministry_form = _DefaultForm(ministry_data, kind="page", slot="ministry")
@@ -525,11 +640,11 @@ def test_an_untouched_earlier_ministry_text_draws_as_todays_default(monkeypatch)
     }
     assert drawn_values(old) == current
     assert drawn_values(edited) == edited and drawn_values(current) == current
-    # Only REDRAWN_PAGES are redrawn; the Welcome page's earlier default
-    # (a straight apostrophe) and emails draw as stored.
-    (welcome,) = content_defaults.retired_data("page", "welcome")
-    welcome = {"kind": "page", "slot": "welcome"} | welcome
-    assert drawn_values(welcome) == welcome
+    # Only REDRAWN_PAGES are redrawn; the Welcome page's earlier defaults
+    # (#3091) and emails draw as stored.
+    for data in content_defaults.retired_data("page", "welcome"):
+        welcome = {"kind": "page", "slot": "welcome"} | data
+        assert drawn_values(welcome) == welcome
     email = saved("email", "initial")
     assert drawn_values(email) == email
     # The Admin list still says Default text, and the edited copy Edited.
