@@ -421,9 +421,10 @@ class Host(Disk):
         file (``O_TMPFILE``, so it has no name anyone could reach, and a
         killed tool leaves no child writing to a pipe nobody reads), read
         back once it has ended, bounded (``read_all``; the supervisor
-        stops a call that writes past the bound, R-PROC-22). Whatever
-        ``supervise`` raises (an interrupt, a call that could not be
-        watched) goes on, its output dropped.
+        stops a call that writes past the bound, R-PROC-22); a quiet
+        call's holds its standard error alone. Whatever ``supervise``
+        raises (an interrupt, a call that could not be watched) goes on,
+        its output dropped.
         """
         oneoff.check(call)
         if call.terminal:
