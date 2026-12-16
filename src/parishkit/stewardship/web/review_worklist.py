@@ -762,7 +762,9 @@ def _decorate(stream, row, roles, prefix, columns, silent=frozenset()):
     #1749) opens a dialog of its own for it, drawn per row as Edit's is.
     A row that may make its Entered by hand mark again over the one in force
     (``remark``: a census New Member's Member DUID correction, #1773) gains
-    that icon (``remark_icon``) after its selected mark.
+    that icon (``remark_icon``) after its selected mark. Such a row gives the
+    widest word that icon may have (``remark_room``) at every stage, so that
+    its labelled toggles keep the room for it (UI-R-011, #3262).
     """
     placement = row["placement"]
     name = row["name"]
@@ -829,6 +831,14 @@ def _decorate(stream, row, roles, prefix, columns, silent=frozenset()):
             icon["body"] = bodies.get(action, DECIDE_BODY)
         if action is Action.IGNORE and row.get("shown_baseline"):
             icon["body"] = f"{icon['body']} {IGNORE_SEEN}"
+    if row.get("remark_room") and any(
+        icon["action"] == Action.ENTERED_BY_HAND for icon in icons
+    ):
+        # Labelled toggles are drawn two to a line (stewardship-review.css),
+        # so the remark's icon, always last, sits under the one two before
+        # it: that one's word holds the room.
+        for icon in icons[-2:-1]:
+            icon["room"] = row["remark_room"]
     remark = row.get("remark")
     if remark is not None and any(
         icon["action"] == Action.ENTERED_BY_HAND and icon["selected"] for icon in icons

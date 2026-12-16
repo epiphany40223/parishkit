@@ -1145,8 +1145,10 @@ tips and dialogs are the decision toggles' own.
 - **One word at every state.** Accept, Edit, Ignore, Withdraw, Handled,
   and Entered for Entered by hand, whose full name stays in its accessible
   name and tip and on the bulk bar. A census New Member's Member DUID
-  correction is Fix ID (Add ID when the mark names none), no wider than
-  Entered, so a row gaining it once marked never widens the Actions column.
+  correction is Fix DUID (Add DUID when the mark names none). A New
+  Member's row keeps the room for the wider of the two before it is marked,
+  so gaining the button never widens the Actions column
+  ([#3262](https://github.com/epiphany40223/parishkit/issues/3262)).
   Only the colours change with a decision: the
   decision or mark in force is filled (accepted and marked in the accent,
   Ignored in the muted ink), so nothing moves. The accessible name holds
