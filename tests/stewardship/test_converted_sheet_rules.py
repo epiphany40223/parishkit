@@ -132,7 +132,6 @@ CONTROL_ROW = "keep: a plain flex row, the same as the navigator's form by chanc
 FIELDS = "step 5: a converted form page's field group, once per page sheet"
 FOOTER = "step 5: a form page's footer row, the one primary at its end"
 LINK_CARDS = "step 7: Home's link cards, the version parts takes"
-PLAIN_TEXT = "step 5: the plain-text editor, Pages and emails and report editor"
 SPACING = "step 5: a form page's and its panel body's spacing"
 SPLIT = "step 7: the Review work split, drawn by Home and My review work"
 STATUS_BADGE = "step 6: Reports' muted .status-badge, a parts :is() member"
@@ -200,16 +199,6 @@ PAGE_SHEET_REPEATS = {
     },
     ("stewardship-campaign.css", "stewardship-schedules.css"): {
         "label:not(:has(> input))": FIELDS,
-    },
-    ("stewardship-content.css", "stewardship-mail.css"): {
-        "[data-plain-text]": PLAIN_TEXT,
-        "[data-plain-text] > .help": PLAIN_TEXT,
-        "[data-plain-text] > .help .btn": PLAIN_TEXT,
-        "[data-plain-text] > :not([type=checkbox], label:has(+ [type=checkbox]))": (
-            PLAIN_TEXT
-        ),
-        "[data-plain-text] > [type=checkbox]": PLAIN_TEXT,
-        "[data-plain-text] > label:has(+ [type=checkbox])": PLAIN_TEXT,
     },
     (
         "stewardship-content.css",

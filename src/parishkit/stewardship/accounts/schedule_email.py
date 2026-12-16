@@ -34,7 +34,7 @@ from .content_forms import ContentForm, default_values, text_is_generated
 from .schedule_forms import KINDS
 
 # The page's checkbox, and the email fields it shows (unprefixed, so the
-# shared "Generate plain text from HTML" script in ui-v1.js serves them as it
+# shared plain-text script in ui-v1.js (data-plain-text) serves them as it
 # serves the content editors).
 EDIT = "edit_email"
 FIELDS = ("subject", "html", "generate_text", "text")
@@ -78,6 +78,12 @@ class ScheduleEmailForm(ContentForm):
 
     base_digest = None
     clear = None
+    # As the rest of its page's labels do (Django's own colon).
+    label_end = None
+
+    def summary_field(self, name):
+        """This page has no writing area, so every field is its own."""
+        return None
 
 
 def _source(values):

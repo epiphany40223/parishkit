@@ -1644,7 +1644,7 @@ def test_edit_offers_the_schedules_own_email_below_its_choice(
     assert page_top(box) == pytest.approx(box_at, abs=1)
     # Reminder 1 sends the second reminder email, with hand-written plain
     # text, so generation starts unticked.
-    generate = page.get_by_label("Generate plain text from HTML")
+    generate = page.get_by_label("Make the plain text from the email text")
     assert subject.input_value() == "reminder mail"
     assert "A second reminder." in html.input_value()
     assert not generate.is_checked()
@@ -1786,8 +1786,8 @@ def test_new_offers_the_email_of_the_chosen_mail_type(page, component_origin):
 def test_a_never_ticked_email_editor_posts_no_email_fields(page, component_origin):
     """Hand-written plain text stays unsent while the box was never ticked.
 
-    Reminder 1's email has hand-written plain text, so "Generate plain text
-    from HTML" starts unticked and the plain-text panel leaves its field
+    Reminder 1's email has hand-written plain text, so "Make the plain text
+    from the email text" starts unticked and the plain-text panel leaves its field
     editable; inside the hidden group it must stay disabled even after the
     first load's pageshow.
     """
@@ -1873,7 +1873,7 @@ def test_a_refused_email_is_marked_at_its_html_source(page, component_origin):
 def test_regenerated_plain_text_is_no_change(page, component_origin):
     """Generated plain text is not sent, so the gate does not count it.
 
-    The Initial invitation's email opens with "Generate plain text from HTML"
+    The Initial invitation's email opens with "Make the plain text from the email text"
     ticked; today's generation answers differently from its saved text (an
     older email), and ticking the box alone still leaves Review unavailable.
     """
@@ -1894,7 +1894,7 @@ def test_regenerated_plain_text_is_no_change(page, component_origin):
     saved = text.evaluate("(node) => node.defaultValue")
     assert saved != "Regenerated."
     page.get_by_label("Edit this schedule's email").check()
-    assert page.get_by_label("Generate plain text from HTML").is_checked()
+    assert page.get_by_label("Make the plain text from the email text").is_checked()
     eventually(
         page, "document.querySelector('[name=\"text\"]').value === 'Regenerated.'"
     )
@@ -1908,7 +1908,7 @@ def test_regenerated_plain_text_is_no_change(page, component_origin):
     subject.fill(original)
     assert button.is_disabled()
     # Choosing to edit the plain text makes it count again.
-    page.get_by_label("Generate plain text from HTML").uncheck()
+    page.get_by_label("Make the plain text from the email text").uncheck()
     assert button.is_enabled()
     assert not failures
 

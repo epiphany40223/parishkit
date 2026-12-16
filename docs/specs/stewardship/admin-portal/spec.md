@@ -5282,9 +5282,9 @@ date-change review.
 New (once a mail type is chosen) and Edit (of a reminder or invitation)
 both offer **Edit this schedule's email**, a checkbox under Email to send ([#446](https://github.com/epiphany40223/parishkit/issues/446)). Ticking it
 shows, below it, the email's subject, HTML source and plain text with
-"Generate plain text from HTML", filled in from the chosen email, and **Reset to
-the default text**, which fills the mail type's built-in default (the text
-"Start from the default text" uses on Pages and emails). Choosing another email
+"Make the plain text from the email text", filled in from the chosen email, and
+**Reset to the default text**, which fills the mail type's built-in default (the
+text "Start from the default text" uses on Pages and emails). Choosing another email
 fills the fields again only while they hold no edits, so typed text is never
 replaced; the help under the fields says so, and that Cancel and Edit again
 start over from a saved email. The fields take the same cleaning and rules as
@@ -5299,9 +5299,9 @@ other schedule that sends it; one no schedule sends any more shows as "No
 schedule" on Pages and emails, where it can be removed. Ticking the box is not
 a change by itself: the email's fields count toward Review changes like the
 schedule's own, compared with the schedule's saved email, so ticking it
-without editing leaves Review changes unavailable. While "Generate plain text
-from HTML" is ticked the plain text is not sent and does not count either, so
-an older email whose saved plain text differs from what today's generation
+without editing leaves Review changes unavailable. While "Make the plain text
+from the email text" is ticked the plain text is not sent and does not count
+either, so an older email whose saved plain text differs from what today's generation
 shows is no change by itself. Text left as the chosen email's adds nothing,
 compared after the same cleaning a save applies, so an older email whose saved
 text today's cleaning would rewrite (including such plain text) is still
@@ -6012,8 +6012,7 @@ test, a link). Each table is an action table
 the email's editor, and an email no schedule sends also has Delete and a
 selection box for Delete selected. Delete asks in the shared dialog and then
 records one configuration change that removes every chosen email, exactly
-as the editor's "Remove this selected content" control removes one (which
-stays). The page follows that change until it is applied and redraws the
+as the editor's [**Delete this email**](#the-content-editor) removes one. The page follows that change until it is applied and redraws the
 email tables in place. The server refuses the whole request, removing
 nothing, if any chosen email is sent by a schedule, is the confirmation
 email, or is no longer listed, or if the page is out of date. The
@@ -6021,7 +6020,8 @@ confirmation email has no schedules and stays a single entry, with Edit
 only.
 
 The editor of one page or email (a table's Edit, or a Family page's link)
-stays a full page with its visual editor, HTML source and plain-text panel.
+stays a full page: [the content editor](#the-content-editor), with the email's
+subject and campaign banner choice above it.
 About this page lists the placeholders that page or email can use. While an
 Initial invitation's text uses `families_responded`, a warning says the
 number is normally 0 there
@@ -6070,10 +6070,156 @@ their table: saving an email makes a new revision, so the editor's own
 address would no longer name the current text. Preview changes waits for a
 change ([prerequisite gates](../ui-conventions/spec.md#prerequisite-gates)).
 A refusal of the values (a placeholder, a hosted file, a required link) stays
-on the form, with an HTML source error also shown at the visual editor; a
+on the form, at the writing area or the field it is about; a
 stale page, an expired or out-of-date preview, or removing an email a
 schedule now sends is refused in the dialog. Inside the Campaign setup
 stepper the editor saves directly instead (below).
+
+### The content editor
+
+One editor serves every page and email (Pages and emails) and a report
+email's [Introduction](../report-emails/spec.md#new-and-edit-report-email):
+`components/html-content-editor.html`, with its script and sheet,
+`content-editor-v1.js` and `content-editor-v1.css`. Decided 2026-12-15 by the
+Administrator ([#3268](https://github.com/epiphany40223/parishkit/issues/3268))
+after a design review of the whole editor. Inserting an image and a link are
+its next two changes; their tools go in the toolbar before **Placeholder**.
+What the text may hold is unchanged: the sanitizer and the placeholder rules
+([content and email templates](../data/spec.md#content-and-email-templates))
+decide, as before.
+
+**The writing area** is a sheet that looks like what is being written, white
+in dark mode too, because that is how it is read:
+
+- an email has the sent email's width (600 px), type, colours and green
+  button, and a report email's Introduction the report email's (960 px);
+- a page is as wide as that page's text: the Family form's column, or the
+  sign-in card's for the pages shown before sign-in;
+- placeholders are tinted, with no markup added to the text, and one that does
+  not exist has a wavy line. A browser without the CSS Custom Highlight API
+  shows them plain.
+
+**The tools.** Bold, Italic, Heading (`h2`), Small heading (`h3`), Bulleted
+list and Numbered list each switch on and off, and show whether they apply
+where the caret is (`aria-pressed`), or to all of the chosen words or lines.
+
+- Over several paragraphs each acts on every one of them. Headings and lists
+  act on whole lines; a list has one item for each line, and never nests.
+- Bold or Italic pressed with no words chosen applies to what is typed next.
+- No tool leaves an empty or nested tag, or a tag inside a placeholder.
+- A heading made from a list item leaves the list, and the reverse.
+- **The green button.** A paragraph that holds only one bold link is sent as
+  the email's button. In it, Bold, Italic, headings and lists are unavailable,
+  with the reason on the status line
+  ([UI-R-013](../../ui-conventions/spec.md#controls-and-saving)), since each
+  would leave a plain link. Over several paragraphs they leave it alone. Its
+  link never goes with its words: typed at its ends, retyped, pasted, or all
+  deleted first, the next words are the button's. While it has no words it
+  stays in the writing area but is not stored, so Must include says the link
+  is missing; Backspace or Delete once more takes it away. It never joins the
+  line above or below it. Only a choice of the whole button with another line
+  replaces it. Enter in it, over chosen words too, leaves its words and starts
+  an ordinary paragraph, and Shift+Enter does nothing, since a button is one
+  line. On a page, and in an Introduction, a bold link is only a bold link.
+
+**Replacing chosen words** works one way, whatever puts the new ones in:
+typing, an input method, a paste, a placeholder, Enter or Shift+Enter.
+
+- The new words go where the chosen ones began, with their bold, italic or
+  link. What is left of the last line joins the first. A line the choice only
+  touches, as a triple click does the next paragraph, is not changed.
+- A link's words retyped are the link's to the last letter, whether typed over,
+  written or corrected by an input method, a phone's suggestions or
+  autocorrect, or typed after the link's last letters were deleted. It ends as
+  the caret moves; words typed at a link's end otherwise stand after it. A link
+  whose words are all deleted first goes with them, and Must include says so.
+- Enter in an empty list item leaves the list. A line break copied from Word is
+  a line break (`<br>`).
+- A placeholder the text knows is one thing. Backspace after it, or Delete
+  before it, takes all of it, as does a choice that cuts into it, and a paste
+  or a new line inside it goes after it. Letters typed or deleted inside it
+  change its name, and the wavy line shows while that name does not exist.
+- Words with no paragraph of their own in older HTML, such as a quote's, are
+  a line like any other. They get a paragraph with the first change.
+
+**Undo and Redo** cover typing, every tool, a placeholder and a paste, in
+order, up to 100 changes; typing without a pause is one change. An edit of the
+HTML source that redraws the writing area is one change too. The line changed
+is brought into view below the toolbar, which stays in view over a long text,
+and so is the caret's as the arrow keys move it
+([UI-A-005](../../ui-conventions/spec.md#accessibility)). The stored HTML
+is not rewritten until the text changes, and undoing every change, or typing
+it back, restores it exactly, so the change gate closes again.
+
+**Placeholder** lists what this text may use, grouped, each in plain words with
+an example, and inserts it at the caret. It leaves out any name that would
+show nothing there: a Family's names on a page shown before sign-in, and the
+Family's code and the two site addresses on a page. In an invitation or
+reminder it also offers **Button to the Family's form**, which puts the green
+button with the Family's own link on a line of its own.
+
+**Keyboard.** The toolbar is one Tab stop, with the arrow keys, Home and End
+between its tools; a tool returns the reader to the text with the same words
+chosen. Ctrl (Command on a Mac) with B, I, Z, Shift+Z or Y, Shift+8 and
+Shift+7 are Bold, Italic, Undo, Redo, Bulleted list and Numbered list. The
+list of placeholders moves with the arrow keys or a first letter, and Escape
+closes it. A browser's own menu commands for the same things use the editor's
+tools; underline, which the content does not allow, does nothing.
+
+**Must include.** Under the writing area of an invitation or reminder, one
+line says whether the **Family's link** and the **Family's code** are in the
+text, each with a mark and, while it is not, the word "missing". It follows
+every change. No other text has the line.
+
+**Refusals name the mistake.** The server's checks are unchanged; what they say
+is not. For each wrong placeholder, at most five, the refusal gives its name,
+the words beside it and the nearest one that exists ("{{ famly_name }}, after
+“Dear”, isn't a placeholder. Did you mean {{ family_name }}?"). One that exists
+but can't be used in this text, braces that don't match, a placeholder with
+formatting inside it, a text over the size limit and a missing code or link
+each have words of their own, and a mistake and a missing code are said
+together. The refusal is shown under the writing area, or at the subject or
+the plain text. The error summary's link for the writing area chooses the
+wrong placeholder there (or the link whose address holds it), ready to be typed
+over; its link for the plain text opens that fold
+([UI-R-015](../../ui-conventions/spec.md#controls-and-saving)). An edit clears
+both. The subject's live check names its wrong placeholder too.
+
+**The two copies** of the text are folded at the end, each saying its state
+while shut:
+
+- **Plain-text version**: "Made from the email text" or "Written by hand". Its
+  box, **Make the plain text from the email text**, is the one control for the
+  choice; typing in the text unticks it. A page has no plain text.
+- **HTML source**, last: "If you know HTML". What the sanitizer is doing, or
+  removed, is said on a line of its own under the box. Nothing above the box is
+  added, and when the writing area is redrawn the page scrolls with it, so the
+  box never moves while it is typed in
+  ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)).
+
+**The whole text.** Two quiet buttons stand after the form on Pages and emails:
+
+- **Reset to the default text** (or **Start from the default text**) fills in
+  the default, unsaved. While the form holds typing it asks first, "Replace
+  what you have typed?", with **Keep what I typed** taking focus.
+- **Delete this email**, or **Remove this page's text** on a page, is a form of
+  its own that posts only the removal, never what was typed or the banner
+  choice. It opens its own
+  [review](../ui-conventions/spec.md#review-dialog), which shows the text that
+  goes and what is left, and whose button reads **Delete** or **Remove**, in the
+  Campaign setup stepper too, where the editor's other saves are direct. While
+  it can't be used (nothing is saved, or a mail schedule sends the email) it is
+  unavailable, with the reason beside it.
+
+**Why the editor changes the text itself.** The browsers' editing commands
+write different markup (nested bold, `<span style>`, a `<div>` for a
+paragraph), and none can undo a change a script makes. The content allows only
+twelve tags, so the editor needs no library, and all browsers store the same
+HTML. Every change is made on a copy of the text, tidied to those tags, and
+only then drawn and stored, so what is on screen is always what is stored, and
+a change that fails leaves both as they were. Letters typed or deleted at a
+caret, and an input method's words, stay the browser's, for its spelling and
+phone keyboards, and are read back the same way.
 
 ### Create the campaign
 

@@ -219,6 +219,16 @@ def test_a_same_as_home_mailing_address_looks_unavailable(
         assert drawn != available, part
 
 
+def admin_page(page, url):
+    """Open an Admin form page, unless already there, with its folded fields
+    (a text's plain-text version and HTML source, #3268) unfolded."""
+    if page.url != url:
+        page.goto(url)
+        page.locator("details.editor-fold").evaluate_all(
+            "(folds) => folds.forEach((fold) => { fold.open = true; })"
+        )
+
+
 @pytest.mark.parametrize("scheme", ["light", "dark"])
 def test_admin_form_fields_look_unavailable(page, component_origin, scheme):
     """Each plain control on a converted Admin form page, available then
@@ -226,8 +236,7 @@ def test_admin_form_fields_look_unavailable(page, component_origin, scheme):
     page.emulate_media(color_scheme=scheme)
     found = {}
     for path, selector, kind in ADMIN:
-        if not page.url.endswith(path):
-            page.goto(component_origin + path)
+        admin_page(page, component_origin + path)
         expect(page.locator(selector)).to_be_visible()
         available, unavailable = looks(page, selector)
         found[selector] = unavailable_problems(available, unavailable, kind, scheme)
@@ -297,8 +306,7 @@ def test_a_refused_unavailable_field_keeps_its_whole_error_look(
     for path, selector, kind in ADMIN:
         if kind == "checkbox":
             continue
-        if not page.url.endswith(path):
-            page.goto(component_origin + path)
+        admin_page(page, component_origin + path)
         expect(page.locator(selector)).to_be_visible()
         refused = drawn(page, selector, invalid=True)
         assert refused["edge"] != drawn(page, selector)["edge"], selector

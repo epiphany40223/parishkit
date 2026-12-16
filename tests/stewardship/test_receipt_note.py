@@ -86,7 +86,7 @@ def test_default_pair_folds_into_the_new_default_email():
     ],
 )
 def test_generated_parts_fold_into_generated_text(email_html, note_html):
-    """Bare-text HTML still folds with "Generate plain text" checked (#260)."""
+    """Bare-text HTML still folds with its plain text generated (#260)."""
     from parishkit.stewardship.accounts.content_forms import text_is_generated
     from parishkit.stewardship.web.content import prepare_content
 

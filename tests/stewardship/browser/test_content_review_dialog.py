@@ -4,10 +4,10 @@ Preview changes posts the editor without a page load and opens the shared
 review dialog with the full review (the fictional sample and the schedules
 the new text switches); Apply returns to Pages and emails, whose status
 line says what was applied and when. A refusal of the values stays on the
-form, with an HTML source error shown at the visual editor too; any other
-refusal shows in the dialog. Ticking "Remove this selected content" greys
-the content in place (#563 item 6). A stopped send's schedule is listed
-under Stays stopped (#2553). Pages and answers are
+form, with an HTML source error shown at the writing area; any other
+refusal shows in the dialog. Deleting the email, or removing the page's text,
+is a form of its own (``test_editor_layout``, #3268). A stopped send's
+schedule is listed under Stays stopped (#2553). Pages and answers are
 ``content_review_components``'.
 """
 
@@ -20,7 +20,7 @@ from .content_review_components import EDITOR, REFUSED, REVIEW, STOPPED, UNCHANG
 from .review_helpers import answer_reviews
 from .test_components import axe_violations
 from .test_in_place import MARK, MARKED
-from .waits import available, eventually, greyed, has_attribute, hidden, visible
+from .waits import available, eventually, has_attribute, hidden, visible
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -190,7 +190,7 @@ def test_a_refused_value_stays_on_the_form_and_at_the_visual_editor(
     visible(message)
     assert "placeholder" in message.inner_text().lower()
     has_attribute(editor, "aria-invalid", "true")
-    has_attribute(editor, "aria-describedby", "visual-content-error")
+    assert "visual-content-error" in editor.get_attribute("aria-describedby").split()
     assert not page.locator("dialog#content-review").is_visible()
     assert "Thank you." in editor.inner_text()
     source = page.locator('textarea[name="html"]')
@@ -217,14 +217,14 @@ def test_fixing_the_html_source_clears_the_visual_editors_error(page, component_
     page.get_by_role("button", name="Preview changes").click()
     message = page.locator("[data-visual-content] #visual-content-error")
     visible(message)
-    page.get_by_text("HTML source", exact=True).click()
+    page.locator("[data-html-source] > summary").click()
     page.locator('textarea[name="html"]').click()
     page.keyboard.press("End")
     page.keyboard.type(" ")
     hidden(message)
     editor = page.locator("[data-content-editor]")
     assert editor.get_attribute("aria-invalid") is None
-    assert editor.get_attribute("aria-describedby") is None
+    assert "visual-content-error" not in editor.get_attribute("aria-describedby")
     assert page.evaluate(MARKED) == "kept"
     assert not failures
 
@@ -269,47 +269,3 @@ def test_a_long_review_scrolls_inside_the_dialog_on_a_phone(page, component_orig
         button = dialog.get_by_role("button", name=name).bounding_box()
         assert button["y"] >= 0 and button["y"] + button["height"] <= 640 + 1
     assert page.evaluate("document.documentElement.scrollWidth") <= 375 + 1
-
-
-def test_remove_greys_the_content_in_place(page, component_origin):
-    """Ticking "Remove this selected content" greys the subject, HTML
-    source, generated-text box and plain text, and makes the visual editor
-    and its buttons unavailable, with nothing on the page moving; the
-    banner box stays available. Unticking gives everything back (#563
-    item 6)."""
-    page.set_viewport_size({"width": 1280, "height": 900})
-    page.goto(component_origin + EDITOR)
-    failures = watch(page)
-    fields = [
-        page.get_by_label("Email subject"),
-        page.locator("textarea[name=html]"),
-        page.locator("input[name=generate_text]"),
-        page.locator("textarea[name=text]"),
-    ]
-    editor = page.locator("[data-content-editor]")
-    bold = page.get_by_role("button", name="Bold", exact=True)
-    watched = ["[data-content-editor]", "#content-form button[type=submit]"]
-    before = [page.evaluate(PLACE, selector) for selector in watched]
-    remove = page.get_by_label("Remove this selected content")
-    remove.check()
-    for field in fields[:1]:
-        greyed(field)
-    for field in fields[1:]:
-        has_attribute(field, "disabled", "")
-    has_attribute(editor, "contenteditable", "false")
-    has_attribute(editor, "aria-disabled", "true")
-    greyed(bold)
-    edit_text = page.get_by_role("button", name="Edit plain text")
-    greyed(edit_text)
-    available(page.get_by_label("Show the campaign banner at the top of this email"))
-    available(page.get_by_role("button", name="Preview changes"))
-    after = [page.evaluate(PLACE, selector) for selector in watched]
-    for found, expected in zip(after, before, strict=True):
-        assert all(abs(a - b) <= 1 for a, b in zip(found, expected, strict=True))
-    remove.uncheck()
-    available(fields[0])
-    has_attribute(editor, "contenteditable", "true")
-    assert editor.get_attribute("aria-disabled") is None
-    available(bold)
-    available(edit_text)
-    assert not failures

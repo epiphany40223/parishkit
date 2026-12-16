@@ -58,7 +58,7 @@ def fold_parts(html, text, note_html, note_text):
 
     The HTML is simply joined. When both plain texts are exactly what their
     HTML generates, the joined plain text is generated from the joined HTML
-    too, so the folded email stays "Generate plain text from HTML" content and
+    too, so the folded email stays content with generated plain text, and
     an Admin's later HTML edits carry into its plain text. Hand-written plain
     text is joined after a blank line instead, and kept word for word.
     """

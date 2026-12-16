@@ -447,7 +447,8 @@ def test_the_introduction_is_the_shared_visual_editor(page, component_origin):
         "() => document.querySelector('textarea[name=html]').value"
         ".includes('Thank you')",
     )
-    visible(page.get_by_label("Generate plain text from HTML"))
+    page.locator("[data-plain-text] > summary").click()
+    visible(page.get_by_label("Make the plain text from the email text"))
 
 
 def bulk(page):

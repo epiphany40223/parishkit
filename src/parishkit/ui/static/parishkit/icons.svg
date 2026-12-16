@@ -63,4 +63,11 @@
   <symbol id="i-unset" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M8.5 12h7"/></symbol>
   <symbol id="i-expires" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="1.5"/><path d="M3.5 9.5h17M8 3v4M16 3v4"/><path d="M12 12v3.5M12 17.8v.2"/></symbol>
   <symbol id="i-refresh-failed" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.4-5.7L20 8.6"/><path d="M20 4v4.6h-4.6"/><path d="M9.8 9.8l4.4 4.4M14.2 9.8l-4.4 4.4"/></symbol>
+  <symbol id="i-bold" viewBox="0 0 24 24"><path d="M7.5 5h5.2a3.4 3.4 0 0 1 0 6.8H7.5zM7.5 11.8h6a3.6 3.6 0 0 1 0 7.2h-6z" stroke-width="2.4"/></symbol>
+  <symbol id="i-italic" viewBox="0 0 24 24"><path d="M10.5 5H17M7 19h6.5M14 5l-4 14"/></symbol>
+  <symbol id="i-bullets" viewBox="0 0 24 24"><path d="M9.5 6.5H20M9.5 12H20M9.5 17.5H20"/><path d="M4.8 6.5h.1M4.8 12h.1M4.8 17.5h.1" stroke-width="3"/></symbol>
+  <symbol id="i-numbers" viewBox="0 0 24 24"><path d="M10.5 6.5H20M10.5 12H20M10.5 17.5H20M4 5.2l1.6-.9v5M3.8 14.6c.6-1.4 3-1.2 2.9.3 0 1.2-2.6 2-2.9 3.6h3"/></symbol>
+  <symbol id="i-placeholder" viewBox="0 0 24 24"><path d="M9 4.500c-3 0-2.500 2-2.500 4S6 12 4 12c2 0 2.500 1.500 2.500 3.500s-.5 4 2.500 4M15 4.500c3 0 2.500 2 2.500 4s.5 3.500 2.500 3.500c-2 0-2.500 1.500-2.500 3.500s.5 4-2.500 4"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M8.500 5L4.500 9l4 4"/><path d="M5 9h9a5 5 0 0 1 0 10H9"/></symbol>
+  <symbol id="i-redo" viewBox="0 0 24 24"><path d="M15.500 5l4 4-4 4"/><path d="M19 9h-9a5 5 0 0 0 0 10h5"/></symbol>
 </svg>

@@ -137,9 +137,18 @@ def test_the_server_refuses_exactly_what_the_rule_refuses(name, value, accepted)
     if accepted:
         assert field not in form.errors, form.errors
     else:
-        assert form.errors[field] == [str(rule.refusal(value))]
-        (error,) = form.errors.as_data()[field]
-        assert error.code == rule.code
+        if name == "email_subject":
+            # The rule can only say that a placeholder is wrong; the content
+            # editor's form says which (#3268, test_content_refusals.py).
+            assert all(
+                message == str(rule.refusal(value))
+                or "isn't a placeholder" in message
+                or "has no match" in message
+                for message in form.errors[field]
+            )
+        else:
+            assert form.errors[field] == [str(rule.refusal(value))]
+        assert {error.code for error in form.errors.as_data()[field]} == {rule.code}
 
 
 def test_space_is_exactly_pythons_whitespace():

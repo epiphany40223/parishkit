@@ -2116,7 +2116,8 @@ that browser editors write become paragraphs, `<b>`/`<i>` become
 `<strong>`/`<em>`, and markup-free text keeps blank-line paragraphs and line
 breaks; already-sanitized content is unchanged. The visual editor starts new
 paragraphs as `<p>`, Shift+Enter inserts a line break (`<br>`) on every
-platform, and the editor keeps the line breaks of pasted plain text. While the
+platform, and the editor keeps the line breaks of pasted plain text; its tools
+are [the content editor's](../admin-portal/spec.md#the-content-editor). While the
 Admin edits the HTML source, the visual editor stays visible: after a short
 pause the source is sent to the server's sanitizer, and the editor is redrawn
 only from the sanitized result (never from the raw source), dimmed and
@@ -2127,9 +2128,9 @@ plain text. Generated
 plain text separates paragraphs with a blank line, starts list items with a
 hyphen (or a number), writes each link as `label: URL`, and drops lines that
 hold only spaces or tabs (such as those left by indented HTML source). While
-"Generate plain text from HTML" is checked, the editor shows the server's
-generated plain text read-only; editing it (or "Edit plain text") unchecks
-the box and keeps the text, a saved revision whose plain text was edited
+"Make the plain text from the email text" is checked, the editor shows the
+server's generated plain text read-only; editing it (or, on New and Edit
+scheduled email, "Edit plain text") unchecks the box and keeps the text, a saved revision whose plain text was edited
 opens unchecked, and the server refuses typed plain text that differs from
 the generated text while the box is checked instead of silently dropping it. Previews and
 setup email tests fill Family placeholders with realistic but plainly

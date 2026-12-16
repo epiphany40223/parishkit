@@ -56,11 +56,11 @@
 
 /* ---- The editor ---------------------------------------------------------- */
 
-/* Each field group, the visual editor, the HTML source and the plain text:
-   its label, its control, then room. */
-.content-page .content-form .panel-body > :is(div, section, details):not([hidden]) { margin: 0 0 var(--s4); }
+/* Each field group and the writing area: its label, its control, then room.
+   The text's two folded copies (content-editor-v1.css) follow each other. */
+.content-page .content-form .panel-body > :is(div, section):not([hidden]) { margin: 0 0 var(--s4); }
+.content-page .content-form .panel-body > section:not([hidden]) { margin-bottom: var(--s3); }
 .content-page .content-form .panel-body > p { margin: 0; }
-.content-page .content-form textarea { max-width: none; font-family: var(--font-mono); font-size: var(--text-sm); }
 .content-page .content-form .errorlist { margin: 0; }
 .content-page .content-form .helptext { margin: 0 0 var(--s2); color: var(--text-muted); font-size: var(--text-sm); }
 /* A field's reserved error line, which Django's field group draws between
@@ -69,24 +69,25 @@
 .content-page .content-form div:has(> .field-error-line + :is(input, textarea)) { display: flex; flex-direction: column; }
 .content-page .content-form div:has(> .field-error-line + :is(input, textarea)) > .field-error-line { order: 1; }
 /* A checkbox beside its label, its help line under the label: Show the
-   campaign banner, Remove this selected content, and Generate plain text
-   from HTML (whose plain text follows it in the same group, the box's
-   width). */
-.content-page .content-form .panel-body > div:not([data-plain-text]):has(> input[type=checkbox]),
-.content-page .content-form [data-plain-text] { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--s2); align-items: start; }
-.content-page .content-form :is(.panel-body > div, [data-plain-text]) > input[type=checkbox] { grid-column: 1; grid-row: 1; margin-top: .25rem; }
-.content-page .content-form :is(.panel-body > div:not([data-plain-text]):has(> input[type=checkbox]) > label, [data-plain-text] > label:has(+ input[type=checkbox])) { grid-column: 2; grid-row: 1; margin: 0; }
-.content-page .content-form .panel-body > div:not([data-plain-text]):has(> input[type=checkbox]) > :not(input, label) { grid-column: 2; }
-.content-page .content-form .panel-body > div:not([data-plain-text]):has(> input[type=checkbox]) > .helptext { margin: var(--s1) 0 0; }
-.content-page .content-form [data-plain-text] > :not(input[type=checkbox], label:has(+ input[type=checkbox])) { grid-column: 1 / -1; }
-.content-page .content-form [data-plain-text] > .help { max-width: none; margin: var(--s1) 0 var(--s3); }
-.content-page .content-form [data-plain-text] > .help .btn { margin-inline-start: var(--s2); }
+   campaign banner. */
+.content-page .content-form .panel-body > div:has(> input[type=checkbox]) { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--s2); align-items: start; }
+.content-page .content-form .panel-body > div > input[type=checkbox] { grid-column: 1; grid-row: 1; margin-top: .25rem; }
+.content-page .content-form .panel-body > div:has(> input[type=checkbox]) > label { grid-column: 2; grid-row: 1; margin: 0; }
+.content-page .content-form .panel-body > div:has(> input[type=checkbox]) > :not(input, label) { grid-column: 2; }
+.content-page .content-form .panel-body > div:has(> input[type=checkbox]) > .helptext { margin: var(--s1) 0 0; }
 /* Preview changes at the footer's end, as a step's primary is, its
    unavailable reason beside it; baseline-aligned, so the reason never
    moves the button, and the complete gate's hint under them. */
 .content-page .content-preview { flex-direction: column; align-items: flex-end; gap: var(--s2); text-align: end; }
 .content-page .content-preview :is(p, .help) { max-width: none; margin: 0; }
 .content-page .content-preview > p:first-child { display: flex; flex-wrap: wrap; flex-direction: row-reverse; align-items: baseline; gap: var(--s2) var(--s3); }
+
+/* What acts on the whole text, after the form: Reset to the default text, and
+   Delete this email or Remove this page's text with its reason while it
+   can't be used. Quiet buttons whose words line up with the panel's edge. */
+.content-page .content-whole { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin-inline-start: calc(-1 * var(--s4)); }
+.content-page .content-whole :is(form, p) { margin: 0; }
+.content-page .content-whole > .help { flex: 1 1 18rem; padding-inline-start: var(--s4); }
 
 /* ---- The editor's review (content-review.html, in the review dialog) ---- */
 
