@@ -2349,7 +2349,8 @@
       tabindex: "-1"});
     node("legend", "Financial stewardship", group, {class: "visually-hidden"});
     node("h2", "Your " + form.financial.year_label + " pledge", group);
-    financialSource(group);
+    // The box comes straight after the heading: all it hides, the giving
+    // history too, is below it, so it never moves (#3276, UI-R-011).
     const unable = node("label", null, group, {for: "financial-cannot-give", class: "limitation"});
     const unableBox = node("input", null, unable, {type: "checkbox", id: "financial-cannot-give"});
     unableBox.checked = answers.financial.cannot_give;
@@ -2407,7 +2408,11 @@
     const pledge = node("fieldset", null, group, {class: "financial-pledge", "data-unsent-when-disabled": ""});
     node("legend", "Your pledge", pledge, {class: "visually-hidden"});
     pledge.hidden = pledge.disabled = answers.financial.cannot_give;
-    // Inside the pledge fieldset, so it hides with the pledge it describes.
+    // Inside the pledge fieldset, so the giving history, its notices and the
+    // period hide with the pledge they support: while the box is checked the
+    // panel is only its heading and the box (#3276), and any choice above
+    // still to make. Review still says that the records changed.
+    financialSource(pledge);
     pledgePeriod(pledge);
     // A money field (#2192): a plain label whose unit only screen readers
     // hear, and a "$" before the field that they skip, so it is said once.

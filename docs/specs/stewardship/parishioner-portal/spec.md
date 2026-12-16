@@ -1003,19 +1003,21 @@ then one panel headed "Your *year* pledge" (the commitment period's years, as
 on Review) that reads
 ([#2681](https://github.com/epiphany40223/parishkit/issues/2681)):
 
-1. one read-only sentence of giving history from the latest promoted snapshot
+1. the "cannot contribute" checkbox (below), straight after the heading;
+2. one read-only sentence of giving history from the latest promoted snapshot
    and configured funds: "As of *date*, you have contributed *amount* towards
    your *comparison year* pledge of *prior pledge*.", or "… *amount* in
    *comparison year*." when there was no prior pledge. The records' refresh
    time is not repeated;
-2. the "cannot contribute" checkbox (below);
 3. "This pledge is for the stewardship period of *start date* – *end date*.
    This form records your intention only. It does not take a payment or
-   ask for bank or card details.", shown with the pledge fields and hidden
-   with them; and
+   ask for bank or card details."; and
 4. the Annual pledge field, with its "$" prefix
    ([money inputs](../ui-conventions/spec.md#numbers-and-money)), and the
    rest of the pledge.
+
+Items 2 to 4 hide while the checkbox is checked
+([#3276](https://github.com/epiphany40223/parishkit/issues/3276)).
 
 Dates use the parish date format. Money on Family pages omits zero cents
 ("$1,200").
@@ -1091,13 +1093,19 @@ the pledge field reveals only the pledge's own error, so an error line never
 appears above the share methods as the Family taps one.
 
 The Family may instead check "Because of financial limitations, I/we cannot
-contribute financially at this time." While checked, the pledge, frequency and
-share-method fields are hidden and not required, and the response records a
-zero pledge marked as "cannot contribute"; unchecking restores the Family's
-earlier entries. The checkbox sits above everything it hides or shows, and
-checking or unchecking it leaves it where it is on screen, with focus, however
-far the page is scrolled; so does choosing which value to keep when another
-device checked it
+contribute financially at this time." While checked, the panel shows only its
+heading and the checkbox, also when the page opens with it checked: the
+giving history and its notices, the period sentence and the pledge,
+frequency and share-method fields are hidden, from screen readers too, and
+no field is required
+([#3276](https://github.com/epiphany40223/parishkit/issues/3276)). The
+parish's text above the panel stays. A choice of which value to keep, when
+another device checked it, also stays until it is settled. The response
+records a zero pledge marked as "cannot contribute"; unchecking brings
+everything back with the Family's earlier entries. The checkbox sits above
+everything it hides or shows, and checking or unchecking it leaves it where
+it is on screen, with focus, however far the page is scrolled; so does
+choosing which value to keep when another device checked it
 ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving),
 [#3251](https://github.com/epiphany40223/parishkit/issues/3251)). The server
 rejects a pledge, frequency or share method submitted with this answer.
