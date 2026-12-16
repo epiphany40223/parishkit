@@ -36,13 +36,13 @@ FIELDS = {
     "parishsoft_key": ("/setup-credential", "ParishSoft API key"),
     "slack_token": ("/setup-credential-slack", "Slack bot token"),
     "email_subject": ("/content-settings", "Email subject"),
-    "share_label": ("/share-settings", "Option label"),
+    "share_label": ("/share-settings", "Full label"),
     "share_short_label": ("/share-settings", "Short label"),
-    "family_test_duids": (
-        "/family-tests-check",
-        "Family DUIDs, one per line (at most ten)",
-    ),
 }
+# Case lists the server alone reads: Try this email as real Families' list
+# of chosen DUIDs is a hidden field its script writes (#3227 D6), with no
+# check in the page, so only its server parser runs them (test_field_rules.py).
+SERVER_ONLY = {"family_test_duids"}
 PHONE_RULE = "Enter a ten-digit US telephone number, such as (212) 555-1234."
 # The browser's whole verdict on a field's current value.
 VALID = "field => field.validity.valid"
@@ -76,9 +76,8 @@ def spot(locator):
 
 @pytest.mark.parametrize("name", sorted(FIELDS))
 def test_every_example_gets_the_servers_verdict(page, component_origin, name):
-    """The drawn pattern (or the page script's own check, for a DUID
-    list) admits exactly the examples the server admits."""
-    assert set(FIELDS) == set(CASES)
+    """The drawn pattern admits exactly the examples the server admits."""
+    assert set(FIELDS) == set(CASES) - SERVER_ONLY
     failures = watch(page)
     address, label = FIELDS[name]
     page.goto(component_origin + address)
@@ -238,25 +237,6 @@ def test_an_address_list_line_is_checked_at_its_field(page, component_origin):
     assert not failures
 
 
-def test_check_these_families_waits_for_distinct_duids(page, component_origin):
-    """Test with Families: one Family twice (as 1,234 and 1234) keeps Check
-    these Families unavailable with the server's words; distinct DUIDs
-    release it."""
-    failures = watch(page)
-    page.goto(component_origin + "/family-tests-check")
-    field = page.get_by_label("Family DUIDs, one per line (at most ten)")
-    check = page.get_by_role("button", name="Check these Families")
-    hint = page.locator("#family-test-check-hint")
-    field.fill("1,234\n1234")
-    assert check.is_disabled()
-    has_text(hint, "Enter up to ten distinct Family DUIDs.")
-    field.fill("1,234 x")
-    has_text(hint, "Use an exact Family DUID.")
-    field.fill("1,234\n5678")
-    assert check.is_enabled()
-    assert not failures
-
-
 def test_a_financial_period_end_must_be_one_year_on(page, component_origin):
     """Campaign settings: a financial period's end may only be the day
     before its start's first anniversary; that day is its min and max."""
@@ -310,15 +290,31 @@ def test_a_private_share_label_placeholder_holds_save(page, component_origin):
     with the label rule's words."""
     failures = watch(page)
     page.goto(component_origin + "/share-settings")
-    label = page.get_by_label("Option label").first
+    label = page.get_by_label("Full label").first
     save = page.get_by_role("button", name="Save", exact=True)
     label.fill("Code {{ family_code }}")
     assert save.is_disabled()
     has_text(
         page.locator("#share-complete-hint"),
-        "Use visible text and parish_name, pronoun, campaign_year, "
-        "financial_period, financial_start or financial_end placeholders.",
+        "{{ family_code }} is not in the list of words above.",
     )
     label.fill("Other gift to {{ parish_name }}")
     assert save.is_enabled()
+    assert not failures
+
+
+def test_a_refused_label_names_the_word_the_server_names(page, component_origin):
+    """#2995: the page's refusal of a label is the server's own, with the
+    same word in it, for every example of the server's test."""
+    from parishkit.stewardship.accounts.share_forms import SHARE_LABEL
+
+    from ..test_field_rules import NAMED_WORDS
+
+    failures = watch(page)
+    page.goto(component_origin + "/share-settings")
+    label = page.get_by_label("Full label").first
+    for value, _ in NAMED_WORDS:
+        label.evaluate(ENTER, value)
+        said = label.evaluate("field => field.validationMessage")
+        assert said == str(SHARE_LABEL.refusal(value)), value
     assert not failures

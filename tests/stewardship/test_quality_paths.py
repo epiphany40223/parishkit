@@ -755,6 +755,10 @@ DATABASE = frozenset({SHARED_SOURCE, "tests/stewardship/database/test_x.py"})
         (["tools/ci/commitlint/conventions.json", "docs/a.md"], NONE),
         # ... but the rest of tools/ci, the classifiers included, does.
         (["tools/ci/commitlint/package.json", "tools/ci/affected.py"], ALL),
+        # Release Please's record of versions (#3241) runs nothing, but its
+        # configuration does (test_ci_affected.py has its version files).
+        ([".release-please-manifest.json"], NONE),
+        ([".github/release-please/sync.json"], ALL),
         (["deploy/stewardship/Dockerfile"], ALL),
         (["deploy/stewardship/compose.yaml"], ALL),
         (["src/parishkit/stewardship/settings/base.py"], ALL),
@@ -1485,6 +1489,7 @@ TOP_LEVEL = {
     ".gitignore",
     ".grype.yaml",
     ".pymarkdown.json",
+    ".release-please-manifest.json",
     "AGENTS.md",
     "CLAUDE.md",
     "LICENSE",

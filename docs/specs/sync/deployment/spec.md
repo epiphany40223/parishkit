@@ -5,10 +5,12 @@ how it keeps itself updated. Overview: [Sync spec](../spec.md).
 
 ## Release and image
 
-- **Trigger:** annotated `sync-vX.Y.Z` tags that are ancestors of `main`,
-  where X.Y.Z is `src/parishkit/sync/version.py`'s `VERSION` (Sync's own
-  version; the distribution's is Stewardship's). Pushing a tag needs a
-  human's approval. The workflow is `.github/workflows/sync-release.yml`,
+- **Trigger:** `sync-vX.Y.Z` tags that are ancestors of `main`,
+  where X.Y.Z is `src/parishkit/sync/version.py`'s `VERSION`. Merging Sync's
+  Release Please pull request, which needs the Administrator's approval,
+  makes the tag
+  ([Versioning and releases](../../intro/spec.md#versioning-and-releases)).
+  The workflow is `.github/workflows/sync-release.yml`,
   separate from Stewardship's `release.yml`; the procedure is in the
   [Sync release guide](../../../guides/sync-release.md).
 - **Before anything is published** the release requires:
@@ -36,7 +38,8 @@ how it keeps itself updated. Overview: [Sync spec](../spec.md).
   `sync-release` environment, a rehearsal in `sync-rehearsal`; publishing
   refuses to start when that environment is missing or has no required
   reviewer, since GitHub would otherwise create it unprotected.
-- **GitHub Release:** each tag gets one, never marked Latest (that stays
+- **GitHub Release:** Release Please drafts one for each tag; the workflow
+  completes and publishes it, never marked Latest (that stays
   Stewardship's), with `release.json` naming `version`, `sync_image` and
   `caddy_image`, each by digest.
 - **Signature and attestations:** the release workflow adds a keyless

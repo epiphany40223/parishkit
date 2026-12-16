@@ -1,9 +1,15 @@
-"""Bounded ordered share-option forms with campaign-owned immutable identities."""
+"""Bounded ordered share-option forms with campaign-owned immutable identities.
+
+The page draws them as a table editor (#2995, ``share-fields.html`` and
+``share-options-v1.js``); the fields it posts are a Django formset's.
+"""
 
 from uuid import uuid4
 
 from django import forms
 from django.forms import formset_factory
+from django.forms.boundfield import BoundField
+from django.utils.text import format_lazy
 from django.utils.translation import gettext_lazy as _
 
 from parishkit.stewardship.campaigns.configuration import (
@@ -23,18 +29,27 @@ from parishkit.stewardship.web.field_rules import (
     spans_of,
 )
 
-from . import field_tips
-
 # A row's editable fields, which grey with its Delete box.
 ROW_FIELDS = ("label", "short_label", "free_text", "ORDER")
 # The fields a live campaign's structure lock keeps fixed: all but the short
 # label (#1569).
 STRUCTURE_FIELDS = ("label", "free_text", "ORDER", "DELETE")
-# Why, on a locked campaign, the page, each locked field's tip and a refused
-# change all say the same (#1569). "Locked" rather than "live": the mode is
-# on for any current campaign whose settings cannot be edited, including a
-# draft outside Testing mode.
+# Why, on a locked campaign, the page's notice (which describes each locked
+# field) and a refused change both say the same (#1569). "Locked" rather
+# than "live": the mode is on for any current campaign whose settings cannot
+# be edited, including a draft outside Testing mode.
 SHORT_LABELS_ONLY = _("This campaign is locked, so only the short labels can change.")
+# The ids of that notice and of the words under each column's heading, which
+# describe the column's fields (share-fields.html).
+LOCKED_NOTE = "share-locked-note"
+COLUMN_NOTES = {
+    "label": "share-full-note",
+    "short_label": "share-short-note",
+    "free_text": "share-details-note",
+}
+# The most options a list holds, and the longest full label.
+OPTION_LIMIT = 100
+LABEL_LIMIT = 1024
 
 # The default options' (label, short label) pairs: the short label is what
 # Admin tables and charts show (#1569); Families see the label.
@@ -71,12 +86,12 @@ SHARE_LABEL = FieldRule(
         rf"[{SPACE}]*{placeholder_text_pattern(SHARE_PLACEHOLDERS, _CONTROLS)}"
         rf"[{SPACE}]*"
     ),
-    message=_(
-        "Use visible text and parish_name, pronoun, campaign_year, "
-        "financial_period, financial_start or financial_end placeholders."
-    ),
+    # "The list above" is the page's Words that fill themselves in.
+    message=_("Use plain text and the words from the list above, each in {{ }}."),
     code="invalid_label",
-    empty=_("Enter a label for each option, or tick its Delete box."),
+    empty=_("Enter a full label, or delete this option."),
+    unknown=_("{{ %(word)s }} is not in the list of words above."),
+    known=SHARE_PLACEHOLDERS,
 )
 
 # A short label's characters (#1569), checked by the browser and the server
@@ -111,48 +126,107 @@ def default_share_options():
     ]
 
 
+def too_long(limit):
+    """What a label of more than ``limit`` characters says, here and, as the
+    Admin types, on the page (ui-v1.js data-limit-message)."""
+    return format_lazy(_("Use at most {limit} characters."), limit=limit)
+
+
+class DescribedField(BoundField):
+    """A bound field that the words its form field names (``notes``, element
+    ids) describe, besides its own help and errors."""
+
+    @property
+    def aria_describedby(self):
+        """Django's descriptions after the named ones."""
+        named = getattr(self.field, "notes", ())
+        return " ".join(filter(None, [*named, super().aria_describedby])) or None
+
+
 class ShareOptionForm(AdminForm):
-    """Identity is retained only from this campaign; order/deletion are explicit."""
+    """Identity is retained only from this campaign; order/deletion are explicit.
+
+    ``saved``, ``removed`` and ``number`` (its row in the saved order, from
+    1) are set by the formset, for the template.
+    """
+
+    saved = False
+    removed = False
+    number = 1
 
     # A saved option's identity: the change gate counts it (ui-v1.js formState).
     id = forms.UUIDField(
         required=False, widget=forms.HiddenInput(attrs={"data-change-setting": True})
     )
-    label = RuleField(SHARE_LABEL, label=_("Option label"), max_length=1024)
+    # One line of text in a box that wraps and grows (share-options-v1.js).
+    label = RuleField(
+        SHARE_LABEL,
+        label=_("Full label"),
+        max_length=LABEL_LIMIT,
+        error_messages={
+            "required": SHARE_LABEL.empty,
+            "max_length": too_long(LABEL_LIMIT),
+        },
+        widget=forms.Textarea(
+            attrs={
+                "class": "textarea",
+                "rows": "1",
+                "data-limit-message": too_long(LABEL_LIMIT),
+            }
+        ),
+    )
     # Optional (#1569); blank means Admin screens show the full label.
     short_label = RuleField(
         SHORT_LABEL_RULE,
         label=_("Short label"),
         max_length=SHORT_LABEL_LIMIT,
         required=False,
-        help_text=_(
-            "Optional. Shown in the Admin tables and charts instead of the long "
-            "label. Families still see the full label."
-        ),
+        error_messages={"max_length": too_long(SHORT_LABEL_LIMIT)},
         # Every row's short label is one group: no two kept options share
         # one, checked as the Admin types (UX conventions "Field errors and
         # live checks"); the server's check below stays the authority.
         widget=forms.TextInput(
             attrs={
+                "class": "input",
                 "data-distinct": "short-label",
                 "data-distinct-message": DUPLICATE_SHORT_LABEL,
+                "data-limit-message": too_long(SHORT_LABEL_LIMIT),
             }
         ),
     )
-    free_text = forms.BooleanField(
-        label=_("Include a free-text response"), required=False
-    )
+    free_text = forms.BooleanField(label=_("Asks for details"), required=False)
 
     def __init__(self, *args, **kwargs):
-        """Reserve the short label's error line for either of its messages."""
+        """Describe each field by its column, and reserve its error line."""
         super().__init__(*args, **kwargs)
-        # Its reserved line (file-size-field.html) keeps the height of the
-        # taller of the two messages the page says there, so one wrapping
-        # at 320 px moves nothing below it.
+        for name, note in COLUMN_NOTES.items():
+            self.fields[name].bound_field_class = DescribedField
+            self.fields[name].notes = (note,)
+        # Each reserved line (share-error.html) keeps the height of the
+        # tallest message the page says there, so one wrapping on a narrow
+        # screen moves nothing below it.
+        self.fields["label"].error_sizes = (
+            SHARE_LABEL.message,
+            SHARE_LABEL.unknown % {"word": "financial_period"},
+        )
         self.fields["short_label"].error_sizes = (
             SHORT_LABEL_RULE.message,
             DUPLICATE_SHORT_LABEL,
         )
+
+    @property
+    def spare(self):
+        """Whether this is a new option with nothing in it yet: the page
+        keeps its row hidden until Add an option shows it."""
+        return not self.saved and not (self.is_bound and self.has_changed())
+
+    @property
+    def option_name(self):
+        """What the row's Position and Delete call the option: its short
+        label, or the start of its full one (share-options-v1.js's name)."""
+        short = str(self["short_label"].value() or "").strip()
+        full = str(self["label"].value() or "").strip()
+        return short or full[:30].strip() or _("new option")
 
     def clean_label(self):
         """Share labels admit only non-private Parish/pronoun substitutions.
@@ -162,11 +236,11 @@ class ShareOptionForm(AdminForm):
         """
         value = self.cleaned_data["label"]
         try:
-            text(value, 1024)
+            text(value, LABEL_LIMIT)
             validate_share_label(value)
         except ValueError:
             raise forms.ValidationError(
-                SHARE_LABEL.message, code=SHARE_LABEL.code
+                SHARE_LABEL.refusal(value), code=SHARE_LABEL.code
             ) from None
         return value
 
@@ -194,10 +268,10 @@ class ShareOptionsBase(AdminFormSet):
         """Saved IDs are known server-side; requests cannot import foreign options.
 
         ``short_only`` is a locked campaign's form (#1569): every saved row
-        keeps its label, free-text choice, order and Delete box, which are
-        disabled with the reason in their tips (Django then uses the saved
-        values, whatever is posted), and there is no blank row, so only the
-        short labels can change.
+        keeps its label, details choice, position and Delete box, which are
+        disabled and described by the page's notice, which says why (Django
+        then uses the saved values, whatever is posted), and there is no
+        blank row, so only the short labels can change.
         """
         self.previous = list(previous)
         self.short_only = short_only
@@ -206,29 +280,68 @@ class ShareOptionsBase(AdminFormSet):
         super().__init__(*args, initial=self.previous, **kwargs)
 
     def add_fields(self, form, index):
-        """Grey a row's fields in place while its Delete box is ticked (#563).
+        """Give a row its Position menu and its Delete box.
 
-        A row marked for deletion keeps only its identity and the Delete box:
-        its label, short label, free-text choice and order no longer apply, so
-        the page script disables them (``data-enabled-when``, greyed and not sent)
-        rather than hiding them, which would move the rows below. A redrawn
-        form (a Review's answer, or a refusal) shows a deleted row's saved
-        values, disabled, since its own were not sent; unticking Delete gives
-        them back.
+        The Delete box is hidden: the row's Delete and Undo button ticks it
+        (``share-options-v1.js``). A row marked for deletion keeps only its
+        identity and that box: its other fields no longer apply, so the page
+        script disables them (``data-enabled-when``, greyed and not sent)
+        rather than hiding them, which would move the rows below (#563). A
+        redrawn form (a refusal) shows a deleted row's saved values,
+        disabled, since its own were not sent; Undo gives them back.
         """
         super().add_fields(form, index)
+        form.number = index + 1
+        form.saved = index < len(self.previous)
+        self._add_position(form)
+        delete = form.add_prefix("DELETE")
+        form.fields["DELETE"].widget.attrs.update(
+            {
+                "hidden": True,
+                "aria-label": _("Delete option %(number)s") % {"number": form.number},
+            }
+        )
         if self.short_only:
             for name in STRUCTURE_FIELDS:
-                field_tips.lock(form.fields[name], SHORT_LABELS_ONLY)
+                field = form.fields[name]
+                field.disabled = True
+                field.bound_field_class = DescribedField
+                field.notes = (LOCKED_NOTE, *getattr(field, "notes", ()))
             return
-        delete = form.add_prefix("DELETE")
         for name in ROW_FIELDS:
             form.fields[name].widget.attrs["data-enabled-when"] = f"{delete}!=on"
         if form.is_bound and form.fields["DELETE"].widget.value_from_datadict(
             form.data, form.files, delete
         ):
+            form.removed = True
             for name in ROW_FIELDS:
                 form.fields[name].disabled = True
+
+    def _add_position(self, form):
+        """Draw the row's order as a menu of the positions it can take.
+
+        The page renumbers the menus as rows move, come and go
+        (``share-options-v1.js``); these choices are what the page starts
+        from, and what the admin CLI offers, so they count the new row too.
+        A new row starts with no position, so a blank one is never sent with
+        an order number, which Django would take for an option without a
+        label. The server still reads any whole number.
+        """
+        choices = [(str(n), str(n)) for n in range(1, self.total_form_count() + 1)]
+        if not form.saved:
+            choices.insert(0, ("", str(form.number)))
+        field = form.fields["ORDER"]
+        field.label = _("Position")
+        field.widget = forms.Select(choices=choices, attrs={"class": "select"})
+        if form.saved:
+            # The change gate compares the menu with this, since the page
+            # rewrites its choices (ui-v1.js controlValue).
+            field.widget.attrs["data-saved-value"] = str(form.number)
+        posted = form.is_bound and field.widget.value_from_datadict(
+            form.data, form.files, form.add_prefix("ORDER")
+        )
+        if posted and posted not in dict(choices):
+            field.widget.choices.append((posted, posted))
 
     def clean(self):
         """Reject replayed IDs, foreign IDs and forged initial-management counts."""
@@ -313,9 +426,9 @@ ShareOptions = formset_factory(
     extra=1,
     can_order=True,
     can_delete=True,
-    max_num=100,
+    max_num=OPTION_LIMIT,
     validate_max=True,
-    absolute_max=101,
+    absolute_max=OPTION_LIMIT + 1,
 )
 
 

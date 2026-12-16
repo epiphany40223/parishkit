@@ -1,0 +1,25 @@
+{% comment %}
+One option's row of Share options' table editor (share-fields.html, #2995).
+
+The row holds the option's saved identity, its hidden Delete box (the Delete
+and Undo button ticks it, share-options-v1.js), its drag handle and Position
+menu, and its three fields. Every field keeps a label of its own: shown
+where the row stacks on a narrow screen, and for a screen reader always,
+ending with which option it is. On a wider screen the headings above label
+the columns. The words the script keeps current are marked data-share-name
+(the option's name) and data-share-which ("option 3").
+
+A row of an option that is not saved yet is marked data-share-new; a spare
+one, with nothing in it, stays hidden until Add an option shows it, and is
+also what a command-line post fills in to add an option. data-change-blank
+keeps an empty one from counting as a change. On a locked campaign every
+field but the short label is unavailable, as the notice above says, and
+there is no handle.
+{% endcomment %}{% load i18n static stewardship %}<li class="share-row{% if form.removed %} is-removed{% endif %}" data-reorder-item data-share-row{% if not form.saved %} data-share-new data-change-blank{% endif %}{% if form.spare %} hidden{% endif %}>{{ form.id }}{{ form.DELETE }}
+<div class="share-position">{% if not short_only %}<span class="reorder-handle" data-reorder-handle aria-hidden="true" title="{% translate 'Drag to move' %}"></span>{% endif %}<label class="label" for="{{ form.ORDER.auto_id }}">{% blocktranslate trimmed with name=form.option_name %}Position<span class="visually-hidden"> of <span data-share-name>{{ name }}</span></span>{% endblocktranslate %}</label>{{ form.ORDER }}<span class="share-no-position" aria-hidden="true">–</span></div>
+<div class="share-label"><label class="label" for="{{ form.label.auto_id }}">{% translate "Full label" %}<span class="visually-hidden"> (<span data-share-which>{% blocktranslate trimmed with number=form.number %}option {{ number }}{% endblocktranslate %}</span>)</span></label>{{ form.label }}{% include "stewardship/share-error.html" with field=form.label note=True only %}</div>
+<div class="share-short"><label class="label" for="{{ form.short_label.auto_id }}">{% translate "Short label" %}<span class="visually-hidden"> (<span data-share-which>{% blocktranslate trimmed with number=form.number %}option {{ number }}{% endblocktranslate %}</span>)</span></label>{{ form.short_label }}</div>
+<div class="share-short-error">{% include "stewardship/share-error.html" with field=form.short_label only %}</div>
+<div class="share-details"><span class="label" aria-hidden="true">{% translate "Asks for details" %}</span><label class="check" for="{{ form.free_text.auto_id }}">{{ form.free_text }}<span><span class="visually-hidden">{% translate "Asks for details" %} (<span data-share-which>{% blocktranslate trimmed with number=form.number %}option {{ number }}{% endblocktranslate %}</span>): </span>{% translate "Yes" %}</span></label></div>
+<div class="share-action">{% if short_only %}{% button type="button" variant="secondary" class="icon-button" aria-disabled="true" aria-describedby="share-locked-note" %}{% include "stewardship/components/action-icon.html" with icon="delete" only %}<span class="visually-hidden">{% blocktranslate trimmed with name=form.option_name %}Delete <span data-share-name>{{ name }}</span>{% endblocktranslate %}</span>{% endbutton %}{% else %}{% button type="button" variant="secondary" class="icon-button" data-share-delete %}<span class="share-delete" title="{% translate 'Delete' %}">{% include "stewardship/components/action-icon.html" with icon="delete" only %}<span class="visually-hidden">{% blocktranslate trimmed with name=form.option_name %}Delete <span data-share-name>{{ name }}</span>{% endblocktranslate %}</span></span><span class="share-undo">{% translate "Undo" %}<span class="visually-hidden"> {% blocktranslate trimmed with name=form.option_name %}the deletion of <span data-share-name>{{ name }}</span>{% endblocktranslate %}</span></span>{% endbutton %}{% endif %}</div>
+</li>

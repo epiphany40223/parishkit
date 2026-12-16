@@ -22,7 +22,6 @@ at a time draws them, and the summary's labels beside their values.
 import pytest
 
 from . import campaign_test_components as mail_test
-from . import family_test_components as family_test
 from .directory_components import TESTING_DIRECTORY_ALL
 from .send_progress_components import TESTING as MAIL_QUEUE_TESTING
 from .test_components import axe_violations
@@ -145,14 +144,14 @@ def test_each_part_3_page_fits_and_is_accessible(
 
 # The Testing and sample notices drawn as information before #2999, each by
 # its page and its first words: the Mail queue's Family send panel, the
-# Campaign Family directory's and the Response dashboard's, and Preview and
-# test email's, Send to chosen Families' and Content history's.
+# Campaign Family directory's and the Response dashboard's, and Content
+# history's. Preview and test email's is information again (#3227 D3): see
+# the test below. Try this email as real Families has no Testing notice
+# since #3227: its lead paragraph says where its emails go.
 TESTING_NOTICES = {
     MAIL_QUEUE_TESTING: "Testing mode: these emails go only",
     TESTING_DIRECTORY_ALL: "Testing rehearsal: the Response choice",
     "/response-dashboard-rehearsal": "Testing rehearsal: responses",
-    mail_test.PAGE: "TEST — a fictional sample",
-    family_test.CHECK: "TEST — each chosen Family",
     "/content-history": "Read-only fictional sample",
 }
 # A notice's background and border colour beside the warning tokens',
@@ -185,6 +184,22 @@ def test_testing_notices_are_amber_warnings(page, component_origin, path, scheme
     assert icon.endswith("#i-warning")
     look, warning = notice.evaluate(WARNING_LOOK)
     assert look == warning
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_preview_says_where_tests_go_as_information(page, component_origin, scheme):
+    """Preview and test email explains the Testing recipient once, in one
+    plain information notice with the mail icon, not a warning: nothing in
+    it is a caution (#3227 D3; UI-R-024)."""
+    converted(page, component_origin, mail_test.PAGE, 1366, scheme)
+    notice = page.locator("main .notice", has_text="Tests come to you")
+    visible(notice)
+    assert notice.evaluate("n => n.className") == "notice notice-info"
+    icon = notice.locator(":scope > .icon use").get_attribute("href")
+    assert icon.endswith("#i-mail")
+    # The page's own content repeats it in no warning (the shell's Testing
+    # mode banner, above the page, is the portal's and stays).
+    assert page.locator("main .content-page .notice-warning").count() == 0
 
 
 # Each tab's box, and the row's and the panel area's.

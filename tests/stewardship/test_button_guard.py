@@ -46,6 +46,10 @@ RAW_ALLOWED = {
     # segmented look inside a dialog, two views switched in place with no
     # address, each marked aria-pressed, never portal buttons.
     "report-email-preview.html": 2,
+    # What Families will see's household, One | Two or more (#2995): the
+    # family's segmented control, switching the panel in place in the same
+    # way, each button marked aria-pressed, never portal buttons.
+    "share-preview.html": 2,
 }
 
 COMMENT = re.compile(r"{% comment %}.*?{% endcomment %}", re.S)

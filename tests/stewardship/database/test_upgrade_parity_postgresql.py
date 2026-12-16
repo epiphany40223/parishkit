@@ -3,10 +3,10 @@
 Production runs the previous release and reaches each new release through
 forward migrations, while CI, the local environment and a restore-drill host
 install the current tree from scratch. The two paths must agree. This test
-builds a database with the previous release's tree (the nearest annotated
-release tag reachable from HEAD, ``stewardship-v*`` or the older ``v*``
-(#2203), exported with ``git archive`` and migrated in
-a subprocess so none of the current tree is imported), migrates it with the
+builds a database with the previous release's tree (the nearest release tag
+before HEAD, ``stewardship-v*`` or the older ``v*`` (#2203), exported with
+``git archive`` and migrated in a subprocess so none of the current tree is
+imported), migrates it with the
 current tree, and compares every catalog object the schema inventory
 fingerprints, the applied-migration list and the seed rows with a fresh
 install of the current tree in a third database. Any difference fails with
@@ -24,11 +24,7 @@ What this does not catch:
   load belongs to the operator's backup-and-upgrade rehearsal, not here.
 - Objects the inventory does not read: types, extensions, comments and
   anything outside ``public.stewardship_*``.
-- Upgrades from anything but the latest release. When HEAD is itself the
-  tagged commit and the checkout holds that tag as annotated, ``git
-  describe`` names it and the comparison is trivially equal; a checkout that
-  holds the tag only as a lightweight ref (as a shallow refetch can) falls
-  back to the previous annotated tag and compares a real upgrade.
+- Upgrades from anything but the latest release.
 """
 
 import importlib.util
@@ -80,20 +76,24 @@ DATABASES["default"]["NAME"] = os.environ["UPGRADE_PARITY_DATABASE"]
 
 
 def previous_release():
-    """Name the nearest annotated release tag reachable from HEAD, or fail clearly.
+    """Name the nearest release tag before HEAD, or fail clearly.
 
-    ``git describe`` without ``--tags`` considers annotated tags only, which is
-    how releases are tagged; it matches both release tag prefixes, so the
-    older ``v*`` tags still count after the switch to ``stewardship-v*``. A
-    shallow checkout cannot walk back to the tag, so CI's database shards
-    check out the full history.
+    It starts at HEAD's first parent, so a full run of a release commit
+    itself, which Release Please has tagged (#3241), still compares a real
+    upgrade from the release before it. ``--tags`` counts Release Please's
+    lightweight tags beside the annotated ones up to v1.48.0. It matches both
+    release tag prefixes, so the older ``v*`` tags still count after the
+    switch to ``stewardship-v*``. A shallow checkout cannot walk back to the
+    tag, so CI's database shards check out the full history.
     """
     result = subprocess.run(
         [
             "git",
             "describe",
+            "--tags",
             "--abbrev=0",
             *(f"--match={glob}" for glob in release_tags.GLOBS),
+            "HEAD^",
         ],
         cwd=ROOT,
         capture_output=True,
@@ -102,8 +102,8 @@ def previous_release():
     )
     if result.returncode or not result.stdout.strip():
         pytest.fail(
-            "No previous release tag is reachable from HEAD; the upgrade-parity "
-            "test needs an annotated stewardship-v* or v* tag in the checkout's "
+            "No previous release tag is reachable from HEAD^; the upgrade-parity "
+            "test needs a stewardship-v* or v* tag in the checkout's "
             "history (a shallow clone must fetch tags and enough depth to reach "
             "one): "
             f"{result.stderr.strip()}"

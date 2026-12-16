@@ -13,6 +13,7 @@ from parishkit.stewardship.responses.models import (
     ProposedChange,
     Submission,
 )
+from parishkit.stewardship.sender_name import configured_sender_name
 from parishkit.stewardship.web.presentation import parish_instant
 
 from .campaign_builders import campaign_clock
@@ -326,7 +327,18 @@ def test_live_http_no_change_submit_logs_out_and_revisit_shows_status(
             {"baseline": form["baseline"], "answers": answers_for(form)},
         )
         assert response.status_code == 200, response.content
-        assert response.json() == {"accepted": True}
+        # The From of the queued confirmation email, for the Thank You page
+        # (#3092); nothing else, and no recipient address.
+        assert response.json() == {
+            "accepted": True,
+            "confirmation": {
+                "name": configured_sender_name(
+                    Submission.objects.get().configuration_id
+                ),
+                "address": "sender@example.org",
+                "held": False,
+            },
+        }
         assert harness.client.get("/family/").status_code == 302
         assert not ProposedChange.objects.exists()
         harness.client, response = login(harness.code, harness.client)

@@ -13,6 +13,7 @@ rendered markup and its ARIA are also checked without a browser in
 """
 
 import pytest
+from shared_ui.shell import backgrounds, text_contrast
 
 from .menu_components import ARCHIVED_PATH, PATH
 from .waits import hidden, visible
@@ -236,6 +237,28 @@ def test_open_counts_read_with_their_entry(page, component_origin):
         assert layout() == before, name
         sidebar.locator("a", has_text=name).focus()
         assert layout() == before, name
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_a_count_shows_on_its_groups_box(page, component_origin, scheme):
+    """On the box round its group (#3263) a count keeps 4.5:1 on its pill,
+    at rest, pointed at and in the current entry; at rest and in the
+    current entry the pill differs from what is under it."""
+    page.set_viewport_size({"width": 1280, "height": 900})
+    page.emulate_media(color_scheme=scheme)
+    page.goto(component_origin + PATH)
+    count = '#sidebar a[href="/admin/reports/ministries/"] .nav-todo'
+    entry = page.locator(f"{count} >> xpath=..")
+    for state in ("rest", "hover", "current"):
+        if state == "hover":
+            entry.hover()
+        elif state == "current":
+            entry.evaluate("(a) => a.setAttribute('aria-current', 'page')")
+        assert text_contrast(page, count) >= 4.5, state
+        pill, around = backgrounds(
+            page, count, '#sidebar a[href="/admin/reports/ministries/"]'
+        )
+        assert state == "hover" or pill != around, state
 
 
 def test_an_in_page_link_is_greyed_out_as_its_menu_entry_is(page, component_origin):

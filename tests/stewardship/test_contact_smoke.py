@@ -16,7 +16,6 @@ import pytest
 import requests
 
 import parishkit
-from parishkit import __version__
 from parishkit.config import ConfigError
 from parishkit.parishsoft import DEFAULT_API_BASE_URL
 from parishkit.parishsoft_http_worker import LOCAL_SOURCE_BASE_URL
@@ -38,6 +37,7 @@ from parishkit.stewardship.responses.publication_gateway import (
     ParishSoftContactGateway,
 )
 from parishkit.stewardship.runtime_paths import private_directory
+from parishkit.stewardship.version import VERSION
 
 from .test_smoke import consumer, outcome
 
@@ -146,7 +146,7 @@ def test_the_probe_reports_names_types_shapes_and_encodings_but_no_values():
     assert gateway.writes == [] and gateway.reads == [42]
     assert result["read_complete"] is True and result["confirmed"] is False
     assert result["sent"] is False and result["read"] == "members/{id}"
-    assert result["parishkit_version"] == __version__
+    assert result["parishkit_version"] == VERSION
     assert result["record_keys"] == sorted(member())
     assert result["unsendable"] == [] and result["markers_present"] == []
     assert result["unsettled"] == ["dateOfDeath", "workPhone"]

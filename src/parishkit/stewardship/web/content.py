@@ -9,6 +9,7 @@ from io import BytesIO
 from uuid import uuid4
 
 import nh3
+from django.utils.translation import gettext_lazy as _
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 MAX_TEXT_BYTES = 128 * 1024
@@ -53,6 +54,9 @@ PLACEHOLDERS = frozenset(
         "financial_start",
         "financial_end",
         "pronoun",
+        # How many campaign Families had responded, one number per send
+        # (#3261); invitations and reminders only, see FAMILY_SEND_PLACEHOLDERS.
+        "families_responded",
     }
 )
 PLACEHOLDER = re.compile(r"{{\s*([a-z_]+)\s*}}")
@@ -76,8 +80,20 @@ FAMILY_NAME_PLACEHOLDERS = frozenset(
         "all_family_member_names",
     }
 )
+# Facts of one scheduled send (#3261), fixed for all its Families
+# (jobs/family_mail_counts): only an invitation or reminder has them. A Family
+# page, a confirmation email or a report belongs to no send, so each refuses
+# them.
+FAMILY_SEND_PLACEHOLDERS = frozenset({"families_responded"})
+FAMILY_SEND_EMAILS = frozenset({"initial", "reminder"})
+# What every editor that refuses one says, at the field that uses it.
+SEND_ONLY_MESSAGE = _(
+    "families_responded works only in an Initial invitation or a Reminder. "
+    "Remove it here."
+)
 ADMIN_DIGEST_PLACEHOLDERS = (
     PLACEHOLDERS
+    - FAMILY_SEND_PLACEHOLDERS
     - FAMILY_NAME_PLACEHOLDERS
     - FAMILY_CREDENTIAL_PLACEHOLDERS
     - {"generic_family_url", "pronoun"}
@@ -652,6 +668,24 @@ def validate_template(value, *, subject=False):
     return frozenset(names)
 
 
+def names_placeholder(name, *parts):
+    """Whether any template part (None is allowed) uses the placeholder ``name``."""
+    return any(name in PLACEHOLDER.findall(part or "") for part in parts)
+
+
+def offered_placeholders(kind, slot):
+    """The placeholders an editor offers for one page or email, sorted."""
+    if kind == "email" and slot in FAMILY_SEND_EMAILS:
+        return sorted(PLACEHOLDERS)
+    return sorted(PLACEHOLDERS - FAMILY_SEND_PLACEHOLDERS)
+
+
+def validate_page_content(html, text):
+    """A Family page belongs to no send, so it has no facts of one (#3261)."""
+    if any(validate_template(part) & FAMILY_SEND_PLACEHOLDERS for part in (html, text)):
+        raise ValueError("Pages cannot contain facts of one email send.")
+
+
 @dataclass(frozen=True)
 class HostedLinks:
     """The public link of every hosted file (#346), for one render.
@@ -752,14 +786,20 @@ def validate_family_email(subject, html, text):
 def validate_receipt_content(subject, html, text):
     """Receipts never substitute access credentials, including in optional prose.
 
+    Nor do they carry the facts of a scheduled send, which a receipt is not
+    part of (#3261).
+
     Use this at authoring, configuration apply and rendering. Reserved markers
     are forbidden too: a receipt is never a credential-bearing dispatch input.
     An empty subject is allowed for the separately authored body-only block;
     the email template and final envelope enforce a nonempty subject.
     """
     for value, header in ((subject, True), (html, False), (text, False)):
-        if validate_template(value, subject=header) & FAMILY_CREDENTIAL_PLACEHOLDERS:
+        names = validate_template(value, subject=header)
+        if names & FAMILY_CREDENTIAL_PLACEHOLDERS:
             raise ValueError("Submission receipts cannot contain access credentials.")
+        if names & FAMILY_SEND_PLACEHOLDERS:
+            raise ValueError("Submission receipts belong to no email send.")
         if any(
             marker in value
             for marker in (

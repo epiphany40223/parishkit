@@ -3,7 +3,6 @@
 import json
 import sys
 from collections.abc import Sequence
-from importlib.metadata import version
 from pathlib import Path
 
 from parishkit.cli_arguments import add_common_arguments
@@ -12,6 +11,7 @@ from parishkit.config import ConfigError, load_yaml_config
 from .arguments import StewardshipArgumentParser
 from .deployment import DeploymentProfile, ServiceRole, load_deployment
 from .services import healthcheck, prepare_development, run_service
+from .version import VERSION
 
 _COMMAND_OPTIONS = {
     "config-check": {"config"},
@@ -360,7 +360,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.version:
         if args.command is not None or supplied:
             parser.usage_error("--version must be used alone")
-        print(f"pk-stewardship {version('parishkit')}")
+        print(f"pk-stewardship {VERSION}")
         return 0
     if args.command is None:
         if supplied:

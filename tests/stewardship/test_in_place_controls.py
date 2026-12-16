@@ -282,7 +282,7 @@ def included_in_region(path, fragment):
 def region_body(text, region):
     """The template text inside the div region ``region``, up to the </div>
     that closes it, counting the divs nested inside it."""
-    start = re.search(rf'<div id="{region}" data-in-place-region>', text).end()
+    start = re.search(rf'<div id="{region}" data-in-place-region[^>]*>', text).end()
     depth = 1
     for tag in re.finditer(r"<(/?)div\b", text[start:]):
         depth += -1 if tag.group(1) else 1
@@ -314,49 +314,71 @@ def test_follow_up_saves_are_in_place():
 
 
 def test_family_test_check_and_send_are_in_place():
-    """Check these Families and Send (Send N Family tests) act in place (#519
-    PR 7c): each is a data-in-place POST landing on the review region, which
-    holds the notices, the allowance, Check and the review. Send's redirect
-    leaves no review, so the requested notice takes focus and is announced.
-    Refresh status replaces only its own region, so Families typed but not
-    yet checked survive it."""
+    """Try this email as real Families acts in place (#519 PR 7c, #3227).
+
+    The check (Add and Remove post the hidden list's form) is quiet and
+    redraws only the chosen list, the count and Send's footer, so the Add a
+    Family search, its results and focus stay. Send and Try more Families
+    land on the step's region and redraw every region, since the step
+    changes: Send's requested notice takes focus and is announced. The
+    tests update by themselves; there is no Refresh link (#1586)."""
     text = (TEMPLATES / "campaign-mail-families.html").read_text()
-    assert names_region(text, "family-test-review")
-    region = region_body(text, "family-test-review")
-    check = re.search(r'<form [^>]*data-in-place="family-test-check"[^>]*>', text)
-    send = re.search(r'<form [^>]*data-in-place="family-test-send"[^>]*>', text)
-    for form in (check.group(0), send.group(0)):
+    for region in (
+        "family-test-review",
+        "family-test-count",
+        "family-test-chosen",
+        "family-test-footer",
+        "family-test-next",
+    ):
+        assert names_region(text, region), region
+    step = region_body(text, "family-test-review")
+    check = re.search(r'<form [^>]*data-in-place="family-test-check"[^>]*>', text)[0]
+    assert 'action="{{ refresh_url }}#family-test-chosen"' in check
+    assert "data-in-place-quiet" in check and "data-in-place-read" in check
+    assert 'data-in-place-only="family-test-count family-test-footer"' in check
+    assert check in region_body(text, "family-test-chosen")
+    # The search sits outside every region a check redraws.
+    search = text.index("data-find-family-pick=")
+    assert text.index('id="family-test-count"') < search
+    assert search < text.index('<div id="family-test-chosen"')
+    send = re.search(r'<form [^>]*data-in-place="family-test-send"[^>]*>', text)[0]
+    more = re.search(r'<form [^>]*data-in-place="family-test-more"[^>]*>', text)[0]
+    for form in (send, more):
         assert 'action="{{ refresh_url }}#family-test-review"' in form
-        assert form in region
-    assert "data-in-place-message=\"{% translate 'Families checked.' %}\"" in (
-        check.group(0)
-    )
-    assert 'data-in-place-message-from="family-test-sent"' in send.group(0)
-    assert 'id="family-test-sent" tabindex="-1" data-in-place-focus' in region
-    assert "family-test-available" in region
-    # The recent tests update by themselves; there is no Refresh link (#1586).
+        assert "data-in-place-only" not in form
+    assert send in region_body(text, "family-test-footer")
+    assert more in region_body(text, "family-test-next")
+    assert 'data-in-place-message-from="family-test-sent"' in send
+    assert 'id="family-test-sent" tabindex="-1" data-in-place-focus' in step
+    assert "family-test-available" in step
     assert "Refresh status" not in text
 
 
 def test_campaign_test_send_is_in_place_and_live():
-    """Send this test email posts in place (#519): its form sits in the
-    notices' region and lands on Recent test results, whose heading takes
-    focus. The list is a live status region, pending while a test is on its
-    way, whose settled copy carries a quiet follow-up that re-reads the
-    form's region (and Campaign setup's stepper and action row). The manual
+    """Send sample test posts in place (#519): its form sits in the
+    notices' region, with its reserved status line (UI-R-010), and lands on
+    Sample tests sent, whose heading takes focus. The list is a live status
+    region, pending while a test is on its way, whose settled copy carries a
+    quiet follow-up that re-reads the form's region, the go-live badge
+    (#3227 D4) and Campaign setup's stepper and action row. The manual
     Refresh test results link is gone."""
     text = (TEMPLATES / "campaign-mail.html").read_text()
     form = re.search(r'<form [^>]*data-in-place="campaign-test-send"[^>]*>', text)
     assert 'action="#campaign-tests"' in form.group(0)
-    assert "data-in-place-message=\"{% translate 'Test email requested.' %}\"" in (
+    assert "data-in-place-message=\"{% translate 'Sample test requested.' %}\"" in (
         form.group(0)
     )
-    assert form.group(0) in region_body(text, "campaign-test-send")
-    assert 'id="campaign-test-pending"' in region_body(text, "campaign-test-send")
+    send = region_body(text, "campaign-test-send")
+    assert form.group(0) in send
+    # The pending sentence is on the status line, never above Send (#3227).
+    assert "campaign-test-pending" not in send
+    assert '<p class="status-line" id="campaign-test-status">' in send
+    # The go-live badge is a span region in the panel's header.
+    badge = text[text.index('<span id="campaign-test-go-live" data-in-place-region>') :]
+    assert "Done for go-live" in badge[: badge.index("</div>")]
     results = region_body(text, "campaign-tests")
-    assert (
-        'tabindex="-1" data-in-place-focus>{% translate "Recent test results" %}'
-        in (results)
+    assert 'tabindex="-1" data-in-place-focus>{% translate "Sample tests sent" %}' in (
+        results
     )
     status = re.search(r'<div [^>]*data-live-status="campaign-tests"[^>]*>', results)
     assert (
@@ -368,9 +390,13 @@ def test_campaign_test_send_is_in_place_and_live():
     )
     follow = re.search(r"<a hidden data-live-follow[^>]*>", results).group(0)
     assert "data-in-place data-in-place-quiet data-in-place-only" in follow
-    # The settled re-read also redraws Campaign setup's stepper and action
-    # row, so the first accepted test shows Continue (#1583).
-    assert 'data-in-place-only="campaign-stepper campaign-step-actions"' in follow
+    # The settled re-read also redraws the go-live badge (#3227) and
+    # Campaign setup's stepper and action row, so the first accepted test
+    # shows Done for go-live and Continue (#1583).
+    assert (
+        'data-in-place-only="campaign-test-go-live campaign-stepper '
+        'campaign-step-actions"' in follow
+    )
     assert 'href="{{ page_url }}#campaign-test-send"' in follow
     assert "Refresh test results" not in text
     assert "live-status-v1.js" in text

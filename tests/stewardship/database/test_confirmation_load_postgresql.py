@@ -307,7 +307,7 @@ def test_reference_confirmation_and_family_submit_during_incomplete_catchup(
                 {"baseline": form["baseline"], "answers": answers_for(form)},
             )
             assert submitted.status_code == 200, submitted.content
-            assert submitted.json() == {"accepted": True}
+            assert submitted.json()["accepted"] is True
             return perf_counter() - began
         finally:
             connection.close()

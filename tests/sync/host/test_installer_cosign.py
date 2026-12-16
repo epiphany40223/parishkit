@@ -14,6 +14,7 @@ import errno
 import hashlib
 import os
 import re
+import shlex
 import signal
 from pathlib import PurePosixPath
 
@@ -719,3 +720,92 @@ def test_the_pin_is_the_workflows_release_for_every_supported_machine():
     assert PurePosixPath(COSIGN) == PurePosixPath(
         "/usr/local/lib/parishkit-sync/cosign"
     )
+
+
+# cosign's three checks (task 7.2e): the release workflow's own.
+
+IMAGE = f"{release.SYNC_REPOSITORY}@sha256:" + "b" * 64
+WHO = release.identity("1.2.3")
+
+
+def workflow_checks():
+    """The release workflow's "Verify as the installer will" step's
+    commands before its ``if``, continuations joined, read as text."""
+    workflow = (REPO / ".github/workflows/sync-release.yml").read_text()
+    step = workflow.split("- name: Verify as the installer will\n", 1)[1]
+    body = []
+    for line in step.split("run: |\n", 1)[1].splitlines():
+        if not line.startswith(" " * 10):
+            break
+        body.append(line.strip())
+    commands = "\n".join(body).replace("\\\n", " ").splitlines()
+    assert commands[3].startswith("if ")
+    return commands[:3]
+
+
+def test_the_three_checks_are_the_workflows_own_commands_quiet_and_held():
+    named = {
+        "cosign": str(COSIGN),
+        "${IDENTITY}": WHO,
+        "${OIDC_ISSUER}": release.OIDC_ISSUER,
+        "${REFERENCE}": IMAGE,
+    }
+    calls = release.verify_calls(IMAGE, WHO, 7)
+    expected = []
+    for command in workflow_checks():
+        # Each drops its standard output, as each call is quiet.
+        assert command.endswith(" > /dev/null")
+        words = shlex.split(command.removesuffix(" > /dev/null"))
+        expected.append(tuple(named.get(word, word) for word in words))
+    assert [call.argv for call in calls] == expected
+    assert [call.what for call in calls] == [
+        f"cosign verify of {IMAGE}",
+        f"cosign verify-attestation (build provenance) of {IMAGE}",
+        f"cosign verify-attestation (SBOM) of {IMAGE}",
+    ]
+    home = (("HOME", "/run/parishkit-sync-install/home"),)
+    for call in calls:
+        assert (call.quiet, call.program_fd, call.env) == (True, 7, home)
+        assert (call.limit, call.grace, call.locks) == (300, 10, ())
+    assert paths.COSIGN_HOME == paths.WORK_DIR / "home"
+
+
+def test_the_identity_is_the_workflows_run_of_the_releases_tag():
+    workflow = (REPO / ".github/workflows/sync-release.yml").read_text()
+    assert re.search(r"\n  SIGNER: (\S+)\n", workflow)[1] == release.SIGNER
+    assert re.search(r"\n  OIDC_ISSUER: (\S+)\n", workflow)[1] == release.OIDC_ISSUER
+    # The push's identity, in "Name the image and its signer".
+    pushed = 'identity="${SIGNER}@refs/tags/${GITHUB_REF_NAME}"'
+    assert f"\n            {pushed}\n" in workflow
+    assert WHO == (
+        "https://github.com/epiphany40223/parishkit/.github/workflows/"
+        "sync-release.yml@refs/tags/sync-v1.2.3"
+    )
+    assert release.identity("10.0.7").endswith("@refs/tags/sync-v10.0.7")
+    assert release.OIDC_ISSUER == "https://token.actions.githubusercontent.com"
+
+
+@pytest.mark.parametrize(
+    ("image", "signed_by", "fd"),
+    [
+        (f"{release.SYNC_REPOSITORY}:1.2.3", WHO, 7),
+        (f"{release.SYNC_REPOSITORY}-rehearsal@sha256:" + "b" * 64, WHO, 7),
+        (f"{IMAGE}x", WHO, 7),
+        ("--output-file=/etc/passwd", WHO, 7),
+        (None, WHO, 7),
+        (IMAGE, WHO.replace("/tags/", "/heads/"), 7),
+        (IMAGE, f"{release.SIGNER}@refs/heads/main", 7),
+        (IMAGE, WHO.replace("epiphany40223", "someone"), 7),
+        (IMAGE, WHO.replace("sync-v", "v"), 7),
+        (IMAGE, f"{WHO}.4", 7),
+        (IMAGE, f"x{WHO}", 7),
+        (IMAGE, None, 7),
+        (IMAGE, WHO, None),
+        (IMAGE, WHO, "7"),
+        (IMAGE, WHO, 2),
+        (IMAGE, WHO, True),
+    ],
+)
+def test_the_checks_refuse_another_image_identity_or_descriptor(image, signed_by, fd):
+    with pytest.raises(ValueError):
+        release.verify_calls(image, signed_by, fd)

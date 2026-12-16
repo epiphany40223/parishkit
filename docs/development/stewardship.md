@@ -175,9 +175,11 @@ versions used by Docker. The second uses those installed tools rather than
 creating an isolated build environment that independently resolves the open
 `pyproject.toml` build requirements. Runtime/test constraints still come from
 `requirements/dev.txt`. Repeat both install commands when either lock
-changes. CI follows the same sequence; the release workflow also builds with
-`python -m build --no-isolation` using the locked `build` frontend from the dev
-dependencies. Editing that workflow does not authorize a release.
+changes. CI follows the same sequence. It also builds the wheel with
+`python -m build --wheel --no-isolation`, using the locked `build` frontend
+from the dev dependencies (`test_wheel_includes_frozen_schema_catalog`), so a
+change that breaks packaging fails there. A release ships no wheel or sdist:
+Stewardship's is its container image.
 
 For an existing uv-managed environment without pip, the equivalent is:
 

@@ -385,7 +385,9 @@ def test_the_first_campaign_is_created_through_post(
 def test_share_options_are_saved_through_post(
     auth_service, google, monkeypatch, tmp_path
 ):
-    """A Testing draft's Share options: inside the campaign wizard its Save
+    """A Testing draft's Share options, relabelled, moved, deleted and added
+    through the form the table editor draws (#2995), with no script: inside
+    the campaign wizard its Save
     records the change directly."""
     store = auth_service.store
     campaign, _ = shares_draft(store)
@@ -397,9 +399,30 @@ def test_share_options_are_saved_through_post(
         for item in page["forms"]
         if item["target"]["page"] == "share_settings" and item["fields"]
     ]
-    label = next(item for item in save["fields"] if item["name"].endswith("-label"))
+    fields = {item["name"]: item for item in save["fields"]}
+    before = [
+        option["label"]
+        for option in campaign.active_configuration.values["share_options"]
+    ]
+    last = len(before)
+    assert fields["options-0-label"]["label"] == "Full label (option 1)"
+    assert fields["options-0-label"]["limits"]["max_length"] == 1024
+    assert fields["options-0-ORDER"]["value"] == "1"
+    assert fields["options-1-DELETE"]["label"] == "Delete option 2"
+    # The blank last row adds an option; left blank it sends no order.
+    assert fields[f"options-{last}-ORDER"]["value"] == ""
     known = requests()
-    saved_directly(run, secret, page, save["id"], f"{label['name']}=Weekly gift")
+    saved_directly(
+        run,
+        secret,
+        page,
+        save["id"],
+        "options-2-label=Weekly gift",
+        f"options-0-ORDER={last + 1}",
+        "options-1-DELETE=on",
+        f"options-{last}-label=A gift card",
+        f"options-{last}-ORDER=2",
+    )
     [request_id] = set(requests()) - set(known)
     applied(auth_service, request_id)
     campaign.refresh_from_db()
@@ -407,4 +430,4 @@ def test_share_options_are_saved_through_post(
         option["label"]
         for option in campaign.active_configuration.values["share_options"]
     ]
-    assert "Weekly gift" in labels
+    assert labels == ["A gift card", "Weekly gift", *before[3:], before[0]]

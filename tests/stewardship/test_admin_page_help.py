@@ -22,7 +22,8 @@ from django.template.loader import get_template
 from django.test import RequestFactory
 from shared_ui import help_panel
 
-from parishkit.stewardship.accounts import help_views
+from parishkit.stewardship.accounts import admin_context, help_views
+from parishkit.stewardship.accounts import admin_navigation as navigation
 from parishkit.stewardship.accounts.policy import Principal
 from parishkit.stewardship.accounts.role_refusal import signed_out
 from parishkit.stewardship.accounts.templatetags.stewardship import draws_about_panel
@@ -413,6 +414,154 @@ def test_the_panel_draws_a_topics_headings_a_level_lower():
         rendering.draw(found, ADMINISTRATOR, {"users": found}, rendering.PANEL_LEVELS)
     )
     assert html == '<h4 id="help-users-a">A</h4>\n<h5 id="help-users-b">B</h5>\n'
+
+
+def downloaded(value, actor=ADMINISTRATOR):
+    """``actor``'s menu in a Testing draft, before (``value`` False) or after
+    the first ParishSoft download: what ``menu_link`` reads of the chrome."""
+    values = {"modules": ["financial", "ministry"]}
+    campaign = SimpleNamespace(
+        pk=UUID(int=3202),
+        state="draft",
+        ever_active=False,
+        structural_locked=False,
+        active_configuration=SimpleNamespace(values=values),
+    )
+    configuration = SimpleNamespace(mode="testing")
+    state = admin_context.menu_state(campaign, configuration, value)
+    admin = actor is ADMINISTRATOR
+    items = admin_context._navigation_items(
+        actor, admin, campaign, configuration, state.parishsoft_data
+    )
+    return {"entries": {item.name: item for item in items}, "menu_state": state}
+
+
+def panel_topic(slug, menu, actor=ADMINISTRATOR):
+    """The panel's answer for ``slug`` with ``menu`` in the request's chrome,
+    given as the context, since a request without a session has none."""
+    context = help_views.panel_context(actor, topics.load_topics()[slug])
+    request = RequestFactory().get(f"/admin/help/{slug}/", **PANEL_READ)
+    response = help_views._panel_answer(request, context | {"admin_chrome": menu})
+    response["Cache-Control"] = "no-store"
+    return response
+
+
+GREYED = re.compile(
+    r'<span class="disabled-control"><a class="disabled-control-link" role="link"'
+    r' aria-disabled="true" tabindex="0" aria-describedby="([^"]+)" data-menu-tip>'
+    r'(.*?)</a><span class="admin-tip" id="\1" role="tooltip">([^<]+)</span></span>'
+)
+
+
+def test_the_panel_greys_out_a_link_the_menu_greys_out():
+    """Navigation rule 6 holds in the panel as on the topic's own page
+    (#3202): the greyed control with the menu's reason, in place of the
+    link; an ordinary link again once the menu offers the page."""
+    link = '<a href="/admin/parish/ministries/">Ministries</a>'
+    menu = downloaded(True)
+    assert menu["entries"]["ministries"].url == "/admin/parish/ministries/"
+    html = panel_topic("users", menu).content.decode()
+    assert link in html and not GREYED.search(html)
+    menu = downloaded(False)
+    response = panel_topic("users", menu)
+    html = response.content.decode()
+    assert link not in html
+    reason = str(menu["entries"]["ministries"].reason)
+    assert reason
+    assert GREYED.findall(html) == [
+        ("help-users-link-ministries-1-tip", "Ministries", reason)
+    ]
+    assert answer_problems(response) == []
+
+
+@pytest.mark.parametrize("actor", EVERYONE, ids=lambda actor: str(actor.identity))
+def test_the_panels_links_are_the_full_pages_for_every_reader(actor):
+    """Each topic a person reads has the same links in the panel as on its
+    own page, greyed or not, with the same words and reasons; so a page the
+    role never sees is drawn the same way in both."""
+    menu = downloaded(False, actor)
+    page = engines["django"].from_string(
+        '{% load stewardship %}{% help_links body "help-body" %}'
+    )
+    greyed = 0
+    for slug, topic in topics.load_topics().items():
+        if not access.sees(actor, topic):
+            continue
+        context = help_views.topic_context(actor, topic) | {"admin_chrome": menu}
+        full, panel = page.render(context), panel_topic(slug, menu, actor)
+        drawn_links = [
+            (
+                re.findall(r'<a href="([^"]*)">(.*?)</a>', html, re.S),
+                [(words, reason) for _tip, words, reason in GREYED.findall(html)],
+            )
+            for html in (full, panel.content.decode())
+        ]
+        assert drawn_links[0] == drawn_links[1], slug
+        greyed += len(drawn_links[0][1])
+    # A leader's menu greys nothing their topics link.
+    assert bool(greyed) == (actor not in (LEADER, LEADS_NOTHING))
+
+
+def test_the_panel_reads_the_menu_from_its_own_request(monkeypatch):
+    """The fragment is rendered with the request, so the context processors
+    give it the chrome of the person reading it."""
+    seen = []
+
+    def chrome(request):
+        """The stand-in chrome of the request the view was given."""
+        seen.append(request.path)
+        return {"admin_chrome": downloaded(False)}
+
+    engine = engines["django"].engine
+    real = engine.template_context_processors
+    swapped = tuple(
+        chrome if each is admin_context.portal_chrome else each for each in real
+    )
+    assert chrome in swapped
+    monkeypatch.setitem(engine.__dict__, "template_context_processors", swapped)
+    response, _seen = read_topic(monkeypatch, ADMINISTRATOR, "users", **PANEL_READ)
+    assert response.status_code == 200
+    assert seen == ["/admin/help/users/"]
+    assert len(GREYED.findall(response.content.decode())) == 1
+    assert answer_problems(response) == []
+
+
+@pytest.mark.parametrize("slug", sorted(topics.load_topics()))
+def test_every_topics_greyed_links_keep_the_panels_contract(slug):
+    """With every menu page greyed out, each topic's answer still keeps the
+    shared contract: its ids are unique and its own (answer_problems). Nor
+    does one meet an id a page gives its own greyed controls, which never
+    begin as a topic's do."""
+    entries = {
+        name: SimpleNamespace(url=None, reason=navigation.ARCHIVED)
+        for name in navigation.MENU_NAMES
+    }
+    menu = downloaded(False) | {"entries": entries}
+    response = panel_topic(slug, menu)
+    assert answer_problems(response) == [], slug
+    html = response.content.decode()
+    greyed = [tip for tip, _label, _reason in GREYED.findall(html)]
+    own = {f"{name.replace('_', '-')}-link-tip" for name in navigation.MENU_NAMES}
+    assert all(tip.startswith(f"help-{slug}-link-") for tip in greyed)
+    assert not own & set(greyed)
+
+
+@pytest.mark.parametrize(
+    "base,content",
+    [("admin-page.html", ""), ("admin-base.html", CLASSIC_HEADING)],
+    ids=["converted", "classic"],
+)
+def test_the_open_panels_ids_are_apart_from_the_pages_own(base, content):
+    """A page with its own greyed link to the same page, and the topic moved
+    into its panel: no id is doubled, so each control names its own tip."""
+    menu = downloaded(False)
+    content += '<p>{% menu_link "ministries" "Ministries" %}</p>'
+    page = drawn(base, content, chrome() | menu)
+    topic = panel_topic("users", menu).content.decode()
+    (own,), (inside,) = GREYED.findall(page), GREYED.findall(topic)
+    assert own[0] == "ministries-link-tip" != inside[0]
+    ids = re.findall(r'\bid="([^"]+)"', page + topic)
+    assert len(ids) == len(set(ids))
 
 
 def test_an_ended_session_is_a_401_the_panel_names(monkeypatch):

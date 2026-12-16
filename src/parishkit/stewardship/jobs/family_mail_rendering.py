@@ -7,10 +7,11 @@ from parishkit.stewardship.accounts.configuration_models import AppliedIntegrati
 from parishkit.stewardship.accounts.content_models import ContentVersion
 from parishkit.stewardship.accounts.hosted_file_content import links_for
 from parishkit.stewardship.campaigns.work_locks import require_work_order
-from parishkit.stewardship.web.content import email_banner
+from parishkit.stewardship.web.content import email_banner, names_placeholder
 
 from .campaign_mail_values import document_parish
 from .family_mail_content import FamilyMailTemplate, render_family_mail
+from .family_mail_counts import families_responded
 from .family_mail_inputs import public_values
 
 
@@ -56,17 +57,23 @@ def build_render(
         record_id=template_record_id,
     )
     email = AppliedIntegration.objects.get(configuration=version, kind="email")
+    values = public_values(
+        source,
+        parish=document_parish(version.canonical_document),
+        campaign=campaign.active_configuration.values,
+        public_origin=public_origin,
+    )
+    # Read only for an email that uses it, so every other email costs no query.
+    if names_placeholder(
+        "families_responded", template.subject, template.html, template.text
+    ):
+        values["families_responded"] = families_responded(identity)
     return render_family_mail(
         identity=identity,
         configuration_id=version.pk,
         template_id=template.pk,
         template=FamilyMailTemplate(template.subject, template.html, template.text),
-        values=public_values(
-            source,
-            parish=document_parish(version.canonical_document),
-            campaign=campaign.active_configuration.values,
-            public_origin=public_origin,
-        ),
+        values=values,
         sender=email.settings["sender"],
         reply_to=email.settings["reply_to"],
         intended_recipients=source.recipients.deliverable,

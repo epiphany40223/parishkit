@@ -2877,7 +2877,9 @@ which closes the earlier open point about runs started at History.
   always in the middle and Next always on the right: page 1 keeps
   Previous's slot empty, and the last page keeps Next's slot empty while
   Finish stays in the middle (R52 Part W; the Administrator, 2026-10-25),
-  where it is then the primary button. The top row sits directly
+  where it is then the primary button (unlike the Family form's Review,
+  whose Submit takes Next's slot,
+  [#3087](https://github.com/epiphany40223/parishkit/issues/3087)). The top row sits directly
   under the one-line heading, above the section, so nothing above it
   changes height; the bottom row is pinned to the bottom of the screen as
   the Family form's is (#2063). Neither row moves as the content changes:

@@ -102,6 +102,15 @@ DATABASE_INPUTS = (
 # tools/ci/affected.py's COMMIT_CHECK spares Sync's jobs the same way.
 COMMIT_CHECK = ("tools/ci/commitlint/*",)
 
+# A Release Please pull request's version files (#3241), which
+# tests/test_release_please.py holds to nothing but version numbers: they
+# run no heavy group. tools/ci/affected.py's RELEASE_FILES is the same list.
+RELEASE_FILES = (
+    ".release-please-manifest.json",
+    "src/parishkit/stewardship/version.py",
+    "src/parishkit/sync/version.py",
+)
+
 DOCUMENTATION = (
     "docs/*",
     "AGENTS.md",
@@ -785,7 +794,7 @@ def needs(path, reachable, database=None):
     None counts every module as reached. A top-level test module needs the
     operational scenarios, and the group of each closure holding it (#2981).
     """
-    if _matches(path, COMMIT_CHECK):
+    if _matches(path, COMMIT_CHECK) or path in RELEASE_FILES:
         return frozenset()
     if _matches(path, ALWAYS_RUN):
         return EVERY

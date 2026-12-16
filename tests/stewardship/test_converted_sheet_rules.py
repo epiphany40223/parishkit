@@ -149,7 +149,6 @@ SHARED_COPIES = {
     },
     "stewardship-content.css": {
         ".content-page .content-form .errorlist": FIELDS,
-        ".content-page .label-row": FIELDS,
     },
     "stewardship-mail.css": {
         ".report-editor fieldset.choice-pair": FIELDS,
@@ -189,11 +188,6 @@ PAGE_SHEET_REPEATS = {
         "stewardship-schedules.css",
     ): {
         ".helptext": FIELDS,
-    },
-    ("stewardship-campaign.css", "stewardship-options.css"): {
-        "div:has(> [type=checkbox]) > .label-row": FIELDS,
-        "div:has(> [type=checkbox]) > [type=checkbox]": FIELDS,
-        "div:has(> [type=checkbox]) > label": FIELDS,
     },
     (
         "stewardship-campaign.css",

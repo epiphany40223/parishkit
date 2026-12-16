@@ -232,8 +232,9 @@ fresh-install, restart, ownership, failure or persistence checks.
    background work, purge drainage, and multi-process restart/rollout races;
    verify bounded admission, prompt busy responses, safe slot release, and
    reference-load responsiveness.
-6. Publish only after Review Gate 5 and explicit human release authorization;
-   never push a release tag automatically.
+6. Publish only after Review Gate 5 and explicit human release authorization,
+   which merging a release pull request needs since #3241
+   ([Versioning and releases](../../specs/intro/spec.md#versioning-and-releases)).
 
 ### OPS-10: Local laptop environment
 

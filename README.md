@@ -860,50 +860,8 @@ compatibility risks visible in code, tests, tool READMEs, or migration notes.
 
 ### Release automation
 
-This repository uses semantic versioning. Stewardship releases are annotated
-git tags named `stewardship-vVERSION`, such as `stewardship-v1.24.0`. Releases
-up to `v1.23.0` were tagged `vVERSION`; the release tools still count those
-as earlier releases, and a version is never tagged under both names (see
-[Versioning and releases](docs/specs/intro/spec.md#versioning-and-releases)).
-
-Inspect commits since the latest release tag, choose the next version, and
-generate release notes:
-
-```sh
-tools/prepare-release.py
-```
-
-A normal release-prep pass:
-
-```sh
-tools/prepare-release.py \
-  --write-version \
-  --write-notes RELEASE_NOTES.md \
-  --build-artifacts
-```
-
-The tool infers semver impact from commit messages: `feat:` selects a minor
-bump, `fix:` and `perf:` select a patch bump, and `!` or `BREAKING CHANGE:`
-selects a major bump. If post-release commits do not declare an impact, release
-prep exits with instructions; rerun with `--bump` or `--version` when the
-automated choice needs human correction.
-
-Creating a local annotated tag is explicit:
-
-```sh
-git add pyproject.toml RELEASE_NOTES.md
-git commit -s -F release-commit-message.txt
-tools/prepare-release.py --tag --notes-file RELEASE_NOTES.md
-```
-
-The tag command requires a clean worktree and verifies that the version in
-`HEAD:pyproject.toml` matches the tag. It never pushes tags. A human must
-explicitly authorize and run any `git push origin stewardship-vVERSION`. When
-a `stewardship-v*` tag is pushed (an old-form `v*` tag no longer starts one),
-the release GitHub Actions workflow requires an annotated tag reachable
-from `origin/main`, validates it against `pyproject.toml`, and requires the
-successful `main` CI run of the tagged commit instead of repeating the full
-suite. It waits while that run is still in progress, and refuses a commit that
-`main` CI never ran on (tag the merge commit on `main`). It then builds source
-and wheel distributions, uses the committed `RELEASE_NOTES.md` when present,
-and creates or updates the GitHub Release with the built artifacts.
+Stewardship and Sync release separately, each by merging the pull request
+Release Please keeps open for it, which sets the version from the commit
+messages and writes the changelog. Release workflows then build, sign and
+publish. See
+[Versioning and releases](docs/specs/intro/spec.md#versioning-and-releases).

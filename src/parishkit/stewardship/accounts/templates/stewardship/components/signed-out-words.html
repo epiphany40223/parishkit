@@ -1,0 +1,4 @@
+{% load i18n %}{% comment %}
+  The words of the signed-out refusal (signed-out-refusal.html): why, the
+  step's own outcome sentence, and the way to sign in again.
+{% endcomment %}{% translate "Your sign-in has ended, for example after an hour without activity or after signing out in another tab." %} {{ outcome }} <a href="{% url 'admin:login' %}">{% translate "Sign in again" %}</a>{% translate ", then try again." %}

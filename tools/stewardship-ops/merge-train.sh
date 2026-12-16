@@ -17,7 +17,7 @@
 # the train's is judged by the release evidence rule (release_evidence.py
 # covers, for Stewardship): one that changes only docs-safe paths or
 # another product's own is tolerated, since the train's run still covers
-# the release with release.sh's re-check; one that changes Stewardship or
+# the release with release.yml's re-check; one that changes Stewardship or
 # shared paths stops the train, since then it would not.
 #
 # To resume a train that stopped partway (a failed merge, a timeout), fix
@@ -62,13 +62,13 @@
 # Finally, compare the last pull request's merge commit with TRAIN under
 # the same rule (release_evidence.py covers): print TREE-EQUAL when the
 # trees are identical, TREE-COVERED when they differ only in paths the rule
-# tolerates (release.sh re-checks those before tagging), then
-# RELEASE-COMMIT and that commit's SHA, to pass to release.sh --commit.
+# tolerates (release.yml re-checks those), then RELEASE-COMMIT and that
+# commit's SHA. A release (release.sh) is whatever main's head is when its
+# release pull request merges, and the train's run covers it, so it needs no
+# other, while main has gained nothing after that commit but tolerated paths.
 # Otherwise print TREE-DIFFERS and exit 1: the train's run is not that
-# commit's evidence, so do not tag it until a full run covering its tree
-# has passed. It prints the commands that start one on a branch at the
-# commit, and release.sh -h describes the routes. Commits that land on
-# main after the last merge do not matter: they are not released.
+# commit's evidence, so nothing has tested main as it now is. A release made
+# now is tested on its own tag before it is published, as any other.
 #
 # Exit status: 0 every pull request merged and the train's run covers the
 # release commit; 1 a refusal, a failed merge, FOREIGN-CHANGE, TREE-DIFFERS
@@ -473,10 +473,9 @@ for i in "${!prs[@]}"; do
     done
 done
 
-# The release commit is the last pull request's merge commit. The train's
-# run is its evidence when their trees differ only in what the rule
-# tolerates (release.sh re-checks those paths before tagging); commits on
-# main after it are not released, so they do not matter.
+# The last pull request's merge commit, main's head unless something landed
+# since. The train's run is its evidence when their trees differ only in
+# what the rule tolerates (release.yml re-checks those paths).
 last=${merges[$((${#merges[@]} - 1))]} last_pr=${prs[$((${#prs[@]} - 1))]}
 status=0 began=$SECONDS
 ops_capture count ops_job "release_evidence.py covers" "$python" "$here/release_evidence.py" \
@@ -484,11 +483,8 @@ ops_capture count ops_job "release_evidence.py covers" "$python" "$here/release_
 if [ "$status" = "$OPS_TIMEOUT_STATUS" ]; then
     ops_timeout "a git call in release_evidence.py covers of #$last_pr's merge commit $last (named above)" "its own limit" "$began"
 fi
-# A full run on main's head covers $last only while main differs from it in
-# tolerated paths alone, so name the route that always works: a full run on
-# a branch at $last itself (release.sh -h has both).
 if [ "$status" = 1 ]; then
-    echo "TREE-DIFFERS: #$last_pr's merge commit $last differs from the train $train_sha beyond what the release evidence rule tolerates (named above), so the train's run is not its evidence: do not tag it until a full run covering its tree has passed. Start one on a branch at it: git push $remote $last:refs/heads/release-evidence/VERSION, then gh workflow run ci.yml --repo $repo --ref release-evidence/VERSION -f jobs=all; once that run passes, run release.sh --commit $last VERSION RUN_ID from a worktree at $last (see release.sh -h)"
+    echo "TREE-DIFFERS: #$last_pr's merge commit $last differs from the train $train_sha beyond what the release evidence rule tolerates (named above), so the train's run is not its evidence and nothing has tested main as it now is. Start a full run with gh workflow run ci.yml --repo $repo --ref main -f jobs=all, or release: release.yml tests the tag before it publishes anything"
     exit 1
 fi
 if [ "$status" != 0 ]; then
@@ -497,6 +493,6 @@ fi
 if [ "$count" = 0 ]; then
     echo "TREE-EQUAL: #$last_pr's merge commit $last has the train's tree"
 else
-    echo "TREE-COVERED: #$last_pr's merge commit $last differs from the train $train_sha in $count paths, all docs-safe or another product's own; release.sh re-checks them before it tags"
+    echo "TREE-COVERED: #$last_pr's merge commit $last differs from the train $train_sha in $count paths, all docs-safe or another product's own; release.yml re-checks them"
 fi
 echo "RELEASE-COMMIT $last"

@@ -4,7 +4,9 @@
  * Optional: larger text, controls and targets for a public-facing page.
  * A page opts in by loading this sheet after parishkit.css and putting
  * data-density="comfortable" on its <html> element (the token values below
- * are set there, and body's own size follows them). Without the switch
+ * are set there, and body's own size follows them). A page at the standard
+ * size may put it on one element that shows how such a page looks, which
+ * then sets its own font-size, since body's is inherited. Without the switch
  * nothing here applies. Sizes and spacing only: never a colour, and no
  * token that parishkit.css does not declare. The values are the mockup's,
  * approved 2026-12-03 (#2420). Specification:
@@ -13,7 +15,7 @@
 
 /* Body text 17 px, controls 44 px (the small ones too). Field text is
    --text-md, so it never drops below 16 px, where iOS zooms the page. */
-:root[data-density="comfortable"] {
+[data-density="comfortable"] {
   --text-xs: .8125rem;
   --text-sm: .9375rem;
   --text-md: 1rem;

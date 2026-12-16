@@ -986,11 +986,12 @@ def sort_heading_pair(context, table, column, label, second, second_label):
 # shows: each has its own words ("Delete Reminder 2", "Revoke nightly
 # export", "Sign out jane@example.org’s session"), the same size and the same
 # confirmation dialog. Sign out ends a session, as Revoke does, so it shares
-# Revoke's icon (Signed-in sessions, #953).
+# Revoke's icon (Signed-in sessions, #953). Remove takes its row away, as
+# Delete does, so it shares Delete's trash can (UI-R-032, #3299).
 TABLE_ACTION_VERBS = {
     "delete": "delete",
     "revoke": "revoke",
-    "remove": "remove",
+    "remove": "delete",
     "sign_out": "revoke",
 }
 

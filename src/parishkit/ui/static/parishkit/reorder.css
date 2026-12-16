@@ -1,0 +1,58 @@
+/*
+ * ParishKit drag to reorder (#2995, UI-R-019).
+ *
+ * Optional: a page loads it after parishkit.css, with reorder.js. It draws
+ * the drag handle, the row being dragged and the line where a drop would put
+ * it. Only family tokens, no colour or token of its own. Nothing here takes
+ * room or moves (UI-R-011), slides or fades (UI-A-007). Markup:
+ * docs/specs/ui-conventions/spec.md, Family components.
+ */
+
+/* Rows moving must not make the browser scroll to keep one of them still. */
+[data-reorder] { overflow-anchor: none; }
+[data-reorder-item] { position: relative; }
+
+/* The handle: six dots, at least 24 px square (UI-A-004). It is drawn here
+   and has no words, since it is hidden from assistive technology. */
+.reorder-handle {
+  display: inline-flex; align-items: center; justify-content: center;
+  flex: none;
+  width: 1.5rem; height: var(--control-h);
+  border-radius: var(--radius-sm);
+  color: var(--text-muted);
+  cursor: grab;
+  -webkit-user-select: none; user-select: none;
+}
+.reorder-handle::before {
+  content: "";
+  width: .5625rem; height: .9375rem;
+  background: radial-gradient(circle, currentColor 1.4px, transparent 1.8px) 0 0 / 50% 33.33%;
+}
+.reorder-handle:hover { background: var(--surface-hover); color: var(--text); }
+
+/* A finger uses the row's own control (a Position menu), so where a finger
+   is the main pointer there is no handle. */
+@media (hover: none) and (pointer: coarse) { .reorder-handle { display: none; } }
+/* A pen over the handle drags instead of scrolling (reorder.js). */
+[data-reorder-pen] { touch-action: none; }
+
+/* While a row is dragged: the row, still in its place, and a line where it
+   would go. */
+[data-reorder-active], [data-reorder-active] * { cursor: grabbing !important; -webkit-user-select: none; user-select: none; }
+[data-reorder-dragging] { background: var(--accent-soft); outline: 1px solid var(--accent); outline-offset: -1px; }
+[data-reorder-drop]::after {
+  content: ""; position: absolute; inset-inline: 0; z-index: 1;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--accent);
+  pointer-events: none;
+}
+[data-reorder-drop="before"]::after { top: -2px; }
+[data-reorder-drop="after"]::after { bottom: -2px; }
+
+/* Forced colours drop the backgrounds. */
+@media (forced-colors: active) {
+  [data-reorder-dragging] { outline: 2px solid Highlight; outline-offset: -2px; }
+  [data-reorder-drop]::after { border-top: 4px solid Highlight; }
+  .reorder-handle::before { forced-color-adjust: none; color: CanvasText; }
+}

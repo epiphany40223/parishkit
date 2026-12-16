@@ -16,7 +16,6 @@ import pytest
 from django.db import DatabaseError, connection, transaction
 from psycopg import sql
 
-from parishkit import __version__
 from parishkit.stewardship.accounts.credential_database import (
     admit_installer_database,
 )
@@ -36,6 +35,7 @@ from parishkit.stewardship.source.models import (
     SourceMutationLease,
     SourceSnapshot,
 )
+from parishkit.stewardship.version import VERSION
 
 from .role_grants import grant_runtime, web_login
 from .task_logins import task_login
@@ -145,7 +145,7 @@ def test_each_background_login_reports_its_own_record(role, process, sender):
     assert row.started_at == row.reported_at and now - row.reported_at < timedelta(
         minutes=1
     )
-    assert row.application_version == __version__ and row.debug_logging is False
+    assert row.application_version == VERSION and row.debug_logging is False
     if sender is None:
         assert row.sender_state is row.sender_since is row.sender_until is None
     else:

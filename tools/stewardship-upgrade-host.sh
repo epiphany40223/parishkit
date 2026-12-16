@@ -2806,8 +2806,8 @@ if [ -n "$hba_rules" ]; then
         | "\(.key) \(.value.command[2]) \(.value.profiles != null)"' "$compose")
 fi
 version=$(limited "$query_limit" "reading the application version" \
-    "${dc[@]}" exec -T web python -c 'import parishkit; print(parishkit.__version__)' 2>/dev/null || echo unknown)
-echo "    application version: $version"
+    "${dc[@]}" exec -T web pk-stewardship --version 2>/dev/null || echo unknown)
+echo "    application version: ${version#pk-stewardship }"
 # Runbook step 6: open the public origin; the in-container probe cannot see
 # caddy still answering with its maintenance page. LOCAL's certificate is
 # from Caddy's own CA, and before the setup wizard the application answers

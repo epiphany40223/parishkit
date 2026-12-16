@@ -366,11 +366,16 @@ def build(
 
 @dataclass(frozen=True)
 class SummaryLine:
-    """One line of Go live's summary: a step's name, its page, what it holds."""
+    """One line of Go live's summary: a step's name, its page, what it holds.
+
+    ``key`` is the step's, so Check can word Preview and test email's line
+    by its own readiness rule (``mail_test_words``, go-live-check.html).
+    """
 
     label: object
     url: str | None
     text: object
+    key: str = ""
 
 
 # Pages and emails' item states, in the summary's order, in the list's own
@@ -413,12 +418,24 @@ def _step_summary(key, progress, content, schedules):
             "no Family mail scheduled yet"
         )
     if key == "mail_test":
-        return _("test accepted") if done else _("not done yet")
+        return mail_test_words(done)
     if key in progress.saved:
         return _("changed")
     if key in progress.kept:
         return _("kept the defaults")
     return _("not done yet")
+
+
+def mail_test_words(done):
+    """Preview and test email's summary words, named for the test Go live needs.
+
+    "sample test sent" or "no sample test since your last change" (#3227
+    D14). Go live's Check draws them from its own readiness rule (a sample
+    test that counts, ``campaign_mail.counting_tests``), not the stepper's
+    "done", so the summary never contradicts the Check's problem list
+    beside it (go_live_views._check_context).
+    """
+    return _("sample test sent") if done else _("no sample test since your last change")
 
 
 def summary_lines(steps, progress, *, content, schedules):
@@ -436,6 +453,7 @@ def summary_lines(steps, progress, *, content, schedules):
             step.label,
             step.url,
             _step_summary(step.key, progress, content, schedules),
+            step.key,
         )
         for step in steps
         if step.key != "go_live"

@@ -22,7 +22,7 @@ UNAVAILABLE = "node => [getComputedStyle(node).opacity, getComputedStyle(node).c
         ("/setup-confirmation", FINISH, MUTED, "0.55"),
         (
             "/campaign-mail-unknown",
-            "Send this test email",
+            "Send sample test",
             UNAVAILABLE,
             ["1", "not-allowed"],
         ),
@@ -51,7 +51,7 @@ def test_submit_waits_for_the_acknowledgment(
     "path,button",
     [
         ("/setup-confirmation-unready", FINISH),
-        ("/campaign-mail-pending", "Send this test email"),
+        ("/campaign-mail-pending", "Send sample test"),
     ],
 )
 def test_checking_never_enables_a_button_the_server_disabled(
@@ -71,4 +71,4 @@ def test_forms_without_an_acknowledgment_are_not_gated(page, component_origin):
     """A test with no uncertainty shows no prompt and can be sent at once."""
     page.goto(component_origin + "/campaign-mail")
     assert page.locator("input[data-acknowledgment]").count() == 0
-    assert page.get_by_role("button", name="Send this test email").is_enabled()
+    assert page.get_by_role("button", name="Send sample test").is_enabled()

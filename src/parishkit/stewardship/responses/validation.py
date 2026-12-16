@@ -90,19 +90,32 @@ def validate_baseline(identifier, *, family, session, campaign):
     definition = CampaignConfiguration.objects.get(
         configuration_id=baseline.configuration_id, record_id=campaign.pk
     )
-    reviewed = load_census_inputs(
-        retained.pk,
-        family.family_duid,
-        configuration=definition.values,
-        document=definition.configuration.canonical_document,
-        campaign_id=campaign.pk,
-        parish_name=definition.configuration.parish.name,
-    )
-    if (
-        reviewed.projection_digest != baseline.projection_digest
-        or reviewed.definition_digest != baseline.definition_digest
-    ):
+    try:
+        reviewed = load_census_inputs(
+            retained.pk,
+            family.family_duid,
+            configuration=definition.values,
+            document=definition.configuration.canonical_document,
+            campaign_id=campaign.pk,
+            parish_name=definition.configuration.parish.name,
+        )
+    except FormInputsUnavailable:
+        # The form was drawn from these same immutable records, so only a
+        # release with other rules (a tighter limit, say) cannot read them now.
+        _fresh_required()
+    # The definition digest also covers what the form takes from the code, such
+    # as the telephone library's version, so a release can change it under an
+    # open form (#3265). The projection digest includes it, so a changed
+    # definition moves both: the form is out of date, whether or not the
+    # release raised PROJECTION_VERSION. One that differs alone is a fault:
+    # in the row, or in a release that reads or compares values differently
+    # without raising its version.
+    same_definition = reviewed.definition_digest == baseline.definition_digest
+    same_projection = reviewed.projection_digest == baseline.projection_digest
+    if same_definition != same_projection:
         raise StorageInvariantError("The retained form inputs cannot be verified.")
+    if not same_definition:
+        _fresh_required()
     selected = SourceCurrent.objects.select_for_update().get()
     if selected.snapshot_id is None:
         raise FormInputsUnavailable("The Family form inputs are unavailable.")

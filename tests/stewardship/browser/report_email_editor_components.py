@@ -12,7 +12,8 @@ stewardship, draws its Charts boxes (#1956), and New as a Review refused
 for a weekly rule with no day and a Charts block with no chart draws both
 refusals at their groups (#2009). New embeds Start from's starting points
 (#2037). New is also served refused for As of left unchosen, which marks
-that binary choice (#2944).
+that binary choice (#2944). Edit of a report with every block, the one that
+stays last among them, is the Blocks list's (#3279).
 """
 
 import re
@@ -29,6 +30,8 @@ EDIT = "/report-email-edit"
 EDIT_SKIPPED = "/report-email-edit-skipped"
 NEW_REFUSED = "/report-email-new-refused"
 EDIT_CHARTS = "/report-email-edit-charts"
+# Edit of a report with every block (test_report_email_blocks.py).
+EDIT_BLOCKS = "/report-email-edit-blocks"
 NEW_GROUPS_REFUSED = "/report-email-new-groups-refused"
 # New refused for As of left unchosen: a binary choice refused (#2944).
 NEW_AS_OF_REFUSED = "/report-email-new-as-of-refused"
@@ -126,6 +129,27 @@ CHARTED = WEEKLY | {
             "options": {"charts": ["first_submissions", "pledges"]},
         },
         {"block": "response_funnel", "version": 1, "options": {}},
+    ],
+}
+
+# Every block, in order; Compared with past campaigns stays last.
+BLOCKS = [
+    "campaign_totals",
+    "response_funnel",
+    "participation_charts",
+    "day_by_day",
+    "additional_information",
+    "compared_with_past_campaigns",
+]
+BLOCK_OPTIONS = {
+    "participation_charts": {"charts": ["first_submissions", "pledges"]},
+    "day_by_day": {"days": 7},
+}
+FULL = WEEKLY | {
+    "name": "Full report",
+    "blocks": [
+        {"block": key, "version": 1, "options": BLOCK_OPTIONS.get(key, {})}
+        for key in BLOCKS
     ],
 }
 
@@ -345,5 +369,6 @@ def components(context, admin):
         EDIT: ("text/html", edit),
         EDIT_SKIPPED: ("text/html", _page(context, admin, skipped())),
         EDIT_CHARTS: ("text/html", _page(context, admin, CHARTED, campaign=FINANCIAL)),
+        EDIT_BLOCKS: ("text/html", _page(context, admin, FULL, campaign=FINANCIAL)),
         f"{EDIT}?send={named_send(edit)}": ("text/html", edit),
     }

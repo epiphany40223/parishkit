@@ -1,6 +1,6 @@
 """The names behind a chosen-Family test review, as an export file (#817).
 
-The Send to chosen Families page shows each DUID with its Family's name so
+The Try this email as real Families page shows each DUID with its Family's name so
 the Administrator recognizes the Families before real Family data goes to
 the Testing recipient. ``pk-admin test families-preview --names`` captured
 those names (``FamilyTestNamesSnapshot``) and requested a
