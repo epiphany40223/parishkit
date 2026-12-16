@@ -391,6 +391,40 @@ the specs do, so copies cannot drift:
     use.
   - Changed 2026-11-29: Stewardship uses typed time text boxes and seven
     parish-chosen date formats.
+- **UI-R-019 Reordering a list.** A list a person puts in order has a
+  **Position** menu in each row. Choosing a number moves the row there at
+  once and renumbers the rest.
+  - Focus stays on the menu, which goes with its row. The move is said once,
+    on a status line ("Envelopes moved to position 2 of 7."). The window
+    scrolls only if the row went out of view.
+  - The menu is the way by keyboard, touch, screen reader and a single press
+    (WCAG 2.2, 2.5.7 Dragging Movements). A list may add a **drag handle**
+    to each row, for a mouse or a pen. Dragging is never the only way.
+  - The handle is hidden from assistive technology and takes no focus, so a
+    person meets one control for the position, not two. Only the handle
+    drags: the rest of the row is fields.
+  - A finger on the handle scrolls the page, as anywhere else. Where a
+    finger is the main pointer there is no handle.
+  - While a row is dragged, it stays in its place, marked, and a line shows
+    where it would go; a drop that would change nothing shows no line. Near
+    the edge of the view the page scrolls toward the rest of the list. The
+    pointer's press takes no focus, and Escape cancels.
+  - Only the main button drags, and not with Control, which is a Mac's right
+    click. A drag whose release never reaches the page ends at the next move
+    and moves nothing.
+  - Nothing slides or fades, so reduced motion ([UI-A-007](#accessibility))
+    needs no second path.
+  - A move or a drop changes only the page; saving is still the person's
+    ([UI-R-016](#controls-and-saving)).
+  - **Shared code:** `reorder.css` and `reorder.js`
+    ([family components](#family-components)). No product writes its own.
+  - Not covered: dragging something onto another thing, such as a calendar
+    day.
+  - Added 2026-12-15 by the Administrator
+    ([#2995](https://github.com/epiphany40223/parishkit/issues/2995)), who
+    chose the menu and the handle together.
+  - Rejected: Move up and Move down buttons. A second press without moving
+    the pointer lands on the neighbour's button and puts the list back.
 
 ### Buttons and status
 
@@ -800,6 +834,7 @@ rest on [common states](../sync/ui/prototypes/states.html).
 | Skip link | `.pk-skip-link` | A page's first Tab stop, shown only while focused, leading to its main content ([UI-A-005](#accessibility)); at least a control's height, so 44 px at the comfortable size ([UI-V-004](#density)); every family page uses it, with or without the shell ([#2643](https://github.com/epiphany40223/parishkit/issues/2643)) |
 | Shell | `.shell`, `.sidebar`, `.topbar` and the classes below | `shell.css` and `shell.js`, separate files that are not part of `parishkit.css`, and the opt-in `nav-groups.css` and `nav-groups.js`; see [the shell](#the-shell), [UI-R-007](#pages-and-navigation) and [UI-R-008](#pages-and-navigation) |
 | Toggletip | `.tip-line`, `.tip-toggle`, `.tip-note` | Optional `toggletip.css` and `toggletip.js`; see below and [UI-R-005](#pages-and-navigation) |
+| Drag to reorder | `.reorder-handle` | Optional `reorder.css` and `reorder.js`; see below and [UI-R-019](#controls-and-saving) |
 | Help panel | `.help-panel`, `-top`, `-body`, `-state`, `-topic`, `-foot` | Optional `help.css` and `help.js`; see below and [UI-R-006](#help-topics) |
 
 The irreversible caution is the family's one template partial, in the
@@ -892,6 +927,32 @@ anything around it. (The `href` is the product's address of the sprite.)
     class="icon" aria-hidden="true"><use href="icons.svg#i-info"/></svg></button>
   <span class="tip-note" id="sender-tip" hidden>Shown as the From name.</span>
 </div>
+```
+
+A page whose list can be dragged into order loads `reorder.css` after
+`parishkit.css`, and `reorder.js` with `defer`. Markup is its interface:
+
+- `data-reorder` marks the list, `data-reorder-item` each row (a child of the
+  list), and `data-reorder-handle` the handle. A hidden row takes no part. The
+  script's listeners are on the document, so rows drawn later work with no
+  call.
+- A drop moves the row in the page and sends `parishkit:reorder`, which
+  bubbles, from it. The page then renumbers its menus and says the move.
+- The page's own control moves a row with
+  `ParishKitReorder.move(row, before)`, where `before` is the child of the
+  list to stand before, or null for the end. The rows around a row that holds
+  focus move instead of it, so focus and the caret are never lost.
+- The sheet draws the handle's dots itself, in the text colour. It marks the
+  dragged row and the drop line with the accent, as a selection.
+
+```html
+<ol data-reorder>
+  <li data-reorder-item>
+    <span class="reorder-handle" data-reorder-handle aria-hidden="true"></span>
+    <label for="place-1">Position of Envelopes</label>
+    <select class="select" id="place-1"><option>1</option></select>
+  </li>
+</ol>
 ```
 
 A product that chooses help topics loads `help.css` after `parishkit.css`, and
