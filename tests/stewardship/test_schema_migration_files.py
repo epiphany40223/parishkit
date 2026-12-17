@@ -780,7 +780,7 @@ FROZEN = {
         "fb42f234c00ada6c8607a5c23431f4d889e1528cf83d97e4cc7d749e983a9c61"
     ),
     "0249_census_check_and_undo.sql": (
-        "6c6b0acd5e515fb4ecfb645bb5f32a7fa48e25b1e40b1545f1eebe6b6c27186e"
+        "9689f37850a1beba43f38dcc41404455dbfd4b414c164a99c51e26abfcc3771c"
     ),
 }
 

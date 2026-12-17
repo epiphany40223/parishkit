@@ -739,7 +739,8 @@ def test_the_swap_check_refuses_each_old_definition(tmp_path, name):
 # after it.
 # 0249 (#3293) creates the refresh checks' reading of a value
 # (``VALUE_KEY_READS``) and replaces their guard, which 0235's rerun brings
-# back older: handled the same way, last of all.
+# back older, and (#3295) 0245's census guard and 0244's reading: handled the
+# same way, last of all.
 SUBMIT_FAILURE_READS = ("public.stewardship_current_submit_failures_v1(integer)",)
 HOUSEHOLD_ORDER = ("public.stewardship_household_order_v1(jsonb,bigint)",)
 HOME_ADDRESS_READS = ("public.stewardship_response_source_address_v1(jsonb)",)
@@ -3194,7 +3195,8 @@ def swap_pending():
             # census guard and 0242's completeness check, 0246 (#3300), which
             # replaces every selection of a Family's name, 0248 (#3317), which
             # widens the event check, safe context and log writer, and 0249
-            # (#3293) last, which replaces 0235's refresh check guard.
+            # (#3293, #3295) last, which replaces 0235's refresh check guard,
+            # 0245's census guard and 0244's reading.
             for function in (
                 *SCOPED_STREAM_READS,
                 *SCOPED_PLEDGE_EDITS,

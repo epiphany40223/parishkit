@@ -153,7 +153,10 @@ def test_sql_rejects_review_state_from_unrelated_history(
         foreign_parent_fixture(old, scope)
     with work_transaction():
         indexed = proposal_index(prior)
-        assert (old.entity_kind, old.entity_key, old.field) not in indexed
+        # An open change of the Family's own is in force whatever it answered
+        # since (#3295); another namespace's never is.
+        identity = (old.entity_kind, old.entity_key, old.field)
+        assert (identity in indexed) == (scope == "ordinary_history")
     with web_login():
         form = revisit(harness)
         answers = answers_for(form)

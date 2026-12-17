@@ -622,6 +622,51 @@ change follows rule 2. Review decisions are not part of the form's
 dependency projection, so they never cause a stale-form refusal; a refresh,
 another session's submission or a form-definition change still does, as
 today.
+
+**One open change for each field.** An open census change of the Family, or of a
+Member ParishSoft lists, is the item for its field whichever response it is on,
+so a field never has two
+([#3295](https://github.com/epiphany40223/parishkit/issues/3295)). The rule
+matters when Staff send a change back to review after a later response. It is
+then open again on an earlier response, and Census changes and the Family hub
+list it at once. (A New Member is not covered yet:
+[#3315](https://github.com/epiphany40223/parishkit/issues/3315).) What the
+Family's form shows depends on its last response:
+
+- **It gave no answer for the field**: it said that the Member moved or died, or
+  ParishSoft did not list them. The form shows the change's value again, also
+  after "still lives here". Leaving it keeps the change and its decision.
+  Setting it back to ParishSoft's value is
+  [taken back](#taken-back-after-it-was-entered), since the value may have been
+  typed before the undo.
+- **It gave another answer**, also ParishSoft's own value that the form showed
+  and the Family left: the Family's last answer wins. The form does not show the
+  older change, so leaving the form never sends the old value again. The change
+  stays with Staff, who decide it. This matters most for the email opt-out: a
+  Family whose last answer was No is not shown, or recorded, as opted out because
+  Staff reopened its older Yes. The same holds once Staff mark the reopened
+  change Entered by hand, or an update run writes it. A response that then
+  leaves the field [takes the value back](#taken-back-after-it-was-entered), so
+  Staff learn that they entered a value the Family no longer wants. A reviewer's
+  value that the Family left as shown is not another answer.
+
+Either way, any other answer replaces the change, and a response that again says
+the Member moved or died, or does not have the Member, withdraws it, as it
+withdraws any open change of the Member's fields.
+
+A form drawn before the undo does not show the change. Leaving the field as drawn
+says nothing about the change, which stays. There is one exception: when the
+Family's last response gave the change's own answer (the change was Confirmed, so
+the form showed ParishSoft's value), leaving the form withdraws it, and it moves
+to History with no note.
+
+`effective.proposal_index` and the census guard (frozen file 0249) find the
+change by the same rule: the field's newest, while it is open. The database does
+not refuse a response that leaves two open changes, because a fault here must
+not cost a Family its answers. What was left open before this rule, under a newer
+change of the same field, stays until Staff ignore it: the Family's next answer
+replaces only the newest change.
+
 History keeps every version of every item, with who (the Family, or the
 Staff member using Open form) and when. The same holds under
 [the rule before the reviewed form](#resubmission-before-the-reviewed-form):
@@ -674,6 +719,10 @@ latest change of the field decides:
   answer equal to ParishSoft's value takes it back, also when the form showed
   that answer. A withdrawal that the move or death closed comes back this way.
 
+When Staff undid the mark after such a response, the form shows the entered value
+again ([Family resubmission](#family-resubmission)). An answer equal to
+ParishSoft's value is then the Family's choice, and takes it back.
+
 **The two rows.**
 
 - The entered change is replaced, so it is history: it stays Entered by hand,
@@ -721,8 +770,8 @@ an answer equal to a later value can then make a needless row. A withdrawal
 stored before this rule, with the Member then said to be gone before the next
 answer, stays unrecorded.
 
-`stewardship_census_entry_taken_back_v1` (frozen file 0244) is the one reading
-of an unread entry: `responses/taken_back.py` makes the change from it, the
+`stewardship_census_entry_taken_back_v1` (frozen files 0244 and 0249) is the one
+reading of an unread entry: `responses/taken_back.py` makes the change from it, the
 derived guard admits the change by it, and Census changes and the Timeline read
 the note from it. The database admits the change and does not require it, so a
 fault here can never refuse a Family's submit.
