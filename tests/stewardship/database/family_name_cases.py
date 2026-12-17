@@ -31,9 +31,11 @@ DEFAULT = "Name unknown"
 BASE = 7_000_000
 
 
-def member(first, last, *, active=True):
-    """A Member payload with just the fields the name reads."""
-    return {"firstName": first, "lastName": last, "active": active}
+def member(first, last, kind=None, *, active=True):
+    """A Member payload with just the fields the name reads: its type only
+    when a case gives one, so the others' heads are in DUID order."""
+    values = {"firstName": first, "lastName": last, "active": active}
+    return values if kind is None else values | {"memberType": kind}
 
 
 # (label, Family payload, {head DUID: Member payload, or None for a head
@@ -203,6 +205,56 @@ NAME_CASES = (
         {},
         {BASE + 45: member("Ann", "Lee")},
         "Lee, Ann",
+    ),
+    # The heads are in household order, whatever their DUIDs (#3300).
+    (
+        "the Head, then the Husband, then the Wife",
+        {"lastName": "Lee"},
+        {
+            BASE + 46: member("Wanda", "Lee", "Wife"),
+            BASE + 47: member("Hal", "Lee", "Husband"),
+            BASE + 48: member("Hope", "Lee", "Head"),
+        },
+        "Lee, Hope, Hal and Wanda",
+    ),
+    (
+        "two heads of one type, by DUID",
+        {"lastName": "Lee"},
+        {
+            BASE + 50: member("Bo", "Lee", "Head"),
+            BASE + 49: member("Al", "Lee", "Head"),
+        },
+        "Lee, Al and Bo",
+    ),
+    (
+        "the Family surname leads, then the others in household order",
+        {"lastName": "Kelly"},
+        {
+            BASE + 51: member("Wanda", "Fox", "Wife"),
+            BASE + 52: member("Maureen", "Kelly", "Wife"),
+            BASE + 53: member("Hal", "Thieneman", "Husband"),
+        },
+        "Kelly / Thieneman / Fox, Maureen / Hal / Wanda",
+    ),
+    (
+        "no head shares the Family surname, in household order",
+        {"lastName": "Kelly"},
+        {
+            BASE + 54: member("Ann", "LEE", "Wife"),
+            BASE + 55: member("Bo", "Fox", "Husband"),
+            BASE + 56: member("Cy", "Lee", "Head"),
+        },
+        "Lee / Fox, Cy and Ann / Bo",
+    ),
+    (
+        "a type the rule does not know comes after the heads it knows",
+        {"lastName": "Lee"},
+        {
+            BASE + 57: member("Al", "Lee", "wife"),
+            BASE + 58: member("Bo", "Lee", 7),
+            BASE + 59: member("Cy", "Lee", "Wife"),
+        },
+        "Lee, Cy, Al and Bo",
     ),
 )
 

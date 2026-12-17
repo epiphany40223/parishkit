@@ -131,7 +131,7 @@ WITH selected AS MATERIALIZED (
     -- stewardship_family_head_part_v1 encodes them: a JSON array
     -- [first,last], '' for a nameless head. One set-based join over every
     -- head: a per-Family subquery rescanned every Member for every Family.
-    SELECT b.source_key,array_agg(p.part ORDER BY h.head::bigint)
+    SELECT b.source_key,array_agg(p.part ORDER BY stewardship_household_order_v1(m.value,h.head::bigint))
         FILTER (WHERE p.part<>'') AS parts
     FROM base b
     CROSS JOIN LATERAL jsonb_array_elements_text(b.head_duids) h(head)
@@ -208,7 +208,7 @@ WITH selected AS MATERIALIZED (
     SELECT p.source_key,jsonb_agg(jsonb_build_object('duid',h.head,
             'name',concat_ws(' ',nullif(n.first,''),nullif(n.last,'')),
             'first',n.first,'last',n.last)
-            ORDER BY h.head::bigint) AS heads
+            ORDER BY stewardship_household_order_v1(m.value,h.head::bigint)) AS heads
     FROM page p
     CROSS JOIN LATERAL jsonb_array_elements_text(p.head_duids) h(head)
     JOIN members m ON m.source_key=h.head

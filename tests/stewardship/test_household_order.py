@@ -6,6 +6,7 @@ showing: the Family form's projection and its digests never follow it.
 """
 
 from dataclasses import replace
+from datetime import date, datetime
 
 from parishkit.parishsoft import (
     CHILD_MEMBER_TYPES,
@@ -79,6 +80,21 @@ def test_types_are_compared_exactly_as_the_head_rule_compares_them():
     for kind in (*HEAD_MEMBER_TYPES, *CHILD_MEMBER_TYPES, "head", "Wife ", None):
         head = bool(get_family_heads({"py members": [person(1, kind)]}))
         assert (household_order(person(1, kind))[0] == 0) is head
+
+
+def test_a_type_or_birth_date_that_is_not_text_counts_as_missing():
+    """Such a record sorts and never fails; a date, as the shared loader
+    gives it, sorts as its text does."""
+    assert ordered(
+        person(1, ["Head"]), person(2, {"Wife": 1}), person(3, 7), person(9, "Wife")
+    ) == [9, 1, 2, 3]
+    assert ordered(
+        person(1, "Child", 20010203),
+        person(2, "Child", False),
+        person(3, "Child", "2015-01-01"),
+        person(4, "Child", date(2011, 1, 1)),
+        person(5, "Child", datetime(2009, 1, 1)),
+    ) == [5, 4, 3, 1, 2]
 
 
 def test_the_family_comes_first_and_added_members_last():

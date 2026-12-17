@@ -13,7 +13,8 @@ from .family_names import WHITESPACE
 
 # The SQL twin of snapshot_names.snapshot_family_names for one Family: the
 # surname (family_display_name's lastName, mailingName, "first last", then
-# default choice), then the active heads in DUID order as family_heads_name
+# default choice), then the active heads in household order
+# (stewardship_household_order_v1, migration 0246) as family_heads_name
 # joins them, through the shared functions directory_reports.sql also uses
 # (stewardship_family_head_part_v1 and stewardship_family_heads_name_v2,
 # migration 0194; a blank lastName, stewardship_family_last_name_v1, lets
@@ -44,7 +45,7 @@ HEADS_SQL = """stewardship_family_heads_name_v2(f.surname,
     JOIN stewardship_snapshot_member sm
         ON sm.snapshot_id=f.snapshot_id AND sm.source_key=h.head
     JOIN stewardship_source_member mp ON mp.id=sm.payload_id
-    ORDER BY h.head::bigint))"""
+    ORDER BY stewardship_household_order_v1(mp.canonical::jsonb,h.head::bigint)))"""
 
 
 class SnapshotFamilyName(Func):

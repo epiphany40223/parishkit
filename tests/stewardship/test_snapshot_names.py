@@ -40,7 +40,7 @@ def _install(monkeypatch, families, members, usable=True):
 
 
 def test_names_lead_with_the_surname_and_skip_inactive_heads(monkeypatch):
-    """Heads in DUID order; inactive or missing heads add nothing."""
+    """Equal heads in DUID order; inactive or missing heads add nothing."""
     families = {
         "1": {"lastName": "Squyres", "active_head_duids": [20, 10, 30, 40]},
         "2": {"lastName": "Reiss", "active_head_duids": []},
@@ -55,6 +55,42 @@ def test_names_lead_with_the_surname_and_skip_inactive_heads(monkeypatch):
     assert names == {1: "Squyres, Jeff and Tracy", 2: "Reiss"}
     # One read serves every Family, whatever the page size.
     assert read.calls == [("snap", {"1", "2", "3"})]
+
+
+HOUSEHOLD = (
+    {"1": {"lastName": "Lee", "active_head_duids": [10, 20, 30]}},
+    {
+        "10": {"firstName": "Wanda", "memberType": "Wife"},
+        "20": {"firstName": "Hal", "memberType": "Husband"},
+        "30": {"firstName": "Hope", "memberType": "Head"},
+    },
+)
+for _head in HOUSEHOLD[1].values():
+    _head |= {"lastName": "Lee", "active": True}
+
+
+def test_heads_are_in_household_order(monkeypatch):
+    """The Head, then the Husband, then the Wife, whatever their DUIDs (#3300)."""
+    _install(monkeypatch, *HOUSEHOLD)
+    assert snapshot_names.snapshot_family_names("snap", [1]) == {
+        1: "Lee, Hope, Hal and Wanda"
+    }
+
+
+def test_a_file_is_named_in_the_order_its_rows_were_sorted_by(monkeypatch):
+    """A selection marks the household order it sorted by. A file captured
+    before it did keeps Member DUID order, however often it is named."""
+    _install(monkeypatch, *HOUSEHOLD)
+    for mark, name in (
+        ({"heads_order": "household"}, "Lee, Hope, Hal and Wanda"),
+        ({}, "Lee, Wanda, Hal and Hope"),
+    ):
+        metadata = {"source_id": "snap"} | mark
+        for _ in range(2):
+            rows = [{"family_duid": 1, "family_name": "Lee"}]
+            snapshot_names.name_file_rows(metadata, rows)
+            assert rows[0]["family_name"] == name
+        assert metadata["family_names"] == snapshot_names.FAMILY_NAMES_FULL
 
 
 def test_no_snapshot_or_no_duids_needs_no_query(monkeypatch):

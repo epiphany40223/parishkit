@@ -59,6 +59,7 @@ from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 from parishkit.config import ConfigError
+from parishkit.parishsoft import HEAD_MEMBER_TYPES
 from parishkit.stewardship.deployment import (
     DeploymentProfile,
     ServiceRole,
@@ -946,7 +947,7 @@ def synthetic_eligible(request):
     with_email = {
         row["familyDUID"]
         for row in parish.members
-        if row["memberType"] in {"Head", "Husband", "Wife"}
+        if row["memberType"] in HEAD_MEMBER_TYPES
         and (row.get("emailAddress") or "").strip()
     }
     return sorted(

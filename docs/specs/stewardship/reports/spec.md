@@ -2325,7 +2325,11 @@ every row keeps the captured surname instead, so one file never mixes the
 two forms. The file's "Family names" report detail says which form it uses
 ("Surname, then heads of household", or "Surname only" with the reason). A
 late render (a retry) can therefore differ from an earlier render of the same
-capture only in that name form.
+capture only in that name form. A file captured before frozen migration 0246
+keeps its heads in Member DUID order, which its rows were sorted by; one
+captured since has them in
+[household order](../ui-conventions/spec.md#order-of-a-familys-members)
+(#3300). Both hold for Financial stewardship's files too.
 The CSV, XLSX and PDF share one set of columns and carry no internal
 references: no row type or row version column (the Administrator, 2026-10-09,
 and decision B1 on
@@ -2536,11 +2540,12 @@ name lists) with their email addresses from the same ParishSoft data
 several heads share, compared case-insensitively after trimming, is shown once
 with all of them ("Anna Example and Ben Example — family@example.org"); a head
 with an address of their own is listed separately, and a head without one
-reads "No email on file". Entries follow the heads' order, then each head's
-addresses in order. A valid address is selectable text with a `mailto:` link;
-source text that is not a valid address is shown, marked "not a valid
-address; fix in ParishSoft", and is not linked. The exports carry the same
-list in a Family head emails column. Head emails never appear in URLs (query
+reads "No email on file". Entries follow the heads' order, which is
+[household order](../ui-conventions/spec.md#order-of-a-familys-members), then
+each head's addresses in order. A valid address is selectable text with a
+`mailto:` link; source text that is not a valid address is shown, marked "not
+a valid address; fix in ParishSoft", and is not linked. The exports carry the
+same list in a Family head emails column. Head emails never appear in URLs (query
 strings or paths), logs or audit records. If the page's ParishSoft data is compacted while the page
 is being read, that request fails (the next one reads the new data) rather
 than show a head as having no email.

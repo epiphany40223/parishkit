@@ -33,9 +33,9 @@ from django.db import connection
 
 from parishkit.stewardship.campaigns.read_guards import ReadUnavailable
 from parishkit.stewardship.responses.models import AdditionalInformationItem
+from parishkit.stewardship.source.snapshot_names import name_rows
 from parishkit.stewardship.source.source_status import NAME_NOT_RECORDED
 
-from .information import name_families
 from .weekly_presentation import DISPOSITIONS
 
 # Each change of a Family's text among its responses in one answers scope, for
@@ -127,7 +127,7 @@ def changes(scope, source_id):
 def matched(scope, query, source_id, *, item_id=None):
     """The unstored rows ``query``'s search matches, and each one's surname.
 
-    Each row is named as the page shows it (``name_families``); the surname
+    Each row is named as the page shows it (``name_rows``); the surname
     SQL read is returned beside them by row id, since the search matches it
     too and an export keeps it.
     """
@@ -137,7 +137,7 @@ def matched(scope, query, source_id, *, item_id=None):
         if item_id is None or row["id"] == str(item_id)
     ]
     surnames = {row["id"]: row["family_name"] for row in rows}
-    name_families({"metadata": {"source_id": source_id}, "rows": rows})
+    name_rows(source_id, rows)
     search = query.search.lower()
     if search:
         rows = [

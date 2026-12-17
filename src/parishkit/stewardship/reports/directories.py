@@ -680,7 +680,7 @@ def head_email_groups(heads):
     with an address of their own gets a separate entry, and a head with no
     email an entry whose ``value`` is ``None`` (``missing`` when an export's
     current data no longer has that head at all). Entries follow the heads'
-    order (DUID order from the selection), then each head's address order,
+    order (household order from the selection), then each head's address order,
     so the result is deterministic. Each entry is ``{"names", "value",
     "valid", "missing"}``; ``valid`` is false for source text that is not an
     address.

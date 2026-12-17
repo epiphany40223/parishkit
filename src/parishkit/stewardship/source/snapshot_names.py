@@ -23,6 +23,8 @@ from datetime import date
 
 from django.db import connection
 
+from parishkit.parishsoft import household_order
+
 from .family_names import family_display_name, family_heads_name, family_last_name
 from .snapshot_models import SourceCurrent
 from .source_status import NAME_NOT_RECORDED
@@ -52,28 +54,30 @@ class FamilyFacts:
 def snapshot_family_names(snapshot_id, duids, default=""):
     """Map each requested Family DUID (int) in the snapshot to its display name.
 
-    Heads come from the Family's ``active_head_duids`` in DUID order, and only
-    active Members count, matching the directory SQL. A DUID missing from the
+    Heads come from the Family's ``active_head_duids`` in household order, and
+    only active Members count, matching the directory SQL. A DUID missing from the
     snapshot is left out; ``default`` names a Family without a surname.
     """
     facts = snapshot_family_facts(snapshot_id, duids, default)
     return {duid: fact.name for duid, fact in facts.items()}
 
 
-def name_rows(snapshot_id, rows, default=NAME_NOT_RECORDED):
+def name_rows(snapshot_id, rows, default=NAME_NOT_RECORDED, *, order=household_order):
     """Rename each row's ``family_name`` to the directory's surname-and-heads name.
 
     For report rows whose SQL read gives only the Family's surname, so every
     Admin table names a Family the same way (#932). ``rows`` are dicts with
     ``family_duid`` and ``family_name``, renamed in place. A Family missing
-    from the snapshot keeps the name it was read with.
+    from the snapshot keeps the name it was read with. ``order`` is the heads'
+    sort key; only ``name_file_rows`` passes another one.
 
     Returns True when the rows were renamed, or False when the snapshot has
     been compacted (or is not a promoted snapshot) and every row keeps the
     surname it was read with. The choice is made once for all ``rows``, so
     one table or file never mixes the two forms.
     """
-    facts = _read_facts(snapshot_id, {row["family_duid"] for row in rows}, default)
+    duids = {row["family_duid"] for row in rows}
+    facts = _read_facts(snapshot_id, duids, default, order)
     if facts is None:
         return False
     for row in rows:
@@ -132,12 +136,13 @@ SELECT EXISTS (SELECT 1 FROM snapshot),
 """
 
 
-def _read_facts(snapshot_id, duids, default):
+def _read_facts(snapshot_id, duids, default, order=household_order):
     """Read and name the requested Families, or None if the snapshot is unusable.
 
     None means the snapshot is missing, not promoted, or compacted (even if
     its rows are only partly reclaimed so far); otherwise the result maps each
     requested Family DUID found in the snapshot to its ``FamilyFacts``.
+    ``order`` is the heads' sort key.
     """
     if snapshot_id is None:
         return None
@@ -148,10 +153,14 @@ def _read_facts(snapshot_id, duids, default):
     members = payloads[1]
     names = {}
     for duid, values in families.items():
+        listed = [
+            members[str(head)] | {"memberDUID": head}
+            for head in values.get("active_head_duids") or ()
+            if str(head) in members
+        ]
         heads = []
-        for head in sorted(values.get("active_head_duids") or (), key=int):
-            member = members.get(str(head))
-            if member is None or member.get("active") is not True:
+        for member in sorted(listed, key=order):
+            if member.get("active") is not True:
                 continue
             first = (member.get("firstName") or "").strip()
             last = (member.get("lastName") or "").strip()
@@ -198,12 +207,30 @@ FAMILY_NAMES_SURNAME = (
 )
 
 
+# The metadata key and value by which a selection says that the names it sorts
+# by list their heads in household order (frozen migration 0246).
+HEADS_ORDER, HOUSEHOLD = "heads_order", "household"
+
+
+def _captured_order(member):
+    """The heads' sort key in a file captured before migration 0246 (#3300).
+
+    Its rows were sorted by names whose heads were in Member DUID order, so a
+    late or repeated render names the Families the same way.
+    """
+    return int(member["memberDUID"])
+
+
 def name_file_rows(metadata, rows, default=NAME_NOT_RECORDED):
     """Name a file's rows with ``name_rows`` and record which form it used.
 
     Sets ``metadata["family_names"]`` to the "Family names" detail text, so
     the file states whether every Family is named by surname and heads or,
-    when the capture's snapshot has been compacted, by surname alone.
+    when the capture's snapshot has been compacted, by surname alone. The
+    heads are in the order the selection sorted by (``HEADS_ORDER``), so a file
+    captured before #3300 reads as it did.
     """
-    full = name_rows(metadata["source_id"], rows, default)
+    household = metadata.get(HEADS_ORDER) == HOUSEHOLD
+    order = household_order if household else _captured_order
+    full = name_rows(metadata["source_id"], rows, default, order=order)
     metadata["family_names"] = FAMILY_NAMES_FULL if full else FAMILY_NAMES_SURNAME
