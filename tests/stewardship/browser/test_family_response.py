@@ -105,20 +105,26 @@ def show(page, locator):
 
 
 def reveal(page, locator):
-    """Show a Member field hidden behind its card or More name fields (#2668).
+    """Show a Member field hidden behind its card or More name fields (#2668),
+    or a section's unchanged details on Review (#3088).
 
     As a Family would: choose the card's Change details, then open More
-    name fields, when ``locator`` is inside either while they are closed.
+    name fields or the unchanged details, when ``locator`` is inside one while it is
+    closed.
     """
     closed = locator.first.evaluate(
         """e => ({
           card: e.closest('[data-member-details][hidden]')?.dataset.memberDetails || '',
-          more: e.closest('details.more-names:not([open])')?.id || ''})"""
+          more: e.closest('details.more-names:not([open])')?.id || '',
+          review: [...document.querySelectorAll('.review-details')]
+            .indexOf(e.closest('.review-details:not([open])'))})"""
     )
     if closed["card"]:
         page.locator(f"#member-{closed['card']}-card-edit").check()
     if closed["more"]:
         page.locator(f"#{closed['more']} > summary").click()
+    if closed["review"] >= 0:
+        page.locator(".review-details > summary").nth(closed["review"]).click()
 
 
 def household(page, value, member="3", *, confirm=True):
@@ -160,6 +166,14 @@ def visit_every_page(page, *, required=True):
             return False
         answer_cards(page)
     return True
+
+
+def review_answer(page, term):
+    """The first value in Review's boxes for ``term``: something the Family
+    told the parish (#3088)."""
+    return page.locator(".review-box").locator(
+        f"xpath=.//dt[normalize-space()='{term}']/following-sibling::dd[1]"
+    )
 
 
 def review(page):
@@ -337,9 +351,10 @@ def test_no_change_flow_accessibility_mobile_and_no_draft_traffic(
     )
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     review(page)
-    # Review shows the birth date in the parish format, not raw ISO.
-    main = page.locator("main").inner_text()
-    assert "January 1, 1960" in main and "1960-01-01" not in main
+    # Review shows the birth date in the parish format, not raw ISO, among the
+    # person's details (#3088).
+    expect(show(page, page.get_by_text("January 1, 1960"))).to_be_visible()
+    assert "1960-01-01" not in page.locator("main").inner_text()
     page.get_by_role("button", name="Back to edit").click()
     assert len(attempts) == 1 and not submissions
     assert page.evaluate("localStorage.length + sessionStorage.length") == 0

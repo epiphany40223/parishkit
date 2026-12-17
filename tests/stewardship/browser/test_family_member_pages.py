@@ -511,8 +511,8 @@ def test_a_recorded_other_language_may_be_cleared(page, component_origin):
     expect(page.locator("#member-3-language-other")).to_be_hidden()
     expect(page.locator("#member-3-language-choice-inline-error")).to_be_hidden()
     assert review(page)
-    fact = page.locator("dt", has_text="Primary spoken language").locator("+ dd")
-    expect(fact).to_have_text(re.compile("^Not provided.*Updated"))
+    terms = page.locator(".review-box dt", has_text="Primary spoken language")
+    expect(terms.locator("+ dd")).to_have_text("Removed Was: French")
     page.get_by_role("button", name="Submit to Sample Parish").click()
     expect(page.get_by_role("heading", name="Thank you!")).to_be_visible()
     assert sent[0]["members"]["3"]["language"] == ""

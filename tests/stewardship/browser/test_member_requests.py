@@ -88,11 +88,10 @@ def test_terminal_confirmation_skips_ordinary_fields_review_back_and_submit(
     show(page, page.get_by_label("Date of death (optional)")).fill("2026-01-01")
     assert_accessible(page, axe_source)
     review(page)
-    expect(
-        show(page, page.get_by_text("Requested change: has passed away.", exact=False))
-    ).to_be_visible()
     # Review shows the date in the parish format, like every other date.
-    assert "Date of death: January 1, 2026" in page.locator("main").inner_text()
+    expect(
+        page.locator(".review-panel", has_text="Has passed away").locator("dd")
+    ).to_have_text(["Has passed away", "January 1, 2026"])
     assert submitted == []
     page.get_by_role("button", name="Back to edit").click()
     expect(page.get_by_label("Date of death (optional)")).to_have_value("2026-01-01")
@@ -117,11 +116,8 @@ def test_proposed_add_edit_remove_and_submit_are_tab_only(
     assert_accessible(page, axe_source)
     review(page)
     expect(
-        show(
-            page,
-            page.get_by_role(
-                "heading", name="New Household", exact=True, include_hidden=True
-            ),
+        page.locator(".review-panel").get_by_role(
+            "heading", name="New Household", exact=True
         )
     ).to_be_visible()
     page.get_by_role("button", name="Back to edit").click()
@@ -342,8 +338,9 @@ def test_proposed_member_shows_no_parish_record_taglines(
 ):
     """A new person has no parish record to compare with (#1675).
 
-    Neither its page nor Review marks its fields Updated (#2648) or "Not
-    available in parish records"; an existing Member's edit still is.
+    Its page marks none of its fields Updated (#2648) or "Not available in
+    parish records", and Review gives no old value; an existing Member's
+    edit still is marked, and is in their box on Review.
     """
     page.set_viewport_size({"width": width, "height": 900})
     page.emulate_media(color_scheme=scheme)
@@ -358,11 +355,11 @@ def test_proposed_member_shows_no_parish_record_taglines(
         "Updated from parish records"
     )
     review(page)
-    panels = page.locator("section.panel")
+    panels = page.locator(".review-panel")
     added = panels.filter(has=page.get_by_role("heading", name="New Household"))
     expect(added.get_by_text("new@example.org")).to_be_visible()
-    expect(added.locator(".family-updated")).to_have_count(0)
-    expect(added.locator("dd.changed")).to_have_count(0)
+    expect(added.get_by_text("Was:")).to_have_count(0)
+    expect(added.get_by_text("parish records")).to_have_count(0)
     existing = panels.filter(has=page.get_by_role("heading", name="Alex Sample"))
-    expect(existing.locator("dd .family-updated")).to_have_count(1)
+    expect(existing.locator(".review-box dt")).to_have_text(["Middle name"])
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")

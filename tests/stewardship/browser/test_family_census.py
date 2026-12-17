@@ -98,9 +98,10 @@ def test_household_address_and_untouched_opt_out_submit_once(
 
 
 def review_value(page, term):
-    """The value Review shows for the Family census fact named ``term``."""
-    return page.locator(
-        f"xpath=//dt[normalize-space()='{term}']/following-sibling::dd[1]"
+    """The value Review shows for the Family census fact named ``term``,
+    changed or not (#3088)."""
+    return page.locator(".review-panel").locator(
+        f"xpath=.//dt[normalize-space()='{term}']/following-sibling::dd[1]"
     )
 
 
@@ -256,9 +257,9 @@ def test_a_date_a_refresh_brings_shows_and_the_edits_stay(page, component_origin
     )
     expect(page.locator("#family-home_address-line1")).to_have_value("My edited home")
     review(page)
-    expect(page.locator(".review-panel", has_text="Family census")).to_contain_text(
-        "May 6, 2001"
-    )
+    expect(
+        page.locator(".review-panel", has_text="Family information")
+    ).to_contain_text("May 6, 2001")
     button.click()
     expect(page.get_by_role("heading", name="Thank you")).to_be_visible()
     assert len(sent) == 2
@@ -773,7 +774,7 @@ def test_parishsofts_home_address_is_drawn_and_left_alone(page, component_origin
     assert review(page)
     home = review_value(page, "Home address")
     has_text(home, "123 Sample Street, Louisville, KY, 40223, US")
-    has_count(home.locator(".family-updated"), 0)
+    has_count(page.locator(".review-box dt", has_text="Home address"), 0)
     page.get_by_role("button", name="Submit to Sample Parish").click()
     expect(page.get_by_role("heading", name="Thank you!", exact=True)).to_be_visible()
     assert submissions[0]["answers"]["family"]["home_address"] == address()
@@ -893,9 +894,15 @@ def test_the_opt_out_starts_from_parishsofts(page, component_origin, record):
     expect(status).to_have_text(words)
     box.click()
     assert review(page)
-    shown = review_value(page, "Opt out of regular parish emails")
-    has_text(shown, re.compile("^No " if record else "^Yes "))
-    has_count(shown.locator(".family-updated"), 1)
+    # Review says what happens to the emails, not whether a box is ticked (#3088).
+    shown = review_value(page, "Parish emails")
+    now = (
+        "^Send them Was: "
+        if record
+        else "^Don't send them. Emails about this campaign "
+    )
+    has_text(shown, re.compile(now))
+    has_count(page.locator(".review-box dt", has_text="Parish emails"), 1)
 
 
 @pytest.mark.parametrize("record", [True, False])

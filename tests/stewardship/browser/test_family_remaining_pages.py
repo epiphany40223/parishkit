@@ -87,8 +87,8 @@ def test_review_sections_are_panels_with_edit_on_the_heading_row(
     expect(page.get_by_role("heading", name="Review and submit")).to_be_focused()
     rows = page.evaluate(HEADER_ROWS)
     assert [row["heading"] for row in rows] == [
-        "Welcome",
-        "Family census",
+        "Attending Mass",
+        "Family information",
         "Alex Sample",
         "Financial stewardship",
         "Additional information",
@@ -142,7 +142,7 @@ def test_the_registration_date_shows_only_when_there_is_one(
         page.set_viewport_size({"width": 1280, "height": 720})
     pledge(page)
     assert review(page)
-    census = page.locator(".review-panel", has_text="Family census")
+    census = page.locator(".review-panel", has_text="Family information")
     terms = census.locator("dt").all_text_contents()
     assert terms[0] == "Envelope number"
     assert terms.count("Registration date") == len(shown)
@@ -183,33 +183,24 @@ def test_review_groups_a_members_facts_as_their_page(page, component_origin):
     member = page.locator(".review-panel").filter(
         has=page.get_by_role("heading", name="Alex Sample")
     )
-    expect(member.locator(":scope > h3")).to_have_text(
+    expect(member.locator(".review-details > h3")).to_have_text(
         ["Name", "About", "Contact", "Ministries"]
     )
     terms = member.locator("dl").evaluate_all(
         "lists => lists.map((list) => [...list.querySelectorAll('dt')]"
         ".map((term) => term.textContent))"
     )
+    # What changed is in the box, in the page's order: the cleared middle
+    # name with the parish's, and the new nickname.
+    assert terms[0] == ["Middle name", "Nickname"]
+    box = member.locator(".review-box dd")
+    expect(box.nth(0)).to_have_text(re.compile("^Removed Was: "))
+    expect(box.nth(1)).to_contain_text("Al")
     # Prefix, maiden name, marital status, mobile and home phone are empty
     # and untouched, so they are left out; required fields always show.
-    assert terms[0] == ["First name", "Middle name", "Last name", "Suffix", "Nickname"]
-    assert terms[1] == ["Birth date", "Gender", "Primary spoken language"]
-    assert terms[2] == ["Email address", "Work phone"]
-    # The cleared middle name: an empty value reads quieter than a real one,
-    # with the words unchanged, and carries its Updated mark.
-    empty = member.locator("xpath=.//dt[text()='Middle name']/following-sibling::dd[1]")
-    expect(empty).to_have_text(re.compile("^Not provided"))
-    expect(empty).to_have_class(re.compile(r"\breview-empty\b"))
-    expect(empty.locator(".family-updated")).to_have_count(1)
-    given = member.locator("dd", has_text="alex@example.org")
-    expect(given).not_to_have_class(re.compile(r"\breview-empty\b"))
-    assert empty.evaluate("e => getComputedStyle(e).color") != given.evaluate(
-        "e => getComputedStyle(e).color"
-    )
-    # A changed value keeps its Updated mark.
-    nickname = member.locator("xpath=.//dt[text()='Nickname']/following-sibling::dd[1]")
-    expect(nickname).to_contain_text("Al")
-    expect(nickname.locator(".family-updated")).to_have_count(1)
+    assert terms[1] == ["First name", "Last name", "Suffix"]
+    assert terms[2] == ["Birth date", "Gender", "Primary spoken language"]
+    assert terms[3] == ["Email address", "Work phone"]
 
 
 def test_review_shows_a_field_the_parish_does_not_have(page, component_origin):
@@ -230,7 +221,9 @@ def test_review_shows_a_field_the_parish_does_not_have(page, component_origin):
     member = page.locator(".review-panel").filter(
         has=page.get_by_role("heading", name="Alex Sample")
     )
-    expect(member.locator(":scope > h3").filter(has_text="Contact")).to_have_count(1)
+    expect(
+        member.locator(".review-details > h3").filter(has_text="Contact")
+    ).to_have_count(1)
     fact = member.locator(
         "xpath=.//dt[text()='Email address']/following-sibling::dd[1]"
     )
@@ -249,8 +242,8 @@ def test_review_of_a_member_with_a_request_has_no_groups(page, component_origin)
     member = page.locator(".review-panel").filter(
         has=page.get_by_role("button", name=re.compile("^Edit Alex Sample$"))
     )
-    expect(member.get_by_text("Requested change: no longer a member")).to_be_visible()
-    expect(member.locator("h3, dl")).to_have_count(0)
+    expect(member.locator("dd")).to_have_text(["Has moved out of this household"])
+    expect(member.locator(".review-details")).to_have_count(0)
 
 
 def test_review_keeps_the_familys_line_breaks(page, component_origin):
@@ -261,7 +254,7 @@ def test_review_keeps_the_familys_line_breaks(page, component_origin):
         "Line one\nLine two"
     )
     assert review(page)
-    text = page.locator(".review-panel .review-text")
+    text = page.locator(".review-box dd", has_text="Line one")
     assert text.inner_text() == "Line one\nLine two"
 
 

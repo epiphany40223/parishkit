@@ -10,6 +10,7 @@ from .test_family_response import (
     household,
     prepare,
     review,
+    review_answer,
     show,
 )
 
@@ -147,9 +148,8 @@ def test_mobile_ministry_edit_review_and_definitive_submit(
     )
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     review(page)
-    expect(
-        show(page, page.locator(".ministry-joining li", has_text="Food pantry").first)
-    ).to_be_visible()
+    expect(review_answer(page, "Stopping ministry")).to_have_text("Choir")
+    expect(review_answer(page, "Joining ministry")).to_have_text("Food pantry")
     page.get_by_role("button", name="Back to edit").click()
     expect(
         page.get_by_role("group", name="Choir", include_hidden=True).get_by_label(

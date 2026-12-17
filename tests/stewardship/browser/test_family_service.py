@@ -13,7 +13,7 @@ import pytest
 from ..test_financial_answers import CHECK
 from .test_family_financial import financial_form
 from .test_family_ministry import begin, ministry_form
-from .test_family_response import expect, review, show
+from .test_family_response import expect, review, review_answer, show
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -120,7 +120,9 @@ def test_ministry_lock_restore_and_submit(page, component_origin, axe_source, wi
     assert page.evaluate(AXE) == []
     page.get_by_label(SERVE).check()
     review(page)
-    expect(page.get_by_text(ATTEND, exact=True)).to_be_visible()
+    expect(review_answer(page, "Limitations").first).to_have_text(
+        "Cannot attend Mass or prayer services"
+    )
     no_talents_anywhere(page)
     page.get_by_role("button", name="Submit to Sample Parish").click()
     expect(
@@ -168,7 +170,9 @@ def test_cannot_give_hides_pledge_fields_and_restores_them(
     page.get_by_label(GIVE).check()
     assert not errors, errors
     review(page)
-    expect(page.get_by_text(GIVE, exact=True)).to_be_visible()
+    expect(review_answer(page, "Your 2055 pledge")).to_have_text(
+        "Cannot contribute financially at this time"
+    )
     page.get_by_role("button", name="Submit to Sample Parish").click()
     expect(
         show(page, page.get_by_role("heading", name="Thank you!", include_hidden=True))

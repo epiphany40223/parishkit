@@ -72,7 +72,7 @@ def test_complete_member_controls_review_and_atomic_payload(
     expect(review_heading).to_be_focused()
     # Review shows the birth date in the parish date format (#300), not ISO.
     expect(
-        show(page, page.get_by_text("February 29, 1980", exact=False))
+        page.locator(".review-box").get_by_text("February 29, 1980", exact=False)
     ).to_be_visible()
     assert submitted == []
     page.get_by_role("button", name="Back to edit").click()
@@ -295,7 +295,7 @@ def test_unknown_birth_copy_explains_removal_request(page, component_origin):
     expect(
         show(
             page,
-            page.get_by_text(
+            page.locator(".review-panel").get_by_text(
                 "Unknown — the parish office will remove any date it has after "
                 "checking",
                 exact=False,
