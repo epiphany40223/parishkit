@@ -299,7 +299,7 @@ def test_placeholders_render_on_pages_and_guard_rename_and_delete(
     # Unknown slugs, images naming documents, and images without alt text.
     for html, message in (
         ('<p><a href="{{ file.nope }}">x</a></p>', "{{ file.nope }} does not match"),
-        ('<p><img src="{{ file.guide }}" alt="x"></p>', "is a document, not an image"),
+        ('<p><img src="{{ file.guide }}" alt="x"></p>', "with the Link button instead"),
         ('<p><img src="{{ file.picnic }}"></p>', "An image has no description"),
     ):
         refused, _ = save_page(store, browser, catalog, html)

@@ -1,8 +1,9 @@
-"""The content editor's images against PostgreSQL (#3268, change B).
+"""The content editor's images and links against PostgreSQL (#3268).
 
 The Insert image dialog's list and uploads, as the web login; the writing
 area's copy of a text, which shows each image by its link and never stores
-it; and an image from the dialog in the email and the page Families get.
+it; what the Link dialog can link to; and an image and links from the
+dialogs in the email Families get.
 """
 
 from uuid import uuid4
@@ -12,7 +13,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import DatabaseError
 from django.test import Client
 
-from parishkit.stewardship.accounts import content_views
+from parishkit.stewardship.accounts import content_views, hosted_file_views
 from parishkit.stewardship.accounts.content_forms import ContentForm
 from parishkit.stewardship.accounts.hosted_file_content import links_for, visual_html
 from parishkit.stewardship.accounts.hosted_file_models import HostedFile
@@ -36,6 +37,7 @@ from .test_hosted_files_postgresql import (
 
 pytestmark = pytest.mark.django_db(transaction=True)
 IMAGES = "/admin/content/images"
+TARGETS = "/admin/content/link-targets"
 UPLOAD = "/admin/parish/files/uploads/"
 PREVIEW = "/admin/content/plain-text"
 
@@ -98,6 +100,52 @@ def test_the_dialog_lists_images_alone_newest_first(auth_service, google, media)
     assert browser.get(IMAGES + "?x=1").status_code == 400
     assert browser.post(IMAGES).status_code in {403, 405}
     assert Client().get(IMAGES).status_code in {302, 403}
+
+
+def test_a_link_can_go_to_any_file_and_the_parish_s_own_addresses(
+    auth_service, google, media, monkeypatch
+):
+    """Documents too, newest first, without one whose stored copy is gone; an
+    unset giving page is empty. A passive read, for an Administrator alone."""
+    root = hosted_file_views.coherent_configuration(auth_service.store)
+    parish = root.active_configuration.parish
+    browser, _ = signed_in()
+    with task_login(ServiceRole.WEB):
+        guide = uploaded(browser, "Guide.pdf", samples.pdf())
+        photo = uploaded(browser, "Picnic.jpg", samples.image("JPEG", (400, 200)))
+        session = PortalSession.objects.get(revoked_at__isnull=True)
+        answer = browser.get(TARGETS)
+    assert answer.status_code == 200 and answer["Cache-Control"] == "no-store"
+    assert answer.json() == {
+        "files": [
+            {
+                "slug": row.slug,
+                "name": row.original_name,
+                "type": kind,
+                "url": f"/files/{row.token}",
+            }
+            for row, kind in ((photo, "JPEG image"), (guide, "PDF"))
+        ],
+        "website": parish.website,
+        "giving": parish.online_giving_url or "",
+    }
+    assert (
+        PortalSession.objects.get(pk=session.pk).last_activity_at
+        == session.last_activity_at
+    )
+    (media / "hosted-files" / photo.pk.hex).unlink()
+    giving = "https://give.example.org/parish"
+    for value, shown in ((giving, giving), (None, "")):
+        parish.online_giving_url = value
+        monkeypatch.setattr(
+            hosted_file_views, "coherent_configuration", lambda _store: root
+        )
+        answer = browser.get(TARGETS).json()
+        assert [row["slug"] for row in answer["files"]] == ["guide"]
+        assert answer["giving"] == shown
+    assert browser.get(TARGETS + "?x=1").status_code == 400
+    assert browser.post(TARGETS).status_code in {403, 405}
+    assert Client().get(TARGETS).status_code in {302, 403}
 
 
 def test_the_dialog_uploads_an_image_through_the_same_checks(
@@ -244,3 +292,42 @@ def test_an_email_is_sent_with_the_picture_and_its_description(
     assert f'src="{ORIGIN}/files/{row.token}"' in body
     assert 'width="534"' in body and "max-width:100%" in body
     assert "{{" not in body + plain
+
+
+def test_an_email_is_sent_with_the_editor_s_links(auth_service, google, media):
+    """A file's and the parish's own addresses are filled in, in both copies;
+    a linked image stays a link, and a link alone in its paragraph is not the
+    green button."""
+    browser, _ = signed_in()
+    guide = uploaded(browser, "Guide.pdf", samples.pdf())
+    uploaded(browser, "Picnic.jpg", samples.image("JPEG", (800, 400)))
+    html = (
+        '<p><a href="{{ file.guide }}" rel="noopener noreferrer">The guide</a></p>'
+        '<p><a href="{{ online_giving_url }}" rel="noopener noreferrer">'
+        f'<strong>Give</strong></a></p><p><a href="https://example.org" '
+        f'rel="noopener noreferrer">{image("picnic", alt="Sign up")}</a></p>'
+    )
+    stored = prepare_content(html)
+    assert stored.html == html
+    files = links_for(ORIGIN, stored.html, stored.text)
+    values = {"online_giving_url": "https://give.example.org/?a=1&b=2"}
+    message = FamilyDeliveryMail(
+        uuid4(),
+        "sender@example.org",
+        "office@example.org",
+        ("family@example.org",),
+        "Campaign",
+        render_template(stored.html, values, html=True, files=files),
+        render_template(stored.text, values, files=files),
+        banner_origin=ORIGIN,
+    ).message()
+    plain = message.get_body(("plain",)).get_content()
+    body = message.get_body(("html",)).get_content()
+    assert plain.split("\n\n") == [
+        f"The guide: {ORIGIN}/files/{guide.token}",
+        "Give: https://give.example.org/?a=1&b=2",
+        "[Image: Sign up]: https://example.org\n",
+    ]
+    assert f'href="{ORIGIN}/files/{guide.token}"' in body
+    assert 'href="https://give.example.org/?a=1&amp;b=2"' in body
+    assert "border-collapse:separate" not in body

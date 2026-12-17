@@ -4,8 +4,9 @@
 // Admin portal spec, "The content editor".
 //
 // ParishImageDialog.open(image, finish) opens it. ``image`` is the image to
-// change ({slug, url, alt, width}; alt null where it has none, width 0 where
-// none is written), or null to insert one. ``finish`` is called once, after
+// change ({slug, url, alt, width, linked}; alt null where it has none, width 0
+// where none is written, linked where it is a link, which needs a description
+// to be known by), or null to insert one. ``finish`` is called once, after
 // the dialog has closed, with what was chosen ({slug, url, alt, width,
 // height}), {remove: true}, or null for Cancel; its second argument is "kept"
 // when an upload was made here, which Hosted files then keeps, "sending" when
@@ -28,7 +29,7 @@
   // The open dialog: {old, finish, images (null until read), url (the chosen
   // image's link, which a rename never changes), size (the size asked for),
   // sized (whether it was asked for here), lost, full, unread, uploading, added,
-  // busy, answer, opened (when), clicked (whether a click of its own has come)}.
+  // busy, answer}.
   // A late answer to an earlier one is told by the object.
   let state = null;
 
@@ -77,6 +78,7 @@
     else if (!state.images && !state.unread) why = words.loading;
     else if (!image) why = state.images && state.old ? words.gone : words.choose;
     else if (state.uploading) why = words.wait;
+    else if (decoration && state.old?.linked) why = words.linked;
     else if (!decoration && !description()) why = words.describe;
     say(find("why"), why);
     if (why) find("accept").setAttribute("aria-disabled", "true");
@@ -255,8 +257,9 @@
     };
     leave();
   };
-  // Close it and give the answer at once: the browser's close event, which is
-  // all that Cancel and Escape have, comes a moment later.
+  // Close it and give the answer at once, for Cancel and Escape too: the
+  // browser's close event comes a moment later, and until then the text has no
+  // caret for a tool chosen in between.
   const leave = () => {
     if (dialog.open) dialog.close();
     if (!state) return;
@@ -282,18 +285,6 @@
       sight.unobserve(target);
       target.src = target.dataset.src;
     }), {root: find("list")});
-    // A double click on an image in the text opens the dialog with its first
-    // click. The rest of it lands on whatever the dialog put there, Remove
-    // image for one, and must do nothing: until a first click of its own, the
-    // dialog takes no later one, nor a tap sooner than anyone could mean it.
-    dialog.addEventListener("click", (event) => {
-      const rest = state && !state.clicked && (event.detail > 1
-        || (event.pointerType === "touch" && performance.now() - state.opened < 500));
-      if (rest) {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-      } else if (state && event.detail) state.clicked = true;
-    }, true);
     // The shared dialogs' Tab wrap and Cancel (ui-v1.js).
     window.ParishConfirm.wire(dialog);
     find("upload").addEventListener("click", () => {
@@ -320,6 +311,13 @@
       state.answer = {remove: true};
       leave();
     });
+    dialog.querySelector("[data-confirm-cancel]").addEventListener("click", leave);
+    dialog.addEventListener("cancel", (event) => {
+      // A file picker's own cancel comes through here too.
+      if (event.target !== dialog) return;
+      event.preventDefault();
+      leave();
+    });
     // Late, it may come when the dialog is open again for another image.
     dialog.addEventListener("close", () => { if (!dialog.open) leave(); });
   };
@@ -329,10 +327,11 @@
     leave();
     state = {old: image && {...image}, finish, images: null, url: null, full: false, unread: false,
       size: sizeOf(image?.width), sized: false, lost: false, uploading: false,
-      added: false, busy: false, answer: null, opened: performance.now(), clicked: false};
+      added: false, busy: false, answer: null};
     say(dialog.querySelector("h2"), image ? words.changeTitle : words.insertTitle);
     say(find("accept"), image ? words.changeAccept : words.insertAccept);
     find("remove").hidden = !image;
+    find("link-help").hidden = !image;
     find("alt").value = image?.alt || "";
     find("decoration").checked = image?.alt === "";
     uploadLine("");

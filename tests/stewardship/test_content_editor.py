@@ -129,6 +129,24 @@ def test_the_image_sizes_fit_the_text_they_are_in():
         validate_admin_digest_content("", '<img src="{{ file.a }}" alt="">', "")
 
 
+def test_a_link_can_lead_only_where_the_text_may_name():
+    """The Link dialog's choices are what the server accepts: every text may
+    name the parish's two pages, and a report email no hosted file."""
+    everywhere = ("web", "mail", "giving", "website")
+    for kind, labels in (("page", PAGE_LABELS), ("email", EMAIL_LABELS)):
+        for slot in labels:
+            links = editor_tools(kind, slot).links
+            assert links == ("web", "mail", "file", "giving", "website")
+    assert editor_tools("report", None).links == everywhere
+    validate_admin_digest_content(
+        "",
+        '<a href="{{ online_giving_url }}">a</a><a href="{{ parish_website }}">b</a>',
+        "",
+    )
+    with pytest.raises(ValueError):
+        validate_admin_digest_content("", '<a href="{{ file.a }}">a</a>', "")
+
+
 def value(name, css=SHEET):
     """The first value a sheet gives a custom property."""
     return re.search(rf"--{name}: ([^;]+);", css)[1]

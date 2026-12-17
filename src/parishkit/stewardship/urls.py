@@ -95,6 +95,11 @@ admin_patterns = [
     ),
     path("content/images", hosted_file_views.images, name="content_images"),
     path(
+        "content/link-targets",
+        hosted_file_views.link_targets,
+        name="content_link_targets",
+    ),
+    path(
         "security-events/<uuid:event_id>/acknowledge",
         security_event_views.acknowledge_event,
         name="security_event_acknowledge",

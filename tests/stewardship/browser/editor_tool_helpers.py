@@ -4,7 +4,7 @@
 ``PATH``, its live preview answered by the real sanitizer, and returns an
 ``Editor``: what a person does there (choose words, press a tool, type), and
 the HTML source the form would post. ``ImageLibrary`` is the Hosted files that
-the Insert image dialog lists and uploads to (#3268).
+the Insert image dialog lists and uploads to, and the Link dialog lists (#3268).
 """
 
 import io
@@ -21,6 +21,7 @@ from parishkit.stewardship.accounts.content_forms import ContentForm
 from parishkit.stewardship.accounts.hosted_file_content import draw_images
 from parishkit.stewardship.accounts.hosted_file_views import (
     IMAGE_REFUSALS,
+    _file_row,
     _image_row,
 )
 from parishkit.stewardship.web.content import (
@@ -98,12 +99,18 @@ class ImageLibrary:
     ``files`` may be changed while a page is open, as another person could.
     ``answer`` is what the next upload gets: a new file's (name, width,
     height), a refusal's reason, or an HTTP status alone. ``shown`` is each
-    picture sent, by its slug.
+    picture sent, by its slug. ``documents`` are the files only the Link dialog
+    lists, after the images, and ``giving`` and ``website`` are the parish's
+    addresses.
     """
+
+    website = "https://www.example.org"
+    giving = "https://give.example.org/parish"
 
     def __init__(self, *files):
         """``files`` are (slug, width, height), the newest first."""
         self.files = [self.file(*file) for file in files]
+        self.documents = []
         self.full = False
         self.answer = None
         self.uploads = 0
@@ -117,6 +124,7 @@ class ImageLibrary:
             slug=slug,
             original_name=name or f"{slug}.jpg",
             token=slug.replace("-", "_").ljust(43, "x"),
+            kind="jpeg",
             width=width,
             height=height,
         )
@@ -129,12 +137,27 @@ class ImageLibrary:
         """Answer the page's requests for the list, uploads and pictures."""
         self.pictures = {row.token: row for row in self.files}
         page.route("**/admin/content/images", self._list)
+        page.route("**/admin/content/link-targets", self._targets)
         page.route("**/admin/parish/files/uploads/", self._upload)
         page.route("**/files/*", self._picture)
 
     def _list(self, route):
         self.asked.append("list")
         route.fulfill(json=self.state())
+
+    def document(self, slug, name, kind="pdf"):
+        """Put a document in the library."""
+        row = self.file(slug, None, None, name)
+        row.kind = kind
+        self.documents.append(row)
+        return row
+
+    def _targets(self, route):
+        self.asked.append("targets")
+        rows = [_file_row(row) for row in [*self.files, *self.documents]]
+        route.fulfill(
+            json={"files": rows, "website": self.website, "giving": self.giving}
+        )
 
     def _picture(self, route):
         row = self.pictures.get(route.request.url.rsplit("/", 1)[-1])

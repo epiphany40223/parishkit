@@ -144,6 +144,26 @@ def test_only_a_lone_bold_link_paragraph_is_a_call_to_action(html):
     assert page == email_document(body, family=False)
 
 
+@pytest.mark.parametrize(
+    "html",
+    [
+        # The content editor's links (#3268), each alone in its paragraph: its
+        # words, bold words, and an image.
+        '<p><a href="https://example.org/a">Go</a></p>',
+        '<p><a href="https://example.org/a"><strong>Go</strong></a></p>',
+        '<p><a href="https://example.org/a">'
+        f'<img src="https://example.org/files/{"a" * 43}" alt="Our site"></a></p>',
+    ],
+)
+def test_a_link_from_the_editor_is_never_the_button(html):
+    """It stays a link, and an image in one keeps its fluid style."""
+    body = prepare_content(html, origin="https://example.org").html
+    page = email_document(body, family=True)
+    assert "border-collapse:separate" not in page
+    assert f'<a style="{LINK_STYLE}" href="https://example.org/a"' in page
+    assert ("<img" in html) == ('<img style="max-width:100%;' in page)
+
+
 def test_admin_mail_body_is_exactly_as_compiled():
     """Admin mail's body is the compiled content with only inline styles added."""
     page = email_document(CTA, family=False)
