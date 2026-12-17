@@ -165,12 +165,14 @@ still run every test.
 
 import argparse
 import ast
+import contextlib
 import copy
 import glob
 import json
 import math
 import os
 import re
+import sqlite3
 import subprocess
 import sys
 import time
@@ -707,14 +709,37 @@ def template_map(root, index, groups, partitions, tool=None):
     }
 
 
-def build_map(data, root, universe, count, partitions, *, templates=False):
+def file_contexts(path):
+    """The contexts that executed each file in one coverage data file.
+
+    The same contexts as ``CoverageData.contexts_by_lineno`` gives for the
+    file's lines (a negative line number is an entry or exit, not a line).
+    That method returns every executed arc of every test, about 67 million
+    rows in a full run, for Python to reduce; here SQLite reduces them, in a
+    tenth of the time (#3334). The tables are coverage's documented schema;
+    if a new coverage version changes them, this raises, and the tests that
+    read a real data file fail.
+    """
+    result = {}
+    with contextlib.closing(sqlite3.connect(path)) as database:
+        files = dict(database.execute("SELECT id, path FROM file"))
+        contexts = dict(database.execute("SELECT id, context FROM context"))
+        for file_id, context_id in database.execute(
+            "SELECT DISTINCT file_id, context_id FROM arc WHERE fromno > 0 OR tono > 0"
+        ):
+            result.setdefault(files[file_id], set()).add(contexts[context_id])
+    return result
+
+
+def build_map(executed, root, universe, count, partitions, *, templates=False):
     """Map each measured ``src/`` file to the database tests that execute it.
 
-    ``data`` is combined CoverageData recorded with ``--cov-context=test``,
-    whose contexts are ``<nodeid>|setup``, ``|run`` or ``|teardown``. Contexts
-    of the non-database baseline, and the empty context of import-time code,
-    are not database tests and are dropped. Tests are stored once, by index,
-    to keep the artifact small.
+    ``executed`` maps each measured file's path to the contexts that ran it
+    (``file_contexts``), recorded with ``--cov-context=test``:
+    ``<nodeid>|setup``, ``|run`` or ``|teardown``. Contexts of the
+    non-database baseline, and the empty context of import-time code, are not
+    database tests and are dropped. Tests are stored once, by index, to keep
+    the artifact small.
 
     The snapshot use recorded in the ``partitions`` directories
     (``read_snapshot_use``) credits a snapshot builder's files to the tests
@@ -733,12 +758,7 @@ def build_map(data, root, universe, count, partitions, *, templates=False):
     records = read_snapshot_use(partitions)
     groups = snapshot_groups(records, index)
     files, measured = {}, set()
-    for filename in sorted(data.measured_files()):
-        contexts = {
-            context
-            for line_contexts in data.contexts_by_lineno(filename).values()
-            for context in line_contexts
-        }
+    for filename, contexts in sorted(executed.items()):
         measured |= contexts
         tests = {
             index[node]

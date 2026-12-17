@@ -401,6 +401,42 @@ def test_every_carrier_keeps_its_split_for_the_gate():
         assert "continue-on-error" not in step
 
 
+def test_the_coverage_gate_checks_the_parts_against_validates_split():
+    """combine does not collect the baseline after the last shard (#3334):
+    it reads the split of validate, which is no carrier and has passed
+    before the gate's first step. validate keeps it whenever the shards may
+    run, and the gate fetches it beside the carriers'."""
+    validate = named_steps("validate")
+    keep = validate["Retain this job's baseline split"]
+    assert keep["if"] == (
+        "${{ needs.decide.outputs.postgresql != 'false' && "
+        "needs.decide.outputs.stewardship != 'false' }}"
+    )
+    assert "continue-on-error" not in keep
+    path = "${{ runner.temp }}/baseline-split.json"
+    assert keep["with"] == {
+        "name": "stewardship-baseline-split-validate",
+        "path": path,
+        "if-no-files-found": "error",
+        "overwrite": True,
+        "retention-days": 7,
+    }
+    made = validate["Fast application and CI contracts"]["run"]
+    assert 'quality_ci baseline-split --output "$RUNNER_TEMP/baseline-split.json"' in (
+        made
+    )
+    names = list(validate)
+    assert names.index("Fast application and CI contracts") < names.index(
+        "Retain this job's baseline split"
+    )
+    gate = named_steps("stewardship-postgresql")
+    assert "validate" in jobs()["stewardship-postgresql"]["needs"]
+    assert (
+        '--baseline-split "$RUNNER_TEMP/baseline-splits/'
+        'stewardship-baseline-split-validate/baseline-split.json" '
+    ) in gate["Scoped line and branch coverage"]["run"]
+
+
 def test_every_reference_names_something_that_exists():
     """GitHub reads a wrong reference as empty, without an error. So every
     ``needs.X`` in a job names one of its own needs, every output one that X

@@ -203,6 +203,42 @@ def test_unusable_maps_are_rejected(tmp_path, change, capsys):
     assert qs.load_map(path, 14) == MAP
 
 
+def test_file_contexts_are_coverages_own(tmp_path):
+    """The direct query finds exactly the contexts that coverage's slower
+    ``contexts_by_lineno`` gives for a file's lines: the empty one included,
+    and neither a context with only entries and exits nor a file with no
+    arc (#3334). A coverage version with other tables fails here."""
+    data = CoverageData(basename=str(tmp_path / "data"))
+    for context, name, arcs in (
+        ("", "one.py", {(-1, 1)}),
+        ("a|run", "one.py", {(1, 2), (2, -1)}),
+        ("a|run", "two.py", {(3, 4), (4, 3)}),
+        ("b|setup", "two.py", {(5, -5)}),
+        ("b|run", "two.py", {(-5, -7)}),
+        ("c|run", "three.py", {(-1, -1)}),
+    ):
+        data.set_context(context)
+        data.add_arcs({name: arcs})
+    data.touch_files(["empty.py"])
+    expected = {
+        name: {
+            context
+            for contexts in data.contexts_by_lineno(name).values()
+            for context in contexts
+        }
+        for name in data.measured_files()
+    }
+    assert expected == {
+        "one.py": {"", "a|run"},
+        "two.py": {"a|run", "b|setup"},
+        "three.py": set(),
+        "empty.py": set(),
+    }
+    assert qs.file_contexts(data.data_filename()) == {
+        name: contexts for name, contexts in expected.items() if contexts
+    }
+
+
 def test_build_map_keeps_only_database_test_contexts(tmp_path):
     """Phases fold into one test; baseline and import-time contexts drop out."""
     root = tmp_path.resolve()
@@ -220,7 +256,8 @@ def test_build_map_keeps_only_database_test_contexts(tmp_path):
     ):
         data.set_context(context)
         data.add_arcs({str(path): {(-1, 1), (1, -1)}})
-    assert qs.build_map(data, root, TESTS, 14, []) == {
+    executed = qs.file_contexts(data.data_filename())
+    assert qs.build_map(executed, root, TESTS, 14, []) == {
         "schema": 1,
         "count": 14,
         "tests": TESTS,
@@ -260,7 +297,8 @@ def snapshot_map(tmp_path, executed, *partitions):
                     for use in uses
                 )
             )
-    return qs.build_map(data, root, SNAPSHOT_TESTS, 14, directories)
+    executed = qs.file_contexts(data.data_filename())
+    return qs.build_map(executed, root, SNAPSHOT_TESTS, 14, directories)
 
 
 USE = ("key", "context", "built")
@@ -582,8 +620,9 @@ def template_build(tmp_path, *partitions, templates=True):
     source = root / "src/one.py"
     source.write_text("x = 1\n")
     data.add_arcs({str(source): {(-1, 1), (1, -1)}})
+    executed = qs.file_contexts(data.data_filename())
     return qs.build_map(
-        data, root, SNAPSHOT_TESTS, 14, directories, templates=templates
+        executed, root, SNAPSHOT_TESTS, 14, directories, templates=templates
     )
 
 
@@ -647,8 +686,7 @@ def test_a_failed_template_listing_drops_only_the_section(tmp_path, capsys):
     with pytest.raises(ValueError, match="cannot list the template files"):
         qs.template_map(root, {T[0]: 0}, [], partitions, tool=lambda *a, **k: None)
     # build_map over a tree that is no git repository says so and goes on.
-    data = CoverageData(basename=str(tmp_path / "data"))
-    test_map = qs.build_map(data, root, SNAPSHOT_TESTS, 14, partitions, templates=True)
+    test_map = qs.build_map({}, root, SNAPSHOT_TESTS, 14, partitions, templates=True)
     assert test_map == {"schema": 1, "count": 14, "tests": SNAPSHOT_TESTS, "files": {}}
     assert "cannot list the template files" in capsys.readouterr().err
 

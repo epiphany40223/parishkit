@@ -44,7 +44,10 @@ the count and digest of the whole suite, of its share and of the tests it
 completed. Every part's coverage is merged into its carrier's raw
 coverage database before the partition's receipt is written. The required
 `stewardship-postgresql` check independently collects the full database test
-universe and the unsplit baseline. It requires successful receipts for all
+universe, and takes the unsplit baseline from `validate`'s collection, made
+apart from the carriers'
+([why](stewardship-test-efficiency.md#what-the-coverage-gate-does)). It
+requires successful receipts for all
 twenty-nine exact partitions from the same source tree. It also requires each
 baseline part's receipt to match its share of that baseline, and the shares to
 be disjoint and to cover all of it. It then combines raw line/branch data before
@@ -160,6 +163,7 @@ python -m parishkit.stewardship.quality_ci combine --count 4 \
   --report /tmp/stewardship-local-coverage.json
 ```
 
+As no `--baseline-split` is given, `combine` collects the baseline itself.
 Independent collection, exact execution receipts, same-tree checks, no-skip
 enforcement, the 30-minute shard deadline and both coverage floors are unchanged.
 Never combine a failed shard or reuse an old artifact directory. The serial
