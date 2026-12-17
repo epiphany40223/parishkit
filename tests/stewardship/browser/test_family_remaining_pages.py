@@ -99,8 +99,7 @@ def test_review_sections_are_panels_with_edit_on_the_heading_row(
         button = page.get_by_role("button", name="Edit " + row["heading"], exact=True)
         expect(button).to_be_visible()
         assert shown_text(button) == "Edit"
-    # The parish record's two facts lead the census panel; no unnamed panel.
-    expect(page.locator(".family-summary")).to_have_count(0)
+    # The parish record's two facts lead the household's panel.
     census = page.locator(".review-panel").nth(1)
     expect(census.locator("dt").first).to_have_text("Envelope number")
     expect(census.locator("dd").first).to_have_text("123")
@@ -112,11 +111,10 @@ def test_review_sections_are_panels_with_edit_on_the_heading_row(
     assert errors == []
 
 
-# How many lines the date of a "label: date" paragraph takes.
-DATE_LINES = """line => {
-  const last = line.lastChild, range = document.createRange();
-  range.selectNodeContents(last);
-  if (last === line.firstChild) range.setStart(last, last.data.indexOf(": ") + 2);
+# How many lines a fact's words take.
+DATE_LINES = """fact => {
+  const range = document.createRange();
+  range.selectNodeContents(fact);
   return new Set([...range.getClientRects()].map(box => Math.round(box.top))).size;
 }"""
 
@@ -130,15 +128,18 @@ def test_the_registration_date_shows_only_when_there_is_one(
     form["family"]["registration_date"] = date
     prepare(page, component_origin, form=form)
     show(page, page.locator("#household-section"))
-    shown = ["Registration date: May 6, 2001"] if date else []
-    # The envelope number keeps its panel either way.
-    expect(page.locator(".family-summary p")).to_have_text(
-        ["Envelope number: 123", *shown]
+    shown = ["Registration date"] if date else []
+    # The envelope number leads the card either way (#3090).
+    card = page.locator("#member-household-card")
+    expect(card.locator("dt")).to_have_text(
+        ["Envelope number", *shown, "Home address", "Parish emails"]
     )
     if date:
-        # On the narrowest phone the date moves down whole, never in two parts.
+        # On the narrowest phone the date is whole, never in two parts.
+        fact = card.locator("dd").nth(1)
+        expect(fact).to_have_text("May 6, 2001")
         page.set_viewport_size({"width": 320, "height": 844})
-        assert page.locator(".family-summary p").nth(1).evaluate(DATE_LINES) == 1
+        assert fact.evaluate(DATE_LINES) == 1
         page.set_viewport_size({"width": 1280, "height": 720})
     pledge(page)
     assert review(page)

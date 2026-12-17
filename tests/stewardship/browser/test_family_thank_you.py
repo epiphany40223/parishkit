@@ -312,7 +312,7 @@ def test_two_members_and_a_new_one_ask_to_join(
         """Add a household member and ask to join Food pantry for them."""
         identifier = fill_new(page)
         added.append(identifier)
-        show(page, page.get_by_text("Join more ministries", exact=True).last).click()
+        show(page, page.get_by_text("Join a ministry", exact=True).last).click()
         show(page, page.locator(f"#ministry-{identifier}-join-9")).check()
 
     sent = submit(

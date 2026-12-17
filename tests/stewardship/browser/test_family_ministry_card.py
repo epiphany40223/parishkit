@@ -77,7 +77,7 @@ def open_form(page, origin, form, submit=None, *, width=390, scheme="light"):
     link = page.locator('[data-step-link="member-3"]')
     expect(link).to_be_attached()
     while link.get_attribute("aria-disabled") == "true":
-        page.locator("[data-page-next]").dispatch_event("click")
+        advance(page)
     link.dispatch_event("click")
     expect(page.locator('[data-page="member-3"]')).to_be_visible()
     return errors
@@ -314,24 +314,23 @@ def test_census_only_ministry_only_and_both(
 
 
 def test_closed_only_ministries(page, component_origin, axe_source):
-    """A Member whose only Ministries are closed has none in this campaign.
+    """A Member whose only Ministries are closed reads as one in none (#3090).
 
-    Change details opens the join list; a join is listed once All correct
-    closes it again.
+    The form never learns of a closed Ministry. Join a ministry opens the
+    list, and the join stays listed on the card from then on.
     """
     form = ministry_form()
     form["ministries"]["members"]["3"]["current"] = []
     errors = open_form(page, component_origin, form)
-    assert facts(page) == [("Ministries", "None in this campaign")]
+    assert facts(page) == [("Ministries", "Not in any ministry yet")]
     option(page, "edit").check()
-    none = "No current ministries are included in this campaign."
-    expect(choices(page).get_by_text(none)).to_be_visible()
-    choices(page).get_by_text("Join more ministries", exact=True).click()
     choices(page).get_by_role("checkbox", name="Food pantry", exact=True).check()
-    option(page, "ok").check()
-    says(page, OK)
+    says(page, "Choose ministries below, then choose Next.")
+    # The card is painted again whenever its page is shown.
+    page.locator('[data-step-link="household"]').dispatch_event("click")
+    page.locator('[data-step-link="member-3"]').dispatch_event("click")
     assert facts(page) == [
-        ("Ministries", "None in this campaign"),
+        ("Ministries", "Not in any ministry yet"),
         ("Joining", "Food pantry" + UPDATED),
     ]
     clean(page, axe_source)
@@ -659,7 +658,7 @@ def test_a_proposed_member_keeps_the_open_choices(page, component_origin, axe_so
     panel = shown.locator(".ministry-panel")
     expect(panel).to_be_visible()
     expect(panel.locator("> h2")).to_have_text("Ministry participation")
-    expect(panel.get_by_text("Join more ministries", exact=True)).to_be_visible()
+    expect(panel.get_by_text("Join a ministry", exact=True)).to_be_visible()
     clean(page, axe_source)
     assert errors == []
 

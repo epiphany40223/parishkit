@@ -224,6 +224,8 @@
    fields below it never sit on half pixels that engines round apart. */
 .fam-form p.muted { margin: 0; font-size: var(--text-sm); line-height: 1.5rem; }
 label.limitation { margin-block: var(--s4); font-weight: 600; }
+/* "Cannot participate" names the person (#3090): a long name breaks. */
+label.limitation > span { min-width: 0; overflow-wrap: anywhere; }
 
 /* A choice group (checkboxes or radios) is a bordered box, so an unanswered
    required choice only colours its border: nothing moves (UI-R-011). */
@@ -329,7 +331,8 @@ label.limitation { margin-block: var(--s4); font-weight: 600; }
 
 /* ---- Family information (#2690) ----------------------------------------- */
 
-/* Home address and Parish email: one family panel each.
+/* The page's summary card (#3090) is the Members' one, above; its Change
+   details shows Home address and Parish email, one family panel each.
    A field's group adds no space of its own (its heading is the panel's and
    its legend is for screen readers), so its labels keep the form's spacing,
    and the opt-out's box sits under the heading, not a field's gap below. */

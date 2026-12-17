@@ -170,7 +170,7 @@ def test_the_summary_card_answers_in_place(page, component_origin, axe_source, w
         ("Marital status", "Unknown"),
         ("Language", "English"),
         ("Email", "alex@example.org"),
-        ("Mobile phone", "Not given"),
+        ("Mobile phone", "Not provided"),
     ]
     details = page.locator("#member-3-details")
     expect(details).to_be_hidden()
@@ -474,7 +474,7 @@ def test_one_language_control(page, component_origin):
     choice = show(page, page.locator("#member-3-language-choice"))
     expect(page.get_by_label("Primary spoken language (optional)")).to_have_count(1)
     expect(choice.locator("option")).to_have_text(
-        ["Not given", "English", "Spanish", "Another language"]
+        ["Not provided", "English", "Spanish", "Another language"]
     )
     typed = page.locator("#member-3-language")
     expect(page.locator("#member-3-language-other")).to_be_hidden()
@@ -491,7 +491,7 @@ def test_one_language_control(page, component_origin):
 
 
 def test_a_recorded_other_language_may_be_cleared(page, component_origin):
-    """Another language keeps its text and asks for one; "Not given" clears
+    """Another language keeps its text and asks for one; "Not provided" clears
     it, which Review marks as a change (#3258)."""
     form, sent = form_payload(), []
     member_field(form, "language")["value"] = "French"
@@ -531,7 +531,7 @@ def test_all_correct_passes_a_member_whose_only_gap_is_the_language(
     expect(page.locator("#member-3-details")).to_be_hidden()
     language = page.locator("#member-3-card dt", has_text="Language").locator("+ dd")
     expect(language).to_have_text(
-        "Not given" if available else "Not available in parish records."
+        "Not provided" if available else "Not available in parish records"
     )
     page.locator("#member-3-card-ok").check()
     expect(page.locator("#member-3-card-status")).to_contain_text("Marked correct")
@@ -576,7 +576,7 @@ def redraw(page, how):
 def test_another_language_waits_for_its_text_across_a_redraw(
     page, component_origin, how, recorded
 ):
-    """Chosen but not typed, it never turns into "Not given" (#3258).
+    """Chosen but not typed, it never turns into "Not provided" (#3258).
 
     Next stops on "Which language?" after the redraw as before it, until the
     Family types one.
@@ -610,7 +610,7 @@ def test_another_language_waits_for_its_text_across_a_redraw(
 
 @pytest.mark.parametrize("how", ["add a member", "cannot participate", "household"])
 def test_not_given_chosen_after_another_language_stands(page, component_origin, how):
-    """A Family that really chooses "Not given" is not asked again (#3258)."""
+    """A Family that really chooses "Not provided" is not asked again (#3258)."""
     sent = []
     prepare(page, component_origin, form=service_form(), submit=recorder(sent))
     choice = show(page, page.locator("#member-3-language-choice"))
@@ -626,7 +626,7 @@ def test_not_given_chosen_after_another_language_stands(page, component_origin, 
 def test_an_emptied_recorded_language_still_waits_after_a_redraw(
     page, component_origin
 ):
-    """Emptying "Which language?" does not choose "Not given" (#3258)."""
+    """Emptying "Which language?" does not choose "Not provided" (#3258)."""
     form = service_form()
     member_field(form, "language")["value"] = "French"
     prepare(page, component_origin, form=form)
@@ -656,7 +656,7 @@ def test_a_refresh_keeps_an_untyped_language_as_the_familys_edit(
     page, component_origin
 ):
     """Against a language the parish recorded meanwhile, "my edit" is still
-    Another language to type, not "Not given" (#3258)."""
+    Another language to type, not "Not provided" (#3258)."""
     form, sent = form_payload(), []
     member_field(form, "language")["value"] = "English"
     fresh = deepcopy(form)
@@ -684,7 +684,7 @@ def test_a_refresh_keeps_an_untyped_language_as_the_familys_edit(
     show(page, conflict)
     conflict.get_by_role("radio", name="Use updated records: Spanish").check()
     expect(choice).to_have_value("Spanish")
-    conflict.get_by_role("radio", name="Use my edit: Blank").check()
+    conflict.get_by_role("radio", name="Use my edit: Not provided").check()
     expect(choice).to_have_value("other")
     page.locator("[data-page-next]").click()
     expect(page.locator("#member-3-language")).to_be_focused()
@@ -732,13 +732,13 @@ def test_an_updated_responses_blank_language_is_not_given(page, component_origin
 
 
 def test_a_recorded_language_of_only_spaces_is_not_given(page, component_origin):
-    """The card says "Not given", and so does the field; Next passes (#3258)."""
+    """The card says "Not provided", and so does the field; Next passes (#3258)."""
     form, sent = form_payload(), []
     member_field(form, "language")["value"] = "  "
     prepare(page, component_origin, form=form, submit=recorder(sent))
     show(page, page.locator("#member-3-card"))
     language = page.locator("#member-3-card dt", has_text="Language").locator("+ dd")
-    expect(language).to_have_text("Not given")
+    expect(language).to_have_text("Not provided")
     page.locator("#member-3-card-ok").check()
     expect(page.locator("#member-3-language-choice")).to_have_value("")
     submit_all(page)

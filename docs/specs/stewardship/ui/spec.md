@@ -48,7 +48,9 @@ decides by a page's base template:
   Review and thank-you pages built on them too
   ([#2681](https://github.com/epiphany40223/parishkit/issues/2681)), as is
   its Family information page, in family panels
-  ([#2690](https://github.com/epiphany40223/parishkit/issues/2690)). Until
+  ([#2690](https://github.com/epiphany40223/parishkit/issues/2690)) under
+  the same summary card
+  ([#3090](https://github.com/epiphany40223/parishkit/issues/3090)). Until
   a page converts, it is classic.
 - **Sign-in, its refusals and Open form's two pages are one card while no
   one is signed in.** On the converted base, Administration sign-in, Local

@@ -542,7 +542,7 @@ def test_unchanged_ministries_are_among_the_details(page, component_origin):
     pledge(page, "0")
     assert review(page)
     details = page.locator(".review-details")
-    for index, shown in ((1, "Continuing ministry"), (3, "None in this campaign")):
+    for index, shown in ((1, "Continuing ministry"), (3, "Not in any ministry yet")):
         details.nth(index).locator("summary").click()
         expect(details.nth(index).get_by_text(shown, exact=True)).to_be_visible()
     expect(details.nth(2).locator("h3")).to_have_text(["Name", "About", "Contact"])

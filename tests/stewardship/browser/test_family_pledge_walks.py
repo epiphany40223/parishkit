@@ -434,7 +434,7 @@ def resolve_choice(walk, path, mine, label):
     field = {"financial.annual_pledge": "pledge", "financial.frequency": "frequency"}[
         path
     ]
-    value = "" if text == "Blank" else text
+    value = "" if text == "Not provided" else text
     shown_before = walk.shown(field)
     walk.answered(field, mine, value)
     if field == "pledge":

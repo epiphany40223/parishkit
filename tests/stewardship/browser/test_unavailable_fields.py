@@ -287,6 +287,10 @@ def test_a_focused_aria_disabled_field_keeps_the_focus_edge(
     as an available focused field has, so the ring is whole (not a grey or
     near-invisible edge against the ring)."""
     family_form(page, component_origin, scheme)
+    # Open the household's fields (#3090) by keyboard: after a press, Firefox
+    # draws no focus ring on a select that a script then focuses.
+    show(page, page.locator("#member-household-card-edit")).focus()
+    page.keyboard.press("Space")
     for selector, kind in FAMILY:
         if kind == "checkbox":
             continue
