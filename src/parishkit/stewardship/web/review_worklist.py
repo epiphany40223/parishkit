@@ -1332,12 +1332,14 @@ class StaleDecision(Exception):
     """Someone else changed an item first; nothing was recorded.
 
     ``name`` is how the notice names the item (None when the race is only
-    known to have happened, as a database's unique violation says).
+    known to have happened, as a database's unique violation says), and
+    ``because`` what happened to it, where the service knows more than that it
+    changed.
     """
 
-    def __init__(self, name=None):
+    def __init__(self, name=None, *, because=None):
         super().__init__(name)
-        self.name = name
+        self.name, self.because = name, because
 
 
 class DecisionService(Protocol):
@@ -1383,7 +1385,10 @@ def record(service, principal, decision):
     try:
         return Recorded(service.decide(principal, decision))
     except StaleDecision as error:
-        return STALE.format(name=error.name or "A chosen item")
+        name = error.name or "A chosen item"
+        if error.because:
+            return f"{name}: not recorded, {error.because}."
+        return STALE.format(name=name)
 
 
 # A drawn form sent again with other choices after its first answer was

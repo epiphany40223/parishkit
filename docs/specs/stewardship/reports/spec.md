@@ -2986,7 +2986,8 @@ Ministry name is the row header and shows no Ministry DUID
 counts are the summary selection's current counts: join requests and leave
 requests of any status, and requests of either kind still to review. Counts use
 the live requests now: each one that
-[stands](../review-pipeline/spec.md#ministry-requests-at-a-submit), also where the
+[stands](../review-pipeline/spec.md#ministry-requests-at-a-submit) and is not
+[set aside](../review-pipeline/spec.md#requests-of-an-ignored-new-member), also where the
 Family has asked for something newer, and the newest for each Member and Ministry
 ([#3325](https://github.com/epiphany40223/parishkit/issues/3325)). Requests for
 [Members no longer in ParishSoft](../admin-portal/spec.md#follow-up-workflows)

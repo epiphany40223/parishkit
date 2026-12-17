@@ -49,8 +49,9 @@ Moved, Deceased, the email opt-out and a New Member can't be edited. Accept
 or ignore them. [Using the review lists](help:review-lists) has notes,
 undoing and deciding several, and [what a row shows](help:review-lists#row).
 
-Ignoring a New Member doesn't ignore the person's Ministry requests. To drop
-those too, ignore each one in [Ministry requests](help:ministry-requests).
+Ignoring a New Member sets the person's Ministry requests aside too. Nobody can
+accept them, and they leave the lists and counts. Undo the Ignore, and they come
+back as they were. A request already marked Entered by hand stays.
 
 ## When ParishSoft changed too {#conflict}
 

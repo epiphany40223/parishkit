@@ -356,7 +356,9 @@ def queue_document(
                 row["stage_label"],
                 _decision(row),
                 reviewer_value(row),
-                "Yes" if roster and row.get("latest") is False else "",
+                "Yes"
+                if roster and row.get("latest") is False and not row.get("set_aside")
+                else "",
                 (actor_text(row["roster_by"]) or "Former portal user")
                 if entered
                 else "",
@@ -419,7 +421,9 @@ def queue_document(
             # The command line's FollowupQuery may ask for every revision;
             # Staff's worklist view lists replaced roster rows (R39).
             if getattr(query, "history", "current") == "all"
-            or any(row.get("latest") is False for row in rows)
+            or any(
+                row.get("latest") is False and not row.get("set_aside") for row in rows
+            )
             else ()
         ),
         *testing_files.details(testing),

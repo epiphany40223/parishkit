@@ -55,6 +55,9 @@ WITH selected AS MATERIALIZED (
         CROSS JOIN LATERAL (VALUES (coalesce(r.reviewed_ministry_duid,r.ministry_duid))) d(duid)
         WHERE s.campaign_id=x.id AND s.mode='live' AND d.duid IS NOT NULL
           AND r.state NOT IN ('cancelled','superseded')
+          -- Nor does one set aside with its ignored New Member (#3307).
+          AND NOT (r.entity_kind='proposed_member'
+              AND public.stewardship_ministry_request_set_aside_v1(r.id))
           AND NOT x.values->'ministry_duids' OPERATOR(pg_catalog.@>) to_jsonb(d.duid)
           AND (r.entity_kind<>'member'
               OR stewardship_member_source_status_v1(
@@ -154,7 +157,11 @@ WITH selected AS MATERIALIZED (
             r.action,r.state,r.outcome,r.submission_id,s.submitted_at,f.family_duid,
             -- Each request that stands counts as the latest, whatever came
             -- after it, until it is withdrawn or replaced (#3325).
-            CASE WHEN row_number() OVER versions=1
+            -- One set aside with its ignored New Member never does, and gives
+            -- no consent: it is history's until the Ignore is undone (#3307).
+            CASE WHEN r.entity_kind='proposed_member'
+                AND public.stewardship_ministry_request_set_aside_v1(r.id) THEN 1+row_number() OVER versions
+                WHEN row_number() OVER versions=1
                 OR public.stewardship_ministry_request_stands_v1(r.state,r.outcome,r.parish_added) THEN 1
                 ELSE row_number() OVER versions END AS revision
         FROM source x

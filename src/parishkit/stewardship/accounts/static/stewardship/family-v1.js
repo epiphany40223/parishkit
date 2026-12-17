@@ -3622,6 +3622,25 @@
     }).filter((entry) => entry.names.length);
     return {pledge: cents > 0 ? pledgeSentence(cents, financial.frequency) : null, joins};
   }
+  function ministriesUnsaved(told) {
+    // The server kept the response but not its Ministry changes (#3307), and
+    // ``told`` the Administrators, unless it could not. Nothing here asks the
+    // Family to submit again, which could end the same way.
+    const office = parishPhone ? `call the parish office at ${parishPhone}` : "contact the parish office";
+    let next;
+    if (assisted) {
+      next = (told ? "The site's Administrators have been told. " :
+        "The site's Administrators could not be told, so please tell them. ") +
+        "Make those changes in Ministry requests or, for a New Member, by opening this form again. ";
+    } else if (told) {
+      next = `The parish has been told, and you don't need to submit again. If nobody is in touch, ${office}. `;
+    } else {
+      next = `The parish doesn't know yet, so please ${office} and say which ministries you want to join or leave. ` +
+        "You don't need to submit again. ";
+    }
+    familyNotice("warning", "Your response was submitted, but your changes to ministries were not saved. " + next +
+      "You are now signed out.", root, {class: "family-thanks"});
+  }
   function drawRecap(recap, confirmation) {
     // The Thank You page's recap (#3092), under the success notice and above
     // the parish's Thank You text: who the confirmation email comes from,
@@ -3768,8 +3787,13 @@
           // at the top of the page is the only difference (#289).
           heading("Thank you!", "welcome");
           // Said plainly, as the family's success notice with its tick (#2681).
-          familyNotice("success", "Your response was submitted. You are now signed out.", root,
-            {class: "family-thanks"});
+          if (result.unsaved) {
+            ministriesUnsaved(result.told);
+            recap.joins = [];
+          } else {
+            familyNotice("success", "Your response was submitted. You are now signed out.", root,
+              {class: "family-thanks"});
+          }
           // The answers are committed by now: a fault in the recap must not
           // reach the catch below, which would call the submission uncertain
           // and skip the parish's text. The page just goes without it.

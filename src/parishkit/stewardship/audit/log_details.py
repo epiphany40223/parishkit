@@ -668,11 +668,26 @@ def _submit(context):
     duid = _int(context, "family_duid")
     if duid is None:
         return None
-    text = (
-        _("Family DUID %(duid)s could not submit their test answers (Testing).")
-        if context.get("mode") == "testing"
-        else _("Family DUID %(duid)s could not submit their response.")
-    ) % {"duid": duid}
+    testing = context.get("mode") == "testing"
+    if context.get("route") == "family:submit:ministry":
+        text = (
+            _(
+                "The test answers of Family DUID %(duid)s were saved, except "
+                "their Ministry changes (Testing)."
+            )
+            if testing
+            else _(
+                "The response of Family DUID %(duid)s was saved, except their "
+                "Ministry changes."
+            )
+        )
+    else:
+        text = (
+            _("Family DUID %(duid)s could not submit their test answers (Testing).")
+            if testing
+            else _("Family DUID %(duid)s could not submit their response.")
+        )
+    text %= {"duid": duid}
     facts = []
     if type(context.get("failure_kind")) is str:
         facts.append(

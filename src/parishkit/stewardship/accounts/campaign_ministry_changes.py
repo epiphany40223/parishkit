@@ -17,6 +17,7 @@ from parishkit.stewardship.audit.schemas import Action, ActorKind
 from parishkit.stewardship.audit.services import record_action
 from parishkit.stewardship.responses.models import FamilyFormBaseline
 from parishkit.stewardship.source.version_models import SnapshotMinistry
+from parishkit.stewardship.workflows.followup import set_aside
 from parishkit.stewardship.workflows.models import MinistryRequest
 
 # A live Ministry change's previews are signed apart from the page's other
@@ -55,7 +56,8 @@ def impact(campaign, duids):
     Families with a form open now is the same for each changed Ministry; each
     of them is asked to review their form before submitting. Per Ministry,
     ``answers`` counts current join and stop requests (not ones a Family later
-    replaced or withdrew), and ``open`` those still awaiting Staff follow-up.
+    replaced or withdrew, or set aside with an ignored New Member, #3307), and
+    ``open`` those still awaiting Staff follow-up.
     """
     open_forms = (
         FamilyFormBaseline.objects.filter(
@@ -74,9 +76,12 @@ def impact(campaign, duids):
         ministry_duid__in=duids,
     ).exclude(state__in=("cancelled", "superseded"))
     counts = {duid: {"answers": 0, "open": 0} for duid in duids}
-    for duid, state in requests.values_list("ministry_duid", "state"):
-        counts[duid]["answers"] += 1
-        counts[duid]["open"] += state in OPEN_REQUEST_STATES
+    rows = list(requests.values_list("pk", "entity_kind", "ministry_duid", "state"))
+    aside = set(set_aside([pk for pk, kind, *_ in rows if kind == "proposed_member"]))
+    for pk, _, duid, state in rows:
+        if pk not in aside:
+            counts[duid]["answers"] += 1
+            counts[duid]["open"] += state in OPEN_REQUEST_STATES
     return open_forms, counts
 
 

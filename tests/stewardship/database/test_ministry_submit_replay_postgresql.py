@@ -15,6 +15,7 @@ import json
 import os
 import random
 from collections import Counter
+from contextlib import contextmanager
 from dataclasses import replace
 from uuid import uuid4
 
@@ -27,6 +28,7 @@ from parishkit.stewardship.reports.ministry_followup import (
     FollowupQuery,
     selection_filters,
 )
+from parishkit.stewardship.responses import ministry_requests
 from parishkit.stewardship.responses.models import (
     FamilyFormBaseline,
     ProposedChange,
@@ -72,6 +74,24 @@ ACTIONS = {
 def entity(key):
     """How a person is stored: a Member has a DUID, a New Member a local id."""
     return ("member" if key.isdecimal() else "proposed_member", key)
+
+
+@contextmanager
+def ministry_part_refused():
+    """The rule also asks for a request nobody's answer has, so the request guard
+    refuses the Ministry part of a submit after some of it is done."""
+    judge = ministry_requests.judge
+
+    def wrong(*args, **options):
+        """The product's rule, and one Ministry too many."""
+        withdraw, make = judge(*args, **options)
+        return withdraw, make | {("join", 999)}
+
+    ministry_requests.judge = wrong
+    try:
+        yield
+    finally:
+        ministry_requests.judge = judge
 
 
 class Replay:
@@ -129,9 +149,10 @@ class Replay:
             return drawn
         return model.limit(world)
 
-    def submit(self, number, answers):
+    def submit(self, number, answers, *, refused=False):
         """Send each person's answer in ``answers``, everybody else as drawn.
-        Returns whether it was accepted; else the tab has a fresh form."""
+        Returns whether it was accepted; else the tab has a fresh form. ``refused``
+        has the database refuse the Ministry part, which changes no request."""
         tab = self.tabs[number]
         answers = {key: self.untouched(key, number) for key in self.worlds} | answers
         for key, answer in answers.items():
@@ -147,6 +168,14 @@ class Replay:
                 self.worlds[key] = take(world, number)
             self.check_form(number)
             return False
+        if refused:
+            with ministry_part_refused():
+                assert tab.submit()
+            for key, answer in answers.items():
+                self.worlds[key] = model.refuse(self.worlds[key], number, answer)
+            self.reached["refused"] += 1
+            self.settle(number)
+            return True
         assert tab.submit()
         response = Submission.objects.order_by("-family_version").first()
         self.reached["submits"] += 1
@@ -184,10 +213,14 @@ class Replay:
                 )
             self.rows[key] = kept + [new[choice] for choice in sorted(made)]
             self.worlds[key] = after
+        self.settle(number)
+        return True
+
+    def settle(self, number):
+        """A response is stored: no tab has a form that counts, and all is checked."""
         self.old = [tab if at != number else None for at, tab in enumerate(self.tabs)]
         self.tabs = [None, None]
         self.check()
-        return True
 
     def give(self, tab, key, answer):
         """Put one person's answer in a tab's answers."""
@@ -392,14 +425,18 @@ class Replay:
 
     def check_list(self):
         """Ministry requests lists every request, at its own stage, until the Family
-        withdraws or replaces it. An Ignored one the parish added can be History's."""
+        withdraws or replaces it. An Ignored one the parish added can be History's,
+        and one set aside with its ignored New Member is."""
         listed = self.home.stages()
         for key, world in self.worlds.items():
             if world.person == "unlisted":
                 continue
             for pk, request in zip(self.rows[key], world.requests, strict=True):
-                if not gives_way(request):
-                    assert listed.get(str(pk)) == STAGES[request.state], (key, request)
+                if gives_way(request):
+                    continue
+                aside = model.set_aside(world, request)
+                stage = "history" if aside else STAGES[request.state]
+                assert listed.get(str(pk)) == stage, (key, request)
 
 
 # --- The lists -----------------------------------------------------------------
@@ -463,6 +500,43 @@ def read_lists(cursor, campaign, scope):
     return found, counts
 
 
+def compare_set_aside(replay, now, now_counts, before, before_counts):
+    """Frozen file 0251 takes the requests set aside, and nothing else, out of every
+    list of current ones; the worklist's every-revision reading marks them."""
+    aside = {
+        str(pk)
+        for key, world in replay.worlds.items()
+        for pk, request in zip(replay.rows[key], world.requests, strict=True)
+        if model.set_aside(world, request)
+    }
+    replay.reached["set aside"] += len(aside)
+    for name, rows in now.items():
+        every = name.startswith(("worklist, all", "By Ministry, all"))
+        assert rows.keys() == before[name].keys() - (set() if every else aside), name
+        for key, row in rows.items():
+            assert row.get("set_aside", False) == (
+                key in aside and name.startswith("worklist")
+            )
+            was = before[name][key]
+            if key in aside:
+                assert row["latest"] is False
+                continue
+            mine = {field: row[field] for field in row if field != "set_aside"}
+            assert mine == was, (name, key)
+    rows = before["By Ministry, current"]
+    gone = Counter(
+        (rows[key]["ministry_duid"], rows[key]["action"]) for key in aside & rows.keys()
+    )
+    assert sum(gone.values()) == len(aside)
+    for place, was in before_counts.items():
+        left = now_counts.get(place, {"joining": 0, "leaving": 0, "requests": 0})
+        taken = gone[place[1], "join"]
+        assert was["joining"] - left["joining"] == taken, place
+        assert was["requests"] - left["requests"] == taken, place
+        # Only a Ministry the campaign dropped goes with its last request.
+        assert place in now_counts or was["in_campaign"] is False
+
+
 def compare_lists(replay):
     """Read every list with the functions before frozen file 0250 and with its own,
     on the same rows. Returns the requests that only the new ones list.
@@ -474,11 +548,15 @@ def compare_lists(replay):
     response = Submission.objects.order_by("-family_version").first()
     scope = (response.mode, response.rehearsal_epoch_id)
     with transaction.atomic(), connection.cursor() as cursor:
+        now, now_counts = read_lists(cursor, campaign, scope)
+        for name in LISTS:
+            cursor.execute(definition_before("0251", name))
         new, new_counts = read_lists(cursor, campaign, scope)
         for name in LISTS:
             cursor.execute(definition_before("0250", name))
         old, old_counts = read_lists(cursor, campaign, scope)
         transaction.set_rollback(True)
+    compare_set_aside(replay, now, now_counts, new, new_counts)
     standing_ids, leaders = set(), {}
     for key, world in replay.worlds.items():
         for pk, request in zip(replay.rows[key], world.requests, strict=True):
@@ -527,11 +605,11 @@ def take(replay, key, step):
     kind, *rest = step
     if kind == "open":
         replay.open(rest[0])
-    elif kind == "submit":
+    elif kind in ("submit", "refused"):
         sent = None if rest[1] is None else frozenset(rest[1])
         if rest[1] == model.LIMITED:
             sent = model.limit(replay.worlds[key])
-        assert replay.submit(rest[0], {key: sent})
+        assert replay.submit(rest[0], {key: sent}, refused=kind == "refused")
     elif kind == "staff":
         replay.staff(key, tuple(rest), newest=True)
     elif kind == "campaign":
@@ -660,7 +738,10 @@ class Walk(Replay):
             self.note("open", number)
             self.open(number)
         else:
-            self.submit(number, self.answer(number))
+            refused = self.chance.random() < 0.08
+            if refused:
+                self.note("the next submit's Ministry part is refused")
+            self.submit(number, self.answer(number), refused=refused)
             # Somebody taken off for good makes room for another.
             for key in [k for k, w in self.worlds.items() if w.person == "removed"]:
                 if self.chance.random() < 0.5 and not self.worlds[key].requests:

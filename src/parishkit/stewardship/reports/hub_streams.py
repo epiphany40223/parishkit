@@ -24,6 +24,7 @@ from django.utils.translation import gettext_lazy as _
 from parishkit.stewardship.accounts.leader_import import ministry_names
 from parishkit.stewardship.observability import Event, emit_failure
 from parishkit.stewardship.pipeline import (
+    Placement,
     Stage,
     cannot_participate_placement,
     financial_placement,
@@ -58,7 +59,8 @@ from .response_metrics import ResponseScope
 # Entered in ParishSoft tick (the tick ``workflows.roster.roster_marks``
 # reads: the entry with the highest sequence), and its Member's standing in
 # ParishSoft as Ministry requests reads it (#1217,
-# stewardship_ministry_request_member_status_v1: NULL for an added Member).
+# stewardship_ministry_request_member_status_v1: NULL for an added Member),
+# and whether it is set aside with its ignored New Member (#3307).
 # Takes %(family)s, %(campaign)s, %(response_mode)s, %(epoch)s, %(kind)s and
 # %(key)s.
 MINISTRY_REQUESTS = """
@@ -66,7 +68,8 @@ SELECT q.id::text, q.ministry_duid, q.action, q.state,
     q.outcome, q.resolution_source_id IS NOT NULL,
     coalesce((SELECT e.entered FROM stewardship_ministry_roster_entry e
         WHERE e.request_id=q.id ORDER BY e.sequence DESC LIMIT 1), false),
-    stewardship_ministry_request_member_status_v1(q.id)
+    stewardship_ministry_request_member_status_v1(q.id),
+    stewardship_ministry_request_set_aside_v1(q.id)
 FROM (SELECT r.*, row_number() OVER (PARTITION BY r.ministry_duid
         ORDER BY s.family_version DESC) AS revision
     FROM stewardship_ministry_request r
@@ -88,6 +91,7 @@ REQUEST_COLUMNS = (
     "resolved",
     "entered",
     "member_status",
+    "set_aside",
 )
 # Where Ministry requests lists a request whose Member ParishSoft no longer
 # lists as current in the Family (#1217): only under that Status choice.
@@ -95,6 +99,8 @@ NOT_CURRENT = _(
     "%(status)s: Ministry requests lists this request only with Status set "
     "to Members no longer in ParishSoft"
 )
+# A request whose New Member Staff ignored (#3307).
+SET_ASIDE = _("Set aside: this New Member is Ignored")
 # The roster the Family answered from, implied by the request: a join is
 # asked by a Member not in the Ministry, a leave by one in it.
 BASELINES = {"join": _("Not in this Ministry"), "leave": _("In this Ministry")}
@@ -130,7 +136,8 @@ def ministry_rows(rows, names):
     shown; a decided one carries its outcome's words as Ministry requests
     shows them. A request whose Member ParishSoft no longer lists as current
     (#1217) keeps its stage but says where Ministry requests lists it, since
-    its default list leaves it out.
+    its default list leaves it out. One set aside with its ignored New Member
+    (#3307) is at History, where Ministry requests lists it, and says why.
     """
     shown = []
     for row in rows:
@@ -144,6 +151,9 @@ def ministry_rows(rows, names):
         )
         if placement is not None and placement.stage is Stage.HISTORY:
             continue
+        aside = row.get("set_aside")
+        if aside:
+            placement = Placement(Stage.HISTORY)
         shown.append(
             FieldRow(
                 label=names.get(row["ministry"], ""),
@@ -151,7 +161,9 @@ def ministry_rows(rows, names):
                 changed=True,
                 baseline=str(BASELINES.get(row["action"], "")),
                 placement=placement,
-                note=member_note(row) or outcome_label(row["outcome"], row["action"]),
+                note=str(SET_ASIDE)
+                if aside
+                else member_note(row) or outcome_label(row["outcome"], row["action"]),
                 item_id=row.get("id", ""),
             )
         )

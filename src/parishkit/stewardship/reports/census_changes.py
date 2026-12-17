@@ -161,10 +161,11 @@ REPORT_KEEPS = {
     "deceased_status": "If ParishSoft still shows this Member as deceased, that stays.",
     "new_member": "If ParishSoft still lists this person, they stay there.",
 }
-# The same for a New Member, whose Ministry requests are decided apart (#3307).
-REQUESTS_STAY = (
-    "Any Ministry requests from this person stay as they are. To drop them, ignore"
-    " them in Ministry requests."
+# The same for a New Member, whose Ministry requests go with them (#3307).
+REQUESTS_SET_ASIDE = (
+    "Any Ministry requests from this person are set aside too: nobody can accept"
+    " them. Undo this, and they come back as they were. A request already marked"
+    " Entered by hand stays."
 )
 # The Family's answer on a New Member the Family took back.
 REMOVED_BY_FAMILY = "Removed by the Family"
@@ -1361,7 +1362,7 @@ def shape(row):
     shown["ignore_note"] = (
         ignore_note(row)
         if takes_back and not shown["already_held"]
-        else REQUESTS_STAY
+        else REQUESTS_SET_ASIDE
         if row["field"] == "new_member" and not takes_back
         else ""
     )

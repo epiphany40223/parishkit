@@ -230,3 +230,9 @@ number = 250
 issue = 3307
 branch = "pr/one-ministry-submit-rule"
 status = "reserved"
+
+[[reservation]]
+number = 251
+issue = 3307
+branch = "pr/submit-keeps-the-rest"
+status = "reserved"

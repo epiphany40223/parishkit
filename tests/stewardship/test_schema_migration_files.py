@@ -785,6 +785,9 @@ FROZEN = {
     "0250_ministry_submit_rule.sql": (
         "e1aa3f9851eabbb314229195c895eca93701abf48b794f0b96a4462b97fe6e80"
     ),
+    "0251_ignored_member_requests.sql": (
+        "67eabc265ecaaeae95418f616fb2799a66f2e82dd68bfbc6d18221c19ed844a9"
+    ),
 }
 
 

@@ -417,8 +417,8 @@ def test_a_new_member_taken_back_is_named_as_it_was_entered():
         assert not shown["already_held"] and not shown["now_in_question"]
 
 
-def test_ignoring_a_new_member_leaves_their_ministry_requests():
-    """The dialog says so, as Staff decide those on another page (#3307)."""
+def test_ignoring_a_new_member_sets_their_ministry_requests_aside():
+    """The dialog says what happens to them, and how they come back (#3307)."""
     person = {"first_name": "Anne", "last_name": "Example"}
     shown = report(
         "new_member",
@@ -429,8 +429,9 @@ def test_ignoring_a_new_member_leaves_their_ministry_requests():
         submitted_value=person,
     )
     assert shown["ignore_note"] == (
-        "Any Ministry requests from this person stay as they are. To drop them,"
-        " ignore them in Ministry requests."
+        "Any Ministry requests from this person are set aside too: nobody can"
+        " accept them. Undo this, and they come back as they were. A request"
+        " already marked Entered by hand stays."
     )
 
 

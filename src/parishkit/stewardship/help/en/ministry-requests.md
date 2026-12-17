@@ -100,7 +100,9 @@ Each choice of **Stage** shows how many requests are at it.
 - **Confirmed**: a [ParishSoft refresh](help:glossary#parishsoft-refresh) shows
   the change.
 - **History**: replaced or withdrawn, by the Family or earlier by the parish;
-  nothing to do. **Every stage** leaves these out.
+  nothing to do. **Every stage** leaves these out. A request “Set aside: this New
+  Member is Ignored” is here too, until someone undoes that Ignore in
+  [Census changes](page:census_changes).
 
 To enter by hand and Entered by hand also list requests for Members no longer
 in ParishSoft. These offer only Entered by hand.
@@ -180,6 +182,9 @@ decision. Its row says Family unticked or Family chose to continue, with the
 date, for you to decide. So does a request already Entered by hand that the
 Family undid.
 
+If the Family took a New Member off altogether, a request of theirs already
+Entered by hand says Family removed this New Member.
+
 To send an added request back to To review, choose its filled **Accept**
 again. To drop it, choose **Ignore**, which you can undo like any decision.
 
@@ -190,7 +195,8 @@ again. To drop it, choose **Ignore**, which you can undo like any decision.
 - **Ignored**: declined; no change will be made.
 - **Confirmed**: a [ParishSoft refresh](help:glossary#parishsoft-refresh) shows
   the change.
-- **History**: replaced or withdrawn; nothing to do.
+- **History**: replaced or withdrawn; nothing to do. “Set aside” means Staff
+  ignored the New Member who asked. If they undo that, the request comes back.
 
 ## If something looks out of date {#out-of-date roles=administrator,staff}
 

@@ -449,6 +449,8 @@ def is_class_name(value):
 # A failed Family submit's own facts (#3317): the route, the database's error
 # code, the Family's DUID and the mode; closed shapes, never a value.
 _SQLSTATE = re.compile(r"[0-9A-Z]{5}")
+# A submit that failed whole, and one kept without its Ministry changes (#3307).
+SUBMIT_ROUTES = ("family:submit", "family:submit:ministry")
 
 
 def _safe_submit(value):
@@ -457,7 +459,7 @@ def _safe_submit(value):
     ``sqlstate`` is absent when the database raised no error, and
     ``family_duid`` and ``mode`` when they could not be read.
     """
-    if type(value) is not dict or value.get("route") != "family:submit":
+    if type(value) is not dict or value.get("route") not in SUBMIT_ROUTES:
         return False
     state = value.get("sqlstate", "00000")
     return (

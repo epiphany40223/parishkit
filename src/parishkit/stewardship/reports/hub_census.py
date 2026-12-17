@@ -654,6 +654,16 @@ def shape(answers, names, rows, roster=(), entered=None, *, census=True):
         changes.setdefault((kind, key), {})[row["field"]] = (row, placement)
     members = answers.get("members") or {}
     proposed = answers.get("proposed_members") or {}
+    # A New Member whom Staff ignored: the next form left them out, so the response
+    # does not name them, but the Family never took them back. Their change, shown
+    # as last answered, keeps their tab (#3307).
+    proposed = {
+        key: mine["new_member"][0]["submitted_value"]
+        for (kind, key), mine in changes.items()
+        if kind == "proposed_member"
+        and "new_member" in mine
+        and mine["new_member"][0]["submitted_value"] is not None
+    } | proposed
     if census and "home_address" not in (answers.get("family") or {}):
         # No response carries census answers yet (census joined the
         # campaign after the Family answered): nothing to compare.

@@ -115,6 +115,9 @@ REPLACED_REQUEST, WITHDRAWN_REQUEST, PARISH_WITHDRAWN = (
     UUID(int=141),
     UUID(int=142),
 )
+# A request set aside with its ignored New Member (#3307), in both, and its page.
+SET_ASIDE_REQUEST = UUID(int=143)
+SET_ASIDE_ITEM = "/followup-set-aside-item"
 ADDED_ACCEPTED, ADDED_TO_REVIEW, ADDED_IGNORED = (
     "/ministry-requests-added-accepted",
     "/ministry-requests-added-to-review",
@@ -610,6 +613,14 @@ def components(context, admin):
             ministry_duid=12,
             ministry_name="Another Ministry",
         ),
+        row
+        | dict(
+            id=str(SET_ASIDE_REQUEST),
+            member_name="Ignored <Person>",
+            member_duid=None,
+            latest=False,
+            set_aside=True,
+        ),
     ]
     added = accepted | dict(
         id=str(ADDED_REQUEST),
@@ -768,6 +779,7 @@ def components(context, admin):
     }
     items = {
         GONE_ITEM: values | dict(item=gone_rows[0], form=form, history=[revision]),
+        SET_ASIDE_ITEM: values | dict(item=past[-1], form=form, history=[revision]),
         # A request with no saved follow-up yet (#227 empty state).
         "/followup-item-new": values | dict(item=row, form=form, history=[]),
         # A history page past its end, as a bookmarked ?page= can ask for.

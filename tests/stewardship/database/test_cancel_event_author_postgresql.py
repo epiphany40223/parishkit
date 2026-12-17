@@ -194,8 +194,8 @@ def test_the_do_block_refuses_a_body_that_loosens_the_author(old, new):
 
 
 def test_the_installed_body_keeps_the_author_rule():
-    """The migrated database runs the newest file's body (0248's, #3317,
-    which adds a schema to 0229's and keeps this one's author rule), which
+    """The migrated database runs the newest file's body (0251's, #3307,
+    which keeps this one's author rule), which
     the fresh-install baseline matches (test_schema_migration_files)."""
     with connection.cursor() as cursor:
         cursor.execute(
@@ -203,6 +203,6 @@ def test_the_installed_body_keeps_the_author_rule():
             "to_regprocedure('public.stewardship_safe_context_v1(text,jsonb)')"
         )
         installed = cursor.fetchone()[0]
-    statement = body("0248_family_submit_failure.sql")
+    statement = body("0251_ignored_member_requests.sql")
     assert installed == statement[statement.index("AS $_$") + 6 : -len("$_$;")]
     assert "            'author_id',\n" in installed

@@ -19,6 +19,7 @@ from django.db import DatabaseError, IntegrityError, connection, transaction
 
 from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.deployment import ServiceRole
+from parishkit.stewardship.reports import ministry_followup_views
 from parishkit.stewardship.reports.ministry_followup_views import _row_name
 from parishkit.stewardship.reports.ministry_worklist import WorklistQuery, read_rows
 from parishkit.stewardship.reports.response_dashboard import counted_now
@@ -356,8 +357,8 @@ def drawn(form, who):
 
 @BOTH
 def test_ignoring_a_new_member_leaves_their_requests(response_service, live):
-    """The requests stay To review, whatever the Family submits, until Staff ignore
-    them too; and nothing is lost if Staff undo the Ignore."""
+    """The Family's submits change none of them, and nothing is lost if Staff undo
+    the Ignore (``test_ignored_member_requests_postgresql`` has the rest)."""
     home = Home(response_service, live=live)
     key = home.add(9, 11)
     home.submit()
@@ -365,11 +366,10 @@ def test_ignoring_a_new_member_leaves_their_requests(response_service, live):
     home.submit()
     home.submit()
     assert home.states(key) == [(9, "new"), (11, "new")]
+    assert list(home.stages().values()) == ["history"] * 2
+    home.decide_person(key, "back_to_review")
     assert list(home.stages().values()) == ["to_review"] * 2
     home.decide_request(home.request(key, 11), "ignore")
-    home.submit()
-    assert home.states(key) == [(9, "new"), (11, "resolved")]
-    home.decide_person(key, "back_to_review")
     form = home.open()
     assert drawn(form, key) == [9]
     home.send(form, joins(key))
@@ -466,7 +466,7 @@ def test_what_staff_see(response_service):
     assert home.words(MEMBER) == ["Withdrawn by Family"]
     (line,) = home.words(MEMBER, "entered_by_hand")
     assert "Family unticked" in line
-    assert home.words(ignored, "to_enter_by_hand") == ["Accepted"]
+    assert home.words(ignored) == ["Set aside: this New Member is Ignored"]
     assert home.words(gone) == ["Withdrawn by Family"] * 2
 
 
@@ -491,7 +491,7 @@ def test_staff_act_on_a_request_a_newer_one_used_to_hide(response_service):
     assert home.states(MEMBER) == [(9, "in_progress"), (9, "new")]
 
 
-def test_an_older_request_keeps_its_stage(response_service):
+def test_an_older_request_keeps_its_stage(response_service, monkeypatch):
     """Two requests for Food pantry, as an Edit undone leaves them. The older one is
     listed at its own stage with its undo when Staff ignore it, and when a refresh
     confirms it; its name tells it from the newer one's."""
@@ -499,7 +499,7 @@ def test_an_older_request_keeps_its_stage(response_service):
     home.submit(joins(MEMBER, 9))
     older = home.request(MEMBER, 9)
     home.decide_request(older, "edit", value="11")
-    home.submit(joins(MEMBER, 9, 11))
+    home.submit(joins(MEMBER, 9, 11, 12))
     newer = home.request(MEMBER, 9)
 
     def listed(stage):
@@ -523,7 +523,20 @@ def test_an_older_request_keeps_its_stage(response_service):
         f"{pantry} (join, 1 of 2 by date)",
         f"{pantry} (join, 2 of 2 by date)",
     }
-    assert listed("to_review").keys() == {str(older.pk), str(newer.pk)}
+    single = home.request(MEMBER, 12)
+    assert listed("to_review").keys() == {str(row.pk) for row in (older, newer, single)}
+    # Each is read by its id, never with the whole list (seconds on a large site).
+    reads = []
+    with monkeypatch.context() as patch:
+        page = ministry_followup_views.followup_page
+        patch.setattr(
+            ministry_followup_views,
+            "followup_page",
+            lambda *args, **options: reads.append(options) or page(*args, **options),
+        )
+        named(newer)
+        named(single)
+    assert [read.keys() for read in reads] == [{"request_id"}] * 3
     home.decide_request(older, "ignore")
     name, undo = listed("ignored")[str(older.pk)]
     assert name == named(older) and undo
@@ -536,6 +549,17 @@ def test_an_older_request_keeps_its_stage(response_service):
     assert name == named(older) and undo
     home.decide_request(older, "back_to_review", note="Not entered yet")
     assert home.stages()[str(older.pk)] == "to_enter_by_hand"
+
+
+@BOTH
+def test_a_notice_names_the_request(response_service, live):
+    """One of a rehearsal too, whose answers are the ones the page lists."""
+    home = Home(response_service, live=live)
+    home.submit(joins(MEMBER, 9))
+    request = home.request(MEMBER, 9)
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        name = _row_name(home.harness.campaign.pk, home.staff, request.pk)
+    assert name is not None and " — Food pantry" in name
 
 
 def unable(answers):
@@ -670,7 +694,10 @@ def test_a_form_open_across_the_upgrade(response_service, monkeypatch):
 
 
 def misjudged(monkeypatch, withdraw=(), make=()):
-    """A rule that ends the requests at ``withdraw`` and makes ``make``."""
+    """A rule that ends the requests at ``withdraw`` and makes ``make``. The guard's
+    refusal is raised, not kept out of the response (``test_kept_response_postgresql``
+    has that)."""
+    monkeypatch.setattr(ministry_requests, "refused_by_guard", lambda error: False)
     monkeypatch.setattr(
         ministry_requests, "judge", lambda *_, **__: (set(withdraw), set(make))
     )

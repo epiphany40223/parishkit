@@ -283,6 +283,7 @@ sections:
     "Late work during a bulk Family send": [BG-10]
     "Unresponsive web server": [BG-10]
     "A Family's submit that failed": [BG-10]
+    "A response kept without its Ministry changes": [BG-10, FAM-06]
     "What went wrong, and recovery": [BG-10]
     "Shutdown and upgrade behavior": [BG-10]
   reports/spec.md:
@@ -649,6 +650,7 @@ sections:
     "Resubmission before the reviewed form": [FAM-06, DAT-08]
     "Family resubmission": [FAM-06, DAT-08]
     "Ministry requests at a submit": [FAM-06, DAT-08]
+    "Requests of an ignored New Member": [FAM-06, DAT-08]
     "Taken back after it was entered": [FAM-06, DAT-08, RPT-08]
     "Reports taken back after they were entered": [FAM-06, DAT-08, RPT-08]
     "Families see reviewed changes": [DOM-01, FAM-06]

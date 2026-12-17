@@ -134,9 +134,13 @@ COLUMNS = (
 )
 FORMER = "Former portal user"
 REPLACED = "Replaced by a later response"
+# A request in History only while Staff's Ignore of its New Member stands (#3307).
+SET_ASIDE = "Set aside: this New Member is Ignored"
 # A decided request a Family undid on a reviewed form, kept in force (#1705).
 UNTICKED = "Family unticked"
 CONTINUED = "Family chose to continue"
+# ... and one of a New Member the Family took off the form altogether (#3310).
+TAKEN_OFF = "Family removed this New Member"
 # Add's dialog: what a Family's reviewed form (#1705) shows of an added
 # request, which the Family cannot withdraw.
 ADD_BODY = (
@@ -392,9 +396,10 @@ def listed(row, members):
 
 
 def outranked(row):
-    """Whether a row is History's (#2180): superseded or cancelled, or an
-    Ignored request the parish added that the Family then chose itself (#2173),
-    the only one a later request outranks."""
+    """Whether a row is History's (#2180): superseded or cancelled, set aside
+    with its ignored New Member (#3307), or an Ignored request the parish added
+    that the Family then chose itself (#2173), the only one a later request
+    outranks."""
     return row["state"] in NOT_CURRENT or row.get("latest") is False
 
 
@@ -506,6 +511,8 @@ def place(result, principal, *, marks=None, checks=None):
         if placement.stage is Stage.IGNORED:
             outcome = outcome_label(row["outcome"], row["action"], "")
             row["decision_label"] = f"Ignored: {outcome}" if outcome else "Ignored"
+        elif row.get("set_aside"):
+            row["decision_label"] = SET_ASIDE
         else:
             row["decision_label"] = (
                 placement.decision.label if placement.decision else ""
@@ -629,12 +636,31 @@ def _last_decisions(rows):
     }
 
 
+# Whether a later response undid the request its reviewed form showed chosen:
+# for a New Member, only if that form showed the person too.
+UNDONE = (
+    "later.reviewed_view AND EXISTS ("
+    "SELECT 1 FROM jsonb_array_elements(later.shown_items) e "
+    "WHERE e->>'stream'='ministry' AND e->>'item'=r.id::text "
+    "AND e->>'shown' IN ('family','reviewer') "
+    "AND NOT coalesce(later.answers#>ARRAY['ministries',g.name,r.entity_key,"
+    "r.action] @> to_jsonb(CASE WHEN e->>'decision' IS NOT NULL THEN "
+    "(SELECT v.reviewed_ministry_duid FROM stewardship_ministry_revision v "
+    "WHERE v.id::text=e->>'decision' AND v.request_id=r.id) "
+    "ELSE r.ministry_duid END),false)) AND (r.entity_kind='member' OR EXISTS ("
+    "SELECT 1 FROM jsonb_array_elements(later.shown_items) p "
+    "WHERE p->>'stream'='census' AND p->>'entity'='proposed_member' "
+    "AND p->>'key'=r.entity_key AND p->>'shown'<>'baseline'))"
+)
+
+
 def _asked_again(rows):
     """When the Family last asked again for, or undid, each decided request shown.
 
-    Returns ``{request id: (asked, undone)}``, each the time of the latest
-    such response after the decision in force, or None. Before the
-    reviewed Family form, a response that repeats a decided request's
+    Returns ``{request id: (asked, undone, taken off)}``: the first two each the
+    time of the latest such response after the decision in force, or None, and
+    whether the one that undid it took a New Member off altogether (#3310).
+    Before the reviewed Family form, a response that repeats a decided request's
     action for the same Member and Ministry creates no request (#1684): it
     "asked again". A reviewed form (#1705) shows a decided request chosen
     instead, so a response drawn as one never asks again; one whose form
@@ -666,18 +692,10 @@ def _asked_again(rows):
             "max(later.submitted_at) FILTER (WHERE NOT later.reviewed_view "
             "AND later.answers#>ARRAY['ministries',g.name,r.entity_key,r.action] "
             "@> to_jsonb(r.ministry_duid)),"
-            "max(later.submitted_at) FILTER (WHERE later.reviewed_view AND EXISTS ("
-            "SELECT 1 FROM jsonb_array_elements(later.shown_items) e "
-            "WHERE e->>'stream'='ministry' AND e->>'item'=r.id::text "
-            "AND e->>'shown' IN ('family','reviewer') "
-            "AND NOT coalesce(later.answers#>ARRAY['ministries',g.name,r.entity_key,"
-            "r.action] @> to_jsonb(CASE WHEN e->>'decision' IS NOT NULL THEN "
-            "(SELECT v.reviewed_ministry_duid FROM stewardship_ministry_revision v "
-            "WHERE v.id::text=e->>'decision' AND v.request_id=r.id) "
-            "ELSE r.ministry_duid END),false)) AND (r.entity_kind='member' OR EXISTS ("
-            "SELECT 1 FROM jsonb_array_elements(later.shown_items) p "
-            "WHERE p->>'stream'='census' AND p->>'entity'='proposed_member' "
-            "AND p->>'key'=r.entity_key AND p->>'shown'<>'baseline'))) "
+            f"max(later.submitted_at) FILTER (WHERE {UNDONE}),"
+            "coalesce((array_agg(r.entity_kind='proposed_member' AND NOT coalesce("
+            "jsonb_exists(later.answers->'proposed_members',r.entity_key),false) "
+            f"ORDER BY later.family_version DESC) FILTER (WHERE {UNDONE}))[1],false) "
             "FROM stewardship_ministry_request r "
             "CROSS JOIN LATERAL (SELECT CASE WHEN r.entity_kind='member' "
             "THEN 'members' ELSE 'proposed_members' END AS name) g "
@@ -694,8 +712,8 @@ def _asked_again(rows):
             [ids],
         )
         return {
-            key: (asked, undone)
-            for key, asked, undone in cursor.fetchall()
+            key: (asked, undone, taken_off)
+            for key, asked, undone, taken_off in cursor.fetchall()
             if asked or undone
         }
 
@@ -857,10 +875,12 @@ def _decision_line(row, leader, asked, replaced_by, principal=None):
     parts = []
     if placement.stage is Stage.HISTORY:
         # What ended it: the Family withdrew or replaced it, or (before
-        # #2173) the parish withdrew a request it added, or a later request
-        # outranks it (``outranked``).
+        # #2173) the parish withdrew a request it added, or Staff ignored its New
+        # Member, or a later request outranks it (``outranked``).
         if row["state"] in NOT_CURRENT:
             return format_html("{}", row["state_label"])
+        if row.get("set_aside"):
+            return format_html("{}", SET_ASIDE)
         return format_html("{}", REPLACED)
     if placement.stage is Stage.IGNORED:
         parts.append(
@@ -882,7 +902,7 @@ def _decision_line(row, leader, asked, replaced_by, principal=None):
         parts.append(format_html("{}", ALREADY_HELD))
     if replaced_by:
         parts.append(format_html("Added in its place: {}", replaced_by))
-    again, undone = asked or (None, None)
+    again, undone, taken_off = asked or (None, None, False)
     if again:
         parts.append(format_html("Family asked again {}", _time(again)))
     if undone:
@@ -891,6 +911,8 @@ def _decision_line(row, leader, asked, replaced_by, principal=None):
         # it keeps its decision (or, sent back to review, its stage, #2173)
         # for Staff to decide.
         undid = UNTICKED if row["action"] == "join" else CONTINUED
+        if taken_off:
+            undid = TAKEN_OFF
         parts.append(format_html("{} {}", undid, _time(undone)))
     if not leader and placement.stage is Stage.ENTERED_BY_HAND:
         # The marker by name, linked for a reader who may open users'

@@ -41,7 +41,8 @@ def test_a_database_that_is_down_is_not_asked_again(caplog, monkeypatch):
     error.__cause__ = psycopg.errors.AdminShutdown("private text")
     session = SimpleNamespace(family_id=None, mode="production")
     with caplog.at_level(logging.INFO):
-        record_submit_failure(SimpleNamespace(family_session=session), error)
+        told = record_submit_failure(SimpleNamespace(family_session=session), error)
+    assert told is False
     (line,) = lines(caplog)
     assert line["message"] == "family_submit_failed"
     assert line["extra"]["failure_kind"] == "database_unavailable"
@@ -57,7 +58,7 @@ def test_a_failure_before_admission_names_no_family_and_stays_a_line(caplog):
     """Without an admitted Family nothing durable can be written, so no
     unauthenticated request can fill the log or open an incident."""
     with caplog.at_level(logging.INFO):
-        record_submit_failure(SimpleNamespace(), KeyError("private text"))
+        assert not record_submit_failure(SimpleNamespace(), KeyError("private text"))
     (line,) = lines(caplog)
     assert line["extra"]["error_class"] == "builtins.KeyError"
     assert line["extra"]["submit"] == {"route": "family:submit"}

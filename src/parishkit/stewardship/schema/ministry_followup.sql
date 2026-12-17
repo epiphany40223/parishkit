@@ -53,6 +53,9 @@ BEGIN
     -- carried forward, once edited (#1684).
     IF target.id IS NULL OR campaign IS NULL
        OR (target.state NOT IN ('new','assigned','in_progress') AND NOT reopen)
+       -- Set aside with its ignored New Member: nobody decides it until the
+       -- Ignore is undone (#3307).
+       OR public.stewardship_ministry_request_set_aside_v1(target.id)
        OR NOT stewardship_ministry_followup_authorized_v1(NEW.actor_id,
            coalesce(target.reviewed_ministry_duid,target.ministry_duid))
        OR NOT stewardship_export_admitted_v1(campaign,true)
@@ -269,7 +272,11 @@ WITH selected AS MATERIALIZED (
         SELECT r.*,s.submitted_at,f.family_duid,
             -- Each request that stands counts as the latest, whatever came
             -- after it, until it is withdrawn or replaced (#3325).
-            CASE WHEN row_number() OVER versions=1
+            -- One set aside with its ignored New Member never does, and gives
+            -- no consent: it is history's until the Ignore is undone (#3307).
+            CASE WHEN r.entity_kind='proposed_member'
+                AND public.stewardship_ministry_request_set_aside_v1(r.id) THEN 1+row_number() OVER versions
+                WHEN row_number() OVER versions=1
                 OR public.stewardship_ministry_request_stands_v1(r.state,r.outcome,r.parish_added) THEN 1
                 ELSE row_number() OVER versions END AS revision
         FROM source x
@@ -372,6 +379,8 @@ WITH selected AS MATERIALIZED (
         r.reviewed_ministry_duid,r.reviewed_ministry_name,r.parish_added,r.added_in_place_of_id,
         r.resolved_at,r.resolution_source_id IS NOT NULL AS source_resolved,
         r.revision=1 AS latest,
+        r.entity_kind='proposed_member'
+            AND public.stewardship_ministry_request_set_aside_v1(r.id) AS set_aside,
         r.state IN ('new','assigned','in_progress') AS open,
         h.notes,h.email_contact_at,h.phone_contact_at,h.last_contact_at
     FROM page r LEFT JOIN LATERAL (

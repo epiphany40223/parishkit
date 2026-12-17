@@ -23,7 +23,7 @@ from .diagnostics import record_unusable_source
 from .inputs import FormInputsUnavailable, MemberSourceUnavailable
 from .presentation import form_presentation
 from .submission import submit_family
-from .submit_failures import record_submit_failure
+from .submit_failures import MINISTRY_ROUTE, record_submit_failure
 from .validation import BaselineUnavailable
 
 MAX_SUBMIT_BYTES = 256 * 1024
@@ -146,12 +146,21 @@ def _submit(request):
                     },
                     status=409,
                 )
+        unsaved = result.ministry_refusal
+        if unsaved is not None:
+            # The response is committed without its Ministry changes (#3307).
+            told = record_submit_failure(request, unsaved, route=MINISTRY_ROUTE)
         # Separate cookie namespace middleware clears this empty Family store;
         # the independently authenticated Admin cookie remains untouched.
         request.session = import_module(settings.SESSION_ENGINE).SessionStore()
         # The Thank You page names the confirmation email's From only when
         # one was queued (#3092); the rest of its recap is the tab's own
-        # submitted answers, which this reply need not repeat.
-        return _json({"accepted": True, "confirmation": result.confirmation})
+        # submitted answers, which this reply need not repeat. ``unsaved`` is what
+        # the page must say was not saved, and ``told`` whether Administrators
+        # have an entry that says so.
+        reply = {"accepted": True, "confirmation": result.confirmation}
+        if unsaved is not None:
+            reply |= {"unsaved": "ministry", "told": told}
+        return _json(reply)
     except (InvalidAnswers, FamilyAdmissionDenied, BaselineUnavailable) as error:
         return _failure(error)

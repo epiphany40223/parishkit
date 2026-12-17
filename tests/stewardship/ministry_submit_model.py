@@ -16,6 +16,9 @@ minutes, by hand after any change to the rule or to this world:
     PYTHONPATH=src:. python3 -m tests.stewardship.ministry_submit_model cases
     PYTHONPATH=src:. python3 -m tests.stewardship.ministry_submit_model quick
 
+Also searched: a submit whose Ministry part the database refused, which keeps the
+response and changes no request.
+
 Not modelled: several people at once (the rule reads one person at a time), and a
 Family adding, as a New Member, somebody Staff already entered.
 """
@@ -123,7 +126,10 @@ def refetch(world, tab):
     now = presented(world)
     if showed is None or now is None:
         showed = now
-    same = (offered, listed) == (world.offered, world.listed)
+    # Of the Ministries ParishSoft lists, only an offered one is on the form.
+    same = offered == world.offered and set(listed) & set(offered) == (
+        set(world.listed) & set(offered)
+    )
     requests = []
     for r in world.requests:
         choice = stands_for(r)
@@ -193,6 +199,19 @@ def submit(world, tab, answer, rule=judge):
         new_member=world.new_member,
         repeated=repeats(world, answer),
     )
+    return (*answered(world, tab, answer, withdraw, make), withdraw, make)
+
+
+def refuse(world, tab, answer):
+    """One submit whose Ministry part the database refused: the response is kept and
+    no request changes (``ministry_requests.change_ministry_requests``)."""
+    (after,) = answered(world, tab, answer, (), ())
+    return after
+
+
+def answered(world, tab, answer, withdraw, make):
+    """The next world (alone, in a tuple) once a response is stored."""
+    showed = world.forms[tab][0]
     none = (None,) * len(world.forms)
     kept = [r for i, r in enumerate(world.requests) if i not in withdraw]
     made = [Request(c, c, "open", False, none) for c in sorted(make)]
@@ -214,7 +233,7 @@ def submit(world, tab, answer, rule=judge):
         forms=none,
         limited=tuple(sorted(answer)) if isinstance(answer, Limited) else None,
     )
-    return after, withdraw, make
+    return (after,)
 
 
 def holds(request, ministry):
@@ -223,9 +242,17 @@ def holds(request, ministry):
     return ministry in (request.own[1], request.now[1])
 
 
+def set_aside(world, request):
+    """Whether a request is set aside with its ignored New Member: nobody decides it
+    and no list has it, until that Ignore is undone. An Entered one stays."""
+    return world.person == "ignored" and request.state != "entered"
+
+
 def staff(world):
     """Every decision Staff can take: (what, the next world)."""
     for i, r in enumerate(world.requests):
+        if set_aside(world, r):
+            continue
         back = r._replace(now=r.own, state="open")
         changes = {
             "open": [
@@ -335,7 +362,12 @@ def check(world, tab, answer, after, withdrawn, made):
     unticked = shown - sent
     # A checkbox left checked is no choice made now, whatever it sends: not for a
     # Ministry the last response left under it too.
-    again = repeats(world, answer)
+    # Nor one that never got a request, as the database refused that response's.
+    again = {
+        c
+        for c in repeats(world, answer)
+        if any(c in (r.own, r.now) for r in world.requests)
+    }
     ticked = sent - shown - again
     took_off = answer is None and showed
     kept = [r for i, r in enumerate(world.requests) if i not in withdrawn]
@@ -451,6 +483,7 @@ def steps(world, rule=judge):
             after, withdrawn, made = submit(world, tab, answer, rule)
             broken = check(world, tab, answer, after, withdrawn, made)
             yield ("submit", tab, said(answer)), after, broken
+            yield ("refused", tab, said(answer)), refuse(world, tab, answer), ()
     for what, after in staff(world):
         yield ("staff", *what), after, ()
     for what, after in outside(world):
@@ -663,7 +696,9 @@ CASES = [
             person("ignored"),
             OPEN,
             WITHOUT,
+            person("open"),
             did("undo", 9),
+            person("ignored"),
             OPEN,
             WITHOUT,
         ),
@@ -711,7 +746,14 @@ CASES = [
     (
         "second check P1b: an ignored New Member kept, an Edit made, 11 ticked",
         NEW,
-        (*ADDED, person("ignored"), OPEN, did("edit into 11", 9), send(11)),
+        (
+            *ADDED,
+            person("ignored"),
+            OPEN,
+            person("open"),
+            did("edit into 11", 9),
+            send(11),
+        ),
         {(9, 11, "accepted")},
         {11},
     ),
@@ -721,6 +763,43 @@ CASES = [
         (*ADDED, OPEN, did("edit into 11", 9), send(9, 11)),
         {(9, 11, "accepted"), (9, 9, "open")},
         {9, 11},
+    ),
+    (
+        "#3307 an ignored New Member's requests come back as they were",
+        NEW,
+        (
+            OPEN,
+            send(9, 11, 12),
+            did("accept", 9),
+            did("ignore", 11),
+            person("ignored"),
+            OPEN,
+            WITHOUT,
+            person("open"),
+        ),
+        {(9, 9, "accepted"), (11, 11, "ignored"), (12, 12, "open")},
+        {9, 12},
+    ),
+    (
+        "#3307 an ignored New Member, one request entered before",
+        NEW,
+        (
+            OPEN,
+            send(9, 11),
+            did("accept", 9),
+            did("enter", 9),
+            person("ignored"),
+            did("undo enter", 9),
+        ),
+        {(9, 9, "accepted"), (11, 11, "open")},
+        None,
+    ),
+    (
+        "#3307 an ignored New Member on an older form, removed there",
+        NEW,
+        (*ADDED, did("accept", 9), OPEN, person("ignored"), WITHOUT),
+        set(),
+        None,
     ),
     (
         "#3315 Entered by hand undone while the form is open",
@@ -825,6 +904,22 @@ CASES = [
         {11},
     ),
     (
+        "#3307 cannot participate: taken out of 9 and put back: asked again",
+        MEMBER,
+        (
+            *STOPPED,
+            did("ignore", 9, "leave"),
+            ("refresh", ("leave", 9)),
+            OPEN,
+            UNABLE,
+            ("refresh", ("join", 9)),
+            OPEN,
+            UNABLE,
+        ),
+        {(9, 9, "open")},
+        {9},
+    ),
+    (
         "#3307 cannot participate, unchecked: the leave is withdrawn",
         MEMBER,
         (*STOPPED, OPEN, send()),
@@ -842,6 +937,34 @@ CASES = [
         "#3307 cannot participate, unchecked, and only 9 left: asked again",
         MEMBER,
         (*STOPPED, did("ignore", 9, "leave"), OPEN, send(("leave", 9))),
+        {(9, 9, "open")},
+        {9},
+    ),
+    (
+        "#3307 a refused Ministry part: asked again, and once only",
+        MEMBER,
+        (*ADDED, OPEN, ("refused", 0, [("join", 11)]), OPEN, send(11), OPEN, send(11)),
+        {(11, 11, "open")},
+        {11},
+    ),
+    (
+        "#3307 a refused Ministry part: the next form shows what still stands",
+        MEMBER,
+        (*ADDED, OPEN, ("refused", 0, []), OPEN, send(9)),
+        {(9, 9, "open")},
+        {9},
+    ),
+    (
+        "#3307 a refused Ministry part: cannot participate, still checked",
+        MEMBER,
+        (
+            *ADDED,
+            ("refresh", ("join", 9)),
+            OPEN,
+            ("refused", 0, LIMITED),
+            OPEN,
+            UNABLE,
+        ),
         {(9, 9, "open")},
         {9},
     ),

@@ -5909,7 +5909,7 @@ BEGIN
         -- are checked with every other schema's, below.
         ELSIF schema_name='family_submit' AND key IN ('route','error_class','sqlstate','mode') THEN
             IF jsonb_typeof(value)<>'string' OR text_value!~(CASE key
-                WHEN 'route' THEN '^family:submit$'
+                WHEN 'route' THEN '^family:submit(:ministry)?$'
                 WHEN 'error_class' THEN '^[A-Za-z_][A-Za-z0-9_.<>]{0,199}$'
                 WHEN 'sqlstate' THEN '^[0-9A-Z]{5}$'
                 ELSE '^(testing|production)$' END) THEN RETURN false; END IF;
