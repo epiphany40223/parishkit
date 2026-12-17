@@ -54,7 +54,7 @@ menu entry and this page is its breadcrumb parent, so it stays linked here,
 in every campaign state (navigation rule 1).
 {% endcomment %}
 {% aboutpage "campaign-settings" %}<p>{% translate "Campaign settings decide what the Family form asks (census, Ministries, a pledge, additional information) and when the campaign runs. Page text and email templates, mail schedules and share choices each have their own page in the Campaign setup menu: Pages and emails, Dates and mail schedules, and Share options." %}</p>
-<p>{% translate "Each setting is shown once. A setting that can't change now is greyed out where it is, and its i button says why. Once the campaign is live, only its end date, Ministry leader roles and Ministries can change here; a Ministry change is reviewed on its own." %}</p>
+<p>{% translate "Each setting is shown once. A setting that can't change now is greyed out where it is, and its i button says why. Once the campaign is live, only its end date, Ministries, Ministry leader roles and the roles that count as active can change here; a Ministry change is reviewed on its own." %}</p>
 <p>{% translate "Save shows everything you changed on this page in one review, or one line per setting for a small change; nothing is saved until you choose Apply and it says Applied." %}</p>{% endaboutpage %}
 <div class="campaign-page">
 <p><a href="{% url 'admin:content_history' %}">{% translate "See Content history" %}</a></p>

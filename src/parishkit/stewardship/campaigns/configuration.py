@@ -168,6 +168,15 @@ REMINDER_WORKGROUP_SLUG = slugify(REMINDER_WORKGROUP_NAME)
 MINISTRY_LEADER_ROLES = "ministry_leader_roles"
 LEADER_ROLE_LIMIT = 50
 ROLE_NAME_LIMIT = 200
+# The campaign's Ministry roles that do NOT count as active (#3369): a
+# membership with such a role leaves its Member out of the Ministry. The key
+# is optional; absent or empty, every role counts. Each entry is a ParishSoft
+# role name, compared as the leader roles are, or null for a membership with
+# no role, so that choice never meets a real role of any name. The one rule
+# that reads it is campaigns.active_roles in Python and
+# stewardship_ministry_role_counts_v1 in SQL.
+MINISTRY_INACTIVE_ROLES = "ministry_inactive_roles"
+INACTIVE_ROLE_LIMIT = 200
 
 
 def leader_role_label(name):
@@ -191,6 +200,35 @@ def leader_role_key(name):
     return leader_role_label(name).translate(
         str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
     )
+
+
+def ministry_role_key(name):
+    """The form a membership's role, or a saved inactive role, is compared in.
+
+    ``leader_role_key`` of a name; None for no role (#3369): null, a missing
+    field, anything but text, "" and whitespace alone. The same rule as SQL's
+    stewardship_ministry_role_key_v1.
+    """
+    return (leader_role_key(name) or None) if type(name) is str else None
+
+
+def _inactive_roles(names, leaders):
+    """Validate a present ``ministry_inactive_roles`` value (#3369).
+
+    Distinct trimmed names and at most one null (no role given). None may be
+    one of ``leaders``, the campaign's own ``ministry_leader_roles``, since a
+    leader role always counts. The default leader roles are written down in SQL
+    alone, so ``campaigns.admission`` and the configuration pointer's trigger
+    check a campaign without a list of its own.
+    """
+    if type(names) is not list or len(names) > INACTIVE_ROLE_LIMIT:
+        invalid()
+    for name in names:
+        if name is not None:
+            text(name, ROLE_NAME_LIMIT)
+    keys = {ministry_role_key(name) for name in names}
+    if len(keys) != len(names) or keys & {leader_role_key(name) for name in leaders}:
+        invalid()
 
 
 def _leader_roles(names):
@@ -257,6 +295,7 @@ def campaign_values(values):
     ``reminder_workgroup`` is optional too (#861): the name of the ParishSoft
     Family WorkGroup whose Families get no Reminders; absent means none. So is
     ``ministry_leader_roles`` (#922); absent means the default role names.
+    So is ``ministry_inactive_roles`` (#3369); absent means every role counts.
     So is ``campaign_families`` (#1393), the Families rule; absent means the
     legacy rule, which only campaigns created before the rule existed use.
     """
@@ -268,6 +307,7 @@ def campaign_values(values):
         "artwork",
         REMINDER_WORKGROUP,
         MINISTRY_LEADER_ROLES,
+        MINISTRY_INACTIVE_ROLES,
         FAMILIES,
     }
     if set(values) - optional != {
@@ -351,6 +391,10 @@ def campaign_values(values):
         text(values[REMINDER_WORKGROUP], WORKGROUP_NAME_LIMIT)
     if MINISTRY_LEADER_ROLES in values:
         _leader_roles(values[MINISTRY_LEADER_ROLES])
+    if MINISTRY_INACTIVE_ROLES in values:
+        _inactive_roles(
+            values[MINISTRY_INACTIVE_ROLES], values.get(MINISTRY_LEADER_ROLES, ())
+        )
     if FAMILIES in values:
         validate_families(values[FAMILIES])
     content = values["content_versions"]

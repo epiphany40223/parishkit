@@ -12,12 +12,14 @@ and locks it (``campaign_views.lock_settings``):
   Applied. The form's region is then redrawn from ``DRAFT_SETTLED``, the
   renamed campaign at version ``"b" * 64``.
 - ``LIVE``: a live campaign that asks about Ministries. Its end date (#912),
-  Ministry leader roles (#922) and Ministry list (#342) are open; every
+  Ministry leader roles (#922), the roles that count as active (#3369) and
+  Ministry list (#342) are open; every
   other setting is disabled where it stands, with the reason in its tip.
   The end date is checked as it is
   typed (#944; ``settings_components.END_CHECKS`` answer). Its Review is
   answered with ``LIVE_REVIEW`` (an end date and a leader-role change in one
   review), ``LIVE_MINISTRIES_REVIEW`` (a Ministry removed, with its impact),
+  ``LIVE_ROLES_REVIEW`` (a role that no longer counts, with what it touches),
   ``LIVE_MIXED`` (a Ministry change made with another, refused as JSON
   for the dialog) or ``LIVE_REFUSED`` (the page with the end date's own error);
   Apply posts to ``LIVE``, which the fixture server redirects to
@@ -61,6 +63,7 @@ from parishkit.stewardship.accounts.campaign_views import (
     end_check_words,
     lock_settings,
 )
+from parishkit.stewardship.campaigns.active_roles import OPEN_ANSWERS, RosterRole
 
 DRAFT = "/campaign-settings-editor"
 DRAFT_REVIEW = "/campaign-settings-editor-review"
@@ -72,6 +75,7 @@ LIVE = "/campaign-settings-live"
 LIVE_REVIEW = "/campaign-settings-live-review"
 LIVE_MINISTRIES_REVIEW = "/campaign-settings-live-ministries-review"
 LIVE_MIXED = "/campaign-settings-live-mixed"
+LIVE_ROLES_REVIEW = "/campaign-settings-live-roles-review"
 LIVE_REFUSED = "/campaign-settings-live-refused"
 LIVE_REFUSING = "/campaign-settings-live-refusing"
 LOCKED = "/campaign-settings-locked"
@@ -86,6 +90,16 @@ END_REFUSAL = (
 )
 ROLE_CHOICES = [(name, name) for name in ("Chairperson", "Member", "Staff")]
 DEFAULT_ROLES = ["Chairperson", "Staff"]
+# The roles in the latest data, a membership with none last (#3369).
+ROSTER_ROLES = [
+    RosterRole("Chairperson", 42),
+    RosterRole("Inactive", 12),
+    RosterRole("Interested", 356),
+    RosterRole("Member", 1184),
+    RosterRole("Staff", 31),
+    RosterRole(None, 7),
+]
+COUNTING = ["Chairperson", "Inactive", "Interested", "Member", "Staff", " "]
 MINISTRY_CHOICES = [("4", "Community outreach"), ("9", "Food pantry")]
 VALUES = {
     "name": "Sample campaign",
@@ -97,7 +111,9 @@ VALUES = {
 }
 LIVE_VALUES = VALUES | {"ministry": True, "ministry_duids": ["4", "9"]}
 # The live campaign's open settings.
-LIVE_OPEN = frozenset({"end_date", "ministry_leader_roles", "ministry_duids"})
+LIVE_OPEN = frozenset(
+    {"end_date", "ministry_leader_roles", "ministry_active_roles", "ministry_duids"}
+)
 # The step indicator the view places on a page with a setting open.
 EDIT_STEPS = admin_navigation.steps(SimpleNamespace(flow="change", step="edit"))
 POSTS = {}
@@ -113,6 +129,7 @@ def _form(values, *, data=None, open_fields=None, reason=None, reasons=None):
             funds=[("12", "Offertory")],
             leader_choices=ROLE_CHOICES,
             leader_roles=DEFAULT_ROLES,
+            roster_roles=ROSTER_ROLES,
             whole=open_fields is None,
         ),
         setup_help.ADMIN_CAMPAIGN,
@@ -214,6 +231,8 @@ def components(context, admin):
         {
             "end_date": "2054-11-15",
             "ministry_leader_roles": DEFAULT_ROLES,
+            "ministry_active_roles": COUNTING,
+            "ministry_roles_offered": json.dumps(COUNTING),
             "base_digest": "a" * 64,
         }
     )
@@ -279,6 +298,20 @@ def components(context, admin):
             [FAMILY_ACCESS, CAMPAIGN_END_TEXT],
         ),
         LIVE_REFUSED: page(late, state="active", path=LIVE, live=True),
+        LIVE_ROLES_REVIEW: review(
+            [
+                {
+                    "label": "Roles that count as active",
+                    "before": "All roles",
+                    "after": "All except Inactive",
+                }
+            ],
+            [
+                "No longer counts as active: Inactive (12 memberships of 11 Members).",
+                OPEN_ANSWERS,
+            ],
+            compact=True,
+        ),
         LIVE_MINISTRIES_REVIEW: review(
             [],
             ministries={

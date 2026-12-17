@@ -137,7 +137,8 @@ def validate_installation(document, *, request_id=None):
         # Campaign artwork (#248) is presentation, so it stays editable live,
         # and so does the Reminder WorkGroup (#861): staff mark Families in
         # ParishSoft while the campaign runs. So are the Ministry leader roles
-        # (#922): which ParishSoft roles lead may change while it runs.
+        # (#922): which ParishSoft roles lead may change while it runs, and
+        # which count as active in a Ministry (#3369).
         editable = {
             "name",
             "year_label",
@@ -145,6 +146,7 @@ def validate_installation(document, *, request_id=None):
             "artwork",
             "reminder_workgroup",
             "ministry_leader_roles",
+            "ministry_inactive_roles",
         }
         if intent and intent.campaign_id == row.pk:
             editable.add("end_date")
@@ -169,6 +171,7 @@ def validate_installation(document, *, request_id=None):
         else (candidates[next(iter(added))] if added else None)
     )
     if target is not None:
+        _refuse_inactive_leaders(target["values"])
         changed = (
             target["id"] not in existing
             or target["values"] != existing[target["id"]].active_configuration.values
@@ -253,6 +256,22 @@ def validate_installation(document, *, request_id=None):
             proposed_kind != kind and not retyped
         ):
             raise ConfigError("Logical schedule identities cannot be repurposed.")
+
+
+def _refuse_inactive_leaders(values):
+    """A leader role always counts as active in its Ministry (#3369).
+
+    ``campaign_values`` compares the two saved lists; this also covers the
+    default leader roles of a campaign without a list, which SQL alone knows.
+    SQL's stewardship_campaign_pointer_v1 refuses the same (migration 0253).
+    """
+    from .active_roles import inactive_keys
+    from .configuration import leader_role_key
+    from .leader_roles import effective_roles
+
+    inactive = inactive_keys(values)
+    if inactive and inactive & {leader_role_key(n) for n in effective_roles(values)}:
+        raise ConfigError("A Ministry leader role must count as active.")
 
 
 def _validate_content_installation(document, runtime, *, target_id):

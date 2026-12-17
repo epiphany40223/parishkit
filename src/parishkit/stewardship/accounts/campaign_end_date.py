@@ -93,7 +93,7 @@ def end_review(service, actor, state, campaign, form, live_at, *, extra=None):
     ``state`` is ``campaign_views._state``'s and ``live_at`` the instant
     ``schedule_reads.live_end_at`` found the change open at. ``extra`` maps
     other live-editable campaign values changed in the same Review (the
-    Ministry leader roles, #1119) to their new values; they join the one
+    Ministry role lists, #1119) to their new values; they join the one
     campaign update, and the review describes them after the end date.
     Returns ``{"review": ...}`` with the signed preview, or
     ``{"refusal": ...}`` (with a ``link`` when mail must be resolved first),

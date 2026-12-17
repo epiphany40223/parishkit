@@ -3294,6 +3294,7 @@ published"; a primary address ParishSoft does not publish, which a live
 join request shows its leaders (above), reads "Unavailable"; a Member the
 Family added has no ParishSoft publish flags, so their email and phones
 read "Not published" too. Gender, age and a leave's current Ministry role
+(only roles that [count as active](../data/spec.md#active-ministry-roles))
 show as on a live request. A leader's page says so once where the details
 are, under the list's Testing answers notice and in the request's Contact
 details: "Contact details the Member hasn't published aren't shown in

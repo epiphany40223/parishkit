@@ -791,6 +791,9 @@ FROZEN = {
     "0252_removed_value_conflict.sql": (
         "4425ef8c96e418d2d47b4676fee5bf0997160e13d0ece674c0c2988a175ea417"
     ),
+    "0253_active_ministry_roles.sql": (
+        "4f29ff3c68c8da5bec2b96249d7ccf8dd4f0f270cb825e76f71da1c687a0c6a8"
+    ),
 }
 
 

@@ -294,7 +294,8 @@ period still exists only while Financial stewardship is enabled.
   of the later of the refresh's own date and the commitment period start
   ([Ministry roster date](../review-pipeline/spec.md#ministry-roster-date)).
 - **The Family form's current Ministries** stay today's roster, as of the
-  refresh date: what the Family sees is what ParishSoft holds now.
+  refresh date: what the Family sees is what ParishSoft holds now, by the
+  [roles that count](#active-ministry-roles).
 
 The campaign-creation service and a transactional database guard permit at most
 one current campaign across `draft`, `scheduled`, `active`, and `closed`. An
@@ -1748,6 +1749,56 @@ actor and subject, so the reads add no audit of their own. Each reads the
 current snapshot's contacts through the snapshot's `(snapshot, source_key)`
 key; the address read parses every contact of that snapshot (a few
 thousand at parish scale), so it needs no new index.
+
+### Active Ministry roles
+
+ParishSoft lists people in a Ministry who aren't active in it, with a role such
+as "Inactive". A campaign says which roles don't count
+([#3369](https://github.com/epiphany40223/parishkit/issues/3369)),
+and a Member is **in a Ministry** when one of their current memberships there
+has a role that counts. One is enough, whatever their other roles there.
+
+- **What is saved.** `ministry_inactive_roles` lists the role names that don't
+  count: distinct trimmed names, with `null` for **No role given**. An absent or
+  empty list means every role counts, as in every campaign before this setting.
+  Because the list holds what doesn't count, a role new in ParishSoft counts
+  until an Administrator unticks it.
+- **No role given** is a membership whose role is `null`, missing, not a text,
+  empty or only whitespace. It is never a role that somebody named "No role
+  given". Other names compare as the [leader roles](#ministry-leaders) do.
+- **A leader role always counts.** The configuration check, the installer and
+  SQL's `stewardship_campaign_pointer_v1` each refuse a list that names one of
+  the campaign's leader roles, the default ones included.
+- **While the campaign is live** the list stays editable, as the leader roles
+  do.
+
+A roster row's stored `current` says only that its dates make it current on the
+day of the refresh. The role is judged each time the roster is read, so a change
+of the setting works at once on the data already there, with no refresh. The
+rule is written down twice, as twins: `role_counts` in Python
+(`campaigns/active_roles.py`) and `stewardship_ministry_role_counts_v1` in SQL
+(frozen migration 0253). Everything that asks whether a Member is in a Ministry
+goes through one of them: the Family form, the database's check of its answers,
+the [refresh checks](../review-pipeline/spec.md#refresh-checks), "ParishSoft
+already holds this value.", and the current role By Ministry and its exports
+name for a request to stop. Tests hold the twins together and fail on any
+reader of the roster, in Python or SQL, that goes around them. The counts of
+what a refresh loaded stay counts of ParishSoft's own rows.
+
+**When the setting changes while Families answer**, nothing a Family sent is
+deleted or decided:
+
+- A form open now keeps working for a Family whose Ministries it doesn't change.
+  Any other Family is asked to look at its Ministries again before submitting,
+  as after a ParishSoft change, with the rest of its answers kept.
+- An earlier **All correct** is asked again only if the Member's Ministries
+  differ from those the Family confirmed.
+- A request to stop or join stays with the stage it had. One that the setting
+  makes already so says "ParishSoft already holds this value." and waits for
+  Staff. A later response that isn't shown it leaves it alone.
+- A request Staff entered in ParishSoft is confirmed by the next refresh, by the
+  roles that count then: a join once the Member has one there, a stop once they
+  have none. A request already confirmed stays so.
 
 ### Submission
 

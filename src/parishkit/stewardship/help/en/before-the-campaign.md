@@ -46,7 +46,8 @@ information. Then load the campaign's Families on
 
 [Campaign settings](page:campaign_settings) holds these choices afterwards.
 Once the campaign goes live, or is scheduled to, only its end date,
-Ministries and Ministry leader roles can change there.
+Ministries, Ministry leader roles and roles that count as active can change
+there.
 
 ## Choose Ministries and Share options {#choices}
 

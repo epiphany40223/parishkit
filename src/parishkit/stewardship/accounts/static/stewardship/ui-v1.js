@@ -4962,7 +4962,8 @@
       // A box hidden by data-show-when is disabled and not sent, so its
       // tick does not count (a type Cancel cannot take, #563).
       const all = [...group.querySelectorAll("input[type=checkbox], input[type=file]")];
-      const boxes = all.filter((box) => !box.disabled);
+      // A box locked ticked (data-led, lockLeaderRoles) counts as ticked.
+      const boxes = all.filter((box) => !box.disabled || box.hasAttribute("data-led"));
       const chosen = (box) => (box.type === "file" ? Boolean(box.files?.length) : box.checked);
       const none = !group.closest("[hidden]") && !boxes.some(chosen);
       // The group's own data-missing-hint is the message (and the custom
@@ -5000,8 +5001,10 @@
     if (!line || !line.matches(".errorlist")) return;
     const boxes = [...group.querySelectorAll("input[type=checkbox]")];
     const live = boxes.filter((box) => !box.disabled);
+    // A box locked ticked (data-led, lockLeaderRoles) counts, as in requireOne.
     const none = requireOneReached.has(group) && !group.closest("[hidden]")
-      && live.length > 0 && !live.some((box) => box.checked);
+      && live.length > 0 && !live.some((box) => box.checked)
+      && !boxes.some((box) => box.hasAttribute("data-led"));
     const message = none ? (group.dataset.missingHint || "") : "";
     if (!message) {
       if (!group.hasAttribute("data-require-one-said")) return;
@@ -6146,6 +6149,52 @@
   });
   wireCampaignModules(document);
 
+  // Campaign settings' Roles that count as active (#3369): a Ministry leader
+  // role always counts, so while it is ticked as a leader its box there is
+  // ticked and disabled (the server draws it so), and unticking it as a
+  // leader gives the box back as the reader left it (data-led), in place.
+  // The boxes are found each time, as a swap may have drawn them again. The
+  // locks are set again on load and on pageshow too, where a browser may
+  // have restored the leader boxes as the reader left them; and the page's
+  // Save gate is told, as its own listener ran before this one.
+  const syncLeaderLocks = (form) => {
+    // A leader box that can't change (a locked setting) keeps its locks.
+    const leading = new Set([...form.querySelectorAll("[data-leader-role]:checked")]
+      .map((box) => box.dataset.leaderRole));
+    if (![...form.querySelectorAll("[data-leader-role]")].some((box) => !box.disabled)) return;
+    form.querySelectorAll("[data-active-role]").forEach((box) => {
+      const locked = leading.has(box.dataset.activeRole);
+      // Only a box this lock holds is changed: one the server disabled for
+      // another reason (a closed campaign) stays as it was drawn.
+      if (locked === box.hasAttribute("data-led")) return;
+      if (locked) {
+        box.dataset.led = box.checked ? "on" : "off";
+        box.checked = true;
+      } else {
+        box.checked = box.dataset.led === "on";
+        box.removeAttribute("data-led");
+      }
+      box.disabled = locked;
+    });
+    requireOne(form);
+    gateComplete(form);
+  };
+  const leaderLocked = new WeakSet();
+  const lockLeaderRoles = (root) => within(root, "[data-campaign-form]").forEach((form) => {
+    if (leaderLocked.has(form) || !form.querySelector("[data-active-role]")) return;
+    leaderLocked.add(form);
+    form.addEventListener("change", (event) => {
+      if (event.target.matches("[data-leader-role]")) syncLeaderLocks(form);
+    });
+    syncLeaderLocks(form);
+  });
+  window.addEventListener("pageshow", () => {
+    document.querySelectorAll("[data-campaign-form]").forEach((form) => {
+      if (leaderLocked.has(form)) syncLeaderLocks(form);
+    });
+  });
+  lockLeaderRoles(document);
+
   // A financial period is one year: entering its start fills an empty end
   // with the day before the first anniversary (periodEnd, above). An end
   // the person typed is never replaced; one filled here follows later start
@@ -6181,6 +6230,7 @@
     pruneCampaignUpdates();
     wireCampaignModules(event.target);
     wireFillsEnd(event.target);
+    lockLeaderRoles(event.target);
   });
 
   // The chosen email's one help line under a schedule's email list (#446,

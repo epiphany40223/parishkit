@@ -23,7 +23,11 @@ from django.utils.translation import gettext_lazy as _
 from django.views.decorators.http import require_http_methods
 
 from parishkit.config import ConfigError
-from parishkit.stewardship.campaigns.configuration import MINISTRY_LEADER_ROLES
+from parishkit.stewardship.campaigns.active_roles import change_notes, roster_roles
+from parishkit.stewardship.campaigns.configuration import (
+    MINISTRY_INACTIVE_ROLES,
+    MINISTRY_LEADER_ROLES,
+)
 from parishkit.stewardship.campaigns.credential_models import CampaignCredentialState
 from parishkit.stewardship.campaigns.domain import CampaignState
 from parishkit.stewardship.campaigns.leader_roles import effective_roles, role_choices
@@ -87,14 +91,30 @@ REMOVES_SHARE_OPTIONS = _(
     "labels. The previous configuration remains in retained history."
 )
 MULTIPLE_FIELDS = frozenset(
-    {"ministry_duids", "fund_duids", "comparison_fund_duids", "ministry_leader_roles"}
+    {
+        "ministry_duids",
+        "fund_duids",
+        "comparison_fund_duids",
+        "ministry_leader_roles",
+        "ministry_active_roles",
+    }
 )
+# The form field of a live setting whose stored value has another name.
+FIELD_NAMES = {MINISTRY_INACTIVE_ROLES: "ministry_active_roles"}
+# What the form carries for itself: no setting, so never locked or compared.
+CARRIED_FIELDS = frozenset({"base_digest", "ministry_roles_offered"})
 # The settings a live campaign may still change (#1119): its end date (#912),
-# Ministry leader roles (#922) and Ministry selections (#342). Every other
+# Ministry leader roles (#922), the roles that count as active (#3369, stored
+# as those that don't) and Ministry selections (#342). Every other
 # setting is drawn disabled in place, and Django's disabled fields take their
 # saved values whatever is posted, so the server alone decides what a Review
 # can change.
-LIVE_FIELDS = ("end_date", "ministry_leader_roles", "ministry_duids")
+LIVE_FIELDS = (
+    "end_date",
+    "ministry_leader_roles",
+    "ministry_inactive_roles",
+    "ministry_duids",
+)
 # Why a setting is locked. Each locked field carries its reason in its "i"
 # tip (UX conventions, Conditional fields), never in a line of its own. The
 # reasons that background work holds a setting never say to reload: the page
@@ -132,7 +152,7 @@ MINISTRIES_ALONE = _(
     "touches, and it is applied by itself."
 )
 MINISTRIES_ALONE_FIX = _(
-    "Put the end date and leader roles back as they were and review the "
+    "Put the end date and Ministry roles back as they were and review the "
     "Ministries; once that is applied, change the rest."
 )
 # A draft's dates and time zone, while it has mail schedules, are reviewed
@@ -327,8 +347,8 @@ def _target(configuration, campaigns, held, campaign_id):
     return campaign, editable
 
 
-def _leaders_editable(configuration, campaign, editable):
-    """Whether a live campaign's Ministry leader roles stay open (#922).
+def _roles_editable(configuration, campaign, editable):
+    """Whether a live campaign's Ministry roles stay open (#922, #3369).
 
     True for a locked current campaign that is not archived and asks about
     Ministries. A draft changes the roles with its other settings instead.
@@ -375,8 +395,9 @@ def _openness(state, campaign, editable):
 
     Returns ``(open_fields, live_at, reasons)``: the names of the fields the
     form leaves enabled (every one on an editable draft; on a live campaign
-    its end date while it may move, #912, its leader roles, #922, and its
-    Ministry selections, #342), the instant a live end date was found open
+    its end date while it may move, #912, its leader roles, #922, the roles
+    that count as active, #3369, and its Ministry selections, #342), the
+    instant a live end date was found open
     at (``schedule_reads.live_end_at``, else None), and the locked fields
     whose tip gives a reason of their own: a live end date or Ministry list
     that background work alone holds says it can change once that work
@@ -386,7 +407,7 @@ def _openness(state, campaign, editable):
 
     if editable:
         return (
-            frozenset(CampaignSettingsForm.base_fields) - {"base_digest"},
+            frozenset(CampaignSettingsForm.base_fields) - CARRIED_FIELDS,
             None,
             {},
         )
@@ -397,8 +418,8 @@ def _openness(state, campaign, editable):
         open_fields.add("end_date")
     elif live_end_held(state, campaign):
         reasons["end_date"] = END_HELD
-    if _leaders_editable(configuration, campaign, editable):
-        open_fields.add("ministry_leader_roles")
+    if _roles_editable(configuration, campaign, editable):
+        open_fields |= {"ministry_leader_roles", "ministry_active_roles"}
     if live_ministries_editable(campaign, configuration.current_campaign_id):
         if held:
             reasons["ministry_duids"] = MINISTRIES_HELD
@@ -447,14 +468,16 @@ def _settings_form(
     # ticked, for when it is turned on.
     shown = leader_roles or effective_roles({})
     initial["ministry_leader_roles"] = shown
+    roles = roster_roles()
     form = CampaignSettingsForm(
         data,
         initial=initial,
         previous=previous,
         ministries=ministries,
         funds=funds,
-        leader_choices=role_choices(shown),
+        leader_choices=role_choices(shown, roles),
         leader_roles=shown,
+        roster_roles=roles,
         whole=whole,
     )
     # Same plain-language field help as the setup wizard (setup_help.py).
@@ -481,7 +504,7 @@ def lock_settings(form, *, open_fields, reason, reasons=None, live_end=False):
     if live_end:
         field_tips.add(form.fields["end_date"], LIVE_END_HELP)
     for name, field in form.fields.items():
-        if name != "base_digest" and name not in open_fields:
+        if name not in CARRIED_FIELDS and name not in open_fields:
             field_tips.lock(field, (reasons or {}).get(name, reason))
     return form
 
@@ -529,7 +552,7 @@ def _refuse_locked_changes(form, open_fields, reason, reasons):
     if "name" in form.data and "name" not in open_fields:
         raise refuse("name")
     for name, field in form.fields.items():
-        if name == "base_digest" or name in open_fields or name not in form.data:
+        if name in CARRIED_FIELDS | open_fields or name not in form.data:
             continue
         key = form.add_prefix(name)
         posted = field.widget.value_from_datadict(form.data, form.files, key)
@@ -701,8 +724,8 @@ def review_settings(
                 "They can be changed only for the current draft "
                 "campaign in Testing mode, before it has ever been "
                 "active, and while no background work is running. "
-                "A live campaign's end date, Ministry leader roles "
-                "and Ministries "
+                "A live campaign's end date, Ministries, Ministry leader "
+                "roles and roles that count as active "
                 "can still change here, while no background work is "
                 "running."
             ),
@@ -806,10 +829,22 @@ def _draft_review(service, actor, state, campaign, form, key=None):
             ministries=form.fields["ministry_duids"].choices,
             funds=form.fields["fund_duids"].choices,
         ),
-        "notes": [REMOVES_SHARE_OPTIONS] if removes_share_options else [],
+        "notes": [
+            *([REMOVES_SHARE_OPTIONS] if removes_share_options else []),
+            *_role_notes(previous, changed),
+        ],
         "compact": _compact(changed),
         "preview": _signed(actor, configuration, patch, fingerprint, key),
     }
+
+
+def _role_notes(previous, changed):
+    """What a change of the roles that count touches (#3369), else nothing."""
+    if MINISTRY_INACTIVE_ROLES not in changed:
+        return []
+    return change_notes(
+        previous.get(MINISTRY_INACTIVE_ROLES), changed[MINISTRY_INACTIVE_ROLES]
+    )
 
 
 def _pairs(previous, changed):
@@ -824,12 +859,13 @@ def _live_review(service, actor, state, campaign, form, opened):
     fields are disabled, so the bound form holds their saved values, and only
     the open ones are compared. A change that moves the end date is reviewed
     as the Dates and mail schedules change it is (``end_review``), with a
-    leader-role change in the same campaign update, so one Apply applies
-    both or neither. A leader-role change alone is one campaign update of
-    ``ministry_leader_roles``, which the installer and the SQL structural
-    lock both admit while live. A refusal for the date itself (passed, before
-    the start, mail it would strand) is the end date's field error. A change
-    of the Ministry selections is reviewed on its own
+    change of either Ministry role list in the same campaign update, so one
+    Apply applies all or none. Either role list without the date is one
+    campaign update of ``ministry_leader_roles``, ``ministry_inactive_roles``
+    or both, which the installer and the SQL structural lock admit while live.
+    A refusal for the date itself (passed, before the start, mail it would
+    strand) is the end date's field error. A change of the Ministry selections
+    is reviewed on its own
     (``_ministries_review``; ``MINISTRIES_ALONE`` says why). None means the
     form holds the refusal.
     """
@@ -849,7 +885,9 @@ def _live_review(service, actor, state, campaign, form, opened):
     changed = {
         key: values[key]
         for key in LIVE_FIELDS
-        if key in open_fields and key in values and values[key] != previous.get(key)
+        if FIELD_NAMES.get(key, key) in open_fields
+        and key in values
+        and values[key] != previous.get(key)
     }
     if not changed:
         raise UserFacingError(UNCHANGED, fix=_("Nothing was changed."))
@@ -876,6 +914,7 @@ def _live_review(service, actor, state, campaign, form, opened):
             return region["review"] | {
                 "kind": "end_date",
                 "values": _pairs(previous, changed),
+                "notes": [*region["review"]["notes"], *_role_notes(previous, changed)],
             }
         refusal = region.get("refusal")
         if refusal is not None and refusal.message == BLOCKING:
@@ -911,7 +950,7 @@ def _live_review(service, actor, state, campaign, form, opened):
         "kind": "settings",
         "values": _pairs(previous, changed),
         "changes": describe_changes(previous, changed),
-        "notes": [],
+        "notes": _role_notes(previous, changed),
         "compact": _compact(changed),
         "preview": _signed(actor, configuration, patch, fingerprint),
     }

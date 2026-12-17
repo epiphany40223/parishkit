@@ -5863,6 +5863,12 @@ AS $$
         WHERE membership.snapshot_id=source_id
           AND roster.member_key=stewardship_response_ministry_current_v1.member_key
           AND roster.ministry_key=ministry_id::text AND roster.canonical::jsonb->'current'='true'::jsonb
+          AND public.stewardship_ministry_role_counts_v1(roster.canonical::jsonb, (
+              SELECT configuration.values FROM public.stewardship_family_campaign answering
+              JOIN public.stewardship_campaign campaign ON campaign.id=answering.campaign_id
+              JOIN public.stewardship_campaign_configuration configuration
+                  ON configuration.id=campaign.active_configuration_id
+              WHERE answering.id=stewardship_response_ministry_current_v1.family_id))
     ) ELSE NULL END
 $$;
 

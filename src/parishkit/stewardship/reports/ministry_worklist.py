@@ -1027,9 +1027,9 @@ def decorate(
                 "not_seen": row.get("not_seen", False),
                 "parishsoft_now": (
                     (
-                        "Not in the roster"
+                        "Not active in the roster"
                         if row["action"] == "join"
-                        else "In the roster"
+                        else "Active in the roster"
                     )
                     if row.get("not_seen")
                     else ""

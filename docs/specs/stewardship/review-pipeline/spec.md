@@ -1975,7 +1975,8 @@ own date and the commitment period start (the Administrator,
 [#2293](https://github.com/epiphany40223/parishkit/issues/2293),
 2026-10-27). A membership is held on that day when it has a start or an
 end date, its start date (if any) is on or before that day, and its end
-date (if any) is after it.
+date (if any) is after it, and its role
+[counts as active](../data/spec.md#active-ministry-roles).
 
 - **Before the period begins** the commitment period start is the later
   day. A join dated the commitment period start is held, and a leave ending

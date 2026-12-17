@@ -48,6 +48,7 @@ from datetime import date
 from django.db.models import F, Max, Q
 
 from parishkit.parishsoft import ministry_membership_is_current
+from parishkit.stewardship.campaigns.active_roles import inactive_keys, role_counts
 from parishkit.stewardship.campaigns.configuration import commitment_start
 from parishkit.stewardship.campaigns.models import Campaign
 from parishkit.stewardship.campaigns.work_locks import require_work_order
@@ -613,7 +614,7 @@ def _census_checks(snapshot, corpus, campaign_id, full, start):
         )
 
 
-def roster_held(corpus, as_of):
+def roster_held(corpus, as_of, inactive_roles):
     """The (Member, Ministry) keys the roster holds on ``as_of``.
 
     ``as_of`` is the Ministry roster date (``roster_date``): each row is
@@ -621,8 +622,10 @@ def roster_held(corpus, as_of):
     ``ministry_membership_is_current`` judges them, so a join dated that
     day is held and a leave ending the day before is not. With no
     ``as_of`` (no commitment period) it is each row's stored ``current``,
-    the roster as of the refresh's date. The SQL guard reads the same
-    (``stewardship_response_ministry_held_v1``, frozen migration 0189).
+    the roster as of the refresh's date. Either way, a row whose role is one
+    of ``inactive_roles`` (``active_roles.inactive_keys``, #3369) holds nothing.
+    The SQL guard reads the same (``stewardship_response_ministry_held_v1``,
+    frozen migrations 0189 and 0253).
     """
     return {
         (row["member_key"], row["ministry_key"])
@@ -632,6 +635,7 @@ def roster_held(corpus, as_of):
             if as_of is None
             else ministry_membership_is_current(row, today=as_of)
         )
+        and role_counts(row, inactive_roles)
     }
 
 
@@ -672,10 +676,11 @@ def roster_date(commitment, refreshed):
     return commitment if refreshed is None else max(commitment, refreshed)
 
 
-def _roster_date(campaign_id, snapshot_id):
-    """The campaign's Ministry roster date in a snapshot, as the guard reads it.
+def _roster_reading(campaign_id, snapshot_id):
+    """How the campaign reads a snapshot's roster, as the guard does.
 
-    The snapshot's cursor is read afresh: the guard reads the stored one.
+    Its Ministry roster date and the role keys that don't count there. The
+    snapshot's cursor is read afresh: the guard reads the stored one.
     """
     from parishkit.stewardship.source.snapshot_models import SourceSnapshot
 
@@ -687,9 +692,10 @@ def _roster_date(campaign_id, snapshot_id):
         .values_list("cursor", flat=True)
         .first()
     )
-    return roster_date(
-        commitment_start(campaign.active_configuration.values),
-        refresh_date(cursor),
+    values = campaign.active_configuration.values
+    return (
+        roster_date(commitment_start(values), refresh_date(cursor)),
+        inactive_keys(values),
     )
 
 
@@ -710,7 +716,8 @@ def _ministry_checks(snapshot, corpus, campaign_id, full, start, evidence):
     longer an active, living Member of the Family, or a Ministry the data no
     longer lists, gives no evidence and no check. The roster is read as of
     the Ministry roster date of ``evidence`` (a snapshot id, ``snapshot``'s
-    own unless given: ``roster_date``, #2293).
+    own unless given: ``roster_date``, #2293), by the roles that count in the
+    campaign now (#3369).
     """
     rows = list(
         MinistryRequest.objects.filter(
@@ -725,7 +732,7 @@ def _ministry_checks(snapshot, corpus, campaign_id, full, start, evidence):
         return
     memberships = roster_held(
         corpus,
-        _roster_date(campaign_id, snapshot.pk if evidence is None else evidence),
+        *_roster_reading(campaign_id, snapshot.pk if evidence is None else evidence),
     )
     ticks = {}
     for request_id, entered, created_at in (

@@ -829,7 +829,7 @@ pk-admin post --from review.json --form campaign-review-apply
 
 `settings-form` is the page's form, each setting a field by its name, and
 only the settings the page leaves open now are offered (a live campaign's
-end date, Ministry leader roles and Ministries, for example). Its Save is
+end date, Ministry roles and Ministries, for example). Its Save is
 the page's review, whose Apply form is `campaign-review-apply`; inside
 the campaign wizard a Testing draft's Save records the change directly,
 as the page does. A live campaign's end date is reviewed with the
@@ -837,6 +837,11 @@ schedules it moves, and a stuck end-date change is cancelled on its Change
 status page ([Schedule changes](#schedule-changes)). System logs show what
 the page records: `campaign_end_date_requested` for an end date,
 `campaign_ministries_requested` for Ministries.
+
+`ministry_active_roles` lists the roles that count as active in a Ministry, and
+a field given on the command line replaces the whole list. So give every role
+that counts, each as its own `ministry_active_roles=`; No role given is one
+space (`"ministry_active_roles= "`).
 
 ## Create the campaign
 

@@ -30,6 +30,7 @@ from parishkit.stewardship.accounts.policy import (
     current_principal,
 )
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
+from parishkit.stewardship.campaigns.active_roles import saveable
 from parishkit.stewardship.campaigns.configuration import (
     ROLE_NAME_LIMIT,
     leader_role_key,
@@ -38,7 +39,6 @@ from parishkit.stewardship.campaigns.configuration import (
 from parishkit.stewardship.campaigns.leader_roles import (
     effective_roles,
     roster_role_names,
-    saveable,
 )
 from parishkit.stewardship.campaigns.models import Campaign
 from parishkit.stewardship.deployment import ServiceRole

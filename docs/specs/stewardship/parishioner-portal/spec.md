@@ -1056,6 +1056,10 @@ contact details (the Administrator removed it on 2026-12-10, on
 [leader contact rule](../reports/spec.md#ministry-change-summary) itself
 is unchanged.
 
+A Member's current Ministries are those where one of their ParishSoft roles
+[counts as active](../data/spec.md#active-ministry-roles); any other Ministry the
+campaign asks about is one to join.
+
 Inside the Ministry choices, current memberships appear first (with no visible heading; screen readers get
 a "Current ministries" heading), one [compact row](#continue-or-stop-rows)
 per Ministry in a divided list inside the panel, each stating its choice

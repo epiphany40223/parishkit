@@ -12,15 +12,8 @@ import json
 
 from django.db import connection
 
-from parishkit.config import ConfigError
-from parishkit.stewardship.schema_primitives import text
-
-from .configuration import (
-    MINISTRY_LEADER_ROLES,
-    ROLE_NAME_LIMIT,
-    leader_role_key,
-    leader_role_label,
-)
+from .active_roles import roster_roles
+from .configuration import MINISTRY_LEADER_ROLES, leader_role_key
 
 
 def effective_roles(values):
@@ -39,55 +32,29 @@ def effective_roles(values):
     return list(json.loads(value) if isinstance(value, str) else value)
 
 
-def saveable(name):
-    """Whether a role name can be saved as one of the campaign's leader roles."""
-    try:
-        text(name, ROLE_NAME_LIMIT)
-    except ConfigError:
-        return False
-    return True
-
-
-def roster_role_names():
+def roster_role_names(roles=None):
     """Distinct role labels on the promoted source's current roster rows.
 
-    Each label's whitespace is collapsed (``leader_role_label``, as SQL
-    compares it); ones that then differ only in ASCII case count once (SQL
-    matches them alike), spelled as the first in sorted order. A label that
-    could not be saved, such as one over the length cap, is left out, so
-    every offered checkbox can be saved. No current source means none.
+    From ``roles`` (``active_roles.roster_roles``, read here when not given),
+    which reads each label as SQL compares it and leaves out one that could not
+    be saved, so every offered checkbox can be. No current source means none.
     """
-    with connection.cursor() as cursor:
-        cursor.execute(
-            "SELECT DISTINCT roster.canonical::jsonb->>'ministryRoleName' "
-            "FROM stewardship_source_current pointer "
-            "JOIN stewardship_snapshot_roster rm ON rm.snapshot_id=pointer.snapshot_id "
-            "JOIN stewardship_source_roster roster ON roster.id=rm.payload_id "
-            "WHERE roster.canonical::jsonb->'current'='true'::jsonb "
-            "AND jsonb_typeof(roster.canonical::jsonb->'ministryRoleName')='string'"
-        )
-        labels = [row[0] for row in cursor.fetchall()]
-    return unique_labels(labels)
+    return [
+        role.label
+        for role in (roster_roles() if roles is None else roles)
+        if role.label is not None and role.memberships
+    ]
 
 
-def unique_labels(labels):
-    """Saveable, whitespace-collapsed labels, one per comparison key, sorted."""
-    names = sorted({leader_role_label(label) for label in labels})
-    unique = {}
-    for name in names:
-        if saveable(name):
-            unique.setdefault(leader_role_key(name), name)
-    return list(unique.values())
-
-
-def role_choices(selected):
+def role_choices(selected, roles=None):
     """Form choices: the selected names, then every other current roster label.
 
     A saved name stays selectable even when no roster uses it now, and keeps
-    its saved spelling. The list is sorted case-insensitively.
+    its saved spelling. The list is sorted case-insensitively. ``roles`` is
+    ``active_roles.roster_roles`` when the caller has read it.
     """
     unique = {leader_role_key(name): name for name in selected}
-    for name in roster_role_names():
+    for name in roster_role_names(roles):
         unique.setdefault(leader_role_key(name), name)
     return [
         (name, name)

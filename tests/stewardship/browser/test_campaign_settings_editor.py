@@ -9,7 +9,9 @@ Pages and POST answers are ``campaign_settings_components``'; a route
 answers each Review POST.
 """
 
+import json
 import re
+from urllib.parse import parse_qs
 
 import pytest
 
@@ -21,6 +23,7 @@ from parishkit.stewardship.accounts.campaign_views import (
 )
 
 from .campaign_settings_components import (
+    COUNTING,
     DRAFT,
     DRAFT_REFUSED,
     DRAFT_REVIEW,
@@ -32,6 +35,7 @@ from .campaign_settings_components import (
     LIVE_MIXED,
     LIVE_REFUSING,
     LIVE_REVIEW,
+    LIVE_ROLES_REVIEW,
     LOCKED,
 )
 from .keyboard import tab_to_next
@@ -100,7 +104,12 @@ def test_every_setting_shows_once_in_the_same_order(page, component_origin):
         opened[path] = set(page.evaluate(OPEN))
     assert orders[DRAFT] == orders[LIVE] == orders[LOCKED]
     assert {"name", "end_date", "census"} <= opened[DRAFT]
-    assert opened[LIVE] == {"end_date", "ministry_leader_roles", "ministry_duids"}
+    assert opened[LIVE] == {
+        "end_date",
+        "ministry_leader_roles",
+        "ministry_active_roles",
+        "ministry_duids",
+    }
     assert opened[LOCKED] == set()
 
 
@@ -245,6 +254,90 @@ def test_a_live_end_date_and_leader_roles_are_one_review(page, component_origin)
     hidden(dialog)
     eventually(page, "document.getElementById('settings-outcome').textContent !== ''")
     assert page.evaluate(MARKED) == "kept"
+    assert not failures
+
+
+ACTIVE = "Roles that count as active"
+
+
+def test_a_role_stops_counting_on_a_live_campaign(page, component_origin):
+    """The roles that count (#3369): one box each with its memberships, all
+    ticked; unticking one is reviewed with what it touches, and applied in
+    place. The post names the boxes drawn, so the server can tell an unticked
+    role from one this page never showed."""
+    reviews = answer_reviews(page, component_origin, LIVE_ROLES_REVIEW, address=LIVE)
+    answer_checks(page, component_origin)
+    page.goto(component_origin + LIVE)
+    failures = watch(page)
+    roles = page.get_by_role("group", name=ACTIVE)
+    boxes = roles.get_by_role("checkbox")
+    assert [box.is_checked() for box in boxes.all()] == [True] * 6
+    labels = [text.strip() for text in roles.locator("label").all_inner_texts()]
+    assert labels[1:3] == ["Inactive (12 memberships)", "Interested (356 memberships)"]
+    assert labels[3] == "Member (1,184 memberships)"
+    assert labels[-1] == "No role given (7 memberships)"
+    expect_save(page, enabled=False)
+    roles.get_by_label("Inactive").uncheck()
+    expect_save(page, enabled=True)
+    page.get_by_role("button", name="Save", exact=True).click()
+    dialog = dialog_of(page, name=re.compile("."))
+    text = dialog.inner_text()
+    assert ACTIVE in text and "All except Inactive" in text
+    assert "Inactive (12 memberships of 11 Members)." in text
+    assert "their requests stay on Ministry requests" in text
+    sent = parse_qs(reviews[0], keep_blank_values=True)
+    assert "Inactive" not in sent["ministry_active_roles"]
+    assert sent["ministry_active_roles"][-1] == " "
+    assert json.loads(sent["ministry_roles_offered"][0]) == COUNTING
+    dialog.get_by_role("button", name="Apply").click()
+    hidden(dialog)
+    eventually(page, "document.getElementById('settings-outcome').textContent !== ''")
+    assert page.evaluate(MARKED) == "kept"
+    assert not failures
+
+
+@pytest.mark.parametrize("width", [1366, 390, 320])
+def test_a_leader_roles_box_is_locked_ticked(page, component_origin, width):
+    """A leader role always counts (Administrator, 2026-12-17): its box is
+    ticked and disabled, with the reason under the boxes, and unticking or
+    ticking the role as a leader frees or locks it in place, keeping what the
+    reader left it at. Nothing moves, and the locked boxes count as ticked,
+    so Save never waits for a role while one leads."""
+    from playwright.sync_api import expect
+
+    page.set_viewport_size({"width": width, "height": 900})
+    page.goto(component_origin + LIVE)
+    failures = watch(page)
+    roles = page.get_by_role("group", name=ACTIVE)
+    leaders = page.get_by_role("group", name="Ministry leader roles")
+    reason = "Ministry leader roles always count, so they stay ticked."
+    expect(roles).to_have_accessible_description(re.compile(re.escape(reason)))
+    for name in ("Chairperson", "Staff"):
+        expect(roles.get_by_label(name)).to_be_checked()
+        expect(roles.get_by_label(name)).to_be_disabled()
+    staff = roles.get_by_label("Staff")
+    before = staff.evaluate(PLACE)
+    leaders.get_by_label("Staff").uncheck()
+    expect(staff).to_be_enabled()
+    expect(staff).to_be_checked()
+    staff.uncheck()
+    leaders.get_by_label("Staff").check()
+    expect(staff).to_be_disabled()
+    expect(staff).to_be_checked()
+    leaders.get_by_label("Staff").uncheck()
+    expect(staff).not_to_be_checked()
+    assert same_place(staff.evaluate(PLACE), before)
+    # Every free box unticked: the leader's locked box still counts.
+    leaders.get_by_label("Staff").check()
+    for box in roles.locator("input:not([disabled])").all():
+        box.uncheck()
+    expect(page.locator("#id_ministry_active_roles_error")).not_to_contain_text(
+        "Choose at least one role."
+    )
+    expect_save(page, enabled=True)
+    assert page.evaluate(
+        "document.documentElement.scrollWidth <= document.documentElement.clientWidth"
+    )
     assert not failures
 
 
