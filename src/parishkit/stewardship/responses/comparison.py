@@ -34,6 +34,13 @@ class ValueKind(StrEnum):
     MEMBER = "member"
 
 
+# The kinds whose removed value is stored as an empty text (a Member's required
+# fields among them are never empty).
+REMOVABLE_KINDS = frozenset(
+    {ValueKind.TEXT, ValueKind.ENUM, ValueKind.EMAIL, ValueKind.PHONE}
+)
+
+
 class ComparisonValueError(ValueError):
     """A malformed typed input cannot be compared; its private value is omitted."""
 
@@ -161,6 +168,24 @@ def phone_record(value):
     if key[0] == "international":
         normalized = "+" + key[1] + (";ext=" + key[2] if key[2] else "")
     return {"normalized": normalized, "display": display}
+
+
+def value_key(kind, value, *, dialing_region=None):
+    """``canonical_value`` with a blank as no value: a change's comparison key.
+
+    A Family that removes a value leaves an empty text, and ParishSoft then
+    gives null or a blank: one value here (#3293, #3327). Everything that judges
+    a census change compares by this: the submit, the form, the refresh that
+    finds conflicts and the refresh checks.
+    ``stewardship_refresh_value_key_v1`` (frozen file 0249) is the SQL twin. Only
+    ``stewardship_census_entry_taken_back_v1`` (0249) reads an empty text as null
+    its own way, which differs for a ParishSoft value of spaces alone.
+    No form's digest uses it, so it has no part in ``COMPARISON_VERSION``.
+    """
+    key = canonical_value(kind, value, dialing_region=dialing_region)
+    if kind in REMOVABLE_KINDS and key == canonical_value(kind, ""):
+        return None
+    return key
 
 
 def canonical_value(kind, value, *, dialing_region=None):

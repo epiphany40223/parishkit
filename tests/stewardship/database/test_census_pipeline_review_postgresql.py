@@ -37,6 +37,7 @@ from .census_decisions import (  # noqa: F401 (other tests import mark here)
     fresh,
     mark,
 )
+from .earlier_guards import definition_before
 from .response_builders import (
     activate_response_service,
     answers_for,
@@ -376,8 +377,14 @@ def test_do_block_refuses_the_earlier_bodies_and_installs_them():
     assert "given." not in looser_effects and "census_prior" not in looser_effects
     # 0158 (#1889) has since replaced the guard without the Ignored-reopen
     # note this check looks for, so each check runs on this file's own
-    # guard body, rolled back.
-    own_guard = _replaced(text, "stewardship_proposal_review_guard_v1")
+    # guard body, rolled back. 0252 (#3327) has since replaced the comparison
+    # it looks for in the submission check, which is put back with it.
+    own_guard = "\n".join(
+        [
+            _replaced(text, "stewardship_proposal_review_guard_v1"),
+            definition_before("0252", "stewardship_submission_effects_v1"),
+        ]
+    )
     with transaction.atomic(), connection.cursor() as cursor:
         cursor.execute(own_guard)
         cursor.execute(check)

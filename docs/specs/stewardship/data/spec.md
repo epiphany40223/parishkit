@@ -2667,7 +2667,9 @@ display or raw upstream representation. Email is Unicode/case normalized;
 phones use normalized dialable components; ordinary text applies the specified
 Unicode and whitespace normalization; dates, enums, booleans, identifiers, and
 money compare in their typed canonical forms; and addresses compare normalized
-components. The same comparison registry is used for portal change markers,
+components. A value a Family removed is one value, whether it is stored as a blank
+or as null ([refresh checks](../review-pipeline/spec.md#refresh-checks), #3327).
+The same comparison registry is used for portal change markers,
 snapshot reconciliation, and publication preflight. Display forms remain
 unchanged unless an accepted proposal changes them.
 

@@ -32,6 +32,7 @@ from parishkit.stewardship.responses.models import (
     Submission,
 )
 
+from .earlier_guards import definition_before
 from .response_builders import answers_for, ministry_source, post, respond
 from .role_grants import web_login
 from .source_builders import prepare, promote
@@ -62,8 +63,8 @@ DERIVED = "stewardship_response_derived_guard_v1"
 DERIVED_EARLIER = SCHEMA / "migrations/0163_edit_replacement.sql"
 # The newest definition of each, which a test that changed one puts back.
 INSTALLED = {
-    NAME: SCHEMA / "migrations/0250_ministry_submit_rule.sql",
-    DERIVED: SCHEMA / "migrations/0250_ministry_submit_rule.sql",
+    NAME: SCHEMA / "migrations/0252_removed_value_conflict.sql",
+    DERIVED: SCHEMA / "migrations/0252_removed_value_conflict.sql",
 }
 # The file's three added clauses in the submission check, each from its
 # comment to its end: the answers check's two (left as shown, edited) and
@@ -851,7 +852,10 @@ def test_the_do_block_refuses_the_earlier_bodies():
         text.index("SELECT set_config(") : text.index("CREATE OR REPLACE FUNCTION")
     ]
     check = text[text.index("DO $check$") :]
+    # 0252 (#3327) replaced the comparison that the check looks for.
+    installed = definition_before("0252", NAME)
     with pytest.raises(Rollback), transaction.atomic(), connection.cursor() as cursor:
+        cursor.execute(installed)
         cursor.execute(captured)
         cursor.execute(check)
         raise Rollback
@@ -864,6 +868,7 @@ def test_the_do_block_refuses_the_earlier_bodies():
             transaction.atomic(),
             connection.cursor() as cursor,
         ):
+            cursor.execute(installed)
             cursor.execute(captured)
             cursor.execute(body(name, earlier))
             cursor.execute(check)

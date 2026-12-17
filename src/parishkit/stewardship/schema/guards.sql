@@ -4622,9 +4622,9 @@ BEGIN
                 WHEN 'member' THEN public.stewardship_response_field_source_v1(
                     NEW.validation_source_id,NEW.family_id,answer.identity,answer.field)
                 ELSE jsonb_build_object('available',false,'value',NULL) END;
-            submitted_key := public.stewardship_response_comparison_v1(answer.field,answer.value);
+            submitted_key := public.stewardship_refresh_value_key_v1(answer.field,answer.value);
             IF NOT ((source_field->'available'='true'::jsonb AND submitted_key IS NOT DISTINCT FROM
-                     public.stewardship_response_comparison_v1(answer.field,source_field->'value'))
+                     public.stewardship_refresh_value_key_v1(answer.field,source_field->'value'))
                     OR (source_field->'available'='false'::jsonb AND answer.value='null'::jsonb))
                AND NOT EXISTS (SELECT 1 FROM public.stewardship_proposed_change proposal
                    WHERE proposal.submission_id=NEW.id AND proposal.entity_kind=answer.entity
@@ -4660,10 +4660,10 @@ BEGIN
                          WHEN 'member' THEN ARRAY['members',answer.identity,answer.field]
                          ELSE ARRAY['proposed_members',answer.identity] END AS value) given
                    WHERE latest.execution IN ('published','resolved_external')
-                     AND public.stewardship_response_comparison_v1(answer.field,latest.submitted_value)
+                     AND public.stewardship_refresh_value_key_v1(answer.field,latest.submitted_value)
                          IS NOT DISTINCT FROM submitted_key
                      AND given.value IS NOT NULL
-                     AND public.stewardship_response_comparison_v1(answer.field,given.value)
+                     AND public.stewardship_refresh_value_key_v1(answer.field,given.value)
                          IS NOT DISTINCT FROM submitted_key))
                -- A response drawn as the reviewed form (#1705) left this
                -- answer as the form showed it (the Family's answer or the
@@ -4685,7 +4685,7 @@ BEGIN
                      AND history.family_version<NEW.family_version
                      AND item.execution NOT IN ('cancelled','superseded')
                      AND ((shown->>'shown'='family'
-                           AND public.stewardship_response_comparison_v1(answer.field,item.submitted_value)
+                           AND public.stewardship_refresh_value_key_v1(answer.field,item.submitted_value)
                                IS NOT DISTINCT FROM submitted_key)
                           OR (shown->>'shown'='reviewer' AND EXISTS (
                               SELECT 1 FROM public.stewardship_proposal_review edit
@@ -4696,7 +4696,7 @@ BEGIN
                                 AND ROW(edited.entity_kind,edited.entity_key,edited.field)
                                     =ROW(item.entity_kind,item.entity_key,item.field)
                                 AND edited_response.family_id=NEW.family_id
-                                AND public.stewardship_response_comparison_v1(answer.field,edit.admin_value)
+                                AND public.stewardship_refresh_value_key_v1(answer.field,edit.admin_value)
                                     IS NOT DISTINCT FROM submitted_key)))))
                -- A change the parish added (#2008) that a response drawn as
                -- the reviewed form left as shown, the added value in its
@@ -4715,7 +4715,7 @@ BEGIN
                      AND addition.family_id=NEW.family_id
                      AND NOT EXISTS (SELECT 1 FROM public.stewardship_census_addition_resolution step
                          WHERE step.addition_id=addition.id AND step.action='withdrawn')
-                     AND public.stewardship_response_comparison_v1(answer.field,addition.value)
+                     AND public.stewardship_refresh_value_key_v1(answer.field,addition.value)
                          IS NOT DISTINCT FROM submitted_key))
             THEN
                 RAISE EXCEPTION 'Submitted census change requires atomic derived work' USING ERRCODE='23514';
@@ -4740,7 +4740,7 @@ BEGIN
                      AND addition.family_id=NEW.family_id
                      AND NOT EXISTS (SELECT 1 FROM public.stewardship_census_addition_resolution step
                          WHERE step.addition_id=addition.id AND step.action='withdrawn')
-                     AND public.stewardship_response_comparison_v1(answer.field,addition.value)
+                     AND public.stewardship_refresh_value_key_v1(answer.field,addition.value)
                          IS DISTINCT FROM submitted_key)
             THEN
                 RAISE EXCEPTION 'An edited census change the parish added requires a Family change' USING ERRCODE='23514';
@@ -4779,8 +4779,8 @@ BEGIN
                        WHERE proposal.entity_kind IN ('family','member')
                          AND newest.execution NOT IN ('published','resolved_upstream','resolved_external','cancelled','superseded')
                          AND given.value IS NOT NULL
-                         AND public.stewardship_response_comparison_v1(proposal.field,given.value)
-                             IS NOT DISTINCT FROM public.stewardship_response_comparison_v1(proposal.field,newest.submitted_value)))
+                         AND public.stewardship_refresh_value_key_v1(proposal.field,given.value)
+                             IS NOT DISTINCT FROM public.stewardship_refresh_value_key_v1(proposal.field,newest.submitted_value)))
             ORDER BY proposal.entity_kind,proposal.entity_key,proposal.field,history.family_version DESC
         LOOP
             IF prior.execution IN ('published','resolved_upstream','resolved_external','cancelled','superseded') THEN
@@ -4824,10 +4824,10 @@ BEGIN
                       ELSE public.stewardship_response_field_source_v1(
                           NEW.validation_source_id,NEW.family_id,prior.entity_key,prior.field) END AS source) held
                 WHERE held.value IS NOT NULL AND held.source->'available'='true'::jsonb
-                  AND public.stewardship_response_comparison_v1(prior.field,held.value)
-                      IS NOT DISTINCT FROM public.stewardship_response_comparison_v1(prior.field,prior.submitted_value)
-                  AND public.stewardship_response_comparison_v1(prior.field,held.value)
-                      IS NOT DISTINCT FROM public.stewardship_response_comparison_v1(prior.field,held.source->'value')) THEN
+                  AND public.stewardship_refresh_value_key_v1(prior.field,held.value)
+                      IS NOT DISTINCT FROM public.stewardship_refresh_value_key_v1(prior.field,prior.submitted_value)
+                  AND public.stewardship_refresh_value_key_v1(prior.field,held.value)
+                      IS NOT DISTINCT FROM public.stewardship_refresh_value_key_v1(prior.field,held.source->'value')) THEN
                 CONTINUE;
             END IF;
             -- A change a reviewed form (#1705) showed, which this response
@@ -4846,9 +4846,9 @@ BEGIN
                 WHERE shown->>'stream'='census' AND shown->>'item'=prior.id::text
                   AND CASE shown->>'shown'
                       WHEN 'family' THEN given.value IS NOT NULL
-                          AND public.stewardship_response_comparison_v1(prior.field,given.value)
+                          AND public.stewardship_refresh_value_key_v1(prior.field,given.value)
                               IS NOT DISTINCT FROM
-                              public.stewardship_response_comparison_v1(prior.field,prior.submitted_value)
+                              public.stewardship_refresh_value_key_v1(prior.field,prior.submitted_value)
                       WHEN 'reviewer' THEN given.value IS NOT NULL AND EXISTS (
                           SELECT 1 FROM public.stewardship_proposal_review edit
                           JOIN public.stewardship_proposed_change edited ON edited.id=edit.proposal_id
@@ -4858,9 +4858,9 @@ BEGIN
                             AND ROW(edited.entity_kind,edited.entity_key,edited.field)
                                 =ROW(prior.entity_kind,prior.entity_key,prior.field)
                             AND edited_response.family_id=NEW.family_id
-                            AND public.stewardship_response_comparison_v1(prior.field,edit.admin_value)
+                            AND public.stewardship_refresh_value_key_v1(prior.field,edit.admin_value)
                                 IS NOT DISTINCT FROM
-                                public.stewardship_response_comparison_v1(prior.field,given.value))
+                                public.stewardship_refresh_value_key_v1(prior.field,given.value))
                       WHEN 'baseline' THEN given.value IS NULL
                           -- The home address has a baseline too (#3257).
                           OR (prior.entity_kind IN ('family','member') AND EXISTS (
@@ -4870,9 +4870,9 @@ BEGIN
                                 ELSE public.stewardship_response_field_source_v1(
                                   NEW.reviewed_source_id,NEW.family_id,prior.entity_key,prior.field) END AS source) b
                               WHERE b.source->'available'='true'::jsonb
-                                AND public.stewardship_response_comparison_v1(prior.field,given.value)
+                                AND public.stewardship_refresh_value_key_v1(prior.field,given.value)
                                     IS NOT DISTINCT FROM
-                                    public.stewardship_response_comparison_v1(prior.field,b.source->'value')))
+                                    public.stewardship_refresh_value_key_v1(prior.field,b.source->'value')))
                       ELSE false END) THEN
                 CONTINUE;
             END IF;
@@ -4897,8 +4897,8 @@ BEGIN
                   AND NOT EXISTS (SELECT 1 FROM public.stewardship_census_addition_resolution step
                       WHERE step.addition_id=addition.id AND step.action='withdrawn')
                   AND given.value IS NOT NULL
-                  AND public.stewardship_response_comparison_v1(prior.field,given.value)
-                      IS NOT DISTINCT FROM public.stewardship_response_comparison_v1(prior.field,addition.value)) THEN
+                  AND public.stewardship_refresh_value_key_v1(prior.field,given.value)
+                      IS NOT DISTINCT FROM public.stewardship_refresh_value_key_v1(prior.field,addition.value)) THEN
                 CONTINUE;
             END IF;
             -- Source removal is not withdrawal of independent terminal work.
@@ -5119,8 +5119,8 @@ BEGIN
             -- unchanged value (below). It is By hand, as the entry was.
             -- responses/proposals.py makes the same row.
             takes_back := source_field->'available'='true'::jsonb
-                AND public.stewardship_response_comparison_v1(NEW.field,expected_submitted)
-                    IS NOT DISTINCT FROM public.stewardship_response_comparison_v1(NEW.field,source_field->'value')
+                AND public.stewardship_refresh_value_key_v1(NEW.field,expected_submitted)
+                    IS NOT DISTINCT FROM public.stewardship_refresh_value_key_v1(NEW.field,source_field->'value')
                 AND EXISTS (SELECT 1 FROM public.stewardship_census_entry_taken_back_v1(
                     response.id,NEW.entity_kind,NEW.entity_key,NEW.field));
             IF takes_back THEN
@@ -5177,8 +5177,8 @@ BEGIN
                          AND CASE shown->>'shown'
                              WHEN 'baseline' THEN true
                              WHEN 'family' THEN given.value IS NOT NULL
-                                 AND public.stewardship_response_comparison_v1(NEW.field,given.value)
-                                     IS NOT DISTINCT FROM public.stewardship_response_comparison_v1(NEW.field,candidate.submitted_value)
+                                 AND public.stewardship_refresh_value_key_v1(NEW.field,given.value)
+                                     IS NOT DISTINCT FROM public.stewardship_refresh_value_key_v1(NEW.field,candidate.submitted_value)
                              WHEN 'reviewer' THEN given.value IS NOT NULL AND EXISTS (
                                  SELECT 1 FROM public.stewardship_proposal_review edit
                                  JOIN public.stewardship_proposed_change edited ON edited.id=edit.proposal_id
@@ -5188,8 +5188,8 @@ BEGIN
                                    AND ROW(edited.entity_kind,edited.entity_key,edited.field)
                                        =ROW(candidate.entity_kind,candidate.entity_key,candidate.field)
                                    AND edited_response.family_id=shown_census.family_id
-                                   AND public.stewardship_response_comparison_v1(NEW.field,edit.admin_value)
-                                       IS NOT DISTINCT FROM public.stewardship_response_comparison_v1(NEW.field,given.value))
+                                   AND public.stewardship_refresh_value_key_v1(NEW.field,edit.admin_value)
+                                       IS NOT DISTINCT FROM public.stewardship_refresh_value_key_v1(NEW.field,given.value))
                              ELSE false END)
                    OR candidate.id=(SELECT newest.id FROM (
                            SELECT kept.id, kept.execution
@@ -5212,8 +5212,8 @@ BEGIN
             -- or a new one, To review against the baseline at this submit.
             carries_intent := FOUND AND NOT response.reviewed_view
                 AND predecessor.execution NOT IN ('published','resolved_upstream','resolved_external','cancelled','superseded') AND (
-                public.stewardship_response_comparison_v1(NEW.field,NEW.submitted_value)
-                IS NOT DISTINCT FROM public.stewardship_response_comparison_v1(NEW.field,predecessor.submitted_value));
+                public.stewardship_refresh_value_key_v1(NEW.field,NEW.submitted_value)
+                IS NOT DISTINCT FROM public.stewardship_refresh_value_key_v1(NEW.field,predecessor.submitted_value));
             expected_baseline := source_field;
             IF carries_intent THEN
                 expected_baseline := jsonb_build_object('available',predecessor.baseline_available,'value',predecessor.baseline_value);
@@ -5241,9 +5241,9 @@ BEGIN
             IF expected_baseline IS DISTINCT FROM jsonb_build_object('available',NEW.baseline_available,'value',NEW.baseline_value) THEN
                 RAISE EXCEPTION 'Proposal baseline requires exact source or prior intent' USING ERRCODE='23514';
             END IF;
-            submitted_key := public.stewardship_response_comparison_v1(NEW.field,NEW.submitted_value);
-            baseline_key := public.stewardship_response_comparison_v1(NEW.field,NEW.baseline_value);
-            current_key := public.stewardship_response_comparison_v1(NEW.field,NEW.current_value);
+            submitted_key := public.stewardship_refresh_value_key_v1(NEW.field,NEW.submitted_value);
+            baseline_key := public.stewardship_refresh_value_key_v1(NEW.field,NEW.baseline_value);
+            current_key := public.stewardship_refresh_value_key_v1(NEW.field,NEW.current_value);
             IF ((NEW.current_available AND submitted_key IS NOT DISTINCT FROM current_key)
                 OR (NOT NEW.current_available AND submitted_key IS NULL)
                 OR (NEW.baseline_available AND submitted_key IS NOT DISTINCT FROM baseline_key))
@@ -5265,7 +5265,7 @@ BEGIN
                      AND addition.family_id=response.family_id
                      AND NOT EXISTS (SELECT 1 FROM public.stewardship_census_addition_resolution step
                          WHERE step.addition_id=addition.id AND step.action='withdrawn')
-                     AND public.stewardship_response_comparison_v1(NEW.field,addition.value)
+                     AND public.stewardship_refresh_value_key_v1(NEW.field,addition.value)
                          IS DISTINCT FROM submitted_key))
                -- And except an answer, or the lack of one, that takes back an
                -- entered one (above).
@@ -5615,8 +5615,8 @@ BEGIN
                                  AND CASE shown->>'shown'
                                      WHEN 'baseline' THEN true
                                      WHEN 'family' THEN given.value IS NOT NULL
-                                         AND public.stewardship_response_comparison_v1(OLD.field,given.value)
-                                             IS NOT DISTINCT FROM public.stewardship_response_comparison_v1(OLD.field,OLD.submitted_value)
+                                         AND public.stewardship_refresh_value_key_v1(OLD.field,given.value)
+                                             IS NOT DISTINCT FROM public.stewardship_refresh_value_key_v1(OLD.field,OLD.submitted_value)
                                      WHEN 'reviewer' THEN given.value IS NOT NULL AND EXISTS (
                                          SELECT 1 FROM public.stewardship_proposal_review edit
                                          JOIN public.stewardship_proposed_change edited ON edited.id=edit.proposal_id
@@ -5626,8 +5626,8 @@ BEGIN
                                            AND ROW(edited.entity_kind,edited.entity_key,edited.field)
                                                =ROW(OLD.entity_kind,OLD.entity_key,OLD.field)
                                            AND edited_response.family_id=shown_census.family_id
-                                           AND public.stewardship_response_comparison_v1(OLD.field,edit.admin_value)
-                                               IS NOT DISTINCT FROM public.stewardship_response_comparison_v1(OLD.field,given.value))
+                                           AND public.stewardship_refresh_value_key_v1(OLD.field,edit.admin_value)
+                                               IS NOT DISTINCT FROM public.stewardship_refresh_value_key_v1(OLD.field,given.value))
                                      ELSE false END)
                            -- A reviewed form (#1705) names each change it
                            -- showed, which a Family that left it as shown kept

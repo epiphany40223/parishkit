@@ -894,9 +894,7 @@ never the Family's.
 A move, a death, a death date and a New Member have a rule of their own
 ([Reports taken back after they were entered](#reports-taken-back-after-they-were-entered)):
 a form that takes one of these back sends no answer for it. Not covered: the
-mailing address has no ParishSoft value to equal. A Member field ParishSoft had no value for is covered, but the
-same blank sent again after a refresh has read the entered value is recorded
-as an ordinary removal To review, which replaces the first row. A value a
+mailing address has no ParishSoft value to equal. A value a
 refresh read is forgotten once a later refresh stores another one on the same
 change, or when the Member was gone at that refresh and the change was closed:
 an answer equal to a later value can then make a needless row. A withdrawal
@@ -1749,6 +1747,25 @@ check's guard (frozen file 0249, `stewardship_refresh_value_key_v1`) read it the
 same way. Before that, such a removal was called Entered incorrectly. Those
 checks are not rewritten: the next refresh finds the change Confirmed and
 records it, also when nothing changed in ParishSoft, and Staff need do nothing.
+
+**A removed value is one value everywhere.** Every other comparison of a census
+change reads it the same way
+([#3327](https://github.com/epiphany40223/parishkit/issues/3327)), by that one
+rule (`value_key` in `responses/comparison.py` and the SQL function it names, used
+since frozen file 0252 by both checks of a submit):
+
+- **The refresh.** Staff may clear the value in ParishSoft before they mark the
+  change. That is rule 1, not a Conflict: the change keeps its stage, and its row
+  says "ParishSoft already holds this value." Undoing a Confirmed removal does not
+  make it a Conflict either. Another value still does.
+- **The Family's form.** The blank field is not marked as changed or as awaiting
+  review, and leaving it blank is rule 1 of
+  [Family resubmission](#family-resubmission): the change and its decision stay.
+- **Before this.** Such a change became a Conflict. It leaves that state at the next
+  refresh, also when nothing changed in ParishSoft, with the decision it had in
+  force again. A Conflict because ParishSoft no longer holds an update is not one
+  of these, also when ParishSoft had no value before it: it waits for a review or
+  for another value.
 
 The value recorded at a census Entered by hand mark is the change's stored
 ParishSoft value, which the mark freezes (for a mark made before #1689 too;

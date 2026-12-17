@@ -167,12 +167,12 @@ WHERE s.family_id=%(family)s AND s.campaign_id=%(campaign)s
                         WHEN 'family' THEN ARRAY['family',p.field]
                         WHEN 'member' THEN ARRAY['members',p.entity_key,p.field]
                         ELSE ARRAY['proposed_members',p.entity_key] END) IS NOT NULL
-                AND stewardship_response_comparison_v1(p.field,
+                AND stewardship_refresh_value_key_v1(p.field,
                     c.answers #> CASE p.entity_kind
                         WHEN 'family' THEN ARRAY['family',p.field]
                         WHEN 'member' THEN ARRAY['members',p.entity_key,p.field]
                         ELSE ARRAY['proposed_members',p.entity_key] END)
-                  IS NOT DISTINCT FROM stewardship_response_comparison_v1(p.field,
+                  IS NOT DISTINCT FROM stewardship_refresh_value_key_v1(p.field,
                     CASE WHEN e->>'shown'='family' THEN p.submitted_value
                     ELSE (SELECT v.admin_value FROM stewardship_proposal_review v
                         WHERE v.id::text=e->>'decision') END))))

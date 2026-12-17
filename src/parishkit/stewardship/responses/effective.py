@@ -6,7 +6,7 @@ from parishkit.stewardship.campaigns.work_locks import require_work_order
 from parishkit.stewardship.pipeline import Shown
 
 from .census import FAMILY_FIELDS
-from .comparison import canonical_value
+from .comparison import value_key
 from .inputs import FieldInput
 from .member_census import MEMBER_FIELDS
 from .merge import EffectiveValue, KnownValue, PriorChange, merge_value
@@ -35,7 +35,7 @@ _ABSENT = object()
 def same_answer(kind, answer, proposal):
     """Whether ``answer`` is the proposal's own submitted answer, canonically."""
     submitted = proposal.submitted_value
-    return canonical_value(kind, answer) == canonical_value(kind, submitted)
+    return value_key(kind, answer) == value_key(kind, submitted)
 
 
 def _answer(submission, entity, key, field):

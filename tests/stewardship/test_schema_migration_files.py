@@ -788,6 +788,9 @@ FROZEN = {
     "0251_ignored_member_requests.sql": (
         "67eabc265ecaaeae95418f616fb2799a66f2e82dd68bfbc6d18221c19ed844a9"
     ),
+    "0252_removed_value_conflict.sql": (
+        "4425ef8c96e418d2d47b4676fee5bf0997160e13d0ece674c0c2988a175ea417"
+    ),
 }
 
 

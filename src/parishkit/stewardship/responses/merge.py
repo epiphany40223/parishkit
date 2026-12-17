@@ -10,7 +10,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from enum import StrEnum
 
-from .comparison import ValueKind, canonical_value
+from .comparison import ValueKind, value_key
 
 
 class MergeState(StrEnum):
@@ -64,6 +64,8 @@ def merge_value(
 ):
     """Apply the specified three-way merge in canonical, not display, values.
 
+    Values compare by ``value_key``, so a removed value is one value, whether it
+    is stored as a blank or as null (#3327).
     If a prior submission did not change this field, pass no PriorChange. The
     defensive equal-baseline branch also prevents an unchanged complete answer
     from becoming a Family proposal after a later upstream change. Unavailable
@@ -72,7 +74,7 @@ def merge_value(
     """
 
     def key(value):
-        return canonical_value(kind, value, dialing_region=dialing_region)
+        return value_key(kind, value, dialing_region=dialing_region)
 
     def result(value, state, *, changed=False, conflict=False):
         return EffectiveValue(deepcopy(value), state, changed, conflict)

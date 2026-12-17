@@ -7,7 +7,7 @@ from parishkit.stewardship.campaigns.work_locks import require_work_order
 from .accepted_base import has_active_base
 from .capabilities import Handling, proposal_handling
 from .census import HOUSEHOLD_FIELDS
-from .comparison import ValueKind, canonical_value
+from .comparison import ValueKind, value_key
 from .effective import (
     CLOSED_EXECUTIONS,
     ENTERED_EXECUTIONS,
@@ -92,9 +92,9 @@ def derive_proposals(submission, validated):
             if field.entity == "proposed_member"
             else submission.answers["members"][str(field.identity)][field.field]
         )
-        key = canonical_value(field.kind, submitted)
+        key = value_key(field.kind, submitted)
         current_key = (
-            canonical_value(field.kind, field.source.value)
+            value_key(field.kind, field.source.value)
             if field.source.available
             else None
         )
@@ -114,12 +114,12 @@ def derive_proposals(submission, validated):
             old is not None
             and field.field not in TERMINAL_FIELDS
             and old.execution in ENTERED_EXECUTIONS
-            and canonical_value(field.kind, old.submitted_value) == key
+            and value_key(field.kind, old.submitted_value) == key
         )
         same_intent = (
             old is not None
             and old.execution not in CLOSED_EXECUTIONS
-            and canonical_value(field.kind, old.submitted_value) == key
+            and value_key(field.kind, old.submitted_value) == key
         )
         taken_back = identity in taken
         if (not unchanged or (taken_back and not same_intent)) and not entered:
@@ -224,7 +224,7 @@ def _replacement(old, new, held, kind, key):
     """
     if old is None or old.execution in CLOSED_EXECUTIONS:
         return None
-    if new is None and held and canonical_value(kind, old.submitted_value) == key:
+    if new is None and held and value_key(kind, old.submitted_value) == key:
         return None
     return "superseded" if new else "cancelled"
 
@@ -367,9 +367,9 @@ def _derive_reviewed(submission, validated):
             ):
                 continue
             old = shown
-        key = canonical_value(field.kind, submitted)
+        key = value_key(field.kind, submitted)
         current_key = (
-            canonical_value(field.kind, field.source.value)
+            value_key(field.kind, field.source.value)
             if field.source.available
             else None
         )
