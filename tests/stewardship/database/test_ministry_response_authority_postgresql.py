@@ -6,13 +6,12 @@ from uuid import UUID, uuid4
 
 import pytest
 from django.db import IntegrityError, transaction
-from django.db.models import F, QuerySet
+from django.db.models import F
 
 from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.responses import submission
 from parishkit.stewardship.responses.models import ProposedChange, Submission
-from parishkit.stewardship.source.models import SourceSnapshotPin
 from parishkit.stewardship.workflows.models import MinistryRequest
 
 from ..census_factory import member
@@ -140,57 +139,6 @@ def test_sql_revalidates_complete_ministry_aggregate(
     assert Submission.objects.get().pk == accepted.submission.pk
 
 
-def test_missing_derived_ministry_work_rolls_back_every_final_effect(
-    response_service, monkeypatch
-):
-    """A forgotten derivation owner cannot commit answers without follow-up work."""
-    harness = response_service
-    form = start(harness)
-    answers = answers_for(form)
-    answers["ministries"]["members"]["3"]["join"] = [9]
-    monkeypatch.setattr(submission, "derive_ministry_requests", lambda *args: [])
-    with web_login(), pytest.raises(IntegrityError), transaction.atomic():
-        submission.submit_family(
-            harness.request,
-            harness.service,
-            baseline_id=UUID(form["baseline"]),
-            payload=answers,
-        )
-    assert not Submission.objects.exists() and not MinistryRequest.objects.exists()
-    assert not SourceSnapshotPin.objects.filter(parent_kind="submission").exists()
-
-
-@pytest.mark.usefixtures("earlier_rule")
-def test_omitted_supersession_cannot_leave_duplicate_actionable_history(
-    response_service, monkeypatch
-):
-    """Deferred completeness checks catch an interrupted derived update sequence."""
-    harness = response_service
-    form = start(harness)
-    answers = answers_for(form)
-    answers["ministries"]["members"]["3"]["join"] = [9]
-    respond(harness, form, answers)
-    form = revisit(harness)
-    real = QuerySet.update
-
-    def omit_request_update(query, **kwargs):
-        """Only suppress the predecessor update; keep actual insert/commit guards."""
-        if query.model is MinistryRequest:
-            return 0
-        return real(query, **kwargs)
-
-    monkeypatch.setattr(QuerySet, "update", omit_request_update)
-    with web_login(), pytest.raises(IntegrityError), transaction.atomic():
-        submission.submit_family(
-            harness.request,
-            harness.service,
-            baseline_id=UUID(form["baseline"]),
-            payload=answers_for(form),
-        )
-    assert Submission.objects.count() == 1
-    assert MinistryRequest.objects.get().state == "new"
-
-
 def test_web_cannot_cancel_outside_new_final_submission(response_service):
     """Knowing a request UUID and taking common locks do not confer workflow rights."""
     harness = response_service
@@ -207,11 +155,11 @@ def test_web_cannot_cancel_outside_new_final_submission(response_service):
     assert row.state == "new"
 
 
-@pytest.mark.parametrize("fault", ["resolved", "ministry_only", "gap_withdrawal"])
-def test_sql_independently_enforces_proposed_member_cancellation_scope(
-    response_service, monkeypatch, fault
-):
-    """Faulty derivation cannot discard unseen intent or omit an explicit removal."""
+@pytest.mark.parametrize("gap", ["entered", "census off", "census back on"])
+def test_only_a_form_with_the_new_member_can_remove_them(response_service, gap):
+    """A response without a New Member ends their request only if its form showed
+    them: not once Staff entered them, nor while the census is not asked. After such
+    a gap the form shows them again."""
     harness = response_service
     form = start(harness)
     identifier = str(uuid4())
@@ -219,54 +167,29 @@ def test_sql_independently_enforces_proposed_member_cancellation_scope(
     answers["proposed_members"][identifier] = member()
     answers["ministries"]["proposed_members"][identifier] = {"join": [9]}
     respond(harness, form, answers)
-    row = MinistryRequest.objects.get()
-    if fault == "resolved":
+    if gap == "entered":
         with work_transaction():
             ProposedChange.objects.filter(field="new_member").update(
                 execution="resolved_external", version=F("version") + 1
             )
     else:
         configure(harness, census=False)
-        if fault == "gap_withdrawal":
-            form = revisit(harness)
-            respond(harness, form, answers_for(form))
-            configure(harness)
-    form = revisit(harness)
-    answers = answers_for(form)
-    answers["proposed_members"] = {}
-    answers["ministries"]["proposed_members"] = {}
-    before = Submission.objects.count()
-
-    def faulty_derivation(*args):
-        """Bypass only Python scope selection, preserving actual SQL authority."""
-        if fault != "gap_withdrawal":
-            MinistryRequest.objects.filter(pk=row.pk).update(
-                state="cancelled", version=F("version") + 1
-            )
-        # For a real removal after a module gap, suppress the required update;
-        # the deferred guard must still discover the census anchor at commit.
-        return []
-
-    with monkeypatch.context() as patch:
-        patch.setattr(submission, "derive_ministry_requests", faulty_derivation)
-        with web_login(), pytest.raises(IntegrityError), transaction.atomic():
-            submission.submit_family(
-                harness.request,
-                harness.service,
-                baseline_id=UUID(form["baseline"]),
-                payload=answers,
-            )
-    assert Submission.objects.count() == before
-    row.refresh_from_db()
-    assert row.state == "new"
-    # Failed final effects roll back, leaving the genuine form usable. Repeating
-    # the correct response also proves resolved/unpresented work stays intact.
+    if gap == "census back on":
+        form = revisit(harness)
+        respond(harness, form, answers_for(form))
+        configure(harness)
     with web_login():
+        form = revisit(harness)
+        answers = answers_for(form)
+        back = {identifier: {"join": [9]}} if gap == "census back on" else {}
+        assert answers["ministries"]["proposed_members"] == back
+        answers["proposed_members"] = {}
+        answers["ministries"]["proposed_members"] = {}
         respond(harness, form, answers)
         form = revisit(harness)
         respond(harness, form, answers_for(form))
-    row.refresh_from_db()
-    assert row.state == ("cancelled" if fault == "gap_withdrawal" else "new")
+    row = MinistryRequest.objects.get()
+    assert row.state == ("cancelled" if gap == "census back on" else "new")
 
 
 def test_worker_cannot_manufacture_roster_resolution_without_source_fence(

@@ -417,6 +417,23 @@ def test_a_new_member_taken_back_is_named_as_it_was_entered():
         assert not shown["already_held"] and not shown["now_in_question"]
 
 
+def test_ignoring_a_new_member_leaves_their_ministry_requests():
+    """The dialog says so, as Staff decide those on another page (#3307)."""
+    person = {"first_name": "Anne", "last_name": "Example"}
+    shown = report(
+        "new_member",
+        entity_kind="proposed_member",
+        member_status=None,
+        taken_change=None,
+        taken_value=None,
+        submitted_value=person,
+    )
+    assert shown["ignore_note"] == (
+        "Any Ministry requests from this person stay as they are. To drop them,"
+        " ignore them in Ministry requests."
+    )
+
+
 def test_an_ordinary_report_says_nothing_new():
     """A death date ParishSoft has keeps its row as it was."""
     reported = report(

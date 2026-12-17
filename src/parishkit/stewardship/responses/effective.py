@@ -90,9 +90,9 @@ def proposal_index(submission):
     an older actionable predecessor can never reappear. Ordinary census and
     proposed-Member values belong to the last census-bearing response; an
     intervening Ministry-only response cannot withdraw unpresented census work.
-    But a field's newest ordinary change is in force while it is open, whichever
-    response it is on (``_kept``; review pipeline spec, "One open change for each
-    field").
+    But a field's newest ordinary change, and a New Member's, is in force while
+    it is open, whichever response it is on (``_kept``; review pipeline spec,
+    "One open change for each field").
     """
     require_work_order()
     if submission is None:
@@ -155,20 +155,21 @@ def _answers(census, row):
 
 
 def _kept(census):
-    """Ordinary changes from before ``census`` that are still in force after it.
+    """Changes from before ``census`` that are still in force after it: ordinary
+    ones, and New Members.
 
     Each is its field's newest, on an earlier response:
 
-    - an open one, whatever ``census`` says (#3295; review pipeline spec, "One
-      open change for each field"). The census guard (frozen file 0249) finds
-      the same one;
+    - an open one, whatever ``census`` says (#3295, and #3315 for a New Member;
+      review pipeline spec, "One open change for each field"). The census guard
+      (frozen files 0249 and 0250) finds the same one;
     - one already Entered by hand or written to ParishSoft, only while
       ``census`` still gives its answer (#1683). A different answer since then
       made a row of its own (newer), and one set back to ParishSoft's value
       made none, which this check tells apart.
 
     Terminal requests are found by ``proposal_index``'s own preserved query;
-    a New Member once entered is no longer presented.
+    a New Member who stays entered is no longer presented.
     """
     if census is None:
         return {}
@@ -179,14 +180,15 @@ def _kept(census):
             submission__mode=census.mode,
             submission__rehearsal_epoch_id=census.rehearsal_epoch_id,
             submission__family_version__lt=census.family_version,
-            entity_kind__in=["family", "member"],
+            entity_kind__in=["family", "member", "proposed_member"],
         )
         .order_by("entity_kind", "entity_key", "field", "-submission__family_version")
         .distinct("entity_kind", "entity_key", "field")
     )
     found = {}
     for row in newest:
-        if (row.entity_kind, row.field) not in ORDINARY_KINDS:
+        ordinary = (row.entity_kind, row.field) in ORDINARY_KINDS
+        if not ordinary and row.entity_kind != "proposed_member":
             continue
         if row.execution not in CLOSED_EXECUTIONS or (
             row.execution in ENTERED_EXECUTIONS and answered_by(census, row)

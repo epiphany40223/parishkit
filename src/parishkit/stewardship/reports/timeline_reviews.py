@@ -253,9 +253,8 @@ WITH subs AS (
     -- What each response asked for (#2023): a census change it did not
     -- just carry over, and a Ministry join or leave that is neither the
     -- parish's own nor a same-intent successor of one still in progress.
-    -- A reviewed form's request chosen again over a decided one (Ignored,
-    -- or edited into another Ministry) supersedes it with the same action
-    -- (``ministry_requests._derive_reviewed``, rule 2): the Family asked
+    -- A reviewed form's request chosen again over an Ignored one supersedes it
+    -- with the same action (``ministry_rule``, rule 3): the Family asked
     -- again, so it is listed. A request's latest revision says whether it
     -- was decided; one with none was never decided.
     UNION ALL

@@ -204,13 +204,12 @@ def form_presentation(form):
     )
     ministries = ministry_presentation(
         form.inputs.ministries,
-        prior,
+        entries_of(reviewed, MINISTRY),
         terminal_members=frozenset(row["id"] for row in members if row["request"]),
         proposed_members=frozenset(row["id"] for row in proposed),
         unavailable_members=composition.terminal_members
         if composition
         else frozenset(),
-        shown=entries_of(reviewed, MINISTRY) if reviewed is not None else None,
     )
     member_count = (
         sum(not member["request"] for member in members) + len(proposed)

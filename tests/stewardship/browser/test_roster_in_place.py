@@ -29,7 +29,7 @@ from .waits import available, has_attribute, has_text, hidden, visible
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "webkit"], indirect=True
 )
-ACCEPTED, DECEASED, REPLACED = ENTRY_IDS
+ACCEPTED, DECEASED, EDITED = ENTRY_IDS
 
 
 def row(page, request_id):
@@ -68,17 +68,23 @@ def test_to_enter_by_hand_lists_the_roster_rows(
     page, component_origin, axe_source, width
 ):
     """At To enter by hand an accepted request offers Back to review and
-    Entered by hand; a Member no longer in ParishSoft's, and one a later
-    response replaced (which says so), offer Entered by hand alone; the bulk
-    bar offers Entered by hand. No WCAG violation and no sideways scroll at a
-    phone or a desktop width."""
+    Entered by hand; a Member no longer in ParishSoft's offers Entered by hand
+    alone; the bulk bar offers Entered by hand. Two requests of a Member about
+    one Ministry have buttons of their own names (#3325). No WCAG violation and
+    no sideways scroll at a phone or a desktop width."""
     page.set_viewport_size({"width": width, "height": 900})
     page.goto(component_origin + ENTRY)
     assert page.get_by_label("Stage").input_value() == "to_enter_by_hand"
     assert actions(page, ACCEPTED) == ["back_to_review", "entered_by_hand"]
     assert actions(page, DECEASED) == ["entered_by_hand"]
-    assert actions(page, REPLACED) == ["entered_by_hand"]
-    assert "Replaced by a later response" in row(page, REPLACED).inner_text()
+    assert actions(page, EDITED) == ["back_to_review", "entered_by_hand"]
+    for request_id, asks in (
+        (ACCEPTED, "join"),
+        (EDITED, "edited into Another Ministry"),
+    ):
+        name = f"Accepted <Member> — Example <Ministry> ({asks})"
+        button = row(page, request_id).get_by_role("button", name=name)
+        visible(button.first)
     bar = page.locator(".bulk-bar")
     assert "Entered by hand" in [
         node.inner_text() for node in bar.locator("[data-bulk-action]").all()
@@ -102,7 +108,7 @@ def test_entered_by_hand_asks_with_no_note_and_records_in_place(page, component_
     row(page, ACCEPTED).locator("[data-row-action=entered_by_hand]").click()
     has_text(
         dialog.locator("h2"),
-        "Mark Accepted <Member> — Example <Ministry> entered by hand?",
+        "Mark Accepted <Member> — Example <Ministry> (join) entered by hand?",
     )
     hidden(dialog.locator("[data-note-field]"))
     record = dialog.get_by_role("button", name="Record")
@@ -117,14 +123,14 @@ def test_entered_by_hand_asks_with_no_note_and_records_in_place(page, component_
 
 
 def test_bulk_entered_by_hand_asks_with_no_note(page, component_origin):
-    """The bulk bar's Entered by hand covers ticked roster rows of either
-    kind, asks naming the count with no note, and records in place."""
+    """The bulk bar's Entered by hand covers the ticked rows, asks naming the
+    count with no note, and records in place."""
     page.goto(component_origin + ENTRY)
     page.evaluate(MARK)
     sent = posts_to(page, component_origin, ENTRY_BULKED)
     button = page.locator(".bulk-bar").get_by_role("button", name="Entered by hand")
     row(page, ACCEPTED).locator("input[data-select-row]").check()
-    row(page, REPLACED).locator("input[data-select-row]").check()
+    row(page, EDITED).locator("input[data-select-row]").check()
     available(button)
     button.click()
     dialog = page.locator("#requests-bulk-dialog")
@@ -134,7 +140,7 @@ def test_bulk_entered_by_hand_asks_with_no_note(page, component_origin):
     has_text(page.locator("#requests-notice"), ENTRY_BULK_NOTICE)
     body = sent[-1]
     assert "bulk=entered_by_hand" in body and "bulk_note=" in body
-    assert f"item={ACCEPTED}" in body and f"item={REPLACED}" in body
+    assert f"item={ACCEPTED}" in body and f"item={EDITED}" in body
     assert page.evaluate(MARKED) == "kept"
 
 

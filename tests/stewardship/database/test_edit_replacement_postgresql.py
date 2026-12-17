@@ -21,7 +21,7 @@ import re
 import pytest
 from django.db import DatabaseError, connection, transaction
 
-from parishkit.stewardship.responses import baselines
+from parishkit.stewardship.responses import baselines, validation
 from parishkit.stewardship.responses.models import Submission
 
 from .earlier_guards import definition_before
@@ -44,6 +44,12 @@ def latest():
     return Submission.objects.order_by("-family_version").first()
 
 
+def earlier_forms(monkeypatch):
+    """As the ``earlier_rule`` fixture (``response_builders``), from here on."""
+    monkeypatch.setattr(baselines, "_shown", lambda *args: (False, None))
+    monkeypatch.setattr(validation, "outdated", lambda baseline: False)
+
+
 def shown_edit(harness, monkeypatch):
     """The fixture's first name change, Edited to "Edited" by a reviewer,
     then left as shown on a reviewed form (no new row); every later form is
@@ -59,8 +65,7 @@ def shown_edit(harness, monkeypatch):
         "Edited",
         "approved",
     )
-    # As the earlier_rule fixture (response_builders), from here on.
-    monkeypatch.setattr(baselines, "_shown", lambda *args: (False, None))
+    earlier_forms(monkeypatch)
     return harness, kept
 
 
@@ -143,7 +148,7 @@ def test_an_ignored_change_stays_ignored(response_service, monkeypatch):
     assert latest().reviewed_view
     (kept,) = rows_for("first_name")
     assert (kept.pk, kept.decision) == (change.pk, "ignored")
-    monkeypatch.setattr(baselines, "_shown", lambda *args: (False, None))
+    earlier_forms(monkeypatch)
     again(harness)
     old, new = rows_for("first_name")
     assert (old.pk, old.superseded_by_id) == (kept.pk, new.pk)

@@ -456,6 +456,7 @@ def test_the_death_is_then_ignored(response_service):
     assert len(home.changes(MOVED)) == 2
 
 
+@pytest.mark.usefixtures("earlier_submits")
 def test_an_earlier_rules_form_withdraws_the_move_too(response_service):
     """A form drawn before the reviewed form gives the same."""
     home = Household(response_service).begin()
@@ -996,6 +997,7 @@ def test_sql_admits_only_a_real_one(
     assert ProposedChange.objects.count() == count
 
 
+@pytest.mark.usefixtures("earlier_submits")
 def test_a_form_drawn_by_the_earlier_rule(response_service):
     """Such a form did not show an entered report, so leaving it out says
     nothing; a change that took one back stays as it is."""

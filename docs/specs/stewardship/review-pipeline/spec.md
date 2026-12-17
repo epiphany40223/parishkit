@@ -459,9 +459,11 @@ that #1705 builds.
 
 ### Resubmission before the reviewed form
 
-This is the rule until the release with #1705's last slice deploys, and
-afterwards for a form drawn before that release and submitted after it
-([reviewed form concurrency](#reviewed-form-concurrency)). The form shows
+This was the rule until the release with #1705's last slice, and afterwards for
+a form drawn before that release and submitted after it. Since
+[#3307](https://github.com/epiphany40223/parishkit/issues/3307) such a form gets a
+fresh one instead ([reviewed form concurrency](#reviewed-form-concurrency)), so
+this rule now only explains the responses stored under it. The form shows
 the Family its own last answers over the baseline, exactly as the
 [Effective-value merge](../data/spec.md#effective-value-merge) does today, so
 nothing a Family sees changes. When the Family submits again, each item is
@@ -607,6 +609,12 @@ state at submit. The rules apply in order:
    Ministry no longer offered): the item is left as it is, as before the
    reviewed form.
 
+For the Ministry stream,
+[Ministry requests at a submit](#ministry-requests-at-a-submit) says exactly what
+happens to each request, and it wins over these rules. One difference: where the
+Family asks again for the Ministry that Staff edited, the edited request stays
+accepted beside the new one (rule 2 would reopen it).
+
 The financial stream keeps its own placement of rules 3 and 4 for a pledge
 ParishSoft already holds at the submit
 ([#1753](https://github.com/epiphany40223/parishkit/issues/1753)): rule 1
@@ -629,9 +637,7 @@ so a field never has two
 ([#3295](https://github.com/epiphany40223/parishkit/issues/3295)). The rule
 matters when Staff send a change back to review after a later response. It is
 then open again on an earlier response, and Census changes and the Family hub
-list it at once. (A New Member is not covered yet:
-[#3315](https://github.com/epiphany40223/parishkit/issues/3315).) What the
-Family's form shows depends on its last response:
+list it at once. What the Family's form shows depends on its last response:
 
 - **It gave no answer for the field**: it said that the Member moved or died, or
   ParishSoft did not list them. The form shows the change's value again, also
@@ -660,8 +666,15 @@ Family's last response gave the change's own answer (the change was Confirmed, s
 the form showed ParishSoft's value), leaving the form withdraws it, and it moves
 to History with no note.
 
-`effective.proposal_index` and the census guard (frozen file 0249) find the
-change by the same rule: the field's newest, while it is open. The database does
+The same holds for a New Member
+([#3315](https://github.com/epiphany40223/parishkit/issues/3315)). Staff
+enter them, the Family submits again, and Staff undo the mark: the next form
+shows the person again. A form that did not show a New Member says nothing of
+them, so its submit leaves them as they are. Only a Family that removes a New
+Member its form showed withdraws them.
+
+`effective.proposal_index` and the census guard (frozen files 0249 and 0250) find
+the change by the same rule: the field's newest, while it is open. The database does
 not refuse a response that leaves two open changes, because a fault here must
 not cost a Family its answers. What was left open before this rule, under a newer
 change of the same field, stays until Staff ignore it: the Family's next answer
@@ -672,6 +685,88 @@ Staff member using Open form) and when. The same holds under
 [the rule before the reviewed form](#resubmission-before-the-reviewed-form):
 a decision recorded while the Family had the form open is kept for an
 unchanged item by its rule 1.
+
+### Ministry requests at a submit
+
+A submit changes only what the Family changed on the form it saw
+([#3307](https://github.com/epiphany40223/parishkit/issues/3307)). For each
+person:
+
+1. **Left as shown:** nothing happens, whatever Staff did meanwhile. A submit
+   with no change changes nothing. While "cannot participate" is checked, the page
+   sends a leave for each current Ministry. Left checked, it asks nothing again: a
+   leave the last response gave too, and Staff ignored or edited since, stays as
+   they left it. A Ministry ParishSoft lists since gets its request to leave. It
+   still joins none, so a request to join that the form shows again (Staff undid an
+   Ignore) is withdrawn. Unchecking it unticks the leaves the form shows.
+2. **Unticked:** every request the form showed as that choice is withdrawn. Two
+   stay until Staff or a refresh settle them: one the parish added, and one
+   Entered in ParishSoft. Their rows say "Family unticked" or "Family chose to
+   continue".
+3. **Newly ticked:** a new request To review, unless one for that Ministry
+   already stands. It takes the place of a request Staff had ignored, but not of
+   an Ignored one the parish added, which stays in History. Asking to leave a
+   Ministry also ends an older request to join it, and the other way round.
+4. **One request never answers for two ticked Ministries.** Staff edit a request
+   for Food pantry into Ushers while the Family, on its open form, also ticks
+   Ushers. The edited request is then the one for Ushers, and Food pantry, still
+   ticked, gets a request of its own.
+5. **Not on the form, not touched:** a request that the form did not show stays as
+   it is. That is one whose Ministry the campaign no longer offers, one
+   ParishSoft already holds, and any request of a person the form left out, such
+   as a New Member Staff had ignored or entered.
+6. **Person taken off:** removing a New Member the form showed withdraws all their
+   open and accepted requests, also when Staff have entered the person since
+   ([#3310](https://github.com/epiphany40223/parishkit/issues/3310)). A
+   Member said to have moved or died loses only open ones.
+
+An open or accepted request counts until somebody closes it: the Family by these
+rules, Staff by Ignore, or a refresh by Confirmed. A newer request for the same
+Ministry does not hide it from the form. Every request **stands** in Ministry
+requests, By Ministry, the Family hub and the leaders' lists, also once it is
+Ignored or Confirmed, until the Family withdraws or replaces it
+([#3325](https://github.com/epiphany40223/parishkit/issues/3325)). The one
+exception is an Ignored request the parish added, which gives way to the Family's
+own.
+
+Ignore on a New Member leaves that person's requests where they are, for Staff to
+ignore too, and its dialog says so. If Staff undo that Ignore, nothing is lost.
+
+The form shows each choice once, however many requests it is for
+([#3312](https://github.com/epiphany40223/parishkit/issues/3312)). Each of
+those requests is recorded ([shown items](#shown-items)), so leaving the choice
+leaves them all, and unticking it withdraws them all.
+
+**Examples.** Staff edit Food pantry into Ushers and accept it.
+
+- The Family leaves Ushers ticked: nothing changes.
+- It also ticks Food pantry: Ushers stays accepted, and Food pantry is a new
+  request To review. If Staff later undo the Edit, two requests for Food pantry
+  show, and they ignore one.
+- It unticks Ushers: the request is withdrawn, also when the campaign no longer
+  offers Food pantry.
+- ParishSoft now lists the Member in Food pantry, and the Family asks to leave it:
+  that is a new request, and Ushers stays.
+
+**One owner.** `responses/ministry_rule.py` holds the rule, a pure function for one
+person, and `responses/ministry_requests.py` applies it. The database protects the
+rows and judges nothing the rule decided (frozen file 0250): requests are never
+deleted; only the Family's own response, while it is being stored, ends its
+requests, in the same campaign, mode and rehearsal; who asked for what never
+changes; a new request is in the answers and starts To review; a successor is for
+the same person and Ministry; and a decided request the parish added, an Entered
+one and a Confirmed one are never ended. Until then a check in the database judged
+the answers a second time, and a Family lost its whole response wherever the two
+differed. The application now makes that check after it applies the rule, and logs a
+fault instead of refusing.
+
+**Proof.** `tests/stewardship/ministry_submit_model.py` searches every sequence of
+steps a person's requests can take, to a depth, and every combination of a few
+requests, with that same function. It judges each submit by the promises above,
+from what the form showed and the Family sent. CI runs its quick search and replays
+the issues' cases and random sequences over the real form in PostgreSQL, where the
+rows must be the model's after every step. Run the full search by hand after any
+change to the rule; the file says how.
 
 ### Taken back after it was entered
 
@@ -872,10 +967,7 @@ the change that took a move back, and Staff then ignore the death, no change ask
 them to undo the move; only the line on the entered move says that the Family
 withdrew it. The same is so when Staff marked that change entered and undid the
 mark before the death, and the Family then takes the death back: only the death
-comes back. Help tells Staff to check the Member in both cases. The Ministry
-requests of a New Member taken back stay To review with no note, and the
-Family's form no longer shows them: Help tells Staff to ignore them
-([#3310](https://github.com/epiphany40223/parishkit/issues/3310)).
+comes back. Help tells Staff to check the Member in both cases.
 
 Rejected: one change for the whole Member, because Staff enter and mark the death
 and its date separately; and a note when a death follows an entered move, because
@@ -1004,16 +1096,12 @@ stream, as the table above says. Notes on the table:
   for a zero pledge; the shown value is compared in that cleared form.
 - **A Ministry request edited into another Ministry** draws the request's
   action on the carried-forward Ministry, and that choice maps back to the
-  request, whose identity is the Family's own Ministry. Leaving it as shown
-  is rule 1. Selecting the Family's original Ministry while the edited
-  request is in force is rule 2 on that same request: it reopens To review
-  with the Family's Ministry, so no second request is made. If the
-  carried-forward Ministry stays selected as well, that selection is then a
-  request of its own (rule 4), since the reopened request no longer carries
-  it. If the roster makes the edited request impossible to draw (a leave of
-  a Ministry the Member is not in, a join of one the Member is already in),
-  the form shows the roster state, records no shown item for it, and it is
-  not presented (rule 5).
+  request. Leaving it as shown is rule 1. Selecting the Family's original
+  Ministry as well makes a new request for it, and the edited one stays
+  ([Ministry requests at a submit](#ministry-requests-at-a-submit)). If the
+  roster makes the edited request impossible to draw (a leave of a Ministry the
+  Member is not in, a join of one the Member is already in), the form shows the
+  roster state, records no shown item for it, and it is not presented (rule 5).
 - **A Ministry join or leave added by the parish** is shown as any join
   (selected and listed under "Joining:") or leave ("Stop participating in
   this ministry" selected), with the same marker. Undoing it on the form
@@ -1026,7 +1114,9 @@ stream, as the table above says. Notes on the table:
   same way and is not withdrawn by an untick either, and one Staff ignored
   is shown as the roster has it, so the Family choosing it again makes a
   new request of its own, To review, which the lists show in its place;
-  the Ignored one is not replaced and is listed under History
+  the Ignored one is not replaced and is listed under History. If Staff undid
+  that Ignore while the form was open, the parish's request stands for the
+  choice, and no second one is made
   ([#2173](https://github.com/epiphany40223/parishkit/issues/2173)).
 - **A moved, deceased or death-date request already entered** (Entered by
   hand or Updated in ParishSoft, not yet Confirmed) is presented in its
@@ -1104,7 +1194,9 @@ When a form is drawn as the reviewed form, the form's
 - `shown_items`: one entry per census, Ministry or pledge item in force for
   the Family, the pledge always included, Confirmed or not; a census or
   Ministry item that is Confirmed, withdrawn or replaced has none, since
-  the form shows the plain baseline for it. Each entry holds the stream,
+  the form shows the plain baseline for it. A Ministry request has one only if
+  the form draws it, so an Ignored one has none, nor has any request of a person
+  the form lacks. Each entry holds the stream,
   the item's identity, the stream's item version (the one the
   [worklist's concurrency check](#concurrency) already uses), the immutable
   decision row in force (or none), and which value was shown (the Family's
@@ -1127,18 +1219,15 @@ is additive (`reviewed_view` not null, false by default; `shown_items`
 nullable) and changes no existing row, so every existing baseline and
 Submission reads as not drawn as the reviewed form.
 
-The submit then applies the resubmission rule for the form's own
-`reviewed_view`: a live form with it false (one drawn before the release
-with #1705's last slice) is judged by
-[the rule before the reviewed form](#resubmission-before-the-reviewed-form),
-and one with it true by [the reviewed rule](#family-resubmission). For
-each item under the reviewed rule:
+The submit then applies [the reviewed rule](#family-resubmission). A form with
+`reviewed_view` false did not record what it showed, so its submit gets a fresh
+form to review ([Reviewed form concurrency](#reviewed-form-concurrency)). For
+each item:
 
-- census and Ministry make no new row for an unchanged item, as the
-  entered-census and "Family asked again" cases of the earlier rule
-  already do; each stream's database completeness check admits that
-  absence only when the response's answer equals the shown value by the
-  stream's canonical comparison;
+- census and Ministry make no new row for an unchanged item; the census
+  completeness check in the database admits that absence only when the
+  response's answer equals the shown value by the stream's canonical
+  comparison;
 - the pledge stage's selection treats a later response as unchanged, in
   every stage (Confirmed included), when its `shown_items` entry says the
   pledge was shown and its answer equals the shown value (an edited pledge
@@ -1153,14 +1242,14 @@ each item under the reviewed rule:
 
 - **A decision while the form is open** is kept for an item the Family did
   not change (rule 1) and replaced for one it did (rule 2). The submit
-  never refuses for it.
+  never refuses for it, nor for a decision undone while the form is open.
 - **A refresh while the form is open** that changes a relevant ParishSoft
   value (including one that Confirms an item or finds a Conflict) is
   today's stale-form review: the tab fetches a fresh form, keeps its
   unsaved edits, and asks about competing values
   ([submission concurrency](../data/spec.md#submission-concurrency)). The
   tab tracks its edits against the shown values it was drawn with. The
-  fresh baseline keeps the old one's `reviewed_view` and carries over the
+  fresh baseline carries over the
   old shown item of every item whose relevant ParishSoft inputs did not
   change, so an untouched field keeps the value the Family saw, even if a
   decision was recorded meanwhile (rule 1 then keeps the newer decision).
@@ -1174,18 +1263,15 @@ each item under the reviewed rule:
   field. One Entered by hand meanwhile changes nothing.
 - **Another session's submission** advances the Family's effective version
   and is refused for review, as today.
-- **A form open across the deploy** of #1705's last slice is never refused
-  for it: its baseline reference keeps today's dependency projection with
-  `reviewed_view` false, so it is judged by
+- **A form drawn before the reviewed form** (`reviewed_view` false) is a
+  stale-form review too: the tab takes a fresh form and keeps its unsaved edits
+  ([#3307](https://github.com/epiphany40223/parishkit/issues/3307)). Until then
+  it was judged by
   [the rule before the reviewed form](#resubmission-before-the-reviewed-form),
-  and the Family's next sign-in draws a reviewed form. A stale-form review
-  after the deploy fetches a fresh baseline that keeps the old one's
-  `reviewed_view`, as above, and the fresh form is drawn by the same rule:
-  with `reviewed_view` false, today's merge (the Family's own answers) and
-  no shown items. Otherwise the tab would show
-  reviewed values that the earlier rule compares with the Family's previous
-  answer, and an edited value sent back as shown would reopen. The deploy
-  changes no stored answer or decision.
+  which its stored responses still follow.
+- **A form open across the deploy of one rule for Ministry requests** (#3307) has
+  entries of the same shape and is judged by that rule. Its entries of Ignored
+  requests, and of people it lacked, show nothing.
 
 #### Privacy and wording
 
@@ -1381,43 +1467,28 @@ derivation), where the design leaves a choice:
   census entry shown as the baseline reads the baseline from the form's own
   snapshot. Census and Ministry rule 1 make no row; the next form finds the
   change kept on its earlier response through the response's shown items
-  (`effective.proposal_index`; a Ministry request is already the newest for
-  its identity).
+  (`effective.proposal_index`), and every Ministry request nobody has closed
+  (`reviewed.standing_requests`).
 - **Refresh while open.** The fresh form keeps the earlier entry of each
   item whose relevant inputs did not change (a census field's ParishSoft
   value, a Member's roster and the offered Ministries, the pledge's
   financial inputs), and only while the Family's response it answers is
-  still the latest; otherwise it takes fresh entries. A form drawn before
-  the release keeps the earlier rule on a refresh only while it answers the
-  same response; after another session's response it is drawn as the
-  reviewed form.
-- **Ministry withdrawal and replacement.** A decided request the Family
-  replaced or withdrew keeps no outcome or Edit on its row, as the table
-  requires (its revisions keep the decision's history). One Staff ticked
-  Entered in ParishSoft is never replaced or withdrawn by the Family: a
-  changed answer adds a new request beside it, and the refresh judges the
-  entered one. An undo of a
-  request the parish added or Staff ticked Entered in ParishSoft is kept and
-  shown on the row ("Family unticked", "Family chose to continue"), at any
-  stage, To review included; the submission's completeness check admits an
-  open request the parish added left in force. An Ignored request the
-  parish added that the Family chooses again is not replaced: it stays
-  Ignored, listed under History, and the Family's new request, the latest
-  for that Member and Ministry, is the one the other stages show. On a form
-  drawn before the reviewed form, an added request back at To review that
-  the Family chooses is replaced by the Family's own request, as any open
-  request is, since the Family now asks for it itself (frozen file 0180,
-  [#2173](https://github.com/epiphany40223/parishkit/issues/2173)). An
-  Ignored New Member's Ministry requests are judged as before the reviewed
-  form, since the New Member itself is not shown.
+  still the latest; otherwise it takes fresh entries. The census entries are
+  settled first: they say which people the form has, and so whose Ministry
+  requests it draws.
+- **Ministry withdrawal and replacement** follow
+  [Ministry requests at a submit](#ministry-requests-at-a-submit). A request the
+  Family closed is replaced when the same response makes one for the person and
+  its own Ministry, else withdrawn. It keeps no outcome or Edit on its row, as the
+  table requires (its revisions keep the decision's history).
 - **Pledge.** The pledge stage selection treats a response that sent back
   an edited pledge as shown as unchanged. Its row's Family's answer then
   shows what the response sent (the reviewer's amount), since the stream's
   item is the Family's current response; the Reviewer's value stays beside
   it.
 - **Database.** Frozen files 0153 (census: the derived guard and the
-  submission completeness check), 0154 (Ministry: the request guard and the
-  Ministry completeness check) and 0155 (the pledge item selection), each
+  submission completeness check), 0154 (Ministry: the request guard, replaced
+  by 0250's, and a completeness check that 0250 dropped) and 0155 (the pledge item selection), each
   with a self-verifying block. A response not drawn as the reviewed form
   takes exactly the earlier paths, except that it may follow one that was:
   a change that response showed and left as shown (the Family's answer, a

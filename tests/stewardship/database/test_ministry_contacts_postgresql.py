@@ -438,8 +438,9 @@ def test_a_cannot_participate_leave_hides_the_contact_on_an_earlier_join(
     Member 3 leaves 4 and 9. That leave is not consent (Administrator,
     #1591), and the old join row shares its chain: Food pantry's leader sees
     the email Not published on it, in the history selection, on its request
-    page (request_contacts) and in a history capture of the report, and
-    Export these requests lists only the leave; Staff still see it."""
+    page (request_contacts), in Export these requests, which lists the join too
+    at its own stage (#3325), and in a history capture of the report; Staff
+    still see it."""
     harness = setup(response_service)
     browser, actor, _, _ = leader(harness, google)
     join, _ = requests()
@@ -501,10 +502,13 @@ def test_a_cannot_participate_leave_hides_the_contact_on_an_earlier_join(
         section = contact(item(browser, join))
         assert "<dt>Email</dt><dd>Not published</dd>" in section
         assert EMAIL not in section and PHONE in section
-        # The queue's file lists current requests only (#1131): the leave.
+        # The queue's file lists each request that stands.
         response, body = export(browser, state="any")
         assert response.status_code == 200
-        assert [row["Request"] for row in table(body)] == ["Leave (cannot participate)"]
+        assert {row["Request"]: row["Stage"] for row in table(body)} == {
+            "Leave (cannot participate)": "To review",
+            "Join": "Confirmed",
+        }
         assert EMAIL not in body.decode()
     # A capture of the join report's history lists the old join row, Not
     # published too.
@@ -515,9 +519,6 @@ def test_a_cannot_participate_leave_hides_the_contact_on_an_earlier_join(
     assert EMAIL not in json.dumps(snapshot.document)
 
 
-# The rule before the reviewed Family form (#1705): forms drawn before
-# its release, as one open across the deploy is.
-@pytest.mark.usefixtures("earlier_rule")
 def test_contacts_and_counts_follow_an_edit(response_service, google):
     """Staff edit Member 3's Food pantry (9) join into Ministry 4 (#1684):
     its contact details are read under Ministry 4 from then on (#1718), so
@@ -531,6 +532,8 @@ def test_contacts_and_counts_follow_an_edit(response_service, google):
     staff = actor(harness, {"staff"}, ())
     fours = actor(harness, {"ministry_leader"}, (4,))
     pantry = actor(harness, {"ministry_leader"}, (9,))
+    # Staff ignore the first join, and the Family asks again, which replaces it.
+    decide(harness, staff, "ignore", MinistryRequest.objects.get(action="join"))
     join = withdraw_leave(harness)
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
         assert EMAIL in contact(item(browser, join))
@@ -573,6 +576,8 @@ def test_contacts_and_counts_follow_an_edit(response_service, google):
     assert [row["id"] for row in rows["rows"]] == [str(join.pk)]
     # Once the Family says Member 3 cannot participate in any ministries,
     # the edited join is no longer consent to Ministry 4's leader either.
+    # Staff have entered it, so asking to leave that Ministry does not end it.
+    decide(harness, staff, "entered_by_hand", join)
     form = revisit(harness)
     answers = answers_for(form)
     answers["ministries"]["members"]["3"] = {"join": [], "leave": [4]}
@@ -581,8 +586,7 @@ def test_contacts_and_counts_follow_an_edit(response_service, google):
         "proposed_members": {},
     }
     respond(harness, form, answers)
-    # A decided request is not withdrawn by leaving it unticked (#1684), so
-    # the change is the cannot-participate answer's alone.
+    # So the change is the cannot-participate answer's alone.
     join.refresh_from_db()
     assert (join.state, join.reviewed_ministry_duid) == ("resolved", 4)
     found = details(fours)

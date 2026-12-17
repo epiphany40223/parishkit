@@ -32,7 +32,7 @@ from parishkit.stewardship.source.pins import pin_snapshot
 from parishkit.stewardship.web.review_worklist import ALREADY_HELD
 from parishkit.stewardship.workflows.models import MinistryRequest, RefreshCheck
 
-from .earlier_guards import put_back_0238
+from .earlier_guards import put_back_0238, put_back_0250
 from .response_builders import ministry_source
 from .source_builders import prepare, promote
 from .task_logins import task_login
@@ -364,7 +364,9 @@ def test_the_do_block_refuses_each_earlier_body():
     ]
     check = text[text.index("DO $check$") :]
     with pytest.raises(Rollback), transaction.atomic(), connection.cursor() as cursor:
-        # As installed, with what 0238 (#3151) replaced since put back.
+        # As installed, with what 0238 (#3151) and 0250 (#3307) replaced since
+        # put back.
+        put_back_0250(cursor)
         put_back_0238(cursor)
         cursor.execute(captured)
         cursor.execute(check)
@@ -375,6 +377,7 @@ def test_the_do_block_refuses_each_earlier_body():
             transaction.atomic(),
             connection.cursor() as cursor,
         ):
+            put_back_0250(cursor)
             put_back_0238(cursor)
             cursor.execute(captured)
             cursor.execute(body(name, SCHEMA / "migrations" / earlier))

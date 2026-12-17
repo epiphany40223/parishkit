@@ -188,12 +188,25 @@ def response_service(auth_service, settings, request):
 
 
 @pytest.fixture
-def earlier_rule(monkeypatch):
+def earlier_submits(monkeypatch):
+    """Accept the submit of a form drawn before the reviewed form (#1705).
+
+    Since #3307 such a submit gets a fresh form instead. The census still has the
+    rule those forms were judged by, for the responses stored by it, and its
+    tests use this.
+    """
+    from parishkit.stewardship.responses import validation
+
+    monkeypatch.setattr(validation, "outdated", lambda baseline: False)
+
+
+@pytest.fixture
+def earlier_rule(monkeypatch, earlier_submits):
     """Issue every form as one drawn before the reviewed Family form (#1705).
 
     A form open across the deploy of #1705's last slice, and a Testing form
     drawn before #3151's, records ``reviewed_view`` false and is judged by
-    the rule before the reviewed form (review pipeline spec, "Resubmission
+    the census rule before the reviewed form (review pipeline spec, "Resubmission
     before the reviewed form"). Tests of that rule use this so their forms
     are drawn that way; everything else about issue and submit is the
     production path.

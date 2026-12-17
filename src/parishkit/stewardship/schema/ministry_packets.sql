@@ -152,8 +152,11 @@ WITH selected AS MATERIALIZED (
         SELECT r.id,r.entity_kind,r.entity_key,
             coalesce(r.reviewed_ministry_duid,r.ministry_duid) AS ministry_duid,
             r.action,r.state,r.outcome,r.submission_id,s.submitted_at,f.family_duid,
-            row_number() OVER (PARTITION BY s.family_id,r.entity_kind,r.entity_key,
-                r.ministry_duid ORDER BY s.family_version DESC,r.id) AS revision
+            -- Each request that stands counts as the latest, whatever came
+            -- after it, until it is withdrawn or replaced (#3325).
+            CASE WHEN row_number() OVER versions=1
+                OR public.stewardship_ministry_request_stands_v1(r.state,r.outcome,r.parish_added) THEN 1
+                ELSE row_number() OVER versions END AS revision
         FROM source x
         JOIN stewardship_submission s ON s.campaign_id=x.id AND s.mode='live'
         JOIN stewardship_ministry_request r ON r.submission_id=s.id
@@ -168,6 +171,8 @@ WITH selected AS MATERIALIZED (
                JOIN stewardship_ministry_request e ON e.submission_id=es.id
                WHERE es.campaign_id=campaign_uuid AND es.mode='live'
                  AND e.reviewed_ministry_duid IN (SELECT duid FROM ministries))
+        WINDOW versions AS (PARTITION BY s.family_id,r.entity_kind,r.entity_key,
+            r.ministry_duid ORDER BY s.family_version DESC,r.id)
     ) q JOIN ministries m ON m.duid=q.ministry_duid
 ), latest AS MATERIALIZED (
     SELECT r.*,p.canonical::jsonb AS person,

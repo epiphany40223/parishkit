@@ -2018,8 +2018,8 @@ notes. Follow-up has no assignment
 ([Follow-up workflows](../admin-portal/spec.md#follow-up-workflows)): Staff
 edits store no assignee and never choose `assigned`. The `assignee_id` column,
 the `assigned` state and their database rules remain, unused, for requests
-assigned before that decision, which a same-intent Family resubmission still
-carries forward until the next Staff edit clears them.
+assigned before that decision, until the next Staff edit clears them. A Family's
+new request carries none.
 
 The review pipeline adds three request fields
 ([#1684](https://github.com/epiphany40223/parishkit/issues/1684), one
@@ -2040,18 +2040,15 @@ required note,
 [undoing a terminal stage](../review-pipeline/spec.md#undoing-a-terminal-stage));
 a request the parish added goes back to In progress like any other, and
 no revision withdraws (cancels) one since forward migration 0180
-([#2173](https://github.com/epiphany40223/parishkit/issues/2173)), whose
-submission completeness check also lets a Family response leave an open
-request the parish added in force;
+([#2173](https://github.com/epiphany40223/parishkit/issues/2173));
 an Edit only by someone who may follow up both the request's Ministry and
 the one chosen, which must be another of the campaign's Ministries; and an
 added request only from a current Staff member or Administrator, for a
-Member of that Family's response and a campaign Ministry. A Family answer
-that repeats a decided request's action for the same Member and Ministry
-creates no new request: the submission's completeness check accepts the
-decided request in its place ("Family asked again"). Authority for a
-request is checked against its current Ministry: the edited one once
-edited.
+Member of that Family's response and a campaign Ministry. Which requests a
+Family's response makes and ends is the application's rule alone
+([Ministry requests at a submit](../review-pipeline/spec.md#ministry-requests-at-a-submit)).
+Authority for a request is checked against its current Ministry: the edited one
+once edited.
 
 Manual census work uses proposed-change execution state rather than a separate
 workflow; each resolution's note, actor and time are an immutable resolution

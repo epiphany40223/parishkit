@@ -782,6 +782,9 @@ FROZEN = {
     "0249_census_check_and_undo.sql": (
         "9689f37850a1beba43f38dcc41404455dbfd4b414c164a99c51e26abfcc3771c"
     ),
+    "0250_ministry_submit_rule.sql": (
+        "e1aa3f9851eabbb314229195c895eca93701abf48b794f0b96a4462b97fe6e80"
+    ),
 }
 
 

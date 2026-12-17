@@ -11307,9 +11307,10 @@ the leader's Stage filter offers To review, Accepted, Ignored and Confirmed.
 Staff and Administrators get To review, To enter by hand, Entered by hand,
 Ignored and Confirmed. Both then get **History**, as the other review
 tables do: the requests a later Family response replaced (superseded) or
-that were withdrawn (cancelled), and any other that a later request about
-the same Member and Ministry outranks and that is no roster work,
-read-only, with no icons; a leader's
+that were withdrawn (cancelled), and an Ignored request the parish added that
+the Family then chose itself, read-only, with no icons. Any other request keeps
+its own stage, its undo and its place in the counts, whatever the Family asked
+since ([#3325](https://github.com/epiphany40223/parishkit/issues/3325)); a leader's
 History holds only the Ministries that leader leads, the same scope as the
 other choices (Administrator decision, 2026-10-25,
 [#2180](https://github.com/epiphany40223/parishkit/issues/2180)). Each
@@ -11431,8 +11432,12 @@ shared confirmation dialog and its optional note):
   note, since a tick records none, and clearing a tick stays on the request
   page.
 - A Confirmed request offers nothing. A request for a Member no longer in
-  ParishSoft, and an accepted request a later Family response replaced,
-  offer only Entered by hand, at To enter by hand.
+  ParishSoft offers only Entered by hand, at To enter by hand.
+
+**Names.** Icons, dialogs and notices name a row "Member — Ministry". Rows that
+would share a name also say what they ask, for example "(join)" beside "(edited
+into Ushers)", and rows still alike their place by date: "(join, 1 of 2 by
+date)" ([#3325](https://github.com/epiphany40223/parishkit/issues/3325)).
 
 Accept, Ignore and Entered by hand are drawn selected while in force, and
 Back to review is the undo. Each decision is one revision of the request,
@@ -11469,18 +11474,13 @@ event records the action, and the request page marks each revision
 outcomes: a contact attempt is recorded on the request page, which keeps
 Contact status, Outcome, Notes and Record a contact attempt as below.
 
-**Family asked again**
-([resubmission rule](../review-pipeline/spec.md#resubmission-before-the-reviewed-form)):
-the Family form offers only undecided requests, so an accepted request not
-yet in the roster, or an ignored one, shows unticked, and leaving it
-unticked is not a withdrawal. When the Family ticks the same action for the
-same Member and Ministry again, no second request is made: the decided
-request keeps its decision, and its row says "Family asked again" with the
-date, so a reviewer can send it back to review (its pressed icon chosen
-again). The match is by the
-Family's own Ministry: after an Edit from Choir to Adult Choir, a Family
-that ticks Adult Choir gets a new request to review, which the reviewer
-ignores as a duplicate if it is one.
+**When the Family asks again**,
+[Ministry requests at a submit](../review-pipeline/spec.md#ministry-requests-at-a-submit)
+says which requests stay, end or begin. "Family asked again", with a date, is
+only for a response from
+[before the reviewed form](../review-pipeline/spec.md#resubmission-before-the-reviewed-form):
+that form did not show a decided request, so ticking it again made no second
+one, and the row says so.
 
 While other campaign work holds edits, the worklist draws no row action,
 box, bulk bar or Add, and the page's locked notice says why; the rows stay
@@ -11664,10 +11664,9 @@ worklist, and the server refuses their set or clear (the view, the service
 and the SQL guard each check). Their page help and the Status field's help
 say Staff enter roster changes in ParishSoft, where Staff and Admin read
 "enter the change in ParishSoft by hand". Ministry leaders never see the roster rows
-either. A later Family response never replaces a decided request: a
-Family that asks for it again is shown on it ("Family asked again"), not
-given a second request (#1684), so the tick stays with the request it was
-made on. Back to review on a ticked request undoes only the tick, with its
+either. A Family's response never ends a ticked request
+([Ministry requests at a submit](../review-pipeline/spec.md#ministry-requests-at-a-submit)),
+so the tick stays with the request it was made on. Back to review on a ticked request undoes only the tick, with its
 decision kept (below). The tick is not a field on the request: each set or clear is an
 immutable row of its own history table, added by forward migration 0061, and
 the request row never changes. Marking a request resolved never changes
@@ -11692,13 +11691,14 @@ staff guidance says; the page's help says the same.
 For Administrators and Staff, To enter by hand lists every accepted join or
 leave with no resolution source (the ones a ParishSoft refresh has not
 already shown) that nobody has marked yet, and Entered by hand the marked
-ones, each with its count in the Stage choices. Both also list two kinds of
+ones, each with its count in the Stage choices. Both also list one kind of
 row the review stages leave out, because the roster work may still be
 real: an accepted request for a
 [Member no longer in ParishSoft](#follow-up-workflows), marked with the
 shared badge, under the default Members choice as under "No longer in
-ParishSoft"; and an older accepted request a later Family response replaced,
-with "Replaced by a later response" under its Stage. A Ministry leader never
+ParishSoft". An older request the Family has since asked about again is a row
+like any other ([#3325](https://github.com/epiphany40223/parishkit/issues/3325)).
+A Ministry leader never
 sees either Stage ([#1160](https://github.com/epiphany40223/parishkit/issues/1160)):
 their worklist says Accepted.
 
@@ -11709,7 +11709,7 @@ a tick records none, and records the Entered in ParishSoft tick, one row or
 the ticked rows of one page, all or none (each recorded exactly as a single
 tick, with its own entry and audit event). A marked row shows the icon
 selected, and the line under its Stage says who marked it and when. A row
-for a Member no longer in ParishSoft, or one a later response replaced,
+for a Member no longer in ParishSoft
 offers only Entered by hand: its review decisions stay where they were. A
 mistaken mark is undone by choosing the row's pressed Entered by hand again
 (Back to review, [decision toggles](../ui-conventions/spec.md#decision-toggles)), with a required
@@ -12147,10 +12147,12 @@ in a campaign without census), read through the
 mapping (`pipeline.ministry_placement`), the mapping
 [Ministry requests](../reports/spec.md#ministry-change-summary) uses.
 
-**Which requests.** For each Ministry, the Member's newest request among the
-Family's live responses: the rule the Family form uses
-(`responses.ministry_requests.request_index`), restated in the read because
-that function takes the response work lock. A request that is superseded or
+**Which requests.** The Member's requests that Ministry requests lists, among the
+Family's live responses: each one that stands, whatever the Family asked since,
+and each Ministry's newest
+([#3325](https://github.com/epiphany40223/parishkit/issues/3325);
+`stewardship_ministry_request_stands_v1`, frozen file 0250). A request that is
+superseded or
 cancelled is kept only for history and is not shown. A Member the Family
 added is matched by its local identity, as its requests are. A Member with
 no tab of its own (ParishSoft no longer lists the Member in the Family and no

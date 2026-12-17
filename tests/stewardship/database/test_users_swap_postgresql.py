@@ -38,7 +38,7 @@ from parishkit.stewardship.runtime_grants import (
 from parishkit.stewardship.source.source_status import NAME_NOT_RECORDED
 
 from .campaign_builders import initialized
-from .earlier_guards import definition_before
+from .earlier_guards import definition_before, put_back_0250
 from .task_logins import task_login
 from .test_portal_identity_guards_postgresql import forge, refused
 from .test_users_upgrade_postgresql import active_users, identity, rules
@@ -740,7 +740,12 @@ def test_the_swap_check_refuses_each_old_definition(tmp_path, name):
 # 0249 (#3293) creates the refresh checks' reading of a value
 # (``VALUE_KEY_READS``) and replaces their guard, which 0235's rerun brings
 # back older, and (#3295) 0245's census guard and 0244's reading: handled the
-# same way, last of all.
+# same way, after 0248.
+# 0250 (#3307) creates the reading of a Ministry request that stands
+# (``STANDS_READS``), drops the Ministry completeness check and two functions,
+# which the files above install again and read, and replaces the guards and lists
+# they put back older. ``before_ministry_submit_rule`` gives back what it dropped,
+# and it runs again whole, last of all.
 SUBMIT_FAILURE_READS = ("public.stewardship_current_submit_failures_v1(integer)",)
 HOUSEHOLD_ORDER = ("public.stewardship_household_order_v1(jsonb,bigint)",)
 HOME_ADDRESS_READS = ("public.stewardship_response_source_address_v1(jsonb)",)
@@ -751,6 +756,7 @@ REPORT_BACK_READS = (
     "public.stewardship_census_report_taken_back_v1(uuid,text,text,text)",
 )
 VALUE_KEY_READS = ("public.stewardship_refresh_value_key_v1(text,jsonb)",)
+STANDS_READS = ("public.stewardship_ministry_request_stands_v1(text,text,boolean)",)
 # The columns 0185 (#2202) adds, by table.
 SERIES_IN_FORCE_COLUMNS = (
     ("stewardship_daily_fact_set", "pledge_edits"),
@@ -2870,6 +2876,20 @@ def before_setup_source_check():
     ]
 
 
+def before_ministry_submit_rule(cursor):
+    """Put the Ministry functions and check back as before 0250 (#3307), unless
+    they are already."""
+    for function in STANDS_READS:
+        cursor.execute(f"DROP FUNCTION IF EXISTS {function}")
+    cursor.execute(
+        "SELECT 1 FROM pg_trigger "
+        "WHERE tgname='stewardship_ministry_submission_effects'"
+    )
+    if cursor.fetchone() is None:
+        put_back_0250(cursor)
+        cursor.execute("SET LOCAL check_function_bodies = true")
+
+
 @contextmanager
 def swap_pending():
     """Put the database in the state `migrate --users-upgrade-base` leaves.
@@ -2927,6 +2947,7 @@ def swap_pending():
     with transaction.atomic(), connection.cursor() as cursor:
         views_before = public_views(cursor)
         # Latest first: the steps below then undo the files before 0215.
+        before_ministry_submit_rule(cursor)
         before_testing_credentials(cursor)
         for app, name in closure:
             cursor.execute(
@@ -3001,6 +3022,7 @@ def swap_pending():
         with transaction.atomic(), connection.cursor() as cursor:
             cursor.execute("RESET SESSION AUTHORIZATION")
             cursor.execute(SWAP[: SWAP.index("DO $check$")])
+            before_ministry_submit_rule(cursor)
             # A test that ran the full migration has 0238's live selections,
             # which hold none of the phrases looked for below: their earlier
             # bodies stand in until 0238 runs again last.
@@ -3194,9 +3216,10 @@ def swap_pending():
             # 0238's census guard, 0245 (#3292), which replaces 0244's
             # census guard and 0242's completeness check, 0246 (#3300), which
             # replaces every selection of a Family's name, 0248 (#3317), which
-            # widens the event check, safe context and log writer, and 0249
-            # (#3293, #3295) last, which replaces 0235's refresh check guard,
-            # 0245's census guard and 0244's reading.
+            # widens the event check, safe context and log writer, 0249
+            # (#3293, #3295), which replaces 0235's refresh check guard, 0245's
+            # census guard and 0244's reading, and 0250 (#3307) last, which
+            # replaces what ``before_ministry_submit_rule`` put back.
             for function in (
                 *SCOPED_STREAM_READS,
                 *SCOPED_PLEDGE_EDITS,
@@ -3219,6 +3242,7 @@ def swap_pending():
                 ("stewardship_reports", "0066_household_order_names"),
                 ("stewardship_jobs", "0050_family_submit_failure"),
                 ("stewardship_responses", "0042_census_check_and_undo"),
+                ("stewardship_responses", "0043_ministry_submit_rule"),
             ):
                 module = sys.modules[loader.disk_migrations[key].__module__]
                 cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))

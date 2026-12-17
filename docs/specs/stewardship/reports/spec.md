@@ -2985,14 +2985,16 @@ Ministry name is the row header and shows no Ministry DUID
 ([#1123](https://github.com/epiphany40223/parishkit/issues/1123)). Its
 counts are the summary selection's current counts: join requests and leave
 requests of any status, and requests of either kind still to review. Counts use
-the latest live request state. Requests for
+the live requests now: each one that
+[stands](../review-pipeline/spec.md#ministry-requests-at-a-submit), also where the
+Family has asked for something newer, and the newest for each Member and Ministry
+([#3325](https://github.com/epiphany40223/parishkit/issues/3325)). Requests for
 [Members no longer in ParishSoft](../admin-portal/spec.md#follow-up-workflows)
 are left out for everyone (#1217). For Staff and Administrators, Join
 requests and Leave requests also count the roster rows their Every stage
 list holds: accepted requests with
 [roster entry](../admin-portal/spec.md#roster-entry-on-ministry-requests)
-for a Member no longer in ParishSoft, or that a later Family response
-replaced. Each count then equals the list it opens
+for a Member no longer in ParishSoft. Each count then equals the list it opens
 ([#2331](https://github.com/epiphany40223/parishkit/issues/2331)).
 
 Each count that is not zero applies that Ministry and request type to the
@@ -3229,9 +3231,9 @@ join or leave a Ministry is consent to be contacted about it, so on a
 Member's standing request that Ministry's leaders (the leaders of its
 current Ministry, above) see the requesting
 Member's own email and phones even when ParishSoft does not publish them.
-A request stands while the Member's latest version of it is neither
-withdrawn (cancelled) nor replaced; an earlier version shown with the
-history option follows that latest version, as its details already do.
+A request [stands](../review-pipeline/spec.md#ministry-requests-at-a-submit) while
+it is neither withdrawn (cancelled) nor replaced; another version shown with the
+history option follows one that stands under the same current Ministry.
 For a Member the Family added on the form, the values are the ones the
 Family entered with the request. A Member whose latest live answer in the
 campaign marks them as unable to participate in any ministries (the form's

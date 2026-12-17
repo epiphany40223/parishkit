@@ -310,21 +310,25 @@ def test_a_refresh_while_open_keeps_an_untouched_items_shown_value(
     assert len(rows_for("first_name")) == 1
 
 
-def test_a_form_drawn_before_the_release_keeps_the_earlier_rule(response_service):
-    """A form open across the deploy shows the Family's own answers and is
-    judged by the rule before the reviewed form (a same-answer successor
-    carries the decision); it is never refused for the deploy."""
+def test_a_form_drawn_before_the_reviewed_form_gets_a_fresh_one(response_service):
+    """Such a form did not record what it showed, so nothing can be judged by it
+    (#3307). Its submit answers with a fresh form to review, as a refresh's does,
+    which shows the reviewer's value and records it."""
     harness, _, staff, rows = prepared(response_service)
     decide(harness, staff, [rows["first_name"]], "edit", value="Edited")
     with web_login():
         with drawn_before_the_release():
             form = revisit(harness)
         assert member_field(form, "first_name")["value"] == "Requested"
+        stale = {"baseline": form["baseline"], "answers": answers_for(form)}
+        result = post(harness.client, "/family/submit", stale)
+        assert (result.status_code, result.json()["error"]) == (409, "review_required")
+        form = result.json()["form"]
+        assert member_field(form, "first_name")["value"] == "Edited"
         response = respond(harness, form, answers_for(form))
-    assert (response.reviewed_view, response.shown_items) == (False, None)
-    old, new = rows_for("first_name")
-    assert (old.execution, old.superseded_by_id) == ("superseded", new.pk)
-    assert (new.decision, new.admin_value) == ("approved", "Edited")
+    assert response.reviewed_view
+    (kept,) = rows_for("first_name")
+    assert (kept.decision, kept.admin_value) == ("approved", "Edited")
 
 
 def test_the_database_refuses_an_absence_the_form_did_not_show(

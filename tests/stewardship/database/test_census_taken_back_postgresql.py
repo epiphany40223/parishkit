@@ -932,6 +932,7 @@ def test_a_refresh_before_the_submit_makes_it_an_ordinary_change(
     assert back.pk != first.pk and case.row(back)["stage_note"] == ""
 
 
+@pytest.mark.usefixtures("earlier_submits")
 @pytest.mark.parametrize("name", ONE_EACH)
 def test_a_form_drawn_by_the_earlier_rule_does_the_same(response_service, name):
     """A form drawn before the reviewed form compares with the Family's last

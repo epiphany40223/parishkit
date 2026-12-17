@@ -49,6 +49,9 @@ Moved, Deceased, the email opt-out and a New Member can't be edited. Accept
 or ignore them. [Using the review lists](help:review-lists) has notes,
 undoing and deciding several, and [what a row shows](help:review-lists#row).
 
+Ignoring a New Member doesn't ignore the person's Ministry requests. To drop
+those too, ignore each one in [Ministry requests](help:ministry-requests).
+
 ## When ParishSoft changed too {#conflict}
 
 A **Conflict** means ParishSoft changed after the Family answered. Compare
@@ -126,8 +129,9 @@ hand**.
 - “Death date”: remove the date. The Member may still have died. The Member's
   tab on the [Family's page](help:timeline) is marked as deceased if the
   Family's last answers say so.
-- “New Member”: remove the person you added. Ignore any Ministry request from
-  that person too. The row asks for no Member DUID. No refresh confirms it, so it
+- “New Member”: remove the person you added. Their Ministry requests are
+  withdrawn, but for any marked Entered by hand: take the person out of that
+  Ministry too. The row asks for no Member DUID. No refresh confirms it, so it
   stays at Entered by hand.
 
 If you aren't sure, call the Family before you change anything. If the report

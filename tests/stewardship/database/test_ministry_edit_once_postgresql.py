@@ -24,6 +24,7 @@ from parishkit.stewardship.workflows.models import (
     MinistryWorkflowRevision,
 )
 
+from .earlier_guards import put_back_0250
 from .response_builders import answers_for, respond
 from .task_logins import task_login
 from .test_hide_gone_members_postgresql import SCHEMA_FILES, definition
@@ -78,7 +79,7 @@ def check_refuses(statement, message=REFUSED):
         transaction.atomic(),
         connection.cursor() as cursor,
     ):
-        cursor.execute("SET LOCAL check_function_bodies = false")
+        put_back_0250(cursor)
         cursor.execute(ACL)
         cursor.execute(statement)
         cursor.execute(CHECK)
@@ -103,7 +104,6 @@ def history(harness, ministry):
     return {row["id"] for row in rows}
 
 
-@pytest.mark.usefixtures("earlier_rule")
 def test_an_edited_request_is_counted_and_listed_once(response_service):
     """Staff edit Member 3's Food pantry (9) join into Ministry 4: By
     Ministry counts it under Ministry 4 alone, the worklist's Ministry
@@ -113,9 +113,10 @@ def test_an_edited_request_is_counted_and_listed_once(response_service):
     staff = actor(harness, {"staff"}, ())
     fours = actor(harness, {"ministry_leader"}, (4,))
     pantry = actor(harness, {"ministry_leader"}, (9,))
+    # The join's earlier version, from the first response: Staff ignore it, and the
+    # Family's second answer asks again, which replaces it.
+    decide(harness, staff, "ignore", MinistryRequest.objects.get(action="join"))
     join = withdraw_leave(harness)
-    # The join's earlier version, from the first response, which the
-    # Family's second answer replaced.
     earlier_join = str(
         MinistryRequest.objects.get(
             ministry_duid=9, action="join", state="superseded"
@@ -275,10 +276,12 @@ def test_an_unedited_request_is_unchanged(response_service):
     assert set(view(harness, actor(harness, {"ministry_leader"}, (4,)))) == {leave}
 
 
-def test_the_closing_check_passes_on_the_installed_schema():
-    """The check is the one the migration ran; it still holds afterwards."""
+def test_the_closing_check_passes_on_its_own_schema():
+    """The check is the one the migration ran; it still holds afterwards, with what
+    0250 (#3307) changed since put back."""
     assert sorted(REPLACED) == sorted(EARLIER)
     with transaction.atomic(), connection.cursor() as cursor:
+        put_back_0250(cursor)
         cursor.execute(ACL)
         cursor.execute(CHECK)
         transaction.set_rollback(True)

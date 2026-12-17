@@ -62,8 +62,8 @@ DERIVED = "stewardship_response_derived_guard_v1"
 DERIVED_EARLIER = SCHEMA / "migrations/0163_edit_replacement.sql"
 # The newest definition of each, which a test that changed one puts back.
 INSTALLED = {
-    NAME: SCHEMA / "migrations/0245_census_reports_taken_back.sql",
-    DERIVED: SCHEMA / "migrations/0249_census_check_and_undo.sql",
+    NAME: SCHEMA / "migrations/0250_ministry_submit_rule.sql",
+    DERIVED: SCHEMA / "migrations/0250_ministry_submit_rule.sql",
 }
 # The file's three added clauses in the submission check, each from its
 # comment to its end: the answers check's two (left as shown, edited) and
@@ -730,6 +730,7 @@ def test_the_second_clause_admits_the_ignored_change_left_beside_it(
             cursor.execute(body(NAME, INSTALLED[NAME]))
 
 
+@pytest.mark.usefixtures("earlier_submits")
 def test_the_added_value_with_no_parish_item_is_a_change(response_service):
     """The new clauses admit the added value only through the form's own
     ``parish`` entry: a response whose form recorded none (a form drawn by

@@ -187,9 +187,6 @@ def test_current_intent_history_and_contact_projection(response_service):
     assert "1960-01-01" not in str(scoped) and "birthdate" not in scoped
 
 
-# The rule before the reviewed Family form (#1705): forms drawn before
-# its release, as one open across the deploy is.
-@pytest.mark.usefixtures("earlier_rule")
 def test_parishsoft_gender_code_reads_as_census_word(response_service):
     """An existing Member's ParishSoft code reads as the census word (#1621)."""
     harness = setup(response_service, sex="F")
@@ -201,8 +198,17 @@ def test_parishsoft_gender_code_reads_as_census_word(response_service):
     assert page(harness, ministry=9, search="EXAMPLE")["total"] == 1
     assert page(harness, ministry=9, search="valid@example.org")["total"] == 0
     assert page(harness, ministry=9, page="2")["rows"] == []
+    # Staff ignore the join and the Family asks again, which replaces it.
+    from parishkit.stewardship.workflows.models import MinistryRequest
+
+    from .test_ministry_review_postgresql import decide
+
+    staff = actor(harness, {"staff"}, ())
+    decide(harness, staff, "ignore", MinistryRequest.objects.get(action="join"))
     form = revisit(harness)
-    respond(harness, form, answers_for(form))
+    answers = answers_for(form)
+    answers["ministries"]["members"]["3"]["join"] = [9]
+    respond(harness, form, answers)
     assert page(harness, ministry=9)["total"] == 1
     history = page(harness, ministry=9, history="all")
     assert history["total"] == 2 and {row["state"] for row in history["rows"]} == {

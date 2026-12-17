@@ -17,6 +17,7 @@ import pytest
 from django.db import DatabaseError, connection, transaction
 
 from ..sql_operators import bare_operators
+from .earlier_guards import put_back_0250
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -87,8 +88,9 @@ def normalized(body):
 
 
 def test_the_check_passes_as_installed():
-    """A fresh install has both new bodies, so the closing check passes."""
+    """With what 0250 (#3307) changed since put back, the closing check passes."""
     with pytest.raises(Rollback), transaction.atomic(), connection.cursor() as cursor:
+        put_back_0250(cursor)
         cursor.execute(check())
         raise Rollback
 
@@ -103,6 +105,7 @@ def test_the_check_refuses_each_previous_body(name):
         transaction.atomic(),
         connection.cursor() as cursor,
     ):
+        put_back_0250(cursor)
         cursor.execute(body)
         cursor.execute(check())
 
@@ -127,6 +130,7 @@ def test_the_file_installs_its_bodies_over_the_previous_ones():
     """On a database with both previous bodies, the file installs its own and
     its check passes; rolled back."""
     with pytest.raises(Rollback), transaction.atomic(), connection.cursor() as cursor:
+        put_back_0250(cursor)
         for name in PREVIOUS:
             cursor.execute(previous(name))
         cursor.execute(FROZEN.read_text(encoding="utf-8"))
