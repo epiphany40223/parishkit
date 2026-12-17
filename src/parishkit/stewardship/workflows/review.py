@@ -231,7 +231,8 @@ class MinistryDecisions:
 
         A request someone else changed first (its version, its roster tick,
         or its Member leaving ParishSoft) is a ``StaleDecision`` naming it,
-        and nothing is recorded; a request outside the reader's scope is a
+        and nothing is recorded, as for one set aside with its ignored New
+        Member, which the notice says (#3307); a request outside the reader's scope is a
         PermissionError; anything the request's stage does not offer, or a
         malformed field, is a ValueError.
         """
@@ -248,7 +249,8 @@ class MinistryDecisions:
         except (MemberNotInSource, StaleRecordError) as error:
             request_id = getattr(error, "request_id", None)
             raise StaleDecision(
-                self.namer(request_id) if request_id else None
+                self.namer(request_id) if request_id else None,
+                because=getattr(error, "because", None),
             ) from None
 
     def _decide(self, actor, decision):

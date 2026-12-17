@@ -80,6 +80,23 @@ class MemberNotInSource(StaleRecordError):
         self.request_id = request_id
 
 
+class RequestSetAside(StaleRecordError):
+    """A chosen request is set aside: its New Member is Ignored (#3307).
+
+    Staff ignored the person the Family added, so nobody decides their requests
+    until that Ignore is undone (review pipeline spec, "Requests of an ignored
+    New Member"). The pages offer none of these; one from an old page, or that
+    met the Ignore, is refused as a stale edit is, and ``because`` is what the
+    worklist's notice says of it. Nothing of the edit or batch is saved.
+    """
+
+    because = "this New Member is Ignored"
+
+    def __init__(self, request_id):
+        super().__init__("A selected Ministry request is set aside.")
+        self.request_id = request_id
+
+
 @dataclass(frozen=True)
 class WorkflowChange:
     """The complete resulting workflow of one edit, validated without a database.
@@ -219,7 +236,8 @@ def _targets(store, actor_id, versions, *, gone_ok=False):
     scope check, so it names only a request the actor may edit. ``gone_ok``
     skips that refusal for the roster tick alone, whose work may still be
     real for such a Member (admin-portal spec, "Roster entry on Ministry
-    requests").
+    requests"). Last, refuse it if any is set aside with its ignored New Member
+    (``RequestSetAside``, #3307), the tick too.
     """
     rows = list(
         MinistryRequest.objects.select_for_update(of=("self",))
@@ -242,7 +260,28 @@ def _targets(store, actor_id, versions, *, gone_ok=False):
     )
     if gone:
         raise MemberNotInSource(gone[0])
+    aside = set_aside([row.pk for row in rows if row.entity_kind == "proposed_member"])
+    if aside:
+        raise RequestSetAside(aside[0])
     return rows
+
+
+def set_aside(request_ids):
+    """The given requests that are set aside with an ignored New Member, in id order.
+
+    The same SQL reading the lists and the guards use
+    (stewardship_ministry_request_set_aside_v1, #3307), read under the work order,
+    which an Ignore takes too. One Entered in ParishSoft never is.
+    """
+    if not request_ids:
+        return []
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT t.id FROM unnest(%s::uuid[]) t(id) "
+            "WHERE stewardship_ministry_request_set_aside_v1(t.id) ORDER BY t.id",
+            [request_ids],
+        )
+        return [row[0] for row in cursor.fetchall()]
 
 
 def _not_in_source(request_ids):
@@ -277,7 +316,8 @@ def update_request(
     """Apply one replay-safe Staff edit under the shared work order.
 
     A request whose Member is no longer in ParishSoft is refused
-    (``MemberNotInSource``, #1217), as a stale edit is.
+    (``MemberNotInSource``, #1217), as a stale edit is, and so is one set aside
+    with its ignored New Member (``RequestSetAside``, #3307).
     """
     identities = (actor_id, request_id, request_key)
     if (

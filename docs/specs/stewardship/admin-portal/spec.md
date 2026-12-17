@@ -11307,7 +11307,9 @@ the leader's Stage filter offers To review, Accepted, Ignored and Confirmed.
 Staff and Administrators get To review, To enter by hand, Entered by hand,
 Ignored and Confirmed. Both then get **History**, as the other review
 tables do: the requests a later Family response replaced (superseded) or
-that were withdrawn (cancelled), and an Ignored request the parish added that
+that were withdrawn (cancelled), those
+[set aside with an ignored New Member](../review-pipeline/spec.md#requests-of-an-ignored-new-member),
+and an Ignored request the parish added that
 the Family then chose itself, read-only, with no icons. Any other request keeps
 its own stage, its undo and its place in the counts, whatever the Family asked
 since ([#3325](https://github.com/epiphany40223/parishkit/issues/3325)); a leader's

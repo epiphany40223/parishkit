@@ -725,12 +725,9 @@ rules, Staff by Ignore, or a refresh by Confirmed. A newer request for the same
 Ministry does not hide it from the form. Every request **stands** in Ministry
 requests, By Ministry, the Family hub and the leaders' lists, also once it is
 Ignored or Confirmed, until the Family withdraws or replaces it
-([#3325](https://github.com/epiphany40223/parishkit/issues/3325)). The one
-exception is an Ignored request the parish added, which gives way to the Family's
-own.
-
-Ignore on a New Member leaves that person's requests where they are, for Staff to
-ignore too, and its dialog says so. If Staff undo that Ignore, nothing is lost.
+([#3325](https://github.com/epiphany40223/parishkit/issues/3325)). The
+exceptions are an Ignored request the parish added, which gives way to the Family's
+own, and the [requests of an ignored New Member](#requests-of-an-ignored-new-member).
 
 The form shows each choice once, however many requests it is for
 ([#3312](https://github.com/epiphany40223/parishkit/issues/3312)). Each of
@@ -767,6 +764,42 @@ from what the form showed and the Family sent. CI runs its quick search and repl
 the issues' cases and random sequences over the real form in PostgreSQL, where the
 rows must be the model's after every step. Run the full search by hand after any
 change to the rule; the file says how.
+
+### Requests of an ignored New Member
+
+While Staff have Ignored a New Member the Family added, that person's Ministry
+requests are **set aside** with them: it makes no sense to accept a request of
+somebody the parish said no to (Administrator, 2026-12-16,
+[#3307](https://github.com/epiphany40223/parishkit/issues/3307)).
+
+- **Which.** Every request that stands, whether To review, accepted, edited or
+  Ignored. Not one Entered in ParishSoft: that work is done, so it keeps its stage
+  and its undo. Undoing that mark sets the request aside with the others.
+- **Nobody decides one.** Not Staff nor a Ministry leader: no Accept, Edit, Ignore,
+  Back to review, follow-up note or Entered by hand, on its row, in bulk, on its own
+  page or with `pk-admin`. A decision from a page drawn earlier, or one that meets
+  the Ignore, is refused whole, and the notice says "not recorded, this New Member is
+  Ignored."
+- **Where it shows.** It leaves To review and every other stage, the leaders' lists,
+  By Ministry, the counts, every download but History's and the contact details a
+  request shares.
+  It is at History, at its own page and on the person's tab of the Family hub, each
+  with "Set aside: this New Member is Ignored".
+- **It comes back.** No request changes, so when the person is no longer Ignored each
+  request is where it was, with the decision it had. That is when Staff undo the
+  Ignore, or when the Family, on a form opened before it, sends other details for the
+  person, which is a new change To review.
+- **The Family.** A form drawn meanwhile leaves the person out, so its submit changes
+  none of these requests (rule 5). On a form that still shows the person, removing
+  them withdraws the requests (rule 6).
+
+The Ignore dialog in Census changes says what happens to the requests. The rule is one
+reading, `stewardship_ministry_request_set_aside_v1` (frozen file 0251), of the newest
+change for the person in the request's campaign, mode and rehearsal. The lists, the
+services and the two guards of a decision share it.
+
+Rejected: closing the requests with the Ignore, which would need a record of what to
+reopen; and leaving them To review, as first built.
 
 ### Taken back after it was entered
 
@@ -2056,8 +2089,8 @@ reconciliation also resolved an open request whose roster state was
 current; it no longer does, rule 1).
 The mapping onto stages is the
 [existing state to stage](#existing-state-to-stage) table; a superseded or
-cancelled request is History, which Ministry requests lists under its Stage
-filter like the other streams' tables
+cancelled request, or one [set aside](#requests-of-an-ignored-new-member), is
+History, which Ministry requests lists under its Stage filter like the other streams' tables
 ([#2180](https://github.com/epiphany40223/parishkit/issues/2180),
 [Ministry requests](../admin-portal/spec.md#follow-up-workflows)). The review
 wizard does not offer History. A decided request is

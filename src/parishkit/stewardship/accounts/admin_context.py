@@ -580,7 +580,8 @@ UNREAD = object()
 # rows come from (ministry_worklist.read_rows for Staff: resolved requests,
 # every revision and every Member, all rows) and counts, in SQL, the rows
 # that Stage lists: the eligibility (workflows.roster.eligible: an outcome
-# in ROSTER_OUTCOMES that no ParishSoft resolution source settled and no
+# in ROSTER_OUTCOMES that no ParishSoft resolution source settled, that is not
+# set aside with an ignored New Member (#3307), and that no
 # refresh check Confirmed, #1689) and no current Entered in ParishSoft mark
 # (the newest tick row, as workflows.roster.roster_marks reads it).
 # Counting here rather than through
@@ -687,6 +688,7 @@ LEFT JOIN LATERAL (
             WHERE r->>'state'='resolved'
               AND r->>'outcome'=ANY(%(roster_outcomes)s)
               AND NOT (r->>'source_resolved')::boolean
+              AND NOT (r->>'set_aside')::boolean
               AND NOT EXISTS (SELECT 1 FROM stewardship_refresh_check k
                   WHERE k.request_id=(r->>'id')::uuid AND k.outcome='confirmed'
                     AND k.item_version=(r->>'version')::bigint)

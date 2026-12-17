@@ -134,6 +134,8 @@ COLUMNS = (
 )
 FORMER = "Former portal user"
 REPLACED = "Replaced by a later response"
+# A request in History only while Staff's Ignore of its New Member stands (#3307).
+SET_ASIDE = "Set aside: this New Member is Ignored"
 # A decided request a Family undid on a reviewed form, kept in force (#1705).
 UNTICKED = "Family unticked"
 CONTINUED = "Family chose to continue"
@@ -392,9 +394,10 @@ def listed(row, members):
 
 
 def outranked(row):
-    """Whether a row is History's (#2180): superseded or cancelled, or an
-    Ignored request the parish added that the Family then chose itself (#2173),
-    the only one a later request outranks."""
+    """Whether a row is History's (#2180): superseded or cancelled, set aside
+    with its ignored New Member (#3307), or an Ignored request the parish added
+    that the Family then chose itself (#2173), the only one a later request
+    outranks."""
     return row["state"] in NOT_CURRENT or row.get("latest") is False
 
 
@@ -506,6 +509,8 @@ def place(result, principal, *, marks=None, checks=None):
         if placement.stage is Stage.IGNORED:
             outcome = outcome_label(row["outcome"], row["action"], "")
             row["decision_label"] = f"Ignored: {outcome}" if outcome else "Ignored"
+        elif row.get("set_aside"):
+            row["decision_label"] = SET_ASIDE
         else:
             row["decision_label"] = (
                 placement.decision.label if placement.decision else ""
@@ -857,10 +862,12 @@ def _decision_line(row, leader, asked, replaced_by, principal=None):
     parts = []
     if placement.stage is Stage.HISTORY:
         # What ended it: the Family withdrew or replaced it, or (before
-        # #2173) the parish withdrew a request it added, or a later request
-        # outranks it (``outranked``).
+        # #2173) the parish withdrew a request it added, or Staff ignored its New
+        # Member, or a later request outranks it (``outranked``).
         if row["state"] in NOT_CURRENT:
             return format_html("{}", row["state_label"])
+        if row.get("set_aside"):
+            return format_html("{}", SET_ASIDE)
         return format_html("{}", REPLACED)
     if placement.stage is Stage.IGNORED:
         parts.append(

@@ -674,8 +674,9 @@ def _page_response(
             mutable = mutable_now()
 
             def actionable(row):
-                """An open request whose Member ParishSoft still lists (#1217)."""
-                return row["open"] and not row["source_mark"]
+                """An open request whose Member ParishSoft still lists (#1217), and
+                whose New Member isn't Ignored (#3307)."""
+                return row["open"] and not row["source_mark"] and not row["set_aside"]
 
             item = result["rows"][0]
             # Named before the contacts are read, so a failed read's audit

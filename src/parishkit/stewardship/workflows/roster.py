@@ -33,6 +33,7 @@ from parishkit.stewardship.reports.export_services import admit_campaign
 from parishkit.stewardship.responses.open_answers import answers_open
 from parishkit.stewardship.storage import StaleRecordError
 
+from .followup import RequestSetAside, set_aside
 from .models import MinistryRequest, MinistryRosterEntry
 
 ROSTER_OUTCOMES = frozenset({"joined", "leave_confirmed"})
@@ -42,7 +43,9 @@ def eligible(request):
     """Whether a request takes the tick: a person resolved it as a roster change.
 
     ``request`` is a ``MinistryRequest`` or a follow-up row (a mapping with
-    ``state``, ``outcome`` and ``source_resolved``).
+    ``state``, ``outcome`` and ``source_resolved``). A row set aside with its
+    ignored New Member takes none (#3307); the services ask that of a
+    ``MinistryRequest`` themselves.
     """
     if isinstance(request, MinistryRequest):
         return (
@@ -54,6 +57,7 @@ def eligible(request):
         request["state"] == "resolved"
         and request["outcome"] in ROSTER_OUTCOMES
         and not request["source_resolved"]
+        and not request.get("set_aside")
     )
 
 
@@ -196,6 +200,8 @@ def set_roster_entered(store, actor_id, request_id, *, sequence, entered, reques
             .get(answers_open("submission__"), pk=request_id)
         )
         admit_campaign(target.submission.campaign_id, mutating=True)
+        if set_aside([target.pk]):
+            raise RequestSetAside(target.pk)
         return _record(
             actor_id,
             target,

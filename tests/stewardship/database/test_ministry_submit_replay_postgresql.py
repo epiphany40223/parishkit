@@ -392,14 +392,18 @@ class Replay:
 
     def check_list(self):
         """Ministry requests lists every request, at its own stage, until the Family
-        withdraws or replaces it. An Ignored one the parish added can be History's."""
+        withdraws or replaces it. An Ignored one the parish added can be History's,
+        and one set aside with its ignored New Member is."""
         listed = self.home.stages()
         for key, world in self.worlds.items():
             if world.person == "unlisted":
                 continue
             for pk, request in zip(self.rows[key], world.requests, strict=True):
-                if not gives_way(request):
-                    assert listed.get(str(pk)) == STAGES[request.state], (key, request)
+                if gives_way(request):
+                    continue
+                aside = model.set_aside(world, request)
+                stage = "history" if aside else STAGES[request.state]
+                assert listed.get(str(pk)) == stage, (key, request)
 
 
 # --- The lists -----------------------------------------------------------------
@@ -463,6 +467,43 @@ def read_lists(cursor, campaign, scope):
     return found, counts
 
 
+def compare_set_aside(replay, now, now_counts, before, before_counts):
+    """Frozen file 0251 takes the requests set aside, and nothing else, out of every
+    list of current ones; the worklist's every-revision reading marks them."""
+    aside = {
+        str(pk)
+        for key, world in replay.worlds.items()
+        for pk, request in zip(replay.rows[key], world.requests, strict=True)
+        if model.set_aside(world, request)
+    }
+    replay.reached["set aside"] += len(aside)
+    for name, rows in now.items():
+        every = name.startswith(("worklist, all", "By Ministry, all"))
+        assert rows.keys() == before[name].keys() - (set() if every else aside), name
+        for key, row in rows.items():
+            assert row.get("set_aside", False) == (
+                key in aside and name.startswith("worklist")
+            )
+            was = before[name][key]
+            if key in aside:
+                assert row["latest"] is False
+                continue
+            mine = {field: row[field] for field in row if field != "set_aside"}
+            assert mine == was, (name, key)
+    rows = before["By Ministry, current"]
+    gone = Counter(
+        (rows[key]["ministry_duid"], rows[key]["action"]) for key in aside & rows.keys()
+    )
+    assert sum(gone.values()) == len(aside)
+    for place, was in before_counts.items():
+        left = now_counts.get(place, {"joining": 0, "leaving": 0, "requests": 0})
+        taken = gone[place[1], "join"]
+        assert was["joining"] - left["joining"] == taken, place
+        assert was["requests"] - left["requests"] == taken, place
+        # Only a Ministry the campaign dropped goes with its last request.
+        assert place in now_counts or was["in_campaign"] is False
+
+
 def compare_lists(replay):
     """Read every list with the functions before frozen file 0250 and with its own,
     on the same rows. Returns the requests that only the new ones list.
@@ -474,11 +515,15 @@ def compare_lists(replay):
     response = Submission.objects.order_by("-family_version").first()
     scope = (response.mode, response.rehearsal_epoch_id)
     with transaction.atomic(), connection.cursor() as cursor:
+        now, now_counts = read_lists(cursor, campaign, scope)
+        for name in LISTS:
+            cursor.execute(definition_before("0251", name))
         new, new_counts = read_lists(cursor, campaign, scope)
         for name in LISTS:
             cursor.execute(definition_before("0250", name))
         old, old_counts = read_lists(cursor, campaign, scope)
         transaction.set_rollback(True)
+    compare_set_aside(replay, now, now_counts, new, new_counts)
     standing_ids, leaders = set(), {}
     for key, world in replay.worlds.items():
         for pk, request in zip(replay.rows[key], world.requests, strict=True):

@@ -223,9 +223,17 @@ def holds(request, ministry):
     return ministry in (request.own[1], request.now[1])
 
 
+def set_aside(world, request):
+    """Whether a request is set aside with its ignored New Member: nobody decides it
+    and no list has it, until that Ignore is undone. An Entered one stays."""
+    return world.person == "ignored" and request.state != "entered"
+
+
 def staff(world):
     """Every decision Staff can take: (what, the next world)."""
     for i, r in enumerate(world.requests):
+        if set_aside(world, r):
+            continue
         back = r._replace(now=r.own, state="open")
         changes = {
             "open": [
@@ -663,7 +671,9 @@ CASES = [
             person("ignored"),
             OPEN,
             WITHOUT,
+            person("open"),
             did("undo", 9),
+            person("ignored"),
             OPEN,
             WITHOUT,
         ),
@@ -711,7 +721,14 @@ CASES = [
     (
         "second check P1b: an ignored New Member kept, an Edit made, 11 ticked",
         NEW,
-        (*ADDED, person("ignored"), OPEN, did("edit into 11", 9), send(11)),
+        (
+            *ADDED,
+            person("ignored"),
+            OPEN,
+            person("open"),
+            did("edit into 11", 9),
+            send(11),
+        ),
         {(9, 11, "accepted")},
         {11},
     ),
@@ -721,6 +738,43 @@ CASES = [
         (*ADDED, OPEN, did("edit into 11", 9), send(9, 11)),
         {(9, 11, "accepted"), (9, 9, "open")},
         {9, 11},
+    ),
+    (
+        "#3307 an ignored New Member's requests come back as they were",
+        NEW,
+        (
+            OPEN,
+            send(9, 11, 12),
+            did("accept", 9),
+            did("ignore", 11),
+            person("ignored"),
+            OPEN,
+            WITHOUT,
+            person("open"),
+        ),
+        {(9, 9, "accepted"), (11, 11, "ignored"), (12, 12, "open")},
+        {9, 12},
+    ),
+    (
+        "#3307 an ignored New Member, one request entered before",
+        NEW,
+        (
+            OPEN,
+            send(9, 11),
+            did("accept", 9),
+            did("enter", 9),
+            person("ignored"),
+            did("undo enter", 9),
+        ),
+        {(9, 9, "accepted"), (11, 11, "open")},
+        None,
+    ),
+    (
+        "#3307 an ignored New Member on an older form, removed there",
+        NEW,
+        (*ADDED, did("accept", 9), OPEN, person("ignored"), WITHOUT),
+        set(),
+        None,
     ),
     (
         "#3315 Entered by hand undone while the form is open",

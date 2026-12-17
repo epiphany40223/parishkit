@@ -356,8 +356,8 @@ def drawn(form, who):
 
 @BOTH
 def test_ignoring_a_new_member_leaves_their_requests(response_service, live):
-    """The requests stay To review, whatever the Family submits, until Staff ignore
-    them too; and nothing is lost if Staff undo the Ignore."""
+    """The Family's submits change none of them, and nothing is lost if Staff undo
+    the Ignore (``test_ignored_member_requests_postgresql`` has the rest)."""
     home = Home(response_service, live=live)
     key = home.add(9, 11)
     home.submit()
@@ -365,11 +365,10 @@ def test_ignoring_a_new_member_leaves_their_requests(response_service, live):
     home.submit()
     home.submit()
     assert home.states(key) == [(9, "new"), (11, "new")]
+    assert list(home.stages().values()) == ["history"] * 2
+    home.decide_person(key, "back_to_review")
     assert list(home.stages().values()) == ["to_review"] * 2
     home.decide_request(home.request(key, 11), "ignore")
-    home.submit()
-    assert home.states(key) == [(9, "new"), (11, "resolved")]
-    home.decide_person(key, "back_to_review")
     form = home.open()
     assert drawn(form, key) == [9]
     home.send(form, joins(key))
@@ -466,7 +465,7 @@ def test_what_staff_see(response_service):
     assert home.words(MEMBER) == ["Withdrawn by Family"]
     (line,) = home.words(MEMBER, "entered_by_hand")
     assert "Family unticked" in line
-    assert home.words(ignored, "to_enter_by_hand") == ["Accepted"]
+    assert home.words(ignored) == ["Set aside: this New Member is Ignored"]
     assert home.words(gone) == ["Withdrawn by Family"] * 2
 
 
