@@ -1582,6 +1582,16 @@ ParishSoft's value changes again. An Ignored change sent back to review is
 To review again even when ParishSoft already holds the answer: it is
 re-evaluated when ParishSoft's value next changes.
 
+A check reads a removed value as one value, however it is stored
+([#3293](https://github.com/epiphany40223/parishkit/issues/3293)): a Family that
+clears a field leaves an empty text, and ParishSoft then gives null or a blank.
+So a value Staff removed is Confirmed, while the old value is still unchanged
+and another value is Entered incorrectly. `responses/refresh_checks.py` and the
+check's guard (frozen file 0249, `stewardship_refresh_value_key_v1`) read it the
+same way. Before that, such a removal was called Entered incorrectly. Those
+checks are not rewritten: the next refresh finds the change Confirmed and
+records it, also when nothing changed in ParishSoft, and Staff need do nothing.
+
 The value recorded at a census Entered by hand mark is the change's stored
 ParishSoft value, which the mark freezes (for a mark made before #1689 too;
 normally it equals A), except for a mark made again over Entered incorrectly

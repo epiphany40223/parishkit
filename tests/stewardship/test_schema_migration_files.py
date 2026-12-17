@@ -779,6 +779,9 @@ FROZEN = {
     "0248_family_submit_failure.sql": (
         "fb42f234c00ada6c8607a5c23431f4d889e1528cf83d97e4cc7d749e983a9c61"
     ),
+    "0249_census_check_and_undo.sql": (
+        "6c6b0acd5e515fb4ecfb645bb5f32a7fa48e25b1e40b1545f1eebe6b6c27186e"
+    ),
 }
 
 
