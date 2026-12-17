@@ -231,6 +231,7 @@ def reference_inputs(monkeypatch):
     monkeypatch.setattr(preview_inputs, "with_schedules", many_schedules)
 
 
+@pytest.mark.usefixtures("jit_on")
 def test_reference_confirmation_and_family_submit_during_incomplete_catchup(
     request, monkeypatch, settings, record_property
 ):

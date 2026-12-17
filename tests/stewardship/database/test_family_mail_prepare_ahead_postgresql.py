@@ -814,9 +814,12 @@ INPUT_CHANGES = {
 }
 
 
-@pytest.mark.parametrize("change", sorted(INPUT_CHANGES))
-def test_fingerprint_moves_with_every_input(invited, change):
-    """A change to any input between build and write changes the fingerprint."""
+def test_fingerprint_moves_with_every_input(invited):
+    """A change to any input between build and write changes the fingerprint.
+
+    Each change is rolled back, and the fingerprint is then the first again, so
+    all of them share one campaign (#3367).
+    """
     harness, path, provider, due_at = invited
     with campaign_clock(due_at - INSIDE):
         plan()
@@ -830,21 +833,23 @@ def test_fingerprint_moves_with_every_input(invited, change):
     with transaction.atomic():
         original = fingerprint(row.pk, family)
     assert original is not None
-    statement = INPUT_CHANGES[change]
-    setup, statement = statement if isinstance(statement, tuple) else (None, statement)
-    try:
-        with unguarded(), connection.cursor() as cursor:
-            if setup is not None:
-                cursor.execute(setup, values)
-            before = fingerprint(row.pk, family)
-            cursor.execute(statement, values)
-            assert cursor.rowcount >= 1
-            assert fingerprint(row.pk, family) != before
-            raise Rollback
-    except Rollback:
-        pass
-    with transaction.atomic():
-        assert fingerprint(row.pk, family) == original
+    for name, statement in INPUT_CHANGES.items():
+        prepare, statement = (
+            statement if isinstance(statement, tuple) else (None, statement)
+        )
+        try:
+            with unguarded(), connection.cursor() as cursor:
+                if prepare is not None:
+                    cursor.execute(prepare, values)
+                before = fingerprint(row.pk, family)
+                cursor.execute(statement, values)
+                assert cursor.rowcount >= 1, name
+                assert fingerprint(row.pk, family) != before, name
+                raise Rollback
+        except Rollback:
+            pass
+        with transaction.atomic():
+            assert fingerprint(row.pk, family) == original, name
 
 
 def recorded_timings(monkeypatch):

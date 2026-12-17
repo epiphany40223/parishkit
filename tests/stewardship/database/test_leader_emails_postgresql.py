@@ -348,9 +348,12 @@ def test_the_guard_records_the_facts_and_the_audit(production):
             cursor.execute(statement, [request.pk])
 
 
-@pytest.mark.parametrize(
-    "addresses",
-    [
+def test_the_guard_refuses_addresses_it_would_not_email(production):
+    """Only distinct Ministry leader users who lead a campaign Ministry.
+
+    A refused request stores nothing, so all of them share one campaign (#3367).
+    """
+    for addresses in (
         # Staff, however they lead, get no leader email.
         ["leader-4@example.org"],
         # A leader user who leads none of the campaign's Ministries.
@@ -359,13 +362,19 @@ def test_the_guard_records_the_facts_and_the_audit(production):
         ["stranger@example.org"],
         ["leader-9@example.org", "leader-9@example.org"],
         [],
-    ],
-)
-def test_the_guard_refuses_addresses_it_would_not_email(production, addresses):
-    """Only distinct Ministry leader users who lead a campaign Ministry."""
-    with pytest.raises(IntegrityError):
-        recorded(addresses)
-    assert not LeaderEmailRequest.objects.exists()
+    ):
+        try:
+            with pytest.raises(IntegrityError):
+                recorded(addresses)
+                pytest.fail(f"The guard accepted {addresses}")
+        except BaseException as error:
+            # Refused the wrong way (another error): name the case.
+            error.add_note(f"case: {addresses!r}")
+            raise
+        assert not LeaderEmailRequest.objects.exists(), addresses
+    # A leader of a campaign Ministry is accepted, so the cases above were
+    # refused for their addresses, not for anything an earlier one left.
+    assert recorded(["leader-9@example.org"])[1]
 
 
 def test_the_guard_refuses_a_changed_review_and_other_logins(production):

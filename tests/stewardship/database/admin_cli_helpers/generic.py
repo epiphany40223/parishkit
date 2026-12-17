@@ -10,6 +10,7 @@ document posted back with ``--from``.
 import contextlib
 import io
 import json
+from functools import partial
 
 from django.test import override_settings
 
@@ -92,7 +93,7 @@ def runner(service, monkeypatch, tmp_path, ring):
     ``ring`` holds the test's Family keyrings, which stand in for the web's
     (``admin_cli.load_keyrings``); ``run.loaded`` lists the names each
     invocation loaded. ``run.save(document)`` writes a document to a file
-    for ``--from``.
+    for ``--from``. Commands inside ``run.one_login()`` share one login.
     """
     rings = {
         "general_encryption": ring.general,
@@ -131,6 +132,26 @@ def runner(service, monkeypatch, tmp_path, ring):
     media.mkdir(exist_ok=True)
     reports.mkdir(exist_ok=True)
     outputs = []
+    web_login = partial(task_login, ServiceRole.WEB, exact=True, reconnect=True)
+    # Whether a login is there already, for the commands inside one_login().
+    shared = False
+
+    @contextlib.contextmanager
+    def one_login():
+        """Run the commands inside on one restricted web login.
+
+        Each command otherwise creates the login, grants it the web's
+        privileges and drops it, which costs about as much as reading a
+        page: too much for a test that runs hundreds (#3367). The grants are
+        the same, and the test's own queries inside run on the login too.
+        """
+        nonlocal shared
+        with web_login():
+            shared = True
+            try:
+                yield
+            finally:
+                shared = False
 
     @contextlib.contextmanager
     def command_process():
@@ -142,7 +163,7 @@ def runner(service, monkeypatch, tmp_path, ring):
         (``admin_cli.configure_admin_process``).
         """
         with (
-            task_login(ServiceRole.WEB, exact=True, reconnect=True),
+            contextlib.nullcontext() if shared else web_login(),
             without_web_runtimes(),
             override_settings(
                 ALLOWED_HOSTS=["campaign.example.org"],
@@ -196,6 +217,7 @@ def runner(service, monkeypatch, tmp_path, ring):
 
     run.save = save
     run.raw = raw
+    run.one_login = one_login
     run.outputs = outputs
     run.loaded = loaded
     return run

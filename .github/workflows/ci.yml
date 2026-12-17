@@ -1910,10 +1910,12 @@ jobs:
         if: ${{ steps.gate.outputs.intentional != 'true' }}
         run: |
           cd "$RUNNER_TEMP"
-          for carrier in 1 2; do
+          for job in 1 2 validate; do
+            name="Shard job $job"
+            if [ "$job" = validate ]; then name=validate; fi
             # One line per test file, so that diff can name a file.
-            if ! python3 -m json.tool "baseline-splits/stewardship-baseline-split-$carrier/baseline-split.json" "split-$carrier.txt"; then
-              echo "::error::Shard job $carrier's split of the non-database tests is missing or unreadable, so nothing shows that every test file ran. Use \"Re-run all jobs\"."
+            if ! python3 -m json.tool "baseline-splits/stewardship-baseline-split-$job/baseline-split.json" "split-$job.txt"; then
+              echo "::error::$name's split of the non-database tests is missing or unreadable, so nothing shows that every test file ran. Use \"Re-run all jobs\"."
               exit 1
             fi
           done
@@ -1922,7 +1924,14 @@ jobs:
             echo "::error::Shard jobs 1 and 2 split the non-database tests differently (above), so a test file may have run in neither. Look for a test whose name changes from one collection to the next; \"Re-run all jobs\" splits again."
             exit 1
           fi
-          echo 'Both carriers ran their parts of one split of the non-database tests.'
+          # The coverage step checks the parts against this one, and could
+          # only say that its evidence is invalid.
+          if ! diff -U0 split-1.txt split-validate.txt > split.diff; then
+            head -n 60 split.diff
+            echo "::error::validate and the shard jobs split the non-database tests differently (above), so nothing shows that every test ran. Look for a test whose name changes from one collection to the next. Use \"Re-run all jobs\": \"Re-run failed jobs\" keeps validate's split, and fails again."
+            exit 1
+          fi
+          echo 'Both carriers ran their parts of one split of the non-database tests, and validate made the same one.'
       # Coverage, its combined report and the test map come only from runs
       # that measured every test; an "affected" dispatch, or any run that
       # applied a database test selection, stops at the shards.

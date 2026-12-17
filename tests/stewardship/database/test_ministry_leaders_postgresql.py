@@ -559,6 +559,7 @@ def roster_rows_parsed_to_match(plans):
     return parsed
 
 
+@pytest.mark.usefixtures("jit_on")
 def test_scope_cost_on_a_history_sized_roster(response_service):
     """A scope read parses only the current snapshot's roster rows.
 

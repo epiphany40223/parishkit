@@ -322,9 +322,11 @@ SLOW_TEST_SECONDS = {
     # Measured in #2739, each more than 25 s above DEFAULT_SECONDS.
     "test_database_grants_wait_for_the_swap_closures_functions": 38,
     "test_sql_admits_three_load_agains_and_refuses_a_fourth": 33,
-    # Measured in #3365 (the closure case above too). The first reads every
-    # Admin page three ways: 179 to 414 s by runner.
-    "test_no_page_or_secret_form_leaks_a_secret_csrf_token_or_family_data": 294,
+    # Each of its three parts reads every Admin page one way. As one test it
+    # took 294 s on the median runner; locally a part now takes 0.21 times as
+    # long as the whole did, under the same coverage measurement (#3367).
+    "test_no_page_or_secret_form_leaks_a_secret_csrf_token_or_family_data": 65,
+    # Measured in #3365 (the closure case above too).
     "test_the_cases_of_the_issues": 80,
     "test_random_sequences_follow_the_model": 33,
     # Three subprocess migrations into two extra databases (issue #487);
@@ -369,9 +371,17 @@ MODULE_SECONDS = {
     "test_census_taken_back_postgresql.py": 7,
     "test_census_undo_open_changes_postgresql.py": 10,
     "test_cleared_value_conflict_postgresql.py": 8,
-    "test_family_mail_prepare_ahead_postgresql.py": 9,
+    "test_family_mail_prepare_ahead_postgresql.py": 10,
     "test_review_round2_postgresql.py": 1,
     "test_send_rest_after_reminder_postgresql.py": 16,
+    # #3367: the modules, with the one above, where parametrized cases that
+    # each built the same campaign became one test. These are the other
+    # tests' means in four full runs of 2026-12-17.
+    "test_campaign_comparison_postgresql.py": 6,
+    "test_card_answers_postgresql.py": 5,
+    "test_comparison_exports_postgresql.py": 8,
+    "test_family_census_postgresql.py": 1,
+    "test_leader_emails_postgresql.py": 4,
 }
 
 # Database tests that restore one prepared-database snapshot (#2742). A

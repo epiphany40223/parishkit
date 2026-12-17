@@ -83,6 +83,7 @@ def assert_population_independent(small, large):
     assert large["rows_read"] < small["rows_read"] + 100, (small, large)
 
 
+@pytest.mark.usefixtures("jit_on")
 def test_reference_family_population_does_not_expand_interactive_queries(
     family_service,  # noqa: F811
     google,  # noqa: F811
@@ -189,6 +190,7 @@ def test_reference_family_population_does_not_expand_interactive_queries(
     assert result["family_page_100_sessions"]["rows_read"] < 1000, result
 
 
+@pytest.mark.usefixtures("jit_on")
 def test_production_lookup_and_sessions_at_reference_population(auth_service, settings):
     """Measure the actual 5,000-row Production MAC index, not a rehearsal index."""
     actor = uuid4()

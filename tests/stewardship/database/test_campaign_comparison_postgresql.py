@@ -271,19 +271,28 @@ def test_the_cutoff_is_derived_in_sql_and_checked_against_the_fact_row(scenario)
         cursor.execute("SELECT " + COMPARISON, calls(ready)[0][1])
 
 
-@pytest.mark.parametrize(
-    "edges", [["500", "250"], ["250", "250"], ["0", "250"], ["-1"], []]
-)
-def test_band_edges_must_be_positive_and_increasing(scenario, edges):
-    """Unsorted, repeated, non-positive or missing edges are refused."""
+def test_band_edges_must_be_positive_and_increasing(scenario):
+    """Unsorted, repeated, non-positive or missing edges are refused.
+
+    The function only reads, so all of them share one campaign (#3367).
+    """
     _, ready, _, _ = scenario
     fact = first_day(ready)
-    with (
-        pytest.raises(DatabaseError, match="increasing band edges"),
-        transaction.atomic(),
-        connection.cursor() as cursor,
-    ):
-        cursor.execute("SELECT " + COMPARISON, [ready.pk, fact.local_date, edges, None])
+    for edges in (["500", "250"], ["250", "250"], ["0", "250"], ["-1"], []):
+        try:
+            with (
+                pytest.raises(DatabaseError, match="increasing band edges"),
+                transaction.atomic(),
+                connection.cursor() as cursor,
+            ):
+                cursor.execute(
+                    "SELECT " + COMPARISON, [ready.pk, fact.local_date, edges, None]
+                )
+                pytest.fail(f"The function accepted {edges}")
+        except BaseException as error:
+            # Refused the wrong way (another error or message): name the case.
+            error.add_note(f"case: {edges!r}")
+            raise
 
 
 def test_page_tiles_tables_notes_and_audit(scenario):

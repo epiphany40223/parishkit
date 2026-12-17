@@ -555,6 +555,8 @@ def test_combine_checks_the_parts_against_a_given_split(
         ("unrun", other),
         ("tree", {"tree": "0" * 64}),
         ("parts", {"parts": ci.BASELINE_PARTS + 1}),
+        # Too few parts, which once ended in a traceback (#3367).
+        ("short", {"split": document["split"][:-1]}),
     ):
         bad = tmp_path / f"split-{name}.json"
         bad.write_text(json.dumps({**document, **changed}))
@@ -2349,9 +2351,14 @@ def test_carrier_uses_a_given_split_and_refuses_a_stale_one(
     with pytest.raises(ValueError, match="not for this tree"):
         ci.run_shard(repository, tmp_path / "shard-new", 1, 8, split=split)
     (repository / "tests/test_new.py").unlink()
-    for key, value in (("tree", "0" * 64), ("parts", ci.BASELINE_PARTS + 1)):
+    good = json.loads(split.read_text())
+    for key, value in (
+        ("tree", "0" * 64),
+        ("parts", ci.BASELINE_PARTS + 1),
+        ("split", good["split"][:-1]),
+    ):
         stale = tmp_path / f"stale-{key}.json"
-        stale.write_text(json.dumps({**json.loads(split.read_text()), key: value}))
+        stale.write_text(json.dumps({**good, key: value}))
         run.reset_mock()
         with pytest.raises(ValueError, match="not for this tree"):
             ci.run_shard(repository, tmp_path / f"shard-{key}", 1, 8, split=stale)

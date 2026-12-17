@@ -138,10 +138,10 @@ RESERVED_VALKEY_PORT = 56380
 # one. Keep it well above the longest legitimate case and well below the shard
 # deadline, or it can never fire first. The contract test derives that lower
 # bound from the measured hints in quality_sharding, so a slower hint forces
-# this value to be reconsidered. The 5,000-Family reference-load test has
-# completed in 77 to 120.1 seconds depending on the hosted runner, and the
-# one that reads every Admin page in 179 to 414 s, so that the former
-# five-minute dump fired during it on slow runners (#3365). Twice the
+# this value to be reconsidered. The one that read every Admin page took 179
+# to 414 s until it was split (#3367), so that a five-minute dump fired during
+# it on slow runners (#3365). The 5,000-Family reference-load test has
+# completed in 77 to 120.1 seconds depending on the hosted runner. Twice the
 # former 120-second dump fired during it: the traceback was cut off mid-line
 # and the child died from SIGSEGV with every test passing. Both were killed at
 # that mark, so "over 120 seconds" is only a lower bound on the slowest run.
@@ -332,7 +332,11 @@ def check_baseline_split(root, path, digest):
     """
     path = outside(root, path)
     split = json.loads(path.read_text(encoding="utf-8"))
-    if split["tree"] != digest or split["parts"] != BASELINE_PARTS:
+    if (
+        split["tree"] != digest
+        or split["parts"] != BASELINE_PARTS
+        or len(split["split"]) != BASELINE_PARTS
+    ):
         raise ValueError("The baseline split is not for this tree and part count")
     return path
 

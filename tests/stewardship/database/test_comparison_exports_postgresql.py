@@ -224,52 +224,72 @@ def capture_row(harness, actor, document=None, **values):
     )
 
 
-@pytest.mark.parametrize(
-    "document, parameters",
-    [
-        # A key a note could ride in.
-        ({"notes": ["Invented test cohort"]}, None),
-        # The document's day is not the request's.
-        ({"day": 3}, None),
-        ({"day": None, "report_date": None}, {"day": 0}),
-        # A row with a cell too many, and a malformed amount.
-        ({"rows": [["2055", {"date": "2054-10-04"}, 2, 4]]}, None),
-        ({"rows": [["2055", {"money": "12.5"}, 2]]}, None),
-        ({"rows": [["2055", {"money": "1.00", "note": "x"}, 2]]}, None),
-        # A tile or chart outside its shape.
-        ({"tiles": [{"label": "x", "value": "1", "lines": [], "note": "y"}]}, None),
-        (
-            {
-                "charts": [
-                    {
-                        "title": "t",
-                        "axis": "a",
-                        "kind": "count",
-                        "last_day": 2,
-                        "lines": [{"role": "family", "name": "x", "points": []}],
-                    }
-                ]
-            },
-            None,
-        ),
-    ],
-)
-def test_the_capture_guard_refuses_a_document_outside_its_shape(
-    scenario,  # noqa: F811
-    document,
-    parameters,
-):
-    """The web login cannot store a capture the downloads would not make."""
+# Each document (and, where it matters, the request's parameters) the capture
+# guard refuses.
+OUTSIDE_THE_SHAPE = [
+    # A key a note could ride in.
+    ({"notes": ["Invented test cohort"]}, None),
+    # The document's day is not the request's.
+    ({"day": 3}, None),
+    ({"day": None, "report_date": None}, {"day": 0}),
+    # A row with a cell too many, and a malformed amount.
+    ({"rows": [["2055", {"date": "2054-10-04"}, 2, 4]]}, None),
+    ({"rows": [["2055", {"money": "12.5"}, 2]]}, None),
+    ({"rows": [["2055", {"money": "1.00", "note": "x"}, 2]]}, None),
+    # A tile or chart outside its shape.
+    ({"tiles": [{"label": "x", "value": "1", "lines": [], "note": "y"}]}, None),
+    (
+        {
+            "charts": [
+                {
+                    "title": "t",
+                    "axis": "a",
+                    "kind": "count",
+                    "last_day": 2,
+                    "lines": [{"role": "family", "name": "x", "points": []}],
+                }
+            ]
+        },
+        None,
+    ),
+]
+
+
+def test_the_capture_guard_refuses_a_document_outside_its_shape(scenario):  # noqa: F811
+    """The web login cannot store a capture the downloads would not make.
+
+    A refused capture stores nothing, so all of them share one campaign (#3367).
+    """
     harness, _, _, actor = scenario
-    row = capture_row(
-        harness, actor, document, **({"parameters": parameters} if parameters else {})
-    )
-    with (
-        task_login(ServiceRole.WEB, exact=True, reconnect=True),
-        pytest.raises(DatabaseError, match="Invalid comparison export"),
-        transaction.atomic(),
-    ):
-        row.save(force_insert=True)
+    for document, parameters in OUTSIDE_THE_SHAPE:
+        options = {"parameters": parameters} if parameters else {}
+        row = capture_row(harness, actor, document, **options)
+        try:
+            with (
+                task_login(ServiceRole.WEB, exact=True, reconnect=True),
+                pytest.raises(DatabaseError, match="Invalid comparison export"),
+                transaction.atomic(),
+            ):
+                row.save(force_insert=True)
+                pytest.fail(f"The guard accepted {document}")
+        except BaseException as error:
+            # Refused the wrong way (another error or message): name the case.
+            error.add_note(f"case: {document!r}, {parameters!r}")
+            raise
+    # A document in its shape is accepted, so the cases above were refused
+    # for their shape, not for anything an earlier one left behind.
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        request = create_comparison_export(
+            harness.service.store,
+            actor,
+            campaign_id=harness.campaign.pk,
+            day=2,
+            format="csv",
+            browser_timezone="UTC",
+            request_key=uuid4(),
+            document=capture_row(harness, actor).document,
+        )
+    assert request.comparison_snapshot.row_count == 1
 
 
 def test_a_capture_needs_its_request_and_never_changes(scenario):  # noqa: F811
