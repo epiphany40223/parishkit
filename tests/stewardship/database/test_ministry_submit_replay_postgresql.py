@@ -15,6 +15,7 @@ import json
 import os
 import random
 from collections import Counter
+from contextlib import contextmanager
 from dataclasses import replace
 from uuid import uuid4
 
@@ -27,6 +28,7 @@ from parishkit.stewardship.reports.ministry_followup import (
     FollowupQuery,
     selection_filters,
 )
+from parishkit.stewardship.responses import ministry_requests
 from parishkit.stewardship.responses.models import (
     FamilyFormBaseline,
     ProposedChange,
@@ -72,6 +74,24 @@ ACTIONS = {
 def entity(key):
     """How a person is stored: a Member has a DUID, a New Member a local id."""
     return ("member" if key.isdecimal() else "proposed_member", key)
+
+
+@contextmanager
+def ministry_part_refused():
+    """The rule also asks for a request nobody's answer has, so the request guard
+    refuses the Ministry part of a submit after some of it is done."""
+    judge = ministry_requests.judge
+
+    def wrong(*args, **options):
+        """The product's rule, and one Ministry too many."""
+        withdraw, make = judge(*args, **options)
+        return withdraw, make | {("join", 999)}
+
+    ministry_requests.judge = wrong
+    try:
+        yield
+    finally:
+        ministry_requests.judge = judge
 
 
 class Replay:
@@ -129,9 +149,10 @@ class Replay:
             return drawn
         return model.limit(world)
 
-    def submit(self, number, answers):
+    def submit(self, number, answers, *, refused=False):
         """Send each person's answer in ``answers``, everybody else as drawn.
-        Returns whether it was accepted; else the tab has a fresh form."""
+        Returns whether it was accepted; else the tab has a fresh form. ``refused``
+        has the database refuse the Ministry part, which changes no request."""
         tab = self.tabs[number]
         answers = {key: self.untouched(key, number) for key in self.worlds} | answers
         for key, answer in answers.items():
@@ -147,6 +168,14 @@ class Replay:
                 self.worlds[key] = take(world, number)
             self.check_form(number)
             return False
+        if refused:
+            with ministry_part_refused():
+                assert tab.submit()
+            for key, answer in answers.items():
+                self.worlds[key] = model.refuse(self.worlds[key], number, answer)
+            self.reached["refused"] += 1
+            self.settle(number)
+            return True
         assert tab.submit()
         response = Submission.objects.order_by("-family_version").first()
         self.reached["submits"] += 1
@@ -184,10 +213,14 @@ class Replay:
                 )
             self.rows[key] = kept + [new[choice] for choice in sorted(made)]
             self.worlds[key] = after
+        self.settle(number)
+        return True
+
+    def settle(self, number):
+        """A response is stored: no tab has a form that counts, and all is checked."""
         self.old = [tab if at != number else None for at, tab in enumerate(self.tabs)]
         self.tabs = [None, None]
         self.check()
-        return True
 
     def give(self, tab, key, answer):
         """Put one person's answer in a tab's answers."""
@@ -572,11 +605,11 @@ def take(replay, key, step):
     kind, *rest = step
     if kind == "open":
         replay.open(rest[0])
-    elif kind == "submit":
+    elif kind in ("submit", "refused"):
         sent = None if rest[1] is None else frozenset(rest[1])
         if rest[1] == model.LIMITED:
             sent = model.limit(replay.worlds[key])
-        assert replay.submit(rest[0], {key: sent})
+        assert replay.submit(rest[0], {key: sent}, refused=kind == "refused")
     elif kind == "staff":
         replay.staff(key, tuple(rest), newest=True)
     elif kind == "campaign":
@@ -705,7 +738,10 @@ class Walk(Replay):
             self.note("open", number)
             self.open(number)
         else:
-            self.submit(number, self.answer(number))
+            refused = self.chance.random() < 0.08
+            if refused:
+                self.note("the next submit's Ministry part is refused")
+            self.submit(number, self.answer(number), refused=refused)
             # Somebody taken off for good makes room for another.
             for key in [k for k, w in self.worlds.items() if w.person == "removed"]:
                 if self.chance.random() < 0.5 and not self.worlds[key].requests:

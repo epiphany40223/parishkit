@@ -42,6 +42,20 @@ def test_every_combination_of_requests(new_member, most):
     assert not faults
 
 
+def test_a_checkbox_that_never_got_its_request_asks_now():
+    """The database refused the Ministry part of the response that first checked
+    "Cannot participate": left checked, it asks, and ends the join it contradicts."""
+    join, leave = ("join", 9), ("leave", 9)
+    request = ministry_rule.Standing(join, join, "open", False)
+    options = {"new_member": False, "repeated": frozenset({leave})}
+    out = ministry_rule.judge(True, {leave}, [(None, request)], **options)
+    assert out == ({0}, {leave})
+    # One that Staff ignored since was asked, and stays as they left it.
+    ignored = ministry_rule.Standing(leave, leave, "ignored", False)
+    out = ministry_rule.judge(True, {leave}, [(None, ignored)], **options)
+    assert out == (set(), set())
+
+
 # Faults in the rule, each of which the search must find.
 MISTAKES = {
     "an unticked choice stays": lambda out, *_: (set(), out[1]),

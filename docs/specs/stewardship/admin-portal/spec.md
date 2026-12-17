@@ -12375,7 +12375,13 @@ actions have landed.
   whether it was in Testing, what to do (check the latest review decisions on
   the Family's requests, then report the problem to the server operator with
   the Family DUID and the time), and when the problem ends. The Family DUID
-  links the Family's Timeline. It is read in the same statement as the page's other facts.
+  links the Family's Timeline. For a
+  [response kept without its Ministry changes](../background-processing/spec.md#a-response-kept-without-its-ministry-changes)
+  it says that instead, and to ask the Family which Ministries they want, add what is
+  missing and ignore what they no longer want in Ministry requests, and use Open form for
+  a New Member. When the newest failure of one Family lost its whole response and an
+  earlier one was kept so, it says both. It is read in the same statement as the page's
+  other facts.
 - **Families the form cannot open (#774).** Its own tile's details hold one
   sentence that says how many Families cannot open the Family form because a
   Member's ParishSoft data has a value the form cannot accept, linking the
@@ -12994,7 +13000,7 @@ The same problem never appears twice in ways that disagree.
   | `mail_provider_failed` | `sender_halted` | the banner keeps "Email sending failed", because the event is also recorded for failures that halt nothing; it links the Mail tile only while a halt is current |
   | `retry_refusal_unrecorded` | `refusal_unrecorded` | the banner keeps "A refused email address could not be set aside"; the problem lasts exactly as long as the unacknowledged entry ([#1201](#system-health)), so its group links the Mail tile while it shows |
   | `backup_key_unusable` | `backup_key_unusable` | shared: "Backup refused: no usable backup encryption key" (#2548); its group links the Backups tile, and a requested backup it refused also shows as failed there (`backup_request_failed`) |
-  | `family_submit_failed` | `submit_failed` | shared: "A Family could not submit their response" (#3317); the problem lasts until the failure is [no longer current](../background-processing/spec.md#a-familys-submit-that-failed), and its group links the Version and services tile |
+  | `family_submit_failed` | `submit_failed` | shared: "A Family's response was not saved in full" (#3317); the problem lasts until the failure is [no longer current](../background-processing/spec.md#a-familys-submit-that-failed), and its group links the Version and services tile |
 
   The other CRITICAL events (`source_held`, `task_failed`, `fact_drift`,
   `due_work_lag` and `boundary_lag`) have no registry problem kind, so

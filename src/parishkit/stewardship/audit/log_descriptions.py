@@ -743,7 +743,8 @@ DESCRIPTIONS = {
     ),
     "family_submit_failed": _(
         "A Family pressed Submit and the system failed, so their response was "
-        "not saved. The detail names the Family and the kind of failure, never "
+        "not saved, or only their Ministry changes were not. The detail says "
+        "which, and names the Family and the kind of failure, never "
         "what they entered. Check the latest review decisions on the Family's "
         "requests, then report the problem to the server operator with the "
         "Family DUID and the time. Further failures of the same Family are "

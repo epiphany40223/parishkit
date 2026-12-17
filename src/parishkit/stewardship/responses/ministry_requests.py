@@ -1,5 +1,6 @@
 """The Ministry choices a Family form draws, and the requests a submit changes."""
 
+from django.db import IntegrityError, transaction
 from django.db.models import F
 
 from parishkit.stewardship.campaigns.work_locks import require_work_order
@@ -158,6 +159,41 @@ def derive_ministry_requests(submission, validated):
             )
     _verify(submission, answers, shown, repeated)
     return created
+
+
+# The database's guard of one request's row (schema/guards.sql).
+GUARD = "stewardship_ministry_request_guard_v1()"
+
+
+def refused_by_guard(error):
+    """Whether the Ministry request guard itself raised ``error``.
+
+    By the function PostgreSQL names first in the error's context, so no other
+    check, constraint, deadlock, timeout or lost connection is taken for one.
+    """
+    cause = error.__cause__
+    if getattr(cause, "sqlstate", None) != "23514":
+        return False
+    where = (getattr(cause.diag, "context", None) or "").partition("\n")[0]
+    return where.startswith("PL/pgSQL function") and GUARD in where
+
+
+def change_ministry_requests(submission, validated):
+    """``derive_ministry_requests``, or the guard's refusal of it (#3307).
+
+    The rule never asks for what the guard refuses, as far as anybody knows. If it
+    does, the Family keeps the rest of its response: only the Ministry changes are
+    undone, to a savepoint, and the refusal is returned for the caller to record
+    once the response is committed. Any other error leaves as it is.
+    """
+    try:
+        with transaction.atomic():
+            derive_ministry_requests(submission, validated)
+    except IntegrityError as error:
+        if not refused_by_guard(error):
+            raise
+        return error
+    return None
 
 
 def _verify(submission, answers, shown, repeated):

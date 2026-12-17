@@ -669,7 +669,10 @@ def test_a_form_open_across_the_upgrade(response_service, monkeypatch):
 
 
 def misjudged(monkeypatch, withdraw=(), make=()):
-    """A rule that ends the requests at ``withdraw`` and makes ``make``."""
+    """A rule that ends the requests at ``withdraw`` and makes ``make``. The guard's
+    refusal is raised, not kept out of the response (``test_kept_response_postgresql``
+    has that)."""
+    monkeypatch.setattr(ministry_requests, "refused_by_guard", lambda error: False)
     monkeypatch.setattr(
         ministry_requests, "judge", lambda *_, **__: (set(withdraw), set(make))
     )

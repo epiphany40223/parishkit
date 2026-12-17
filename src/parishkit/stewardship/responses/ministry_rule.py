@@ -75,6 +75,9 @@ def judge(on_form, answer, requests, *, new_member, repeated=frozenset()):
             i for i, (_, r) in enumerate(requests) if r.state in ends and not fixed(r)
         }, set()
     shown = {choice for choice, _ in requests if choice} if on_form else set()
+    # A choice no request was ever made for is asked now: the database refused the
+    # Ministry part of the response that first gave it.
+    repeated = {c for c in repeated if any(c in (r.own, r.now) for _, r in requests)}
     ticked, unticked = answer - shown - repeated, shown - answer
     withdraw = {
         i

@@ -16,6 +16,9 @@ minutes, by hand after any change to the rule or to this world:
     PYTHONPATH=src:. python3 -m tests.stewardship.ministry_submit_model cases
     PYTHONPATH=src:. python3 -m tests.stewardship.ministry_submit_model quick
 
+Also searched: a submit whose Ministry part the database refused, which keeps the
+response and changes no request.
+
 Not modelled: several people at once (the rule reads one person at a time), and a
 Family adding, as a New Member, somebody Staff already entered.
 """
@@ -193,6 +196,19 @@ def submit(world, tab, answer, rule=judge):
         new_member=world.new_member,
         repeated=repeats(world, answer),
     )
+    return (*answered(world, tab, answer, withdraw, make), withdraw, make)
+
+
+def refuse(world, tab, answer):
+    """One submit whose Ministry part the database refused: the response is kept and
+    no request changes (``ministry_requests.change_ministry_requests``)."""
+    (after,) = answered(world, tab, answer, (), ())
+    return after
+
+
+def answered(world, tab, answer, withdraw, make):
+    """The next world (alone, in a tuple) once a response is stored."""
+    showed = world.forms[tab][0]
     none = (None,) * len(world.forms)
     kept = [r for i, r in enumerate(world.requests) if i not in withdraw]
     made = [Request(c, c, "open", False, none) for c in sorted(make)]
@@ -214,7 +230,7 @@ def submit(world, tab, answer, rule=judge):
         forms=none,
         limited=tuple(sorted(answer)) if isinstance(answer, Limited) else None,
     )
-    return after, withdraw, make
+    return (after,)
 
 
 def holds(request, ministry):
@@ -343,7 +359,12 @@ def check(world, tab, answer, after, withdrawn, made):
     unticked = shown - sent
     # A checkbox left checked is no choice made now, whatever it sends: not for a
     # Ministry the last response left under it too.
-    again = repeats(world, answer)
+    # Nor one that never got a request, as the database refused that response's.
+    again = {
+        c
+        for c in repeats(world, answer)
+        if any(c in (r.own, r.now) for r in world.requests)
+    }
     ticked = sent - shown - again
     took_off = answer is None and showed
     kept = [r for i, r in enumerate(world.requests) if i not in withdrawn]
@@ -459,6 +480,7 @@ def steps(world, rule=judge):
             after, withdrawn, made = submit(world, tab, answer, rule)
             broken = check(world, tab, answer, after, withdrawn, made)
             yield ("submit", tab, said(answer)), after, broken
+            yield ("refused", tab, said(answer)), refuse(world, tab, answer), ()
     for what, after in staff(world):
         yield ("staff", *what), after, ()
     for what, after in outside(world):
@@ -896,6 +918,34 @@ CASES = [
         "#3307 cannot participate, unchecked, and only 9 left: asked again",
         MEMBER,
         (*STOPPED, did("ignore", 9, "leave"), OPEN, send(("leave", 9))),
+        {(9, 9, "open")},
+        {9},
+    ),
+    (
+        "#3307 a refused Ministry part: asked again, and once only",
+        MEMBER,
+        (*ADDED, OPEN, ("refused", 0, [("join", 11)]), OPEN, send(11), OPEN, send(11)),
+        {(11, 11, "open")},
+        {11},
+    ),
+    (
+        "#3307 a refused Ministry part: the next form shows what still stands",
+        MEMBER,
+        (*ADDED, OPEN, ("refused", 0, []), OPEN, send(9)),
+        {(9, 9, "open")},
+        {9},
+    ),
+    (
+        "#3307 a refused Ministry part: cannot participate, still checked",
+        MEMBER,
+        (
+            *ADDED,
+            ("refresh", ("join", 9)),
+            OPEN,
+            ("refused", 0, LIMITED),
+            OPEN,
+            UNABLE,
+        ),
         {(9, 9, "open")},
         {9},
     ),

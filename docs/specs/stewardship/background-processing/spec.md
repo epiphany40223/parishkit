@@ -3826,7 +3826,7 @@ statement and 1-second lock limits (`submit_log_write`), is logged to the
 process log, and a database that is not available is not asked again.
 
 Operational intake maps the entry to the `family_submit_failed` incident ("A
-Family could not submit their response"), which follows the
+response from a Family was not saved in full"), which follows the
 [critical error and notification](#critical-errors-and-notification) path.
 The alert says what to do and names no Family; its subject and its Deployment
 mode line say when the deployment is in Testing. Home's critical-problems
@@ -3835,7 +3835,8 @@ the problem, and System health names the Family. The deployment has one such
 incident at a time: its occurrences count entries, not tries.
 
 A failure is current until the first of: the Family submits successfully in
-the same mode, an Administrator acknowledges its entry in the banner, or the
+the same mode (not for a
+[response kept without its Ministry changes](#a-response-kept-without-its-ministry-changes)), an Administrator acknowledges its entry in the banner, or the
 entry is a day old (the banner's window). Intake ends the incident when no
 failure is current, and an entry whose incident has ended is never current
 again, even when go-live removes the test response that settled it. A Family
@@ -3847,6 +3848,38 @@ already has a current entry) and for intake:
 the web and general worker logins may call. It returns each current failure's
 Family DUID, mode and time, and nothing else, since the worker cannot read the
 log's context.
+
+#### A response kept without its Ministry changes
+
+A Family can send a new address, a pledge and a Ministry together. If the database
+then refuses only the Ministry part, the rest is kept
+([#3307](https://github.com/epiphany40223/parishkit/issues/3307); Administrator,
+2026-12-16). Nobody knows of a way to reach this: the
+[rule for a submit](../review-pipeline/spec.md#ministry-requests-at-a-submit) asks for
+nothing the database refuses. It is for a fault nobody foresaw.
+
+- **Only that refusal.** The refusal must come from the guard of a Ministry request's
+  row, which PostgreSQL names in the error. A deadlock, a timeout, a lost connection,
+  any other check and a fault in the application lose the whole response as above.
+- **What is kept.** Everything else in the response: the other answers, their changes,
+  the receipt and the Family's place in the counts. No Ministry request is made, changed
+  or ended, not even those the rule had already dealt with. The stored answers still
+  hold what the Family chose.
+- **Who is told.** The same line, entry, incident and alert as for a failed submit, with
+  the route `family:submit:ministry` (frozen file 0251). System health and the log entry
+  say that only the Ministry changes were lost. The entry is separate from that of a
+  submit that failed whole, so neither hides the other; when one Family has both, System
+  health says so.
+- **What Staff do.** They ask the Family, then add what is missing and ignore what it no
+  longer wants in Ministry requests. Add takes a Member in ParishSoft only, so for a New
+  Member they use Open form.
+- **When it ends.** An Administrator acknowledges it, or it is a day old. A later submit
+  does not end it, because the Family may not have chosen those Ministries again.
+- **If the entry cannot be written,** the response is kept all the same, the process log
+  says why, and the reply says that nobody was told, so the page does not claim it.
+- **The Family** is told on the
+  [thank-you page](../parishioner-portal/spec.md#review-and-submission). Its next form shows the
+  requests as they stand, so it can choose again, and that submit asks again.
 
 ### Late work during a bulk Family send
 

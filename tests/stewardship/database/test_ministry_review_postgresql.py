@@ -576,7 +576,7 @@ def test_family_asked_again_is_still_told(response_service, monkeypatch):
     harness = setup(response_service)
     staff = actor(harness, {"staff"}, ())
     join, _leave = requests()
-    monkeypatch.setattr(submission, "derive_ministry_requests", lambda *_: [])
+    monkeypatch.setattr(submission, "change_ministry_requests", lambda *_: None)
     decide(harness, staff, "ignore", join)
     before = MinistryRequest.objects.count()
     form = revisit(harness)

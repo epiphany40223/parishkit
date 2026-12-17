@@ -13,7 +13,11 @@ from uuid import UUID
 from parishkit.parishsoft_pagination import SHIFT_CHECKS, SOURCE_COLLECTIONS
 from parishkit.stewardship.audit import refusal_context
 from parishkit.stewardship.jobs.operational_content import IncidentKind
-from parishkit.stewardship.observability import FailureKind, is_class_name
+from parishkit.stewardship.observability import (
+    SUBMIT_ROUTES,
+    FailureKind,
+    is_class_name,
+)
 from parishkit.stewardship.source.canonical import RECORD_KINDS
 
 
@@ -1079,7 +1083,7 @@ def registered_page(page):
 
 # A failed Family submit's own keys (#3317), each with its check.
 _SUBMIT_VALUES = {
-    "route": lambda value: value == "family:submit",
+    "route": lambda value: value in SUBMIT_ROUTES,
     "error_class": is_class_name,
     "sqlstate": lambda value: re.fullmatch(r"[0-9A-Z]{5}", value) is not None,
     "mode": lambda value: value in {"testing", "production"},

@@ -32,7 +32,7 @@ from .card_answers import validate_card_answers
 from .effective import effective_household
 from .followup import derive_additional_information
 from .inputs import FORM_SCHEMA
-from .ministry_requests import derive_ministry_requests
+from .ministry_requests import change_ministry_requests
 from .models import Submission
 from .proposals import derive_proposals
 from .receipts import create_submission_receipt, receipt_sender
@@ -46,11 +46,14 @@ class SubmissionResult:
 
     ``confirmation`` is the From of the confirmation email an accepted
     response queued (``receipt_sender``), or None when none is sent.
+    ``ministry_refusal`` is the error that kept its Ministry changes out
+    (``change_ministry_requests``), or None: the caller records it.
     """
 
     submission: Submission | None = None
     refreshed: FormBaseline | None = None
     confirmation: dict | None = None
+    ministry_refusal: Exception | None = None
 
 
 def _live_effects(submission, *, campaign, configuration, family):
@@ -101,6 +104,8 @@ def submit_family(request, service, *, baseline_id, payload, card_answers=None):
     The caller keeps unsaved edits only in its existing tab memory. Exceptions
     roll back the response, pointers, proposals, follow-up, audit, pins, receipt
     intent and fact demand together. Replays cannot reuse a submitted baseline.
+    One refusal does not: the Ministry request guard's, which leaves out the
+    Ministry changes alone (``SubmissionResult.ministry_refusal``, #3307).
     ``card_answers`` is how each Member's cards were answered (#3319), or None
     from a form opened before the browser sent them.
     """
@@ -205,7 +210,7 @@ def submit_family(request, service, *, baseline_id, payload, card_answers=None):
                 admit=_pin_admission,
             )
         derive_proposals(submission, validated)
-        derive_ministry_requests(submission, validated)
+        unsaved = change_ministry_requests(submission, validated)
         derive_additional_information(submission, prior)
         receipt = create_submission_receipt(submission, family=family)
         AuditEvent.objects.create(
@@ -246,4 +251,5 @@ def submit_family(request, service, *, baseline_id, payload, card_answers=None):
                 configuration.active_configuration_id,
                 held=campaign.delivery_paused,
             ),
+            ministry_refusal=unsaved,
         )

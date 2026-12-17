@@ -89,6 +89,21 @@ def put_back_0238(cursor, names=PLEDGES):
         cursor.execute(definition_before("0238", name))
 
 
+def put_back_0248(cursor):
+    """Install 0248's functions that 0251 (#3307) replaced, for 0248's own check.
+
+    Call it first in a transaction that is rolled back.
+    """
+    assert connection.in_atomic_block, "the caller rolls this back"
+    cursor.execute("SET LOCAL check_function_bodies = false")
+    for name in (
+        "stewardship_safe_context_v1",
+        "stewardship_ops_content_v2",
+        "stewardship_current_submit_failures_v1",
+    ):
+        cursor.execute(definition_before("0251", name))
+
+
 # The functions 0250 (#3307) replaced, and what it dropped, which the fresh-install
 # baseline still creates.
 REPLACED_BY_0250 = (

@@ -361,3 +361,48 @@ def test_a_fault_in_the_recap_never_hides_the_parish_text(page, component_origin
     expect(page.locator(".family-thanks")).to_have_text(
         "Your response was submitted. You are now signed out."
     )
+
+
+@pytest.mark.parametrize("told", [True, False], ids=["told", "not-told"])
+@pytest.mark.parametrize(("width", "assisted"), [(320, False), (1366, True)])
+def test_a_response_kept_without_its_ministries(
+    page, component_origin, axe_source, width, assisted, told
+):
+    """The server kept everything but the Ministry changes (#3307): the page says
+    which part was not saved and what to do, in place of the plain success, and
+    promises no Ministry's call. It says that the parish knows only when it does."""
+    page.set_viewport_size({"width": width, "height": 844})
+    submit(
+        page,
+        component_origin,
+        form=recap_form(),
+        reply={"accepted": True, "confirmation": FROM}
+        | {"unsaved": "ministry", "told": told},
+        assisted=assisted,
+        joins=("Food pantry",),
+        amount="1200",
+    )
+    assert order(page)[:4] == [
+        "H1.fam-subject",
+        "DIV.notice notice-warning family-thanks",
+        "P.family-receipt",
+        "SECTION.panel family-recap",
+    ]
+    notice = page.locator(".family-thanks").inner_text()
+    assert "your changes to ministries were not saved" in notice
+    assert notice.rstrip().endswith("You are now signed out.")
+    assert ("been told" in notice) is told
+    if assisted:
+        assert ("so please tell them" in notice) is not told
+        assert "Make those changes in Ministry requests" in notice
+        assert "parish office" not in notice
+    else:
+        assert "don't need to submit again" in notice
+        assert ("so please call the parish office at" in notice) is not told
+        assert ("If nobody is in touch, call the parish office at" in notice) is told
+    recap = page.get_by_role("region", name="Your response").inner_text()
+    assert "pledge" in recap and "asked to join" not in recap and ONE not in recap
+    assert axe_violations(page, axe_source) == []
+    assert page.evaluate(
+        "document.documentElement.scrollWidth <= document.documentElement.clientWidth"
+    )

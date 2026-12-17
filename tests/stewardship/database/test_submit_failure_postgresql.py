@@ -37,6 +37,7 @@ from parishkit.stewardship.system_health import (
     submit_failure_params,
 )
 
+from .earlier_guards import put_back_0248
 from .response_builders import (
     activate_response_service,
     answers_for,
@@ -353,6 +354,8 @@ def test_a_lock_wait_past_its_limit_is_logged(response_service, caplog):
     [
         ({}, True),
         ({"error_class": "a.B", "sqlstate": "23514"}, True),
+        ({"route": "family:submit:ministry"}, True),
+        ({"route": "family:submit:census"}, False),
         ({"family_duid": None}, False),
         ({"family_duid": "1"}, False),
         ({"mode": "live"}, False),
@@ -423,8 +426,10 @@ EARLIER = {
 
 
 def test_the_migration_check_passes_on_the_installed_schema():
-    """The closing check, run again, raises nothing."""
+    """The closing check, run again, raises nothing, but for what 0251 (#3307)
+    changed since."""
     with transaction.atomic(), connection.cursor() as cursor:
+        put_back_0248(cursor)
         cursor.execute(ACL)
         cursor.execute(CHECK)
         transaction.set_rollback(True)
@@ -439,6 +444,7 @@ def test_the_migration_check_refuses_each_earlier_definition(older):
         connection.cursor() as cursor,
     ):
         cursor.execute("SET LOCAL check_function_bodies = false")
+        put_back_0248(cursor)
         cursor.execute(ACL)
         cursor.execute(statement(*EARLIER[older]))
         cursor.execute(CHECK)
@@ -460,6 +466,7 @@ def test_the_migration_check_refuses_a_current_failures_read_left_open(change):
         transaction.atomic(),
         connection.cursor() as cursor,
     ):
+        put_back_0248(cursor)
         cursor.execute(ACL)
         cursor.execute(
             change.format("public.stewardship_current_submit_failures_v1(integer)")

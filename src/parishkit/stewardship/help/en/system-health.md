@@ -125,3 +125,15 @@ Trying again may not help a Family until the cause is fixed.
 
 The problem ends when the Family submits, when an Administrator acknowledges
 it, or after a day. If a Family still has not submitted, contact them.
+
+Sometimes only the Family's Ministry changes are lost, and the rest of the
+response is saved. Version and services says so.
+
+1. Ask the Family which Ministries they want to join or leave.
+2. In [Ministry requests](help:ministry-requests#add), add what is missing and
+   ignore what they no longer want.
+3. For a New Member, choose **Open form** in the [Campaign Family
+   directory](page:family_directory) and make the changes there instead. Add
+   takes only Members in ParishSoft.
+4. Report the problem to the server operator, then acknowledge it. It doesn't end
+   when the Family submits again.

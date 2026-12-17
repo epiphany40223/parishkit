@@ -1339,6 +1339,19 @@ you". A fault while drawing the recap after the response was accepted leaves
 the recap out; the parish's Thank You content is still drawn and the
 submission is still reported done.
 
+When the response was kept
+[without its Ministry changes](../background-processing/spec.md#a-response-kept-without-its-ministry-changes),
+a warning notice takes the success notice's place: "Your response was submitted, but your
+changes to ministries were not saved. The parish has been told, and you don't need to
+submit again. If nobody is in touch, call the parish office at *number*. You are now
+signed out." It says "contact the parish office" without a number. If the
+Administrators could not be told, it says instead "The parish doesn't know yet, so please
+call the parish office at *number* and say which ministries you want to join or leave. You
+don't need to submit again." Staff in an Open form session read "The site's Administrators
+have been told. Make those changes in Ministry requests or, for a New Member, by opening
+this form again.", or first that the Administrators could not be told, so Staff should
+tell them. The recap then leaves the Ministries out.
+
 Continuing in or stopping a current Ministry is not shown. The default Thank
 You text no longer repeats the page's heading or promises an email (see
 [content and email templates](../data/spec.md#content-and-email-templates)).

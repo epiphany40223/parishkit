@@ -757,7 +757,10 @@ the same person and Ministry; and a decided request the parish added, an Entered
 one and a Confirmed one are never ended. Until then a check in the database judged
 the answers a second time, and a Family lost its whole response wherever the two
 differed. The application now makes that check after it applies the rule, and logs a
-fault instead of refusing.
+fault instead of refusing. If the database ever refuses a row all the same, the Family
+[keeps the rest of its response](../background-processing/spec.md#a-response-kept-without-its-ministry-changes).
+A "cannot participate" left checked after such a response asks now for the leaves that
+never got a request.
 
 **Proof.** `tests/stewardship/ministry_submit_model.py` searches every sequence of
 steps a person's requests can take, to a depth, and every combination of a few

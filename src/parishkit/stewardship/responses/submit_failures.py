@@ -12,6 +12,11 @@ A Family has one durable entry while its failure is current
 Family can flood the log, the incident or Slack. An advisory lock for the
 Family makes that exact when two submits fail at once.
 
+A response kept without its Ministry changes (#3307,
+``ministry_requests.change_ministry_requests``) is recorded the same way, after
+its commit, under ``MINISTRY_ROUTE``, which is how the pages and System logs know
+that the rest was saved. It and a submit that failed whole are two entries.
+
 Neither record holds an answer, a name, an address or the error's own text:
 only the route, the error's category, class and SQLSTATE, the Family DUID and
 the mode. Recording never raises, so the Family's answer and the first error
@@ -39,12 +44,14 @@ from parishkit.stewardship.observability import (
 from parishkit.stewardship.runtime_database import database_not_ready
 from parishkit.stewardship.system_health import (
     CURRENT_SUBMIT_FAILURES,
+    SUBMIT_FAILURE_ROUTE,
     submit_failure_params,
 )
 
 from .inputs import MemberSourceUnavailable
 
 ROUTE = "family:submit"
+MINISTRY_ROUTE = "family:submit:ministry"
 # The durable write's own limits, as ``audit.refusals`` has them.
 STATEMENT_SECONDS = 2
 LOCK_SECONDS = 1
@@ -57,25 +64,32 @@ LOCK_NAMESPACE = 736250
 NOT_RECORDED = (MemberSourceUnavailable, UnreadablePostError)
 
 
-def record_submit_failure(request, error):
-    """Log one failed submit and open its incident; never raise."""
+def record_submit_failure(request, error, *, route=ROUTE):
+    """Log one failed submit, or its failed Ministry part, and open its incident;
+    never raise.
+
+    Whether a current entry stands for it, so that Administrators are told: the
+    line in the process log alone tells nobody in the parish.
+    """
     try:
         if isinstance(error, NOT_RECORDED):
-            return
-        facts = _facts(request, error)
+            return False
+        facts = _facts(request, error) | {"route": route}
         emit_failure(
             error, event=Event.FAMILY_SUBMIT_FAILED, name_class=True, submit=facts
         )
     except Exception as failed:
         _failed(failed, 0)
-        return
+        return False
     if "family_duid" not in facts or "mode" not in facts:
-        return
+        return False
     started = monotonic()
     try:
         _record(facts, error)
     except Exception as failed:
         _failed(failed, monotonic() - started)
+        return False
+    return True
 
 
 def _facts(request, error):
@@ -122,7 +136,7 @@ def _limit(cursor):
 
 
 def _record(facts, error):
-    """Write the Family's durable entry unless one is already current."""
+    """Write the Family's durable entry unless one of its route is already current."""
     name = class_name_of(error)
     context = {**facts, "failure_kind": failure_kind_of(error)}
     if is_class_name(name):
@@ -135,11 +149,13 @@ def _record(facts, error):
         )
         cursor.execute(
             f"SELECT EXISTS(SELECT 1 FROM {CURRENT_SUBMIT_FAILURES} c "
-            "WHERE c.family_duid=%(duid)s AND c.mode=%(mode)s)",
+            "WHERE c.family_duid=%(duid)s AND c.mode=%(mode)s "
+            f"AND {SUBMIT_FAILURE_ROUTE}=%(route)s)",
             {
                 **submit_failure_params(),
                 "duid": facts["family_duid"],
                 "mode": facts["mode"],
+                "route": facts["route"],
             },
         )
         if cursor.fetchone()[0]:

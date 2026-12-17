@@ -151,7 +151,7 @@ TITLES = MappingProxyType(
         ),
         IncidentKind.WEB_UNHEALTHY: gettext_noop("Web server is not responding"),
         IncidentKind.FAMILY_SUBMIT_FAILED: gettext_noop(
-            "A Family could not submit their response"
+            "A response from a Family was not saved in full"
         ),
     }
 )
@@ -206,9 +206,9 @@ INSTRUCTIONS = MappingProxyType(
         # No apostrophe here either. It names no Family: alerts carry no
         # personal data, and System health names the Family.
         IncidentKind.FAMILY_SUBMIT_FAILED: (
-            "A Family pressed Submit and the system failed, so their response "
-            "was not saved, and trying again may not help. Open System health, "
-            "which names the Family. Check the latest review decisions on "
+            "A Family pressed Submit and the system failed, so all or part of "
+            "their response was not saved. Open System health, which names the "
+            "Family and says what was lost. Check the latest review decisions on "
             "their requests, then report the problem to the server operator "
             "with the Family DUID and the time."
         ),

@@ -347,7 +347,9 @@ class Problem:
     ``message_id`` belong to ``refusal_unrecorded`` (#1201): how many
     addresses were not set aside, and the newest entry's email, which the
     sentence links. ``submit_failed`` (#3317) counts Families, and names the
-    newest one by ``family_duid`` and, for its link, ``family_id``.
+    newest one by ``family_duid`` and, for its link, ``family_id``; ``kept``
+    says that only its Ministry changes were lost (#3307), and ``also_kept``
+    that an earlier response was kept without them too.
     ``detail`` is a stored enumeration value some kinds need: a failed
     backup request's page status (``request_status``), or
     "reminders_scheduled" for an unknown No-reminders WorkGroup while the
@@ -369,6 +371,8 @@ class Problem:
     organization: str | None = None
     family_duid: int | None = None
     family_id: str | None = None
+    kept: bool = False
+    also_kept: bool = False
 
     @property
     def names(self):
@@ -433,7 +437,7 @@ class Problem:
             "debug_logging": _("debug logging on in %(name)s"),
             "refusal_unrecorded": _("refused address not set aside"),
             # The critical-problems banner's words too (#3317).
-            "submit_failed": _("A Family could not submit their response"),
+            "submit_failed": _("A Family's response was not saved in full"),
             "versions_differ": _("versions differ"),
             "schema_mismatch": _("database does not match"),
         }.get(self.kind, self.kind)
@@ -885,6 +889,8 @@ def find_problems(
                 detail=submit_failures.mode,
                 family_duid=submit_failures.family_duid,
                 family_id=submit_failures.family_id,
+                kept=submit_failures.kept,
+                also_kept=submit_failures.also_kept,
             )
         )
     if refresh is not None:
@@ -1630,6 +1636,16 @@ CURRENT_SUBMIT_FAILURES = (
 )
 
 
+# What each of them was: the entry's route, which the function doesn't give, since
+# only web may read the log's context. ``c`` is the function's row.
+SUBMIT_FAILURE_ROUTE = (
+    "(SELECT l.context->>'route' FROM public.stewardship_operational_log l "
+    "WHERE l.level='CRITICAL' AND l.event='family_submit_failed' "
+    "AND l.created_at=c.created_at AND l.context->>'mode'=c.mode "
+    "AND l.context->>'family_duid'=c.family_duid::text LIMIT 1)"
+)
+
+
 def submit_failure_params():
     """The named parameter ``CURRENT_SUBMIT_FAILURES`` takes."""
     from .audit.critical_events import WINDOW
@@ -1709,14 +1725,17 @@ HEALTH_SQL = (
     "(SELECT max(created_at) FROM public.stewardship_operational_log "
     "WHERE level='CRITICAL' AND event='backup_key_unusable'),"
     # The Families whose submit failed (#3317): how many, since when, and the
-    # newest one's DUID, mode and record in the current campaign.
-    "(SELECT json_build_array(n.total,n.since,n.duid,n.mode,"
+    # newest one's DUID, mode and record in the current campaign, with every
+    # entry's route, newest first.
+    "(SELECT json_build_array(n.total,n.since,n.duid,n.mode,n.routes,"
     "(SELECT f.id FROM public.stewardship_family_campaign f "
     "JOIN public.stewardship_system_configuration g "
     "ON g.current_campaign_id=f.campaign_id WHERE f.family_duid=n.duid)) "
     "FROM (SELECT count(DISTINCT c.family_duid) AS total,min(c.created_at) AS since,"
     "(array_agg(c.family_duid ORDER BY c.created_at DESC,c.family_duid))[1] AS duid,"
-    "(array_agg(c.mode ORDER BY c.created_at DESC,c.family_duid))[1] AS mode "
+    "(array_agg(c.mode ORDER BY c.created_at DESC,c.family_duid))[1] AS mode,"
+    f"array_agg({SUBMIT_FAILURE_ROUTE} "
+    "ORDER BY c.created_at DESC,c.family_duid) AS routes "
     f"FROM {CURRENT_SUBMIT_FAILURES} c) n)"
 )
 HEALTH_COLUMNS = 13
@@ -1754,7 +1773,10 @@ class SubmitFailures:
 
     ``count`` is how many Families, ``since`` when the oldest entry was
     recorded, and the rest the newest one's Family DUID, mode ("testing" or
-    "production") and ``FamilyCampaign`` id in the current campaign.
+    "production") and ``FamilyCampaign`` id in the current campaign. ``kept``
+    is whether only that one's Ministry changes were lost (#3307), and
+    ``also_kept`` whether, when it was lost whole, an older entry is of a
+    response kept without them.
     """
 
     count: int = 0
@@ -1762,6 +1784,8 @@ class SubmitFailures:
     family_duid: int | None = None
     mode: str | None = None
     family_id: str | None = None
+    kept: bool = False
+    also_kept: bool = False
 
 
 @dataclass(frozen=True)
@@ -1811,7 +1835,8 @@ def health_facts(columns):
     """
     (rows, incidents, applied, backup_at, unrecorded, *rest) = columns
     fingerprint, started_at, key_set_at, request, workgroup, scheduled, *rest = rest
-    refused, (failed, since, duid, mode, family_id) = rest
+    refused, (failed, since, duid, mode, routes, family_id) = rest
+    kept = [route == "family:submit:ministry" for route in routes or ()]
     for row in rows:
         for name in _TIMES:
             row[name] = _instant(row[name])
@@ -1832,7 +1857,15 @@ def health_facts(columns):
         workgroup,
         scheduled,
         refused,
-        SubmitFailures(failed, _instant(since), duid, mode, family_id),
+        SubmitFailures(
+            failed,
+            _instant(since),
+            duid,
+            mode,
+            family_id,
+            kept=kept[:1] == [True],
+            also_kept=kept[:1] == [False] and any(kept),
+        ),
     )
 
 

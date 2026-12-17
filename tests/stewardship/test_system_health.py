@@ -1097,13 +1097,35 @@ def test_a_failed_family_submit_is_a_problem_naming_the_family():
     )
     href = reverse("admin:timeline", args=[family])
     assert f'<a href="{href}">Family DUID 1234567</a> pressed Submit' in body
+    # A response kept without its Ministry changes says what was lost (#3307).
+    body = render_to_string(
+        "stewardship/system-health-problem.html",
+        {"problem": replace(problem, kept=True)},
+    )
+    assert (
+        "Family DUID 1234567 pressed Submit, and their response was saved, except "
+        "their Ministry changes" in body
+    )
+    assert "Ask the Family which Ministries" in body
+    # Add takes no New Member, and a choice taken back needs Ignore.
+    assert "add what is missing and ignore what they no longer want" in body
+    assert "For a New Member, make the changes with Open form instead" in body
+    assert "the system failed" not in body and "once the Family submits" not in body
+    # The newest was lost whole, and an older one of the same Family in part.
+    older = "An earlier response of theirs was saved, except their Ministry changes"
+    assert older not in body
+    body = render_to_string(
+        "stewardship/system-health-problem.html",
+        {"problem": replace(problem, also_kept=True)},
+    )
+    assert "their response was not saved" in body and older in body
     several = replace(problem, count=2, detail="production")
     body = render_to_string(
         "stewardship/system-health-problem.html", {"problem": several}
     )
     assert "2 Families pressed Submit" in body and "Testing" not in body
     assert "The newest is Family DUID 1234567; System logs names the others" in body
-    assert "once each Family submits" in body
+    assert "for a Family whose whole response was lost, once it submits" in body
 
 
 def test_an_unreadable_configured_backup_key_is_unavailable(monkeypatch):

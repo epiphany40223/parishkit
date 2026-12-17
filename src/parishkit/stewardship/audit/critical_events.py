@@ -57,7 +57,7 @@ LABELS = {
     # The Backups tile's words for the same problem (admin-portal spec,
     # banner events, #2548).
     Event.BACKUP_KEY_UNUSABLE.value: "Backup refused: no usable backup encryption key",
-    Event.FAMILY_SUBMIT_FAILED.value: "A Family could not submit their response",
+    Event.FAMILY_SUBMIT_FAILED.value: "A Family's response was not saved in full",
 }
 
 
