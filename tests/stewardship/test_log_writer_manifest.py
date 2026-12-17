@@ -75,6 +75,10 @@ WRITERS = {
     "responses/diagnostics.py": [
         ({"web", "worker"}, "member_source", {E.SOURCE_MEMBER_UNUSABLE}, {"WARNING"})
     ],
+    # A Family's submit that ended in an internal error (#3317).
+    "responses/submit_failures.py": [
+        ({"web"}, "family_submit", {E.FAMILY_SUBMIT_FAILED}, {"CRITICAL"})
+    ],
     "source/compaction.py": [
         ({"worker"}, "failure", {E.SOURCE_RETENTION_SKIPPED}, {"ERROR"})
     ],
@@ -270,8 +274,10 @@ def test_the_writer_admits_every_manifest_entry():
     assert not missing, sorted(missing)
 
 
-def test_web_may_never_write_critical():
-    """CRITICAL pages and opens incidents; web has no path that needs it."""
-    assert not {
+def test_web_writes_critical_only_for_a_failed_family_submit():
+    """CRITICAL pages and opens incidents; web's one path that needs it is a
+    Family's submit that ended in an internal error (#3317)."""
+    critical = {
         item for item in _allowed() if item[0] == "web" and item[3] == "CRITICAL"
     }
+    assert critical == {("web", "family_submit", "family_submit_failed", "CRITICAL")}

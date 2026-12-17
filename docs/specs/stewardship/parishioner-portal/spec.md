@@ -333,6 +333,18 @@ with a message: "We could not confirm submission. Keep this tab open and try
 again, or sign in again to check the last submission time." In a session Open
 form started it says "or choose Open form again" instead of "or sign in
 again", since signing in again would lead Staff to the Family code page.
+That message, and the one for a Submit the server definitely refused ("The
+response could not be submitted. Your edits remain in this tab; please try
+again."), ends with whom to tell when trying again does not help: "If it
+keeps happening, call the parish office at +1 (202) 555-0100.", with the
+parish's own number ("contact the parish office." without one), or, in a
+session Open form started, "If it keeps happening, tell an Administrator."
+Either message, and the one for a Submit while the portal is closed for
+maintenance, is a warning
+([UI-R-025](../../ui-conventions/spec.md#buttons-and-status)) and takes focus,
+as a refused field's does, so it is in view at the top of the page however far
+down Submit was pressed
+([#3317](https://github.com/epiphany40223/parishkit/issues/3317)).
 
 Each step is its own page. Back/Next controls preserve the in-memory state,
 move focus to the step heading, and never send the response; Next on every page

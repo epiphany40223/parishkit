@@ -198,8 +198,14 @@ def test_the_file_runs_again_over_the_older_definitions():
             "WHERE conname='operational_event_safe'"
         )
         assert "'backup_key_unusable'" in cursor.fetchone()[0]
-        cursor.execute(f"SELECT {writer_guard_installed()}")
-        assert cursor.fetchone()[0] is True
+        # 0213's own writer; the release's is 0248's (#3317).
+        cursor.execute(
+            "SELECT prosrc FROM pg_proc WHERE oid="
+            "'public.stewardship_operational_log_writer_v1()'::regprocedure"
+        )
+        installed = cursor.fetchone()[0]
+        assert "('failure','backup_key_unusable','CRITICAL')" in installed
+        assert "family_submit_failed" not in installed
         transaction.set_rollback(True)
 
 

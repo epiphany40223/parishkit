@@ -23,6 +23,7 @@ from .diagnostics import record_unusable_source
 from .inputs import FormInputsUnavailable, MemberSourceUnavailable
 from .presentation import form_presentation
 from .submission import submit_family
+from .submit_failures import record_submit_failure
 from .validation import BaselineUnavailable
 
 MAX_SUBMIT_BYTES = 256 * 1024
@@ -97,7 +98,25 @@ def start(request):
 
 @require_POST
 def submit(request):
-    """Only this endpoint accepts answers; final service owns their atomic commit."""
+    """Only this endpoint accepts answers; final service owns their atomic commit.
+
+    A submit that ends in an internal error is recorded for Administrators
+    (#3317) once its transaction has rolled back. The Family's answer is the
+    same whether or not that works. A stale form, a validation error and an
+    ended session are refusals, not failures, and record nothing.
+    """
+    try:
+        return _submit(request)
+    except UNAVAILABLE as error:
+        record_submit_failure(request, error)
+        return _failure(error)
+    except Exception as error:
+        record_submit_failure(request, error)
+        raise
+
+
+def _submit(request):
+    """Answer one submit; an internal error leaves as its own exception."""
     try:
         body = _body(request, maximum=MAX_SUBMIT_BYTES)
         # A form opened before the card answers were kept sends none (#3319).
@@ -134,10 +153,5 @@ def submit(request):
         # one was queued (#3092); the rest of its recap is the tab's own
         # submitted answers, which this reply need not repeat.
         return _json({"accepted": True, "confirmation": result.confirmation})
-    except (
-        *UNAVAILABLE,
-        InvalidAnswers,
-        FamilyAdmissionDenied,
-        BaselineUnavailable,
-    ) as error:
+    except (InvalidAnswers, FamilyAdmissionDenied, BaselineUnavailable) as error:
         return _failure(error)

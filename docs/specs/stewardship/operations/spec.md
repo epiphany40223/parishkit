@@ -3525,7 +3525,7 @@ A [service status record](../admin-portal/spec.md#service-status-records)
 write stopped by its own statement or lock limit is a WARNING
 `task_timed_out` that names no task, even when the write ran on a task's
 thread, because no task was stopped. Each one is recorded; a process tries
-the write at most once a minute, which spaces them. There are three
+the write at most once a minute, which spaces them. There are four
 exceptions to the durable entry, which go to the process log only:
 
 - an online service's `startup_database_wait` timeout, because the database
@@ -3536,7 +3536,10 @@ exceptions to the durable entry, which go to the process log only:
 - a refused Admin input's durable write stopped by its own limits
   (`refusal_log_write`), because a second durable write would most likely
   meet the same limit and delay the refused answer again (see
-  [Admin input refusals](#admin-input-refusals)).
+  [Admin input refusals](#admin-input-refusals));
+- a failed Family submit's durable write (`submit_log_write`), for the same
+  reason (see
+  [a Family's submit that failed](../background-processing/spec.md#a-familys-submit-that-failed)).
 
 Process safety follows ParishKit's
 [process-safety rules](../../process-safety/spec.md) (the `PS-R-…` IDs are
@@ -3624,7 +3627,9 @@ engagement failure, a failed
 [Admin command-line command](../admin-automation/spec.md#correlation-and-logging)
 (#617) and a refused Admin input (`admin_input_refused`, schema
 `refusal`, at INFO or WARNING; see
-[Admin input refusals](#admin-input-refusals)), and never writes CRITICAL;
+[Admin input refusals](#admin-input-refusals)), and one CRITICAL entry, a
+[Family's submit that failed](../background-processing/spec.md#a-familys-submit-that-failed)
+(`family_submit_failed`, schema `family_submit`);
 the worker and scheduler add the entries of their own failure, health and
 lag paths. No direct entry may name an actor, except a refused Admin
 input, which must name the user it refused: the trigger refuses those two

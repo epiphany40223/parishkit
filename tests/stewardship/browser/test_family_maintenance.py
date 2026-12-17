@@ -84,6 +84,9 @@ def test_a_submit_during_maintenance_keeps_the_answers(page, component_origin):
     message = page.locator("#family-flow-message")
     expect(message).to_contain_text("your answers on this page are still here")
     expect(message).to_contain_text("so your session stays active")
+    # Submit is at the foot of a long page and the message at its top (#3317).
+    expect(message).to_be_focused()
+    expect(message).to_be_in_viewport(ratio=1)
     main = page.locator("main").inner_text()
     assert "may not have been received" not in main
     expect(button).to_be_enabled()

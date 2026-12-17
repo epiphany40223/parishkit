@@ -117,6 +117,11 @@ class Event(StrEnum):
     # CRITICAL entry, written best-effort by the backup worker, so an
     # incident opens at once rather than a day later as overdue.
     BACKUP_KEY_UNUSABLE = "backup_key_unusable"
+    # A Family's submit ended in an internal error (#3317): one process-log
+    # ERROR line for each, and one durable CRITICAL entry for each Family
+    # while its failure is current, written by web (responses.
+    # submit_failures); opens the family_submit_failed incident.
+    FAMILY_SUBMIT_FAILED = "family_submit_failed"
     # An Admin page request or pk-admin command whose input was refused
     # (#1403): one process-log line for every refusal, and a durable entry
     # at INFO or WARNING naming the signed-in user, under a per-actor cap
@@ -367,6 +372,9 @@ TIMEOUT_LIMITS = frozenset(
         # A refused Admin input's durable entry stopped by its own
         # statement or lock limit (#1403, audit.refusals); process log only.
         "refusal_log_write",
+        # A failed Family submit's durable entry stopped by its own statement
+        # or lock limit (#3317, responses.submit_failures); process log only.
+        "submit_log_write",
         # The backup stopped pg_dump at its time limit (#2671 H6,
         # backup.DUMP_SECONDS): a durable timeout kind
         # (audit.schemas.TIMEOUT_KINDS, frozen migration 0221, #2889).
@@ -426,12 +434,35 @@ def class_name_of(error):
     return f"{kind.__module__}.{kind.__qualname__}"
 
 
-def _class_name(value):
+def is_class_name(value):
     """Whether a value is a bounded dotted class name, nothing else."""
     return (
         type(value) is str
         and len(value) <= CLASS_NAME_LIMIT
         and _CLASS_NAME.fullmatch(value) is not None
+    )
+
+
+# A failed Family submit's own facts (#3317): the route, the database's error
+# code, the Family's DUID and the mode; closed shapes, never a value.
+_SQLSTATE = re.compile(r"[0-9A-Z]{5}")
+
+
+def _safe_submit(value):
+    """Whether ``value`` is a failed Family submit's facts and nothing else.
+
+    ``sqlstate`` is absent when the database raised no error, and
+    ``family_duid`` and ``mode`` when they could not be read.
+    """
+    if type(value) is not dict or value.get("route") != "family:submit":
+        return False
+    state = value.get("sqlstate", "00000")
+    return (
+        not value.keys() - {"route", "sqlstate", "family_duid", "mode"}
+        and type(state) is str
+        and _SQLSTATE.fullmatch(state) is not None
+        and _duid(value.get("family_duid", 1))
+        and value.get("mode", "testing") in ("testing", "production")
     )
 
 
@@ -514,6 +545,7 @@ def emit(
     refusal: dict | None = None,
     actor_id: UUID | None = None,
     reason: str | None = None,
+    submit: dict | None = None,
 ) -> None:
     """Emit only typed identifiers and an allowlisted event; accept no free text.
 
@@ -572,6 +604,8 @@ def emit(
     ``refusal`` is a refused Admin input's closed context, exactly as
     ``audit.refusal_context.clean`` builds it, and ``actor_id`` the signed-in
     user it refused, both only with ``ADMIN_INPUT_REFUSED`` (#1403).
+    ``submit`` is a failed Family submit's facts (``_safe_submit``), only
+    with ``FAMILY_SUBMIT_FAILED`` (#3317).
     """
     if not isinstance(event, Event) or level not in {
         logging.DEBUG,
@@ -652,7 +686,7 @@ def emit(
     ):
         raise ValueError("A shaping step must be a reviewed name.")
     if error_class is not None and (
-        failure_kind is None or not _class_name(error_class)
+        failure_kind is None or not is_class_name(error_class)
     ):
         raise ValueError("An error class must be a failure's dotted class name.")
     if (watched_page is not None or subject_id is not None) and (
@@ -693,6 +727,10 @@ def emit(
         event is not Event.CONSUMER_READMISSION or reason not in READMISSION_REASONS
     ):
         raise ValueError("A readmission reason must be a reviewed name.")
+    if submit is not None and (
+        event is not Event.FAMILY_SUBMIT_FAILED or not _safe_submit(submit)
+    ):
+        raise ValueError("A failed submit is named by its closed facts only.")
     logging.getLogger("parishkit.stewardship").log(
         level,
         event,
@@ -726,6 +764,7 @@ def emit(
                 "refusal": refusal,
                 "actor_id": actor_id,
                 "reason": reason,
+                "submit": submit,
             }
         ),
     )
@@ -791,6 +830,7 @@ def emit_failure(
     task_id=None,
     shaping=None,
     name_class=False,
+    submit=None,
 ):
     """Classify a failure without serializing any exception-controlled field.
 
@@ -798,7 +838,8 @@ def emit_failure(
     caller absorbs; ``task_id`` names the task it happened in; ``shaping``
     names which display-only comparison failed (see ``emit``). ``name_class``
     adds the exception type's ``error_class``, for a caller whose failure
-    has no other trace (the admin command line, #612).
+    has no other trace (the admin command line, #612). ``submit`` is a
+    failed Family submit's facts (#3317; see ``emit``).
     """
     kind = failure_kind_of(error)
     # A name the allowlist refuses (non-ASCII, overlong, or a type() name
@@ -811,7 +852,8 @@ def emit_failure(
         task_id=task_id,
         failure_kind=kind,
         shaping=shaping,
-        error_class=name if _class_name(name) else None,
+        error_class=name if is_class_name(name) else None,
+        submit=submit,
     )
     if debug_logging_enabled():
         # The reviewed event above carries only the category; say what failed.
@@ -1139,7 +1181,7 @@ class SafeJsonFormatter(JsonLogFormatter):
             safe.extra["failure_kind"] = context["failure_kind"].value
             # Re-checked like the other fields: a dotted class name, and only
             # beside the failure category it explains.
-            if _class_name(context.get("error_class")):
+            if is_class_name(context.get("error_class")):
                 safe.extra["error_class"] = context["error_class"]
         if isinstance(context, dict):
             # Closed words and whole seconds only, re-checked here like the
@@ -1316,6 +1358,13 @@ class SafeJsonFormatter(JsonLogFormatter):
             safe.extra["refusal"] = dict(context["refusal"])
             if isinstance(context.get("actor_id"), UUID):
                 safe.extra["actor_id"] = str(context["actor_id"])
+        if (
+            record.msg is Event.FAMILY_SUBMIT_FAILED
+            and isinstance(context, dict)
+            and _safe_submit(context.get("submit"))
+        ):
+            # Re-checked like the other fields (#3317).
+            safe.extra["submit"] = dict(context["submit"])
         if debug_logging_enabled():
             # The debug details are the only free text in a line. Scrub each
             # value before serialization. The current request's secrets come

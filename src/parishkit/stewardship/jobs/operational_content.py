@@ -52,6 +52,8 @@ class IncidentKind(StrEnum):
     AUTOMATION_REFUSED = "automation_refused"
     # Web stopped answering its liveness check (#392 L1; jobs.web_health).
     WEB_UNHEALTHY = "web_unhealthy"
+    # A Family's submit ended in an internal error (#3317; jobs.submit_health).
+    FAMILY_SUBMIT_FAILED = "family_submit_failed"
 
 
 class IncidentLevel(StrEnum):
@@ -148,6 +150,9 @@ TITLES = MappingProxyType(
             "An automation session was refused"
         ),
         IncidentKind.WEB_UNHEALTHY: gettext_noop("Web server is not responding"),
+        IncidentKind.FAMILY_SUBMIT_FAILED: gettext_noop(
+            "A Family could not submit their response"
+        ),
     }
 )
 
@@ -198,6 +203,15 @@ INSTRUCTIONS = MappingProxyType(
             "server operator to restart web from the Compose directory of the "
             "deployment (docker compose ... restart web) and to check its log."
         ),
+        # No apostrophe here either. It names no Family: alerts carry no
+        # personal data, and System health names the Family.
+        IncidentKind.FAMILY_SUBMIT_FAILED: (
+            "A Family pressed Submit and the system failed, so their response "
+            "was not saved, and trying again may not help. Open System health, "
+            "which names the Family. Check the latest review decisions on "
+            "their requests, then report the problem to the server operator "
+            "with the Family DUID and the time."
+        ),
         **dict.fromkeys(AUTOMATION_KINDS, _AUTOMATION_INSTRUCTION),
     }
 )
@@ -213,6 +227,13 @@ RESOLVED_INSTRUCTIONS = MappingProxyType(
             "have not already, ask the server operator to confirm that each "
             "kept copy of the private key opens a new backup, as the backup "
             "runbook describes."
+        ),
+        # It can also end by an acknowledgement or a day's quiet, so it never
+        # says the Family got through.
+        IncidentKind.FAMILY_SUBMIT_FAILED: gettext_noop(
+            "The failure is no longer current: each Family has submitted "
+            "since, or an Administrator acknowledged the problem, or a day "
+            "has passed. If a Family still has not submitted, contact them."
         ),
         **dict.fromkeys(AUTOMATION_KINDS, _AUTOMATION_RESOLVED),
     }

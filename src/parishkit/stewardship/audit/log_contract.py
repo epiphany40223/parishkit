@@ -76,6 +76,11 @@ REQUIRED = {
     # A backup refused for its key (#2548): only the category, never a path
     # or key.
     Event.BACKUP_KEY_UNUSABLE: frozenset({"failure_kind"}),
+    # A Family's submit that failed (#3317): where, what kind of failure,
+    # which Family and in which mode.
+    Event.FAMILY_SUBMIT_FAILED: frozenset(
+        {"route", "failure_kind", "family_duid", "mode"}
+    ),
     # A refused Admin input (#1403): why it was refused. A denial and a
     # server-state reason are WARNING (audit.refusal_context).
     Event.ADMIN_INPUT_REFUSED: frozenset({"reason"}),

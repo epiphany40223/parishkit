@@ -212,3 +212,9 @@ number = 247
 issue = 3319
 branch = "pr/require-card-answers"
 status = "reserved"
+
+[[reservation]]
+number = 248
+issue = 3317
+branch = "pr/submit-failure-incident"
+status = "reserved"

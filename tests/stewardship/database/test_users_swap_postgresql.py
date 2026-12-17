@@ -732,6 +732,12 @@ def test_the_swap_check_refuses_each_old_definition(tmp_path, name):
 # 0247 (#3319) creates nothing: it adds ``card_answers`` and its check to the
 # Submission, handled as 0143's columns are (``before_card_answers``,
 # ``CLOSURE_ALTERED``).
+# 0248 (#3317) creates the current submit failures' definer
+# (``SUBMIT_FAILURE_READS``), granted to web and the worker, and widens the
+# operational event check, the safe context and the log writer, whose older
+# forms the entries and reruns above bring back: it is handled as 0246 is,
+# after it.
+SUBMIT_FAILURE_READS = ("public.stewardship_current_submit_failures_v1(integer)",)
 HOUSEHOLD_ORDER = ("public.stewardship_household_order_v1(jsonb,bigint)",)
 HOME_ADDRESS_READS = ("public.stewardship_response_source_address_v1(jsonb)",)
 TAKEN_BACK_READS = (
@@ -2943,9 +2949,9 @@ def swap_pending():
             "DROP FUNCTION public.stewardship_review_record_retention_v1() CASCADE"
         )
         # 0233's, 0234's, 0235's, 0238's (#3151), 0239's (#3173), 0242's
-        # (#3257), 0244's (#3281), 0245's (#3292) and 0246's (#3300), which a
-        # full migration in the test creates again too; ``finally`` runs
-        # their files again last.
+        # (#3257), 0244's (#3281), 0245's (#3292), 0246's (#3300) and 0248's
+        # (#3317), which a full migration in the test creates again too;
+        # ``finally`` runs their files again last.
         for function in (
             *SCOPED_MINISTRY_READS,
             *SCOPED_PLEDGE_READS,
@@ -2956,6 +2962,7 @@ def swap_pending():
             *TAKEN_BACK_READS,
             *REPORT_BACK_READS,
             *HOUSEHOLD_ORDER,
+            *SUBMIT_FAILURE_READS,
         ):
             cursor.execute(f"DROP FUNCTION {function}")
         # 0236's and 0237's (#3151), for the same reason.
@@ -3179,8 +3186,9 @@ def swap_pending():
             # replaces 0238's completeness check, 0243 (#3273), which
             # replaces 0242's household source, 0244 (#3281), which replaces
             # 0238's census guard, 0245 (#3292), which replaces 0244's
-            # census guard and 0242's completeness check, and 0246 (#3300)
-            # last, which replaces every selection of a Family's name.
+            # census guard and 0242's completeness check, 0246 (#3300), which
+            # replaces every selection of a Family's name, and 0248 (#3317)
+            # last, which widens the event check, safe context and log writer.
             for function in (
                 *SCOPED_STREAM_READS,
                 *SCOPED_PLEDGE_EDITS,
@@ -3188,6 +3196,7 @@ def swap_pending():
                 *TAKEN_BACK_READS,
                 *REPORT_BACK_READS,
                 *HOUSEHOLD_ORDER,
+                *SUBMIT_FAILURE_READS,
             ):
                 cursor.execute(f"DROP FUNCTION IF EXISTS {function}")
             for key in (
@@ -3199,6 +3208,7 @@ def swap_pending():
                 ("stewardship_responses", "0039_census_taken_back"),
                 ("stewardship_responses", "0040_census_reports_taken_back"),
                 ("stewardship_reports", "0066_household_order_names"),
+                ("stewardship_jobs", "0050_family_submit_failure"),
             ):
                 module = sys.modules[loader.disk_migrations[key].__module__]
                 cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))

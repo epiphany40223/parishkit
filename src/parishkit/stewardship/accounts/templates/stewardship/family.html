@@ -68,7 +68,7 @@
     <p>{% button variant="primary" href="/" class="fam-block" %}{% translate "Sign in again" %}{% endbutton %}</p>{% endif %}
   </div>
   <div id="family-flow-message" class="notice" role="status" aria-live="polite" tabindex="-1" hidden></div>
-  <div id="family-flow" data-testing="{{ testing|yesno:'true,false' }}" data-icons="{% static 'parishkit/icons.svg' %}">
+  <div id="family-flow" data-testing="{{ testing|yesno:'true,false' }}" data-icons="{% static 'parishkit/icons.svg' %}" data-parish-phone="{{ parish_phone|phone }}">
     {% comment %}There is no entry page in either mode: family-v1.js loads the
     form as soon as the page opens (#466). This panel is only the fallback it
     reveals when that load fails or the site is closed for maintenance: the

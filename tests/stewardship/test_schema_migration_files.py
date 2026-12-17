@@ -776,6 +776,9 @@ FROZEN = {
     "0247_card_answers.sql": (
         "57296afd12ca09c65374530f2649bb20d7d5f4a2bc8148fe3cea6d0c0613d40f"
     ),
+    "0248_family_submit_failure.sql": (
+        "fb42f234c00ada6c8607a5c23431f4d889e1528cf83d97e4cc7d749e983a9c61"
+    ),
 }
 
 

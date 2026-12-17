@@ -563,6 +563,11 @@ TESTING_REQUESTS_FUNCTION = (
 # check of the applied folder; the definer reads the folder, the mailbox
 # user and the Administrator itself.
 SETUP_BACKUP_CHECK_FUNCTION = "stewardship_setup_backup_check_v1()"
+# The failed Family submits that are still a problem (0248, #3317): each one's
+# Family, mode and time. Web reads them for System health and the
+# once-per-Family entry, and the general worker's operational collection to
+# end the incident, without reading the operational log's context.
+SUBMIT_FAILURES_FUNCTION = "stewardship_current_submit_failures_v1(integer)"
 # Open form's sign-in (0188, #2294): web redeems a Staff hand-off with the
 # Family's code and the Admin's live portal session; the definer creates
 # the Family session, marked with that Admin, and also admits a closed
@@ -748,6 +753,8 @@ CLOSURE_FUNCTIONS = {
         (SCOPED_EDITS_IN_FORCE_FUNCTION, SCOPED_FACT_EDITS_FUNCTION),
         ("stewardship_reports", "0065_testing_pledge_edits"),
     ),
+    # The current failed Family submits (0248, #3317).
+    SUBMIT_FAILURES_FUNCTION: ("stewardship_jobs", "0050_family_submit_failure"),
 }
 
 
@@ -1238,6 +1245,7 @@ def runtime_functions(role, *, target=None):
                 TESTING_REQUESTS_FUNCTION,
                 SCOPED_EDITS_IN_FORCE_FUNCTION,
                 SCOPED_FACT_EDITS_FUNCTION,
+                SUBMIT_FAILURES_FUNCTION,
             },
             ServiceRole.CONFIG_INSTALLER: {
                 MINISTRY_CATALOG_FUNCTION,
@@ -1280,6 +1288,7 @@ def runtime_functions(role, *, target=None):
                 TESTING_REQUESTS_FUNCTION,
                 SCOPED_EDITS_IN_FORCE_FUNCTION,
                 SCOPED_FACT_EDITS_FUNCTION,
+                SUBMIT_FAILURES_FUNCTION,
             },
             "download": {LEADER_SCOPE_FUNCTION},
             ServiceRole.ADMIN_RECOVERY: {

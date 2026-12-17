@@ -31,6 +31,8 @@ CONTEXT = {
     "task": "{}",
     "schedule": "{}",
     "due_work": "{}",
+    "family_submit": '{"route": "family:submit", "failure_kind": "unexpected_failure",'
+    ' "family_duid": 1, "mode": "testing"}',
 }
 
 ALLOWED = {
@@ -38,6 +40,7 @@ ALLOWED = {
         ("timeout", "helper_timed_out", "ERROR"),
         ("member_source", "source_member_unusable", "WARNING"),
         ("failure", "family_engagement_failed", "ERROR"),
+        ("family_submit", "family_submit_failed", "CRITICAL"),
     ],
     ServiceRole.WORKER: [
         ("timeout", "task_lease_lost", "WARNING"),
@@ -58,8 +61,11 @@ ALLOWED = {
 }
 
 REFUSED = {
-    # Web never writes CRITICAL, nor a worker's or scheduler's entries.
+    # Web writes one entry at CRITICAL, a failed Family submit's (#3317), and
+    # never a worker's or scheduler's entries.
     ServiceRole.WEB: [
+        ("family_submit", "family_submit_failed", "ERROR"),
+        ("failure", "family_submit_failed", "CRITICAL"),
         ("failure", "family_engagement_failed", "CRITICAL"),
         ("failure", "task_failed", "CRITICAL"),
         ("task", "fact_drift", "CRITICAL"),
@@ -67,6 +73,7 @@ REFUSED = {
         ("timeout", "task_timed_out", "CRITICAL"),
     ],
     ServiceRole.WORKER: [
+        ("family_submit", "family_submit_failed", "CRITICAL"),
         ("failure", "family_engagement_failed", "ERROR"),
         ("due_work", "due_work_lag", "CRITICAL"),
         ("failure", "source_retention_skipped", "CRITICAL"),

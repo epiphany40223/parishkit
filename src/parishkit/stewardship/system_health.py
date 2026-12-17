@@ -111,6 +111,8 @@ REGISTRY = {
     "refusal_unrecorded": ("mail", "error"),
     "not_running": ("version", "error"),
     "not_reported": ("version", "error"),
+    # A Family's submit ended in an internal error (#3317).
+    "submit_failed": ("version", "error"),
     "source_failing": ("source", "warning"),
     "source_failed": ("source", "warning"),
     "source_late": ("source", "warning"),
@@ -154,6 +156,7 @@ BANNER_PROBLEMS = {
     "mail_provider_failed": "sender_halted",
     "retry_refusal_unrecorded": "refusal_unrecorded",
     "backup_key_unusable": "backup_key_unusable",
+    "family_submit_failed": "submit_failed",
 }
 # Mapped events whose banner group links no tile. "Email sending failed"
 # is also recorded for failures that halt nothing, so it should link the
@@ -341,12 +344,15 @@ class Problem:
     silent service, a halted mail sender) is one problem naming them all,
     so it is listed and announced once (#686). ``at`` is the time the
     sentence states (when it began, or until when). ``count`` and
-    ``message_id`` belong to ``refusal_unrecorded`` alone (#1201): how many
+    ``message_id`` belong to ``refusal_unrecorded`` (#1201): how many
     addresses were not set aside, and the newest entry's email, which the
-    sentence links. ``detail`` is a stored enumeration value some kinds
-    need: a failed backup request's page status (``request_status``), or
+    sentence links. ``submit_failed`` (#3317) counts Families, and names the
+    newest one by ``family_duid`` and, for its link, ``family_id``.
+    ``detail`` is a stored enumeration value some kinds need: a failed
+    backup request's page status (``request_status``), or
     "reminders_scheduled" for an unknown No-reminders WorkGroup while the
-    campaign still has Reminders to send. ``workgroup`` is that WorkGroup's
+    campaign still has Reminders to send, or the newest failed submit's
+    mode. ``workgroup`` is that WorkGroup's
     name, as an Administrator typed it, so it is never part of the
     document. ``organization`` is the loaded ParishSoft organization, named
     "Name (ID)" (#1554), which a refused organization's
@@ -361,6 +367,8 @@ class Problem:
     detail: str | None = None
     workgroup: str | None = None
     organization: str | None = None
+    family_duid: int | None = None
+    family_id: str | None = None
 
     @property
     def names(self):
@@ -424,6 +432,8 @@ class Problem:
             "offsite_missing": _("off-site copies not set up"),
             "debug_logging": _("debug logging on in %(name)s"),
             "refusal_unrecorded": _("refused address not set aside"),
+            # The critical-problems banner's words too (#3317).
+            "submit_failed": _("A Family could not submit their response"),
             "versions_differ": _("versions differ"),
             "schema_mismatch": _("database does not match"),
         }.get(self.kind, self.kind)
@@ -793,6 +803,7 @@ def find_problems(
     offsite_set_up=True,
     organization=None,
     key_unusable_at=None,
+    submit_failures=None,
 ):
     """Every current problem, in the order the page lists them.
 
@@ -818,7 +829,8 @@ def find_problems(
     a refused organization's problem, None when none is open.
     ``key_unusable_at`` is when a backup was last refused for want of a
     usable key (#2548), while that is newer than the newest backup, else
-    None.
+    None. ``submit_failures`` is ``HealthFacts.submit_failures``: the
+    Families whose submit failed and has not been settled (#3317).
     """
     running = [line for line in processes if line.running]
     senders = [line for line in running if line.sender]
@@ -863,6 +875,17 @@ def find_problems(
     if missing:
         problems.append(
             Problem("not_reported", tuple(Subject(service) for service in missing))
+        )
+    if submit_failures is not None and submit_failures.count:
+        problems.append(
+            Problem(
+                "submit_failed",
+                at=submit_failures.since,
+                count=submit_failures.count,
+                detail=submit_failures.mode,
+                family_duid=submit_failures.family_duid,
+                family_id=submit_failures.family_id,
+            )
         )
     if refresh is not None:
         connection = refresh.connection
@@ -1597,6 +1620,23 @@ def _image_migrations():
 # Every column is read whatever the data, so Home's query count never
 # depends on which problems are open. Times travel as JSON and are parsed.
 #
+# The failed Family submits (#3317) that are still a problem, each with its
+# family_duid, mode and created_at. The rule itself is SQL (frozen migration
+# 0248), so System health, the incident (``jobs.submit_health``) and the
+# once-per-Family entry (``responses.submit_failures``) share it, and the
+# worker login needs no read of the log's context.
+CURRENT_SUBMIT_FAILURES = (
+    "public.stewardship_current_submit_failures_v1(%(critical_window)s)"
+)
+
+
+def submit_failure_params():
+    """The named parameter ``CURRENT_SUBMIT_FAILURES`` takes."""
+    from .audit.critical_events import WINDOW
+
+    return {"critical_window": int(WINDOW.total_seconds())}
+
+
 # A record's ``debug_logging`` is the process's effective state, except that
 # a record written before the debug-off switch now set no longer counts as
 # debug logging in effect: the process applies the switch before its next
@@ -1667,21 +1707,30 @@ HEALTH_SQL = (
     # When a backup was last refused for want of a usable key (#2548):
     # the backup worker's CRITICAL ``backup_key_unusable`` entry.
     "(SELECT max(created_at) FROM public.stewardship_operational_log "
-    "WHERE level='CRITICAL' AND event='backup_key_unusable')"
+    "WHERE level='CRITICAL' AND event='backup_key_unusable'),"
+    # The Families whose submit failed (#3317): how many, since when, and the
+    # newest one's DUID, mode and record in the current campaign.
+    "(SELECT json_build_array(n.total,n.since,n.duid,n.mode,"
+    "(SELECT f.id FROM public.stewardship_family_campaign f "
+    "JOIN public.stewardship_system_configuration g "
+    "ON g.current_campaign_id=f.campaign_id WHERE f.family_duid=n.duid)) "
+    "FROM (SELECT count(DISTINCT c.family_duid) AS total,min(c.created_at) AS since,"
+    "(array_agg(c.family_duid ORDER BY c.created_at DESC,c.family_duid))[1] AS duid,"
+    "(array_agg(c.mode ORDER BY c.created_at DESC,c.family_duid))[1] AS mode "
+    f"FROM {CURRENT_SUBMIT_FAILURES} c) n)"
 )
-HEALTH_COLUMNS = 12
+HEALTH_COLUMNS = 13
 _TIMES = ("started_at", "reported_at", "sender_since", "sender_until")
 
 
 def health_params():
     """The named parameters ``HEALTH_SQL`` takes."""
-    from .audit.critical_events import WINDOW
     from .source.workgroups import EVIDENCE_KEY
 
     return {
         "health_incidents": [*INCIDENTS, PROVIDER_FAILURE_INCIDENT],
-        "critical_window": int(WINDOW.total_seconds()),
         "workgroup_key": EVIDENCE_KEY,
+        **submit_failure_params(),
     }
 
 
@@ -1700,6 +1749,22 @@ class Unrecorded:
 
 
 @dataclass(frozen=True)
+class SubmitFailures:
+    """The Families whose submit failed and is not settled (#3317).
+
+    ``count`` is how many Families, ``since`` when the oldest entry was
+    recorded, and the rest the newest one's Family DUID, mode ("testing" or
+    "production") and ``FamilyCampaign`` id in the current campaign.
+    """
+
+    count: int = 0
+    since: datetime | None = None
+    family_duid: int | None = None
+    mode: str | None = None
+    family_id: str | None = None
+
+
+@dataclass(frozen=True)
 class HealthFacts:
     """What ``HEALTH_SQL`` read, parsed.
 
@@ -1715,7 +1780,8 @@ class HealthFacts:
     ``workgroup`` is the current snapshot's No-reminders WorkGroup evidence
     as recorded (not yet checked), or None; ``reminders_scheduled`` whether
     the current campaign has a Reminder still to come; ``key_unusable_at``
-    when a backup was last refused for want of a usable key (#2548).
+    when a backup was last refused for want of a usable key (#2548);
+    ``submit_failures`` is a ``SubmitFailures``.
     """
 
     rows: list
@@ -1730,6 +1796,7 @@ class HealthFacts:
     workgroup: object
     reminders_scheduled: bool
     key_unusable_at: datetime | None = None
+    submit_failures: SubmitFailures = SubmitFailures()
 
 
 def _instant(value):
@@ -1743,7 +1810,8 @@ def health_facts(columns):
     psycopg decodes the JSON columns already.
     """
     (rows, incidents, applied, backup_at, unrecorded, *rest) = columns
-    fingerprint, started_at, key_set_at, request, workgroup, scheduled, refused = rest
+    fingerprint, started_at, key_set_at, request, workgroup, scheduled, *rest = rest
+    refused, (failed, since, duid, mode, family_id) = rest
     for row in rows:
         for name in _TIMES:
             row[name] = _instant(row[name])
@@ -1764,6 +1832,7 @@ def health_facts(columns):
         workgroup,
         scheduled,
         refused,
+        SubmitFailures(failed, _instant(since), duid, mode, family_id),
     )
 
 
@@ -2151,6 +2220,7 @@ def shared_inputs(configuration, facts, now, *, key_fallback=False):
         "offsite_set_up": _offsite_set_up(configuration),
         "organization": _tenant_organization(facts.incidents),
         "key_unusable_at": _key_unusable(facts),
+        "submit_failures": facts.submit_failures,
     }
 
 

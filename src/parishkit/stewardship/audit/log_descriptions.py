@@ -741,6 +741,14 @@ DESCRIPTIONS = {
         "operator installs the parish's public key as the backup "
         "runbook describes under Installing the public key."
     ),
+    "family_submit_failed": _(
+        "A Family pressed Submit and the system failed, so their response was "
+        "not saved. The detail names the Family and the kind of failure, never "
+        "what they entered. Check the latest review decisions on the Family's "
+        "requests, then report the problem to the server operator with the "
+        "Family DUID and the time. Further failures of the same Family are "
+        "not all kept here."
+    ),
     "admin_input_refused": _(
         "An Admin page or pk-admin command refused what the person "
         "submitted. The detail names the page or command, the fields and "

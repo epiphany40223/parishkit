@@ -87,8 +87,10 @@ def test_only_the_config_installer_may_read_the_catalog_function():
     # and review watermark (0184, 0185, #2202), and Open form's sign-in
     # (0188, #2294), and the counts a Stop this send preview shows (0208,
     # #531), and a Testing report email's open requests (0236, #3151), and
-    # the scoped pledge Edits a Testing figure counts (0239, #3173).
+    # the scoped pledge Edits a Testing figure counts (0239, #3173), and
+    # the failed Family submits that are still a problem (0248, #3317).
     assert runtime_functions(ServiceRole.WEB) == {
+        "stewardship_current_submit_failures_v1(integer)",
         FAMILY_LOGIN_FUNCTION,
         FAMILY_ASSISTED_LOGIN_FUNCTION,
         "stewardship_family_daily_sends_v1()",
@@ -130,6 +132,8 @@ def test_only_the_config_installer_may_read_the_catalog_function():
     # reads the campaign comparison's aggregates for the daily digest's
     # "Compared with past campaigns" section (#1018).
     assert runtime_functions(ServiceRole.WORKER) == {
+        # The failed Family submits that are still a problem (0248, #3317).
+        "stewardship_current_submit_failures_v1(integer)",
         "stewardship_admin_session_purge_v1(uuid[])",
         # The same task's Family and anonymous session purges (0199, #2362).
         "stewardship_family_session_purge_v1(uuid[])",

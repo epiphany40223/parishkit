@@ -1851,6 +1851,7 @@ pk_stewardship_web function stewardship_address_people_v1(text, uuid) EXECUTE
 pk_stewardship_web function stewardship_automation_request_live_v1(uuid, uuid, timestamp with time zone) EXECUTE
 pk_stewardship_web function stewardship_campaign_archive_renewal_v1(uuid, uuid, integer) EXECUTE
 pk_stewardship_web function stewardship_campaign_comparison_v1(uuid, date, numeric[], uuid) EXECUTE
+pk_stewardship_web function stewardship_current_submit_failures_v1(integer) EXECUTE
 pk_stewardship_web function stewardship_debug_logging_off_v1() EXECUTE
 pk_stewardship_web function stewardship_delivery_address_retries_v1(uuid, uuid) EXECUTE
 pk_stewardship_web function stewardship_delivery_ids_for_address_v1(text, uuid) EXECUTE
@@ -2529,6 +2530,7 @@ pk_stewardship_worker function stewardship_anonymous_session_purge_v1(integer) E
 pk_stewardship_worker function stewardship_campaign_archive_answers_v1(uuid, timestamp with time zone) EXECUTE
 pk_stewardship_worker function stewardship_campaign_archive_renewal_v1(uuid, uuid, integer) EXECUTE
 pk_stewardship_worker function stewardship_campaign_comparison_v1(uuid, date, numeric[], uuid) EXECUTE
+pk_stewardship_worker function stewardship_current_submit_failures_v1(integer) EXECUTE
 pk_stewardship_worker function stewardship_debug_logging_off_v1() EXECUTE
 pk_stewardship_worker function stewardship_draft_links_v1(uuid, text, text, uuid[], uuid[], text[], text[], uuid) EXECUTE
 pk_stewardship_worker function stewardship_fact_pledge_edits_v1(uuid) EXECUTE

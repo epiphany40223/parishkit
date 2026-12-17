@@ -108,4 +108,20 @@ debug-off-clear`; in Testing, **Allow debug logging again** clears it too.
   invitation or reminder whose Family code or link is only in that markup
   can't be sent until it is fixed.
 - Version and services: each service's version and last start. Different
-  versions usually mean an upgrade did not finish.
+  versions usually mean an upgrade did not finish. A Family whose submit
+  failed shows here too: see below.
+
+## A Family could not submit {#submit-failed}
+
+When a Family presses Submit and the system fails, nothing is saved and the
+Family is asked to call the parish office if it keeps happening. Version and
+services turns to Error and links the Family, and Home, email and Slack say
+so too.
+
+Look at the latest review decisions on the Family's requests, a common cause.
+Then report the problem to the server operator with the Family DUID and the
+time. When several Families failed, [System logs](page:logs) names them all.
+Trying again may not help a Family until the cause is fixed.
+
+The problem ends when the Family submits, when an Administrator acknowledges
+it, or after a day. If a Family still has not submitted, contact them.

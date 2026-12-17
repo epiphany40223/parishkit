@@ -13,7 +13,7 @@ from uuid import UUID
 from parishkit.parishsoft_pagination import SHIFT_CHECKS, SOURCE_COLLECTIONS
 from parishkit.stewardship.audit import refusal_context
 from parishkit.stewardship.jobs.operational_content import IncidentKind
-from parishkit.stewardship.observability import FailureKind
+from parishkit.stewardship.observability import FailureKind, is_class_name
 from parishkit.stewardship.source.canonical import RECORD_KINDS
 
 
@@ -33,6 +33,7 @@ class ContextKind(StrEnum):
     FAILURE = "failure"
     RECOVERY = "recovery"
     REFUSAL = "refusal"
+    FAMILY_SUBMIT = "family_submit"
 
 
 class Outcome(StrEnum):
@@ -638,6 +639,18 @@ FIELDS = {
     # Its own closed rules (audit.refusal_context): the page or command,
     # server-owned names and codes, the reason, never a submitted value.
     ContextKind.REFUSAL: set(refusal_context.KEYS),
+    # A Family's submit that ended in an internal error (#3317); mirrored in
+    # stewardship_safe_context_v1 (frozen migration 0248). ``error_class`` is
+    # the exception's dotted class name and ``sqlstate`` the database's error
+    # code, when there is one; never an answer, a name or the error's text.
+    ContextKind.FAMILY_SUBMIT: {
+        "route",
+        "failure_kind",
+        "error_class",
+        "sqlstate",
+        "family_duid",
+        "mode",
+    },
     ContextKind.EMAIL: {"message_id", "recipient_count", "outcome", "reason"},
     ContextKind.SOURCE: {"snapshot_id", "generation", "count", "outcome"},
     ContextKind.MEMBER_SOURCE: {"family_duid", "member_duid", "field"},
@@ -928,6 +941,9 @@ FAILURES = frozenset(
         # An address follow-up could not set aside an address it recorded
         # as refused permanently (#1201; jobs.address_retry.record_refusals).
         "retry_refusal",
+        # The collector's check that ends a failed submit's incident (#3317;
+        # jobs.submit_health).
+        "submit_health_check",
     }
 )
 # Closed provider results a ``reason`` may hold; mirrored in
@@ -1061,6 +1077,15 @@ def registered_page(page):
         return None
 
 
+# A failed Family submit's own keys (#3317), each with its check.
+_SUBMIT_VALUES = {
+    "route": lambda value: value == "family:submit",
+    "error_class": is_class_name,
+    "sqlstate": lambda value: re.fullmatch(r"[0-9A-Z]{5}", value) is not None,
+    "mode": lambda value: value in {"testing", "production"},
+}
+
+
 def sanitize(kind, values):
     """Reject unknown fields/types rather than merely hiding secret-looking names."""
     if not isinstance(kind, ContextKind) or type(values) is not dict:
@@ -1072,6 +1097,10 @@ def sanitize(kind, values):
         and values.keys() != FIELDS[kind]
     ):
         raise ValueError("Structured diagnostics require complete identifiers.")
+    if kind is ContextKind.FAMILY_SUBMIT and (
+        FIELDS[kind] - {"error_class", "sqlstate"} - values.keys()
+    ):
+        raise ValueError("A failed submit names its route, kind, Family and mode.")
     if kind is ContextKind.REFUSAL:
         # Its keys mean something else here (a reason code, a lower-case
         # method), so it has its own rules; a value they would drop is
@@ -1139,6 +1168,9 @@ def sanitize(kind, values):
                     else type(value) is int and 1 <= value <= 2**63 - 1
                 )
             )
+            safe[key] = value
+        elif kind is ContextKind.FAMILY_SUBMIT and key in _SUBMIT_VALUES:
+            valid = type(value) is str and _SUBMIT_VALUES[key](value)
             safe[key] = value
         elif key == "failure_kind":
             valid = isinstance(value, FailureKind)

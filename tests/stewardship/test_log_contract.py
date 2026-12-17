@@ -81,6 +81,9 @@ OPAQUE_CONTEXTS = {
     # A Member source diagnostic: the error's own member_source context,
     # which sanitize refuses unless it holds all three keys.
     "responses/diagnostics.py": "error.context",
+    # A failed Family submit (#3317): written only with its Family and mode,
+    # and sanitize refuses it without its route, kind, Family and mode.
+    "responses/submit_failures.py": "context",
 }
 
 

@@ -538,6 +538,10 @@ UNGROUPED_REASONS = {
     # the critical-problems banner and System logs show it.
     "A backup refused because no usable backup encryption key is installed; "
     "the critical-problems banner shows it": ("backup_key_unusable",),
+    # A Family's submit that failed (#3317): a fault of the system's, not a
+    # Family's activity; the banner and System health show it.
+    "A Family's submit that failed; the critical-problems banner and System "
+    "health show it": ("family_submit_failed",),
     # Turn off debug logging (#530): no group is about the server's logging;
     # System health's Debug logging panel shows the switch.
     "Turning debug logging off, or allowing it again; System health shows the switch": (

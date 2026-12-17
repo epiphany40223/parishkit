@@ -45,13 +45,15 @@ REPLACED = (
 UNCERTAIN = {
     True: (
         "We could not confirm submission. Keep this tab open and try again, or "
-        "choose Open form again to check the last submission time.",
+        "choose Open form again to check the last submission time. If it keeps "
+        "happening, tell an Administrator.",
         "If you just submitted, choose Open form again to check the last "
         "submission time.",
     ),
     False: (
         "We could not confirm submission. Keep this tab open and try again, or "
-        "sign in again to check the last submission time.",
+        "sign in again to check the last submission time. If it keeps "
+        "happening, call the parish office at +1 (202) 555-0100.",
         "If you just submitted, sign in again to check your last submission time.",
     ),
 }
@@ -316,15 +318,20 @@ def test_an_uncertain_submit_says_how_this_reader_checks(
     page, component_origin, assisted
 ):
     """A Submit with no answer, then the end: both messages tell Staff to
-    choose Open form again, never to sign in as the Family; a Family's own
-    words are unchanged."""
+    choose Open form again, never to sign in as the Family, and each reader
+    whom to tell when trying again does not help (#3317)."""
     prepare(
         page, component_origin, assisted=assisted, submit=lambda route: route.abort()
     )
     review(page)
     page.get_by_role("button", name="Submit to Sample Parish").click()
     unconfirmed, ended = UNCERTAIN[assisted]
-    expect(page.locator("#family-flow-message")).to_have_text(unconfirmed)
+    message = page.locator("#family-flow-message")
+    expect(message).to_have_text(unconfirmed)
+    # Submit is at the foot of a long page and the message at its top (#3317).
+    expect(message).to_be_focused()
+    expect(message).to_be_in_viewport(ratio=1)
+    expect(message).to_have_class("notice notice-warning")
     refuse_presence(page)
     line = page.locator("[data-session-uncertain]")
     expect(line).to_be_visible()

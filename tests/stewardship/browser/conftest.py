@@ -625,6 +625,8 @@ def component_responses():
         "server_now": NOW,
         "deadline": NOW + timedelta(hours=1),
         "absolute_deadline": NOW + timedelta(hours=4),
+        # The Family form's "call the parish office" (#3317).
+        "parish_phone": "+12025550100",
         "csrf_token": "a" * 64,
     }
     admin = {
