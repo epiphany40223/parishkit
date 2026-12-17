@@ -336,6 +336,7 @@ def test_a_form_open_while_staff_undo_the_mark(response_service):
     assert (first.execution, first.superseded_by_id) == ("superseded", last.pk)
 
 
+@pytest.mark.usefixtures("earlier_submits")
 @pytest.mark.parametrize("value", ["Dr.", "Prof."])
 def test_a_form_drawn_before_the_reviewed_form(response_service, value):
     """The earlier rule: the same answer carries the decision to its successor,
@@ -467,6 +468,7 @@ def check_answer(home, answer, older):
         assert answer in says
 
 
+@pytest.mark.usefixtures("earlier_submits")
 @pytest.mark.parametrize("seed", SEEDS)
 def test_any_order_of_steps_leaves_one_open_change(response_service, seed):
     """Answers, marks, undos, a move or a death, taking it back and refreshes, in

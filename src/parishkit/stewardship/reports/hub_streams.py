@@ -52,10 +52,9 @@ from .response_metrics import ResponseScope
 
 # --- Member tabs: Ministry joins and leaves --------------------------------
 
-# Each Ministry's newest request for one Member among the Family's
-# responses in the scope (live, or one rehearsal's Testing answers, #3151;
-# ``responses.ministry_requests.request_index``'s rule, restated
-# because that function takes the response work lock), with its latest
+# One Member's requests among the Family's responses in the scope (live, or
+# one rehearsal's Testing answers, #3151), as Ministry requests lists them:
+# each one that stands, and each Ministry's newest (#3325), with its latest
 # Entered in ParishSoft tick (the tick ``workflows.roster.roster_marks``
 # reads: the entry with the highest sequence), and its Member's standing in
 # ParishSoft as Ministry requests reads it (#1217,
@@ -63,17 +62,22 @@ from .response_metrics import ResponseScope
 # Takes %(family)s, %(campaign)s, %(response_mode)s, %(epoch)s, %(kind)s and
 # %(key)s.
 MINISTRY_REQUESTS = """
-SELECT DISTINCT ON (r.ministry_duid) r.id::text, r.ministry_duid, r.action, r.state,
-    r.outcome, r.resolution_source_id IS NOT NULL,
+SELECT q.id::text, q.ministry_duid, q.action, q.state,
+    q.outcome, q.resolution_source_id IS NOT NULL,
     coalesce((SELECT e.entered FROM stewardship_ministry_roster_entry e
-        WHERE e.request_id=r.id ORDER BY e.sequence DESC LIMIT 1), false),
-    stewardship_ministry_request_member_status_v1(r.id)
-FROM stewardship_ministry_request r
-JOIN stewardship_submission s ON s.id=r.submission_id
-WHERE s.family_id=%(family)s AND s.campaign_id=%(campaign)s
-    AND s.mode=%(response_mode)s AND s.rehearsal_epoch_id IS NOT DISTINCT FROM %(epoch)s
-    AND r.entity_kind=%(kind)s AND r.entity_key=%(key)s
-ORDER BY r.ministry_duid, s.family_version DESC
+        WHERE e.request_id=q.id ORDER BY e.sequence DESC LIMIT 1), false),
+    stewardship_ministry_request_member_status_v1(q.id)
+FROM (SELECT r.*, row_number() OVER (PARTITION BY r.ministry_duid
+        ORDER BY s.family_version DESC) AS revision
+    FROM stewardship_ministry_request r
+    JOIN stewardship_submission s ON s.id=r.submission_id
+    WHERE s.family_id=%(family)s AND s.campaign_id=%(campaign)s
+        AND s.mode=%(response_mode)s
+        AND s.rehearsal_epoch_id IS NOT DISTINCT FROM %(epoch)s
+        AND r.entity_kind=%(kind)s AND r.entity_key=%(key)s) q
+WHERE q.revision=1
+    OR stewardship_ministry_request_stands_v1(q.state, q.outcome, q.parish_added)
+ORDER BY q.ministry_duid, q.revision
 """
 REQUEST_COLUMNS = (
     "id",

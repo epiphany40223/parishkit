@@ -103,8 +103,11 @@ Each choice of **Stage** shows how many requests are at it.
   nothing to do. **Every stage** leaves these out.
 
 To enter by hand and Entered by hand also list requests for Members no longer
-in ParishSoft, and ones a later answer replaced. These offer only Entered by
-hand.
+in ParishSoft. These offer only Entered by hand.
+
+A Family can change its mind, so one Member can have two requests about the same
+Ministry. Each stays in the list until you ignore it, the Family withdraws it or a
+refresh confirms it. Ignore the one you don't need.
 
 ## The list and By Ministry {#list roles=administrator,staff}
 

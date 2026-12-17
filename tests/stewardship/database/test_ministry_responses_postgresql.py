@@ -33,11 +33,11 @@ pytestmark = pytest.mark.django_db(transaction=True)
 
 @pytest.mark.parametrize("census", [True, False])
 @pytest.mark.parametrize("restricted", [False, True])
-@pytest.mark.usefixtures("earlier_rule")
 def test_ministry_complete_submission_and_same_intent_revisit(
     response_service, census, restricted
 ):
-    """Both enabled combinations preserve requests without mutating census/roster."""
+    """Both enabled combinations keep requests left as shown, and withdraw unticked
+    ones, without mutating census/roster."""
     harness = response_service
     start(harness, census=census)
     with web_login() if restricted else nullcontext():
@@ -69,14 +69,14 @@ def test_ministry_complete_submission_and_same_intent_revisit(
         second = respond(harness, form, answers_for(form))
         for row in old:
             row.refresh_from_db()
-            assert row.state == "superseded"
-            assert row.superseded_by.submission_id == second.pk
+            assert (row.state, row.version) == ("new", 1)
+        assert not MinistryRequest.objects.filter(submission=second).exists()
         form = revisit(harness)
         answers = answers_for(form)
         answers["ministries"]["members"]["3"] = {"join": [], "leave": []}
         respond(harness, form, answers)
         assert set(
-            MinistryRequest.objects.filter(submission=second).values_list(
+            MinistryRequest.objects.filter(submission=first).values_list(
                 "state", flat=True
             )
         ) == {"cancelled"}
@@ -234,7 +234,6 @@ def test_testing_module_toggle_preserves_last_census_response(response_service):
         assert restored["members"]["3"]["email"] == "updated@example.test"
         assert restored["members"]["3"]["birth_date"] == "unknown"
         assert identifier in restored["proposed_members"]
-        assert restored["ministries"]["proposed_members"][identifier] == {"join": [9]}
         last = respond(harness, form, restored)
     assert (
         ProposedChange.objects.get(submission=last, field="email").decision == "ignored"
@@ -242,7 +241,7 @@ def test_testing_module_toggle_preserves_last_census_response(response_service):
     for row in ProposedChange.objects.filter(submission=first):
         assert row.execution == "superseded"
         assert row.superseded_by.submission_id == last.pk
-    assert MinistryRequest.objects.get(submission=first).state == "superseded"
+    assert MinistryRequest.objects.get(submission=first).state == "new"
 
     # A subsequent complete census response really does withdraw the edit and
     # proposed UUID. Another module gap must not resurrect that older history.

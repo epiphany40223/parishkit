@@ -303,9 +303,8 @@ def read_rows(campaign_id, query, principal, *, empty=False, scope=None):
     if leader and query.members != "current":
         raise ValueError("Invalid Ministry request filters.")
     if leader:
-        # Every revision, so History's rows come too; a leader's other rows
-        # are the current requests, as the current-only read gave (a leader
-        # has no roster rows, ``roster_only``).
+        # Every revision, so History's rows come too; a leader has no roster
+        # rows (``roster_only``).
         result = followup_page(
             campaign_id,
             replace(query.selection(), history="all"),
@@ -314,11 +313,6 @@ def read_rows(campaign_id, query, principal, *, empty=False, scope=None):
             empty=empty,
             **scoped(scope),
         )
-        result["rows"] = [
-            row
-            for row in result["rows"]
-            if row.get("latest") is not False or not eligible(row)
-        ]
         return _ordered(place(result, principal), query.sort)
     # Staff and Administrators read every revision of every Member's
     # requests, as Roster changes to enter did, and keep the view's own
@@ -349,10 +343,9 @@ def _ordered(result, sort):
 
 def roster_only(row):
     """Whether a row is listed only for its roster work: an accepted join or
-    leave for a Member no longer in ParishSoft, or one a later Family
-    response replaced. It offers only Entered by hand (admin-portal spec,
-    "Roster entry on Ministry requests")."""
-    return eligible(row) and (bool(row["source_mark"]) or row.get("latest") is False)
+    leave for a Member no longer in ParishSoft. It offers only Entered by hand
+    (admin-portal spec, "Roster entry on Ministry requests")."""
+    return eligible(row) and bool(row["source_mark"])
 
 
 def roster_counts(rows):
@@ -384,11 +377,11 @@ def listed(row, members):
     """Whether a row of the every-revision read belongs in a Staff view.
 
     ``members`` is the Members choice. The view's own rows are the current
-    requests (the newest revision, not withdrawn or replaced) for Members
+    requests (each one that stands, #3325) for Members
     ParishSoft still lists ("current") or no longer lists ("gone"); the
     roster rows, accepted joins and leaves with no resolution source, are
-    listed under the default choice whatever their Member's standing or
-    revision, since the roster work may still be real, and under "gone"
+    listed under the default choice whatever their Member's standing,
+    since the roster work may still be real, and under "gone"
     for such a Member.
     """
     gone = bool(row["source_mark"])
@@ -399,13 +392,10 @@ def listed(row, members):
 
 
 def outranked(row):
-    """Whether a row is History's (#2180): superseded or cancelled, or one a
-    later request about the same Member and Ministry outranks that is no
-    roster work (an Ignored request the parish added that the Family then
-    chose itself, #2173, which is never replaced)."""
-    return row["state"] in NOT_CURRENT or (
-        row.get("latest") is False and not eligible(row)
-    )
+    """Whether a row is History's (#2180): superseded or cancelled, or an
+    Ignored request the parish added that the Family then chose itself (#2173),
+    the only one a later request outranks."""
+    return row["state"] in NOT_CURRENT or row.get("latest") is False
 
 
 def past(row, members):
@@ -654,6 +644,8 @@ def _asked_again(rows):
     unticked, Family chose to continue). A request the parish added that
     Staff sent back to review (#2173) is read too, since an untick keeps it
     as well: after its latest revision, as it has no decision in force.
+    A form that did not show a New Member (Staff ignored or entered them) undid
+    nothing of theirs (#3307).
     A later response counts in the request's own answers scope (live, or
     its Testing rehearsal's, #3151). One statement, for the rows shown.
     """
@@ -682,7 +674,10 @@ def _asked_again(rows):
             "r.action] @> to_jsonb(CASE WHEN e->>'decision' IS NOT NULL THEN "
             "(SELECT v.reviewed_ministry_duid FROM stewardship_ministry_revision v "
             "WHERE v.id::text=e->>'decision' AND v.request_id=r.id) "
-            "ELSE r.ministry_duid END),false))) "
+            "ELSE r.ministry_duid END),false)) AND (r.entity_kind='member' OR EXISTS ("
+            "SELECT 1 FROM jsonb_array_elements(later.shown_items) p "
+            "WHERE p->>'stream'='census' AND p->>'entity'='proposed_member' "
+            "AND p->>'key'=r.entity_key AND p->>'shown'<>'baseline'))) "
             "FROM stewardship_ministry_request r "
             "CROSS JOIN LATERAL (SELECT CASE WHEN r.entity_kind='member' "
             "THEN 'members' ELSE 'proposed_members' END AS name) g "
@@ -785,14 +780,44 @@ def _member_cell(row):
 
 
 def row_name(row):
-    """How the worklist names a request: "Member — Ministry". One a later
-    Family response replaced (a Staff roster row) adds ", replaced by a later
-    response", since the same change can then be listed twice, and each
-    control, dialog and notice names its own row."""
-    name = f"{row['member_label']} — {row['ministry_name']}"
-    if row.get("latest") is False:
-        name += f", {REPLACED.lower()}"
-    return name
+    """How a page about one request names it: "Member — Ministry"."""
+    return f"{row['member_label']} — {row['ministry_name']}"
+
+
+def row_names(rows):
+    """How the worklist names each of ``rows``, by request id: ``row_name``'s.
+
+    Two requests can have one name (#3325), and each control, dialog and notice
+    must name its own row. Those add what they ask: "Pat — Food pantry (join)"
+    beside "Pat — Food pantry (edited into Ushers)". Ones still alike add their
+    place by date: "(join, 1 of 2 by date)". History's rows, never listed beside
+    the others, are told apart among themselves.
+    """
+    names = {str(row["id"]): row_name(row) for row in rows}
+    notes = {key: [] for key in names}
+    by_date = sorted(rows, key=lambda row: (row["submitted_at"], str(row["id"])))
+
+    def alike():
+        """The groups of rows that share a name and notes, each oldest first."""
+        groups = {}
+        for row in by_date:
+            key = str(row["id"])
+            groups.setdefault((outranked(row), names[key], *notes[key]), []).append(row)
+        return [group for group in groups.values() if len(group) > 1]
+
+    for group in alike():
+        for row in group:
+            into = row.get("reviewed_ministry_name")
+            notes[str(row["id"])].append(
+                f"edited into {into}" if into else row["action"]
+            )
+    for group in alike():
+        for place, row in enumerate(group, 1):
+            notes[str(row["id"])].append(f"{place} of {len(group)} by date")
+    return {
+        key: f"{name} ({', '.join(notes[key])})" if notes[key] else name
+        for key, name in names.items()
+    }
 
 
 def _ministry_cell(row):
@@ -826,15 +851,14 @@ def _decision_line(row, leader, asked, replaced_by, principal=None):
     where it went. Accepted stays under To enter by hand and Entered by
     hand, as the component words it. A request whose roster already shows
     it before its step says ParishSoft already holds it (#1890). For Staff,
-    an accepted request a later response replaced says so, and an entered
-    one says who marked it and when.
+    an entered one says who marked it and when.
     """
     placement = row["placement"]
     parts = []
     if placement.stage is Stage.HISTORY:
         # What ended it: the Family withdrew or replaced it, or (before
         # #2173) the parish withdrew a request it added, or a later request
-        # outranks it (#2180).
+        # outranks it (``outranked``).
         if row["state"] in NOT_CURRENT:
             return format_html("{}", row["state_label"])
         return format_html("{}", REPLACED)
@@ -868,8 +892,6 @@ def _decision_line(row, leader, asked, replaced_by, principal=None):
         # for Staff to decide.
         undid = UNTICKED if row["action"] == "join" else CONTINUED
         parts.append(format_html("{} {}", undid, _time(undone)))
-    if not leader and row.get("latest") is False:
-        parts.append(format_html("{}", REPLACED))
     if not leader and placement.stage is Stage.ENTERED_BY_HAND:
         # The marker by name, linked for a reader who may open users'
         # Timelines (#2259).
@@ -906,6 +928,7 @@ def decorate(
     *,
     token,
     every,
+    names,
     decisions=None,
     asked=None,
     families=None,
@@ -914,7 +937,8 @@ def decorate(
     """Give each shown row what the worklist component reads.
 
     ``every`` is all the view's rows (any page), so a request added in place
-    of an ignored one is named without another read. ``decisions`` and
+    of an ignored one is named without another read. ``names`` are the view's
+    rows' names (``row_names``). ``decisions`` and
     ``asked`` are the rows' last decisions and Family asked again times,
     read here unless given (a detached page), as are ``families``, the
     shown requests' Family record ids (read only for a viewer who may open
@@ -949,7 +973,7 @@ def decorate(
             {
                 "id": key,
                 "version": row["version"],
-                "name": row_name(row),
+                "name": names[key],
                 # Nothing is recorded for a Member no longer in ParishSoft
                 # (#1217), so such a row is drawn with no actions at all.
                 "placement": row["placement"],
@@ -1027,7 +1051,7 @@ def _withhold(row, actionable):
     request reads by its decision instead, since leaders never see the
     update phase (#1160). And a Staff reader's rows for Members no longer in
     ParishSoft offer nothing (#1217), but for a roster row's Entered by
-    hand, which is all such a row and one a later response replaced offer
+    hand, which is all such a row offers
     (``roster_only``): never its undo, so a pressed Entered by hand there is
     unavailable (#2131).
     """
@@ -1041,8 +1065,7 @@ def _withhold(row, actionable):
             if icon["undo"]:
                 icon.update(active=False, undo=False, decide=None)
                 # A greyed icon says why (UX conventions, "Decision
-                # toggles"): the Member left ParishSoft or a later
-                # response replaced the request.
+                # toggles"): the Member left ParishSoft.
                 icon["label"] = icon["title"] = (
                     f"{WORDS[Action.ENTERED_BY_HAND].selected}; {KEPT_REASON}"
                 )
@@ -1103,10 +1126,12 @@ def worklist_context(
     roles = reader_roles(principal) if mutable else frozenset()
     if contacts is True:
         contacts = row_contacts(campaign_id, principal, page_rows, **scoped(scope))
+    names = row_names(rows)
     decorated = decorate(
         page_rows,
         result,
         principal,
+        names=names,
         token=token,
         every=rows,
         decisions=decisions,
@@ -1173,7 +1198,7 @@ def worklist_context(
         # Every ignored request of the view, whatever its stage or page,
         # since Add is used from any of them (#1684).
         "add_replaceable": [
-            (str(row["id"]), f"{row['member_label']} — {row['ministry_name']}")
+            (str(row["id"]), names[str(row["id"])])
             for row in rows
             if row["placement"].stage is Stage.IGNORED
         ],

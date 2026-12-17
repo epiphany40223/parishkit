@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 from django.db import DatabaseError, connection, transaction
 
-from .earlier_guards import definition_before, put_back_0238
+from .earlier_guards import definition_before, put_back_0238, put_back_0250
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -61,6 +61,7 @@ def check_block(path):
 
 def put_back(cursor):
     """The bodies of today's schema the files' own checks still accept."""
+    put_back_0250(cursor)
     put_back_0238(cursor)
     cursor.execute(definition_before("0242", "stewardship_submission_effects_v1"))
 

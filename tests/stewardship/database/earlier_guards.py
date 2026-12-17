@@ -87,3 +87,45 @@ def put_back_0238(cursor, names=PLEDGES):
     assert connection.in_atomic_block, "the caller rolls this back"
     for name in names:
         cursor.execute(definition_before("0238", name))
+
+
+# The functions 0250 (#3307) replaced, and what it dropped, which the fresh-install
+# baseline still creates.
+REPLACED_BY_0250 = (
+    "stewardship_ministry_request_guard_v1",
+    "stewardship_submission_effects_v1",
+    "stewardship_response_derived_guard_v1",
+    "stewardship_ministry_followup_v1",
+    "stewardship_ministry_packet_v1",
+    "stewardship_ministry_report_v3",
+    "stewardship_ministry_followup_v3",
+    "stewardship_ministry_packet_v2",
+    "stewardship_ministry_report_v5",
+)
+_MINISTRY_CHECK = "stewardship_ministry_submission_effects"
+_DROPPED = (
+    f"{_MINISTRY_CHECK}_v1",
+    "stewardship_ministry_proposed_scope_v1",
+    "stewardship_ministry_predecessor_v1",
+)
+
+
+def put_back_0250(cursor):
+    """The schema's functions and triggers as they were before 0250, for an earlier
+    file whose check reads them.
+
+    Call it first in a transaction that is rolled back.
+    """
+    assert connection.in_atomic_block, "the caller rolls this back"
+    baseline = (_FILES / "guards.sql").read_text(encoding="utf-8")
+    cursor.execute("SET LOCAL check_function_bodies = false")
+    for name in REPLACED_BY_0250:
+        cursor.execute(definition_before("0250", name))
+    for name in _DROPPED:
+        start = baseline.index(f"CREATE FUNCTION public.{name}(")
+        cursor.execute(baseline[start : baseline.index("$$;", start) + len("$$;")])
+    cursor.execute(
+        f"CREATE CONSTRAINT TRIGGER {_MINISTRY_CHECK}"
+        " AFTER INSERT ON public.stewardship_submission DEFERRABLE INITIALLY"
+        f" DEFERRED FOR EACH ROW EXECUTE FUNCTION public.{_MINISTRY_CHECK}_v1()"
+    )

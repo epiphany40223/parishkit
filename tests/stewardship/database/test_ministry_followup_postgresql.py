@@ -324,14 +324,12 @@ def test_queue_names_members_last_first(response_service):
         assert found["member_name"] == "Aardvark, Zed"
 
 
-# The rule before the reviewed Family form (#1705): forms drawn before
-# its release, as one open across the deploy is.
-@pytest.mark.usefixtures("earlier_rule")
 def test_family_resubmission_retains_staff_work(response_service):
-    """Same intent inherits state and history; withdrawal ends the workflow.
+    """A request left as shown keeps its state and history; withdrawal ends the
+    workflow.
 
-    SQL still makes a successor inherit an assignment recorded before #552,
-    so such a request keeps reading as New until its next edit clears it.
+    It keeps an assignment recorded before #552 too, so such a request keeps
+    reading as New until its next edit clears it.
     """
     harness = setup(response_service)
     admin = user("admin@example.org").pk
@@ -341,31 +339,27 @@ def test_family_resubmission_retains_staff_work(response_service):
     answers = answers_for(form)
     answers["ministries"]["members"]["3"] = {"join": [9], "leave": []}
     respond(harness, form, answers)
-    successor = MinistryRequest.objects.get(ministry_duid=9, state="assigned")
     join.refresh_from_db()
     leave.refresh_from_db()
-    assert (join.state, join.superseded_by_id) == ("superseded", successor.pk)
-    assert (successor.state, successor.assignee_id) == ("assigned", admin)
-    assert successor.version == 1 and leave.state == "cancelled"
-    # Notes are read across the chain, never copied, and old forms are dead.
-    assert latest_notes(successor.pk) == noted.notes
+    assert (join.state, join.assignee_id, join.version) == ("assigned", admin, 2)
+    assert MinistryRequest.objects.count() == 2 and leave.state == "cancelled"
+    assert latest_notes(join.pk) == noted.notes
     assert latest_notes(leave.pk) is None
     staff = Principal(admin, frozenset({"staff"}), frozenset())
     (row,) = read(harness, staff, ministry="9")["rows"]
     assert (row["id"], row["state"], row["state_label"]) == (
-        str(successor.pk),
+        str(join.pk),
         "new",
         "Not contacted",
     )
     assert "assignee_id" not in row
-    for stale in (join, leave):
-        with pytest.raises(StaleRecordError):
-            edit(harness, admin, stale, notes="Bound to the replaced request")
-    chained = edit(harness, admin, successor, notes="Reached the Member")
-    assert latest_notes(successor.pk) == chained.notes
-    successor.refresh_from_db()
-    assert (successor.state, successor.assignee_id) == ("in_progress", None)
-    assert MinistryWorkflowRevision.objects.filter(request=join).count() == 1
+    with pytest.raises(StaleRecordError):
+        edit(harness, admin, leave, notes="Bound to the withdrawn request")
+    later = edit(harness, admin, join, notes="Reached the Member")
+    assert latest_notes(join.pk) == later.notes
+    join.refresh_from_db()
+    assert (join.state, join.assignee_id) == ("in_progress", None)
+    assert MinistryWorkflowRevision.objects.filter(request=join).count() == 2
 
 
 def test_legacy_assignment_reads_as_new_and_next_edit_clears_it(

@@ -80,7 +80,7 @@ def decide(harness, principal, action, *targets, note="", fields=None, key=None)
 
 def withdraw_leave(harness):
     """The Family answers again asking only to join Food pantry, which
-    withdraws the leave of Ministry 4; the join's same-intent successor."""
+    withdraws the leave of Ministry 4; returns the request to join."""
     form = revisit(harness)
     answers = answers_for(form)
     answers["ministries"]["members"]["3"] = {"join": [9], "leave": []}
@@ -88,72 +88,6 @@ def withdraw_leave(harness):
     current = MinistryRequest.objects.exclude(state__in=["superseded", "cancelled"])
     assert not current.filter(ministry_duid=4).exists()
     return current.get(ministry_duid=9)
-
-
-def replace_join(harness, join):
-    """A later response of the Family replaces ``join``'s revision.
-
-    The Family answers again without the join (a decided request stays as
-    it is), and a later request about the same Member and Ministry is put
-    on that response directly, bypassing the guards, so the accepted join
-    is the worklist's ``latest`` False revision at To enter by hand.
-    """
-    from django.db import connection
-
-    form = revisit(harness)
-    answers = answers_for(form)
-    answers["ministries"]["members"]["3"] = {"join": [], "leave": [4]}
-    respond(harness, form, answers)
-    later = (
-        MinistryRequest.objects.filter(
-            submission__family_id=join.submission.family_id,
-            submission__mode="live",
-        )
-        .order_by("-submission__family_version")
-        .first()
-        .submission
-    )
-    assert later.family_version > join.submission.family_version
-    with transaction.atomic(), connection.cursor() as cursor:
-        cursor.execute("SET LOCAL session_replication_role = replica")
-        MinistryRequest.objects.create(
-            submission=later,
-            entity_kind=join.entity_kind,
-            entity_key=join.entity_key,
-            ministry_duid=join.ministry_duid,
-            action="leave",
-            actor_id=later.family_id,
-        )
-    join.refresh_from_db()
-
-
-# The rule before the reviewed Family form (#1705): forms drawn before
-# its release, as one open across the deploy is.
-@pytest.mark.usefixtures("earlier_rule")
-def test_a_replaced_revision_takes_only_its_roster_tick(response_service):
-    """An accepted request a later response replaced (the worklist's latest
-    False) offers Entered by hand alone: a forged Back to review, Ignore or
-    Edit on it is stale, names the request and records nothing (R39
-    review); its roster tick still records."""
-    harness = setup(response_service)
-    staff = actor(harness, {"staff"}, ())
-    join, _ = requests()
-    decide(harness, staff, "accept", join)
-    replace_join(harness, join)
-    assert (join.state, join.outcome) == ("resolved", "joined")
-    before = MinistryWorkflowRevision.objects.count()
-    for action, fields in (
-        ("back_to_review", {}),
-        ("ignore", {}),
-        ("edit", {"value": ["4"]}),
-    ):
-        with pytest.raises(StaleDecision) as raised:
-            decide(harness, staff, action, join, fields=fields)
-        assert raised.value.name == f"request {join.pk}", action
-    assert MinistryWorkflowRevision.objects.count() == before
-    assert (join.state, join.outcome, join.version) == ("resolved", "joined", 2)
-    decide(harness, staff, "entered_by_hand", join)
-    assert MinistryRosterEntry.objects.get(request=join).entered is True
 
 
 def test_a_bulk_mark_names_the_row_someone_marked_first(response_service):
@@ -376,13 +310,9 @@ def test_a_leader_edits_only_into_a_ministry_they_lead(response_service):
     assert (current_ministry(row), row["reviewed_ministry_name"]) == (4, "Choir")
 
 
-# The rule before the reviewed Family form (#1705): forms drawn before
-# its release, as one open across the deploy is.
-@pytest.mark.usefixtures("earlier_rule")
 def test_replays_and_a_family_answer_after_back_to_review(response_service):
-    """Posting the same Back to review again replays it, as does withdrawing
-    an added request twice; a request sent back to review is open again, so
-    the Family's next answer carries it forward as before."""
+    """Posting the same Back to review again replays it; a request sent back to
+    review is open again, and the Family's next answer leaves it as it is."""
     harness = setup(response_service)
     staff = actor(harness, {"staff"}, ())
     join, leave = requests()
@@ -394,8 +324,8 @@ def test_replays_and_a_family_answer_after_back_to_review(response_service):
     join.version -= 1
     decide(harness, staff, "back_to_review", join, key=key)
     assert MinistryWorkflowRevision.objects.count() == count
-    successor = withdraw_leave(harness)
-    assert successor.pk != join.pk and successor.state == "in_progress"
+    kept = withdraw_leave(harness)
+    assert (kept.pk, kept.state) == (join.pk, "in_progress")
     # A leader never inserts a parish-added request, even straight in SQL.
     pantry = actor(harness, {"ministry_leader"}, (9,))
     with (
@@ -404,7 +334,7 @@ def test_replays_and_a_family_answer_after_back_to_review(response_service):
         work_transaction(),
     ):
         MinistryRequest.objects.create(
-            submission=successor.submission,
+            submission=kept.submission,
             entity_kind="member",
             entity_key="3",
             ministry_duid=4,
@@ -636,49 +566,17 @@ def test_the_family_never_withdraws_or_replaces_an_added_request(response_servic
     assert not past["icons"]
 
 
-# The rule before the reviewed Family form (#1705).
+# A response stored before the reviewed Family form (#1705), when ticking a
+# decided join again made no request.
 @pytest.mark.usefixtures("earlier_rule")
-def test_before_the_reviewed_form_the_family_replaces_an_open_added_request(
-    response_service,
-):
-    """On a form drawn before the reviewed form, an added request back To
-    review is drawn as an open choice; leaving it chosen replaces it with
-    the Family's own request (the Family now asks for it), and unticking it
-    leaves it To review (#2173)."""
-    harness = setup(response_service)
-    staff = actor(harness, {"staff"}, ())
-    added = added_request(harness, staff)
-    decide(harness, staff, "back_to_review", added)
-    form = revisit(harness)
-    answers = answers_for(form)
-    assert 4 in answers["ministries"]["members"]["3"]["leave"]
-    answers["ministries"]["members"]["3"]["leave"].remove(4)
-    respond(harness, form, answers)
-    added.refresh_from_db()
-    assert added.state == "in_progress"
-    form = revisit(harness)
-    answers = answers_for(form)
-    assert 4 in answers["ministries"]["members"]["3"]["leave"]
-    respond(harness, form, answers)
-    added.refresh_from_db()
-    assert added.state == "superseded"
-    family = MinistryRequest.objects.get(pk=added.superseded_by_id)
-    assert (family.parish_added, family.state, family.action) == (
-        False,
-        "in_progress",
-        "leave",
-    )
+def test_family_asked_again_is_still_told(response_service, monkeypatch):
+    """The decided request keeps its decision and its row says when they asked."""
+    from parishkit.stewardship.responses import submission
 
-
-# The rule before the reviewed Family form (#1705): forms drawn before
-# its release, as one open across the deploy is.
-@pytest.mark.usefixtures("earlier_rule")
-def test_family_asked_again_creates_no_second_request(response_service):
-    """A Family that ticks a decided join again gets no new request; the
-    decided one keeps its decision and its row says when they asked."""
     harness = setup(response_service)
     staff = actor(harness, {"staff"}, ())
     join, _leave = requests()
+    monkeypatch.setattr(submission, "derive_ministry_requests", lambda *_: [])
     decide(harness, staff, "ignore", join)
     before = MinistryRequest.objects.count()
     form = revisit(harness)

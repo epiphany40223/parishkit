@@ -4797,6 +4797,17 @@ BEGIN
                        ELSE ARRAY['proposed_members',prior.entity_key] END,'null'::jsonb)='null'::jsonb THEN
                 CONTINUE;
             END IF;
+            -- A reviewed form that did not show a New Member says nothing of
+            -- them, so a response without them leaves their change as it is
+            -- (#3315): Staff had entered them when the form was drawn and
+            -- have undone that since. responses/proposals.py keeps the same.
+            IF NEW.reviewed_view AND prior.entity_kind='proposed_member'
+               AND NOT (NEW.answers->'proposed_members') OPERATOR(pg_catalog.?) prior.entity_key
+               AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(NEW.shown_items) shown
+                   WHERE shown->>'stream'='census' AND shown->>'entity'='proposed_member'
+                     AND shown->>'key'=prior.entity_key AND shown->>'shown'<>'baseline') THEN
+                CONTINUE;
+            END IF;
             -- Strict phase order (#1895): the same answer again for an open
             -- change ParishSoft already holds keeps it as it is, its stage
             -- and decision, until its review and step (the resubmission
@@ -5136,7 +5147,8 @@ BEGIN
             -- whatever the responses after it say (#3295): one ParishSoft
             -- already holds, which the Family answered again unchanged
             -- (strict phase order, #1895), or one that Staff reopened after
-            -- the Family reported the Member moved or deceased.
+            -- the Family reported the Member moved or deceased, or after a
+            -- response without a New Member they had entered (#3315).
             SELECT candidate.* INTO predecessor FROM public.stewardship_proposed_change candidate
             JOIN public.stewardship_submission earlier ON earlier.id=candidate.submission_id
             JOIN public.stewardship_submission prior ON prior.id=response.prior_submission_id
@@ -5191,7 +5203,7 @@ BEGIN
                              AND kept_response.family_version<=kept_prior.family_version
                              AND ROW(kept.entity_kind,kept.entity_key,kept.field)=ROW(NEW.entity_kind,NEW.entity_key,NEW.field)
                            ORDER BY kept_response.family_version DESC LIMIT 1) newest
-                       WHERE NEW.entity_kind IN ('family','member')
+                       WHERE NEW.entity_kind IN ('family','member','proposed_member')
                          AND newest.execution NOT IN ('published','resolved_upstream','resolved_external','cancelled','superseded')))
               AND ROW(candidate.entity_kind,candidate.entity_key,candidate.field)=ROW(NEW.entity_kind,NEW.entity_key,NEW.field)
             ORDER BY earlier.family_version DESC LIMIT 1;
@@ -5582,7 +5594,7 @@ BEGIN
                                      AND kept_response.family_version<=kept_prior.family_version
                                      AND ROW(kept.entity_kind,kept.entity_key,kept.field)=ROW(OLD.entity_kind,OLD.entity_key,OLD.field)
                                    ORDER BY kept_response.family_version DESC LIMIT 1) newest
-                               WHERE OLD.entity_kind IN ('family','member')
+                               WHERE OLD.entity_kind IN ('family','member','proposed_member')
                                  AND newest.execution NOT IN ('published','resolved_upstream','resolved_external','cancelled','superseded'))
                            -- A change the prior census response, drawn as the reviewed
                            -- form (#1705), showed and left as shown, the Family's answer or
@@ -6056,10 +6068,9 @@ AS $$
 DECLARE
     response public.stewardship_submission;
     later public.stewardship_submission;
-    prior public.stewardship_ministry_request;
     successor public.stewardship_ministry_request;
     replaced public.stewardship_ministry_request;
-    group_name text; expected_state text; same_intent boolean;
+    group_name text;
     staff_at timestamp with time zone;
 BEGIN
     IF TG_OP='DELETE' THEN
@@ -6150,19 +6161,10 @@ BEGIN
                            OPERATOR(pg_catalog.@>) to_jsonb(NEW.ministry_duid),false)
            OR NEW.superseded_by_id IS NOT NULL OR NEW.outcome IS NOT NULL
            OR NEW.resolved_at IS NOT NULL OR NEW.resolution_source_id IS NOT NULL
-           OR NEW.reviewed_ministry_duid IS NOT NULL OR NEW.added_in_place_of_id IS NOT NULL THEN
+           OR NEW.reviewed_ministry_duid IS NOT NULL OR NEW.added_in_place_of_id IS NOT NULL
+           -- A Family's request starts To review, assigned to nobody.
+           OR NEW.state<>'new' OR NEW.assignee_id IS NOT NULL THEN
             RAISE EXCEPTION 'Ministry request must derive from an in-flight final answer' USING ERRCODE='23514';
-        END IF;
-        SELECT * INTO prior FROM public.stewardship_ministry_request WHERE id=
-            public.stewardship_ministry_predecessor_v1(response,NEW.entity_kind,NEW.entity_key,NEW.ministry_duid);
-        -- A Family cannot assign Staff work, and resubmitting the same intent
-        -- must not discard it: the successor inherits state and assignee only.
-        same_intent := coalesce(prior.state IN ('new','assigned','in_progress')
-            AND prior.action=NEW.action,false);
-        expected_state := CASE WHEN same_intent THEN prior.state ELSE 'new' END;
-        IF NEW.state IS DISTINCT FROM expected_state OR NEW.assignee_id IS DISTINCT FROM
-            (CASE WHEN same_intent THEN prior.assignee_id END) THEN
-            RAISE EXCEPTION 'Ministry request must preserve same-intent workflow state' USING ERRCODE='23514';
         END IF;
         RETURN NEW;
     END IF;
@@ -6172,9 +6174,8 @@ BEGIN
     -- Back to review of a terminal step (Entered in ParishSoft or a
     -- Confirmed refresh check, #1840) keeps the decision: the request stays
     -- resolved with its outcome and Edit, and only its version moves.
-    -- A Family response drawn as the reviewed form (#1705) may also replace
-    -- or withdraw a decided request it showed (reviewed rules 2 and 3); the
-    -- Family branch below checks that response.
+    -- A Family's response may also replace or withdraw a decided request
+    -- (#1705); the Family branch below checks that response.
     IF (OLD.state NOT IN ('new','assigned','in_progress')
         AND NOT (current_user='pk_stewardship_web'
             AND OLD.state IN ('resolved','closed_no_response')
@@ -6223,33 +6224,28 @@ BEGIN
         NEW.resolved_at := CASE WHEN OLD.state='resolved' AND NEW.state='resolved'
             THEN OLD.resolved_at WHEN NEW.outcome IS NOT NULL THEN staff_at END;
     ELSIF current_user='pk_stewardship_web' THEN
+        -- The Family's own response in flight may replace or withdraw any
+        -- request of its own, in the same campaign and answers. Which ones it
+        -- ends is the application's rule alone (responses/ministry_rule.py;
+        -- review-pipeline spec, "Ministry requests at a submit", #3307): a
+        -- second judgement here refused whole responses where the two differed.
         SELECT candidate.* INTO later FROM public.stewardship_submission candidate
         JOIN public.stewardship_family_form_baseline baseline ON baseline.id=candidate.baseline_id
         WHERE baseline.state='open' AND candidate.family_id=response.family_id
           AND candidate.campaign_id=response.campaign_id AND candidate.mode=response.mode
           AND candidate.rehearsal_epoch_id IS NOT DISTINCT FROM response.rehearsal_epoch_id
-          AND candidate.family_version>response.family_version
-          AND OLD.id=public.stewardship_ministry_predecessor_v1(
-              candidate,OLD.entity_kind,OLD.entity_key,OLD.ministry_duid);
-        -- A decided request is replaced or withdrawn only by a response
-        -- drawn as the reviewed form that showed it (#1705): never one the
-        -- parish added, a refresh resolved or Staff ticked Entered in
-        -- ParishSoft, and its outcome is cleared as the table requires.
+          AND candidate.family_version>response.family_version;
+        -- But never a decided one the parish added, a refresh resolved or Staff
+        -- ticked Entered in ParishSoft (a Confirmed one keeps its tick), and its
+        -- outcome is cleared as the table requires.
         IF NOT FOUND OR NEW.assignee_id IS DISTINCT FROM OLD.assignee_id
            OR (OLD.state NOT IN ('new','assigned','in_progress')
                AND NOT (OLD.state IN ('resolved','closed_no_response')
-                   AND later.reviewed_view AND NOT OLD.parish_added
+                   AND NOT OLD.parish_added
                    AND OLD.resolution_source_id IS NULL
-                   AND EXISTS (SELECT 1 FROM jsonb_array_elements(later.shown_items) shown
-                       WHERE shown->>'stream'='ministry' AND shown->>'item'=OLD.id::text)
                    AND coalesce((SELECT tick.entered FROM public.stewardship_ministry_roster_entry tick
                        WHERE tick.request_id=OLD.id ORDER BY tick.sequence DESC LIMIT 1),false)=false))
-           OR NEW.reviewed_ministry_duid IS NOT NULL
-           OR NOT public.stewardship_response_ministry_visible_v1(
-               later.validation_source_id,later.configuration_id,later.campaign_id,NEW.ministry_duid)
-           OR (NEW.entity_kind='member' AND NOT ((later.answers->'members') OPERATOR(pg_catalog.?) NEW.entity_key))
-           OR (NEW.entity_kind='proposed_member' AND NOT
-               public.stewardship_ministry_proposed_scope_v1(later,NEW.entity_key)) THEN
+           OR NEW.reviewed_ministry_duid IS NOT NULL THEN
             RAISE EXCEPTION 'Ministry replacement requires an informed new final response' USING ERRCODE='23514';
         END IF;
         IF NEW.state='superseded' THEN
@@ -6259,9 +6255,6 @@ BEGIN
                   IS DISTINCT FROM ROW(NEW.entity_kind,NEW.entity_key,NEW.ministry_duid) THEN
                 RAISE EXCEPTION 'Ministry successor must have the exact new response identity' USING ERRCODE='23514';
             END IF;
-        ELSIF coalesce(later.answers#>ARRAY['ministries',group_name,NEW.entity_key,'join'] OPERATOR(pg_catalog.@>) to_jsonb(NEW.ministry_duid),false)
-           OR coalesce(later.answers#>ARRAY['ministries',group_name,NEW.entity_key,'leave'] OPERATOR(pg_catalog.@>) to_jsonb(NEW.ministry_duid),false) THEN
-            RAISE EXCEPTION 'Selected Ministry intent cannot be cancelled' USING ERRCODE='23514';
         END IF;
         -- A decided request the Family replaced or withdrew keeps no outcome
         -- (#1705); its revisions keep the decision's history.

@@ -278,6 +278,9 @@ SHAPING_STEPS = frozenset(
         # The upcoming pledge a Family submit records, absorbed as none
         # (#1753, reports.pledge_refresh.answered_pledge).
         "answered_pledge",
+        # A submitted Ministry choice left with no request (#3307,
+        # responses.ministry_requests).
+        "ministry_submit",
     }
 )
 # Why a consumer drained and exited to be admitted again

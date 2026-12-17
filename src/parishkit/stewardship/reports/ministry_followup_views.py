@@ -121,6 +121,7 @@ from .ministry_worklist import (
     read_rows,
     roster_counts,
     row_name,
+    row_names,
     worklist_context,
 )
 from .read_admission import admit_report_read
@@ -1335,19 +1336,23 @@ def undo_words(name, placement):
 
 
 def _row_name(campaign_id, principal, request_id):
-    """A request as its worklist row names it (``row_name``), or None.
+    """A request as its worklist row names it (``row_names``), or None.
 
     Read through the scoped selection, so only a request the person may see
-    is named; any failure falls back to a notice that names no row.
+    is named, and told apart from the others they see; any failure falls back
+    to a notice that names no row.
     """
+    every = FollowupQuery(state="any", history="all")
     try:
         with transaction.atomic():
-            row = followup_page(
-                campaign_id,
-                FollowupQuery(state="any", history="all"),
-                principal,
-                request_id=request_id,
-            )["rows"][0]
+            row = followup_page(campaign_id, every, principal, request_id=request_id)[
+                "rows"
+            ][0]
+            # Only rows of the same Member's name can share its name.
+            alike = replace(every, search=row["member_name"])
+            others = followup_page(campaign_id, alike, principal, whole=True)["rows"]
     except (DatabaseError, *SAFE_FAILURES, StorageInvariantError, IndexError):
         return None
-    return row_name(row)
+    return row_names([row, *(each for each in others if each["id"] != row["id"])])[
+        str(row["id"])
+    ]

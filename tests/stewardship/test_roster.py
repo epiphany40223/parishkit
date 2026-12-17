@@ -3,9 +3,9 @@
 Roster changes to enter (#528 step 4, #1687) was folded into Ministry
 requests (R39 finding 2): Staff mark roster changes at its Stage To enter by
 hand, where the rows a review stage leaves out (a Member no longer in
-ParishSoft, a request a later response replaced) offer Entered by hand
-alone, with no note. The list's own file went with ``export roster``
-(#2780); Ministry requests' export carries the roster-entry columns.
+ParishSoft) offer Entered by hand alone, with no note. The list's own file
+went with ``export roster`` (#2780); Ministry requests' export carries the
+roster-entry columns.
 """
 
 from datetime import UTC, datetime, timedelta
@@ -13,6 +13,7 @@ from uuid import UUID
 
 from parishkit.stewardship.accounts.policy import Principal
 from parishkit.stewardship.pipeline import Decision, Placement, Stage
+from parishkit.stewardship.reports.ministry_worklist import row_names
 from parishkit.stewardship.workflows.roster import eligible
 
 WHEN = datetime(2054, 10, 5, 14, 30, tzinfo=UTC)
@@ -171,38 +172,27 @@ def requests_worklist(rows, *, principal=STAFF, stage="to_enter_by_hand", marks=
 
 def test_staff_views_keep_the_roster_rows_the_review_stages_leave_out():
     """The every-revision read keeps a Staff view's current requests for
-    current Members, and every accepted join or leave still to enter, for a
-    Member no longer in ParishSoft or one a later response replaced; the
-    "No longer in ParishSoft" choice keeps only such Members' rows."""
-    from parishkit.stewardship.reports.ministry_worklist import listed, roster_only
+    current Members, and every accepted join or leave still to enter for a
+    Member no longer in ParishSoft; the "No longer in ParishSoft" choice keeps
+    only such Members' rows. An Ignored request the parish added that the
+    Family then chose itself is History's."""
+    from parishkit.stewardship.reports.ministry_worklist import (
+        listed,
+        outranked,
+        roster_only,
+    )
 
     current = request_row(state="in_progress", outcome=None)
-    replaced_open = request_row(state="in_progress", outcome=None, latest=False)
     withdrawn = request_row(state="cancelled", outcome=None)
     gone_open = request_row(state="new", outcome=None, source_mark=GONE)
     gone_roster = request_row(source_mark=GONE)
-    replaced_roster = request_row(latest=False)
-    declined_replaced = request_row(outcome="declined", latest=False)
-    keep = [
-        listed(row, "current")
-        for row in (
-            current,
-            replaced_open,
-            withdrawn,
-            gone_open,
-            gone_roster,
-            replaced_roster,
-            declined_replaced,
-        )
-    ]
-    assert keep == [True, False, False, False, True, True, False]
+    outdone = request_row(outcome="declined", latest=False, parish_added=True)
+    rows = (current, withdrawn, gone_open, gone_roster, outdone)
+    assert [listed(row, "current") for row in rows] == [True, False, False, True, False]
+    assert [outranked(row) for row in rows] == [False, True, False, False, True]
     gone = [listed(row, "gone") for row in (current, gone_open, gone_roster)]
     assert gone == [False, True, True]
-    assert [roster_only(row) for row in (current, gone_roster, replaced_roster)] == [
-        False,
-        True,
-        True,
-    ]
+    assert [roster_only(row) for row in rows] == [False, False, False, True, False]
 
 
 def test_by_ministry_adds_staffs_roster_rows_under_the_ministry_in_force():
@@ -219,7 +209,7 @@ def test_by_ministry_adds_staffs_roster_rows_under_the_ministry_in_force():
     rows = [
         request_row(state="in_progress", outcome=None),
         request_row(source_mark=GONE),
-        request_row(latest=False, reviewed_ministry_duid=4),
+        request_row(source_mark=GONE, reviewed_ministry_duid=4),
         request_row(action="leave", outcome="leave_confirmed", source_mark=GONE),
     ]
     assert roster_counts(rows) == {(9, "join"): 1, (4, "join"): 1, (9, "leave"): 1}
@@ -232,17 +222,14 @@ def test_by_ministry_adds_staffs_roster_rows_under_the_ministry_in_force():
 def test_a_roster_row_offers_entered_by_hand_alone_with_no_note():
     """At To enter by hand an ordinary accepted request offers Back to review
     (its pressed Accept, #2131) and Entered by hand; a Member no longer in
-    ParishSoft's, and one a later response replaced, offer Entered by hand
-    alone. Its dialog hides the
-    note (the ``no_note`` choice), and the bulk bar's Entered by hand does
-    too. A replaced row says so, in its name and under its Stage."""
+    ParishSoft's offers Entered by hand alone. Its dialog hides the note (the
+    ``no_note`` choice), and the bulk bar's Entered by hand does too."""
     rows = [
         request_row(id=str(UUID(int=1))),
         request_row(id=str(UUID(int=2)), source_mark=GONE, member_name=""),
-        request_row(id=str(UUID(int=3)), latest=False),
     ]
     worklist = requests_worklist(rows)
-    ordinary, gone, replaced = worklist.rows
+    _, gone = worklist.rows
     offered = [
         [icon["decide"] for icon in row["icons"] if icon["active"]]
         for row in worklist.rows
@@ -250,19 +237,41 @@ def test_a_roster_row_offers_entered_by_hand_alone_with_no_note():
     assert offered == [
         ["back_to_review", "entered_by_hand"],
         ["entered_by_hand"],
-        ["entered_by_hand"],
     ]
-    assert gone["kinds"] == replaced["kinds"] == "entered_by_hand"
-    assert {icon["choice"] for icon in replaced["icons"] if icon["active"]} == {
-        "no_note"
-    }
+    assert gone["kinds"] == "entered_by_hand"
+    assert {icon["choice"] for icon in gone["icons"] if icon["active"]} == {"no_note"}
     bulk = {button["value"]: button["choice"] for button in worklist.bulk}
     assert bulk["entered_by_hand"] == "no_note"
-    assert replaced["name"] == (
-        "Sample, Pat — Food pantry, replaced by a later response"
+
+
+def test_two_requests_never_share_a_name():
+    """A Member can have several requests about one Ministry (#3325). Each control,
+    dialog and notice names its own row: by what it asks, and then by date. A row
+    in History, listed apart, changes no name."""
+    edited = dict(reviewed_ministry_duid=11, reviewed_ministry_name="Ushers")
+    open_row = dict(state="new", outcome=None)
+    later = WHEN + timedelta(days=1)
+    rows = [
+        request_row(id="a", **edited),
+        request_row(id="b", submitted_at=later, **open_row),
+        request_row(id="c", **open_row),
+        request_row(id="d", action="leave", **open_row),
+        request_row(id="e", ministry_name="Ushers", **open_row),
+        request_row(id="f", state="cancelled", outcome=None),
+    ]
+    assert row_names(rows) == {
+        "a": "Sample, Pat — Food pantry (edited into Ushers)",
+        "b": "Sample, Pat — Food pantry (join, 2 of 2 by date)",
+        "c": "Sample, Pat — Food pantry (join, 1 of 2 by date)",
+        "d": "Sample, Pat — Food pantry (leave)",
+        "e": "Sample, Pat — Ushers",
+        "f": "Sample, Pat — Food pantry",
+    }
+    worklist = requests_worklist(
+        [row | {"id": str(UUID(int=i))} for i, row in enumerate(rows)],
+        stage="to_review",
     )
-    assert "Replaced by a later response" in str(replaced["decision_label"])
-    assert "replaced" not in ordinary["name"]
+    assert len(worklist.rows) == len({row["name"] for row in worklist.rows}) == 4
 
 
 def test_an_entered_row_says_who_marked_it_and_a_leader_sees_accepted():

@@ -267,12 +267,17 @@ WITH selected AS MATERIALIZED (
             'Unavailable Ministry') END AS reviewed_ministry_name
     FROM (
         SELECT r.*,s.submitted_at,f.family_duid,
-            row_number() OVER (PARTITION BY s.family_id,r.entity_kind,r.entity_key,
-                r.ministry_duid ORDER BY s.family_version DESC,r.id) AS revision
+            -- Each request that stands counts as the latest, whatever came
+            -- after it, until it is withdrawn or replaced (#3325).
+            CASE WHEN row_number() OVER versions=1
+                OR public.stewardship_ministry_request_stands_v1(r.state,r.outcome,r.parish_added) THEN 1
+                ELSE row_number() OVER versions END AS revision
         FROM source x
         JOIN stewardship_submission s ON s.campaign_id=x.id AND s.mode='live'
         JOIN stewardship_ministry_request r ON r.submission_id=s.id
         JOIN stewardship_family_campaign f ON f.id=s.family_id
+        WINDOW versions AS (PARTITION BY s.family_id,r.entity_kind,r.entity_key,
+            r.ministry_duid ORDER BY s.family_version DESC,r.id)
     ) q CROSS JOIN source x
     LEFT JOIN ministries m ON m.duid=q.ministry_duid
     LEFT JOIN ministries e ON e.duid=q.reviewed_ministry_duid

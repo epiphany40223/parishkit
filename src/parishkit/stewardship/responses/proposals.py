@@ -302,9 +302,10 @@ def _derive_reviewed(submission, validated):
     No decision is ever carried to a new row. A field the form did not
     present is left as before the reviewed form: an earlier open change of
     an answered Member is withdrawn by the response's own completeness, and
-    a hidden Ignored New Member or Ignored request stays Ignored (rule 1 by
-    absence). The SQL completeness check (frozen file 0153) admits each
-    absence only where ``reviewed.left_as_shown`` holds.
+    a New Member or an Ignored request that the form did not show stays as it
+    is (rule 1 by absence). The SQL completeness check (frozen files 0153 and
+    0250) admits each absence only where ``reviewed.left_as_shown`` holds, or
+    the form did not show the New Member.
     """
     from parishkit.stewardship.pipeline import Shown
 
@@ -427,6 +428,13 @@ def _derive_reviewed(submission, validated):
     hidden = {
         identity for identity, entry in entries.items() if entry["shown"] == "baseline"
     }
+    # A form that did not show a New Member says nothing of them, whatever Staff
+    # decided since: only one it showed can be removed (#3315).
+    hidden |= {
+        identity
+        for identity in previous.keys() - entries.keys()
+        if identity[0] == "proposed_member"
+    }
     previous = {
         identity: old
         for identity, old in previous.items()
@@ -527,8 +535,9 @@ def _withdraw_unanswered(submission, previous, hidden, resolved_semantics):
     and a terminal request or death date is kept where the Member is no
     longer presented. ``hidden`` are the items the form showed as the
     baseline by leaving them out (an Ignored New Member, an Ignored move
-    or death shown as ParishSoft has the Member): their absence is rule 1,
-    so they stay Ignored. ``resolved_semantics`` are the Members whose
+    or death shown as ParishSoft has the Member), and the New Members it did
+    not show: their absence is rule 1, so they stay as they are.
+    ``resolved_semantics`` are the Members whose
     deceased request is already resolved and whom the form did not show as
     deceased, whose separate death date work
     an answer without a date keeps. A change that took an entered report back

@@ -224,3 +224,9 @@ number = 249
 issue = 3293
 branch = "pr/census-check-and-undo"
 status = "reserved"
+
+[[reservation]]
+number = 250
+issue = 3307
+branch = "pr/one-ministry-submit-rule"
+status = "reserved"

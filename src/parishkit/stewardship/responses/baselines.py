@@ -6,6 +6,7 @@ substitute for rebuilding inputs from retained source/configuration versions.
 """
 
 from dataclasses import dataclass
+from functools import partial
 
 from django.db.models import F
 
@@ -135,33 +136,28 @@ def cancel_session_baselines(session_ids):
         end_baseline(row, state="cancelled")
 
 
-def _shown(mode, family, prior, inputs, replacing):
+def _shown(family, prior, inputs, replacing):
     """``(reviewed_view, shown_items)`` for a baseline about to be issued.
 
     A form is drawn as the reviewed form (#1705), and records the shown
     items it draws: a live one from its live items, a Testing one from its
     rehearsal's (#3151), so staff rehearse what a Family sees. A form
     that replaces an open one after a refresh (``replacing``, the open
-    form's ``BaselineValidation``) keeps that form's rule, so a form drawn
-    before the reviewed form shipped stays on the earlier rule and draws the
-    Family's own answers, and a reviewed one keeps each untouched item's
-    earlier shown item (``reviewed.carry_over``) while the Family's
-    response it answers is still the latest.
+    form's ``BaselineValidation``) keeps each untouched item's earlier
+    shown item (``reviewed.carry_over``) while the Family's response it
+    answers is still the latest.
     """
-    same_prior = replacing is not None and (
-        replacing.baseline.prior_submission_id == (prior.pk if prior else None)
+    if replacing is None or (
+        replacing.baseline.prior_submission_id != (prior.pk if prior else None)
+    ):
+        return True, shown_items(inputs, prior, family)
+    carry = partial(
+        carry_over,
+        replacing.baseline.shown_items,
+        earlier_inputs=replacing.reviewed,
+        inputs=inputs,
     )
-    # A form drawn before the reviewed form shipped keeps the earlier rule
-    # only while it answers the same response; once another session's
-    # response came in, that one's kept changes need the reviewed rule.
-    if same_prior and not replacing.baseline.reviewed_view:
-        return False, None
-    entries = shown_items(inputs, prior, family)
-    if same_prior:
-        entries = carry_over(
-            replacing.baseline.shown_items, entries, replacing.reviewed, inputs
-        )
-    return True, entries
+    return True, shown_items(inputs, prior, family, carry)
 
 
 def issue_baseline(request, service, *, replacing=None):
@@ -200,7 +196,7 @@ def issue_baseline(request, service, *, replacing=None):
             parish_name=configuration.active_configuration.parish.name,
         )
         prior = effective_submission(family, session)
-        reviewed_view, shown = _shown(mode, family, prior, inputs, replacing)
+        reviewed_view, shown = _shown(family, prior, inputs, replacing)
         # Pin the replacement before releasing the old protection. Compaction
         # cannot interleave with either this snapshot lock or the work order.
         baseline = FamilyFormBaseline.objects.create(

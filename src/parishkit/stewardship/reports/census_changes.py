@@ -161,6 +161,11 @@ REPORT_KEEPS = {
     "deceased_status": "If ParishSoft still shows this Member as deceased, that stays.",
     "new_member": "If ParishSoft still lists this person, they stay there.",
 }
+# The same for a New Member, whose Ministry requests are decided apart (#3307).
+REQUESTS_STAY = (
+    "Any Ministry requests from this person stay as they are. To drop them, ignore"
+    " them in Ministry requests."
+)
 # The Family's answer on a New Member the Family took back.
 REMOVED_BY_FAMILY = "Removed by the Family"
 # What such a change is called wherever it is named, so that no row, dialog or
@@ -1354,7 +1359,11 @@ def shape(row):
     shown["now_in_question"] = takes_back and known and stage in UNENTERED
     shown["entry_note"] = entry_note(row, stage, shown["already_held"])
     shown["ignore_note"] = (
-        ignore_note(row) if takes_back and not shown["already_held"] else ""
+        ignore_note(row)
+        if takes_back and not shown["already_held"]
+        else REQUESTS_STAY
+        if row["field"] == "new_member" and not takes_back
+        else ""
     )
     # The row's state, as the review rules read it: what the worklist's Edit
     # may change, and whether a Conflict can be accepted.

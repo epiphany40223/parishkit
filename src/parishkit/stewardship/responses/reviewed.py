@@ -26,8 +26,10 @@ value. A Testing form is drawn this way from its own rehearsal's items
 
 from dataclasses import replace
 
+from parishkit.stewardship.campaigns.work_locks import require_work_order
 from parishkit.stewardship.pipeline import (
     Shown,
+    Stage,
     Stream,
     census_placement,
     shown_value,
@@ -35,11 +37,12 @@ from parishkit.stewardship.pipeline import (
 
 from .census import FAMILY_FIELDS
 from .comparison import ValueKind, canonical_value
-from .effective import CLOSED_EXECUTIONS
+from .effective import CLOSED_EXECUTIONS, effective_household
 from .home_address import counted_value, mailing_answers
 from .member_census import MEMBER_FIELDS
 from .member_requests import REQUEST_FIELDS
 from .merge import EffectiveValue, KnownValue, MergeState
+from .ministry_rule import Standing, stands_for
 from .models import CensusAddition, ProposalReview, ProposedChange
 from .taken_back import NO_REPORT, takes_report_back
 
@@ -49,6 +52,14 @@ FINANCIAL = Stream.FINANCIAL.value
 # Executions that leave an item in history: it has no version in force.
 HISTORY_EXECUTIONS = frozenset({"cancelled", "superseded"})
 MINISTRY_HISTORY = frozenset({"cancelled", "superseded"})
+# A Ministry request's state in ``ministry_rule``, by its stage.
+STANDING_STATES = {
+    Stage.TO_REVIEW: "open",
+    Stage.TO_ENTER_BY_HAND: "accepted",
+    Stage.ENTERED_BY_HAND: "entered",
+    Stage.IGNORED: "ignored",
+    Stage.CONFIRMED: "confirmed",
+}
 # Each census field's comparison kind, by (entity, field).
 KINDS = {
     **{("family", field.name): field.kind for field in FAMILY_FIELDS},
@@ -75,11 +86,6 @@ ABSENT = object()
 def census_key(entry):
     """A census entry's item identity: (entity, entity key, field)."""
     return (entry["entity"], entry["key"], entry["field"])
-
-
-def ministry_key(entry):
-    """A Ministry entry's item identity: (entity, entity key, the Family's Ministry)."""
-    return (entry["entity"], entry["key"], entry["ministry"])
 
 
 def entries_of(shown_items, stream):
@@ -633,17 +639,19 @@ def _entered(request_ids):
     }
 
 
-def edit_revision(request):
-    """The revision whose Edit carried ``request``'s Ministry forward, or None."""
+def edit_decision(request):
+    """The id of the revision whose Edit gave ``request`` another Ministry, as an
+    entry names it; None for one with no Edit. Its guard stores no Edit without one.
+    """
     from parishkit.stewardship.workflows.models import MinistryWorkflowRevision
 
-    return (
-        MinistryWorkflowRevision.objects.filter(
-            request=request, reviewed_ministry_duid=request.reviewed_ministry_duid
-        )
-        .order_by("-expected_version")
-        .first()
+    ministry = request.reviewed_ministry_duid
+    if ministry is None:
+        return None
+    edits = MinistryWorkflowRevision.objects.filter(
+        request=request, reviewed_ministry_duid=ministry
     )
+    return str(edits.latest("expected_version").pk)
 
 
 def drawable(action, ministry, roster):
@@ -652,46 +660,41 @@ def drawable(action, ministry, roster):
     return (action == "join") != (ministry in roster)
 
 
-def ministry_entries(inputs, prior):
-    """One shown item per Ministry request in force for the Family's form.
+def standing_requests(submission):
+    """Every Ministry request of a Family that nobody has closed.
 
-    An item is a request of ``ministry_requests.request_index``'s selection
-    that is not history or Confirmed. Its shown choice is the request's
-    action on the Ministry it carries forward (the Family's, an Edit's, or
-    the parish's for an added one); an Ignored request shows "not selected"
-    or "Continue in this ministry" (the baseline). A request the roster
-    makes impossible to draw (a join of a Ministry the Member is in, a leave
-    of one they are not in), or whose Ministry the campaign no longer
-    offers, records none and is not presented (rule 5).
+    As of ``submission``, in its campaign and answers (live, or one rehearsal's),
+    oldest first: ``{(entity, key): [(request, placement)]}``. A newer request
+    for the same Ministry doesn't hide an older one (#3325).
     """
-    if prior is None or inputs.ministries is None:
-        return []
-    from parishkit.stewardship.workflows.review import placement as ministry_stage
+    require_work_order()
+    if submission is None:
+        return {}
+    from parishkit.stewardship.workflows.models import MinistryRequest
+    from parishkit.stewardship.workflows.review import placement
 
-    from .ministry_requests import request_index
     from .refresh_checks import check_states
 
-    rows = [
-        row
-        for row in request_index(prior).values()
-        if row.state not in MINISTRY_HISTORY
-    ]
+    rows = list(
+        MinistryRequest.objects.filter(
+            submission__family_id=submission.family_id,
+            submission__campaign_id=submission.campaign_id,
+            submission__mode=submission.mode,
+            submission__rehearsal_epoch_id=submission.rehearsal_epoch_id,
+            submission__family_version__lte=submission.family_version,
+        )
+        .exclude(state__in=MINISTRY_HISTORY)
+        .order_by("submission__family_version", "ministry_duid")
+    )
     entered = _entered(row.pk for row in rows)
     checks = check_states(
         requests=[row.pk for row in rows],
         versions={str(row.pk): row.version for row in rows},
     )
-    offered = frozenset(option.duid for option in inputs.ministries.options)
-    rosters = {
-        str(member): frozenset(values)
-        for member, values in inputs.ministries.memberships
-    }
-    entries = []
+    found = {}
     for row in rows:
-        if row.entity_kind == "member" and row.entity_key not in rosters:
-            continue
         check = checks.get(str(row.pk))
-        placement = ministry_stage(
+        stage = placement(
             state=row.state,
             outcome=row.outcome,
             source_resolved=row.resolution_source_id is not None,
@@ -700,82 +703,109 @@ def ministry_entries(inputs, prior):
             added=row.parish_added,
             confirmed=bool(check and check.outcome == "confirmed"),
         )
-        found = shown_value(Stream.MINISTRY, placement)
-        if found is None:
-            continue
-        roster = rosters.get(row.entity_key, frozenset())
-        ministry = (
-            row.current_ministry_duid
-            if found.shown is Shown.REVIEWER
-            else row.ministry_duid
-        )
-        if ministry not in offered or not drawable(row.action, ministry, roster):
-            continue
-        decision = None
-        if found.shown is Shown.REVIEWER and row.reviewed_ministry_duid is not None:
-            revision = edit_revision(row)
-            decision = str(revision.pk) if revision else None
-            if revision is None:
-                # No Edit to read back: shown as the request's own Ministry
-                # is impossible to tell from the Family's, so none is drawn.
-                continue
-        entries.append(
-            {
-                "stream": MINISTRY,
-                "entity": row.entity_kind,
-                "key": row.entity_key,
-                "ministry": row.ministry_duid,
-                "action": row.action,
-                "item": str(row.pk),
-                "version": row.version,
-                "decision": decision,
-                "shown": found.shown.value,
-            }
-        )
-    return entries
+        found.setdefault((row.entity_kind, row.entity_key), []).append((row, stage))
+    return found
 
 
-def ministry_rows(entries):
-    """The requests and Edit revisions the Ministry ``entries`` name, by id text."""
+def standing(row, placement):
+    """A stored request and its stage, as ``ministry_rule.judge`` reads them."""
+    return Standing(
+        (row.action, row.ministry_duid),
+        (row.action, row.current_ministry_duid),
+        STANDING_STATES[placement.stage],
+        row.parish_added,
+    )
+
+
+def ministry_people(inputs, prior, census):
+    """The people whose Ministries a form shows, as (entity, key).
+
+    ``census`` are the form's census entries. They name each Member it shows as
+    moved or deceased, whose Ministries it leaves out, and each New Member it
+    shows: one it doesn't name is not spoken for (#3315).
+    """
+    if "census" in inputs.modules:
+        shown = [entry for entry in census if entry["shown"] != Shown.BASELINE]
+        gone = {
+            entry["key"]
+            for entry in shown
+            if entry["field"] in ("moved_household", "deceased_status")
+        }
+    else:
+        shown = []
+        gone = effective_household(inputs.member_duids, prior).terminal_members
+    return {
+        ("member", str(member))
+        for member, _ in inputs.ministries.memberships
+        if str(member) not in gone
+    } | {
+        (entry["entity"], entry["key"])
+        for entry in shown
+        if entry["entity"] == "proposed_member"
+    }
+
+
+def ministry_entries(inputs, prior, census):
+    """One shown item for each Ministry request the Family's form draws.
+
+    Each open or accepted request of a person the form has (``census`` are its
+    census entries) shows the choice it stands for: the Family's, an Edit's or
+    the parish's. One that the form cannot draw has no entry, so a submit leaves
+    it alone: an Ignored or Confirmed one, one whose Ministry the campaign no
+    longer offers, and one the roster makes impossible (a join of a Ministry the
+    Member is in, a leave of one they are not in).
+    """
+    if prior is None or inputs.ministries is None:
+        return []
+    people = ministry_people(inputs, prior, census)
+    offered = frozenset(option.duid for option in inputs.ministries.options)
+    rosters = {str(member): duids for member, duids in inputs.ministries.memberships}
+    return [
+        {
+            "stream": MINISTRY,
+            "entity": row.entity_kind,
+            "key": row.entity_key,
+            "ministry": row.ministry_duid,
+            "action": row.action,
+            "item": str(row.pk),
+            "version": row.version,
+            "decision": edit_decision(row),
+            "shown": shown_value(Stream.MINISTRY, placement).shown.value,
+        }
+        for person, requests in standing_requests(prior).items()
+        if person in people
+        for row, placement in requests
+        if (choice := stands_for(standing(row, placement)))
+        and choice[1] in offered
+        and drawable(*choice, rosters.get(row.entity_key, ()))
+    ]
+
+
+def shown_choices(entries):
+    """The choice each Ministry entry showed, read back: ``{item: choice}``.
+
+    The Family's request shows its own Ministry, an edited one the Ministry its
+    Edit carried forward, and one the parish added its own. An entry of a form
+    drawn before frozen file 0250 can name an Ignored request, which showed none.
+    """
     from parishkit.stewardship.workflows.models import (
         MinistryRequest,
         MinistryWorkflowRevision,
     )
 
     rows = MinistryRequest.objects.in_bulk([entry["item"] for entry in entries])
-    revisions = MinistryWorkflowRevision.objects.in_bulk(
+    edits = MinistryWorkflowRevision.objects.in_bulk(
         [entry["decision"] for entry in entries if entry["decision"]]
     )
-    return {str(key): row for key, row in rows.items()}, {
-        str(key): revision for key, revision in revisions.items()
+    ministries = {str(key): row.ministry_duid for key, row in rows.items()} | {
+        str(edit.request_id): edit.reviewed_ministry_duid for edit in edits.values()
     }
-
-
-def ministry_shown(entry, request, revision):
-    """The Ministry a Ministry entry showed chosen, read back; None for the baseline.
-
-    The Family's request shows its own Ministry; an edited one the Ministry
-    its Edit carried forward (``revision``); one the parish added its own.
-    An Ignored request shows the baseline: not selected, or Continue.
-    """
-    if entry["shown"] == Shown.BASELINE:
-        return None
-    if entry["shown"] == Shown.REVIEWER and revision is not None:
-        return revision.reviewed_ministry_duid
-    return request.ministry_duid
-
-
-def ministry_draw(entries, rows, revisions):
-    """The choices a reviewed form draws, by (entity, key): ``{action: [duid]}``."""
-    choices = {}
-    for entry in entries:
-        request = rows[entry["item"]]
-        shown = ministry_shown(entry, request, revisions.get(entry["decision"] or ""))
-        if shown is None:
-            continue
-        member = choices.setdefault((entry["entity"], entry["key"]), {})
-        member.setdefault(entry["action"], []).append(shown)
-    return choices
+    return {
+        entry["item"]: None
+        if entry["shown"] == Shown.BASELINE
+        else (entry["action"], ministries[entry["item"]])
+        for entry in entries
+    }
 
 
 # --- Financial -------------------------------------------------------------
@@ -874,14 +904,18 @@ def financial_draw(entries, prior):
 # --- Recording and carrying over -------------------------------------------
 
 
-def shown_items(inputs, prior, family):
-    """Every shown item a reviewed form records, in a stable order."""
-    entries = [
-        *census_entries(inputs, prior, family),
-        *ministry_entries(inputs, prior),
+def shown_items(inputs, prior, family, carry=list):
+    """Every shown item a reviewed form records, in a stable order.
+
+    ``carry`` gives the entries that a form replacing an open one records
+    (``carry_over``). The census ones come first: they say whom the form has.
+    """
+    census = carry(census_entries(inputs, prior, family))
+    others = [
+        *ministry_entries(inputs, prior, census),
         *financial_entries(family, prior),
     ]
-    return sorted(entries, key=identity)
+    return sorted([*census, *carry(others)], key=identity)
 
 
 def identity(entry):
@@ -889,7 +923,7 @@ def identity(entry):
     if entry["stream"] == CENSUS:
         parts = census_key(entry)
     elif entry["stream"] == MINISTRY:
-        parts = (*ministry_key(entry)[:2], str(entry["ministry"]), entry["action"])
+        parts = (entry["entity"], entry["key"], entry["ministry"], entry["action"])
     else:
         parts = ()
     return (entry["stream"], *map(str, parts))

@@ -156,7 +156,7 @@ ENTRY, ENTRY_MARKED, ENTRY_BULKED = (
     "/ministry-requests-entry-bulked",
 )
 ENTRY_IDS = tuple(str(UUID(int=number)) for number in (130, 131, 132))
-ENTRY_NOTICE = "Accepted <Member> — Example <Ministry> marked entered by hand."
+ENTRY_NOTICE = "Accepted <Member> — Example <Ministry> (join) marked entered by hand."
 ENTRY_BULK_NOTICE = "2 requests marked entered by hand."
 # The fixture server's answers to a Save (status, Location, body).
 POSTS = {
@@ -650,7 +650,13 @@ def components(context, admin):
             member_status="deceased",
             source_mark=MEMBER_STATUS_MARKS["deceased"],
         ),
-        accepted | dict(id=ENTRY_IDS[2], member_name="Replaced <Member>", latest=False),
+        # The same Member's other request about that Ministry, edited (#3325).
+        accepted
+        | dict(
+            id=ENTRY_IDS[2],
+            reviewed_ministry_duid=12,
+            reviewed_ministry_name="Another Ministry",
+        ),
     ]
     mark = {"entered": True, "sequence": 1, "by": "staff@example.org", "at": moment}
     counted = WorklistQuery(ministry="9", kind="join", stage="all")

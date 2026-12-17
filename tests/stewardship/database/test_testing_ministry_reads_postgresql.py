@@ -25,6 +25,7 @@ from parishkit.stewardship.reports.ministry_followup import (
     selection_filters,
 )
 
+from .earlier_guards import put_back_0250
 from .task_logins import task_login
 from .test_hide_gone_members_postgresql import SCHEMA_FILES
 from .test_ministry_reports_postgresql import actor, setup
@@ -130,18 +131,21 @@ def check_refuses(statement, message):
         transaction.atomic(),
         connection.cursor() as cursor,
     ):
-        cursor.execute("SET LOCAL check_function_bodies = false")
+        put_back_0250(cursor)
         cursor.execute(statement)
         cursor.execute(CHECK)
 
 
 def test_migration_0233_check_passes_and_refuses_broken_twins():
-    """0233's closing check passes on the installed schema and refuses a twin
+    """0233's closing check passes on its own schema (with what 0250, #3307,
+    changed since put back) and refuses a twin
     that still reads live answers only (0198's own body), one that takes a
     Testing request as consent or shows its unpublished address, one made
     SECURITY DEFINER, one with other grants, and a missing one."""
     with transaction.atomic(), connection.cursor() as cursor:
+        put_back_0250(cursor)
         cursor.execute(CHECK)
+        transaction.set_rollback(True)
     installed = "did not install"
     # The twin with the scope taken out again: 0198's live-only reads.
     live_only = twin("stewardship_ministry_followup_v3").replace(
