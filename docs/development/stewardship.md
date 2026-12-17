@@ -151,8 +151,8 @@ for the Caddy entries, #2535 for the temporary Alpine OpenSSL and busybox
 group; the analysis is in #2450). Never add a blanket rule. An entry whose
 package and version also occur in another image goes in that image's own
 file instead, which only its scan reads, since grype cannot scope a rule to
-an image: `deploy/stewardship/grype-postgres.yaml` holds the PostgreSQL
-image's temporary Debian OpenSSL entries (#2692). The workflow's
+an image: `deploy/stewardship/grype-postgres.yaml` is the PostgreSQL
+image's (#2692), and ignores nothing now (#2950). The workflow's
 `review-dates` job (`tools/stewardship-grype-review-dates.py`) fails once a
 review-by date in these files has passed, naming the group and its owner
 issue.

@@ -158,6 +158,9 @@ def test_main_fails_cleanly_on_a_missing_file(tmp_path, capsys):
 def test_every_group_in_the_real_configurations_has_a_dated_owner():
     """Each ignore group names a review-by date and an owner issue.
 
+    A file that ignores nothing, as the PostgreSQL image's does now (#2950),
+    has no group and no date.
+
     Only the shape is checked, never the real date against today: the
     Security scan, not CI, fails when a date passes.
     """
@@ -166,7 +169,7 @@ def test_every_group_in_the_real_configurations_has_a_dated_owner():
         text = config.read_text()
         dates = check.review_dates(text)
         groups = {match.group(1) for match in check.GROUP.finditer(text)}
-        assert groups, config
+        assert bool(groups) == bool(check.ENTRY.search(text)), config
         assert groups == {entry["group"] for entry in dates}, config
         for entry in dates:
             assert entry["date"] and entry["owner"], (config, entry)
