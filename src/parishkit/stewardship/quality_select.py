@@ -831,6 +831,12 @@ def usable_templates(section, size):
 def load_map(path, count):
     """Return a usable map from ``path``, or None (whole group) with a reason.
 
+    The map names tests and files, never partitions, so one from a run of
+    another partition count than this run's ``count`` serves as well (#3365):
+    a narrowed run already deals the tests to other partitions than the map's
+    run did. It is only said in the log. Until then such a map was refused,
+    which ran the whole group until a full run had the new count; code from
+    before still does that.
     A malformed optional ``templates`` section is dropped, with a reason,
     leaving the rest of the map usable; a map without one has no template
     data.
@@ -840,7 +846,8 @@ def load_map(path, count):
         tests, files = document["tests"], document["files"]
         valid = (
             document["schema"] == MAP_SCHEMA
-            and document["count"] == count
+            and type(document["count"]) is int
+            and document["count"] > 0
             and isinstance(tests, list)
             and all(isinstance(node, str) for node in tests)
             and isinstance(files, dict)
@@ -851,6 +858,12 @@ def load_map(path, count):
     if not valid:
         print(f"quality_select: unusable test map {path}", file=sys.stderr)
         return None
+    if document["count"] != count:
+        print(
+            f"quality_select: the test map {path} comes from a run of "
+            f"{document['count']} partitions, not {count}; it serves as well",
+            file=sys.stderr,
+        )
     if "templates" in document and not usable_templates(
         document["templates"], len(tests)
     ):

@@ -137,8 +137,8 @@ jobs:
       # (quality_select.apply_decision, #2844); empty runs every job.
       database_skip_jobs: ${{ steps.select.outputs.database_skip_jobs }}
       # The partitions a ready pull request's applied selection runs in
-      # (quality_select.apply_decision, #2844): fewer than 29 for a small
-      # selection, packed into fewer shard jobs; empty runs 29.
+      # (quality_select.apply_decision, #2844): fewer than 35 for a small
+      # selection, packed into fewer shard jobs; empty runs 35.
       database_count: ${{ steps.select.outputs.database_count }}
       # What the refined selection would run, reported but never applied
       # (shadow mode, #2844): "subset", "all", or empty when not computed.
@@ -300,7 +300,7 @@ jobs:
           if test "$SHADOW" = true; then
             set -- --shadow --apply --all-database "$ALL_DATABASE"
           fi
-          python -m parishkit.stewardship.quality_select --count 29 --map-directory "$RUNNER_TEMP/test-maps" --selection "$RUNNER_TEMP/database-selection.json" --report "$RUNNER_TEMP/database-shadow" --output "$GITHUB_OUTPUT" --summary "$GITHUB_STEP_SUMMARY" "$@"
+          python -m parishkit.stewardship.quality_select --count 35 --map-directory "$RUNNER_TEMP/test-maps" --selection "$RUNNER_TEMP/database-selection.json" --report "$RUNNER_TEMP/database-shadow" --output "$GITHUB_OUTPUT" --summary "$GITHUB_STEP_SUMMARY" "$@"
 
       # A "re-run all jobs" attempt runs this job again and may decide
       # again (a newer map); overwrite replaces an earlier attempt's
@@ -1636,7 +1636,7 @@ jobs:
           fi
           test "$ENGINES" = 'chromium firefox webkit'
 
-  # Each job runs PARTITIONS_PER_JOB (quality_sharding.py) of the 29 coverage
+  # Each job runs PARTITIONS_PER_JOB (quality_sharding.py) of the 35 coverage
   # partitions concurrently, each against its own Valkey service (valkey-N)
   # and its own PostgreSQL cluster, which quality_ci job starts itself from
   # one migrated template (quality_template, #2534). Slot N-1 uses the ports
@@ -1648,8 +1648,9 @@ jobs:
   # left the slowest only 2-10% under SHARD_TIMEOUT, so the count became 22
   # (#1529); slow runners took 22 to 29 minutes, so it was 28 (#2065); the
   # baseline saturated job 1's runner, so a second carrier made it 29
-  # (#2707). To retune, change those constants or the count; the contract
-  # tests then name the matrix and Valkey services to update here.
+  # (#2707); the suite grew, so it is 35 (#3365). To retune, change those
+  # constants (the count is DATABASE_PARTITIONS); the contract tests then
+  # name the counts, matrix and Valkey services to update here.
   stewardship-postgresql-shard:
     needs: decide
     if: ${{ needs.decide.outputs.postgresql != 'false' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.draft == false)) }}
@@ -1662,7 +1663,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        job: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+        job: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
         # A ready pull request's applied selection leaves out the jobs it
         # does not need, never the carriers, which hold the non-database
         # baseline, so those jobs never start (#2844); otherwise nothing is
@@ -1729,7 +1730,7 @@ jobs:
           # A pull request's applied selection runs in fewer partitions
           # (#2844); the selection file names the same count, and the
           # partitions refuse any other.
-          COUNT: ${{ needs.decide.outputs.database_count || '29' }}
+          COUNT: ${{ needs.decide.outputs.database_count || '35' }}
         run: |
           set --
           if test "$JOBS" = affected; then set -- --no-coverage; fi
@@ -1848,10 +1849,10 @@ jobs:
             # count (COUNT, decide's database_count) needs: that count's
             # quality_sharding.job_count, packing 3 partitions a job after
             # carrier jobs 1 and 2, which hold the non-database baseline
-            # and always run; or, for 29 partitions, the full run's count,
+            # and always run; or, for 35 partitions, the full run's count,
             # every job after the carriers (an empty selection,
             # quality_select.carriers_only). Each is {"job": N} with N a
-            # JSON integer, up to job 11. Parse it, keeping each object's
+            # JSON integer, up to job 13. Parse it, keeping each object's
             # key-value pairs so a repeated key cannot hide, print the jobs
             # that ran, and refuse anything else (#2844 review 2): a
             # carrier, a float, a string, another shape, or a count that
@@ -1862,11 +1863,11 @@ jobs:
 
           jobs = json.loads(sys.argv[1], object_pairs_hook=list)
           count = sys.argv[2]
-          if not (count.isascii() and count.isdigit() and 3 <= int(count) <= 29):
+          if not (count.isascii() and count.isdigit() and 3 <= int(count) <= 35):
               sys.exit(1)
           count, light, per_job = int(count), 2, 3
-          running = light if count == 29 else light + -(-(count - light) // per_job)
-          expected = [[("job", job)] for job in range(running + 1, 12)]
+          running = light if count == 35 else light + -(-(count - light) // per_job)
+          expected = [[("job", job)] for job in range(running + 1, 14)]
           exact = jobs == expected and all(type(job[0][1]) is int for job in jobs)
           print(running)
           sys.exit(0 if exact else 1)
@@ -1948,7 +1949,7 @@ jobs:
           merge-multiple: true
       - name: Scoped line and branch coverage
         if: ${{ steps.gate.outputs.intentional != 'true' && inputs.jobs != 'affected' && needs.decide.outputs.database_selection != 'subset' }}
-        run: python -m parishkit.stewardship.quality_ci combine --count 29 --input "$RUNNER_TEMP/stewardship-shards" --baseline-split "$RUNNER_TEMP/baseline-splits/stewardship-baseline-split-validate/baseline-split.json" --report "$RUNNER_TEMP/stewardship-coverage.json" --map "$RUNNER_TEMP/stewardship-test-map.json"
+        run: python -m parishkit.stewardship.quality_ci combine --count 35 --input "$RUNNER_TEMP/stewardship-shards" --baseline-split "$RUNNER_TEMP/baseline-splits/stewardship-baseline-split-validate/baseline-split.json" --report "$RUNNER_TEMP/stewardship-coverage.json" --map "$RUNNER_TEMP/stewardship-test-map.json"
       - name: Retain combined coverage
         if: ${{ steps.gate.outputs.intentional != 'true' && inputs.jobs != 'affected' && needs.decide.outputs.database_selection != 'subset' }}
         uses: actions/upload-artifact@v4

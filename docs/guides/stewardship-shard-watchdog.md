@@ -24,7 +24,7 @@ duration is unmeasured.
 
 ## Correction
 
-The database shard's threshold is a named five minutes. A contract test keeps
+The database shard's threshold is a named ten minutes (five until #3365). A contract test keeps
 it at least twice the largest hint in any `quality_sharding` map and at most
 half the shard deadline. A child killed by a signal is reported by name with a
 shell-safe status, and the shard test covers both call sites.
@@ -150,12 +150,12 @@ every 2 ms ran the full 20 seconds three times, about 1,000 dumps each, with no
 
 ### The safe dump
 
-- Shard children run pytest with `--ci-stack-dump=300`
+- Shard children run pytest with `--ci-stack-dump=600`
   (`quality_ci.STACK_DUMP_SECONDS`), not `-o faulthandler_timeout=300`. The
   option belongs to the CI plugin, `quality_pytest.StackDump`. For each test
   it arms a timer thread that, once the test's setup, call and teardown have
-  taken five minutes, calls `faulthandler.dump_traceback(all_threads=True)`
-  from Python, after a `Timeout (0:05:00)! <node id>` line. That thread also
+  taken ten minutes, calls `faulthandler.dump_traceback(all_threads=True)`
+  from Python, after a `Timeout (0:10:00)! <node id>` line. That thread also
   dumps while the main thread waits in C with the GIL released, for example
   on PostgreSQL.
 - At the 30-minute shard deadline, `quality_ci.stop_late_child` signals only
@@ -172,7 +172,7 @@ every 2 ms ran the full 20 seconds three times, about 1,000 dumps each, with no
   thread keeps running Python, that dump can crash as the old one did. A
   test that ran past the timer already has the safe dump by then.
 
-The threshold and its headroom contract are unchanged. Browser jobs use the
+The threshold's headroom contract is unchanged. Browser jobs use the
 same dump at 120 seconds (`quality_browser.STACK_DUMP_SECONDS`), with their own
 headroom contract against the browser hints (#2697).
 

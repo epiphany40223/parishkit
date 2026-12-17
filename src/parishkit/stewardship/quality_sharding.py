@@ -310,7 +310,7 @@ SLOW_TEST_SECONDS = {
     # about 5 s locally, 16 s in CI (#2739).
     "test_a_realistic_population_goes_idle_cheaply": 16,
     # Measured in #1200; each had been weighted as an ordinary case (then 1 s).
-    "test_closure_functions_list_every_granted_routine_the_swap_closure_adds": 117,
+    "test_closure_functions_list_every_granted_routine_the_swap_closure_adds": 158,
     "test_scope_cost_on_a_history_sized_roster": 47,
     "test_a_stop_between_claim_and_send_holds_the_message_until_restart": 5,
     "test_complete_capture_is_not_the_interactive_page": 30,
@@ -322,6 +322,11 @@ SLOW_TEST_SECONDS = {
     # Measured in #2739, each more than 25 s above DEFAULT_SECONDS.
     "test_database_grants_wait_for_the_swap_closures_functions": 38,
     "test_sql_admits_three_load_agains_and_refuses_a_fourth": 33,
+    # Measured in #3365 (the closure case above too). The first reads every
+    # Admin page three ways: 179 to 414 s by runner.
+    "test_no_page_or_secret_form_leaks_a_secret_csrf_token_or_family_data": 294,
+    "test_the_cases_of_the_issues": 80,
+    "test_random_sequences_follow_the_model": 33,
     # Three subprocess migrations into two extra databases (issue #487);
     # about 130 s on a packed runner (#1200), 146 s median and up to 215 s
     # in #2739's runs.
@@ -358,6 +363,15 @@ MODULE_SECONDS = {
     "test_setup_final_execution_postgresql.py": 5,
     "test_security_fanout_postgresql.py": 2,
     "test_security_dispatch_postgresql.py": 2,
+    # #3365: the modules whose tests together took 200 s or more off their
+    # weight in the shard logs of 2026-12-13 to 17.
+    "test_census_reports_taken_back_postgresql.py": 8,
+    "test_census_taken_back_postgresql.py": 7,
+    "test_census_undo_open_changes_postgresql.py": 10,
+    "test_cleared_value_conflict_postgresql.py": 8,
+    "test_family_mail_prepare_ahead_postgresql.py": 9,
+    "test_review_round2_postgresql.py": 1,
+    "test_send_rest_after_reminder_postgresql.py": 16,
 }
 
 # Database tests that restore one prepared-database snapshot (#2742). A
@@ -507,15 +521,22 @@ def carriers(count):
 # tests derive the workflow's job matrix and its Valkey services from it, and
 # fail naming what to change (the job starts one PostgreSQL cluster per
 # partition itself, quality_template). Three per job keeps a full run's
-# PostgreSQL group to ten of the account's twenty concurrent job slots for
-# twenty-eight partitions (#625, #1200, #1529, #2065), and eleven for
-# twenty-nine once the baseline needed a second carrier job (#2707). It also
+# PostgreSQL group to thirteen of the account's twenty concurrent job slots
+# for DATABASE_PARTITIONS (#625, #2707, #3365). It also
 # fits a 4 vCPU / 16 GB hosted runner: the partitions spend much of their
 # time waiting on PostgreSQL and on real lease and drain deadlines, and three
 # 2 GiB tmpfs clusters plus three pytest processes stay well inside 16 GB.
+# They do slow each other: beside one other partition a test took 10% less
+# time than beside two, and alone 19% less (#3365).
 # Each carrier job holds only its carrier partition and that carrier's
 # baseline parts, which need no cluster.
 PARTITIONS_PER_JOB = 3
+# A full run's partitions: the carriers and eleven jobs of three. The history
+# of the number is at quality_ci.SHARD_TIMEOUT. ci.yml repeats it and the job
+# matrix it needs; the contract tests compare them with this.
+DATABASE_PARTITIONS = 35
+# The most partitions ``partition`` deals to: a bound on a mistyped count.
+MAX_PARTITIONS = 48
 
 
 def job_count(count, per_job=PARTITIONS_PER_JOB):
@@ -527,9 +548,10 @@ def job_count(count, per_job=PARTITIONS_PER_JOB):
 # A ready pull request's applied database test selection (#2844) runs in as
 # few shard jobs as it needs: each ordinary partition is planned at about
 # this many estimated seconds (``estimated_seconds``), a little under a full
-# run's share. By the hints, map 48900509570's 8,967 tests take 28,309 s,
-# about 1,010 s an ordinary partition of 29, and those partitions take 910
-# to 1,720 s on a runner, against quality_ci.SHARD_TIMEOUT's 1,800 s. The
+# run's share. By the hints, the 10,014 tests of 2026-12-17 take about
+# 34,000 s, 1,000 s an ordinary partition of 35, whose tests really take
+# about 800 s on an ordinary runner and 1,100 on a slow one, against
+# quality_ci.SHARD_TIMEOUT's 1,800 s (#3365). The
 # margin is for tests the selector cannot size: those main added since the
 # map (at most about 1% of the suite's seconds a day) and a new test file's
 # parametrized cases (quality_select.unknown_seconds counts each function
@@ -590,7 +612,7 @@ def partition(
     if (
         type(index) is not int
         or type(count) is not int
-        or not 1 <= index <= count <= 32
+        or not 1 <= index <= count <= MAX_PARTITIONS
         or len(nodeids) != len(set(nodeids))
     ):
         raise ValueError("Invalid or duplicate CI test partition")

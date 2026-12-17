@@ -571,7 +571,7 @@ coverage instead (`parishkit.stewardship.quality_select`):
 
 The whole group runs, unselected, whenever the selection cannot be trusted:
 no usable map (none found, an expired artifact, an unfetchable commit, a
-different schema or partition count), an empty or failed diff, any path the
+different schema), an empty or failed diff, any path the
 path rules always run everything for (schema, migrations, settings, CI
 tooling and workflows, the top-level conftests), the shared database
 builders and conftests, templates and other non-Python inputs coverage
@@ -942,7 +942,7 @@ run. The estimate counts the selection's known tests, plus one estimate
 for each test function in a selected test file the map knows nothing of,
 such as a new or renamed database test module
 (`quality_select.unknown_seconds`). So 5 partitions run
-in 3 jobs, 8 in 4, and so on up to the full 29 in 11. An empty selection
+in 3 jobs, 8 in 4, and so on up to the full 35 in 13. An empty selection
 that the carriers-only rule below accepts runs in the two carriers alone.
 The step writes the selection with its partition count, and the outputs
 `database_selection=subset`, `database_count` and `database_skip_jobs`
@@ -960,13 +960,13 @@ is left out; the other rules stay shadow-only and keep their lines and
 would-be-miss checks. `stewardship-postgresql` accepts left-out jobs only
 for a ready pull request's applied selection, and only exactly the jobs
 after those its `database_count` needs (by `quality_sharding.job_count`;
-at 29, the full count, only the carriers-only list). Release evidence
+at 35, the full count, only the carriers-only list). Release evidence
 cannot accept such a run: it is a `pull_request` run, never a dispatched
 `CI (jobs: all)` run, and `quality_ci combine` refuses selected evidence.
 
 `quality_select.APPLY_PULL_REQUESTS` is the one switch. Off, `--apply`
 means `--apply-empty`: every rule is only reported again, apart from the
-empty selection below, which also writes `database_count` (29, the full
+empty selection below, which also writes `database_count` (35, the full
 count) for the gate, so no workflow change is needed to switch it off.
 
 ##### Applied empty own-diff selection
@@ -1102,7 +1102,7 @@ and one of these:
 
 Then the step writes that empty selection as the
 `stewardship-database-selection` artifact, sets `database_selection` to
-`subset`, `database_count` to 29 and `database_skip_jobs` to the
+`subset`, `database_count` to 35 and `database_skip_jobs` to the
 non-carrier shard jobs as the
 shard matrix's `exclude` entries, so those jobs never start. Before it
 writes them, the step checks again that the selection is empty; if not,
@@ -1163,7 +1163,7 @@ since the last green full run, which are the candidates.
 for a ready pull request whose `postgresql` group ran, whose preflight
 passed and whose `database_selection` is `subset`, and only when
 `database_skip_jobs` parses as the one value the selector writes: jobs 3 to
-11, each `{"job": N}` with `N` a JSON integer. Anything else is a selector
+13, each `{"job": N}` with `N` a JSON integer. Anything else is a selector
 fault and fails the gate: a carrier (job 1 or 2), another set of jobs, a
 float, a string, an extra or repeated key, or text that is not JSON. When
 the matrix passes, the gate says that only the carriers ran and that the
@@ -1966,8 +1966,9 @@ full run; sixteen on six jobs should stay near 150. Check a change to the
 packing or the count against a dispatched `CI (jobs: all)` run: the jobs'
 times and runner-minutes, each partition's and the baseline's margin to its
 deadline, and, for runner-minutes, a week of ordinary PR runs. To retune,
-change `PARTITIONS_PER_JOB` (in `quality_sharding.py`); `tests/stewardship/test_quality_ci.py` then names the job
-matrix and the `valkey-N` services `ci.yml` must declare.
+change `DATABASE_PARTITIONS` or `PARTITIONS_PER_JOB` (in
+`quality_sharding.py`); `tests/stewardship/test_quality_ci.py` then names the
+counts, the job matrix and the `valkey-N` services `ci.yml` must declare.
 
 Sixteen partitions then neared their deadline
 ([#1529](https://github.com/epiphany40223/parishkit/issues/1529)). In five
@@ -2087,6 +2088,55 @@ database job's 25 or so. As before, selection runs the whole PostgreSQL
 group until a full run at twenty-nine publishes a map. When the parts near
 their deadline again, refit the hints from the parts' slowest-20 durations,
 and add parts while each carrier has a process to spare, or a carrier.
+
+Twenty-nine then lost their margin
+([#3365](https://github.com/epiphany40223/parishkit/issues/3365)). On
+2026-12-17 one job's three partitions were killed at the deadline, all still
+passing tests. The shard logs of 2026-12-13 to 17 (77 full runs, 2,280
+ordinary partitions, 1,800 s each) showed:
+
+- **The suite grew.** From 9,150 to 10,010 tests in four days. An ordinary
+  partition's median went from 895 to 1,032 s and its 95th percentile from
+  1,258 to 1,448 s, 80% of the deadline. The slowest to finish took 1,710 s.
+- **The runner decides most.** Against the median runner, the same tests took
+  0.78 times as long on the fastest twentieth, 1.36 times on the slowest
+  and 1.8 times on the one where the three were killed. The three partitions
+  of a job finished within a median 8% of each other.
+- **One weight was far off.** The test that reads every Admin page three ways
+  (`test_no_page_or_secret_form_leaks_...`) takes 294 s on the median runner
+  and weighed 3, so the partition that held it was usually its run's slowest,
+  by up to 23%. Seven modules were each 200 to 566 s off in total. More
+  partitions alone would not have shortened that partition.
+- **Three at once cost each other** about a quarter: beside one other
+  partition a test took 10% less time than beside two, and alone 19% less.
+  Two to a job would need sixteen jobs for the same tests.
+- **A job costs about 3 minutes** before and after its tests: 57 s of setup,
+  95 s of collection and template (inside the deadline), 15 s of upload.
+
+So the count is thirty-five (`quality_sharding.DATABASE_PARTITIONS`), on
+thirteen jobs, and those weights are corrected. Replaying each test's median
+on every runner measured, with the weights fitted to half of the jobs and
+judged on the other half, gives for the suite of 2026-12-17:
+
+| Partitions, jobs, weights | 95th percentile | On the slowest runner | Slowest of a run (mean) |
+| --- | --- | --- | --- |
+| 29, 11, as they were | 1,478 s (82%) | 2,289 s (over) | 1,525 s |
+| 32, 12, as they were | 1,349 s (75%) | 2,350 s (over) | 1,471 s |
+| 29, 11, corrected | 1,463 s (81%) | 2,022 s (over) | 1,457 s |
+| 32, 12, corrected | 1,351 s (75%) | 1,866 s (over) | 1,369 s |
+| 35, 13, corrected | 1,234 s (69%) | 1,740 s (97%) | 1,258 s |
+
+The replay puts the old layout's 95th percentile 2% over what that day's runs
+took. The two further jobs cost about 6 runner-minutes of about 200 in a full
+run, and the group ends about 4 minutes sooner. It holds thirteen of the
+account's twenty slots instead of eleven, each for a shorter time. A pull
+request's narrowed run is planned as before: only a selection of more than
+25,200 estimated seconds, three quarters of the suite, reaches the new jobs.
+
+Test maps still record their count, but a map now serves a run of any count
+(`quality_select.load_map`), so this change does not send every pull request
+through the whole group until the next full run. A checkout from before it
+refuses the new maps, and looks for an older one or runs the whole group.
 
 Each part still collected the whole suite
 ([#2789](https://github.com/epiphany40223/parishkit/issues/2789)), about
@@ -2211,7 +2261,7 @@ part would pass 70% of the deadline on a runner 1.45 times slower at about
 
 ### What the coverage gate does
 
-In a run that measured every test, `stewardship-postgresql` downloads the 29
+In a run that measured every test, `stewardship-postgresql` downloads the 35
 partitions' evidence after the last shard and runs `quality_ci combine`. It
 was usually the last job of a pull request to end
 ([#3334](https://github.com/epiphany40223/parishkit/issues/3334)). In the 93
