@@ -24,13 +24,15 @@ from parishkit.stewardship.reports.ministry_followup_views import _row_name
 from parishkit.stewardship.reports.ministry_worklist import WorklistQuery, read_rows
 from parishkit.stewardship.reports.response_dashboard import counted_now
 from parishkit.stewardship.responses import ministry_requests, reviewed
-from parishkit.stewardship.responses.models import ProposedChange
+from parishkit.stewardship.responses.models import ProposedChange, Submission
 from parishkit.stewardship.workflows.models import MinistryRequest
 
 from ..census_factory import member
 from .auth_builders import signed_in
 from .census_decisions import decide, mark
 from .earlier_guards import REPLACED_BY_0250, definition_before
+from .household_reports import DECEASED, MOVED, NEW, Household, add_person, died, moved
+from .household_reports import MEMBER as GONE
 from .response_builders import (
     activate_response_service,
     answers_for,
@@ -443,6 +445,64 @@ def test_a_kept_new_member_replaces_an_undone_entry(response_service):
     ]
     assert home.person(key).submitted_value["first_name"] == "Renamed"
     assert home.states(key) == [(9, "new")]
+
+
+# --- A report Staff mark Entered, or undo, while a form is open -----------------
+
+
+def enter_then_undo(home, name):
+    """Open a tab, let Staff mark the report Entered and give the tab; then the same
+    with the mark undone."""
+    tab = Tab(home)
+    home.enter(name)
+    yield tab, "resolved_external"
+    tab = Tab(home)
+    home.decide(name, "back_to_review", note="Not typed yet")
+    yield tab, "pending"
+
+
+@pytest.mark.parametrize("name", [MOVED, DECEASED])
+def test_a_form_without_the_census_drawn_with_another_household(response_service, name):
+    """Without the census, a form has a reported Member only while the report is marked
+    Entered. A submit of a form drawn before the mark changed was refused each time
+    (#3336). It gets a fresh form, which keeps the Family's other choices."""
+    home = Household(response_service).begin(live=False)
+    home.answer(moved if name == MOVED else died())
+    configure(home.harness, census=False)
+    for tab, execution in enter_then_undo(home, name):
+        had = drawn(tab.form, GONE) is not None
+        assert had is (execution == "pending")
+        wanted = [] if had else [9]
+        tab.change(joins(MEMBER, *wanted))
+        if had:
+            tab.change(joins(GONE, 9))
+        responses = Submission.objects.count()
+        assert tab.submit() is False
+        # Nothing is stored, and the form has the household as it is now.
+        assert Submission.objects.count() == responses
+        assert (drawn(tab.form, GONE) is not None) is not had
+        assert tab.now["ministries"]["members"][MEMBER]["join"] == wanted
+        assert tab.submit()
+        assert home.last(name).execution == execution
+        assert list(MinistryRequest.objects.values_list("entity_key", "state")) == [
+            (MEMBER, "cancelled" if had else "new")
+        ]
+
+
+@pytest.mark.parametrize(
+    ("name", "census"), [(MOVED, True), (DECEASED, True), (NEW, True), (NEW, False)]
+)
+def test_a_form_whose_people_stay_is_accepted(response_service, name, census):
+    """With the census the form says itself who moved, died or is new, and without it
+    a New Member is never on it. The change stays as Staff left it."""
+    home = Household(response_service).begin(live=False)
+    home.answer({MOVED: moved, DECEASED: died(), NEW: add_person}[name])
+    configure(home.harness, census=census)
+    for tab, execution in enter_then_undo(home, name):
+        tab.change(joins(MEMBER, 9))
+        assert tab.submit()
+        assert home.last(name).execution == execution
+        assert MinistryRequest.objects.get().entity_key == MEMBER
 
 
 # --- What Staff are told ------------------------------------------------------

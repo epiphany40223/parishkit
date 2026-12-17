@@ -32,6 +32,7 @@ from .card_answers import validate_card_answers
 from .effective import effective_household
 from .followup import derive_additional_information
 from .inputs import FORM_SCHEMA
+from .ministry import other_household
 from .ministry_requests import change_ministry_requests
 from .models import Submission
 from .proposals import derive_proposals
@@ -114,7 +115,20 @@ def submit_family(request, service, *, baseline_id, payload, card_answers=None):
         validated = validate_baseline(
             baseline_id, family=family, session=session, campaign=campaign
         )
-        if validated.review_required:
+        census = "census" in validated.current.modules
+        # Without the census, whom the form has depends on Staff's marks, which are
+        # not among the inputs compared above.
+        household = (
+            None
+            if census
+            else effective_household(
+                validated.current.member_duids, validated.prior_submission
+            )
+        )
+        if validated.review_required or (
+            household
+            and other_household(payload, validated.current.ministries, household)
+        ):
             # The fresh form keeps the open one's untouched items' shown
             # values (#1705, "Reviewed form concurrency").
             return SubmissionResult(
@@ -129,13 +143,11 @@ def submit_family(request, service, *, baseline_id, payload, card_answers=None):
             today=_now()
             .astimezone(ZoneInfo(campaign.active_configuration.timezone))
             .date(),
-            retained_terminal_members=effective_household(
-                validated.current.member_duids, validated.prior_submission
-            ).terminal_members
-            if "census" not in validated.current.modules
+            retained_terminal_members=household.terminal_members
+            if household
             else frozenset(),
         )
-        if "census" in validated.current.modules:
+        if census:
             # The form does not ask for a mailing address, and the stored
             # response must have one (#3274).
             answers["family"] |= carried_mailing(
