@@ -443,11 +443,18 @@
       const words = node.data.replace(/[\t\n\r ]+/g, " ");
       if (words !== node.data) node.data = words;
     });
+    // An image is not a line's edge: a space beside it is seen (#3348).
+    const pictured = (own, node, after) => [...own.querySelectorAll("img")].some((img) =>
+      lineOf(img) === own && img.compareDocumentPosition(node) & (after ? Node.DOCUMENT_POSITION_FOLLOWING
+        : Node.DOCUMENT_POSITION_PRECEDING));
     allLines().forEach((own) => {
       const words = texts(own).filter((node) => lineOf(node) === own);
       words.forEach((node, index) => {
-        if (!index || node.previousSibling?.nodeName === "BR") node.data = node.data.replace(/^ /, "");
-        if (index === words.length - 1 || node.nextSibling?.nodeName === "BR") {
+        if ((!index && !pictured(own, node, true)) || node.previousSibling?.nodeName === "BR") {
+          node.data = node.data.replace(/^ /, "");
+        }
+        if ((index === words.length - 1 && !pictured(own, node, false))
+          || node.nextSibling?.nodeName === "BR") {
           node.data = node.data.replace(/ $/, "");
         }
       });
