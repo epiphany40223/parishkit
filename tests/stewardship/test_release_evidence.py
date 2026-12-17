@@ -2949,6 +2949,15 @@ def test_a_full_run_fits_one_page_of_jobs():
                 "runs": "${{ fromJSON(needs.validate.outputs.browser_jobs) }}"
             }
             matrix = {"runs": list(BROWSER_JOBS)}
+        # So is Sync's (#3334), which a dispatch plans whole
+        # (tests/test_ci_affected.py).
+        if name == "sync-browser-engine":
+            assert matrix == {
+                "run": "${{ fromJSON(needs.validate.outputs.sync_browser_jobs) }}"
+            }
+            plan = evidence.load_tool("sync_browser", ROOT / "tools/ci/sync_browser.py")
+            matrix = {"run": plan.browser_jobs("workflow_dispatch")}
+            assert len(matrix["run"]) == 8
         # The shard matrix leaves jobs out only for a ready pull request's
         # empty own-diff selection (#2844); validate's output is empty in
         # every full run, so a full run leaves none out.

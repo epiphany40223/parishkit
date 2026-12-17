@@ -549,6 +549,11 @@ def test_heavy_jobs_follow_their_group_and_validate_exports_every_group():
         "sync": "${{ steps.paths.outputs.sync }}",
         # ... for Sync's browser jobs (#2665) ...
         "sync_browser": "${{ steps.paths.outputs.sync_browser }}",
+        # ... whose matrix and engines narrow on a pull request (#3334) ...
+        "sync_browser_jobs": "${{ steps.sync_browser.outputs.sync_browser_jobs }}",
+        "sync_browser_engines": (
+            "${{ steps.sync_browser.outputs.sync_browser_engines }}"
+        ),
         # ... and for the sync-image job (#2209).
         "sync_image": "${{ steps.paths.outputs.sync_image }}",
         # The browser engines' matrix and its engines (#2788), which narrow

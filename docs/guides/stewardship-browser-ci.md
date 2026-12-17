@@ -127,6 +127,8 @@ A pull request that changes engine-sensitive code (date inputs, SVG geometry, fo
 
 `stewardship-browser`, the required check, still passes only when every planned job passed or the group was skipped on purpose. Its second step, "Require every engine outside a pull request", fails any run but a pull request's whose plan lacks an engine, so a dispatch's success always means every engine passed. Release evidence accepts only dispatched full runs (`release_evidence.is_full_run`), so a Chromium-only pull request run can never stand in for one; `test_release_evidence.py` pins that.
 
+Sync's browser jobs follow the same rule and the same label since #3334 ([Sync's browser engines on pull requests](stewardship-test-efficiency.md#syncs-browser-engines-on-pull-requests)).
+
 ## Partition budgets (#1112)
 
 A job's partitions share a 50-minute budget (`JOB_SECONDS`), which leaves 10
