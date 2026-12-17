@@ -671,6 +671,40 @@ def test_an_address_is_never_stored(page, component_origin):
     assert editor.stored() == "<p>One more</p><p>Two!</p>"
 
 
+@pytest.mark.parametrize("after", ["", " words"])
+def test_a_space_typed_after_an_image_at_a_line_s_start_stays(
+    page, component_origin, after
+):
+    """An image that starts a line is not its edge (#3348): a space typed
+    right after it stays, in the writing area and in the source."""
+    html = f"<p>{PICNIC}{after}</p><p>Two</p>"
+    editor = open_editor(page, component_origin, html, library=library())
+    editor.pane.evaluate(
+        """(pane) => {
+          const range = document.createRange();
+          range.setStartAfter(pane.querySelector('img'));
+          pane.focus();
+          getSelection().removeAllRanges();
+          getSelection().addRange(range);
+        }"""
+    )
+    editor.type(" and more")
+    # Read exactly: has_text would close up the very space this is about.
+    assert editor.pane.locator("p").first.text_content() == f" and more{after}"
+    assert editor.stored() == f"<p>{PICNIC} and more{after}</p><p>Two</p>"
+
+
+@pytest.mark.parametrize("html", [f"<p>{PICNIC} words</p>", f"<p>Words {PICNIC}</p>"])
+def test_a_space_beside_an_image_stays_when_another_line_changes(
+    page, component_origin, html
+):
+    """Opening the text must not trim it (#3348): the next change stores it."""
+    editor = open_editor(page, component_origin, html + "<p>End</p>", library=library())
+    editor.caret("End")
+    editor.type("ing")
+    assert editor.stored() == html + "<p>Ending</p>"
+
+
 @pytest.mark.parametrize(
     ("words", "before"),
     [("Begin your", BUTTON), ("Point", "<ul><li>Point</li><li>Next</li></ul>")],
