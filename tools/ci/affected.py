@@ -100,6 +100,11 @@ OWNED = {
         "src/parishkit/stewardship/*",
         "tests/stewardship/*",
         "deploy/stewardship/*",
+        # Stewardship's image policy (#3334), edited by every migration. Sync's
+        # image reads SYNC_IMAGE_IGNORE instead, and no other Sync job reads
+        # it (tests/sync/test_ci_scope.py). Release evidence still asks for a
+        # fresh run of both products: the file is under no PRODUCT_ROOTS.
+        ".dockerignore",
         "docs/specs/stewardship/*",
         "docs/plans/stewardship/*",
         "docs/guides/stewardship-*",

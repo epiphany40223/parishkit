@@ -233,9 +233,12 @@ rest:
 - `sync` runs Sync's test jobs, `sync-tests`, `sync-process` and
   `sync-podman`, for Sync's paths, infrastructure, shared non-Python files,
   and shared Python inside the static import closure of Sync's test run.
-  Stewardship's own paths skip it, and so does documentation no Sync test
-  reads (#2665): Markdown and YAML under `docs/`, and the root `README.md`,
-  `CLAUDE.md` and `AGENTS.md`. The docs Sync's run does read still run its
+  Stewardship's own paths skip it, the root `.dockerignore` among them
+  ([#3334](https://github.com/epiphany40223/parishkit/issues/3334)): it is
+  the Stewardship image's policy, which every migration edits to list its
+  frozen SQL file, and Sync's image has its own ignore file. Documentation no
+  Sync test reads skips it too (#2665): Markdown and YAML under `docs/`, and
+  the root `README.md`, `CLAUDE.md` and `AGENTS.md`. The docs Sync's run does read still run its
   tests: the UI prototypes under `docs/specs/sync/ui/prototypes/` and the UI
   conventions spec (`SYNC_READS_DOCS` in `tools/ci/affected.py`;
   `tests/sync/test_ci_scope.py`, which `sync-tests` runs, fails when a

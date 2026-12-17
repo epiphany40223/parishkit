@@ -2363,6 +2363,7 @@ SHARED_PATHS = [
     "requirements/dev.txt",
     "pyproject.toml",
     "README.md",
+    ".dockerignore",
 ]
 
 
@@ -2507,6 +2508,7 @@ def test_stewardship_evidence_ignores_only_sync_paths_and_version_files():
         ".github/workflows/release.yml",
         "deploy/sync/compose.yaml",
         "tools/ci/affected.py",
+        ".dockerignore",
     ],
 )
 def test_the_floor_is_never_one_products_own(path):

@@ -171,6 +171,10 @@ def test_stewardship_output_names_quality_paths_groups():
         ("src/parishkit/stewardship/cli.py", "stewardship"),
         ("tests/stewardship/test_build.py", "stewardship"),
         ("deploy/stewardship/Dockerfile", "stewardship"),
+        # Stewardship's image policy, at the root (#3334); no other root file.
+        (".dockerignore", "stewardship"),
+        (".gitignore", "infrastructure"),
+        ("deploy/sync/Dockerfile.dockerignore", "sync"),
         ("docs/specs/stewardship/spec.md", "stewardship"),
         ("docs/plans/stewardship/overall.md", "stewardship"),
         ("docs/guides/stewardship-test-efficiency.md", "stewardship"),
@@ -563,6 +567,27 @@ def test_a_release_pull_request_runs_no_heavy_group(cached_closure, product):
     assert both == dict.fromkeys(affected.OUTPUTS, True)
 
 
+def test_a_stewardship_migration_runs_none_of_syncs_jobs():
+    """A migration lists its frozen SQL file in both of Stewardship's ignore
+    files, the root one included, and still runs every Stewardship group but
+    nothing of Sync's (#3334). A shared module beside it runs Sync's again."""
+    migration = [
+        ".dockerignore",
+        "deploy/stewardship/Dockerfile.dockerignore",
+        "src/parishkit/stewardship/schema/migrations/0002_family_engagement.sql",
+        "src/parishkit/stewardship/campaigns/migrations/0002_family_engagement.py",
+        "tests/stewardship/test_schema_migration_files.py",
+    ]
+    assert not [path for path in migration if not (ROOT / path).exists()]
+    decision = affected.decide_paths(migration, ROOT)
+    assert decision == {
+        **dict.fromkeys(affected.OUTPUTS, True),
+        **dict.fromkeys(SYNC_OUTPUTS, False),
+    }
+    shared = affected.decide_paths([*migration, "src/parishkit/config.py"], ROOT)
+    assert shared == dict.fromkeys(affected.OUTPUTS, True)
+
+
 def no_stewardship_groups(changed, root):
     """A Stewardship classification that never runs a group: these tests
     judge Sync's outputs only."""
@@ -652,6 +677,9 @@ SYNC_CLASSES = [
     # Stewardship's own paths, its prototypes included (Stewardship's run
     # collects tests/test_prototypes.py too).
     ("src/parishkit/stewardship/views.py", False, False, False),
+    # Its image policy too, at the root (#3334); Sync's image has its own.
+    (".dockerignore", False, False, False),
+    ("deploy/sync/Dockerfile.dockerignore", True, False, True),
     ("docs/specs/stewardship/ui/prototypes/a.css", False, False, False),
 ]
 
