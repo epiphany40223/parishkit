@@ -3,8 +3,8 @@
  *
  * admin-base.html loads it first, before ui-v1.css and the page's own
  * classic sheets, and marks the page's own content with the classic-body
- * class. It goes when the last page converts (Z of #2420). It does six
- * things, the first four and the last checked by test_classic_bridge.py and
+ * class. It goes when the last page converts (Z of #2420). It does seven
+ * things, the first four and the sixth checked by test_classic_bridge.py and
  * the fifth by both test_classic_bridge.py (its line's colour) and the
  * browser tests test_irreversible_caution.py and test_refusal_notices.py
  * (its look):
@@ -30,6 +30,8 @@
  *    of #3100) in a classic body as on a converted page.
  * 6. It draws a help topic's greyed links in the help panel (#3202), off
  *    which 4 keeps ui-v1.css's, as on a converted page.
+ * 7. It lets a table with two of the classic page's larger row actions
+ *    scroll whole on a small phone (#3277; browser/test_pinned_actions.py).
  */
 
 @layer classic-first, parishkit, shell, stewardship, classic-body;
@@ -47,6 +49,9 @@
    body as the shell does; admin-base.html draws it only on a page with a
    Help control. */
 @import url("../parishkit/help.css") layer(parishkit);
+/* The pinned row actions (UI-R-033, #3277), the same on both kinds of page:
+   ui-v1.css sets none of the properties it does. */
+@import url("../parishkit/pinned-actions.css") layer(parishkit);
 @import url("stewardship-accent.css") layer(stewardship);
 @import url("stewardship-admin.css") layer(stewardship);
 
@@ -267,4 +272,13 @@ html.admin-document.admin-document .classic-body .notice:has(> .notice-body) { -
   .admin-tip.is-tapped { pointer-events: none; }
   .disabled-control { position: relative; display: inline-block; }
   .disabled-control-link, .disabled-control-link:hover { color: var(--text-subtle); text-decoration: none; cursor: not-allowed; }
+}
+
+/* ---- 7. Two row actions on a small phone --------------------------------- */
+
+/* A classic icon button is 44 px, so two of them (Hosted files) take more
+   than a third of the table's box up to this width; there the table scrolls
+   whole, as one with three actions does (UI-R-033, #3277). */
+@media (width < 23rem) {
+  .classic-body table:has(.table-actions .btn-icon ~ .btn-icon) { --actions-position: static; }
 }

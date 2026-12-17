@@ -557,6 +557,25 @@ the specs do, so copies cannot drift:
     will happen, never with `window.confirm()`.
   - Actions a person's role can never use are hidden. Actions unavailable
     for now follow [UI-R-013](#controls-and-saving).
+- **UI-R-033 Row actions stay in view.**
+  - While a table is wider than its scrolling box, its actions column and
+    that column's heading stay at the box's end, and the other columns
+    scroll under them.
+  - A pinned cell has its row's own background, and the column a visible
+    edge only while other columns are under it. The edge takes no room, so
+    the box never scrolls up and down for it.
+  - It applies where every row has at most two icon buttons, which take
+    about a third of the table's box at 320 px. A table with a row of
+    three or more, or with a button or link in words, scrolls whole, since
+    the pinned column would leave too little to read.
+  - A control that takes keyboard focus under the column scrolls clear of it
+    ([UI-A-005](#accessibility)), and a tip or dialog opened from a pinned
+    button is drawn whole, as is the focus ring of a row that takes focus.
+  - The shared code does all of this from one class
+    ([pinned row actions](#family-components)); no page has a rule or a
+    script of its own for it. Sync adopts it when its work resumes.
+  - Added 2026-12-17 by the Administrator
+    ([#3277](https://github.com/epiphany40223/parishkit/issues/3277)).
 
 ### Wizards
 
@@ -843,7 +862,7 @@ rest on [common states](../sync/ui/prototypes/states.html).
 | Irreversible caution | `.notice-warning` with the warning icon, drawn by the partial `parishkit/irreversible-caution.html` | Every caution about what cannot be undone ([UI-R-024](#buttons-and-status)); see below |
 | Badges | `.badge-*` | A status word with an icon ([UI-R-022](#buttons-and-status)) |
 | Panels and facts | `.panel`, `.facts` | A header, a body and an optional footer; facts as a definition list |
-| Tables | `.table-wrap`, `.table`, `.sort`, `.table-footer` | Sortable headings with `aria-sort`, a pager, and the empty, filtered-empty and loading states ([UI-R-030](#tables) to [UI-R-032](#tables)) |
+| Tables | `.table-wrap`, `.table`, `.sort`, `.table-footer` | Sortable headings with `aria-sort`, a pager, and the empty, filtered-empty and loading states ([UI-R-030](#tables) to [UI-R-033](#tables)) |
 | Dialogs | `.dialog` | A native `<dialog>`, titled with a question; stays open while its request is out, with its own reserved status line for a refusal; focus returns to the opener |
 | Status line | `.status-line` | Reserved space under a control for its result or reason ([UI-R-010](#controls-and-saving)) |
 | Working | `.spinner`, `.skeleton`, `.progress` | One spinner with words; still skeleton rows; a progress bar whose value is set by script, never by a `style` attribute |
@@ -852,6 +871,7 @@ rest on [common states](../sync/ui/prototypes/states.html).
 | Skip link | `.pk-skip-link` | A page's first Tab stop, shown only while focused, leading to its main content ([UI-A-005](#accessibility)); at least a control's height, so 44 px at the comfortable size ([UI-V-004](#density)); every family page uses it, with or without the shell ([#2643](https://github.com/epiphany40223/parishkit/issues/2643)) |
 | Shell | `.shell`, `.sidebar`, `.topbar` and the classes below | `shell.css` and `shell.js`, separate files that are not part of `parishkit.css`, and the opt-in `nav-groups.css` and `nav-groups.js`; see [the shell](#the-shell), [UI-R-007](#pages-and-navigation) and [UI-R-008](#pages-and-navigation) |
 | Toggletip | `.tip-line`, `.tip-toggle`, `.tip-note` | Optional `toggletip.css` and `toggletip.js`; see below and [UI-R-005](#pages-and-navigation) |
+| Pinned row actions | `.table-actions` | Optional `pinned-actions.css` and `pinned-actions.js`; see below and [UI-R-033](#tables) |
 | Drag to reorder | `.reorder-handle` | Optional `reorder.css` and `reorder.js`; see below and [UI-R-019](#controls-and-saving) |
 | Help panel | `.help-panel`, `-top`, `-body`, `-state`, `-topic`, `-foot` | Optional `help.css` and `help.js`; see below and [UI-R-006](#help-topics) |
 
@@ -946,6 +966,25 @@ anything around it. (The `href` is the product's address of the sprite.)
   <span class="tip-note" id="sender-tip" hidden>Shown as the From name.</span>
 </div>
 ```
+
+A product whose tables pin their row actions loads `pinned-actions.css`
+after `parishkit.css`, and `pinned-actions.js` with `defer`. Markup is its
+whole interface:
+
+- `.table-actions` marks each row's last cell, the one that holds its
+  actions, an empty one included. The heading row's last cell needs no mark.
+  The table is a child of its scrolling box, which has a solid background.
+- The sheet counts the buttons and pins the column by itself, so it is in
+  place from the first paint and no size is measured
+  ([UI-R-011](#controls-and-saving)). It draws a pinned cell in its row's
+  colour, whether the sheet that colours the row does so on the row or on
+  its cells.
+- The script marks the box `data-columns-under` while columns are under the
+  pinned one, for its edge, and scrolls a control focused there clear. A
+  table drawn later works with no call.
+- A product's sheet takes a table back by setting `--actions-position:
+  static` on it, as Stewardship does for two of a classic page's larger
+  buttons on a small phone.
 
 A page whose list can be dragged into order loads `reorder.css` after
 `parishkit.css`, and `reorder.js` with `defer`. Markup is its interface:

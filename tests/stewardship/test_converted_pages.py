@@ -608,6 +608,8 @@ def test_a_classic_page_loads_the_bridge_then_its_classic_sheets():
     # The shared toggletip's script (#2728), as ui-v1.js no longer has one;
     # its sheet stays out, so ui-v1.css draws a classic page's tips.
     assert ("/static/parishkit/toggletip.js", " defer") in scripts
+    # The pinned row actions (UI-R-033, #3277), on both kinds of page.
+    assert ("/static/parishkit/pinned-actions.js", " defer") in scripts
     # ui-v1.js names the family's icons for its in-place refusals (#3186).
     assert (
         '<script src="/static/stewardship/ui-v1.js"'
@@ -662,6 +664,7 @@ def test_the_base_links_the_family_layer_before_the_products():
         "/static/parishkit/shell.css",
         "/static/parishkit/nav-groups.css",
         "/static/parishkit/toggletip.css",
+        "/static/parishkit/pinned-actions.css",
         "/static/stewardship/stewardship-accent.css",
         "/static/stewardship/stewardship-admin.css",
         "/static/stewardship/stewardship-parts.css",
@@ -676,6 +679,8 @@ def test_the_base_links_the_family_layer_before_the_products():
     assert ("/static/parishkit/shell.js", " defer") in scripts
     # The shared toggletip (#2728), as ui-v1.js no longer has one.
     assert ("/static/parishkit/toggletip.js", " defer") in scripts
+    # The pinned row actions (UI-R-033, #3277), on both kinds of page.
+    assert ("/static/parishkit/pinned-actions.js", " defer") in scripts
     assert html.index("admin-gate-v1.js") < html.index("parishkit.css")
     assert html.count("<script") == len(scripts)
     assert "<style" not in html and not re.search(r"\s(style|on\w+)=", html)

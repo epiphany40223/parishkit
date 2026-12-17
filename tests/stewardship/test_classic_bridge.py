@@ -130,6 +130,10 @@ IMPORTS = [
     "@import",
     'url("../parishkit/help.css")',
     "layer(parishkit);",
+    # The pinned row actions (UI-R-033, #3277), as on a converted page.
+    "@import",
+    'url("../parishkit/pinned-actions.css")',
+    "layer(parishkit);",
     "@import",
     'url("stewardship-accent.css")',
     "layer(stewardship);",
@@ -415,6 +419,8 @@ def test_the_bridge_names_no_class_but_the_shared_ones():
         "notice-danger",
         # A help topic's greyed links and their tips (rule 6, #3202).
         *GREYED_CLASSES,
+        # A row's actions, which two classic buttons unpin (rule 7, #3277).
+        "table-actions",
     }
 
 
