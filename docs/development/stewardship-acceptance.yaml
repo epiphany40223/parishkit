@@ -427,6 +427,7 @@ sections:
     "Current content": [DAT-07]
     "Refusal and multi-select results": [ADM-04]
     "Admin page": [ADM-03, ADM-04]
+    "The editor's dialog": [ADM-04, DAT-07]
     "Permissions, audit and limits": [ARC-07, DOM-03]
     "Operations": [OPS-03, OPS-05]
     "Security considerations": [ARC-03, ARC-07]

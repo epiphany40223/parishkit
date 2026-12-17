@@ -112,6 +112,23 @@ def test_every_slot_has_tools():
             )
 
 
+def test_the_image_sizes_fit_the_text_they_are_in():
+    """Full width is the email's text or the Family form's, as the sheets have
+    it; a report email's Introduction refuses images, so it offers none."""
+    for kind, slot, full, sheet, sides in (
+        ("email", "initial", 534, 600 - 2, 32),
+        ("page", "welcome", 640, 42 * REM_PX, 16),
+        ("page", "login_help", 640, None, None),
+    ):
+        sizes = editor_tools(kind, slot).sizes
+        assert [key for key, _label, _width in sizes] == ["small", "medium", "full"]
+        assert [width for *_rest, width in sizes] == [180, 340, full]
+        assert sheet is None or full == sheet - 2 * sides
+    assert editor_tools("report", None).sizes == ()
+    with pytest.raises(ValueError):
+        validate_admin_digest_content("", '<img src="{{ file.a }}" alt="">', "")
+
+
 def value(name, css=SHEET):
     """The first value a sheet gives a custom property."""
     return re.search(rf"--{name}: ([^;]+);", css)[1]

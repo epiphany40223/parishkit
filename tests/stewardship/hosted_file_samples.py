@@ -93,6 +93,12 @@ def image(image_format, size=(40, 20), *, exif=None, icc=None, frames=1):
     return stream.getvalue()
 
 
+def heic(major=b"heic", compatible=(b"mif1", b"heic")):
+    """The start of an ISO media file, as a phone's HEIC photo begins."""
+    brands = major + b"\x00" * 4 + b"".join(compatible)
+    return (len(brands) + 8).to_bytes(4, "big") + b"ftyp" + brands + b"photo"
+
+
 def gps_exif():
     """EXIF carrying a GPS position and an orientation that rotates the image."""
     exif = Image.Exif()

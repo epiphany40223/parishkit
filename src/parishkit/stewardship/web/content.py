@@ -448,11 +448,14 @@ class _PlainText(HTMLParser):
 
     Paragraphs are separated by a blank line, list items start with "- " (or
     "1. " in numbered lists) and each link is written "label: URL" so its
-    target survives in the plain-text alternative.
+    target survives in the plain-text alternative. An image is written as its
+    description, "[Image: ...]", and one that is only decoration not at all
+    (#3268); ``images`` False leaves every image out, as before that.
     """
 
-    def __init__(self):
+    def __init__(self, *, images=True):
         super().__init__(convert_charrefs=True)
+        self.images = images
         self.parts = []
         self.lists = []
         self.link = None
@@ -479,6 +482,10 @@ class _PlainText(HTMLParser):
             self.parts.append("\n" + "  " * depth + (f"{number}. " if number else "- "))
         elif tag == "a":
             self.link = (dict(attrs).get("href") or "", [])
+        elif tag == "img" and self.images:
+            words = " ".join((dict(attrs).get("alt") or "").split())
+            if words:
+                self.handle_data(f"[Image: {words}]")
 
     def handle_endtag(self, tag):
         if tag in {"ul", "ol"} and self.lists:
@@ -613,15 +620,19 @@ def _legacy_generated(parts):
 
 
 def generated_text_matches(html, text):
-    """Whether ``text`` is what ``html`` generates, now or before #385.
+    """Whether ``text`` is what ``html`` generates, now or in an earlier way.
 
     Content saved with generated plain text before the generator stopped
-    keeping whitespace-only lines still counts as generated, so it does not
-    suddenly look hand-edited.
+    keeping whitespace-only lines (#385), or before it wrote images (#3268),
+    still counts as generated, so it does not suddenly look hand-edited.
     """
-    parser = _PlainText()
-    parser.feed(sanitize_html(html))
-    return text in {_generated(parser.parts), _legacy_generated(parser.parts)}
+    clean = sanitize_html(html)
+    for images in (True, False):
+        parser = _PlainText(images=images)
+        parser.feed(clean)
+        if text in {_generated(parser.parts), _legacy_generated(parser.parts)}:
+            return True
+    return False
 
 
 def file_references(value):
@@ -643,6 +654,42 @@ def image_references(html):
             slugs.add(FILE_PLACEHOLDER.fullmatch(source)[1])
             missing_alt = missing_alt or "alt" not in attributes
     return frozenset(slugs), missing_alt
+
+
+def described_credentials(html):
+    """The Family code and link placeholders in images' descriptions (#3268).
+
+    There they would count as given, though no reader sees them beside the
+    picture.
+    """
+    words = " ".join(
+        _image_attributes(tag).get("alt", "") for tag in _IMAGE_TAG.finditer(html)
+    )
+    return sorted(FAMILY_CREDENTIAL_PLACEHOLDERS & set(PLACEHOLDER.findall(words)))
+
+
+def redraw_images(html, draw):
+    """Sanitized HTML with each hosted image's tag written again by ``draw``.
+
+    ``draw(slug, attributes)`` gets the image's slug and its attributes, whose
+    values are escaped already, and returns the attributes to write, escaped
+    too. Only for a copy that is shown: stored content keeps the sanitizer's
+    own tags.
+    """
+
+    def tag(match):
+        attributes = _image_attributes(match)
+        named = FILE_PLACEHOLDER.fullmatch(attributes.get("src", ""))
+        if not named:
+            return match[0]
+        written = draw(named[1], attributes)
+        return (
+            "<img"
+            + "".join(f' {name}="{value}"' for name, value in written.items())
+            + ">"
+        )
+
+    return _IMAGE_TAG.sub(tag, html)
 
 
 def validate_template(value, *, subject=False):

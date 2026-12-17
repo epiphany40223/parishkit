@@ -300,6 +300,7 @@ NOT_PERSONAL = frozenset(
         "content_history_revision",
         "content_edit",
         "content_revision",
+        "content_images",
         "content_plain_text",
         "artwork_settings",
         "artwork_upload",

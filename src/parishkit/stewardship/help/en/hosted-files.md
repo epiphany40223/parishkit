@@ -17,16 +17,23 @@ Excel (.xlsx), PowerPoint (.pptx), PNG, JPEG and still GIF files are accepted,
 up to 10 MB each, and 100 files and 200 MB in all. Older Office files (.doc,
 .xls, .ppt), files with macros and animated images are refused.
 
+An iPhone's HEIC photos are refused too:
+[save the photo as a JPEG first](help:pages-and-emails#images).
+
 Images lose their hidden details, such as location, and are fitted within
 2,048 pixels.
 
 ## Use a file {#use}
 
-Copy the file's placeholder from the **Placeholder** column into a page or
-email, and write your own link text. For an image, copy its image tag instead,
-and describe the image in alt, or leave alt empty if it is only decoration.
-Many email programs hide images until the reader allows them, so keep
-important information in the text too.
+To show an image, choose it with the Image button above the text of a
+[page or email](help:pages-and-emails#images). You can upload one there too.
+
+To link to a file, copy its placeholder from the **Placeholder** column into
+the page or email's HTML source, and write your own link text.
+
+**Copy image tag** is for the HTML source too: describe the image in alt, or
+leave alt empty if it is only decoration. Many email programs hide images until
+the reader allows them, so keep important information in the text too.
 
 ## Rename or delete a file {#change}
 

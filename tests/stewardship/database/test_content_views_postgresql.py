@@ -707,6 +707,8 @@ def test_plain_text_preview_is_generated_by_the_server_for_admins(auth_service, 
     assert response.json() == {
         "html": '<p>Hi <a href="https://example.org/" rel="noopener noreferrer">'
         "there</a></p>",
+        "visual": '<p>Hi <a href="https://example.org/" rel="noopener noreferrer">'
+        "there</a></p>",
         "text": "Hi there: https://example.org/",
         "removed": [],
     }
@@ -717,6 +719,7 @@ def test_plain_text_preview_is_generated_by_the_server_for_admins(auth_service, 
     ).json()
     assert unsafe == {
         "html": "<p>Hello</p>",
+        "visual": "<p>Hello</p>",
         "text": "Hello",
         "removed": ["<script> element and its content", "onclick attribute"],
     }

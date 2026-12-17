@@ -6082,8 +6082,8 @@ email's [Introduction](../report-emails/spec.md#new-and-edit-report-email):
 `components/html-content-editor.html`, with its script and sheet,
 `content-editor-v1.js` and `content-editor-v1.css`. Decided 2026-12-15 by the
 Administrator ([#3268](https://github.com/epiphany40223/parishkit/issues/3268))
-after a design review of the whole editor. Inserting an image and a link are
-its next two changes; their tools go in the toolbar before **Placeholder**.
+after a design review of the whole editor. A link is its next change; its tool
+goes in the toolbar between **Image** and **Placeholder**.
 What the text may hold is unchanged: the sanitizer and the placeholder rules
 ([content and email templates](../data/spec.md#content-and-email-templates))
 decide, as before.
@@ -6142,8 +6142,8 @@ typing, an input method, a paste, a placeholder, Enter or Shift+Enter.
 - Words with no paragraph of their own in older HTML, such as a quote's, are
   a line like any other. They get a paragraph with the first change.
 
-**Undo and Redo** cover typing, every tool, a placeholder and a paste, in
-order, up to 100 changes; typing without a pause is one change. An edit of the
+**Undo and Redo** cover typing, every tool, a placeholder, an image and a
+paste, in order, up to 100 changes; typing without a pause is one change. An edit of the
 HTML source that redraws the writing area is one change too. The line changed
 is brought into view below the toolbar, which stays in view over a long text,
 and so is the caret's as the arrow keys move it
@@ -6157,6 +6157,65 @@ show nothing there: a Family's names on a page shown before sign-in, and the
 Family's code and the two site addresses on a page. In an invitation or
 reminder it also offers **Button to the Family's form**, which puts the green
 button with the Family's own link on a line of its own.
+
+**Image** opens a dialog that inserts an image from
+[Hosted files](../hosted-files/spec.md), and changes or removes one in the
+text. A report email's Introduction refuses images, so it has no such tool.
+
+- **Which image.** The dialog lists the library's images, newest first, each
+  with its picture, name and size in pixels, and can upload another there
+  through [Hosted files' own checks and limits](../hosted-files/spec.md#the-editors-dialog).
+  An uploaded image is chosen at once. It stays in Hosted files if the dialog
+  is cancelled; the dialog says so beforehand, and the status line afterwards.
+  Each picture is shown once, on white as the sheet shows it: this is a choice
+  of image and not a [preview](../ui-conventions/spec.md#image-previews), which
+  Hosted files has in both schemes. It is the file itself, asked for only as
+  it scrolls into the list's view, since a full library is tens of megabytes.
+- **Its description.** Every image needs one, at most 250 characters, or the
+  tick that it is only decoration. In an email the dialog says that many email
+  programs hide images until the reader allows them. Choosing another image
+  clears the first one's description. A description can't hold the Family's
+  code or link, which would then count as given; Preview refuses it.
+- **Its size.** Small (180 px), Medium (340 px) or Full width, which is the
+  width of the text: 534 px in an email and 640 px on a Family page. The page's
+  width is also written on a page shown before sign-in, whose narrower card
+  fits the image to itself. An email needs the exact width, because Outlook for
+  Windows ignores `max-width` and would stretch the sheet. No image is
+  ever wider than it is, and a size that would look like a smaller one is
+  unavailable, with the reason. There is no caption, alignment or exact width;
+  a width written by hand in the HTML source stays until a size is chosen,
+  unless it is wider than the text.
+- **Where it goes.** On a line of its own at the caret. Inside a paragraph it
+  parts it in two. From a heading, a list or the green button it goes after
+  the whole of it, since an image there would cost the email its button. The
+  caret goes to the next line.
+- **Changing it.** Choosing an image in the text opens the same dialog, with
+  **Remove image**. The rest of a double click does nothing in the dialog that
+  its first click opened. Before a caret is placed, **Image** inserts, even in
+  a text that ends with an image. From the keyboard, the caret beside an image
+  that is alone on its line, or Shift and an arrow key over any image, and then
+  **Image** (or Enter on a chosen image) does the same. The status line says so
+  there, and Bold, Italic, headings and lists are unavailable. Delete and
+  Backspace also remove it. An image is not moved by cut and paste, since a
+  paste is plain text: it is removed and inserted again.
+- **Deleted or renamed meanwhile.** **Insert image** reads the library once
+  more. A renamed image goes in by its new name; a deleted one is said to be
+  gone and the dialog stays open. An image already in the text that is gone, or
+  Missing, shows as a box with its description, and a save refuses it by name.
+
+The dialog's title names the tool ("Insert an image") and is not a question, an
+exception to [the family's dialogs](../../ui-conventions/spec.md#family-components):
+it is a tool and confirms nothing. Its fields are not the form's, so none is
+posted with the text or counts as a change to it. Each line that changes has
+its room, so nothing in it moves
+([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)).
+
+**The picture on screen, the placeholder in the source.** The server draws each
+image of the writing area, on the page and in the live preview's answer, by its
+file's public link, with the placeholder beside it. The editor has one way from
+the writing area to the HTML source, which writes the placeholder back and
+leaves out an image without one. So no edit can store a public address, and if
+one were ever posted, the sanitizer would drop that image.
 
 **Keyboard.** The toolbar is one Tab stop, with the arrow keys, Home and End
 between its tools; a tool returns the reader to the text with the same words
@@ -6181,7 +6240,8 @@ each have words of their own, and a mistake and a missing code are said
 together. The refusal is shown under the writing area, or at the subject or
 the plain text. The error summary's link for the writing area chooses the
 wrong placeholder there (or the link whose address holds it), ready to be typed
-over; its link for the plain text opens that fold
+over, or the image it names, which **Image** then opens; its link for the plain
+text opens that fold
 ([UI-R-015](../../ui-conventions/spec.md#controls-and-saving)). An edit clears
 both. The subject's live check names its wrong placeholder too.
 

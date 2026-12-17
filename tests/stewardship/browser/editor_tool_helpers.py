@@ -3,16 +3,26 @@
 ``open_editor`` serves the real editor template for one page or email at
 ``PATH``, its live preview answered by the real sanitizer, and returns an
 ``Editor``: what a person does there (choose words, press a tool, type), and
-the HTML source the form would post.
+the HTML source the form would post. ``ImageLibrary`` is the Hosted files that
+the Insert image dialog lists and uploads to (#3268).
 """
 
+import io
+import json
+from types import SimpleNamespace
 from urllib.parse import parse_qs
 from uuid import uuid4
 
 from django.template.loader import render_to_string
+from PIL import Image, ImageDraw
 
 from parishkit.stewardship.accounts.admin_editing import summary_errors
 from parishkit.stewardship.accounts.content_forms import ContentForm
+from parishkit.stewardship.accounts.hosted_file_content import draw_images
+from parishkit.stewardship.accounts.hosted_file_views import (
+    IMAGE_REFUSALS,
+    _image_row,
+)
 from parishkit.stewardship.web.content import (
     prepare_content,
     removed_markup,
@@ -70,7 +80,95 @@ PASTE = """(pane, text) => {
 }"""
 
 
-def editor_html(html, *, kind="email", slot="initial", data=None, **context):
+def png(width, height, colour):
+    """One sample picture: a plain scene in ``colour``, small to send."""
+    image = Image.new("RGB", (width // 4 or 1, height // 4 or 1), "#dfe9ee")
+    across, down = image.size
+    draw = ImageDraw.Draw(image)
+    draw.rectangle((0, down * 0.7, across, down), fill="#8fae86")
+    draw.ellipse((across * 0.3, down * 0.2, across * 0.7, down * 0.9), fill=colour)
+    stream = io.BytesIO()
+    image.save(stream, format="PNG")
+    return stream.getvalue()
+
+
+class ImageLibrary:
+    """Hosted files as the editor's dialog meets it: list, upload, pictures.
+
+    ``files`` may be changed while a page is open, as another person could.
+    ``answer`` is what the next upload gets: a new file's (name, width,
+    height), a refusal's reason, or an HTTP status alone. ``shown`` is each
+    picture sent, by its slug.
+    """
+
+    def __init__(self, *files):
+        """``files`` are (slug, width, height), the newest first."""
+        self.files = [self.file(*file) for file in files]
+        self.full = False
+        self.answer = None
+        self.uploads = 0
+        self.asked = []
+        self.shown = []
+
+    @staticmethod
+    def file(slug, width, height, name=None):
+        """One image's row, with a link of its own."""
+        return SimpleNamespace(
+            slug=slug,
+            original_name=name or f"{slug}.jpg",
+            token=slug.replace("-", "_").ljust(43, "x"),
+            width=width,
+            height=height,
+        )
+
+    def state(self):
+        """The dialog's list, as ``hosted_file_views`` answers it."""
+        return {"images": [_image_row(row) for row in self.files], "full": self.full}
+
+    def serve(self, page):
+        """Answer the page's requests for the list, uploads and pictures."""
+        self.pictures = {row.token: row for row in self.files}
+        page.route("**/admin/content/images", self._list)
+        page.route("**/admin/parish/files/uploads/", self._upload)
+        page.route("**/files/*", self._picture)
+
+    def _list(self, route):
+        self.asked.append("list")
+        route.fulfill(json=self.state())
+
+    def _picture(self, route):
+        row = self.pictures.get(route.request.url.rsplit("/", 1)[-1])
+        if row is None:
+            self.asked.append(route.request.url)
+            route.fulfill(status=404)
+            return
+        self.shown.append(row.slug)
+        colour = ["#b5544a", "#2f7d72", "#7b5a94", "#c07a2c"][len(row.slug) % 4]
+        route.fulfill(body=png(row.width, row.height, colour), content_type="image/png")
+
+    def _upload(self, route):
+        self.uploads += 1
+        assert route.request.headers["x-csrftoken"]
+        if isinstance(self.answer, int):
+            route.fulfill(status=self.answer, body="")
+        elif isinstance(self.answer, str):
+            refused = str(IMAGE_REFUSALS[self.answer])
+            route.fulfill(
+                status=400,
+                content_type="application/json",
+                body=json.dumps({"refused": refused}),
+            )
+        else:
+            name, width, height = self.answer
+            row = self.file(name.rsplit(".", 1)[0].lower(), width, height, name)
+            self.files.insert(0, row)
+            self.pictures[row.token] = row
+            route.fulfill(json=self.state() | {"uploaded": row.slug})
+
+
+def editor_html(
+    html, *, kind="email", slot="initial", data=None, library=None, **context
+):
     """The editor as the server draws it for ``html``, or bound to ``data``."""
     form = ContentForm(
         data,
@@ -91,7 +189,7 @@ def editor_html(html, *, kind="email", slot="initial", data=None, **context):
             "csrf_token": "a" * 64,
             "campaign": {"pk": uuid4(), "active_configuration": {"name": "Sample"}},
             "label": "Initial invitation" if kind == "email" else "Family welcome",
-            "visual": sanitize_html(form["html"].value() or ""),
+            "visual": drawn(sanitize_html(form["html"].value() or ""), library),
             "placeholders": ["family_name"],
             "form": form,
             "change_gate": data is None,
@@ -102,13 +200,19 @@ def editor_html(html, *, kind="email", slot="initial", data=None, **context):
     )
 
 
-def serve_preview(route):
+def drawn(html, library):
+    """Sanitized HTML as the server's ``visual_html`` draws it."""
+    return draw_images(html, library.files if library else [])
+
+
+def serve_preview(route, library=None):
     """Answer an HTML source edit as the server's live preview does."""
     html = parse_qs(route.request.post_data, keep_blank_values=True)["html"][0]
     prepared = prepare_content(html)
     route.fulfill(
         json={
             "html": prepared.html,
+            "visual": drawn(prepared.html, library),
             "text": prepared.text,
             "removed": removed_markup(html),
         }
@@ -191,7 +295,12 @@ class Editor:
 def open_editor(page, origin, html=EMAIL, *, body=None, width=1280, **options):
     """Serve and open the editor for ``html``; see ``editor_html``."""
     drawn = editor_html(html, **options) if body is None else body
-    page.route("**/admin/content/plain-text", serve_preview)
+    library = options.get("library")
+    page.route(
+        "**/admin/content/plain-text", lambda route: serve_preview(route, library)
+    )
+    if library:
+        library.serve(page)
     page.route(
         origin + PATH,
         lambda route: route.fulfill(

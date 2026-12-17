@@ -65,6 +65,7 @@ from .content_forms import (
     stale_markup,
     text_is_generated,
 )
+from .hosted_file_content import visual_html
 from .limiting import LimiterUnavailable
 from .policy import Capability, allows
 from .receipt_note import fold, legacy_note
@@ -495,7 +496,7 @@ def _page(
     """
     change_gate = not (form.is_bound or started or folded or stale is not None)
     try:
-        visual = sanitize_html(form["html"].value() or "")
+        visual = visual_html(sanitize_html(form["html"].value() or ""))
     except ValueError:
         visual = ""
     # The editor is the first step of edit, review, apply (#196).
@@ -1123,9 +1124,10 @@ def plain_text_preview(request):
     """Return what the server makes of posted HTML source; nothing saves.
 
     One response serves both live previews in the content editors (setup and
-    campaign): the sanitized HTML the visual editor redraws from, the plain
-    text shown read-only while it is made from the email text, and
-    a plain-language list of markup the sanitizer removed. The browser never
+    campaign): the sanitized HTML, the same HTML as the writing area draws it
+    (``visual``, each image by its link), the plain text shown read-only while
+    it is made from the email text, and a plain-language list of markup the
+    sanitizer removed. The browser never
     renders the raw source itself. Only the HTML field (and the CSRF token)
     is accepted, from a currently authorized Administrator, and the read-only
     authorization never renews the idle session.
@@ -1143,6 +1145,8 @@ def plain_text_preview(request):
         ):
             raise PermissionError("Content access was revoked.")
         answer = plain_text(request.POST["html"])
+        # Each image by its link, for the writing area alone (visual_html, #3268).
+        answer["visual"] = visual_html(answer["html"])
     except (
         ConfigError,
         DatabaseError,

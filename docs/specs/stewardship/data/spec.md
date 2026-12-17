@@ -2160,7 +2160,9 @@ read-only until it answers. A notice names the markup sanitizing removed
 request, which never renews the idle session, also returns the generated
 plain text. Generated
 plain text separates paragraphs with a blank line, starts list items with a
-hyphen (or a number), writes each link as `label: URL`, and drops lines that
+hyphen (or a number), writes each link as `label: URL` and each
+[described image](../hosted-files/spec.md#inline-images) as
+`[Image: description]`, and drops lines that
 hold only spaces or tabs (such as those left by indented HTML source). While
 "Make the plain text from the email text" is checked, the editor shows the
 server's generated plain text read-only; editing it (or, on New and Edit

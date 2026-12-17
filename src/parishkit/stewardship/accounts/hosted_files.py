@@ -26,6 +26,7 @@ from parishkit.stewardship.web.hosted_file_types import EXTENSIONS, detect
 
 from . import hosted_file_storage as storage
 from .hosted_file_models import (
+    IMAGE_KINDS,
     MAX_FILE_BYTES,
     MAX_NAME,
     MAX_SLUG,
@@ -132,17 +133,20 @@ def audit(action, actor, row, **extra):
     )
 
 
-def upload(actor, stream, *, name, slug=""):
+def upload(actor, stream, *, name, slug="", image_only=False):
     """Validate, store and record one upload; return the new row.
 
     ``stream`` is the uploaded file object. An empty ``slug`` is derived from
-    the file name; a typed one is validated, never changed.
+    the file name; a typed one is validated, never changed. ``image_only``
+    refuses a document, for a place that can only show an image.
     """
     data = stream.read(MAX_FILE_BYTES + 1)
     original_name = clean_name(name)
     if slug and not valid_slug(slug):
         raise HostedFileError("slug_invalid")
     detected = detect(data)
+    if image_only and detected.kind not in IMAGE_KINDS:
+        raise HostedFileError("document")
     root = media_root()
     with storage.storage_lock(root):
         storage.sweep(root, HostedFile.objects.values_list("pk", flat=True))

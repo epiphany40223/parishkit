@@ -168,6 +168,9 @@ refusal message covers both cases.
 - The file is opened with Pillow restricted to PNG, JPEG and GIF, with
   decompression-bomb warnings treated as errors. Up to 16,000,000 pixels are
   accepted (`MAX_IMAGE_PIXELS`), and the image must pass `verify()`.
+- **A HEIC photo**, as an iPhone saves by default, is told from other refused
+  files by its first bytes alone, so that its refusal can say what to do: open
+  it on a computer, save or export it as a JPEG, and upload that.
 - **Animated GIFs are refused.** Animation adds decoder surface, displays
   inconsistently across email clients, and needs a pause control under WCAG
   2.2.2. The same "one frame" rule already applies to artwork. SVG, WebP, HEIC
@@ -357,19 +360,27 @@ The content editor also refuses, at save, with the reason at the writing area
 ([its refusals](../admin-portal/spec.md#the-content-editor)):
 
 - an `<img>` whose placeholder names a document rather than an image ("link
-  to it with `<a href>` instead"); and
-- an `<img>` with no `alt` attribute ("describe the image, or use `alt=""` if
-  it is decorative").
+  to it with `<a href>` instead");
+- an `<img>` with no `alt` attribute ("Describe it (its alt text), or say that
+  it is only decoration (`alt=""`)");
+- an `<img>` whose `alt` holds `{{ family_code }}` or `{{ family_url }}`, which
+  would count as given though no reader sees it beside the picture; and
+- an `<img>` whose file is gone ("The image parish-picnic is no longer in Hosted
+  files. Choose another image, or remove it.").
 
-Generated plain text omits images. An image that carries information needs a
-text equivalent in the content.
+Generated plain text writes an image as `[Image: <its description>]` and leaves
+out one that is only decoration (Administrator, 2026-12-15,
+[#3268](https://github.com/epiphany40223/parishkit/issues/3268)). A linked
+image's description is its link's label. Plain text generated before that had no
+images and still counts as generated, so no saved text looks written by hand.
 
 For email clients, the [shared email layout](../data/spec.md#content-and-email-templates)
 adds `style="max-width:100%;height:auto;border:0"` to each `<img>` when the
 message is built. Its style block gets the matching `.pk-body img` rule. This
 happens after the delivery checks, like the layout's link styles. The `width`
 attribute is what Outlook for Windows honors. The Admin page's copy action
-therefore fills it with the image's width, capped at 600 (the email column).
+therefore fills it with the image's width, capped at 534 (the email's text: its
+600-pixel sheet less the sides).
 Many clients block remote images until the reader allows them, so the About
 panel tells Admins to keep essential information in text and always write
 `alt` text. Family pages show images at most the width of the content column,
@@ -514,7 +525,7 @@ from Family pages and emails.") opens the About panel, following the Admin
   - Placeholder: `{{ file.slug }}` in a read-only field with a **Copy**
     button. Images also get **Copy image tag**, which copies
     `<img src="{{ file.slug }}" alt="" width="N">` with N as the image width
-    capped at 600.
+    capped at 534, the width of an email's text.
   - Type: for example "PDF", "Word document" or "PNG image, 1,200 × 800".
   - Size.
   - Used in: the uses from [current content](#current-content), or "Not
@@ -536,6 +547,22 @@ Copy buttons use the clipboard API (the Admin portal [requires
 JavaScript](../ui-conventions/spec.md#javascript-requirement)); the read-only
 field can also be selected and copied by hand. The Pages and emails editor's
 placeholder reference mentions `{{ file.<slug> }}` and links to this page.
+
+## The editor's dialog
+
+The content editor's **Image** tool lists the library's images and uploads to
+it ([the content editor](../admin-portal/spec.md#the-content-editor),
+[#3268](https://github.com/epiphany40223/parishkit/issues/3268)):
+
+- `GET /admin/content/images` answers with the images, newest first, each with
+  its slug, name, `/files/<token>` path, width and height, and whether the
+  library is full. A document, and an image whose stored copy is
+  Missing, are left out. It is a passive read, for Administrators only, that
+  never renews the idle session.
+- An upload is the same POST as the library page's, with `image_only`: every
+  check, limit and audit event is the same, a document is refused as well, and
+  the answer is JSON, the list again with the new image's slug, or the
+  refusal's words. The placeholder name comes from the file name.
 
 ## Permissions, audit and limits
 
@@ -631,8 +658,9 @@ placeholder reference mentions `{{ file.<slug> }}` and links to this page.
   analytics.
 - Antivirus scanning, PDF sanitizing or Office content conversion.
 - Rewriting content references on a slug change.
-- An "insert file" picker in the content editor (Admins copy the placeholder
-  from the Hosted files page).
+- A picker for documents in the content editor (Admins copy the placeholder
+  from the Hosted files page). Images have
+  [the editor's dialog](#the-editors-dialog).
 - Hosting files that content does not reference. Admins may share a link
   elsewhere, but only content references are tracked.
 

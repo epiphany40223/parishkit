@@ -51,7 +51,7 @@ it.
 A few email programs show only plain text. The Plain-text version under the
 text is made for you; untick its box to write your own, and changes to the
 email text then no longer reach it. HTML source is for someone who knows HTML:
-you need it only to add a link or a picture of your own.
+you need it only to add a link of your own.
 
 These keys work too, with Ctrl (Command on a Mac): B for Bold, I for Italic,
 Z for Undo, Shift and Z for Redo, Shift and 8 for a bulleted list, and Shift
@@ -59,6 +59,28 @@ and 7 for a numbered list.
 
 You can edit once the campaign is live, but not while go-live or other
 campaign work is running.
+
+## Add an image {#images}
+
+1. Select where the image goes in the text, then choose **Image** above it.
+2. Choose one of the images in [Hosted files](page:hosted_files), or
+   **Upload an image**. Anyone with its link can open it, so never upload
+   anything private. An uploaded image stays in Hosted files even if you cancel.
+3. Describe the image, or tick that it's only decoration. Many email programs
+   hide images until the reader allows them, and Families then see the
+   description instead. Put anything they must know in the text too.
+4. Choose Small, Medium or Full width, then **Insert image**. It shrinks to fit
+   a phone.
+
+To change or remove an image, choose it in the text. To move one, remove it and
+insert it in the new place.
+
+An iPhone saves photos as HEIC, which isn't accepted. On a Mac, open the photo
+in Preview and choose File, then Export, then JPEG. Or, for new photos, set the
+iPhone's Settings, Camera, Formats to Most Compatible.
+
+In the plain-text version an image is written as its description, such as
+[Image: Lunch at the parish picnic]. Report emails can't hold images.
 
 ## Invitations and reminders {#emails}
 

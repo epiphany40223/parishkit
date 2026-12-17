@@ -5,7 +5,8 @@ text (#3268). ``editor_tools`` tells it, for the text it edits: the sheet it
 draws (the email's, the Family page's or the report email's width and type),
 whether a paragraph that is only one bold link is sent as the green button
 (``mail_layout``), the placeholders its Placeholder button lists, every
-placeholder name the text accepts, and what the text must include.
+placeholder name the text accepts, the sizes its Image tool offers, and what
+the text must include.
 
 The list holds only placeholders that show something where the text is used.
 One the server accepts but fills in empty there (a Family's names on a page
@@ -24,10 +25,21 @@ from parishkit.stewardship.web.content import (
     FAMILY_SEND_EMAILS,
     offered_placeholders,
 )
+from parishkit.stewardship.web.hosted_file_types import MAX_FILE_BYTES
 
 # The pages shown before anyone signs in, drawn on the sign-in card: no
 # Family is known there (responses.availability).
 SIGNED_OUT_PAGES = frozenset({"login_help", "access_denied", "pre_start", "post_end"})
+
+# An image's sizes (#3268), as widths in pixels. Full width is the text's own:
+# an email's column (the 600-pixel sheet less its sides; mail_layout), and a
+# Family form's (42rem less its sides). An email says it exactly, because
+# Outlook for Windows takes the width as written and would stretch the sheet.
+# The narrower sign-in card fits an image to itself, so a page has one width.
+EMAIL_FULL_WIDTH = 534
+PAGE_FULL_WIDTH = 640
+SMALL_WIDTH = 180
+MEDIUM_WIDTH = 340
 
 # Each list entry: the placeholder's name, what it is in plain words, and an
 # example or what it holds, as content_forms' sample values spell it.
@@ -119,6 +131,10 @@ class EditorTools:
     groups: tuple
     known: tuple
     needs: tuple
+    # (key, name, width) of each size an image can have; none where the text
+    # can't hold an image, so no Image tool is drawn.
+    sizes: tuple = ()
+    max_image_bytes: int = MAX_FILE_BYTES
 
 
 def _accepted(kind, slot):
@@ -163,4 +179,17 @@ def editor_tools(kind, slot):
         )
         if access
         else (),
+        # A report email's Introduction refuses images, as the library is for
+        # parishioners (validate_admin_digest_content).
+        sizes=()
+        if kind == "report"
+        else (
+            ("small", _("Small"), SMALL_WIDTH),
+            ("medium", _("Medium"), MEDIUM_WIDTH),
+            (
+                "full",
+                _("Full width"),
+                EMAIL_FULL_WIDTH if kind == "email" else PAGE_FULL_WIDTH,
+            ),
+        ),
     )

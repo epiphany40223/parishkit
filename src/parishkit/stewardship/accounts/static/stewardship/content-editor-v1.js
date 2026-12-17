@@ -31,6 +31,13 @@
 // retyped. Bold, headings and lists leave it alone: each would cost the email
 // its button.
 //
+// An image is drawn by its file's public link, so the real picture shows, and
+// stored by its placeholder, which stands beside the link (data-source;
+// hosted_file_content.visual_html). serialize, the one way to the HTML source,
+// writes the placeholder back and leaves out an image without one, so no edit
+// can store a public address. image-dialog-v1.js asks which image and how it
+// looks; the text is changed here.
+//
 // The plain-text panel beside it is ui-v1.js's (data-plain-text), told of
 // each change by the form's stewardship:html-changed event.
 (() => {
@@ -49,7 +56,8 @@
   // ------------------------------------------------------- the text's tags
   const BLOCKS = new Set(["P", "H2", "H3", "UL", "OL", "LI", "BLOCKQUOTE", "DIV"]);
   const KEPT = new Set([...BLOCKS, "BR", "STRONG", "EM", "A", "IMG"]);
-  const ATTRIBUTES = {A: ["href", "title", "rel"], IMG: ["src", "alt", "width"]};
+  const ATTRIBUTES = {A: ["href", "title", "rel"],
+    IMG: ["src", "alt", "width", "height", "data-source", "data-gone"]};
   const BUTTON = "data-editor-button";
   const isText = (node) => node.nodeType === Node.TEXT_NODE;
   const isBlock = (node) => BLOCKS.has(node.nodeName);
@@ -235,12 +243,49 @@
     node.replaceChildren(make("strong", link));
   });
 
+  // -------------------------------------------------------------- images
+  // A line that holds one image and no words, as the Image tool makes them.
+  // An Introduction, which has no Image tool, has none to change.
+  const pictureLine = (node) => {
+    if (!tool("image")) return null;
+    const [picture, ...more] = node ? wordsOf(node).filter((child) => !blank([child])) : [];
+    if (!picture || more.length || picture.textContent) return null;
+    const found = picture.nodeName === "IMG" ? [picture] : [...picture.querySelectorAll("img")];
+    return found.length === 1 ? found[0] : null;
+  };
+  // The image a selection holds alone, or the one a caret stands beside on a
+  // line of its own: what the Image tool changes.
+  const pictureIn = (range) => {
+    if (range.collapsed) return pictureLine(ownLine(range.startContainer));
+    const [picture, ...more] = leavesIn(range);
+    return !more.length && picture?.nodeName === "IMG" ? picture : null;
+  };
+  // An image as it is drawn, like the server's (visual_html).
+  const picture = ({slug, url, alt, width, height}) => {
+    const node = make("img");
+    Object.entries({"data-source": `{{ file.${slug} }}`, src: url, alt, width, height})
+      .forEach(([name, value]) => node.setAttribute(name, value));
+    return node;
+  };
+  // An image as it is stored. Without its placeholder it is not stored at
+  // all, nor is any address but the placeholder.
+  const storePicture = (node) => {
+    const source = node.getAttribute("data-source") ?? node.getAttribute("src") ?? "";
+    if (!isFile(source)) { node.remove(); return; }
+    const kept = {src: source, alt: node.getAttribute("alt"), width: node.getAttribute("width")};
+    [...node.attributes].forEach(({name}) => node.removeAttribute(name));
+    Object.entries(kept).forEach(([name, value]) => {
+      if (value !== null) node.setAttribute(name, value);
+    });
+  };
+
   // ----------------------------------------------------------- placeholders
+  const isFile = (words) => /^\{\{ *file\.[a-z0-9]+(?:-[a-z0-9]+)* *\}\}$/.test(words);
   const known = new Set((visual.dataset.editorKnown || "").split(" ").filter(Boolean));
   const PLACEHOLDER = /\{\{[^{}]*\}\}/g;
   const isKnown = (words) => {
     const name = /^\{\{\s*([a-z_]+)\s*\}\}$/.exec(words)?.[1];
-    return name ? known.has(name) : /^\{\{ *file\.[a-z0-9]+(?:-[a-z0-9]+)* *\}\}$/.test(words);
+    return name ? known.has(name) : isFile(words);
   };
   // Tint each placeholder where it stands (CSS Custom Highlight API: no
   // markup in the text); one that does not exist gets a wavy line. A browser
@@ -455,10 +500,14 @@
     close();
     return result;
   };
-  // The text as the HTML source holds it, from a copy of the writing area.
+  // The text as the HTML source holds it, from a copy of the writing area. The
+  // copy belongs to a document that loads nothing, so an image given back its
+  // placeholder asks the server for no such address.
+  const inert = document.implementation.createHTMLDocument("");
   const serialize = () => {
-    const copy = pane.cloneNode(true);
+    const copy = inert.importNode(pane, true);
     on(copy, () => tidy(null));
+    copy.querySelectorAll("img").forEach(storePicture);
     copy.normalize();
     // Bold round a space alone is kept only while it is typed in.
     copy.querySelectorAll("strong, em, a").forEach((node) => {
@@ -834,7 +883,7 @@
     return whole;
   };
   const toggleLines = (work) => change("", (range) => {
-    const lines = linesIn(range).filter((node) => !buttonLink(node));
+    const lines = linesIn(range).filter((node) => !buttonLink(node) && !pictureLine(node));
     return lines.length ? keep(range, (moved) => work(lines, moved)) || atEnd() : null;
   });
   const toggleHeading = (tag) => toggleLines((lines, moved) => {
@@ -1023,7 +1072,7 @@
   const leaveMarks = (mark) => {
     const kept = {};
     for (let node = mark.parentNode; !isBlock(node) && !node.textContent
-      && !node.closest(`[${BUTTON}]`); node = mark.parentNode) {
+      && !node.querySelector("img") && !node.closest(`[${BUTTON}]`); node = mark.parentNode) {
       if (node.nodeName !== "A") kept[node.nodeName.toLowerCase()] = true;
       node.replaceWith(mark);
     }
@@ -1212,6 +1261,90 @@
     reveal();
   };
 
+  // An image on a line of its own at the caret, which then starts the next
+  // line. Within a paragraph that line parts it. A heading, a list and the
+  // green button stay whole, and the image comes after them: a picture in one
+  // would turn the button into a link, and an email's heading into a picture.
+  const insertPicture = (image) => {
+    change("", (range) => {
+      range.collapse(false);
+      const at = grow(settle(range));
+      const line = make("p", picture(image));
+      let own = ownLine(at.startContainer);
+      if (own.nodeName !== "P" || own.hasAttribute(BUTTON) || own.closest("li")) {
+        while (own.parentElement !== tree) own = own.parentElement;
+        own.after(line);
+      } else if (blank(own.childNodes)) own.replaceWith(line);
+      else {
+        const mark = document.createTextNode("");
+        at.insertNode(mark);
+        if (blank(beside(mark, false))) {
+          own.before(line);
+          return rangeOf([mark, 0]);
+        }
+        if (!blank(beside(mark, true))) {
+          const rest = splitLine(mark);
+          own.after(line);
+          return startOf(rest);
+        }
+        own.after(line);
+      }
+      const next = line.nextElementSibling;
+      if (next?.nodeName === "P" && !buttonLink(next) && !pictureLine(next)) return startOf(next);
+      const fresh = make("p", make("br"));
+      line.after(fresh);
+      return rangeOf([fresh, 0]);
+    });
+    reveal();
+  };
+  // The chosen image, changed where it stands, and still chosen.
+  const changePicture = (image) => change("", (range) => {
+    const old = pictureIn(range);
+    if (!old) return null;
+    const fresh = picture(image);
+    old.replaceWith(fresh);
+    return aroundNode(fresh);
+  });
+  const aroundNode = (node) => {
+    const range = document.createRange();
+    range.selectNode(node);
+    return range;
+  };
+  // The Image tool: the dialog for the chosen image, or for a new one. The
+  // dialog takes the focus, and as it closes a browser may put the caret at
+  // the text's start, so the choice is put back here. Cancelled, the focus goes
+  // back to the tool if that had it. Before the reader has placed a caret no
+  // image is chosen, even where the text ends with one.
+  const editPicture = () => {
+    const button = tool("image");
+    const onTool = document.activeElement === button;
+    const placed = current();
+    const range = placed || atEnd();
+    const old = placed && pictureIn(range);
+    const paths = pathsOf(old ? aroundNode(old) : range);
+    const shown = old && {
+      slug: /file\.([a-z0-9-]+)/.exec(old.getAttribute("data-source") || "")?.[1] || "",
+      url: old.getAttribute("src"), alt: old.getAttribute("alt"),
+      width: Number(old.getAttribute("width")) || 0
+    };
+    window.ParishImageDialog.open(shown, (image, uploaded) => {
+      const {inserted, changed: altered, removed} = button.dataset;
+      pane.focus({preventScroll: true});
+      last = paths;
+      select(rangeOf(...paths.map(pointAt)));
+      if (!image) {
+        if (onTool) button.focus();
+        say(uploaded ? button.dataset[uploaded] : told && reason(told).textContent);
+        return;
+      }
+      pending = null;
+      if (image.remove) erase("");
+      else if (old) changePicture(image);
+      else insertPicture(image);
+      say(image.remove ? removed : old ? altered : inserted);
+    });
+  };
+
   // ------------------------------------------------------------- the tools
   const toolbar = frame.querySelector("[role=toolbar]");
   const tools = [...toolbar.querySelectorAll("[data-editor-tool]")];
@@ -1236,8 +1369,12 @@
   const show = () => {
     const range = current();
     const lines = range ? linesIn(range) : [];
-    const free = lines.filter((node) => !buttonLink(node));
-    const onButton = lines.length > 0 && !free.length;
+    const free = lines.filter((node) => !buttonLink(node) && !pictureLine(node));
+    const onButton = lines.length > 0 && !free.length && lines.some(buttonLink);
+    // On an image alone, like the button, the tools for words do nothing.
+    const onImage = (lines.length > 0 && !free.length)
+      || (tool("image") && range && !range.collapsed && pictureIn(range));
+    const why = onButton ? "button" : onImage ? "image" : "";
     const wait = locked() ? "updating" : "";
     const marked = (tag) => {
       if (!range) return false;
@@ -1260,17 +1397,18 @@
     };
     Object.entries(states).forEach(([name, on]) => {
       tool(name).setAttribute("aria-pressed", String(on));
-      hold(tool(name), wait || (onButton ? "button" : ""));
+      hold(tool(name), wait || why);
     });
     hold(tool("placeholder"), wait);
+    if (tool("image")) hold(tool("image"), wait);
     hold(tool("undo"), wait || (place ? "" : "undo"));
     hold(tool("redo"), wait || (place < history.length - 1 ? "" : "redo"));
-    // In the button the line says why, as the caret comes; it clears as the
-    // caret leaves.
-    if (onButton && !wait) {
-      if (told !== "button") say(reason("button").textContent);
-      told = "button";
-    } else if (told === "button") {
+    // In the button, or at an image, the line says why, as the caret comes; it
+    // clears as the caret leaves.
+    if (why && !wait) {
+      if (told !== why) say(reason(why).textContent);
+      told = why;
+    } else if (told) {
       say("");
       told = "";
     }
@@ -1279,7 +1417,7 @@
     bold: () => toggleMark("strong"), italic: () => toggleMark("em"),
     h2: () => toggleHeading("H2"), h3: () => toggleHeading("H3"),
     ul: () => toggleList("UL"), ol: () => toggleList("OL"),
-    undo: () => step(-1), redo: () => step(1),
+    undo: () => step(-1), redo: () => step(1), image: editPicture,
     placeholder: () => (menu.hidden ? openMenu() : closeMenu(true))
   };
   const use = (name) => {
@@ -1288,12 +1426,12 @@
     show();
     const why = tool(name).dataset.held;
     if (why) {
-      told = why === "button" ? "button" : "";
+      told = why === "button" || why === "image" ? why : "";
       say(reason(why).textContent);
       return;
     }
     if (name !== "placeholder") closeMenu(false);
-    if (told !== "button") say("");
+    if (!told) say("");
     press[name]();
   };
   // One Tab stop, with the arrow keys between the tools (the ARIA toolbar
@@ -1473,7 +1611,9 @@
       // none does when the item holds a paragraph.
       const empty = plain && blank(own.childNodes);
       const item = own && own.parentNode;
-      if (empty && item.nodeName === "LI"
+      // At a chosen image Enter opens it, rather than take it away.
+      if (!range.collapsed && pictureIn(range) && tool("image")) work = () => use("image");
+      else if (empty && item.nodeName === "LI"
         && blank([...item.childNodes].filter((node) => node !== own))) work = leaveList;
       else if (!empty || own.nodeName !== "LI") work = insertLine;
     } else if (/^delete/.test(type)) {
@@ -1585,6 +1725,11 @@
   pane.addEventListener("drop", (event) => { event.preventDefault(); });
   pane.addEventListener("click", (event) => {
     if (event.target.closest("a")) event.preventDefault();
+    // Choosing an image opens it, to change or remove. It stays chosen when
+    // the dialog closes, as the Link tool will need it.
+    if (event.target.nodeName !== "IMG" || locked() || !tool("image")) return;
+    select(aroundNode(event.target));
+    use("image");
   });
   document.addEventListener("selectionchange", () => {
     const range = liveRange();
@@ -1648,12 +1793,12 @@
       });
       if (!response.ok) throw new Error("preview unavailable");
       const data = await response.json();
-      if (typeof data.html !== "string" || typeof data.text !== "string"
+      if (typeof data.visual !== "string" || typeof data.text !== "string"
           || !Array.isArray(data.removed)) throw new Error("preview unavailable");
       if (!fresh()) return;
       // Server-sanitized markup only: the same allowlist the stored content
       // passed, so this is as safe as the page's initial render.
-      redraw(data.html);
+      redraw(data.visual);
       last = null;
       pending = null;
       drawn = {text: serialize(), source: posted};
@@ -1704,7 +1849,9 @@
 
   // The error summary's link to a refused text goes to the mistake itself:
   // the placeholder its words name, or the link whose address holds it, is
-  // chosen, ready to be typed over or replaced from the Placeholder list.
+  // chosen, ready to be typed over or replaced from the Placeholder list. So
+  // is the image it names, or whose description holds the placeholder; Image
+  // then opens it.
   // Something missing has no place, so the caret goes to the text's end.
   document.addEventListener("click", (event) => {
     const link = event.target instanceof Element
@@ -1716,12 +1863,23 @@
       && named(found.node.data.slice(found.from, found.to)));
     const address = [...pane.querySelectorAll("a[href]")].find((node) => (
       [...node.getAttribute("href").matchAll(PLACEHOLDER)].some(([words]) => named(words))));
+    // An image by its name, or by a placeholder in its description; else one
+    // that says nothing. After a Preview refused in place, one that is gone is
+    // still drawn as it was.
+    const image = [...pane.querySelectorAll("img[data-source]")].find((node) => {
+      const slug = /file\.([a-z0-9-]+)/.exec(node.dataset.source)?.[1];
+      return link.textContent.includes(`image ${slug} `)
+        || link.textContent.includes(`file.${slug} `)
+        || [...node.alt.matchAll(PLACEHOLDER)].some(([words]) => named(words));
+    })
+      || (link.textContent.includes("(alt=") && pane.querySelector("img:not([alt])"));
     const range = document.createRange();
     if (wrong) {
       range.setStart(wrong.node, wrong.from);
       range.setEnd(wrong.node, wrong.to);
-    } else if (address) range.selectNodeContents(address);
-    const at = wrong || address ? range : atEnd();
+    } else if (image) range.selectNode(image);
+    else if (address) range.selectNodeContents(address);
+    const at = wrong || address || image ? range : atEnd();
     pane.focus({preventScroll: true});
     select(at);
     ownLine(at.startContainer)?.scrollIntoView({block: "center"});

@@ -85,6 +85,10 @@ IMAGE_SIGNATURES = (
     (b"GIF87a", "GIF"),
     (b"GIF89a", "GIF"),
 )
+# The brands that mark an ISO media file as a HEIC photo, as an iPhone saves
+# one by default. "mif1" and "msf1" name any HEIF file, so one of those counts
+# only with a HEIC brand beside it (an AVIF image has them too).
+HEIC_BRANDS = frozenset({b"heic", b"heix", b"heim", b"heis", b"hevc", b"hevx"})
 
 
 class FileRefused(ValueError):
@@ -93,7 +97,8 @@ class FileRefused(ValueError):
     Reasons: ``empty``, ``too_large``, ``type`` (not an accepted type),
     ``legacy_office`` (an OLE2 file: old Office formats and password-protected
     Office files), ``macro`` (macro or ActiveX content), ``animated`` (more
-    than one image frame) and ``image`` (an image too large or undecodable).
+    than one image frame), ``heic`` (a phone's HEIC photo) and ``image`` (an
+    image too large or undecodable).
     """
 
     def __init__(self, reason):
@@ -128,7 +133,20 @@ def detect(data):
     for signature, image_format in IMAGE_SIGNATURES:
         if data.startswith(signature):
             return _normalized_image(data, image_format)
-    raise FileRefused("type")
+    raise FileRefused("heic" if _is_heic(data) else "type")
+
+
+def _is_heic(data):
+    """Whether the first box (``ftyp``) names a HEIC brand.
+
+    Only tells a refused phone photo from any other refused file, so that the
+    refusal can say what to do; nothing is decoded.
+    """
+    if data[4:8] != b"ftyp":
+        return False
+    end = min(int.from_bytes(data[:4], "big"), 256)
+    brands = {data[8:12]} | {data[at : at + 4] for at in range(16, end, 4)}
+    return bool(brands & HEIC_BRANDS)
 
 
 def ooxml_kind(data):
