@@ -109,7 +109,7 @@
   const cards = new Map(), renames = new Map();
   // The editor is one form split into pages. `currentPage` names the visible
   // page across rebuilds; `pages` is rebuilt by every edit() call.
-  let currentPage = null, pages = [];
+  let currentPage = null, pages = [], press = {}, settled = {};
   // Pages opened at least once this visit; the step bar shows them as done
   // and lets the Family move freely among them, but never ahead of them.
   const visited = new Set();
@@ -645,14 +645,17 @@
     node("legend", "Choose which value to keep before continuing", group);
     [["Use my edit", conflict.edited], ["Use updated records", conflict.refreshed]].forEach(([label, value], index) => {
       const wrapper = node("label", null, group);
-      const radio = node("input", null, wrapper, {type: "radio", name: "resolve-" + path});
+      const radio = node("input", null, wrapper, {type: "radio", name: "resolve-" + path,
+        id: "resolve-" + path + "-" + index});
       radio.checked = conflict.choice === index;
       wrapper.append(document.createTextNode(" " + label + ": " + (value || "Blank")));
       radio.addEventListener("change", () => {
         input.disabled = false;
         if (apply) apply(value); else input.value = value;
         conflict.choice = index;
-        input.dispatchEvent(new Event("input"));
+        // Choosing a zero pledge can redraw the form (financialEditor): the
+        // event names the choice in use, so it stays put, with focus (#3255).
+        input.dispatchEvent(new CustomEvent("input", {detail: radio.id}));
         // Keep both values available while arrows/mouse change the selection.
         // Only the explicit Review action commits the choice and leaves here.
       });
@@ -1220,7 +1223,7 @@
       const terminal = /^members\.([0-9]+)\.request$/.exec(path);
       const proposed = /^proposed_members\.([0-9a-f-]+)$/.exec(path);
       if ((!terminal && !proposed) || conflict.choice !== undefined) return;
-      const group = node("fieldset", null, editor, {"data-conflict": path});
+      const group = node("fieldset", null, editor, {"data-conflict": path, id: "question-" + path, tabindex: "-1"});
       node("legend", "A household request changed in another response. Choose which to keep.", group);
       [["Keep my household request", conflict.edited], ["Use the updated response", conflict.refreshed]].forEach(([label, value], index) => {
         let summary;
@@ -1237,7 +1240,12 @@
           // tab's Another language still to be typed.
           if (proposed && index) languageTyping.delete(path + ".language");
           conflict.choice = index;
-          edit();
+          // This question goes; the page above it stays put, and focus goes
+          // to the next question, which takes its place, or else to the
+          // page's heading (#3255, UI-R-011).
+          const next = [...editor.querySelectorAll("[data-conflict]")].find((other) => other !== group);
+          const title = "page-" + pageOf(editor) + "-title";
+          settle(next?.id || title, title);
         });
       });
     });
@@ -2116,7 +2124,11 @@
         const group = node("fieldset", null, parent, {"data-conflict": path});
         node("legend", "Ministry choices for this member are no longer available.", group);
         node("button", "Discard unavailable Ministry edits", group, {type: "button"}).addEventListener("click", () => {
-          conflict.choice = 0; edit();
+          conflict.choice = 0;
+          // Nothing takes its place: the page stays put, with focus on its
+          // heading (#3255).
+          const title = "page-" + pageOf(parent) + "-title";
+          settle(title, title);
         });
       }
       return;
@@ -2129,7 +2141,8 @@
     // leader contact rule itself (#1591) is unchanged.
     const card = member.proposed ? null : ministryCard(member, parent);
     const panel = node("section", null, card ? card.details : parent, {class: "panel ministry-panel"});
-    node("h2", card ? "Ministry choices" : "Ministry participation", panel);
+    const headingId = "ministry-" + member.id + "-heading";
+    node("h2", card ? "Ministry choices" : "Ministry participation", panel, {id: headingId, tabindex: "-1"});
     limitationEditor(member, panel);
     const choices = ministryChoices(member), current = ministryCurrent(member);
     const locked = Boolean(form.service && serviceEntry(member).cannot_serve);
@@ -2144,7 +2157,9 @@
       const notice = node("div", null, panel, {"data-conflict": path});
       node("p", "Some of your edited Ministry choices are no longer available. Review the current choices below.", notice);
       const acknowledge = node("button", "Discard unavailable choices and use the current list", notice, {type: "button"});
-      acknowledge.addEventListener("click", () => { conflict.choice = 0; edit(); });
+      // The list above the notice stays put as the notice goes, and focus
+      // goes to the list's heading (#3255).
+      acknowledge.addEventListener("click", () => { conflict.choice = 0; settle(headingId, headingId); });
     }
     function toggle(action, id, selected) {
       const next = new Set(choices[action]);
@@ -2394,7 +2409,12 @@
       const group = node("fieldset", null, parent, {"data-conflict": "financial.removed"});
       node("legend", "The parish stopped taking pledges while you were editing.", group);
       node("button", "Discard your pledge changes", group, {type: "button"}).addEventListener("click", () => {
-        removed.choice = 0; edit();
+        removed.choice = 0;
+        // This page goes too, so the Family goes on to the page after it
+        // (or back to the one before), not to Welcome (#3255).
+        const here = pages.findIndex((page) => page.key === "financial");
+        currentPage = (pages[here + 1] || pages[here - 1]).key;
+        settle();
       });
     }
     if (!form.financial) return;
@@ -2501,7 +2521,7 @@
     const pledged = () => moneyCents(annual.value);
     let shown = pledgePositive() || (pledged() === null &&
       Boolean(answers.financial.frequency || Object.keys(answers.financial.shares).length));
-    const setConditional = () => {
+    const setConditional = (used = "") => {
       // Show frequency and share methods only for a positive pledge. This
       // runs on every keystroke, so it changes what it must in place: a
       // rebuild (edit()) replaces the field being typed in, scrolls to the
@@ -2516,11 +2536,13 @@
           .map((path) => conflicts.delete(path)).includes(true);
         if (cleared || shares.querySelector('[id^="financial-discard-"], [id^="financial-removed-"]')) {
           // Rare: a changed-record choice or an old note must leave the page
-          // too, so rebuild, keeping the caret where the Family is typing.
+          // too, so rebuild, holding what the Family used in place (#3255):
+          // ``used``, the id of a choice of which pledge to keep, else the
+          // amount, keeping the caret where the Family is typing.
           shown = show;
           const caret = annual.selectionStart;
-          edit("financial-annual_pledge");
-          document.getElementById("financial-annual_pledge")?.setSelectionRange(caret, caret);
+          edit(used || annual.id, {anchor: used || annual.id});
+          if (!used) document.getElementById(annual.id)?.setSelectionRange(caret, caret);
           return;
         }
         frequency.value = "";
@@ -2568,8 +2590,9 @@
         "Approximately " + each.amount + " per " + each.unit + ". The annual total remains " +
         moneyDisplay(cents) + "; the final payment may differ slightly.";
     };
-    annual.addEventListener("input", () => {
-      answers.financial.annual_pledge = annual.value; setConditional(); validate();
+    annual.addEventListener("input", (event) => {
+      // A choice of which pledge to keep names itself (conflictChoice); typing has no such name.
+      answers.financial.annual_pledge = annual.value; setConditional(event.detail || ""); validate();
     });
     frequency.addEventListener("input", () => { answers.financial.frequency = frequency.value; validate(); });
     annual.addEventListener("blur", (event) => {
@@ -2587,7 +2610,10 @@
     // Share options' What Families will see (share-preview.html, #2995) shows
     // Staff this question, its options and their details boxes: change both
     // together (test_share_options_preview.py compares them).
-    const shares = node("fieldset", null, conditional, {class: "choice-group share-group"});
+    // Its id and tabindex let a question inside it that goes hold it in
+    // place and give it focus (#3255).
+    const shares = node("fieldset", null, conditional, {class: "choice-group share-group", id: "financial-share-group",
+      tabindex: "-1"});
     node("legend", "How would you like to share? (choose at least one)", shares);
     const sharesMessage = "Choose at least one way to share your pledge.";
     const sharesError = errorLine(shares, "financial-shares-error", [sharesMessage]);
@@ -2601,7 +2627,9 @@
             {type: "button"}).addEventListener("click", () => {
             if (value === undefined) delete answers.financial.shares[option.id];
             else answers.financial.shares[option.id] = value;
-            conflict.choice = index; edit();
+            conflict.choice = index;
+            // The method itself takes the question's place (#3255).
+            settle("financial-option-" + option.id, shares.id);
           });
         });
       }
@@ -2622,7 +2650,9 @@
         label.append(document.createTextNode(" Discard this note and keep the selected method"));
         requiredCheck(discard, shares, "Check this box to discard the note, or choose a different method.", validators);
         discard.addEventListener("change", () => {
-          if (discard.checked) { answers.financial.shares[option.id] = ""; edit(); }
+          if (!discard.checked) return;
+          answers.financial.shares[option.id] = "";
+          settle(checkbox.id, checkbox.id);
         });
       }
       // A free-text method's details box is always built and shown only
@@ -2661,7 +2691,7 @@
         // change in place, leaving focus and scroll alone (#295). Focus
         // stays on the checkbox: moving it into the new details box would
         // raise a phone's keyboard and scroll the page.
-        if (stale) { edit("financial-option-" + option.id); return; }
+        if (stale) { edit(checkbox.id, {anchor: checkbox.id}); return; }
         sync();
         if (!sharesError.hidden) validateShares();
       });
@@ -2677,7 +2707,12 @@
       label.append(document.createTextNode(" Remove this unavailable method before continuing"));
       requiredCheck(remove, shares, "Check this box to remove the unavailable method.", validators);
       remove.addEventListener("change", () => {
-        if (remove.checked) { delete answers.financial.shares[id]; conflicts.delete("financial.shares." + id); edit(); }
+        if (!remove.checked) return;
+        delete answers.financial.shares[id];
+        conflicts.delete("financial.shares." + id);
+        // The next such method takes its place, else the group gets focus.
+        const next = [...shares.querySelectorAll('input[id^="financial-removed-"]')].find((other) => other !== remove);
+        settle(next?.id || shares.id, shares.id);
       });
     });
     const firstShare = shares.querySelector('input[type="checkbox"][id^="financial-option-"]');
@@ -3254,6 +3289,14 @@
       throw error;
     }
   }
+  function settle(target, anchor) {
+    // A question about a changed record is answered and goes. What follows it
+    // moves up under the pointer, so the form ignores the second press of a
+    // double click or tap, which would answer that too, unread (#3255): one
+    // soon after the press that settled it, and in the same place.
+    settled = {at: performance.now(), x: press.clientX, y: press.clientY};
+    edit(target, {anchor});
+  }
   function rebuild(target, {anchor = null}) {
     // Called only by edit(), which cleans up if this fails part way.
     // ``anchor`` (an element id) keeps the page still around a control that
@@ -3291,12 +3334,21 @@
       // during its mousedown could move it before mouseup and lose the click.
       // Watched on the form and on the button row, which is outside it (#2063).
       target.addEventListener("pointerdown", (event) => {
+        press = event;
         reviewPointerDown = Boolean(event.target.closest('.family-nav button, button[type="submit"]'));
       }, true);
       target.addEventListener("keydown", () => { reviewPointerDown = false; }, true);
       target.addEventListener("pointercancel", () => { reviewPointerDown = false; });
     }
     watchPresses(editor);
+    editor.addEventListener("click", (event) => {
+      // See settle(). A key's click has no detail.
+      if (event.detail && event.timeStamp - settled.at < 500 &&
+        Math.hypot(event.clientX - settled.x, event.clientY - settled.y) < 30) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    }, true);
     const fields = [];
     // The wide campaign banner is for emails only; the Welcome page shows just
     // its icon, above the Welcome heading, as the other pages do (below the
@@ -3420,7 +3472,9 @@
     editor.addEventListener("keydown", (event) => {
       if (event.key !== "Enter" || event.isComposing || !(event.target instanceof HTMLInputElement)) return;
       if (["button", "submit"].includes(event.target.type)) return;
-      if (currentPage !== pages.at(-1).key) { event.preventDefault(); next.click(); }
+      // A key still held from the choice that gave this field focus goes nowhere.
+      if (event.repeat) event.preventDefault();
+      else if (currentPage !== pages.at(-1).key) { event.preventDefault(); next.click(); }
     });
     editor.addEventListener("submit", (event) => {
       event.preventDefault();
