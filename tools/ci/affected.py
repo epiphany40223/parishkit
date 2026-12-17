@@ -32,7 +32,7 @@ The predicate uses the path alone and the standard library only, so
 tools/stewardship-ops/release_evidence.py can load this file by path under
 a bare runner Python (#2208).
 
-CI's decision (``decide``, run by the ``validate`` job) wraps
+CI's decision (``decide``, run by ci.yml's ``decide`` job, #3334) wraps
 ``parishkit.stewardship.quality_paths`` rather than copying it. Stewardship's
 heavy groups (``GROUPS``) come from that module over exactly the paths that
 can affect Stewardship but Sync's own documentation (``stewardship_needs``,

@@ -361,7 +361,7 @@ RUN_CONFIGURATION = (
     "coverage*.toml",
     "requirements*",
 )
-# The log line tools/ci/pr_ready.py reads from validate's log, and the files
+# The log line tools/ci/pr_ready.py reads from decide's log, and the files
 # a shadow run writes into its report directory (kept as the
 # stewardship-database-shadow artifact).
 SHADOW_LINE = "CI_DATABASE_SHADOW"
@@ -3685,7 +3685,7 @@ def own_base(root, tool):
     parent against the merge commit lists exactly the paths the pull
     request's own diff (its merge base to its head) lists, except a path
     main already changed the same way, which merging does not change; and
-    unlike the merge base, the parent is inside validate's two-commit
+    unlike the merge base, the parent is inside decide's two-commit
     checkout. It is also the diff ``quality_paths.changed_paths`` uses to
     decide whether the PostgreSQL group runs at all. Anything but a
     two-parent HEAD (a dispatch's branch head, a shallow or failed git)

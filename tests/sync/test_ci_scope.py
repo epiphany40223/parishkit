@@ -185,8 +185,8 @@ def test_sync_image_ships_no_documentation():
     assert affected.image_ships("README.md", rules)
 
 
-# The validate output each Sync job follows, read from its `if`.
-OUTPUT = re.compile(r"needs\.validate\.outputs\.(sync\w*) != 'false'")
+# The decide output each Sync job follows, read from its `if`.
+OUTPUT = re.compile(r"needs\.decide\.outputs\.(sync\w*) != 'false'")
 # A test directory a job's pytest command runs, under tests/sync.
 TARGET = re.compile(r"pytest (tests/sync[\w/]*)")
 

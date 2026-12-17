@@ -43,6 +43,13 @@ name: CI
 # or dispatch applies it, so main, the nightly run and every release's run
 # stay whole. quality_select.APPLY_PULL_REQUESTS switches it off. The other
 # selection rules are only reported (shadow mode).
+#
+# decide, a job of about a minute, makes all of these choices (#3334). The
+# heavy jobs need only it, and run beside validate (lint, contracts and, at
+# times, the non-database suite), which takes about 10 minutes. So a heavy
+# job's success says nothing of validate's: each aggregate gate requires
+# decide and validate too, and when validate fails in a pull request,
+# stop-heavy-jobs cancels the rest of the run.
 
 # A dispatch names its product and job selection: "CI (jobs: all)" for every
 # product, as before products existed, and "CI (stewardship: all)" or
@@ -100,15 +107,20 @@ concurrency:
   cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 jobs:
+  # What this run needs to test, and nothing else (#3334). validate, the
+  # heavy jobs and the gates read its outputs, and the heavy jobs need only
+  # it, so they start after about a minute instead of after all of validate
+  # (a median of 10). It runs no test and no lint, so keep it short:
+  # whatever is added here delays every job. It is no required check: if it
+  # fails, no heavy job starts, and validate and every gate fail.
   # A push to main never retests here; main-tree-evidence checks it instead.
-  validate:
+  decide:
     if: ${{ github.event_name != 'push' }}
     runs-on: ubuntu-latest
-    # The complete non-database suite's parts are projected to add about 10
-    # minutes when shards are skipped (quality_ci.ALONE_TIMEOUT bounds
-    # them, and its comment has the measurements), and an
-    # affected dispatch's database test selection up to 10.
-    timeout-minutes: 35
+    # About a minute normally; the two steps with limits of their own
+    # (fetching main, 5, and the database test selection, 10) and the
+    # setup fit inside.
+    timeout-minutes: 20
     # actions: read lets an "affected" dispatch fetch the newest test map.
     permissions:
       contents: read
@@ -290,11 +302,12 @@ jobs:
           fi
           python -m parishkit.stewardship.quality_select --count 29 --map-directory "$RUNNER_TEMP/test-maps" --selection "$RUNNER_TEMP/database-selection.json" --report "$RUNNER_TEMP/database-shadow" --output "$GITHUB_OUTPUT" --summary "$GITHUB_STEP_SUMMARY" "$@"
 
-      # A "re-run all jobs" attempt runs validate again and may decide
+      # A "re-run all jobs" attempt runs this job again and may decide
       # again (a newer map); overwrite replaces an earlier attempt's
       # artifact rather than failing on its name, so the shards of every
-      # attempt read the selection their own validate made. "Re-run
-      # failed jobs" reuses validate, its outputs and this artifact (#2844).
+      # attempt read the selection their own decide made. "Re-run failed
+      # jobs" reuses a successful decide, its outputs and this artifact
+      # (#2844).
       - name: Retain the database test selection
         if: ${{ steps.select.outputs.database_selection == 'subset' }}
         uses: actions/upload-artifact@v4
@@ -311,7 +324,7 @@ jobs:
       # shard compares its failures with.
       - name: Retain the shadow database selection
         if: ${{ steps.select.outputs.database_shadow != '' }}
-        # A report nothing applies must never turn validate red.
+        # A report nothing applies must never stop the run.
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
@@ -319,6 +332,52 @@ jobs:
           path: ${{ runner.temp }}/database-shadow/
           if-no-files-found: error
           retention-days: 14
+
+  # Lint, the CI and packaging contracts and, when no shard will run it, the
+  # complete non-database suite, alongside the heavy jobs (#3334). It is a
+  # required check, and every gate below requires it too, because a heavy
+  # job's success no longer implies it. It needs decide for what to run,
+  # rather than deciding again: two decisions could differ, and each would
+  # then leave the non-database suite to the other. It is listed before the
+  # heavy jobs so that it is queued with the first of them.
+  # !cancelled(), so that a failed decide fails it (its first step) rather
+  # than skipping it: a skipped required check counts as passed.
+  validate:
+    needs: decide
+    if: ${{ !cancelled() && github.event_name != 'push' }}
+    runs-on: ubuntu-latest
+    # The complete non-database suite's parts are projected to add about 10
+    # minutes when shards are skipped (quality_ci.ALONE_TIMEOUT bounds
+    # them, and its comment has the measurements).
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    steps:
+      - name: Require the decision
+        env:
+          DECIDE_RESULT: ${{ needs.decide.result }}
+        run: |
+          if test "$DECIDE_RESULT" != success; then
+            echo "::error::The decide job did not pass ($DECIDE_RESULT), so nothing was tested; see its log."
+            exit 1
+          fi
+
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          # The pull request test merge commit and its base-branch parent.
+          fetch-depth: 2
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          tools/ci-pip-install.sh -r requirements/stewardship-build.txt
+          tools/ci-pip-install.sh --no-build-isolation -r requirements.txt
 
       - name: Ruff check
         run: python -m ruff check .
@@ -329,18 +388,19 @@ jobs:
       - name: Markdown lint
         run: python -m pymarkdown --config .pymarkdown.json scan $(git ls-files '*.md')
 
-      # Catch packaging/registry/workflow failures before allocating the heavy
-      # runners. This is deliberately a small smoke subset, never
-      # complete-suite evidence. A Sync-only change skips every Stewardship
-      # step from here on. The whole non-database baseline is collected once
-      # beside these tests, in a process of its own, and split into its
-      # parts by test file, so each part collects only its own files
-      # (#2789): the carriers' parts when the database group is selected
-      # (also in a draft, whose shards then skip: an early collection
-      # check), or validate's own below when it is not (#2860). Either
-      # failing fails the step, after both have finished.
+      # Catch packaging/registry/workflow failures soon. This is deliberately
+      # a small smoke subset, never complete-suite evidence. A Sync-only
+      # change skips every Stewardship step from here on. The whole
+      # non-database baseline is collected beside these tests, in a process
+      # of its own, and split into its parts by test file, so each part
+      # collects only its own files (#2789). validate's own parts below use
+      # the split when the database group is not selected (#2860). When it
+      # is, the split is only an early collection check, in a draft above
+      # all, whose shards skip: the carriers do not wait for it but split
+      # the baseline themselves (#3334). Either failing fails the step,
+      # after both have finished.
       - name: Fast application and CI contracts
-        if: ${{ steps.paths.outputs.stewardship != 'false' }}
+        if: ${{ needs.decide.outputs.stewardship != 'false' }}
         run: |
           python -m parishkit.stewardship.quality_ci baseline-split --output "$RUNNER_TEMP/baseline-split.json" &
           split=$!
@@ -362,15 +422,6 @@ jobs:
           wait "$split" || status=1
           exit "$status"
 
-      - name: Retain the baseline split
-        if: ${{ steps.paths.outputs.postgresql != 'false' && steps.paths.outputs.stewardship != 'false' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: stewardship-baseline-split
-          path: ${{ runner.temp }}/baseline-split.json
-          if-no-files-found: error
-          retention-days: 7
-
       # Shards one and two normally run the complete non-database suite, which
       # includes the contract tests that read docs, workflows and deployment
       # files, as six parts beside their database tests. When they skip,
@@ -379,19 +430,54 @@ jobs:
       # process the suite took over 30 minutes, past this job's limit
       # (#2860).
       - name: Complete non-database suite
-        if: ${{ steps.paths.outputs.postgresql == 'false' && steps.paths.outputs.stewardship != 'false' }}
+        if: ${{ needs.decide.outputs.postgresql == 'false' && needs.decide.outputs.stewardship != 'false' }}
         run: python -m parishkit.stewardship.quality_ci baseline --baseline-split "$RUNNER_TEMP/baseline-split.json" --output "$RUNNER_TEMP/baseline"
 
       # Django's system checks (warnings fail too) and pending migrations, on
       # every Stewardship change: compose-core repeats both inside the image,
       # but runs only for what the image can show (#2800).
       - name: Migration drift
-        if: ${{ steps.paths.outputs.stewardship != 'false' }}
+        if: ${{ needs.decide.outputs.stewardship != 'false' }}
         env:
           DJANGO_SETTINGS_MODULE: parishkit.stewardship.settings.test
         run: |
           python -m django check --fail-level WARNING
           python -m django makemigrations --check --dry-run
+
+  # A pull request whose validate failed cannot merge, so stop its heavy
+  # jobs, which by then have run for some minutes (#3334): half their
+  # runner time is still ahead, on up to all 20 shared runners. A job of
+  # its own, after validate has ended, so validate stays failed, with its
+  # reason, rather than cancelled, and so that the only token that may
+  # cancel runs never meets the repository's code: it checks nothing out.
+  # It is an ordinary cancel, not force-cancel: the gates, whose `if` is
+  # always(), still run and fail, naming validate, instead of showing
+  # "cancelled". This job usually ends cancelled itself, which is harmless:
+  # nothing needs it.
+  # Pull requests only: a dispatched run may be release evidence, where a
+  # cancelled run says less than a failed one, and is never cancelled. Not
+  # after a failed decide, which started nothing. "Not success" rather than
+  # "failure", because a validate that reached its time limit reads as
+  # cancelled; !cancelled() leaves out a run already being stopped.
+  stop-heavy-jobs:
+    needs: [decide, validate]
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.decide.result == 'success' && needs.validate.result != 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Cancel the rest of this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+        # A pull request from a fork has a read-only token: the jobs then
+        # just finish, and the gates fail all the same.
+        run: |
+          echo "::notice::validate did not pass, so this run's other jobs are being stopped; fix validate first. If the cause was not the code, use \"Re-run failed jobs\": re-running validate alone leaves the stopped jobs cancelled."
+          gh api --method POST "repos/$GH_REPO/actions/runs/$RUN_ID/cancel" ||
+            echo "::warning::This run could not be stopped; its jobs go on, and its gates will fail."
 
   # The pull request help check (#3017): its rules are in
   # docs/specs/stewardship/ui/spec.md, "Keeping help accurate". A small job
@@ -399,11 +485,11 @@ jobs:
   # the heavy jobs, and rerunning it alone after adding the line is quick
   # (it reads the description when it runs, with three tries for an API
   # blip). Pull requests only, since a dispatch has no description, and not
-  # for a Sync-only change; !cancelled() lets it report even when validate
-  # failed (lint, say). tests/test_ci_affected.py pins it.
+  # for a Sync-only change; !cancelled() lets it report even when decide
+  # failed. tests/test_ci_affected.py pins it.
   help-check:
-    needs: validate
-    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.validate.outputs.stewardship != 'false' }}
+    needs: decide
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.decide.outputs.stewardship != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -579,12 +665,13 @@ jobs:
 
   # Sync's tests (#2207) run in their own process under Sync's settings,
   # which tests/conftest.py limits to tests/sync and the shared tests Sync
-  # names. A job of their own, because every Stewardship heavy job needs
-  # validate: a Sync failure inside validate would skip all of them. Like
-  # validate, it runs for drafts too. Only the sync aggregate needs it.
+  # names. A job of their own, because every gate of Stewardship's needs
+  # validate: a Sync failure inside validate would fail all of them, and
+  # stop a pull request's run. Like validate, it runs for drafts too. Only
+  # the sync aggregate needs it.
   sync-tests:
-    needs: validate
-    if: ${{ github.event_name != 'push' && needs.validate.outputs.sync != 'false' }}
+    needs: decide
+    if: ${{ github.event_name != 'push' && needs.decide.outputs.sync != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -615,8 +702,8 @@ jobs:
   # PARISHKIT_RUN_SYNC_PROCESS_TESTS=1, which no other job sets; the last
   # step checks they were collected. Only the sync aggregate needs it.
   sync-process:
-    needs: validate
-    if: ${{ github.event_name != 'push' && needs.validate.outputs.sync != 'false' }}
+    needs: decide
+    if: ${{ github.event_name != 'push' && needs.decide.outputs.sync != 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -734,8 +821,8 @@ jobs:
   # the variable, and this job runs nothing else; the last step checks
   # both files were collected. No other job needs it.
   sync-podman:
-    needs: validate
-    if: ${{ github.event_name != 'push' && needs.validate.outputs.sync != 'false' }}
+    needs: decide
+    if: ${{ github.event_name != 'push' && needs.decide.outputs.sync != 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -777,8 +864,8 @@ jobs:
   # stewardship-browser-engine's (which test_browser_ci.py pins), and
   # tests/test_browser_pins.py the two products' axe-core pins.
   sync-browser-engine:
-    needs: validate
-    if: ${{ github.event_name != 'push' && needs.validate.outputs.sync_browser != 'false' }}
+    needs: decide
+    if: ${{ github.event_name != 'push' && needs.decide.outputs.sync_browser != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # One job per shard of an engine's suite (#2490, #2531), each its own
@@ -786,7 +873,7 @@ jobs:
     # mid-December 2026, per engine: WebKit 860-1040 s, Firefox 930-1170 s
     # (in halves, one reached the tests' limit on a slow runner, #3282),
     # Chromium 610-700 s; a shard takes 5-8 minutes with setup.
-    # validate plans the jobs (tools/ci/sync_browser.py, #3334): a pull
+    # decide plans the jobs (tools/ci/sync_browser.py, #3334): a pull
     # request's run gets Chromium's shards alone, unless labelled
     # "ci: all-engines", and every other run every engine's, WebKit's first
     # because WebKit holds the gate. Each `shard` is I/N, as
@@ -803,7 +890,7 @@ jobs:
       # these at once; a pull request gets every shard at once.
       max-parallel: ${{ github.event_name == 'pull_request' && 8 || 3 }}
       matrix:
-        run: ${{ fromJSON(needs.validate.outputs.sync_browser_jobs) }}
+        run: ${{ fromJSON(needs.decide.outputs.sync_browser_jobs) }}
     # As stewardship-browser-engine: the image holds every engine and its
     # OS packages; the runner's DejaVu fonts keep text wrapping as on the
     # Stewardship engines; --ipc=host gives Chromium shared memory.
@@ -904,21 +991,23 @@ jobs:
   # purpose" success: evidence, which counts only dispatched full runs,
   # reads a success as "every engine ran and passed" (the second step holds
   # a dispatch to that), so when no path the browser jobs can see changed
-  # this job is skipped too (its own if), never green. A failed validate
-  # leaves outputs.sync_browser empty, so it runs and fails.
+  # this job is skipped too (its own if), never green. A failed decide
+  # leaves outputs.sync_browser empty, so it runs and fails. It requires
+  # validate too, which the engines no longer wait for (#3334).
   sync-browser:
-    needs: [validate, sync-browser-engine]
-    if: ${{ always() && github.event_name != 'push' && needs.validate.outputs.sync_browser != 'false' }}
+    needs: [decide, validate, sync-browser-engine]
+    if: ${{ always() && github.event_name != 'push' && needs.decide.outputs.sync_browser != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
       - name: Require every Sync browser engine
         env:
           ENGINE_RESULT: ${{ needs.sync-browser-engine.result }}
+          DECIDE_RESULT: ${{ needs.decide.result }}
           VALIDATE_RESULT: ${{ needs.validate.result }}
         run: |
-          if test "$VALIDATE_RESULT" != success || test "$ENGINE_RESULT" != success; then
-            echo "::error::Sync's browser engines did not all pass (validate: $VALIDATE_RESULT, engines: $ENGINE_RESULT)."
+          if test "$DECIDE_RESULT" != success || test "$VALIDATE_RESULT" != success || test "$ENGINE_RESULT" != success; then
+            echo "::error::Sync's browser engines did not all pass (decide: $DECIDE_RESULT, validate: $VALIDATE_RESULT, engines: $ENGINE_RESULT)."
             exit 1
           fi
           echo "Every planned Sync browser job passed."
@@ -928,13 +1017,15 @@ jobs:
       - name: Require every engine outside a pull request
         env:
           EVENT: ${{ github.event_name }}
-          ENGINES: ${{ needs.validate.outputs.sync_browser_engines }}
+          ENGINES: ${{ needs.decide.outputs.sync_browser_engines }}
         run: |
           echo "Sync browser engines planned: ${ENGINES:-none}"
           if test "$EVENT" = pull_request; then
             if test "$ENGINES" != 'chromium firefox webkit'; then
               echo "A pull request's browser jobs test Chromium only; every dispatched full run tests every engine. Label the pull request 'ci: all-engines' and push to test every engine."
             fi
+            # Fewer engines are a choice; none at all is a fault in decide.
+            test -n "$ENGINES"
             exit 0
           fi
           test "$ENGINES" = 'chromium firefox webkit'
@@ -949,8 +1040,8 @@ jobs:
   # HTTPS. It only reads the repository and public images: no registry
   # login, push or secret. Release evidence requires it (REQUIRED_JOBS).
   sync-image:
-    needs: validate
-    if: ${{ github.event_name != 'push' && needs.validate.outputs.sync_image != 'false' }}
+    needs: decide
+    if: ${{ github.event_name != 'push' && needs.decide.outputs.sync_image != 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -1032,19 +1123,19 @@ jobs:
   # aggregates do for theirs. It always runs (but on a push), so the branch
   # ruleset can require it without blocking Stewardship-only pull requests: a
   # job counts as passed when it succeeded, or when the affected filter
-  # skipped it on purpose. That is only after a successful validate, whose
-  # matching output (sync, sync_browser for sync-browser, or sync_image for
-  # sync-image, #2665) is false, in a ready pull request, an "affected"
-  # dispatch or a Stewardship-only dispatch of main. A Stewardship-only
-  # dispatch skips Sync's jobs whatever its paths (affected.py's for_product),
-  # so on any other ref it would turn this check green for a change that
-  # affects Sync; there it fails, and release evidence forgives that for
-  # Stewardship (CI_JOBS lists it as Sync's). A skip because a needed job
-  # failed or was cancelled fails it. sync-podman is not needed: it proves a
-  # fact about the runner, not a change (#2225). Nothing of Stewardship's
-  # needs it.
+  # skipped it on purpose. That is only after a successful decide and
+  # validate, when decide's matching output (sync, sync_browser for
+  # sync-browser, or sync_image for sync-image, #2665) is false, in a ready
+  # pull request, an "affected" dispatch or a Stewardship-only dispatch of
+  # main. A Stewardship-only dispatch skips Sync's jobs whatever its paths
+  # (affected.py's for_product), so on any other ref it would turn this
+  # check green for a change that affects Sync; there it fails, and release
+  # evidence forgives that for Stewardship (CI_JOBS lists it as Sync's). A
+  # skip because a needed job failed or was cancelled fails it. sync-podman
+  # is not needed: it proves a fact about the runner, not a change (#2225).
+  # Nothing of Stewardship's needs it.
   sync:
-    needs: [validate, sync-tests, sync-process, sync-browser, sync-image]
+    needs: [decide, validate, sync-tests, sync-process, sync-browser, sync-image]
     if: ${{ always() && github.event_name != 'push' }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
@@ -1057,10 +1148,11 @@ jobs:
           PROCESS_RESULT: ${{ needs.sync-process.result }}
           BROWSER_RESULT: ${{ needs.sync-browser.result }}
           IMAGE_RESULT: ${{ needs.sync-image.result }}
+          DECIDE_RESULT: ${{ needs.decide.result }}
           VALIDATE_RESULT: ${{ needs.validate.result }}
-          SYNC_RUN: ${{ needs.validate.outputs.sync }}
-          BROWSER_RUN: ${{ needs.validate.outputs.sync_browser }}
-          IMAGE_RUN: ${{ needs.validate.outputs.sync_image }}
+          SYNC_RUN: ${{ needs.decide.outputs.sync }}
+          BROWSER_RUN: ${{ needs.decide.outputs.sync_browser }}
+          IMAGE_RUN: ${{ needs.decide.outputs.sync_image }}
           EVENT: ${{ github.event_name }}
           DRAFT: ${{ github.event.pull_request.draft }}
           JOBS: ${{ inputs.jobs }}
@@ -1068,11 +1160,16 @@ jobs:
           REF: ${{ github.ref }}
         run: |
           echo 'Sync passes only when every Sync job passed or was skipped on purpose.'
+          # Sync's jobs need only decide (#3334), so their success says
+          # nothing of validate's.
+          if test "$DECIDE_RESULT" != success || test "$VALIDATE_RESULT" != success; then
+            echo "::error::The preflight did not pass (decide: $DECIDE_RESULT, validate: $VALIDATE_RESULT); fix it first."
+            exit 1
+          fi
           allowed=false
-          if test "$VALIDATE_RESULT" = success &&
-            { { test "$EVENT" = pull_request && test "$DRAFT" = false; } ||
-              { test "$EVENT" = workflow_dispatch &&
-                { test "$JOBS" = affected || test "$PRODUCT" = stewardship; }; }; }; then
+          if { test "$EVENT" = pull_request && test "$DRAFT" = false; } ||
+            { test "$EVENT" = workflow_dispatch &&
+              { test "$JOBS" = affected || test "$PRODUCT" = stewardship; }; }; then
             allowed=true
           fi
           if test "$PRODUCT" = stewardship && test "$REF" != refs/heads/main; then
@@ -1080,10 +1177,14 @@ jobs:
             echo "::error::This product=stewardship dispatch skipped Sync's jobs; such a run is Sync evidence only on main, not on $REF."
           fi
           status=0
-          # judge JOB RESULT OUTPUT: whether JOB passed, or its validate
-          # OUTPUT skipped it on purpose.
+          # judge JOB RESULT OUTPUT: whether JOB passed, or decide's OUTPUT
+          # for it skipped it on purpose. An output that is neither true
+          # nor false, an empty decision above all, passes nothing.
           judge() {
-            if test "$2" = success; then
+            if test "$3" != true && test "$3" != false; then
+              echo "::error::decide did not say whether to run $1 ('$3')."
+              status=1
+            elif test "$2" = success; then
               echo "$1 passed."
             elif test "$allowed" = true && test "$3" = false && test "$2" = skipped; then
               if test "$PRODUCT" = stewardship; then
@@ -1092,7 +1193,7 @@ jobs:
                 echo "No changed path can affect $1; skipped intentionally."
               fi
             else
-              echo "::error::$1 did not pass: ${2:-no result} (validate: $VALIDATE_RESULT)."
+              echo "::error::$1 did not pass: ${2:-no result}."
               status=1
             fi
           }
@@ -1103,8 +1204,8 @@ jobs:
           exit "$status"
 
   stewardship-compose-core:
-    needs: validate
-    if: ${{ needs.validate.outputs.compose != 'false' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.draft == false)) }}
+    needs: decide
+    if: ${{ needs.decide.outputs.compose != 'false' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.draft == false)) }}
     runs-on: ubuntu-latest
     # Measured in December 2026: about 34 minutes, 14 of them an in-image
     # rerun of the whole unit suite that validate and the database shards
@@ -1157,8 +1258,8 @@ jobs:
         run: python -m pytest tests/stewardship/test_database_provisioning_container.py tests/stewardship/test_runtime_provisioning_container.py tests/stewardship/test_runtime_ingress_container.py tests/stewardship/test_broker_valkey_container.py tests/stewardship/test_database_layout.py --require-no-skips --durations=10 -q
 
   stewardship-operational:
-    needs: validate
-    if: ${{ needs.validate.outputs.operational != 'false' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.draft == false)) }}
+    needs: decide
+    if: ${{ needs.decide.outputs.operational != 'false' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.draft == false)) }}
     runs-on: ubuntu-latest
     # One runner for all four provider modes (#627), so the job takes one
     # slot of the 20-job pool. Its eight scenarios ran one after another for
@@ -1249,7 +1350,7 @@ jobs:
 
   # Preserve the branch-protection check name, and fail on cancellation too.
   stewardship-compose:
-    needs: [validate, stewardship-compose-core, stewardship-operational]
+    needs: [decide, validate, stewardship-compose-core, stewardship-operational]
     if: ${{ always() && github.event_name != 'push' }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
@@ -1258,9 +1359,10 @@ jobs:
         env:
           CORE_RESULT: ${{ needs.stewardship-compose-core.result }}
           OPERATIONAL_RESULT: ${{ needs.stewardship-operational.result }}
+          DECIDE_RESULT: ${{ needs.decide.result }}
           VALIDATE_RESULT: ${{ needs.validate.result }}
-          CORE_RUN: ${{ needs.validate.outputs.compose }}
-          OPERATIONAL_RUN: ${{ needs.validate.outputs.operational }}
+          CORE_RUN: ${{ needs.decide.outputs.compose }}
+          OPERATIONAL_RUN: ${{ needs.decide.outputs.operational }}
           EVENT: ${{ github.event_name }}
           DRAFT: ${{ github.event.pull_request.draft }}
           JOBS: ${{ inputs.jobs }}
@@ -1268,6 +1370,19 @@ jobs:
           REF: ${{ github.ref }}
         run: |
           echo 'Full validation requires successful preflight and all container scenarios.'
+          # The scenarios need only decide (#3334), so their success says
+          # nothing of validate's. Both must have passed, and decide must
+          # have said true or false: an empty decision passes nothing.
+          if test "$DECIDE_RESULT" != success || test "$VALIDATE_RESULT" != success; then
+            echo "::error::The preflight did not pass (decide: $DECIDE_RESULT, validate: $VALIDATE_RESULT); fix it first."
+            exit 1
+          fi
+          for run in "$CORE_RUN" "$OPERATIONAL_RUN"; do
+            case "$run" in
+              true | false) ;;
+              *) echo "::error::decide did not say whether to run a container job ('$run')."; exit 1 ;;
+            esac
+          done
           # A ready PR, or a dispatch that asked for affected jobs only, may
           # skip a job its changed paths cannot affect, and a Sync-only
           # dispatch on main (on-demand Sync evidence, #2787) skips
@@ -1275,10 +1390,9 @@ jobs:
           # dispatch skips them whatever its paths, so on a branch it would
           # turn these checks green for a change that affects Stewardship.
           allowed=false
-          if test "$VALIDATE_RESULT" = success &&
-            { { test "$EVENT" = pull_request && test "$DRAFT" = false; } ||
-              { test "$EVENT" = workflow_dispatch &&
-                { test "$JOBS" = affected || test "$PRODUCT" = sync; }; }; }; then
+          if { test "$EVENT" = pull_request && test "$DRAFT" = false; } ||
+            { test "$EVENT" = workflow_dispatch &&
+              { test "$JOBS" = affected || test "$PRODUCT" = sync; }; }; then
             allowed=true
           fi
           if test "$PRODUCT" = sync && test "$REF" != refs/heads/main; then
@@ -1309,14 +1423,14 @@ jobs:
           test "$OPERATIONAL_RESULT" = success
 
   stewardship-browser-engine:
-    needs: validate
-    if: ${{ needs.validate.outputs.browser != 'false' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.draft == false)) }}
+    needs: decide
+    if: ${{ needs.decide.outputs.browser != 'false' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.draft == false)) }}
     runs-on: ubuntu-latest
     # quality_browser.py bounds the test run itself at 50 minutes, split into
     # one budget per partition (#1112), leaving 10 minutes for setup and
     # post-job steps.
     timeout-minutes: 60
-    # One job per entry of validate's browser_jobs (#2788). Outside a pull
+    # One job per entry of decide's browser_jobs (#2788). Outside a pull
     # request that is quality_sharding.BROWSER_JOBS (#627): Firefox in
     # quarters by test file, one quarter per job, and WebKit (the slowest
     # engine) and Chromium each in sevenths, one seventh of each per job,
@@ -1328,7 +1442,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runs: ${{ fromJSON(needs.validate.outputs.browser_jobs) }}
+        runs: ${{ fromJSON(needs.decide.outputs.browser_jobs) }}
     # The pinned Playwright image already holds every engine and its OS
     # packages, so no job downloads them from an Ubuntu mirror (#2053: a
     # 48 kB/s mirror made Playwright's OS-package install take 25-42
@@ -1431,7 +1545,7 @@ jobs:
 
   # Preserve the protected check name, including failed/cancelled matrix work.
   stewardship-browser:
-    needs: [validate, stewardship-browser-engine]
+    needs: [decide, validate, stewardship-browser-engine]
     if: ${{ always() && github.event_name != 'push' }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
@@ -1439,8 +1553,9 @@ jobs:
       - name: Require every browser engine
         env:
           BROWSER_RESULT: ${{ needs.stewardship-browser-engine.result }}
+          DECIDE_RESULT: ${{ needs.decide.result }}
           VALIDATE_RESULT: ${{ needs.validate.result }}
-          PATH_RUN: ${{ needs.validate.outputs.browser }}
+          PATH_RUN: ${{ needs.decide.outputs.browser }}
           EVENT: ${{ github.event_name }}
           DRAFT: ${{ github.event.pull_request.draft }}
           JOBS: ${{ inputs.jobs }}
@@ -1448,6 +1563,17 @@ jobs:
           REF: ${{ github.ref }}
         run: |
           echo 'Full validation requires successful preflight and every browser engine.'
+          # The engines need only decide (#3334), so their success says
+          # nothing of validate's. Both must have passed, and decide must
+          # have said true or false: an empty decision passes nothing.
+          if test "$DECIDE_RESULT" != success || test "$VALIDATE_RESULT" != success; then
+            echo "::error::The preflight did not pass (decide: $DECIDE_RESULT, validate: $VALIDATE_RESULT); fix it first."
+            exit 1
+          fi
+          case "$PATH_RUN" in
+            true | false) ;;
+            *) echo "::error::decide did not say whether to run the browser engines ('$PATH_RUN')."; exit 1 ;;
+          esac
           # A ready PR, or a dispatch that asked for affected jobs only, may
           # skip a job its changed paths cannot affect, and a Sync-only
           # dispatch on main (on-demand Sync evidence, #2787) skips
@@ -1455,10 +1581,9 @@ jobs:
           # dispatch skips them whatever its paths, so on a branch it would
           # turn these checks green for a change that affects Stewardship.
           allowed=false
-          if test "$VALIDATE_RESULT" = success &&
-            { { test "$EVENT" = pull_request && test "$DRAFT" = false; } ||
-              { test "$EVENT" = workflow_dispatch &&
-                { test "$JOBS" = affected || test "$PRODUCT" = sync; }; }; }; then
+          if { test "$EVENT" = pull_request && test "$DRAFT" = false; } ||
+            { test "$EVENT" = workflow_dispatch &&
+              { test "$JOBS" = affected || test "$PRODUCT" = sync; }; }; then
             allowed=true
           fi
           if test "$PRODUCT" = sync && test "$REF" != refs/heads/main; then
@@ -1486,13 +1611,15 @@ jobs:
       - name: Require every engine outside a pull request
         env:
           EVENT: ${{ github.event_name }}
-          ENGINES: ${{ needs.validate.outputs.browser_engines }}
+          ENGINES: ${{ needs.decide.outputs.browser_engines }}
         run: |
           echo "Browser engines planned: ${ENGINES:-none}"
           if test "$EVENT" = pull_request; then
             if test "$ENGINES" != 'chromium firefox webkit'; then
               echo "A pull request's browser jobs, when they run, test Chromium only; every dispatched full run tests every engine. Label the pull request 'ci: all-engines' and push to test every engine."
             fi
+            # Fewer engines are a choice; none at all is a fault in decide.
+            test -n "$ENGINES"
             exit 0
           fi
           test "$ENGINES" = 'chromium firefox webkit'
@@ -1512,13 +1639,14 @@ jobs:
   # (#2707). To retune, change those constants or the count; the contract
   # tests then name the matrix and Valkey services to update here.
   stewardship-postgresql-shard:
-    needs: validate
-    if: ${{ needs.validate.outputs.postgresql != 'false' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.draft == false)) }}
+    needs: decide
+    if: ${{ needs.decide.outputs.postgresql != 'false' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.draft == false)) }}
     runs-on: ubuntu-latest
-    # Setup plus quality_ci.SHARD_TIMEOUT (30 minutes) and artifact upload.
+    # Setup and artifact upload around quality_ci.JOB_WAIT_SECONDS (40
+    # minutes): a carrier's baseline split, SHARD_TIMEOUT and a margin.
     # A partition's wait for its PostgreSQL cluster is inside SHARD_TIMEOUT
     # (quality_template.READY_WAIT_SECONDS; test_quality_template pins it).
-    timeout-minutes: 40
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -1527,7 +1655,7 @@ jobs:
         # does not need, never the carriers, which hold the non-database
         # baseline, so those jobs never start (#2844); otherwise nothing is
         # left out.
-        exclude: ${{ fromJSON(needs.validate.outputs.database_skip_jobs || '[]') }}
+        exclude: ${{ fromJSON(needs.decide.outputs.database_skip_jobs || '[]') }}
     # Services start before any step, so they cannot use the daemon mirror
     # that tools/ci-docker-mirror.sh configures. Name Google's Docker Hub
     # mirror directly (#892): the digest pins the same bytes as Docker Hub's
@@ -1571,35 +1699,45 @@ jobs:
           tools/ci-pip-install.sh -r requirements/stewardship-build.txt
           tools/ci-pip-install.sh --no-build-isolation -r requirements.txt
       - name: Download the database test selection
-        if: ${{ needs.validate.outputs.database_selection == 'subset' }}
+        if: ${{ needs.decide.outputs.database_selection == 'subset' }}
         uses: actions/download-artifact@v5
         with:
           name: stewardship-database-selection
           path: ${{ runner.temp }}/database-selection
-      # validate's split of the non-database baseline into its parts by
-      # file (#2789); quality_ci job hands it only to the carriers.
-      - name: Download the baseline split
-        uses: actions/download-artifact@v5
-        with:
-          name: stewardship-baseline-split
-          path: ${{ runner.temp }}/baseline-split
       # Coverage gates only full runs and release evidence, so an "affected"
-      # dispatch skips measurement (#858); a selection also implies it.
+      # dispatch skips measurement (#858); a selection also implies it. The
+      # two carriers collect the non-database baseline themselves before
+      # they start, 75 to 110 s each (#3334): waiting for validate's split
+      # (#2789) would hold them back for longer, and making it in decide
+      # would hold back every job.
       - name: Measure isolated database partitions
         env:
           JOBS: ${{ inputs.jobs }}
-          SELECTION: ${{ needs.validate.outputs.database_selection }}
+          SELECTION: ${{ needs.decide.outputs.database_selection }}
           # A pull request's applied selection runs in fewer partitions
           # (#2844); the selection file names the same count, and the
           # partitions refuse any other.
-          COUNT: ${{ needs.validate.outputs.database_count || '29' }}
+          COUNT: ${{ needs.decide.outputs.database_count || '29' }}
         run: |
           set --
           if test "$JOBS" = affected; then set -- --no-coverage; fi
           if test "$SELECTION" = subset; then
             set -- "$@" --select "$RUNNER_TEMP/database-selection/database-selection.json"
           fi
-          python -m parishkit.stewardship.quality_ci job --index ${{ matrix.job }} --count "$COUNT" --output "$RUNNER_TEMP/stewardship-partitions" --baseline-split "$RUNNER_TEMP/baseline-split/baseline-split.json" "$@"
+          python -m parishkit.stewardship.quality_ci job --index ${{ matrix.job }} --count "$COUNT" --output "$RUNNER_TEMP/stewardship-partitions" "$@"
+      # Each carrier (jobs 1 and 2, partitions 1 and 2) keeps the baseline
+      # split its parts ran from, in every run, for the gate to compare
+      # (#3334). "Re-run failed jobs" leaves a green carrier's here for the
+      # new gate; overwrite lets a carrier that runs again replace its own.
+      - name: Retain this carrier's baseline split
+        if: ${{ matrix.job <= 2 }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: stewardship-baseline-split-${{ matrix.job }}
+          path: ${{ runner.temp }}/stewardship-partitions/partition-${{ matrix.job }}/baseline-split.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
       # Shadow mode (#2844): when a database test failed, say whether the
       # pull request's shadow selections would have run it. A failure outside
       # one is a would-be miss (CI_DATABASE_SHADOW_MISS, or
@@ -1609,14 +1747,14 @@ jobs:
       # to explain before pull requests apply a selection. Never fails the
       # job.
       - name: Download the shadow database selection
-        if: ${{ failure() && (needs.validate.outputs.database_shadow == 'subset' || needs.validate.outputs.database_shadow_own == 'subset' || needs.validate.outputs.database_shadow_template == 'subset' || needs.validate.outputs.database_shadow_own_template == 'subset' || needs.validate.outputs.database_shadow_own_module == 'subset') }}
+        if: ${{ failure() && (needs.decide.outputs.database_shadow == 'subset' || needs.decide.outputs.database_shadow_own == 'subset' || needs.decide.outputs.database_shadow_template == 'subset' || needs.decide.outputs.database_shadow_own_template == 'subset' || needs.decide.outputs.database_shadow_own_module == 'subset') }}
         continue-on-error: true
         uses: actions/download-artifact@v5
         with:
           name: stewardship-database-shadow
           path: ${{ runner.temp }}/database-shadow
       - name: Compare failures with the shadow selection
-        if: ${{ failure() && (needs.validate.outputs.database_shadow == 'subset' || needs.validate.outputs.database_shadow_own == 'subset' || needs.validate.outputs.database_shadow_template == 'subset' || needs.validate.outputs.database_shadow_own_template == 'subset' || needs.validate.outputs.database_shadow_own_module == 'subset') }}
+        if: ${{ failure() && (needs.decide.outputs.database_shadow == 'subset' || needs.decide.outputs.database_shadow_own == 'subset' || needs.decide.outputs.database_shadow_template == 'subset' || needs.decide.outputs.database_shadow_own_template == 'subset' || needs.decide.outputs.database_shadow_own_module == 'subset') }}
         continue-on-error: true
         timeout-minutes: 2
         run: python -m parishkit.stewardship.quality_select --misses "$RUNNER_TEMP/stewardship-partitions" --shadow-selection "$RUNNER_TEMP/database-shadow/database-shadow-selection.json" --own-selection "$RUNNER_TEMP/database-shadow/database-shadow-own-selection.json" --template-selection "$RUNNER_TEMP/database-shadow/database-shadow-template-selection.json" --own-template-selection "$RUNNER_TEMP/database-shadow/database-shadow-own-template-selection.json" --own-module-selection "$RUNNER_TEMP/database-shadow/database-shadow-own-module-selection.json" --summary "$GITHUB_STEP_SUMMARY"
@@ -1624,7 +1762,7 @@ jobs:
       # merges every job's artifact into one directory before combining.
       # Selected partitions carry no coverage, so they are not kept.
       - name: Retain successful partition evidence
-        if: ${{ inputs.jobs != 'affected' && needs.validate.outputs.database_selection != 'subset' }}
+        if: ${{ inputs.jobs != 'affected' && needs.decide.outputs.database_selection != 'subset' }}
         uses: actions/upload-artifact@v4
         with:
           name: stewardship-coverage-${{ matrix.job }}
@@ -1635,7 +1773,7 @@ jobs:
   # Preserve the required check name. Missing/failed/cancelled shards must make
   # this gate fail, rather than skipping it and accidentally permitting merge.
   stewardship-postgresql:
-    needs: [validate, stewardship-postgresql-shard]
+    needs: [decide, validate, stewardship-postgresql-shard]
     if: ${{ always() && github.event_name != 'push' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -1644,18 +1782,30 @@ jobs:
         id: gate
         env:
           SHARD_RESULT: ${{ needs.stewardship-postgresql-shard.result }}
+          DECIDE_RESULT: ${{ needs.decide.result }}
           VALIDATE_RESULT: ${{ needs.validate.result }}
-          PATH_RUN: ${{ needs.validate.outputs.postgresql }}
+          PATH_RUN: ${{ needs.decide.outputs.postgresql }}
           EVENT: ${{ github.event_name }}
           DRAFT: ${{ github.event.pull_request.draft }}
           JOBS: ${{ inputs.jobs }}
           PRODUCT: ${{ inputs.product }}
           REF: ${{ github.ref }}
-          SKIP_JOBS: ${{ needs.validate.outputs.database_skip_jobs }}
-          SELECTION: ${{ needs.validate.outputs.database_selection }}
-          COUNT: ${{ needs.validate.outputs.database_count }}
+          SKIP_JOBS: ${{ needs.decide.outputs.database_skip_jobs }}
+          SELECTION: ${{ needs.decide.outputs.database_selection }}
+          COUNT: ${{ needs.decide.outputs.database_count }}
         run: |
           echo 'Full validation requires successful preflight and all database shards.'
+          # The shards need only decide (#3334), so their success says
+          # nothing of validate's. Both must have passed, and decide must
+          # have said true or false: an empty decision passes nothing.
+          if test "$DECIDE_RESULT" != success || test "$VALIDATE_RESULT" != success; then
+            echo "::error::The preflight did not pass (decide: $DECIDE_RESULT, validate: $VALIDATE_RESULT); fix it first."
+            exit 1
+          fi
+          case "$PATH_RUN" in
+            true | false) ;;
+            *) echo "::error::decide did not say whether to run the database shards ('$PATH_RUN')."; exit 1 ;;
+          esac
           # A ready PR, or a dispatch that asked for affected jobs only, may
           # skip a job its changed paths cannot affect, and a Sync-only
           # dispatch on main (on-demand Sync evidence, #2787) skips
@@ -1663,10 +1813,9 @@ jobs:
           # dispatch skips them whatever its paths, so on a branch it would
           # turn these checks green for a change that affects Stewardship.
           allowed=false
-          if test "$VALIDATE_RESULT" = success &&
-            { { test "$EVENT" = pull_request && test "$DRAFT" = false; } ||
-              { test "$EVENT" = workflow_dispatch &&
-                { test "$JOBS" = affected || test "$PRODUCT" = sync; }; }; }; then
+          if { test "$EVENT" = pull_request && test "$DRAFT" = false; } ||
+            { test "$EVENT" = workflow_dispatch &&
+              { test "$JOBS" = affected || test "$PRODUCT" = sync; }; }; then
             allowed=true
           fi
           if test "$PRODUCT" = sync && test "$REF" != refs/heads/main; then
@@ -1676,21 +1825,15 @@ jobs:
           # ready pull request that applied its database test selection
           # (quality_select.apply_decision, #2844), and only without exactly
           # the jobs that selection does not need; anywhere else missing
-          # shard jobs fail the gate. A failed preflight says so first:
-          # validate exports the select step's outputs even when a later
-          # step of it fails.
+          # shard jobs fail the gate.
           if test -n "$SKIP_JOBS"; then
-            if test "$VALIDATE_RESULT" != success; then
-              echo "The preflight (validate) did not pass ($VALIDATE_RESULT); fix it first. The shard jobs it left out ($SKIP_JOBS) are not the cause."
-              exit 1
-            fi
             if test "$allowed" != true || test "$EVENT" != pull_request ||
               test "$PATH_RUN" != true || test "$SELECTION" != subset; then
               echo "Shard jobs were left out ($SKIP_JOBS) outside a ready pull request's applied selection."
               exit 1
             fi
             # The selector leaves out every job after those its partition
-            # count (COUNT, validate's database_count) needs: that count's
+            # count (COUNT, decide's database_count) needs: that count's
             # quality_sharding.job_count, packing 3 partitions a job after
             # carrier jobs 1 and 2, which hold the non-database baseline
             # and always run; or, for 29 partitions, the full run's count,
@@ -1738,23 +1881,51 @@ jobs:
             exit 0
           fi
           test "$SHARD_RESULT" = success
+      # Each carrier split the non-database baseline itself (#3334) and ran
+      # its own half of the parts. Two splits that differ could leave a test
+      # file in no part, with every shard green. combine would notice, but a
+      # narrowed run skips it, so require equal splits whenever the shards
+      # ran. An artifact that is not there is this script's to report.
+      - name: Download the carriers' baseline splits
+        if: ${{ steps.gate.outputs.intentional != 'true' }}
+        uses: actions/download-artifact@v5
+        with:
+          pattern: stewardship-baseline-split-*
+          path: ${{ runner.temp }}/baseline-splits
+      - name: Require one baseline split
+        if: ${{ steps.gate.outputs.intentional != 'true' }}
+        run: |
+          cd "$RUNNER_TEMP"
+          for carrier in 1 2; do
+            # One line per test file, so that diff can name a file.
+            if ! python3 -m json.tool "baseline-splits/stewardship-baseline-split-$carrier/baseline-split.json" "split-$carrier.txt"; then
+              echo "::error::Shard job $carrier's split of the non-database tests is missing or unreadable, so nothing shows that every test file ran. Use \"Re-run all jobs\"."
+              exit 1
+            fi
+          done
+          if ! diff -U0 split-1.txt split-2.txt > split.diff; then
+            head -n 60 split.diff
+            echo "::error::Shard jobs 1 and 2 split the non-database tests differently (above), so a test file may have run in neither. Look for a test whose name changes from one collection to the next; \"Re-run all jobs\" splits again."
+            exit 1
+          fi
+          echo 'Both carriers ran their parts of one split of the non-database tests.'
       # Coverage, its combined report and the test map come only from runs
       # that measured every test; an "affected" dispatch, or any run that
       # applied a database test selection, stops at the shards.
       - uses: actions/checkout@v4
-        if: ${{ steps.gate.outputs.intentional != 'true' && inputs.jobs != 'affected' && needs.validate.outputs.database_selection != 'subset' }}
+        if: ${{ steps.gate.outputs.intentional != 'true' && inputs.jobs != 'affected' && needs.decide.outputs.database_selection != 'subset' }}
       - uses: actions/setup-python@v5
-        if: ${{ steps.gate.outputs.intentional != 'true' && inputs.jobs != 'affected' && needs.validate.outputs.database_selection != 'subset' }}
+        if: ${{ steps.gate.outputs.intentional != 'true' && inputs.jobs != 'affected' && needs.decide.outputs.database_selection != 'subset' }}
         with:
           python-version: "3.12"
           cache: pip
       - name: Install dependencies
-        if: ${{ steps.gate.outputs.intentional != 'true' && inputs.jobs != 'affected' && needs.validate.outputs.database_selection != 'subset' }}
+        if: ${{ steps.gate.outputs.intentional != 'true' && inputs.jobs != 'affected' && needs.decide.outputs.database_selection != 'subset' }}
         run: |
           tools/ci-pip-install.sh -r requirements/stewardship-build.txt
           tools/ci-pip-install.sh --no-build-isolation -r requirements.txt
       - name: Download this run's coverage evidence
-        if: ${{ steps.gate.outputs.intentional != 'true' && inputs.jobs != 'affected' && needs.validate.outputs.database_selection != 'subset' }}
+        if: ${{ steps.gate.outputs.intentional != 'true' && inputs.jobs != 'affected' && needs.decide.outputs.database_selection != 'subset' }}
         uses: actions/download-artifact@v5
         with:
           pattern: stewardship-coverage-*
@@ -1763,10 +1934,10 @@ jobs:
           # every partition directly under one directory for the combiner.
           merge-multiple: true
       - name: Scoped line and branch coverage
-        if: ${{ steps.gate.outputs.intentional != 'true' && inputs.jobs != 'affected' && needs.validate.outputs.database_selection != 'subset' }}
+        if: ${{ steps.gate.outputs.intentional != 'true' && inputs.jobs != 'affected' && needs.decide.outputs.database_selection != 'subset' }}
         run: python -m parishkit.stewardship.quality_ci combine --count 29 --input "$RUNNER_TEMP/stewardship-shards" --report "$RUNNER_TEMP/stewardship-coverage.json" --map "$RUNNER_TEMP/stewardship-test-map.json"
       - name: Retain combined coverage
-        if: ${{ steps.gate.outputs.intentional != 'true' && inputs.jobs != 'affected' && needs.validate.outputs.database_selection != 'subset' }}
+        if: ${{ steps.gate.outputs.intentional != 'true' && inputs.jobs != 'affected' && needs.decide.outputs.database_selection != 'subset' }}
         uses: actions/upload-artifact@v4
         with:
           name: stewardship-coverage-combined
@@ -1775,7 +1946,7 @@ jobs:
           retention-days: 7
       # Later "affected" dispatches select database tests from this map.
       - name: Retain the database test map
-        if: ${{ steps.gate.outputs.intentional != 'true' && inputs.jobs != 'affected' && needs.validate.outputs.database_selection != 'subset' }}
+        if: ${{ steps.gate.outputs.intentional != 'true' && inputs.jobs != 'affected' && needs.decide.outputs.database_selection != 'subset' }}
         uses: actions/upload-artifact@v4
         with:
           name: stewardship-test-map

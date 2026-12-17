@@ -9,7 +9,7 @@ BROWSER_ENGINES = ("chromium", "firefox", "webkit")
 
 # The browser CI jobs (#627), one workflow matrix entry each, in every run
 # but a pull request's (BROWSER_PR_JOBS below, #2788); every entry runs its
-# ENGINE:INDEX/COUNT partitions in turn. ci.yml's validate job writes the
+# ENGINE:INDEX/COUNT partitions in turn. ci.yml's decide job writes the
 # matrix (quality_browser --plan), and test_browser_ci.py requires every
 # engine's partitions to appear exactly once. Firefox runs in quarters,
 # alone in each of its four jobs, and WebKit and Chromium in sevenths,

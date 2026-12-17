@@ -2828,6 +2828,8 @@ def conclusion_of(monkeypatch, record, product="stewardship", **state):
         ([("stewardship-postgresql-shard (3)", "failure")], "stewardship", "failure"),
         ([("validate", "failure")], "stewardship", "failure"),
         ([("validate", "failure")], "sync", "failure"),
+        ([("decide", "failure")], "stewardship", "failure"),
+        ([("decide", "failure")], "sync", "failure"),
         ([("main-tree-evidence", "failure")], "stewardship", "failure"),
         # A cancelled job of the product's own never hides behind Sync's.
         (
@@ -2961,11 +2963,15 @@ def test_ci_jobs_lists_every_ci_job_and_its_product():
         "sync-process",
         "sync",
     )
-    # That gate needs exactly the other jobs Sync evidence requires.
+    # That gate needs exactly the other jobs Sync evidence requires, and
+    # decide, which is not required by name, so that full runs from before
+    # it (#3334) still count: validate and every gate need it themselves.
     assert set(workflow["jobs"]["sync"]["needs"]) == (
-        set(evidence.REQUIRED_JOBS["sync"]) - {"sync"}
+        set(evidence.REQUIRED_JOBS["sync"]) - {"sync"} | {"decide"}
     )
+    assert workflow["jobs"]["validate"]["needs"] == "decide"
     for product, required in evidence.REQUIRED_JOBS.items():
+        assert "decide" not in required
         assert required[0] == "validate"
         assert {evidence.job_product(job) for job in required[1:]} == {product}
     assert evidence.job_product("sync-tests") == "sync"
@@ -2989,29 +2995,29 @@ def test_a_full_run_fits_one_page_of_jobs():
     total = 0
     for name, job in workflow["jobs"].items():
         matrix = job.get("strategy", {}).get("matrix", {})
-        # The browser engines' matrix is validate's plan (#2788), which in a
+        # The browser engines' matrix is decide's plan (#2788), which in a
         # full run is BROWSER_JOBS (test_browser_ci.py pins both).
         if name == "stewardship-browser-engine":
             assert matrix == {
-                "runs": "${{ fromJSON(needs.validate.outputs.browser_jobs) }}"
+                "runs": "${{ fromJSON(needs.decide.outputs.browser_jobs) }}"
             }
             matrix = {"runs": list(BROWSER_JOBS)}
         # So is Sync's (#3334), which a dispatch plans whole
         # (tests/test_ci_affected.py).
         if name == "sync-browser-engine":
             assert matrix == {
-                "run": "${{ fromJSON(needs.validate.outputs.sync_browser_jobs) }}"
+                "run": "${{ fromJSON(needs.decide.outputs.sync_browser_jobs) }}"
             }
             plan = evidence.load_tool("sync_browser", ROOT / "tools/ci/sync_browser.py")
             matrix = {"run": plan.browser_jobs("workflow_dispatch")}
             assert len(matrix["run"]) == 8
         # The shard matrix leaves jobs out only for a ready pull request's
-        # empty own-diff selection (#2844); validate's output is empty in
+        # empty own-diff selection (#2844); decide's output is empty in
         # every full run, so a full run leaves none out.
         if name == "stewardship-postgresql-shard":
             matrix = dict(matrix)
             assert matrix.pop("exclude") == (
-                "${{ fromJSON(needs.validate.outputs.database_skip_jobs || '[]') }}"
+                "${{ fromJSON(needs.decide.outputs.database_skip_jobs || '[]') }}"
             )
         # Only list-valued axes, as every other matrix here is; include/exclude
         # or another expression would need GitHub's expansion rules to count.

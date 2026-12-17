@@ -149,22 +149,22 @@ def test_workflow_partition_count_matches_required_combiner():
     # A pull request's applied selection may plan fewer (#2844).
     assert '--count "$COUNT" ' in step["run"]
     assert step["env"]["COUNT"] == (
-        f"${{{{ needs.validate.outputs.database_count || '{count}' }}}}"
+        f"${{{{ needs.decide.outputs.database_count || '{count}' }}}}"
     )
 
 
-def test_workflow_hands_validates_baseline_split_to_the_shards():
-    """validate collects the baseline once beside its contract tests. When
-    the database shards run, it keeps the split, and every shard job
-    fetches it before ``quality_ci job``, which hands it to the carriers
-    (#2789); when they skip, validate runs every part itself from that
-    split (#2860)."""
+def test_the_carriers_do_not_wait_for_validates_baseline_split():
+    """validate collects the baseline once beside its contract tests, and
+    when the database shards skip, runs every part itself from that split
+    (#2860). The shards run beside validate (#3334), so ``quality_ci job``
+    is given no split and each carrier makes its own."""
     import yaml
 
     jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
     validate = {step.get("name"): step for step in jobs["validate"]["steps"]}
     fast = validate["Fast application and CI contracts"]
-    # Unconditional: both the carriers and validate's own parts need it.
+    # Unconditional: validate's own parts need it, and it checks the
+    # collection early otherwise, in a draft above all.
     assert "env" not in fast
     assert fast["run"].startswith(
         "python -m parishkit.stewardship.quality_ci baseline-split "
@@ -180,28 +180,21 @@ def test_workflow_hands_validates_baseline_split_to_the_shards():
         'quality_ci baseline --baseline-split "$RUNNER_TEMP/baseline-split.json" '
         in validate[complete]["run"]
     )
-    keep = validate["Retain the baseline split"]
-    assert "steps.paths.outputs.postgresql != 'false'" in keep["if"]
-    assert keep["with"]["name"] == "stewardship-baseline-split"
-    assert keep["with"]["path"] == "${{ runner.temp }}/baseline-split.json"
-    assert keep["with"]["if-no-files-found"] == "error"
-    assert "postgresql != 'false'" in jobs["stewardship-postgresql-shard"]["if"]
-    shard = {
-        step.get("name"): step for step in jobs["stewardship-postgresql-shard"]["steps"]
+    # No shard step waits for, or fetches, anything of validate's: every
+    # artifact a shard downloads is one decide uploads.
+    uploads = {
+        step["with"]["name"]
+        for step in jobs["decide"]["steps"]
+        if step.get("uses", "").startswith("actions/upload-artifact@")
     }
-    download = shard["Download the baseline split"]
-    assert "if" not in download
-    assert download["with"] == {
-        "name": "stewardship-baseline-split",
-        "path": "${{ runner.temp }}/baseline-split",
+    steps = jobs["stewardship-postgresql-shard"]["steps"]
+    downloads = {
+        step["with"]["name"]
+        for step in steps
+        if step.get("uses", "").startswith("actions/download-artifact@")
     }
-    names = list(shard)
-    measure = "Measure isolated database partitions"
-    assert names.index("Download the baseline split") < names.index(measure)
-    assert (
-        '--baseline-split "$RUNNER_TEMP/baseline-split/baseline-split.json"'
-        in shard[measure]["run"]
-    )
+    assert downloads and downloads <= uploads
+    assert not any("baseline-split" in step.get("run", "") for step in steps)
 
 
 @pytest.mark.parametrize("count", [1, 2, 3, 4, 8, 14, 16, 22, 32])
@@ -263,8 +256,9 @@ def test_workflow_services_match_the_packed_slots():
         assert {**valkey, "ports": None} == {**services["valkey-1"], "ports": None}
 
 
-def test_fast_feedback_precedes_full_candidate_suites():
-    """Draft skips cannot become full-suite evidence when readiness changes."""
+def test_fast_feedback_runs_beside_the_full_candidate_suites():
+    """Draft skips cannot become full-suite evidence when readiness changes,
+    nor can heavy jobs that passed beside a failed validate (#3334)."""
     import yaml
 
     from .test_quality_paths import (
@@ -278,8 +272,9 @@ def test_fast_feedback_precedes_full_candidate_suites():
     jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
     fast = jobs["validate"]
     # A push to main runs only the tree-evidence check (#158).
-    assert fast["if"] == "${{ github.event_name != 'push' }}"
-    assert "needs" not in fast
+    assert jobs["decide"]["if"] == "${{ github.event_name != 'push' }}"
+    assert fast["if"] == "${{ !cancelled() && github.event_name != 'push' }}"
+    assert fast["needs"] == "decide"
     smoke = next(
         step
         for step in fast["steps"]
@@ -289,7 +284,7 @@ def test_fast_feedback_precedes_full_candidate_suites():
     assert "test_runtime_grants.py" in smoke["run"]
     assert "--require-no-skips" in smoke["run"]
     for name, group in HEAVY.items():
-        assert jobs[name]["needs"] == "validate"
+        assert jobs[name]["needs"] == "decide"
         assert jobs[name]["if"] == heavy_condition(group)
     for name in ("stewardship-compose", "stewardship-postgresql"):
         gate = jobs[name]

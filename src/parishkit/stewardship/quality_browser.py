@@ -411,7 +411,7 @@ def run_job(root, runs):
 def write_plan(event, all_engines, output):
     """Append a run's browser jobs and engines to OUTPUT, GitHub's step output.
 
-    ci.yml's validate job calls this (#2788): ``browser_jobs`` is the JSON
+    ci.yml's decide job calls this (#2788): ``browser_jobs`` is the JSON
     list stewardship-browser-engine's matrix expands, and
     ``browser_engines`` the space-separated engines those jobs test, which
     the stewardship-browser gate requires to be every engine outside a pull
