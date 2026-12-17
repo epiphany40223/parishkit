@@ -444,19 +444,20 @@ def test_new_words_in_bold_text_are_no_button_either(page, component_origin):
 
 
 @pytest.mark.parametrize("chosen", [True, False])
-def test_a_bold_email_link_becomes_no_button(page, component_origin, chosen):
-    """Written in the HTML source it is a link; given a web address it stays
-    one, and the choice stays where it was."""
-    link = a("mailto:office@example.org", "Write to us")
+def test_a_bold_link_that_is_no_button_becomes_none(page, component_origin, chosen):
+    """Written in the HTML source with a title it is a link; given another
+    address it stays one, and the choice stays where it was."""
+    link = a("https://old.example.org", "Write to us")
+    link = link.replace(" rel=", ' title="Old" rel=')
     html = f"<p><strong>{link}</strong></p>"
     editor = open_editor(page, component_origin, html, library=library())
+    has_count(page.locator("[data-editor-button]"), 0)
     if chosen:
         editor.select("to us")
     else:
         editor.caret("Write")
     editor.press("Link")
     dialog = dialog_of(page)
-    dialog.get_by_role("radio", name="Web address").check()
     dialog.get_by_role("textbox", name="Web address").fill("example.org")
     page.keyboard.press("Enter")
     hidden(dialog)
@@ -487,7 +488,7 @@ def test_the_family_s_own_link_is_not_this_tool_s(page, component_origin):
     own = a("{{ family_url }}", "your form")
     html = f"{EMAIL}<p>Open {own} here</p><p>Or go to {{{{ family_url }}}} now</p>"
     editor = open_editor(page, component_origin, html, library=library())
-    words = "This is the Family's own link. To put one in, use Placeholder, not Link."
+    words = "This is the Family's own link. To put one in, use Placeholder."
     tool = editor.tool("Link")
     for choose in (
         lambda: editor.caret("Begin your"),
@@ -548,25 +549,6 @@ def test_a_link_takes_in_the_one_it_touches(page, component_origin):
     hidden(dialog)
     new = a("https://new.example.org", "our old site for")
     assert editor.stored() == f"<p>See {new} more</p>"
-
-
-def test_a_button_that_leads_elsewhere_can_be_changed(page, component_origin):
-    """One written in the HTML source: its address changes and it stays the
-    button; without its link it is bold words."""
-    html = BUTTON.replace("{{ family_url }}", "https://example.org")
-    editor = open_editor(page, component_origin, html, library=library())
-    editor.caret("Begin")
-    editor.press("Link")
-    dialog = dialog_of(page)
-    dialog.get_by_role("radio", name="Online giving page").check()
-    dialog.get_by_role("button", name="Change link").click()
-    hidden(dialog)
-    assert editor.stored() == BUTTON.replace("family_url", "online_giving_url")
-    has_count(page.locator("[data-editor-button]"), 1)
-    editor.press("Link")
-    dialog.get_by_role("button", name="Remove link").click()
-    hidden(dialog)
-    assert editor.stored() == "<p><strong>Begin your renewal</strong></p>"
 
 
 def test_an_address_of_the_source_s_own_stays(page, component_origin):

@@ -855,7 +855,7 @@ rest on [common states](../sync/ui/prototypes/states.html).
 
 | Component | Classes | Required states and behaviour |
 |---|---|---|
-| Buttons | `.btn`, `-primary`, `-danger`, `-quiet`, `-sm`, `-icon` | Default, hover, focus, unavailable with a reason ([UI-R-013](#controls-and-saving)), working (`aria-busy`, spinner and words, keeps its look) |
+| Buttons | `.btn`, `-primary`, `-danger`, `-quiet`, `-sm`, `-icon`, `-wrap` (a label of any length, which wraps) | Default, hover, focus, unavailable with a reason ([UI-R-013](#controls-and-saving)), working (`aria-busy`, spinner and words, keeps its look) |
 | Fields | `.field`, `.label`, `.help`, `.field-error`, `.input`, `.select`, `.textarea`, `.check`, `.search` | A visible label, at most one help line, a reserved error line ([UI-R-015](#controls-and-saving)), refused (`aria-invalid`: a doubled edge, and in forced colours an outline inside the border, so the mark is never colour alone and no field changes size; [UI-A-006](#accessibility), [UI-R-011](#controls-and-saving), [#2944](https://github.com/epiphany40223/parishkit/issues/2944)), unavailable with a reason (see [the unavailable field](#tokens)), read-only |
 | Segmented choice | `.segmented` | Native radios; one selected; for two to four short options |
 | Tabs | `.tabs` | ARIA tabs with arrow keys, for panels of one form or one view; the current tab in the URL; an unavailable tab greyed out, with its reason |

@@ -4367,8 +4367,9 @@ The portal and the emails share one visual style
   secondary buttons for email: a one-cell table with inline styles from the
   tokens, `bgcolor`, and Outlook padding. The label is real text, so the
   button reads with images off and in an inverted dark mode. It links only
-  to absolute http(s) addresses. The report emails, and
-  Family mail's call to action, draw their button with it, and a guard
+  to an address that opens wherever it is read: an absolute http(s) one, an
+  email address (`mailto:`) or a phone number (`tel:`). The report emails, and
+  Family mail's own buttons, draw theirs with it, and a guard
   test keeps any other module from building an email button by hand. Its markup is already in the
   sanitizer's canonical form, so the report validators admit it unchanged;
   they still admit the earlier report button, so a report compiled before
@@ -4378,14 +4379,26 @@ The portal and the emails share one visual style
   tokens for every email: the report emails, the operational and security
   alerts, and Family mail (invitations, reminders, confirmations, scheduled
   emails, Testing-routed copies and every readiness and test-send sample).
-  In Family mail, a paragraph that holds only one bold link to an absolute
-  http(s) address is the email's call to action and draws as the primary
+  In Family mail, a paragraph that holds only one bold link to such an
+  address is a button and draws as the primary
   email button, with the same label and link; every other link stays a
   link, and Admin mail is drawn as compiled. Content, links and codes never
   change for styling, and the plain-text alternative is unaffected. Every
   sender says whether it sends Family mail; there is no default. A change
   to Family mail's look ships after a Testing send to real mail programs,
   on a night with no reminder the next morning.
+- **Buttons in the parish's text:** one rule (`draw_buttons()`) finds that
+  paragraph for Family mail and for pages alike, as each is drawn, so the
+  stored text never holds a drawn button. A page draws it as the portal's
+  primary button (`.btn .btn-primary .btn-wrap`), which wraps a long label,
+  wherever that page's text is shown: the Family form's pages, those shown
+  before sign-in, and every Admin sample of a page or an email but one:
+  "See the email" in Send to the rest shows every link, the Family's own
+  button too, as text. A page's button may also lead to its own site by
+  path. The
+  [content editor](../admin-portal/spec.md#the-content-editor) draws the same
+  paragraphs in its writing area and has the tool that makes them
+  ([#3357](https://github.com/epiphany40223/parishkit/issues/3357)).
 - **Notices:** a portal notice is one of three kinds, each a class on
   ordinary markup. A warning (`notice`, the default) says something to be
   careful of, or why something is unavailable; an error (`notice

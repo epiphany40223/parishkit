@@ -165,9 +165,13 @@
 :is(.editor-sheet-page, .editor-sheet-card) h2 { font-size: 1.375rem; line-height: 1.25; }
 :is(.editor-sheet-page, .editor-sheet-card) h3 { font-size: 1.1875rem; line-height: 1.25; }
 :is(.editor-sheet-page, .editor-sheet-card) :is(p, ul, ol) { margin-bottom: var(--s3); }
-/* A paragraph of one bold link, as the email sends it (web/buttons.py). */
+/* A paragraph of one bold link, as the email sends it and, below, as a page
+   draws it (web/buttons.py). */
 .editor-sheet [data-editor-button] { margin: 24px 0; }
 .editor-sheet [data-editor-button] a { display: inline-block; padding: 10px 20px; border: 2px solid var(--mail-accent); border-radius: 8px; background: var(--mail-accent); color: var(--sheet-paper); line-height: 20px; text-decoration: none; }
+/* .btn .btn-primary .btn-wrap at the Family pages' comfortable size, light. */
+:is(.editor-sheet-page, .editor-sheet-card) [data-editor-button] { margin: var(--s3) 0; }
+:is(.editor-sheet-page, .editor-sheet-card) [data-editor-button] a { min-height: 2.75rem; padding: .5rem 1rem; border: 1px solid var(--page-link); border-radius: 6px; background: var(--page-link); font-weight: 500; line-height: 1.5; text-align: center; }
 /* Placeholders, tinted without any markup in the text; one that does not
    exist has a wavy line as well. */
 ::highlight(editor-placeholder) { background-color: var(--placeholder-bg); color: var(--mail-ink); }
@@ -226,11 +230,12 @@
 @media (max-width: 40rem) {
   /* Under the shell's top bar, which stays in view there. */
   .editor-tools { top: 3.25rem; }
-  .editor-insert { position: static; flex-wrap: wrap; }
+  /* Each tool wraps by itself, so a phone has as few rows as can be. */
+  .editor-group { display: contents; }
+  .editor-history > :first-child { margin-inline-start: auto; }
   .editor-menu { inset-inline: 0; width: auto; }
   .editor-mat { padding: var(--s2); }
   .editor-sheet-email, .editor-sheet-report { padding: 20px 16px; }
-  .editor-group + .editor-group:not(.editor-history) { padding: 0; border: 0; }
   .editor-below { min-height: 2.5rem; }
   .image-dialog { width: calc(100vw - 1rem); max-height: calc(100dvh - 1rem); }
   .image-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); height: 16rem; }

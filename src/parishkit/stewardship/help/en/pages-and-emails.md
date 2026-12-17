@@ -39,7 +39,7 @@ the buttons above it:
   family_name inside double braces.
 
 The green button in an invitation or reminder is a link to that Family's own
-form. You can change its words, but not its style. If it is lost, choose
+form. You can change its words, but not where it goes. If it is lost, choose
 **Placeholder**, then Button to the Family's form. Must include, under the
 text, shows whether an invitation or reminder still has the Family's link and
 code.
@@ -102,8 +102,28 @@ To change or remove a link, select a place in its words, then choose **Link**.
 To make an image a link, choose the image, then Cancel, then **Link**. Its
 description must say where the link goes, since screen readers say it.
 
-The green button and a Family's own link come from **Placeholder**, not from
-Link. The plain-text version writes a link as its words and its address.
+A Family's own link comes from **Placeholder**, not from Link. The plain-text
+version writes a link as its words and its address.
+
+## Add a button {#buttons}
+
+A button stands on a line of its own, in an email or on a page, and leads
+wherever a link can.
+
+1. Select a place in the text, then choose **Button** above it. The button goes
+   after that paragraph, heading or list. If you choose words first, they move
+   onto the button. If you then type other words for it, the text keeps the
+   ones you chose.
+2. Type the **Words on the button**. It helps to say where it goes, such as
+   "Give online".
+3. Choose where it goes, as for a link, then **Add button**.
+
+To change or remove a button, select a place in its words, then choose
+**Button**. Removing it removes its words too.
+
+The green button to a Family's own form comes from **Placeholder**. Every other
+button's address is yours to choose. The plain-text version writes a button as
+its words and its address. Report emails can't hold buttons.
 
 ## Invitations and reminders {#emails}
 

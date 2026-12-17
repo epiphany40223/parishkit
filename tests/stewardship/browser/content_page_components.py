@@ -5,8 +5,8 @@ Rendered from the real templates, so the converted-page checks
 
 - ``HISTORY``: Content history with three entries and none opened;
   ``HISTORY_EMPTY`` a campaign whose saved settings hold no content; and
-  ``HISTORY_EMAIL`` an earlier email opened, its sample with a subject and
-  a long plain-text line, which must wrap at 320 px.
+  ``HISTORY_EMAIL`` an earlier email opened, its sample with a subject, a
+  button and a long plain-text line, which must wrap at 320 px.
 - ``EDITOR_DEFAULT``: the editor with the default text filled in over a
   saved text (Reset to the default text, and its information notice).
 - ``EDITOR_STALE``: a saved email whose text sending already cleans (the
@@ -109,7 +109,11 @@ def components(context, admin):
     ]
     email = {
         "subject": "Please respond",
-        "html": "<p>Hello Sample Family. Please respond by Friday.</p>",
+        # With a button, its words partly a marked sample value (#3357).
+        "html": "<p>Hello Sample Family. Please respond by Friday.</p>"
+        '<p><strong><a href="https://example.org/" rel="noopener noreferrer">Open the '
+        'form of <mark title="The Family\'s own name">Sample Family</mark></a>'
+        "</strong></p>",
         "text": f"Hello Sample Family.\n\n{LONG_LINE}",
     }
     families = {

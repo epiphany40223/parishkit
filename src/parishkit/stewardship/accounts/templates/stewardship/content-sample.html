@@ -1,4 +1,4 @@
-{% load i18n %}{% comment %}
+{% load i18n stewardship %}{% comment %}
   An email or page sample (content_forms.sample_render). A sample drawn with
   mark=True has each value filled in for each Family marked (#3227 D19):
   then a legend says what its marks mean (content-sample-legend.html), above
@@ -9,4 +9,5 @@
   says what the number of Families responded is (#3261): a real count, so it
   is never marked. ``legend=False`` leaves both out, for a page that draws
   them once above several samples (the editor's review).
-{% endcomment %}{% if sample %}{% if sample.marked and legend is not False %}{% include 'stewardship/content-sample-legend.html' with marks=sample.marks email=sample.subject|yesno:"1,1," %}{% endif %}{% if counts_now and legend is not False %}<p class="help content-sample-legend">{% include 'stewardship/content-sample-count.html' %}</p>{% endif %}{% if sample.subject %}<h3 class="content-sample-subject">{% if sample.marked_subject %}{{ sample.marked_subject|safe }}{% else %}{{ sample.subject }}{% endif %}</h3>{% endif %}<div class="content-sample light-card">{{ sample.html|safe }}</div><details><summary>{% translate "Plain-text version" %}</summary><pre>{{ sample.text }}</pre></details>{% else %}<p>{% translate "Empty — no content will be shown in this slot." %}</p>{% endif %}
+  The text's buttons are drawn as the portal's (page_buttons, #3357).
+{% endcomment %}{% if sample %}{% if sample.marked and legend is not False %}{% include 'stewardship/content-sample-legend.html' with marks=sample.marks email=sample.subject|yesno:"1,1," %}{% endif %}{% if counts_now and legend is not False %}<p class="help content-sample-legend">{% include 'stewardship/content-sample-count.html' %}</p>{% endif %}{% if sample.subject %}<h3 class="content-sample-subject">{% if sample.marked_subject %}{{ sample.marked_subject|safe }}{% else %}{{ sample.subject }}{% endif %}</h3>{% endif %}<div class="content-sample light-card">{{ sample.html|page_buttons }}</div><details><summary>{% translate "Plain-text version" %}</summary><pre>{{ sample.text }}</pre></details>{% else %}<p>{% translate "Empty — no content will be shown in this slot." %}</p>{% endif %}

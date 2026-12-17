@@ -13,7 +13,7 @@ the container and on each bare sanitized tag, and a matching <style> block.
 
 Every email, Admin and Family alike, uses the Admin portal's colours and
 shapes from the shared design tokens (:data:`SHARED`, #732). Family mail also
-draws its call to action, a paragraph holding only one bold link, as the
+draws its buttons, each a paragraph holding only one bold link, as the
 shared email button (:func:`web.buttons.email_button`). Every sender says
 whether it sends Family mail, so a new Family-facing sender cannot lose that
 button by default.
@@ -23,7 +23,7 @@ import re
 from dataclasses import dataclass
 from html import escape, unescape
 
-from .web.buttons import email_button
+from .web.buttons import draw_buttons, email_button
 from .web.design_tokens import COLORS, EMAIL_SANS, RADII, hex6, px
 
 FONT = EMAIL_SANS
@@ -111,34 +111,23 @@ IMAGE_STYLE = "max-width:100%;height:auto;border:0;"
 # The mandatory Testing banner that routing prepends to retained Family,
 # receipt and digest mail (and that the database checks), shown as a notice.
 _TEST_BANNER = re.compile(r"\A<h2>TEST</h2><p>([^<]*)</p>")
-# A Family email's call to action: a paragraph holding only one bold link, in
-# the sanitizer's canonical form. The default invitation and reminder mark
-# "Begin your household's renewal" this way. Inline links never match.
-_CALL_TO_ACTION = re.compile(
-    r'<p><strong><a href="(https?://[^"]+)" rel="noopener noreferrer">'
-    r"([^<]+)</a></strong></p>"
-)
 
 
 def _buttons(html):
-    """Draw each call-to-action paragraph as the shared email button.
+    """Draw each button's paragraph (``draw_buttons``) as the email button.
 
     The label and link are the sanitized content's own, unescaped once
     because email_button() escapes them again; nothing else in the body
-    changes. A link email_button() refuses (no host), or one whose label is
-    only spaces (which would draw an empty coloured box), stays a plain link.
+    changes. A link email_button() refuses (no host) stays a plain link.
     """
 
-    def button(match):
-        label = unescape(match[2])
-        if not label.strip():
-            return match[0]
+    def button(label, href):
         try:
-            return email_button(label, unescape(match[1]))
+            return email_button(unescape(label), href)
         except ValueError:
-            return match[0]
+            return None
 
-    return _CALL_TO_ACTION.sub(button, html)
+    return draw_buttons(html, button)
 
 
 def _style_block():
@@ -203,7 +192,7 @@ def email_document(html, *, family, notice=None, width=600):
     leading routed Testing banner (``<h2>TEST</h2><p>…</p>``) becomes that
     notice instead of a large heading. Every email uses the shared design
     tokens (:data:`SHARED`). ``family`` is required: True for Family mail
-    and its readiness and test-send samples, whose call-to-action paragraphs
+    and its readiness and test-send samples, whose buttons' paragraphs
     become the shared email button, and False for Admin mail, which is left
     as compiled. The plain-text alternative is built separately by each
     sender and is not affected.

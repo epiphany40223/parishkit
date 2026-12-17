@@ -331,14 +331,14 @@ def test_words_typed_at_the_button_s_ends_stay_in_it(page, component_origin):
     assert page.locator("[data-editor-button]").count() == 1
 
 
-def test_a_page_s_bold_link_is_an_ordinary_one(page, component_origin):
-    """Only an email sends a bold link as a button; on a page Bold acts on
-    it as on any words."""
+def test_a_page_s_bold_link_is_a_button_too(page, component_origin):
+    """As in an email (#3357), so Bold leaves it alone there as well."""
     editor = open_editor(page, component_origin, BUTTON, kind="page", slot="welcome")
-    assert page.locator("[data-editor-button]").count() == 0
+    assert page.locator("[data-editor-button]").count() == 1
     editor.select("Begin your renewal")
-    editor.press("Bold")
-    assert editor.stored() == BUTTON.replace("<strong>", "").replace("</strong>", "")
+    has_attribute(editor.tool("Bold"), "aria-disabled", "true")
+    editor.keys("b")
+    assert editor.source() == BUTTON
 
 
 def test_part_of_a_bold_link_stays_one_link(page, component_origin):
