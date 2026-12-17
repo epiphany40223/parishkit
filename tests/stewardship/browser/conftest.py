@@ -2525,6 +2525,9 @@ def component_responses():
         ("icons.svg", "image/svg+xml"),
         ("toggletip.css", "text/css"),
         ("toggletip.js", "application/javascript"),
+        # The pinned row actions (#3277), which every Admin page loads.
+        ("pinned-actions.css", "text/css"),
+        ("pinned-actions.js", "application/javascript"),
         # The shared help panel, which an Admin page with a Help control
         # loads (#3196), and the classic bridge imports.
         ("help.css", "text/css"),

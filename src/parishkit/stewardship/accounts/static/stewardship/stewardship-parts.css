@@ -275,7 +275,12 @@ fieldset.schedule-series:has(input[type=radio][aria-invalid="true"]) { border-co
 .cell-blank, .contact-kind, .contact-none { color: var(--text-muted); }
 .contact-line { display: block; }
 .money { white-space: nowrap; }
-@media (max-width: 36rem) { .data-table :is(th, td) { padding-inline: var(--s3); } }
+@media (max-width: 36rem) {
+  .data-table :is(th, td) { padding-inline: var(--s3); }
+  /* Two row actions stay near a third of a 320 px screen's table, so the
+     column can be pinned (UI-R-033, pinned-actions.css). */
+  .data-table .table-actions, .data-table:has(> tbody > tr > .table-actions) > thead > tr > :last-child { padding-inline: var(--s2); }
+}
 
 /* ---- The table navigator and sort headings (table-navigator.html) ------- */
 

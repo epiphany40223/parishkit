@@ -16,7 +16,8 @@
   (data-shell, data-nav-toggle, data-skip-link) on the markup here and in
   admin-shell.html. The "i" toggletip is the family's shared one too
   (parishkit/toggletip.css after the family layer, and toggletip.js;
-  UI-R-005, #2728).
+  UI-R-005, #2728), as are a wide table's pinned row actions
+  (pinned-actions.css and pinned-actions.js; UI-R-033, #3277).
 
   The styles are links, not imports, so they load together. theme.js and
   admin-gate-v1.js run in the head before the first paint: the family's
@@ -77,6 +78,7 @@
   <link rel="stylesheet" href="{% static 'parishkit/shell.css' %}">
   <link rel="stylesheet" href="{% static 'parishkit/nav-groups.css' %}">
   <link rel="stylesheet" href="{% static 'parishkit/toggletip.css' %}">
+  <link rel="stylesheet" href="{% static 'parishkit/pinned-actions.css' %}">
   {% if page_help %}<link rel="stylesheet" href="{% static 'parishkit/help.css' %}">{% endif %}
   <link rel="stylesheet" href="{% static 'stewardship/stewardship-accent.css' %}">
   <link rel="stylesheet" href="{% static 'stewardship/stewardship-admin.css' %}">
@@ -88,6 +90,7 @@
   <script src="{% static 'stewardship/find-family-v1.js' %}" defer></script>
   <script src="{% static 'parishkit/shell.js' %}" defer></script>
   <script src="{% static 'parishkit/toggletip.js' %}" defer></script>
+  <script src="{% static 'parishkit/pinned-actions.js' %}" defer></script>
   {% if page_help %}<script src="{% static 'parishkit/help.js' %}" defer></script>{% endif %}
   {% if parish_branding.favicon %}<link rel="icon" type="image/png" href="{{ parish_branding.favicon }}">{% endif %}
   {% if not admin_chrome and parish_branding.name %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-brand.css' %}">{% endif %}

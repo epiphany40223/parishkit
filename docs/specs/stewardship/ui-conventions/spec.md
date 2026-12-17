@@ -5949,7 +5949,10 @@ inventory on #879 lists.
 
 - **Actions column.** The last column holds each row's actions as small icon
   buttons (`table_actions`), all the same square size: Edit, a link to the
-  item's own page, and Delete. Each has an accessible name and a matching
+  item's own page, and Delete. In a table wider than its box the column
+  stays in view, on classic pages too
+  ([UI-R-033](../../ui-conventions/spec.md#tables)). Each action has an
+  accessible name and a matching
   tooltip that name the row ("Edit Reminder 2", "Delete Reminder 2"). An
   icon's tooltip is one short phrase, never more than one sentence, with
   no full stop, as these are; a selected icon's names its state and what

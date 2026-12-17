@@ -1,0 +1,66 @@
+/*
+ * ParishKit pinned row actions (UI-R-033, #3277).
+ *
+ * Optional: a page loads it after parishkit.css, with pinned-actions.js. The
+ * .table-actions class on a row's last cell is the whole markup. While its
+ * table is wider than its scrolling box, the column of those cells, with its
+ * heading, stays at the box's end edge and the other columns scroll under
+ * it. Only family tokens, no colour or token of its own, and nothing moves
+ * or fades (UI-A-007). Markup: docs/specs/ui-conventions/spec.md, Family
+ * components.
+ */
+
+/* Which tables. A row of at most two icon buttons takes about a third of a
+   320 px screen's table or less. Three on one line, or a button or link in
+   words, would leave too little to read beside them, so a table with such a
+   row scrolls whole, actions included. Counted, not measured: the column is
+   in its place from the first paint, and nothing moves under the pointer
+   (UI-R-011). Below 20rem, where the browser's own text size is large on a
+   small screen, even one button would take too much. Print has no box to
+   stay in. The property is set here and read below, so a product's sheet
+   can take a table back by setting it to static. */
+@media screen and (width >= 20rem) {
+  table:has(> tbody > tr > .table-actions .btn-icon):not(
+    :has(.table-actions :is(a, button):not(.btn-icon)),
+    :has(.table-actions :nth-child(3 of a, button, form))
+  ) {
+    --actions-position: sticky;
+    --actions-edge: "";
+  }
+}
+
+/* The cell and its heading, at the box's end. Sticky only, so no row or
+   column changes size (UI-R-011). */
+.table-actions,
+table:has(> tbody > tr > .table-actions) > thead > tr > :last-child {
+  position: var(--actions-position, static);
+  inset-inline-end: 0;
+  z-index: 1;
+}
+
+/* Each takes the colour behind it (its row's hover, selection or stripe, its
+   heading row's, else the box's), so what scrolls under it never shows
+   through. No weight: a cell with a colour of its own keeps it. */
+:where(table:has(> tbody > tr > .table-actions)),
+:where(table:has(> tbody > tr > .table-actions) > :is(thead, tbody)),
+:where(table:has(> tbody > tr > .table-actions) > :is(thead, tbody) > tr),
+:where(table:has(> tbody > tr > .table-actions) > thead > tr > :last-child),
+:where(.table-actions) { background-color: inherit; }
+
+/* A row that takes focus itself is drawn over the pinned cells of the rows
+   beside it, which would cut its focus ring short at the column. */
+tbody > tr:focus-visible:has(> .table-actions) { position: relative; z-index: 2; }
+
+/* The line that says more columns are under it, only while some are
+   (pinned-actions.js marks the box), and never on a table no longer pinned.
+   Drawn inside the cell, so it takes no room, and as a border, so forced
+   colours keep it. It reaches up over the row's border, to be unbroken, but
+   not down: a pixel below the last row would make the box scroll up and
+   down, and a scrollbar there would move the column (UI-R-011). */
+[data-columns-under] > table > tbody > tr > .table-actions::before,
+[data-columns-under] > table > thead > tr > :last-child::before {
+  content: var(--actions-edge, none);
+  position: absolute; inset-block: -1px 0; inset-inline-start: 0;
+  border-inline-start: 1px solid var(--border-control);
+  pointer-events: none;
+}
