@@ -686,6 +686,10 @@ def test_the_time_budgets_nest():
     job_seconds = jobs["stewardship-postgresql-shard"]["timeout-minutes"] * 60
     worst = qt.worst_case_seconds(ci.PARTITIONS_PER_JOB)
     assert worst < qt.READY_WAIT_SECONDS < ci.SHARD_TIMEOUT < job_seconds
+    # The job's wait for its partitions leaves room for a carrier to split the
+    # baseline before its children start (#3334), and ends before the job.
+    assert ci.BASELINE_COLLECTION_SECONDS + ci.SHARD_TIMEOUT < ci.JOB_WAIT_SECONDS
+    assert job_seconds > ci.JOB_WAIT_SECONDS
     # The template path itself is bounded well inside that.
     assert qt.BUILD_SECONDS < qt.TEMPLATE_SECONDS < worst
 

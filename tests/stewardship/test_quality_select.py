@@ -914,8 +914,8 @@ def test_workflow_selects_only_on_affected_dispatches():
     template-aware selection, --apply, #2844) applies a selection or skips
     coverage; full runs map."""
     jobs = workflow()
-    validate = {step.get("name"): step for step in jobs["validate"]["steps"]}
-    step = validate["Select database tests"]
+    decide = {step.get("name"): step for step in jobs["decide"]["steps"]}
+    step = decide["Select database tests"]
     assert step["if"] == (
         "${{ steps.paths.outputs.postgresql == 'true' && "
         "((github.event_name == 'workflow_dispatch' && inputs.jobs == 'affected') "
@@ -941,10 +941,10 @@ def test_workflow_selects_only_on_affected_dispatches():
     assert '--report "$RUNNER_TEMP/database-shadow"' in step["run"]
     assert step["run"].rstrip().endswith('"$@"')
     # The applied selection's artifact, which the shards download. A "re-run
-    # all jobs" attempt runs validate again; overwrite replaces the earlier
-    # attempt's artifact rather than failing validate on its name (#2844
+    # all jobs" attempt runs decide again; overwrite replaces the earlier
+    # attempt's artifact rather than failing decide on its name (#2844
     # review 1).
-    retain = validate["Retain the database test selection"]
+    retain = decide["Retain the database test selection"]
     assert retain["if"] == "${{ steps.select.outputs.database_selection == 'subset' }}"
     assert retain["with"]["name"] == "stewardship-database-selection"
     assert retain["with"]["overwrite"] is True
@@ -958,7 +958,7 @@ def test_workflow_selects_only_on_affected_dispatches():
     )
     count = combine.split("--count ", 1)[1].split()[0]
     assert f"--count {count} " in step["run"]
-    assert jobs["validate"]["permissions"] == {"contents": "read", "actions": "read"}
+    assert jobs["decide"]["permissions"] == {"contents": "read", "actions": "read"}
     shard = {
         step.get("name"): step for step in jobs["stewardship-postgresql-shard"]["steps"]
     }
@@ -969,10 +969,11 @@ def test_workflow_selects_only_on_affected_dispatches():
     # the coverage evidence and the map like an affected dispatch.
     assert shard["Retain successful partition evidence"]["if"] == (
         "${{ inputs.jobs != 'affected' && "
-        "needs.validate.outputs.database_selection != 'subset' }}"
+        "needs.decide.outputs.database_selection != 'subset' }}"
     )
     gate = jobs["stewardship-postgresql"]["steps"]
-    for later in gate[1:]:
+    # After the gate itself and its comparison of the carriers' splits.
+    for later in gate[3:]:
         assert "inputs.jobs != 'affected'" in later["if"], later
         assert "database_selection != 'subset'" in later["if"], later
     combine = next(step for step in gate if "quality_ci combine" in step.get("run", ""))
@@ -1851,12 +1852,13 @@ def test_budget_caps_each_call_and_logs_when_spent(monkeypatch, capsys):
 
 def test_budget_fits_inside_the_workflow_step():
     """Every per-call kill and the budget log land before GitHub kills the step."""
-    validate = workflow()["validate"]
-    step = next(item for item in validate["steps"] if item.get("id") == "select")
+    decide = workflow()["decide"]
+    step = next(item for item in decide["steps"] if item.get("id") == "select")
     # An affected dispatch's own pure-Python cap (#3023) counts too.
     spent = qs.BUDGET_SECONDS + qs.TOOL_TIMEOUT_SECONDS + qs.IMPORT_BUDGET_SECONDS
     assert step["timeout-minutes"] * 60 > spent
-    assert validate["timeout-minutes"] >= 25 + step["timeout-minutes"]
+    # Beside the checkout, the installation, the fetch of main and the rest.
+    assert decide["timeout-minutes"] >= 10 + step["timeout-minutes"]
 
 
 def test_shadow_budgets_fit_inside_the_workflow_step():
@@ -1865,7 +1867,7 @@ def test_shadow_budgets_fit_inside_the_workflow_step():
     diffs (the map's and the base parent's, #3023), and the template- and
     module-aware caps."""
     step = next(
-        item for item in workflow()["validate"]["steps"] if item.get("id") == "select"
+        item for item in workflow()["decide"]["steps"] if item.get("id") == "select"
     )
     spent = (
         qs.SHADOW_BUDGET_SECONDS
@@ -2777,7 +2779,7 @@ def test_the_carriers_and_the_skipped_jobs_make_the_workflow_matrix():
     and the carriers it keeps are exactly the shard matrix's jobs, so the
     carriers, which run the non-database baseline, are never left out."""
     jobs = workflow()
-    select = {step.get("name"): step for step in jobs["validate"]["steps"]}
+    select = {step.get("name"): step for step in jobs["decide"]["steps"]}
     run = select["Select database tests"]["run"]
     count = int(run.split("--count ", 1)[1].split()[0])
     matrix = jobs["stewardship-postgresql-shard"]["strategy"]["matrix"]["job"]
@@ -3298,12 +3300,13 @@ def outputs_of(path):
 
 def database_gate(outputs):
     """Run the workflow's stewardship-postgresql gate step for a ready pull
-    request whose shard jobs passed, with validate's ``outputs``."""
+    request whose shard jobs passed, with decide's ``outputs``."""
     workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
     step = workflow["jobs"]["stewardship-postgresql"]["steps"][0]
     env = {
         "PATH": os.environ["PATH"],
         "SHARD_RESULT": "success",
+        "DECIDE_RESULT": "success",
         "VALIDATE_RESULT": "success",
         "PATH_RUN": "true",
         "EVENT": "pull_request",
@@ -4149,10 +4152,10 @@ def test_database_shards_record_failed_tests_beside_the_receipt(tmp_path):
 
 
 def test_workflow_keeps_the_shadow_report_and_checks_misses():
-    """validate keeps the report; a failing shard compares its failures."""
+    """decide keeps the report; a failing shard compares its failures."""
     jobs = workflow()
-    validate = {step.get("name"): step for step in jobs["validate"]["steps"]}
-    keep = validate["Retain the shadow database selection"]
+    decide = {step.get("name"): step for step in jobs["decide"]["steps"]}
+    keep = decide["Retain the shadow database selection"]
     assert keep["if"] == "${{ steps.select.outputs.database_shadow != '' }}"
     assert keep["with"]["name"] == "stewardship-database-shadow"
     assert keep["with"]["path"] == "${{ runner.temp }}/database-shadow/"
@@ -4164,7 +4167,7 @@ def test_workflow_keeps_the_shadow_report_and_checks_misses():
         "database_shadow_own_template",
         "database_shadow_own_module",
     ):
-        assert jobs["validate"]["outputs"][name] == (
+        assert jobs["decide"]["outputs"][name] == (
             f"${{{{ steps.select.outputs.{name} }}}}"
         )
     shard = {
@@ -4174,11 +4177,11 @@ def test_workflow_keeps_the_shadow_report_and_checks_misses():
     measure = names.index("Measure isolated database partitions")
     # Any shadow decision's subset is worth comparing (#2844 step 2).
     condition = (
-        "${{ failure() && (needs.validate.outputs.database_shadow == 'subset' || "
-        "needs.validate.outputs.database_shadow_own == 'subset' || "
-        "needs.validate.outputs.database_shadow_template == 'subset' || "
-        "needs.validate.outputs.database_shadow_own_template == 'subset' || "
-        "needs.validate.outputs.database_shadow_own_module == 'subset') }}"
+        "${{ failure() && (needs.decide.outputs.database_shadow == 'subset' || "
+        "needs.decide.outputs.database_shadow_own == 'subset' || "
+        "needs.decide.outputs.database_shadow_template == 'subset' || "
+        "needs.decide.outputs.database_shadow_own_template == 'subset' || "
+        "needs.decide.outputs.database_shadow_own_module == 'subset') }}"
     )
     download = shard["Download the shadow database selection"]
     compare = shard["Compare failures with the shadow selection"]

@@ -16,23 +16,26 @@ ready, nor is one whose title or commit override block Release Please would
 misread (``release_please.problems``, #3241): CI checks that too, but editing
 either starts no run. In that run:
 
-- any job that concluded other than success or skipped is a reason;
+- any job that concluded other than success or skipped is a reason; when
+  validate failed and the run was stopped for it (``STOP``, #3334), the jobs
+  that this cancelled are one reason, after validate's own;
 - the aggregates (``AGGREGATES``) judge their own jobs' skips
   (``AGGREGATED``), so a skipped shard, engine or Sync job is fine when its
   aggregate passed: Stewardship's three, and sync (#2814), which accepts a
-  Sync job's skip only when validate's matching output was ``false`` (a
+  Sync job's skip only when decide's matching output was ``false`` (a
   filter skip), never one caused by a failed or cancelled need; a skipped
   aggregate (push runs only), a missing one (a run from before it existed),
-  or a skipped job this module does not know, is a reason; sync-podman and
-  help-check, which no aggregate gates, may be skipped (``UNGATED``);
+  or a skipped job this module does not know, is a reason; sync-podman,
+  help-check and stop-heavy-jobs, which no aggregate gates, may be skipped
+  (``UNGATED``);
 - the commit message check, commits (#3241), which every pull request run
   has and the branch ruleset requires by name (``PULL_REQUEST_CHECKS``),
   must have passed: its skip, or its absence from a finished run created
   since the check reached main (``COMMITS_CHECK_SINCE``), is a reason; a
   run from before then is not held to it.
 
-validate's outputs are not in the API, so they come from validate's log for
-the report:
+decide's outputs are not in the API, so they come from its log for the
+report (from validate's in a run from before decide, #3334):
 tools/ci/affected.py prints each ``output=true|false`` line it writes, and
 ``quality_browser --plan`` prints ``CI_BROWSER_PLAN EVENT: N job(s) testing
 ENGINES``, as ``tools/ci/sync_browser.py`` prints ``CI_SYNC_BROWSER_PLAN``
@@ -61,7 +64,7 @@ carries it (the label is read only when a run starts). With
 only`` (an empty own-diff selection ran only the carrier shard jobs) or
 ``whole group``. Every run tested the pull request on main as it was
 when the run started (the test merge commit's first parent, from
-checkout's line in validate's log), and branches need not be up to date.
+checkout's line in decide's log), and branches need not be up to date.
 For a run that narrowed (``subset`` or ``carriers only``), where this
 matters most because fewer tests ran, the tool lists, after the
 merge-tree fetch, the source and test files origin/main has changed since
@@ -87,7 +90,12 @@ ALL_ENGINES_LABEL = "ci: all-engines"
 # quality_select.ALL_DATABASE_LABEL: a pull request carrying it runs every
 # database test (#2844).
 ALL_DATABASE_LABEL = "ci: all-database"
-# validate's group outputs, in ci.yml's order.
+# The job whose log holds the run's decisions, and the one that held them
+# before it existed (#3334).
+DECISION_JOBS = ("decide", "validate")
+# Cancels a pull request's run when validate did not pass (#3334).
+STOP = "stop-heavy-jobs"
+# decide's group outputs, in ci.yml's order.
 OUTPUTS = (
     "postgresql",
     "browser",
@@ -117,12 +125,14 @@ AGGREGATED = (
     "sync-image",
 )
 # Jobs no aggregate gates, whose skip is fine, and why it is: sync-podman
-# proves a fact about the runner (#2225), and needs only validate, whose own
+# proves a fact about the runner (#2225), and needs only decide, whose own
 # failure is already a reason, so its only other skip is the filter's; the
-# help check (#3017) skips for a Sync-only change.
+# help check (#3017) skips for a Sync-only change; and nothing has to be
+# stopped (STOP) when validate passed.
 UNGATED = {
     "sync-podman": "not gated; skipped with Sync's jobs",
     "help-check": "not gated; skipped for a Sync-only change",
+    STOP: "runs only when validate did not pass",
 }
 # When the commit message check (#3241) reached main: ci.yml's
 # GRANDFATHER_OPENED_BEFORE, which tests/test_ci_pr_ready.py holds equal and
@@ -168,7 +178,7 @@ APPLIED_JOBS = re.compile(r"^subset: [\d,]+ of [\d,]+ tests, (\d+) jobs\b")
 SHARD = "stewardship-postgresql-shard"
 # Applied decisions that ran fewer than every database test (#2844).
 NARROWED = ("subset:", f"{APPLIED}:")
-# actions/checkout's line for GitHub's test merge commit in validate's log,
+# actions/checkout's line for GitHub's test merge commit in decide's log,
 # "HEAD is now at 3572826 Merge <head sha> into <base sha>": the base is
 # the main commit the run tested the pull request on (#3211).
 CHECKOUT_LINE = re.compile(
@@ -332,7 +342,7 @@ def behind_main_lines(applied, base, main_changes, fetched=True):
     if not fetched:
         return [f"{label}: not checked (the fetch failed; origin/main may be stale)"]
     if base is None:
-        return [f"{label}: not checked (no base in validate's log)"]
+        return [f"{label}: not checked (no base in the run's log)"]
     try:
         files = main_changes(base)
     except (RuntimeError, OSError, ValueError) as error:
@@ -374,8 +384,8 @@ def newest(runs):
     return max(runs, key=lambda run: (run["created_at"], run["id"]), default=None)
 
 
-def validate_outputs(log):
-    """Return validate's group outputs and its browser plan from its log.
+def decision_outputs(log):
+    """Return the group outputs and the browser plan from decide's log.
 
     The plan is ``(job count, engines)``, or None when the log lacks it.
     """
@@ -392,7 +402,7 @@ def validate_outputs(log):
 def report_line(log, pattern=SHADOW_LINE):
     """Return one of a job's report lines from its log, or None.
 
-    ``pattern`` picks the line: one of validate's, the shadow database
+    ``pattern`` picks the line: one of decide's, the shadow database
     selection's (#2844) for the map-commit decision by default,
     ``SHADOW_OWN_LINE`` for the own-diff decision's or another of
     ``SHADOW_LINES``; or the help-check job's (``HELP_LINE``, #3017). The
@@ -470,8 +480,8 @@ def check_shard_jobs(jobs, applied, finished, reasons):
     """Require an applied subset's shard jobs to be exactly those it planned.
 
     The ``stewardship-postgresql`` aggregate checks the jobs left out
-    against validate's outputs; this checks the jobs that ran against
-    validate's log (#2844): an applied subset of J jobs ran shard jobs 1 to
+    against decide's outputs; this checks the jobs that ran against
+    decide's log (#2844): an applied subset of J jobs ran shard jobs 1 to
     J, no more and no fewer. A finished run that differs gets a reason; any
     other decision leaves the aggregate to judge.
     """
@@ -519,10 +529,21 @@ def judge_jobs(jobs, finished, reasons, pending, created):
     ``created`` is the run's creation time (GitHub's UTC form, which
     compares as a string): a pull request check (``PULL_REQUEST_CHECKS``)
     missing from a run created before the check existed is reported, not
-    held against it.
+    held against it. decide and validate come first: their failure explains
+    the rest. Jobs cancelled because the run was stopped for validate
+    (``STOP``) make one reason.
     """
     lines = []
-    for job in sorted(jobs, key=lambda job: natural(job["name"])):
+    results = {job["name"]: job["conclusion"] for job in jobs}
+    # A run from before STOP existed has no such job, as if it was skipped.
+    stopped = (
+        results.get("validate") in ("failure", "cancelled")
+        and results.get(STOP, "skipped") != "skipped"
+    )
+    cancelled = 0
+    for job in sorted(
+        jobs, key=lambda job: (job["name"] not in DECISION_JOBS, natural(job["name"]))
+    ):
         name, base, note = job["name"], job["name"].split(" (")[0], ""
         if job["status"] != "completed":
             state = job["status"]
@@ -531,9 +552,16 @@ def judge_jobs(jobs, finished, reasons, pending, created):
             state = job["conclusion"]
             if state == "skipped":
                 note = skip_note(base, reasons)
+            elif stopped and state == "cancelled" and name != "validate":
+                cancelled += 1
             elif state != "success":
                 reasons.append(f"{name} {state}")
         lines.append(f"  {state:<11} {name}{note}")
+    if cancelled:
+        reasons.append(
+            f"{cancelled} jobs stopped because validate did not pass "
+            '(to retry, use "Re-run failed jobs", not validate alone)'
+        )
     # A finished run lists every job; a running one may not have created all.
     seen = {job["name"].split(" (")[0] for job in jobs}
     for base in (*AGGREGATES, *PULL_REQUEST_CHECKS):
@@ -689,7 +717,7 @@ def judge_run(chosen, runs, fetch, repo, labels, reasons, pending):
 
     Returns its report lines, its ``CI_DATABASE_APPLY`` decision and its
     base commit (``CHECKOUT_LINE``); either of the last two is None when
-    validate's log lacks it.
+    the deciding job's log (``DECISION_JOBS``) lacks it.
     """
     status, conclusion = chosen["status"], chosen["conclusion"]
     finished = status == "completed"
@@ -706,21 +734,22 @@ def judge_run(chosen, runs, fetch, repo, labels, reasons, pending):
     if not finished:
         pending.append(f"run {status}")
     jobs = fetch_jobs(fetch, repo, chosen["id"])
-    validate = next((j for j in jobs if j["name"] == "validate"), None)
+    named = {j["name"]: j for j in jobs}
+    decision = next((named[name] for name in DECISION_JOBS if name in named), None)
     outputs, plan, shadows = {}, None, [None] * len(SHADOW_LINES)
     applied = base = sync_plan = None
-    if validate and validate["status"] == "completed":
+    if decision and decision["status"] == "completed":
         try:
-            log = fetch(f"repos/{repo}/actions/jobs/{validate['id']}/logs")
-            outputs, plan = validate_outputs(log)
+            log = fetch(f"repos/{repo}/actions/jobs/{decision['id']}/logs")
+            outputs, plan = decision_outputs(log)
             shadows = [report_line(log, pattern) for pattern, _ in SHADOW_LINES]
             sync_plan = report_line(log, SYNC_PLAN_LINE)
             applied = report_line(log, APPLY_LINE)
             base = report_line(log, CHECKOUT_LINE)
         except RuntimeError as error:
-            lines.append(f"  validate log unavailable: {error}")
+            lines.append(f"  {decision['name']} log unavailable: {error}")
     # The help-check job's line (#3017), once that job has run.
-    help_job = next((j for j in jobs if j["name"] == "help-check"), None)
+    help_job = named.get("help-check")
     help_check = None
     if help_job and help_job["conclusion"] in ("success", "failure"):
         try:
@@ -729,7 +758,7 @@ def judge_run(chosen, runs, fetch, repo, labels, reasons, pending):
         except RuntimeError as error:
             lines.append(f"  help-check log unavailable: {error}")
     shown = " ".join(f"{name}={outputs.get(name, '?')}" for name in OUTPUTS)
-    lines.append(f"validate outputs: {shown}")
+    lines.append(f"decision outputs: {shown}")
     lines.append(engines_line(jobs, outputs, plan, labels))
     lines.append(sync_engines_line(jobs, outputs, sync_plan))
     lines += database_lines(shadows, applied)

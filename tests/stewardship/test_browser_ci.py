@@ -530,21 +530,21 @@ def test_browser_workflow_contract():
     """Parallel jobs preserve all engines and the always-running protected gate."""
     jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
     job = jobs["stewardship-browser-engine"]
-    # Exactly validate's plan: BROWSER_JOBS or BROWSER_PR_JOBS, whose
+    # Exactly decide's plan: BROWSER_JOBS or BROWSER_PR_JOBS, whose
     # coverage the test above proves (#2788).
     assert job["strategy"] == {
         "fail-fast": False,
-        "matrix": {"runs": "${{ fromJSON(needs.validate.outputs.browser_jobs) }}"},
+        "matrix": {"runs": "${{ fromJSON(needs.decide.outputs.browser_jobs) }}"},
     }
-    assert job["needs"] == "validate"
-    validate = jobs["validate"]
-    assert validate["outputs"]["browser_jobs"] == (
+    assert job["needs"] == "decide"
+    decide = jobs["decide"]
+    assert decide["outputs"]["browser_jobs"] == (
         "${{ steps.browser.outputs.browser_jobs }}"
     )
-    assert validate["outputs"]["browser_engines"] == (
+    assert decide["outputs"]["browser_engines"] == (
         "${{ steps.browser.outputs.browser_engines }}"
     )
-    (plan,) = [step for step in validate["steps"] if step.get("id") == "browser"]
+    (plan,) = [step for step in decide["steps"] if step.get("id") == "browser"]
     # Unconditional: every run, a dispatch above all, gets a plan to check.
     assert "if" not in plan
     assert plan["env"] == {
@@ -580,13 +580,14 @@ def test_browser_workflow_contract():
     assert upload["uses"].startswith("actions/upload-artifact@")
     assert upload["with"]["path"] == "${{ runner.temp }}/browser-progress/"
     gate = jobs["stewardship-browser"]
-    assert gate["needs"] == ["validate", "stewardship-browser-engine"]
+    assert gate["needs"] == ["decide", "validate", "stewardship-browser-engine"]
     assert gate["if"] == "${{ always() && github.event_name != 'push' }}"
     assert len(gate["steps"]) == 2
     assert gate["steps"][0]["env"] == {
         "BROWSER_RESULT": "${{ needs.stewardship-browser-engine.result }}",
+        "DECIDE_RESULT": "${{ needs.decide.result }}",
         "VALIDATE_RESULT": "${{ needs.validate.result }}",
-        "PATH_RUN": "${{ needs.validate.outputs.browser }}",
+        "PATH_RUN": "${{ needs.decide.outputs.browser }}",
         "EVENT": "${{ github.event_name }}",
         "DRAFT": "${{ github.event.pull_request.draft }}",
         "JOBS": "${{ inputs.jobs }}",
@@ -683,7 +684,7 @@ def test_browser_gate_requires_every_engine_outside_a_pull_request():
     ]["steps"][1]
     assert step["env"] == {
         "EVENT": "${{ github.event_name }}",
-        "ENGINES": "${{ needs.validate.outputs.browser_engines }}",
+        "ENGINES": "${{ needs.decide.outputs.browser_engines }}",
     }
     # Runs whenever the first step passed; nothing may let it be bypassed.
     assert not {"if", "continue-on-error"} & set(step)
@@ -700,7 +701,11 @@ def test_browser_gate_requires_every_engine_outside_a_pull_request():
                 timeout=30,
             )
             passes = event == "pull_request" or engines == full
-            assert (completed.returncode == 0) is passes, (event, engines)
+            # An empty plan is a fault in decide, in a pull request too.
+            assert (completed.returncode == 0) is (passes and engines != ""), (
+                event,
+                engines,
+            )
             if event == "pull_request" and engines != full:
                 assert ALL_ENGINES_LABEL in completed.stdout
 
@@ -804,9 +809,13 @@ def test_ci_cancels_only_superseded_pr_heads():
     }
     assert not [name for name, job in workflow["jobs"].items() if "concurrency" in job]
     # On a push, only main-tree-evidence runs: the browser engines need
-    # validate, which a push skips, and the gate skips a push itself.
-    assert workflow["jobs"]["validate"]["if"] == "${{ github.event_name != 'push' }}"
-    assert workflow["jobs"]["stewardship-browser-engine"]["needs"] == "validate"
+    # decide, which a push skips, and the gate skips a push itself, as does
+    # validate, whose `if` is judged whatever became of decide (#3334).
+    assert workflow["jobs"]["decide"]["if"] == "${{ github.event_name != 'push' }}"
+    assert workflow["jobs"]["validate"]["if"] == (
+        "${{ !cancelled() && github.event_name != 'push' }}"
+    )
+    assert workflow["jobs"]["stewardship-browser-engine"]["needs"] == "decide"
 
 
 def test_a_ready_conversion_runs_as_any_ready_pull_request():

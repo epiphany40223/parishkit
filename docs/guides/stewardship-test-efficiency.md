@@ -40,8 +40,8 @@ A full run costs about 280 runner minutes, most of it in the PostgreSQL shards
 (see [#158](https://github.com/epiphany40223/parishkit/issues/158) and
 [#626](https://github.com/epiphany40223/parishkit/issues/626)). A ready PR, or
 a dispatch that explicitly asks for affected jobs, therefore skips each heavy
-job group that none of its changed paths can affect. The `validate` job's
-"Classify changed paths" step (`parishkit.stewardship.quality_paths`) maps
+job group that none of its changed paths can affect. The `decide` job's
+([Deciding first](#deciding-first)) "Classify changed paths" step (`parishkit.stewardship.quality_paths`) maps
 every changed path to the groups it needs and exports one `true`/`false`
 output per group:
 
@@ -184,7 +184,7 @@ module cannot be parsed, the closure is unknown, the module and name are
 logged, and every top-level test module runs `postgresql`. A name shaped
 like a test module (`test_*`, `*_test`, `conftest`) never counts as a
 library's. So the classifier must run where the database tests'
-dependencies are installed, as `validate` does; elsewhere it errs toward
+dependencies are installed, as `decide` does; elsewhere it errs toward
 running.
 
 An empty or failed diff, a git query past its one-minute limit (logged), a
@@ -208,9 +208,61 @@ December 2026, past `validate`'s 35-minute limit (#2860). That step cannot use
 `--require-no-skips`: on the host, the browser, container and other
 environment-gated tests skip by design.
 
+### Deciding first
+
+Every heavy job once waited for all of `validate`, a median of 9.8 minutes,
+though what it needs from it, the decision of what to run, is ready after 1.2
+([#3334](https://github.com/epiphany40223/parishkit/issues/3334); 48 green
+pull request runs of 2026-12-15 and 16). So the decision is a job of its own:
+
+| Job | Needs | Does |
+| --- | --- | --- |
+| `decide` | nothing | classifies the changed paths, plans both products' browser jobs, selects the database tests and keeps the selection's artifacts |
+| heavy jobs and `help-check` | `decide` | as its outputs say |
+| `validate` | `decide` | lint, contracts and, when the shards skip, the non-database suite |
+| `stop-heavy-jobs` | `decide`, `validate` | in a pull request whose `validate` did not pass, cancels the run |
+| aggregate gates | `decide`, `validate` and their own jobs | fail unless all of them passed or were skipped on purpose |
+
+- **Keep `decide` short.** Whatever is added to it delays every job. It runs
+  no test and no lint.
+- **A heavy job's success says nothing of `validate`'s.** Every gate therefore
+  checks both `decide` and `validate` first, and refuses a decision that is
+  neither `true` nor `false`, even when every job ran and passed.
+- **`validate` is still the required check; `decide` is not one.** When
+  `decide` fails, no heavy job starts, every gate fails, and so does
+  `validate`, in its first step: skipped, it would count as passed. A new run
+  of a head that is already green shows the earlier run's checks, and may be
+  mergeable on them, until `decide` ends and `validate` is queued.
+- **One decision.** `validate` reads `decide`'s outputs instead of classifying
+  again. Two decisions could differ, and each could leave the non-database
+  suite to the other.
+- **A failed `validate` stops a pull request's run.** It failed in 6 of 185
+  pull request runs of 2026-12-13 to 17, after 8 to 13 minutes. The heavy jobs
+  take about 320 runner minutes in all and have used about half of them by
+  then. The cancel is the ordinary one, so the gates (`always()` jobs) still
+  run and fail, naming `validate`; `validate` has ended, so it stays failed. A
+  pull request from a fork has a read-only token: its jobs go on, and its
+  gates fail just the same. A dispatched run is never stopped, because it may
+  be release evidence. To retry a stopped run, use "Re-run failed jobs", which
+  includes the cancelled ones; re-running `validate` alone leaves them
+  cancelled, and the gates fail again.
+- **Runners.** `validate` is now queued with the heavy jobs, where it was
+  alone. It is listed first, but GitHub promises no order: with the 20
+  runners busy it can wait for one like any other job.
+- **The carriers make the baseline split themselves**, because `validate`'s
+  comes too late; see [PostgreSQL partition
+  packing](#postgresql-partition-packing). Whenever the shards ran, the
+  `stewardship-postgresql` gate requires both carriers' splits to be there and
+  to be the same: each carrier runs only its own parts, so two splits that
+  differ could leave a test file in neither, with every shard green. Only
+  `combine` would notice, and a narrowed run skips it.
+
+`tests/stewardship/test_ci_events.py` follows a whole run for each kind of
+event: it judges every job's `if` and runs every gate's script.
+
 ### Products: Stewardship and Sync
 
-`validate` runs the classifier through `tools/ci/affected.py` (#2207), which
+`decide` runs the classifier through `tools/ci/affected.py` (#2207), which
 wraps `quality_paths` for the two products. Each path is `stewardship`,
 `sync`, `shared` (`src/parishkit` outside both packages, and the top-level
 `tests/*.py`) or `infrastructure` (everything else). Stewardship's groups come
@@ -279,11 +331,11 @@ rest:
 These narrowings live in `decide_paths` alone: the path kinds and
 `affects()`, which release evidence reads, are unchanged.
 
-`sync-tests` is a job of its own, after `validate`, because every
-Stewardship heavy job needs `validate`: a failing Sync test inside it would
-skip them all. So a Sync-only change runs `validate`'s checkout,
-installation and lint, then Sync's jobs and their aggregate, `sync`, and
-nothing else. `sync-browser-engine` (#2458, #2490) runs
+`sync-tests` is a job of its own, beside `validate`, because every gate of
+Stewardship's needs `validate`: a failing Sync test inside it would fail them
+all. So a Sync-only change runs `decide`, then `validate`'s lint beside
+Sync's jobs, then their aggregate, `sync`, and no Stewardship job but the
+gates. `sync-browser-engine` (#2458, #2490) runs
 Sync's Playwright and axe tests, `tests/sync/browser`, once per engine
 (WebKit and Firefox in three shards, Chromium in two; each shard is its own
 job and pytest process, and WebKit's start first) in Stewardship's pinned
@@ -304,8 +356,8 @@ names the test that was running. A failed shard keeps its JUnit results as
 an artifact: they cover the tests that ended, not the one that hung, and a
 shard that had to be killed leaves none.
 `sync-browser` gives the shards one check name, as `stewardship-browser`
-does for Stewardship's: it passes only when `validate` and every planned
-shard passed. Unlike `stewardship-browser` it has no "skipped on
+does for Stewardship's: it passes only when `decide`, `validate` and every
+planned shard passed. Unlike `stewardship-browser` it has no "skipped on
 purpose" pass:
 when no Sync path changed it is skipped too, because Sync evidence reads
 its success, in a dispatched full run, as "every engine ran"; `sync` judges
@@ -332,12 +384,12 @@ every browser job the pull request runs, of either product, so a shared UI
 change needs one label. Add it and push; a run reads it when it starts, and
 it never makes a browser job run that the changed paths do not call for.
 
-`validate` plans the jobs with `tools/ci/sync_browser.py`, which writes
+`decide` plans the jobs with `tools/ci/sync_browser.py`, which writes
 `sync_browser_jobs` (the matrix of `sync-browser-engine`) and
 `sync_browser_engines`. The second step of `sync-browser` fails any run but a
-pull request's whose plan lacks an engine, so a dispatch's success always
-means every engine passed, and release evidence counts dispatched full runs
-only.
+pull request's whose plan lacks an engine, and any run whose plan is empty,
+so a dispatch's success always means every engine passed, and release
+evidence counts dispatched full runs only.
 
 #### Why skipping the other product is safe
 
@@ -408,7 +460,7 @@ allowed: it runs every Stewardship job and is a full Stewardship run (its
 the import-boundary test), and the Stewardship gates accept their jobs'
 skip as intentional, saying the run is no Stewardship evidence. It does so
 on `main` only: a Sync-only dispatch skips every Stewardship job whatever
-the branch changes, so on any other ref `validate` refuses it at once, and
+the branch changes, so on any other ref `decide` refuses it at once, and
 the gates would refuse the skip too, so no branch can show green
 Stewardship checks without running them. A dispatched run is named `CI (jobs: all)` or
 `CI (jobs: affected)` for every product, and `CI (stewardship: all)` or
@@ -434,7 +486,7 @@ coverage instead (`parishkit.stewardship.quality_select`):
   (`--cov-context=test`). The PostgreSQL gate turns them into a map from each
   `src/` file to the database tests that execute it and keeps it as the
   `stewardship-test-map` artifact.
-- The `validate` job's "Select database tests" step takes the map from the
+- The `decide` job's "Select database tests" step takes the map from the
   newest successful full Stewardship run (`CI (jobs: all)` or
   `CI (stewardship: all)`) of `main`, a `train/*` branch or a release tag,
   fetches that run's commit and diffs it against the dispatched head. The
@@ -693,11 +745,11 @@ by shared test code ...`); some name it later in their text, but never
 after another file (`cannot trace which test modules import
 tests/stewardship/test_z.py`), so a report or a replay can tell which change ran the whole
 group. Doubts about the whole diff, such as a rule's spent budget or
-error, name no path. Because the step runs in `validate`
-before any shard can start, a shadow run's gh and git calls share a
+error, name no path. Because the step runs in `decide`
+before any heavy job can start, a shadow run's gh and git calls share a
 two-minute budget (`SHADOW_BUDGET_SECONDS`) rather than six; a spent budget
 reports `all: shadow skipped: ...`, and a failed artifact upload never fails
-`validate`.
+`decide`.
 
 The selector also makes a second, own-diff decision from the same map,
 under the same rules, but from the pull request's own changes alone (#2844
@@ -708,7 +760,7 @@ the first 18 shadow decisions were forced that way. The own diff is the test
 merge commit against its first parent, the base branch head it was merged
 onto. That lists exactly the paths the pull request's merge base to head
 lists, less any path `main` already changed the same way, is inside
-`validate`'s two-commit checkout, and is the diff that decided the
+`decide`'s two-commit checkout, and is the diff that decided the
 `postgresql` group runs at all. A mapped file's change is judged against
 the base parent's version, so a module-level change `main` made since the
 map is not taken for the pull request's. The step logs it as a
@@ -1068,7 +1120,8 @@ request:
 - the checks that every partition reported, from an unchanged source
   tree, and that every database test was accounted for;
 - the check that the baseline split's parts cover the whole non-database
-  baseline (`verify_baseline_split`).
+  baseline (`verify_baseline_split`); the gate still requires that both
+  carriers made the same split ([Deciding first](#deciding-first)).
 
 The next full run of `main` (the nightly run or a train's) makes all three
 again. A pull request that, say, deletes the only tests of some code and
@@ -1088,9 +1141,9 @@ The step writes the selection file, then its outputs, then the job
 summary, so a failure after the outputs still leaves a consistent
 decision.
 
-"Re-run failed jobs" reuses validate, its outputs and its artifact, so the
+"Re-run failed jobs" reuses `decide`, its outputs and its artifact, so the
 matrix and the gate agree with the first attempt. "Re-run all jobs" runs
-validate again, which may decide again with a newer map; its upload uses
+`decide` again, which may decide again with a newer map; its upload uses
 `overwrite: true`, so it replaces the earlier attempt's artifact instead
 of failing on the name, and the shards read the new decision.
 
@@ -1115,9 +1168,9 @@ fault and fails the gate: a carrier (job 1 or 2), another set of jobs, a
 float, a string, an extra or repeated key, or text that is not JSON. When
 the matrix passes, the gate says that only the carriers ran and that the
 run is pull-request evidence, never release evidence. A
-`database_skip_jobs` output in any other run fails the gate. When validate
-itself failed, the gate says that the preflight failed rather than blaming
-the left-out jobs. Release evidence is unchanged: it needs a dispatched
+`database_skip_jobs` output in any other run fails the gate. When `decide` or
+`validate` itself failed, the gate says that the preflight failed rather
+than blaming the left-out jobs. Release evidence is unchanged: it needs a dispatched
 `CI (jobs: all)` (or `CI (stewardship: all)`) run, which never selects, and
 `quality_ci combine` refuses selected evidence. The other own-diff
 decisions, the map-commit ones and the module-aware one stay shadow-only
@@ -1377,7 +1430,7 @@ another product's own passed and the product's own aggregate jobs
 (`REQUIRED_JOBS`: `validate` plus `sync-tests`, `sync-browser`,
 `sync-image`, `sync-process` and `sync`, or Stewardship's three gates) ran and
 passed: a red Sync job does not cost Stewardship its evidence, while a red
-shared job (`validate`)
+shared job (`decide` or `validate`)
 fails both, and a run whose product jobs never ran is no evidence for that
 product. Which product owns each job is an explicit table, `CI_JOBS`, pinned
 to `ci.yml`'s jobs; a job it does not list counts as shared, so a new job's
@@ -1637,15 +1690,18 @@ next push check (a docs-only merge, say) fail, and the release gate refuse.
 ### Protected gates
 
 The protected gates (`stewardship-postgresql`, `stewardship-browser`,
-`stewardship-compose`) pass when each of their jobs succeeded or was skipped
-on purpose: successful preflight, a ready (non-draft) `pull_request`, an
+`stewardship-compose`) pass only when the preflight did, that is both
+`decide` and `validate` ([Deciding first](#deciding-first)), when `decide`
+said `true` or `false` for their jobs, and when each of those jobs succeeded
+or was skipped on purpose: a ready (non-draft) `pull_request`, an
 `affected` dispatch or a `product=sync` dispatch of `main` (#2208), that
 job's group classified `false`, and the job `skipped`.
 `stewardship-compose` judges compose-core and the operational scenarios
 separately, so a template change can run one and skip the other.
 `stewardship-browser` also fails any run but a pull request's whose browser
-plan lacks an engine (#2788), so a dispatch's browser success always means
-every engine passed. `stewardship-postgresql` accepts shard jobs left out of
+plan lacks an engine (#2788), and any run whose plan is empty, so a
+dispatch's browser success always means every engine passed.
+`stewardship-postgresql` accepts shard jobs left out of
 the matrix only in a ready pull request that applied its empty own-diff
 selection
 ([Applied empty own-diff selection](#applied-empty-own-diff-selection)), and
@@ -1723,12 +1779,16 @@ a title or a description after that job passed starts no run. It
 flags a missing run on the current head, a draft, a base other than `main`, a
 cancelled or pending run, any job that did not succeed or skip, and a
 `git merge-tree` conflict with `origin/main`. `--no-merge-tree` skips that
-check and its `git fetch`. It reads `validate`'s outputs from that job's log,
+check and its `git fetch`. It reads `decide`'s outputs from that job's log
+(`validate`'s, in a run from before `decide`),
 where `tools/ci/affected.py` and the browser plan print them, for the
 report only: the aggregates, Stewardship's three and `sync` (#2814), judge
 their own jobs' skips, and a run without one of them (such as a run from
 before `sync` existed) is not ready; `sync-podman`, which no aggregate
-gates, may skip with Sync's jobs, and `help-check` for a Sync-only change.
+gates, may skip with Sync's jobs, `help-check` for a Sync-only change, and
+`stop-heavy-jobs` whenever `validate` passed. In a run stopped because
+`validate` failed, `validate` is named first and the cancelled jobs are
+counted in one reason.
 The commit message check, `commits`, must pass: its skip, or its absence
 from a finished run created since the check reached `main`
 (`COMMITS_CHECK_SINCE`), is a reason too. An older run, whose workflow had
@@ -1740,7 +1800,7 @@ and the
 [shadow database selection](#shadow-selection-on-pull-requests) lines (from
 the map's commit and from the pull request's own diff, each also with the
 template rule, and the own diff with the module rule), which never change
-the verdict. It also prints validate's `CI_DATABASE_APPLY` line as
+the verdict. It also prints `decide`'s `CI_DATABASE_APPLY` line as
 `database shard jobs: ...`: `subset: N of M tests, J jobs` or `all: reason`
 ([Applied own-diff selection](#applied-own-diff-selection)). For a subset
 it leaves out the own-diff template-aware shadow line, which applied, says
@@ -2037,12 +2097,13 @@ files:
   their tests' baseline hints. On the suite of December 2026 (1,614 files)
   the six parts' estimates came out equal; the heaviest file was about a
   fifth of a part.
-- CI's validate job collects the baseline once, beside its contract tests,
-  and `quality_ci baseline-split` writes each part's files and the count and
-  digest of the tests they hold, bound to the tree digest. Every shard job
-  downloads it (artifact `stewardship-baseline-split`), and `quality_ci job`
-  hands it to the carriers. A carrier given none, such as a local
-  `quality_ci shard`, collects the baseline once itself first.
+- `quality_ci baseline-split` collects the baseline once and writes each
+  part's files and the count and digest of the tests they hold, bound to the
+  tree digest. CI's validate job runs it beside its contract tests, for its
+  own parts when the shards skip. The carriers start beside validate since
+  [#3334](https://github.com/epiphany40223/parishkit/issues/3334), so each
+  makes its own split before its tests start: 73 to 112 s in validate's logs
+  of 2026-12-16 and 17. Until then they downloaded validate's.
 - A part (`--ci-baseline-split`) does not collect the other parts' test
   files, and runs only if it collected exactly the tests the split expects
   of it. Directories, `conftest.py` and support modules load as before, so
@@ -2069,9 +2130,7 @@ time. With bytecode already compiled it was 15 s against 2.7 to 8.5 s.
 Scaled to the 275 s the parts of one carrier took to collect in CI run
 47571919565, the heaviest part should collect in about 115 s and the others
 in about 85 s: about 2.5 to 3 minutes off each part's run, and about two
-thirds of the CPU the carriers spent collecting. validate's one extra
-collection runs on its own CPU beside its contract tests (about 113 s), so
-it should add little to validate. If one file grows to a large share of a
+thirds of the CPU the carriers spent collecting. If one file grows to a large share of a
 part, split the file; dealing a file's nodes to several parts would bring
 back its collection in each.
 

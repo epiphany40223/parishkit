@@ -98,16 +98,17 @@ def test_ci_explicitly_requires_postgresql_verification():
     assert count == 29 and indexes == list(range(1, count + 1))
     assert f"parishkit.stewardship.quality_ci combine --count {count} " in commands
     assert shards["strategy"]["fail-fast"] is False
-    # A push to main skips validate, so no shard runs there; main's tree is
+    # A push to main skips decide, so no shard runs there; main's tree is
     # covered by a full run's evidence instead (main-tree-evidence, #158).
-    assert shards["needs"] == "validate"
-    assert workflow["jobs"]["validate"]["if"] == "${{ github.event_name != 'push' }}"
-    assert gate["needs"] == ["validate", "stewardship-postgresql-shard"]
+    assert shards["needs"] == "decide"
+    assert workflow["jobs"]["decide"]["if"] == "${{ github.event_name != 'push' }}"
+    assert gate["needs"] == ["decide", "validate", "stewardship-postgresql-shard"]
     assert gate["if"] == "${{ always() && github.event_name != 'push' }}"
     assert gate["steps"][0]["env"] == {
         "SHARD_RESULT": "${{ needs.stewardship-postgresql-shard.result }}",
+        "DECIDE_RESULT": "${{ needs.decide.result }}",
         "VALIDATE_RESULT": "${{ needs.validate.result }}",
-        "PATH_RUN": "${{ needs.validate.outputs.postgresql }}",
+        "PATH_RUN": "${{ needs.decide.outputs.postgresql }}",
         "EVENT": "${{ github.event_name }}",
         "DRAFT": "${{ github.event.pull_request.draft }}",
         "JOBS": "${{ inputs.jobs }}",
@@ -116,16 +117,16 @@ def test_ci_explicitly_requires_postgresql_verification():
         # Shard jobs a ready pull request's applied selection left out
         # (#2844), which only that selection may do, and only exactly those
         # its partition count does not need.
-        "SKIP_JOBS": "${{ needs.validate.outputs.database_skip_jobs }}",
-        "SELECTION": "${{ needs.validate.outputs.database_selection }}",
-        "COUNT": "${{ needs.validate.outputs.database_count }}",
+        "SKIP_JOBS": "${{ needs.decide.outputs.database_skip_jobs }}",
+        "SELECTION": "${{ needs.decide.outputs.database_selection }}",
+        "COUNT": "${{ needs.decide.outputs.database_count }}",
     }
     # The behavioral gate test also executes failure/cancelled/skipped results;
     # explanatory output is not part of the protection contract.
     assert gate["steps"][0]["run"].strip().endswith('test "$SHARD_RESULT" = success')
-    # The job limit covers setup, one partition deadline and the upload.
-    assert shards["timeout-minutes"] == 40
-    assert shards["timeout-minutes"] >= quality_ci.SHARD_TIMEOUT // 60 + 5
+    # The job limit covers setup, the wait for its partitions and the upload.
+    assert shards["timeout-minutes"] == 45
+    assert shards["timeout-minutes"] >= quality_ci.JOB_WAIT_SECONDS // 60 + 5
     assert gate["timeout-minutes"] == 10
     # The full count, unless a pull request's applied selection planned
     # fewer partitions (#2844), which its shard jobs then run.
@@ -135,13 +136,13 @@ def test_ci_explicitly_requires_postgresql_verification():
         if "quality_ci job --index ${{ matrix.job }} " in step.get("run", "")
     )
     assert measure["env"]["COUNT"] == (
-        "${{ needs.validate.outputs.database_count || '" + str(count) + "' }}"
+        "${{ needs.decide.outputs.database_count || '" + str(count) + "' }}"
     )
     assert '--count "$COUNT" ' in measure["run"]
     download = next(
         step
         for step in gate["steps"]
-        if step.get("uses", "").startswith("actions/download-artifact@")
+        if step.get("with", {}).get("pattern") == "stewardship-coverage-*"
     )
     # Each job's artifact holds partition-N directories; the combiner needs
     # them merged side by side, not nested under per-artifact directories.
@@ -171,8 +172,8 @@ def test_ci_does_not_duplicate_the_coverage_baseline_in_lint_job():
     ]
     replacement = [step for step in steps if "postgresql" in step.get("if", "")]
     assert [step["if"] for step in replacement] == [
-        "${{ steps.paths.outputs.postgresql == 'false' && "
-        "steps.paths.outputs.stewardship != 'false' }}"
+        "${{ needs.decide.outputs.postgresql == 'false' && "
+        "needs.decide.outputs.stewardship != 'false' }}"
     ]
     assert replacement[0]["run"].startswith(
         "python -m parishkit.stewardship.quality_ci baseline "
@@ -307,6 +308,7 @@ def test_compose_matrix_and_required_gate_cover_all_scenarios():
     assert actual == expected, collected.stdout + collected.stderr
     gate = jobs["stewardship-compose"]
     assert gate["needs"] == [
+        "decide",
         "validate",
         "stewardship-compose-core",
         "stewardship-operational",
@@ -317,9 +319,10 @@ def test_compose_matrix_and_required_gate_cover_all_scenarios():
     assert step["env"] == {
         "CORE_RESULT": "${{ needs.stewardship-compose-core.result }}",
         "OPERATIONAL_RESULT": "${{ needs.stewardship-operational.result }}",
+        "DECIDE_RESULT": "${{ needs.decide.result }}",
         "VALIDATE_RESULT": "${{ needs.validate.result }}",
-        "CORE_RUN": "${{ needs.validate.outputs.compose }}",
-        "OPERATIONAL_RUN": "${{ needs.validate.outputs.operational }}",
+        "CORE_RUN": "${{ needs.decide.outputs.compose }}",
+        "OPERATIONAL_RUN": "${{ needs.decide.outputs.operational }}",
         "EVENT": "${{ github.event_name }}",
         "DRAFT": "${{ github.event.pull_request.draft }}",
         "JOBS": "${{ inputs.jobs }}",
@@ -475,7 +478,7 @@ def test_ci_browser_and_isolation_cannot_pass_by_skipping(path, flag):
     workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
     wrapped = path == "tests/stewardship/browser"
     needle = "parishkit.stewardship.quality_browser" if wrapped else f"pytest {path}"
-    # validate's "quality_browser --plan" step only chooses the browser jobs
+    # decide's "quality_browser --plan" step only chooses the browser jobs
     # (#2788); it runs no test.
     steps = [
         step

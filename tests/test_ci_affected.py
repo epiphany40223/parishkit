@@ -1115,9 +1115,11 @@ def validate_steps():
     return {step.get("name"): step for step in workflow_jobs()["validate"]["steps"]}
 
 
-def test_validate_classifies_with_the_per_product_wrapper():
-    """CI's job selection comes from this classifier, run from the checkout."""
-    classify = validate_steps()["Classify changed paths"]
+def test_decide_classifies_with_the_per_product_wrapper():
+    """CI's job selection comes from this classifier, run from the checkout
+    in a job of its own (#3334)."""
+    steps = {step["name"]: step for step in workflow_jobs()["decide"]["steps"]}
+    classify = steps["Classify changed paths"]
     assert classify["id"] == "paths"
     assert classify["run"] == (
         'python tools/ci/affected.py --event "$EVENT" --jobs "$JOBS" '
@@ -1166,7 +1168,7 @@ def test_a_sync_dispatch_off_main_is_refused(tmp_path, monkeypatch, capsys, ref,
     """A Sync-only dispatch is for main only (#2208, #2787).
 
     On a branch it would skip every Stewardship job whatever the branch
-    changes, so validate fails at once and nothing reads as green.
+    changes, so decide fails at once and nothing reads as green.
     """
     monkeypatch.chdir(ROOT)
     output = tmp_path / "github-output"
@@ -1185,21 +1187,21 @@ def test_a_sync_dispatch_off_main_is_refused(tmp_path, monkeypatch, capsys, ref,
 
 
 def test_sync_tests_are_their_own_job_outside_validate():
-    """A Sync failure must never skip Stewardship's jobs.
+    """A Sync failure must never fail Stewardship's gates.
 
-    Every Stewardship heavy job needs validate, so Sync's tests run in a
-    job of their own that follows validate's ``sync`` output. Only Sync's
+    Every gate needs validate, so Sync's tests run in a
+    job of their own that follows decide's ``sync`` output. Only Sync's
     aggregate, sync (#2814), needs it.
     """
     jobs = workflow_jobs()
-    assert jobs["validate"]["outputs"]["sync"] == "${{ steps.paths.outputs.sync }}"
+    assert jobs["decide"]["outputs"]["sync"] == "${{ steps.paths.outputs.sync }}"
     assert not any(
         "parishkit.sync" in step.get("run", "") for step in validate_steps().values()
     )
     sync = jobs["sync-tests"]
-    assert sync["needs"] == "validate"
+    assert sync["needs"] == "decide"
     assert sync["if"] == (
-        "${{ github.event_name != 'push' && needs.validate.outputs.sync != 'false' }}"
+        "${{ github.event_name != 'push' && needs.decide.outputs.sync != 'false' }}"
     )
     # The same checkout and installation as validate.
     validate = validate_steps()
@@ -1235,7 +1237,7 @@ def test_sync_process_runs_the_host_process_tests_in_a_container():
     start real children and send real signals, in a container of their own
     (a PID namespace) on Ubuntu 24.04's own python3 (3.12.3, the hosts').
 
-    It follows validate's sync output as sync-tests does, with a time
+    It follows decide's sync output as sync-tests does, with a time
     limit, contents: read only, a pinned image run with --init and a PID
     limit, and its gate, which nothing else in the workflow sets. Its
     image comes through the registry mirror and apt retries a slow mirror
@@ -1248,7 +1250,7 @@ def test_sync_process_runs_the_host_process_tests_in_a_container():
     workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
     jobs = workflow["jobs"]
     job = jobs["sync-process"]
-    assert job["needs"] == "validate"
+    assert job["needs"] == "decide"
     assert job["if"] == jobs["sync-tests"]["if"]
     assert job["runs-on"] == "ubuntu-24.04"
     assert 0 < job["timeout-minutes"] <= 20
@@ -1330,7 +1332,7 @@ def test_sync_podman_runs_only_the_podman_fact_on_the_runner():
     the runner itself, with no container (the one named departure from
     R-PROC-16, which its harness narrows by refusing every signal).
 
-    It follows validate's sync output as sync-tests does, with a time
+    It follows decide's sync output as sync-tests does, with a time
     limit and contents: read only. Its gate is set by it alone, it never
     sets tier P's, and it runs only the Podman fact's directory, as root
     (as on the hosts), with no skip allowed, then checks it was
@@ -1339,7 +1341,7 @@ def test_sync_podman_runs_only_the_podman_fact_on_the_runner():
     workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
     jobs = workflow["jobs"]
     job = jobs["sync-podman"]
-    assert job["needs"] == "validate"
+    assert job["needs"] == "decide"
     assert job["if"] == jobs["sync-tests"]["if"]
     assert job["runs-on"] == "ubuntu-24.04"
     assert "container" not in job
@@ -1395,7 +1397,7 @@ def test_sync_browser_runs_sync_ui_checks_in_stewardships_browser_image():
     """sync-browser-engine runs Sync's browser and axe tests in every engine
     (#2458, #2490), one job per shard of an engine's tests (#2531).
 
-    It follows validate's sync_browser output (#2665) in sync-tests' if
+    It follows decide's sync_browser output (#2665) in sync-tests' if
     shape, in Stewardship's
     pinned Playwright image (no second toolchain), and no skip passes. Each
     job has its own pytest process. No job but sync-browser needs it, so a
@@ -1403,11 +1405,11 @@ def test_sync_browser_runs_sync_ui_checks_in_stewardships_browser_image():
     """
     jobs = workflow_jobs()
     job = jobs["sync-browser-engine"]
-    assert job["needs"] == "validate"
+    assert job["needs"] == "decide"
     assert job["if"] == jobs["sync-tests"]["if"].replace(
         "outputs.sync ", "outputs.sync_browser "
     )
-    assert jobs["validate"]["outputs"]["sync_browser"] == (
+    assert jobs["decide"]["outputs"]["sync_browser"] == (
         "${{ steps.paths.outputs.sync_browser }}"
     )
     assert job["timeout-minutes"] == 15
@@ -1466,7 +1468,7 @@ def test_sync_browser_runs_sync_ui_checks_in_stewardships_browser_image():
 
 
 def test_sync_browser_runs_exactly_the_planned_jobs():
-    """The matrix is validate's plan (tools/ci/sync_browser.py, #3334),
+    """The matrix is decide's plan (tools/ci/sync_browser.py, #3334),
     written on every run, and the label that asks for every engine is
     Stewardship's (#2788): one label, both products. max-parallel limits a
     dispatched run, which shares the runner pool with Stewardship's jobs, to
@@ -1475,13 +1477,13 @@ def test_sync_browser_runs_exactly_the_planned_jobs():
     assert jobs["sync-browser-engine"]["strategy"] == {
         "fail-fast": False,
         "max-parallel": "${{ github.event_name == 'pull_request' && 8 || 3 }}",
-        "matrix": {"run": "${{ fromJSON(needs.validate.outputs.sync_browser_jobs) }}"},
+        "matrix": {"run": "${{ fromJSON(needs.decide.outputs.sync_browser_jobs) }}"},
     }
     for output in ("sync_browser_jobs", "sync_browser_engines"):
-        assert jobs["validate"]["outputs"][output] == (
+        assert jobs["decide"]["outputs"][output] == (
             f"${{{{ steps.sync_browser.outputs.{output} }}}}"
         )
-    steps = {step.get("id"): step for step in jobs["validate"]["steps"]}
+    steps = {step.get("id"): step for step in jobs["decide"]["steps"]}
     plan = steps["sync_browser"]
     assert set(plan) == {"name", "id", "env", "run"}  # Unconditional.
     assert plan["env"] == steps["browser"]["env"]
@@ -1606,7 +1608,7 @@ def test_a_sync_browser_run_past_its_limit_says_so(tmp_path, status, elapsed, st
 def test_sync_browser_requires_every_engine():
     """sync-browser keeps one check name for every engine's result, as
     stewardship-browser does (release evidence requires it by name), but it
-    can only pass when validate and every planned job passed, and, outside
+    can only pass when decide, validate and every planned job passed, and, outside
     a pull request, only when every engine was planned (#3334). When no path the
     browser jobs can see changed (sync_browser, #2665) it is skipped by its
     own if, never green: Sync evidence reads
@@ -1615,30 +1617,38 @@ def test_sync_browser_requires_every_engine():
     jobs = workflow_jobs()
     job = jobs["sync-browser"]
     assert "name" not in job and "name" not in jobs["sync-browser-engine"]
-    assert job["needs"] == ["validate", "sync-browser-engine"]
+    assert job["needs"] == ["decide", "validate", "sync-browser-engine"]
     assert job["if"] == (
         "${{ always() && github.event_name != 'push' && "
-        "needs.validate.outputs.sync_browser != 'false' }}"
+        "needs.decide.outputs.sync_browser != 'false' }}"
     )
     step, engines = job["steps"]
     # The second step runs whenever the first passed; nothing may bypass it.
     assert set(engines) == {"name", "env", "run"}
     assert engines["env"] == {
         "EVENT": "${{ github.event_name }}",
-        "ENGINES": "${{ needs.validate.outputs.sync_browser_engines }}",
+        "ENGINES": "${{ needs.decide.outputs.sync_browser_engines }}",
     }
     assert step["env"] == {
         "ENGINE_RESULT": "${{ needs.sync-browser-engine.result }}",
+        "DECIDE_RESULT": "${{ needs.decide.result }}",
         "VALIDATE_RESULT": "${{ needs.validate.result }}",
     }
     script = step["run"]
-    # One way out but failure: both results success. No skip path.
+    # One way out but failure: every result success. No skip path.
     assert "exit 0" not in script
     assert "skipped" not in script
-    assert (
-        'if test "$VALIDATE_RESULT" != success || '
-        'test "$ENGINE_RESULT" != success; then'
-    ) in script
+    for results in itertools.product(RESULTS, repeat=3):
+        names = ("DECIDE_RESULT", "VALIDATE_RESULT", "ENGINE_RESULT")
+        completed = subprocess.run(
+            ["bash", "-e", "-c", script],
+            env={"PATH": os.environ["PATH"], **dict(zip(names, results, strict=True))},
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        passes = results == ("success",) * 3
+        assert (completed.returncode == 0) is passes, results
     assert needed_by(jobs, "sync-browser") == ["sync"]
 
 
@@ -1657,8 +1667,9 @@ def test_syncs_browser_gate_requires_every_engine_outside_a_pull_request():
                 timeout=30,
                 check=False,
             )
-            passes = event == "pull_request" or engines == ALL_ENGINES
-            assert (completed.returncode == 0) is passes, (event, engines)
+            # An empty plan is a fault in decide, in a pull request too.
+            passes = engines == ALL_ENGINES or (event == "pull_request" and engines)
+            assert (completed.returncode == 0) is bool(passes), (event, engines)
             if event == "pull_request" and engines != ALL_ENGINES:
                 assert ALL_ENGINES_LABEL in completed.stdout
 
@@ -1678,12 +1689,12 @@ def test_sync_image_builds_and_smoke_tests_without_publishing():
     """
     jobs = workflow_jobs()
     job = jobs["sync-image"]
-    assert job["needs"] == "validate"
+    assert job["needs"] == "decide"
     assert job["if"] == jobs["sync-tests"]["if"].replace(
         "outputs.sync ", "outputs.sync_image "
     )
     assert "||" not in job["if"]
-    assert jobs["validate"]["outputs"]["sync_image"] == (
+    assert jobs["decide"]["outputs"]["sync_image"] == (
         "${{ steps.paths.outputs.sync_image }}"
     )
     assert job["runs-on"] == "ubuntu-24.04"
@@ -1746,15 +1757,19 @@ def test_a_sync_only_change_runs_only_lint_and_sync_jobs():
     """
     steps = validate_steps()
     gated = {
-        "Select database tests": "steps.paths.outputs.postgresql == 'true'",
-        "Fast application and CI contracts": (
-            "steps.paths.outputs.stewardship != 'false'"
-        ),
-        "Complete non-database suite": "steps.paths.outputs.stewardship != 'false'",
-        "Migration drift": "steps.paths.outputs.stewardship != 'false'",
+        "Fast application and CI contracts",
+        "Complete non-database suite",
+        "Migration drift",
     }
-    for name, condition in gated.items():
-        assert condition in steps[name]["if"], name
+    for name in gated:
+        assert "needs.decide.outputs.stewardship != 'false'" in steps[name]["if"], name
+    # Nor does decide select database tests (#3334).
+    (select,) = [
+        step
+        for step in workflow_jobs()["decide"]["steps"]
+        if step.get("id") == "select"
+    ]
+    assert "steps.paths.outputs.postgresql == 'true'" in select["if"]
     # The complete non-database suite runs pytest through quality_ci (#2860).
     runners = {
         name
@@ -1764,26 +1779,26 @@ def test_a_sync_only_change_runs_only_lint_and_sync_jobs():
             for word in ("pytest", "django", "quality_ci baseline ")
         )
     }
-    assert runners == set(gated) - {"Select database tests"}
+    assert runners == gated
 
 
 def test_the_help_check_is_a_pull_request_job_nothing_needs():
     """The help check (#3017) reads a pull request's description, which a
     dispatch has none of: run there it would fail every nightly and release
     evidence run. It is a job of its own that no job needs, so a missing
-    description line never skips the heavy jobs; it follows validate's
-    Stewardship output, reports even when validate failed, and never goes
+    description line never skips the heavy jobs; it follows decide's
+    Stewardship output, reports even when decide failed, and never goes
     advisory. The pull request's number comes through env, never
     interpolated into its script."""
     jobs = workflow_jobs()
     job = jobs["help-check"]
-    assert jobs["validate"]["outputs"]["stewardship"] == (
+    assert jobs["decide"]["outputs"]["stewardship"] == (
         "${{ steps.paths.outputs.stewardship }}"
     )
-    assert job["needs"] == "validate"
+    assert job["needs"] == "decide"
     assert job["if"] == (
         "${{ !cancelled() && github.event_name == 'pull_request' "
-        "&& needs.validate.outputs.stewardship != 'false' }}"
+        "&& needs.decide.outputs.stewardship != 'false' }}"
     )
     assert needed_by(jobs, "help-check") == []
     assert job["timeout-minutes"] <= 10
@@ -1806,7 +1821,7 @@ def test_the_help_check_is_a_pull_request_job_nothing_needs():
     assert not any("help.coverage" in step.get("run", "") for step in validate.values())
 
 
-# The sync aggregate's (#2814) result variables and the validate output
+# The sync aggregate's (#2814) result variables and the decide output
 # variable that may skip each job on purpose.
 SYNC_GATE = {
     "TESTS_RESULT": "SYNC_RUN",
@@ -1816,7 +1831,7 @@ SYNC_GATE = {
 }
 # Each job's skip variable, every one of which a case sets.
 SYNC_RUNS = ("SYNC_RUN", "BROWSER_RUN", "IMAGE_RUN")
-RESULTS = ("success", "failure", "cancelled", "skipped", "")
+RESULTS = pinned.RESULTS
 MAIN = "refs/heads/main"
 # Stewardship's gate contexts plus the Stewardship-only dispatches, the
 # ones that skip Sync's jobs whatever the paths.
@@ -1830,24 +1845,26 @@ SYNC_CONTEXTS = (
 def sync_gate_passes(env):
     """The sync aggregate's contract: every job passed or was skipped on purpose.
 
-    A skip is on purpose only after a successful validate whose output for
-    that job is false, in a ready pull request, an "affected" dispatch or a
+    Nothing passes unless decide and validate did, even when every job ran
+    and succeeded beside them (#3334), nor when decide's output for a job is
+    neither true nor false. A skip is on purpose only when that output is
+    false, in a ready pull request, an "affected" dispatch or a
     Stewardship-only dispatch of main. A Stewardship-only dispatch of any
     other ref (even an "affected" one) skips Sync's jobs whatever its paths,
-    so it fails, as do drafts, default dispatches, a failed validate, and
+    so it fails, as do drafts, default dispatches, and
     failed, cancelled or missing results.
     """
+    if not env["DECIDE_RESULT"] == env["VALIDATE_RESULT"] == "success":
+        return False
+    if any(env[run] not in ("true", "false") for run in SYNC_RUNS):
+        return False
     allowed = (
-        env["VALIDATE_RESULT"] == "success"
-        and (
-            (env["EVENT"] == "pull_request" and env["DRAFT"] == "false")
-            or (
-                env["EVENT"] == "workflow_dispatch"
-                and (env["JOBS"] == "affected" or env["PRODUCT"] == "stewardship")
-            )
+        (env["EVENT"] == "pull_request" and env["DRAFT"] == "false")
+        or (
+            env["EVENT"] == "workflow_dispatch"
+            and (env["JOBS"] == "affected" or env["PRODUCT"] == "stewardship")
         )
-        and not (env["PRODUCT"] == "stewardship" and env["REF"] != MAIN)
-    )
+    ) and not (env["PRODUCT"] == "stewardship" and env["REF"] != MAIN)
     return all(
         env[result] == "success"
         or (allowed and env[run] == "false" and env[result] == "skipped")
@@ -1886,6 +1903,7 @@ def sync_gate_cases():
     ):
         yield {
             **jobs,
+            "DECIDE_RESULT": "success",
             "VALIDATE_RESULT": validate,
             **dict(zip(("EVENT", "DRAFT", "JOBS", "PRODUCT"), context, strict=True)),
             "REF": ref,
@@ -1905,6 +1923,7 @@ def sync_gate_cases():
         yield {
             **result,
             **dict(zip(SYNC_RUNS, runs, strict=True)),
+            "DECIDE_RESULT": "success",
             "VALIDATE_RESULT": validate,
             "EVENT": "pull_request",
             "DRAFT": draft,
@@ -1926,7 +1945,7 @@ def run_sync_gate(env):
 
 
 def test_sync_aggregate_is_one_gate_over_every_sync_job():
-    """sync (#2814) needs validate and Sync's four other jobs, sync-browser
+    """sync (#2814) needs decide, validate and Sync's four other jobs, sync-browser
     standing for its engines, and always runs but on a push, so the branch
     ruleset can require it: it reports on every pull request. sync-podman is
     not needed (a runner fact, #2225), and nothing needs sync."""
@@ -1934,6 +1953,7 @@ def test_sync_aggregate_is_one_gate_over_every_sync_job():
     job = jobs["sync"]
     assert "name" not in job
     assert job["needs"] == [
+        "decide",
         "validate",
         "sync-tests",
         "sync-process",
@@ -1949,10 +1969,11 @@ def test_sync_aggregate_is_one_gate_over_every_sync_job():
         "PROCESS_RESULT": "${{ needs.sync-process.result }}",
         "BROWSER_RESULT": "${{ needs.sync-browser.result }}",
         "IMAGE_RESULT": "${{ needs.sync-image.result }}",
+        "DECIDE_RESULT": "${{ needs.decide.result }}",
         "VALIDATE_RESULT": "${{ needs.validate.result }}",
-        "SYNC_RUN": "${{ needs.validate.outputs.sync }}",
-        "BROWSER_RUN": "${{ needs.validate.outputs.sync_browser }}",
-        "IMAGE_RUN": "${{ needs.validate.outputs.sync_image }}",
+        "SYNC_RUN": "${{ needs.decide.outputs.sync }}",
+        "BROWSER_RUN": "${{ needs.decide.outputs.sync_browser }}",
+        "IMAGE_RUN": "${{ needs.decide.outputs.sync_image }}",
         "EVENT": "${{ github.event_name }}",
         "DRAFT": "${{ github.event.pull_request.draft }}",
         "JOBS": "${{ inputs.jobs }}",
@@ -2000,6 +2021,7 @@ def test_sync_aggregate_truth_table():
 FILTER_SKIP = {
     **dict.fromkeys(SYNC_GATE, "skipped"),
     **dict.fromkeys(SYNC_RUNS, "false"),
+    "DECIDE_RESULT": "success",
     "VALIDATE_RESULT": "success",
     "EVENT": "pull_request",
     "DRAFT": "false",
@@ -2074,20 +2096,30 @@ def test_sync_aggregate_fails_a_failed_or_cancelled_need(job, result):
     assert completed.returncode == 1
 
 
-def test_sync_aggregate_fails_a_skip_after_a_failed_validate():
-    """A failed validate skips every Sync job and leaves its outputs empty:
-    those skips fail the gate, as would a cancelled validate's."""
-    for validate in ("failure", "cancelled"):
-        env = {
-            **FILTER_SKIP,
-            **dict.fromkeys(SYNC_RUNS, ""),
-            "VALIDATE_RESULT": validate,
-        }
-        completed = run_sync_gate(env)
-        assert completed.returncode == 1
-        assert f"(validate: {validate})" in completed.stdout
-        # Even a filter skip's outputs do not help without a passing validate.
-        assert run_sync_gate({**FILTER_SKIP, "VALIDATE_RESULT": validate}).returncode
+def test_sync_aggregate_requires_decide_and_validate():
+    """Whatever Sync's jobs did, nothing passes without both (#3334): not
+    the skips a failed decide leaves, its outputs empty, not a filter's
+    skips, and not jobs that all passed beside a validate that failed."""
+    skipped = {**FILTER_SKIP, **dict.fromkeys(SYNC_RUNS, "")}
+    passed = {
+        **FILTER_SKIP,
+        **dict.fromkeys(SYNC_GATE, "success"),
+        **dict.fromkeys(SYNC_RUNS, "true"),
+    }
+    for decided, validated in itertools.product(RESULTS, RESULTS):
+        results = {"DECIDE_RESULT": decided, "VALIDATE_RESULT": validated}
+        both = decided == validated == "success"
+        for env in (skipped, FILTER_SKIP, passed):
+            completed = run_sync_gate({**env, **results})
+            passes = both and env is not skipped
+            assert (completed.returncode == 0) is passes, (results, env)
+            if not both:
+                named = f"(decide: {decided}, validate: {validated})"
+                assert named in completed.stdout
+    # An empty decision passes nothing, though every job ran.
+    completed = run_sync_gate({**passed, "IMAGE_RUN": ""})
+    assert completed.returncode == 1
+    assert "decide did not say whether to run sync-image" in completed.stdout
 
 
 @pytest.mark.parametrize(

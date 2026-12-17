@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[2]
 ALL = dict.fromkeys(paths.GROUPS, True)
 NONE = dict.fromkeys(paths.GROUPS, False)
 # Each protected gate: its (job result, path classification) variables, and
-# the validate output each classification variable reads.
+# the decide output (#3334) each classification variable reads.
 GATES = {
     "stewardship-postgresql": {"SHARD_RESULT": ("PATH_RUN", "postgresql")},
     "stewardship-browser": {"BROWSER_RESULT": ("PATH_RUN", "browser")},
@@ -50,7 +50,7 @@ SKIP_AFTER_FIVE = json.dumps(
 
 def skip_matches(skip, count):
     """Whether ``skip`` is exactly the selector's value for ``count``
-    partitions (validate's database_count), white space aside."""
+    partitions (decide's database_count), white space aside."""
     if count not in ("5", "29"):
         return False
     expected = SKIP_ALL_BUT_CARRIERS if count == "29" else SKIP_AFTER_FIVE
@@ -58,7 +58,7 @@ def skip_matches(skip, count):
 
 
 # A gate's extra inputs and the values they can take: the PostgreSQL gate
-# reads validate's database_skip_jobs (shard jobs a ready pull request's
+# reads decide's database_skip_jobs (shard jobs a ready pull request's
 # applied selection left out of the matrix, #2844), database_count (the
 # partitions that selection is planned for) and database_selection beside
 # its result and classification. Any value but the selector's own for the
@@ -80,9 +80,9 @@ EXTRA = {
 }
 # Where each extra input comes from.
 EXTRA_SOURCES = {
-    "SKIP_JOBS": "${{ needs.validate.outputs.database_skip_jobs }}",
-    "COUNT": "${{ needs.validate.outputs.database_count }}",
-    "SELECTION": "${{ needs.validate.outputs.database_selection }}",
+    "SKIP_JOBS": "${{ needs.decide.outputs.database_skip_jobs }}",
+    "COUNT": "${{ needs.decide.outputs.database_count }}",
+    "SELECTION": "${{ needs.decide.outputs.database_selection }}",
 }
 HEAVY = {
     "stewardship-postgresql-shard": "postgresql",
@@ -114,6 +114,12 @@ CONTEXTS = (
 
 # The refs a gate can see: main, a branch, a pull request's merge ref, none.
 REFS = ("refs/heads/main", "refs/heads/pr/topic", "refs/pull/1/merge", "")
+# (DECIDE_RESULT, VALIDATE_RESULT) pairs for the truth tables: both passed,
+# and validate failed beside the heavy jobs (#3334). Only two, since each
+# multiplies the tables; test_gates_require_decide_and_validate has them all.
+PREFLIGHT = (("success", "success"), ("success", "failure"))
+# The result of a job a gate needs; empty stands for a missing one.
+RESULTS = ("success", "failure", "cancelled", "skipped", "")
 
 
 def workflow():
@@ -124,10 +130,14 @@ def workflow():
 def gate_passes(env, pairs):
     """The gate contract: each job succeeded or was skipped on purpose.
 
-    A skip is intentional only after a successful preflight, in a ready pull
-    request, an explicitly "affected" dispatch or a Sync-only dispatch of
-    main, with that job's group classified false. Draft skips, failed
-    preflight, a missing classification, a default or Stewardship dispatch,
+    Nothing passes unless both preflight jobs, decide and validate, did: the
+    heavy jobs need only decide, so their success says nothing of
+    validate's (#3334). Nor does anything pass on a missing classification,
+    even when every job ran and succeeded.
+
+    A skip is intentional only in a ready pull request, an explicitly
+    "affected" dispatch or a Sync-only dispatch of main, with that job's
+    group classified false. Draft skips, a default or Stewardship dispatch,
     a Sync-only dispatch of any other ref (even an "affected" one: it skips
     Stewardship's jobs whatever its paths), failures and cancellations must
     all fail the gate.
@@ -139,17 +149,17 @@ def gate_passes(env, pairs):
     ``skip_matches``); anything else fails the gate, whatever the shards'
     result.
     """
+    if not env["DECIDE_RESULT"] == env["VALIDATE_RESULT"] == "success":
+        return False
+    if any(env[run] not in ("true", "false") for run, _group in pairs.values()):
+        return False
     allowed = (
-        env["VALIDATE_RESULT"] == "success"
-        and (
-            (env["EVENT"] == "pull_request" and env["DRAFT"] == "false")
-            or (
-                env["EVENT"] == "workflow_dispatch"
-                and (env["JOBS"] == "affected" or env["PRODUCT"] == "sync")
-            )
+        (env["EVENT"] == "pull_request" and env["DRAFT"] == "false")
+        or (
+            env["EVENT"] == "workflow_dispatch"
+            and (env["JOBS"] == "affected" or env["PRODUCT"] == "sync")
         )
-        and not (env["PRODUCT"] == "sync" and env["REF"] != "refs/heads/main")
-    )
+    ) and not (env["PRODUCT"] == "sync" and env["REF"] != "refs/heads/main")
     if env.get("SKIP_JOBS") and not (
         allowed
         and env["EVENT"] == "pull_request"
@@ -176,14 +186,16 @@ def assert_gate_truth_table(step, pairs, extra=None):
     GITHUB_OUTPUT can never receive the gate's output.
     """
     domains = {
-        **dict.fromkeys(pairs, ("success", "failure", "cancelled", "skipped", "")),
+        **dict.fromkeys(pairs, RESULTS),
         **dict.fromkeys((run for run, _ in pairs.values()), ("true", "false", "")),
-        "VALIDATE_RESULT": ("success", "failure"),
+        "PREFLIGHT": PREFLIGHT,
         "CONTEXT": CONTEXTS,
         "REF": REFS,
         **(extra or {}),
     }
-    assert set(step["env"]) == set(domains) - {"CONTEXT"} | {
+    assert set(step["env"]) == set(domains) - {"CONTEXT", "PREFLIGHT"} | {
+        "DECIDE_RESULT",
+        "VALIDATE_RESULT",
         "EVENT",
         "DRAFT",
         "JOBS",
@@ -194,6 +206,7 @@ def assert_gate_truth_table(step, pairs, extra=None):
     for values in itertools.product(*(domains[name] for name in names)):
         env = dict(zip(names, values, strict=True))
         env["EVENT"], env["DRAFT"], env["JOBS"], env["PRODUCT"] = env.pop("CONTEXT")
+        env["DECIDE_RESULT"], env["VALIDATE_RESULT"] = env.pop("PREFLIGHT")
         cases.append(env)
     script = "".join(
         "(set -e; "
@@ -225,7 +238,8 @@ def test_gates_accept_only_success_or_an_intentional_path_skip(name):
     pairs = GATES[name]
     step = workflow()["jobs"][name]["steps"][0]
     for run, group in pairs.values():
-        assert step["env"][run] == f"${{{{ needs.validate.outputs.{group} }}}}"
+        assert step["env"][run] == f"${{{{ needs.decide.outputs.{group} }}}}"
+    assert step["env"]["DECIDE_RESULT"] == "${{ needs.decide.result }}"
     assert step["env"]["VALIDATE_RESULT"] == "${{ needs.validate.result }}"
     assert step["env"]["JOBS"] == "${{ inputs.jobs }}"
     assert step["env"]["PRODUCT"] == "${{ inputs.product }}"
@@ -233,6 +247,50 @@ def test_gates_accept_only_success_or_an_intentional_path_skip(name):
     for variable in EXTRA.get(name, {}):
         assert step["env"][variable] == EXTRA_SOURCES[variable]
     assert_gate_truth_table(step, pairs, EXTRA.get(name))
+
+
+def run_gate(name, **env):
+    """Run gate ``name``'s first step, as Actions does, for a ready pull
+    request whose heavy jobs all ran and passed, with ``env`` on top."""
+    values = {
+        "PATH": os.environ["PATH"],
+        "DECIDE_RESULT": "success",
+        "VALIDATE_RESULT": "success",
+        "EVENT": "pull_request",
+        "DRAFT": "false",
+        "JOBS": "",
+        "PRODUCT": "",
+        "REF": "refs/pull/1/merge",
+        **dict.fromkeys(EXTRA.get(name, {}), ""),
+    }
+    for result, (run, _group) in GATES[name].items():
+        values[result], values[run] = "success", "true"
+    return subprocess.run(
+        ["bash", "-e", "-c", workflow()["jobs"][name]["steps"][0]["run"]],
+        env={**values, **env},
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+
+
+@pytest.mark.parametrize("name", GATES)
+def test_gates_require_decide_and_validate(name):
+    """Heavy jobs that all passed beside a decide or validate that did not
+    still fail their gate, which names the preflight (#3334): before they
+    ran side by side, the heavy jobs could not have started. Nor does a
+    decision left empty pass, though everything ran."""
+    for decided, validated in itertools.product(RESULTS, RESULTS):
+        done = run_gate(name, DECIDE_RESULT=decided, VALIDATE_RESULT=validated)
+        passes = decided == validated == "success"
+        assert (done.returncode == 0) is passes, (decided, validated)
+        named = f"(decide: {decided}, validate: {validated})" in done.stdout
+        assert named is not passes
+    for run, _group in GATES[name].values():
+        for value in ("", "True", "null"):
+            done = run_gate(name, **{run: value})
+            assert done.returncode == 1, (run, value)
+            assert "decide did not say whether to run" in done.stdout
 
 
 @pytest.mark.parametrize("name", GATES)
@@ -249,6 +307,7 @@ def test_gates_say_why_a_job_was_skipped(name, product, message):
     step = workflow()["jobs"][name]["steps"][0]
     env = {
         "PATH": os.environ["PATH"],
+        "DECIDE_RESULT": "success",
         "VALIDATE_RESULT": "success",
         "EVENT": "workflow_dispatch",
         "DRAFT": "",
@@ -343,8 +402,8 @@ RAN_CARRIERS = "Only shard jobs 1 to 2 ran"
             LEFT_OUT,
         ),
         ("workflow_dispatch", "", "all", "success", skip_list(), "29", False, LEFT_OUT),
-        # A later validate step failed after the select step wrote its
-        # outputs: the preflight is the cause, not the selection.
+        # validate failed or was stopped beside the shards the selection
+        # planned: the preflight is the cause, not the selection.
         (
             "pull_request",
             "false",
@@ -416,6 +475,7 @@ def test_the_database_gate_names_the_applied_selection(
     step = workflow()["jobs"]["stewardship-postgresql"]["steps"][0]
     env = {
         "PATH": os.environ["PATH"],
+        "DECIDE_RESULT": "success",
         "VALIDATE_RESULT": validate,
         "EVENT": event,
         "DRAFT": draft,
@@ -494,32 +554,33 @@ def test_the_gate_expects_the_selectors_own_skip_list(count):
             assert completed.stdout.strip() == str(running)
 
 
-def test_only_validate_can_leave_shard_jobs_out():
-    """The shard matrix lists every job, and leaves out only what validate's
+def test_only_decide_can_leave_shard_jobs_out():
+    """The shard matrix lists every job, and leaves out only what decide's
     database_skip_jobs names (#2844); an empty output, as on every push,
     dispatch, draft, failed select step or other decision, leaves out none."""
     matrix = workflow()["jobs"]["stewardship-postgresql-shard"]["strategy"]["matrix"]
     assert set(matrix) == {"job", "exclude"}
     assert matrix["exclude"] == (
-        "${{ fromJSON(needs.validate.outputs.database_skip_jobs || '[]') }}"
+        "${{ fromJSON(needs.decide.outputs.database_skip_jobs || '[]') }}"
     )
 
 
 def heavy_condition(group):
     """The ``if`` every heavy job uses: its group runs, in a full-suite event."""
     return (
-        f"${{{{ needs.validate.outputs.{group} != 'false' && "
+        f"${{{{ needs.decide.outputs.{group} != 'false' && "
         "(github.event_name == 'workflow_dispatch' || "
         "(github.event_name == 'pull_request' && "
         "github.event.pull_request.draft == false)) }}"
     )
 
 
-def test_heavy_jobs_follow_their_group_and_validate_exports_every_group():
-    """Each heavy job runs only for a full-suite event its group can affect."""
+def test_heavy_jobs_follow_their_group_and_decide_exports_every_group():
+    """Each heavy job runs only for a full-suite event its group can affect,
+    and waits for nothing but the decision (#3334)."""
     jobs = workflow()["jobs"]
-    validate = jobs["validate"]
-    assert validate["outputs"] == {
+    assert "outputs" not in jobs["validate"]
+    assert jobs["decide"]["outputs"] == {
         **{group: f"${{{{ steps.paths.outputs.{group} }}}}" for group in paths.GROUPS},
         # The database test selection (#858) narrows, never skips, a group.
         "database_selection": "${{ steps.select.outputs.database_selection }}",
@@ -563,9 +624,126 @@ def test_heavy_jobs_follow_their_group_and_validate_exports_every_group():
     }
     assert set(HEAVY.values()) == set(paths.GROUPS)
     for name, group in HEAVY.items():
+        assert jobs[name]["needs"] == "decide"
         assert jobs[name]["if"] == heavy_condition(group)
     for name in GATES:
-        assert "validate" in jobs[name]["needs"]
+        assert jobs[name]["needs"][:2] == ["decide", "validate"]
+
+
+def test_decide_only_decides():
+    """decide (#3334) holds every other job back, so it runs no test and no
+    lint, and waits for nothing. Its limit leaves its own bounded steps
+    (fetching main, the database test selection) room beside its setup."""
+    job = workflow()["jobs"]["decide"]
+    assert "needs" not in job
+    assert job["if"] == "${{ github.event_name != 'push' }}"
+    assert [step["name"] for step in job["steps"]] == [
+        "Check out repository",
+        "Set up Python",
+        "Install dependencies",
+        "Fetch main for an affected-jobs dispatch",
+        "Classify changed paths",
+        "Choose the browser jobs",
+        "Choose Sync's browser jobs",
+        "Select database tests",
+        "Retain the database test selection",
+        "Retain the shadow database selection",
+    ]
+    bounded = sum(step.get("timeout-minutes", 0) for step in job["steps"])
+    assert bounded + 5 <= job["timeout-minutes"] <= 20
+    # Every output comes from a step of this job.
+    ids = {step["id"] for step in job["steps"] if "id" in step}
+    for value in job["outputs"].values():
+        assert value.removeprefix("${{ steps.").split(".")[0] in ids
+
+
+def test_validate_reads_the_decision_and_fails_without_one():
+    """validate runs beside the heavy jobs and takes decide's word for what
+    to run, never its own: a second decision could differ. A failed decide
+    fails it, in its first step, since a skipped required check would count
+    as passed (#3334)."""
+    job = workflow()["jobs"]["validate"]
+    assert job["needs"] == "decide"
+    assert job["if"] == "${{ !cancelled() && github.event_name != 'push' }}"
+    assert job["permissions"] == {"contents": "read"}
+    first, *steps = job["steps"]
+    assert first["env"] == {"DECIDE_RESULT": "${{ needs.decide.result }}"}
+    assert "if" not in first and "continue-on-error" not in first
+    for result in RESULTS:
+        done = subprocess.run(
+            ["bash", "-e", "-c", first["run"]],
+            env={"PATH": os.environ["PATH"], "DECIDE_RESULT": result},
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        assert (done.returncode == 0) is (result == "success"), result
+    assert not any("affected.py" in step.get("run", "") for step in steps)
+    assert not any("steps." in step.get("if", "") for step in steps)
+    # Queued with the first of the jobs that start after decide.
+    jobs = list(workflow()["jobs"])
+    assert jobs[:2] == ["decide", "validate"]
+
+
+def test_a_failed_validate_stops_a_pull_requests_run():
+    """stop-heavy-jobs cancels the run once validate did not pass (#3334):
+    only a pull request's (a dispatch may be release evidence), only after
+    a decide that let the heavy jobs start, and with an ordinary cancel, so
+    that the gates, always() jobs, still run and fail by name. It alone may
+    write to Actions, and it runs no code of the repository's."""
+    jobs = workflow()["jobs"]
+    job = jobs["stop-heavy-jobs"]
+    assert job["needs"] == ["decide", "validate"]
+    assert job["if"] == (
+        "${{ !cancelled() && github.event_name == 'pull_request' && "
+        "needs.decide.result == 'success' && needs.validate.result != 'success' }}"
+    )
+    assert job["permissions"] == {"actions": "write"}
+    writers = [
+        name
+        for name, other in jobs.items()
+        if "write" in (other.get("permissions") or {}).values()
+    ]
+    assert writers == ["stop-heavy-jobs"]
+    (step,) = job["steps"]
+    assert "uses" not in step
+    assert "${{" not in step["run"]
+    assert step["env"]["RUN_ID"] == "${{ github.run_id }}"
+    assert '"repos/$GH_REPO/actions/runs/$RUN_ID/cancel"' in step["run"]
+    assert "force-cancel" not in step["run"]
+    for name in (*GATES, "sync"):
+        assert jobs[name]["if"].startswith("${{ always() && ")
+    # Nothing waits for it, so its own end (usually cancelled) is harmless.
+    for other in jobs.values():
+        assert "stop-heavy-jobs" not in other.get("needs", [])
+
+
+def test_a_run_that_cannot_be_stopped_goes_on(tmp_path):
+    """A fork's pull request has a read-only token: the refused cancel is a
+    warning, not another red job (#3334)."""
+    (step,) = workflow()["jobs"]["stop-heavy-jobs"]["steps"]
+    log = tmp_path / "calls"
+    stub = tmp_path / "gh"
+    for status in (0, 1):
+        stub.write_text(f'#!/bin/sh\necho "$*" >> "{log}"\nexit {status}\n')
+        stub.chmod(0o755)
+        done = subprocess.run(
+            ["bash", "-e", "-c", step["run"]],
+            env={
+                "PATH": f"{tmp_path}:{os.environ['PATH']}",
+                "GH_REPO": "o/r",
+                "RUN_ID": "7",
+            },
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        assert done.returncode == 0
+        assert ("::warning::" in done.stdout) is bool(status)
+    assert (
+        log.read_text().splitlines()
+        == ["api --method POST repos/o/r/actions/runs/7/cancel"] * 2
+    )
 
 
 def test_dispatch_runs_everything_unless_affected_jobs_are_requested():
@@ -581,7 +759,7 @@ def test_dispatch_runs_everything_unless_affected_jobs_are_requested():
         "options": ["all", "affected"],
         "default": "all",
     }
-    steps = workflow()["jobs"]["validate"]["steps"]
+    steps = workflow()["jobs"]["decide"]["steps"]
     names = [step.get("name") for step in steps]
     fetch = steps[names.index("Fetch main for an affected-jobs dispatch")]
     assert fetch["if"] == (
@@ -612,18 +790,20 @@ def test_database_shards_check_out_the_release_history():
 
 def test_skipped_shards_are_replaced_by_the_non_database_suite():
     """Shard one's complete non-database suite still runs when shards skip."""
-    steps = workflow()["jobs"]["validate"]["steps"]
+    jobs = workflow()["jobs"]
+    decide = {step["name"]: step for step in jobs["decide"]["steps"]}
+    steps = jobs["validate"]["steps"]
     names = [step.get("name") for step in steps]
-    checkout = steps[0]
-    assert checkout["with"]["fetch-depth"] == 2
-    classify = steps[names.index("Classify changed paths")]
+    for checkout in (decide["Check out repository"], steps[1]):
+        assert checkout["with"]["fetch-depth"] == 2
+    classify = decide["Classify changed paths"]
     assert classify["id"] == "paths"
     # tools/ci/affected.py wraps this module per product (#2207).
     assert "tools/ci/affected.py" in classify["run"]
     complete = steps[names.index("Complete non-database suite")]
     assert complete["if"] == (
-        "${{ steps.paths.outputs.postgresql == 'false' && "
-        "steps.paths.outputs.stewardship != 'false' }}"
+        "${{ needs.decide.outputs.postgresql == 'false' && "
+        "needs.decide.outputs.stewardship != 'false' }}"
     )
     # Every baseline part at once, from validate's split (#2860): the whole
     # suite under the test settings (quality_ci.run_baseline).
@@ -632,7 +812,7 @@ def test_skipped_shards_are_replaced_by_the_non_database_suite():
         '--baseline-split "$RUNNER_TEMP/baseline-split.json" '
         '--output "$RUNNER_TEMP/baseline"'
     )
-    assert names.index("Classify changed paths") < names.index(
+    assert names.index("Fast application and CI contracts") < names.index(
         "Complete non-database suite"
     )
 
@@ -643,11 +823,14 @@ def test_coverage_combination_runs_only_when_shards_ran():
     database test selection (#2844)."""
     steps = workflow()["jobs"]["stewardship-postgresql"]["steps"]
     assert steps[0]["id"] == "gate"
-    for step in steps[1:]:
+    # The comparison of the carriers' splits runs whenever the shards did.
+    for step in steps[1:3]:
+        assert step["if"] == "${{ steps.gate.outputs.intentional != 'true' }}"
+    for step in steps[3:]:
         assert step["if"] == (
             "${{ steps.gate.outputs.intentional != 'true' && "
             "inputs.jobs != 'affected' && "
-            "needs.validate.outputs.database_selection != 'subset' }}"
+            "needs.decide.outputs.database_selection != 'subset' }}"
         )
 
 

@@ -301,15 +301,18 @@ def skipped_on_push(condition):
         or condition == "${{ github.event_name == 'pull_request' }}"
         or "github.event_name == 'workflow_dispatch' ||" in condition
         or condition == "${{ always() && github.event_name != 'push' }}"
-        # A job that also follows a validate output (sync-tests), and the
-        # aggregate that also runs after a failed validate (sync-browser).
+        # validate, which runs after a failed decide to fail too (#3334).
+        or condition == "${{ !cancelled() && github.event_name != 'push' }}"
+        # A job that also follows a decide output (sync-tests), and the
+        # aggregate that also runs after a failed decide (sync-browser).
         or (
             "||" not in condition
             and condition.startswith(
                 (
                     "${{ github.event_name != 'push' && ",
                     "${{ always() && github.event_name != 'push' && ",
-                    # The help check (#3017) runs on pull requests only.
+                    # The help check (#3017) and stop-heavy-jobs (#3334)
+                    # run on pull requests only.
                     "${{ !cancelled() && github.event_name == 'pull_request' && ",
                 )
             )
@@ -324,7 +327,8 @@ def skipped_on_push(condition):
         "${{ always() && github.event_name != 'push' && x || y }}",
         "${{ !cancelled() && github.event_name == 'pull_request' && x || y }}",
         "${{ always() }}",
-        "${{ needs.validate.outputs.sync != 'false' }}",
+        "${{ needs.decide.outputs.sync != 'false' }}",
+        "${{ !cancelled() }}",
     ],
 )
 def test_a_condition_that_can_run_on_push_is_refused(condition):
@@ -752,8 +756,15 @@ def test_ci_never_dispatches_after_a_merge():
     code = [line for line in text.splitlines() if not line.lstrip().startswith("#")]
     assert not [line for line in code if "gh workflow run" in line]
     ci = yaml.safe_load(text)
-    for name, job in ci["jobs"].items():
-        assert job.get("permissions", {}).get("actions") != "write", name
+    # The one job that may write to Actions stops a pull request's run whose
+    # validate failed (#3334; test_quality_paths.py pins what it does).
+    writers = {
+        name: job["if"]
+        for name, job in ci["jobs"].items()
+        if job.get("permissions", {}).get("actions") == "write"
+    }
+    assert list(writers) == ["stop-heavy-jobs"]
+    assert "github.event_name == 'pull_request' && " in writers["stop-heavy-jobs"]
 
 
 def test_nightly_evidence_runs_once_a_night_before_the_release_cutoff():

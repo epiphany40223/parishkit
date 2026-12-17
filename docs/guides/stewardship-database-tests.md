@@ -38,8 +38,8 @@ one and two, also run the credential-free baseline, beside their database
 tests rather than before them (#1200), each alone on its runner with half a
 database share (#2065, #2707). The baseline is split by test file into
 `BASELINE_PARTS` parts that run at the same time, dealt out to the carriers
-in turn (#1205, #2707); validate collects it once to split it, and each part
-collects only its own files (#2789). Each part writes a receipt that records
+in turn (#1205, #2707); each carrier collects it once to split it (#3334),
+and each part collects only its own files (#2789). Each part writes a receipt that records
 the count and digest of the whole suite, of its share and of the tests it
 completed. Every part's coverage is merged into its carrier's raw
 coverage database before the partition's receipt is written. The required
@@ -93,7 +93,7 @@ Browser jobs keep their own 120-second diagnostic. Each test subprocess has a
 30-minute deadline: a partition's database run, and each baseline part beside
 its carrier's.
 On timeout, the log names the run stopped, its limit and the elapsed time.
-Each packed job has a 40-minute limit, and aggregation has
+Each packed job has a 45-minute limit, and aggregation has
 a 10-minute limit. Slowest-test summaries are retained in job logs. A deadline
 fails the gate rather than silently skipping work.
 

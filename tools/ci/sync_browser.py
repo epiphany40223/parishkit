@@ -9,7 +9,7 @@ that release evidence reads (the nightly one on ``main`` and Sync's
 releases'), tests every engine. Whether the jobs run at all is still
 ``affected.py``'s ``sync_browser`` output.
 
-ci.yml's ``validate`` job runs this file, which uses the standard library
+ci.yml's ``decide`` job runs this file, which uses the standard library
 only. ``sync_browser_jobs`` is the JSON list the ``sync-browser-engine``
 matrix expands; ``sync_browser_engines`` names the engines those jobs test,
 which the ``sync-browser`` gate requires to be every engine outside a pull

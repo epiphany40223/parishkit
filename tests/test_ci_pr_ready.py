@@ -112,7 +112,7 @@ def test_green_run_reports_outputs_engines_and_other_runs():
     )
     # This run is from before Sync's plan line (#3334): its job names tell.
     assert "Sync browser engines: chromium firefox webkit" in lines
-    assert any(line.startswith("validate outputs: postgresql=true") for line in lines)
+    assert any(line.startswith("decision outputs: postgresql=true") for line in lines)
     assert any("other run on this head (not judged)" in line for line in lines)
     # Natural order: shard (2) before shard (10).
     shards = [line for line in lines if "postgresql-shard" in line]
@@ -140,7 +140,7 @@ def test_cancelled_run_is_not_ready():
     assert "validate cancelled" in verdict
     assert "stewardship-compose failure" in verdict
     assert any("validate log unavailable" in line for line in lines)
-    assert "validate outputs: postgresql=? browser=?" in "\n".join(lines)
+    assert "decision outputs: postgresql=? browser=?" in "\n".join(lines)
 
 
 def test_pending_run_waits():
@@ -273,7 +273,80 @@ def test_unreadable_validate_log_leaves_filter_skips_ready():
     lines, verdict = judge(responses=responses, number=number)
     assert verdict == "READY"
     assert any("validate log unavailable" in line for line in lines)
-    assert "validate outputs: postgresql=? browser=?" in "\n".join(lines)
+    assert "decision outputs: postgresql=? browser=?" in "\n".join(lines)
+
+
+def with_decide(name):
+    """A fixture as a run since #3334 records it: validate's log, with every
+    decision line, is decide's, and validate's own holds none."""
+    number, responses = load(name)
+    jobs = jobs_of(responses)
+    (validate,) = [job for job in jobs if job["name"] == "validate"]
+    jobs.append({**validate, "id": 1, "name": "decide"})
+    jobs.append({**validate, "id": 2, "name": "stop-heavy-jobs"})
+    jobs[-1]["conclusion"] = "skipped"
+    for path in list(responses):
+        if "/jobs?" in path:
+            responses[path]["total_count"] = len(jobs)
+        if path.endswith(f"/jobs/{validate['id']}/logs"):
+            responses[f"{REPO}/actions/jobs/1/logs"] = responses[path]
+            responses[path] = ["T1 no decision here"]
+    return number, responses
+
+
+def test_the_decision_is_read_from_decides_log():
+    """decide (#3334) prints what validate used to; the report is the same
+    but for the two new jobs, and nothing to stop is no reason."""
+    before, verdict = judge("ready-filter-skips")
+    number, responses = with_decide("ready-filter-skips")
+    after, now = judge(responses=responses, number=number)
+    assert verdict == now == "READY"
+    added = [
+        "  success     decide",
+        "  skipped     stop-heavy-jobs  (runs only when validate did not pass)",
+    ]
+    assert [line for line in after if line not in added] == before
+    assert all(line in after for line in added)
+
+
+def test_a_stopped_run_names_validate_first():
+    """When validate fails, the run is stopped (#3334): the reasons begin
+    with validate and count the cancelled jobs once, and the gates, which
+    still ran, are reasons of their own. A job that failed by itself is
+    still named."""
+    number, responses = with_decide("green")
+    stopped = 0
+    for path, body in responses.items():
+        if path.startswith(RUNS):
+            for run in body["workflow_runs"]:
+                run["conclusion"] = "cancelled"
+    for job in jobs_of(responses):
+        name = job["name"].split(" (")[0]
+        if name in ("validate", "sync-tests", *pr_ready.AGGREGATES):
+            job["conclusion"] = "failure"
+        elif name == "stop-heavy-jobs" or name in pr_ready.AGGREGATED:
+            job["conclusion"] = "cancelled"
+            stopped += 1
+    _, verdict = judge(responses=responses, number=number)
+    assert stopped > 5
+    assert verdict.startswith(
+        "NOT READY: run concluded cancelled; validate failure; "
+    ), verdict
+    assert f"; {stopped} jobs stopped because validate did not pass" in verdict
+    assert 'use "Re-run failed jobs", not validate alone' in verdict
+    assert "shard" not in verdict
+    for name in ("sync-tests", *pr_ready.AGGREGATES):
+        assert f"; {name} failure" in verdict
+
+
+def test_a_cancelled_run_is_not_blamed_on_validate():
+    """Without a failed validate, each cancelled job is its own reason."""
+    number, responses = with_decide("green")
+    for job in jobs_of(responses):
+        if job["name"].endswith("shard (2)"):
+            job["conclusion"] = "cancelled"
+    _, verdict = judge(responses=responses, number=number)
+    assert verdict == "NOT READY: stewardship-postgresql-shard (2) cancelled"
 
 
 def test_jobs_are_read_page_by_page():
@@ -364,9 +437,9 @@ def test_merge_conflict_and_draft_are_reasons():
         ("T1 sync=false\nT2 sync=true", ({"sync": "false"}, None)),
     ],
 )
-def test_validate_outputs_parse_only_printed_lines(line, expected):
+def test_decision_outputs_parse_only_printed_lines(line, expected):
     """Only the classifier's own lines and the plan line count as outputs."""
-    assert pr_ready.validate_outputs(line) == expected
+    assert pr_ready.decision_outputs(line) == expected
 
 
 @pytest.mark.parametrize(
@@ -385,7 +458,7 @@ def test_validate_outputs_parse_only_printed_lines(line, expected):
 def test_syncs_browser_engines_are_reported(log, expected):
     """Sync's own plan line (#3334) is reported, never Stewardship's, nor
     the engines at all when the filter skipped the jobs."""
-    outputs, _ = pr_ready.validate_outputs(log)
+    outputs, _ = pr_ready.decision_outputs(log)
     plan = pr_ready.report_line(log, pr_ready.SYNC_PLAN_LINE)
     assert pr_ready.sync_engines_line([], outputs, plan) == (
         f"Sync browser engines: {expected}"
@@ -420,8 +493,8 @@ def test_main_exit_status_follows_the_verdict(monkeypatch, capsys):
 def test_every_ci_job_is_modelled():
     """pr_ready knows how to judge a skip of every ci.yml job, and names no
     job ci.yml lacks (#2814): a new job would otherwise read NOT READY as
-    an unmodelled skip until someone added it here. validate never skips,
-    and main-tree-evidence runs on pushes only."""
+    an unmodelled skip until someone added it here. decide and validate
+    never skip, and main-tree-evidence runs on pushes only."""
     import yaml
 
     jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
@@ -430,7 +503,8 @@ def test_every_ci_job_is_modelled():
         pr_ready.AGGREGATED,
         pr_ready.UNGATED,
         pr_ready.PULL_REQUEST_CHECKS,
-        ("validate", "main-tree-evidence"),
+        pr_ready.DECISION_JOBS,
+        ("main-tree-evidence",),
     )
     named = [name for group in groups for name in group]
     assert len(named) == len(set(named))
@@ -1103,12 +1177,12 @@ def raise_error(error):
 @pytest.mark.parametrize(
     ("checkout", "main_changes", "note"),
     [
-        (None, pytest.fail, "no base in validate's log"),
+        (None, pytest.fail, "no base in the run's log"),
         # A checkout that is not GitHub's test merge commit names no base.
         (
             "HEAD is now at 3572826 Fix a thing",
             pytest.fail,
-            "no base in validate's log",
+            "no base in the run's log",
         ),
         (
             CHECKOUT,

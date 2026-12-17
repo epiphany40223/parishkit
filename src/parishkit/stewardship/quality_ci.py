@@ -70,10 +70,12 @@ BASELINE_TESTS = "tests"
 # When a part nears its deadline, add parts or carriers; combine requires
 # every part's evidence. Each part once collected the whole suite, 219 s
 # (median) of a carrier part's time; it now collects only its own files,
-# from a split CI's validate job computes once per run (#2789).
+# from one split (#2789). CI's validate job made that split for both
+# carriers; since #3334 they start beside validate, so each makes its own.
 BASELINE_PARTS = 6
 # Collecting the whole baseline took about 35 s locally for 27,677 tests,
-# and about 53 s for 48,893 from a fresh checkout in December 2026.
+# and about 53 s for 48,893 from a fresh checkout in December 2026. In CI,
+# 73 to 112 s for about 65,400 in fourteen runs of 2026-12-16 and 17.
 BASELINE_COLLECTION_SECONDS = 5 * 60
 # The split a carrier computes for itself when not given one (#2789).
 BASELINE_SPLIT = "baseline-split.json"
@@ -293,8 +295,8 @@ def write_baseline_split(root, path):
     The new file ``path`` (outside the checkout) holds
     ``quality_sharding.split_baseline``'s document, bound to this tree's
     digest, so each baseline part collects only its own files (#2789).
-    CI's validate job writes it once per run; a carrier not given one
-    writes its own. Return the number of tests split.
+    CI's validate job writes it for its own parts; a carrier not given
+    one, as in CI (#3334), writes its own. Return the number of tests split.
     """
     path = outside(root, path)
     digest = tree_digest(root)
@@ -571,11 +573,17 @@ def run_shard(
     parts = baseline_parts(index, count)
     if parts:
         if split is None:
-            # Locally, or if CI ever passes none: one whole-suite collection
-            # here, before the children start, instead of one in each part.
+            # In CI (#3334) and locally: one whole-suite collection here,
+            # before the children start, instead of one in each part.
             split = output / BASELINE_SPLIT
+            begun = time.monotonic()
             total = write_baseline_split(root, split)
-            print(f"Split {total:,} baseline tests into {BASELINE_PARTS} parts")
+            print(
+                f"Split {total:,} baseline tests into {BASELINE_PARTS} parts in "
+                f"{time.monotonic() - begun:.0f}s "
+                f"(limit {BASELINE_COLLECTION_SECONDS}s)",
+                flush=True,
+            )
         split = check_baseline_split(root, split, digest)
     # pytest empties its temporary root when it starts, so each baseline
     # part, running beside the others and the database tests, needs one of
@@ -1121,10 +1129,12 @@ def relay(stream, prefix, lock):
 # children (quality_process.GRACE_SECONDS, then KILL), so this is longer.
 PARTITION_GRACE_SECONDS = 15
 # How long a packed job waits for all of its partitions, from their start.
-# Each partition's pytest children stop at SHARD_TIMEOUT; this margin covers
-# collection overlap, the receipt and coverage merges after them and their
-# stop. Above it a partition is stuck outside its own deadline (#2671 I2).
-JOB_WAIT_SECONDS = SHARD_TIMEOUT + 5 * 60
+# A carrier first collects the baseline to split it (#3334), which stops at
+# BASELINE_COLLECTION_SECONDS; then each partition's pytest children stop at
+# SHARD_TIMEOUT. The margin covers the receipt and coverage merges after them
+# and their stop. Above it a partition is stuck outside its own deadlines
+# (#2671 I2). ci.yml's timeout-minutes for the job is above it.
+JOB_WAIT_SECONDS = BASELINE_COLLECTION_SECONDS + SHARD_TIMEOUT + 5 * 60
 
 
 def stop_children(children):

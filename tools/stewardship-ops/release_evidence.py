@@ -37,7 +37,7 @@ train merges) ask it the same question about main's head and a train head:
   another product's own passed and the product's own aggregate jobs ran
   and passed (product_conclusion): a failed Sync job does not cost
   Stewardship its evidence, nor the reverse (#2208). A failed shared job
-  (validate), or a job CI_JOBS does not know, fails every product.
+  (decide, validate), or a job CI_JOBS does not know, fails every product.
 - --product all is for landing a release train on main, not a release
   (merge-train.sh): every product's paths and jobs count, so only docs-safe
   paths and the version files are ignored, only "CI (jobs: all)" counts and
@@ -192,7 +192,11 @@ PRODUCT_ROOTS = {
 # listed: the table fails closed (test_release_evidence.py pins it to
 # ci.yml, so an unlisted job fails CI first).
 CI_JOBS = {
+    # Chooses what a run tests, for every product (#3334).
+    "decide": None,
     "validate": None,
+    # Pull requests only: stops a run whose validate did not pass (#3334).
+    "stop-heavy-jobs": None,
     "main-tree-evidence": None,
     "sync-tests": "sync",
     "sync-process": "sync",
@@ -222,7 +226,9 @@ CI_JOBS = {
 # image job (#2209): the image a release publishes was built and
 # smoke-tested from that tree; its process job (#2225): the host tools'
 # process and signal rules were proved against real processes; and its
-# aggregate, sync (#2814), the merge gate that judges all four.
+# aggregate, sync (#2814), the merge gate that judges all four. decide
+# (#3334) is not listed, so full runs from before it still count: validate
+# and every aggregate fail unless it passed.
 REQUIRED_JOBS = {
     "stewardship": (
         "validate",
