@@ -16,10 +16,10 @@ from uuid import uuid4
 import pytest
 from django.db.models import F
 from django.urls import get_resolver, reverse
-from django.utils import timezone
 
 from parishkit.stewardship.accounts.models import PortalSession
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
+from parishkit.stewardship.accounts.sessions import database_now
 
 from .auth_builders import signed_in, unguarded
 from .campaign_builders import add_draft
@@ -89,7 +89,7 @@ def _ended(**fields):
     browser, login = signed_in(**fields)
     assert login.status_code == 302
     PortalSession.objects.filter(revoked_at__isnull=True).update(
-        revoked_at=timezone.now(), version=F("version") + 1
+        revoked_at=database_now(), version=F("version") + 1
     )
     return browser
 

@@ -5,9 +5,9 @@ from uuid import uuid4
 
 import pytest
 from django.db import IntegrityError, connection
-from django.utils import timezone
 
 from parishkit.stewardship.accounts.configuration_models import Parish
+from parishkit.stewardship.accounts.sessions import database_now
 from parishkit.stewardship.audit.models import AuditEvent
 from parishkit.stewardship.campaigns.cleanup_catalog import (
     CleanupCategory as Category,
@@ -173,7 +173,7 @@ def test_outbox_inventory_excludes_production_and_operational_routes(response_se
 
 def start_request(harness, *, inventory=None):
     """Synthetic readiness admission exercises actual gated inventory storage."""
-    now = timezone.now()
+    now = database_now()
     return begin_transition(
         campaign_id=harness.campaign.pk,
         request_key=uuid4(),

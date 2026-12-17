@@ -9,7 +9,6 @@ from django.contrib.sessions.models import Session
 from django.db import connections
 from django.db.models import F
 from django.test import Client
-from django.utils import timezone
 
 from parishkit.stewardship.accounts.models import PortalSession, PortalUser
 from parishkit.stewardship.accounts.sessions import cleanup_admin_sessions
@@ -844,10 +843,12 @@ def test_an_ended_session_signs_in_back_to_its_page(auth_service, google):
     """
     from urllib.parse import parse_qs, urlsplit
 
+    from parishkit.stewardship.accounts.sessions import database_now
+
     page = {"HTTP_ACCEPT": "text/html", "HTTP_SEC_FETCH_MODE": "navigate"}
     client, _ = signed_in()
     PortalSession.objects.filter(revoked_at__isnull=True).update(
-        revoked_at=timezone.now(), version=F("version") + 1
+        revoked_at=database_now(), version=F("version") + 1
     )
     refused = client.get("/admin/users/?page=1", **page)
     assert refused.status_code == 302

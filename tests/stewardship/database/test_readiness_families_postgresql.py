@@ -6,8 +6,8 @@ from uuid import uuid4
 import pytest
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
-from django.utils import timezone
 
+from parishkit.stewardship.accounts.sessions import database_now
 from parishkit.stewardship.campaigns.credential_models import FamilyCampaign
 from parishkit.stewardship.campaigns.family_identity import FamilyStatus
 from parishkit.stewardship.campaigns.readiness_families import family_impact
@@ -257,7 +257,7 @@ def test_mixed_initial_evidence_matches_final_provider_guard(family_mail, delive
             mode="production",
             semantic_key=occurrence.pk,
             purpose="reminder",
-            not_before=timezone.now(),
+            not_before=database_now(),
         )
         with (
             task_login(ServiceRole.MAIL_DISPATCH, exact=True),

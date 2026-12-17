@@ -18,6 +18,7 @@ from openpyxl import load_workbook
 
 from parishkit.stewardship.accounts.policy_models import PortalUser
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
+from parishkit.stewardship.accounts.sessions import database_now
 from parishkit.stewardship.audit import log_reads, log_search, log_views
 from parishkit.stewardship.audit.log_rows import (
     ACTIVITY_TYPES,
@@ -1568,7 +1569,7 @@ def test_the_related_icon_shows_only_when_another_entry_would_be_listed():
         {"applied": "yes", "debug": "yes", "info": "yes", "audit": "yes"}
     )
     table, _ = log_reads.load_page(
-        everything, through=timezone.now(), mark_related=True
+        everything, through=database_now(), mark_related=True
     )
     marked = {
         (row["correlation_id"], row["source_kind"]): row["has_related"]
@@ -1584,6 +1585,6 @@ def test_the_related_icon_shows_only_when_another_entry_would_be_listed():
     }
     # The command line's ``logs list`` reads the same page without it.
     with CaptureQueriesContext(connection) as plain:
-        table, _ = log_reads.load_page(everything, through=timezone.now())
+        table, _ = log_reads.load_page(everything, through=database_now())
     assert not any("unnest(" in query["sql"] for query in plain.captured_queries)
     assert all("has_related" not in row for row in table.rows)

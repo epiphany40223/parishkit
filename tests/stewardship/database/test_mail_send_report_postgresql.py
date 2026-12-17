@@ -10,8 +10,8 @@ from uuid import uuid4
 
 import pytest
 from django.db import connection, transaction
-from django.utils import timezone
 
+from parishkit.stewardship.accounts.sessions import database_now
 from parishkit.stewardship.campaigns.schedule_models import ScheduleDefinition
 from parishkit.stewardship.family_delivery import FamilyDeliveryResult
 from parishkit.stewardship.family_delivery import FamilyDeliveryStatus as Status
@@ -91,7 +91,7 @@ def test_the_documented_report_summarizes_both_transports(
     """A limit refusal on the batched helper, then the fallback delivers it."""
     fast_limits(monkeypatch)
     gmail = batch.gmail
-    begun = timezone.now()
+    begun = database_now()
     with campaign_clock(ScheduleDefinition.objects.get().current_revision.due_at):
         message = prepare(batch.harness)
         gmail.script(("mail", LIMIT))
@@ -111,7 +111,7 @@ def test_the_documented_report_summarizes_both_transports(
             ],
         )
         deliver(batch.harness, batch.path, message, fallback)
-    ended = timezone.now()
+    ended = database_now()
     (
         overview,
         reasons,
@@ -155,13 +155,13 @@ def test_setup_phases_count_only_real_setups(batch):  # noqa: F811
     """
     from .test_family_mail_session_postgresql import other
 
-    begun = timezone.now()
+    begun = database_now()
     with campaign_clock(ScheduleDefinition.objects.get().current_revision.due_at):
         # Another Family's message warms the helper and its connection.
         other(batch)
         message = prepare(batch.harness)
         deliver(batch.harness, batch.path, message, batch.owner)
-    ended = timezone.now()
+    ended = database_now()
     results = run_report(begun, ended)
     phases, use, saved = results[3], results[4], results[9]
     measured = {row["phase"]: row["n"] for row in phases}

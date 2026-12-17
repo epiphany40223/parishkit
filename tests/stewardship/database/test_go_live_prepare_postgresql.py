@@ -14,7 +14,6 @@ from uuid import uuid4
 import pytest
 from django.db import DatabaseError, connection
 from django.urls import reverse
-from django.utils import timezone
 
 from parishkit.stewardship.accounts import go_live_prepare, go_live_prepare_views
 from parishkit.stewardship.accounts.policy_models import PortalUser
@@ -133,7 +132,7 @@ def cleanup_page(response_service, google):
     admin = PortalUser.objects.get().pk
     with work_transaction():
         settle_test_receipts(response_service)
-    now = timezone.now()
+    now = database_now()
     status = begin_cleanup(
         campaign_id=response_service.campaign.pk,
         request_key=uuid4(),

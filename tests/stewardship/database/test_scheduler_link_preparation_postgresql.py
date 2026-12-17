@@ -18,9 +18,9 @@ from uuid import uuid4
 import pytest
 from django.db import DatabaseError, connection, transaction
 from django.db.models import F
-from django.utils import timezone
 
 from parishkit.stewardship.accounts.policy_models import PortalUser
+from parishkit.stewardship.accounts.sessions import database_now
 from parishkit.stewardship.campaigns.activation_cleanup import request_cancellation
 from parishkit.stewardship.campaigns.activation_models import (
     ProductionTokenCancellation,
@@ -69,7 +69,7 @@ SCHEDULER_BRANCH = re.compile(
 
 def cleaned_up(harness, actor):
     """A transition request ``actor`` started, with its cleanup complete."""
-    now = timezone.now()
+    now = database_now()
     with work_transaction():
         settle_test_receipts(harness)
     status = begin_cleanup(

@@ -674,7 +674,7 @@ def test_the_name_lookup_definer_is_installed_as_declared():
 def test_the_definer_answers_only_a_live_administrator_session(converted):
     """No key, a made-up key, the stored session_id or an ended session:
     refused, nothing audited."""
-    from django.utils import timezone
+    from parishkit.stewardship.accounts.sessions import database_now
 
     store, browser = converted
     key = live_key(browser)
@@ -688,7 +688,7 @@ def test_the_definer_answers_only_a_live_administrator_session(converted):
     # A revoked session no longer answers, even under the owner.
     with unguarded():
         PortalSession.objects.filter(session_id=stored(key)).update(
-            revoked_at=timezone.now()
+            revoked_at=database_now()
         )
     with (
         task_login(ServiceRole.WEB, exact=True, reconnect=True),

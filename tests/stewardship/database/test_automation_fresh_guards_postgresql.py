@@ -256,7 +256,7 @@ def test_session_bound_guards_admit_any_live_bound_session(
             last_activity_at=timezone.now() - timedelta(minutes=61)
         )
         PortalSession.objects.filter(pk=caller.portal_session.pk).update(
-            revoked_at=timezone.now()
+            revoked_at=sessions.database_now()
         )
     assert check(browser) == fresh
     assert check(caller.portal_session) == fresh
@@ -266,7 +266,7 @@ def test_session_bound_guards_admit_any_live_bound_session(
     assert check(other_caller.portal_session) not in {None, fresh}
     with unguarded():
         AutomationSession.objects.filter(pk=other_row.pk).update(
-            revoked_at=timezone.now(), end_reason="revoked_by_owner"
+            revoked_at=sessions.database_now(), end_reason="revoked_by_owner"
         )
     assert check(other_caller.portal_session) == fresh
 
@@ -384,7 +384,7 @@ def revoke(row):
     """End one automation session, as its owner's revocation would."""
     with unguarded():
         AutomationSession.objects.filter(pk=row.pk).update(
-            revoked_at=timezone.now(), end_reason="revoked_by_owner"
+            revoked_at=sessions.database_now(), end_reason="revoked_by_owner"
         )
 
 
