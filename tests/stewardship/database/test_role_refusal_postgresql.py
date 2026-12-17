@@ -9,9 +9,9 @@ import pytest
 from django.db import connection
 from django.db.models import F
 from django.urls import reverse
-from django.utils import timezone
 
 from parishkit.stewardship.accounts.models import PortalSession
+from parishkit.stewardship.accounts.sessions import database_now
 
 from ..policy_factory import address
 from .auth_builders import signed_in
@@ -78,7 +78,7 @@ def test_an_ended_session_goes_to_sign_in(auth_service, google, name):
     """Without a current session the refusal stays the sign-in one."""
     browser = signed_in_with(auth_service, google, "reader@example.org", ("staff",))
     PortalSession.objects.filter(revoked_at__isnull=True).update(
-        revoked_at=timezone.now(), version=F("version") + 1
+        revoked_at=database_now(), version=F("version") + 1
     )
     page = browser.get(reverse(name), **PAGE)
     # The signed-out refusal, also on System logs with its own error page
@@ -163,7 +163,7 @@ def test_background_task_reads_refuse_staff_by_role(auth_service, google):
         "This page is for Administrators. Your access doesn't include it."
     )
     PortalSession.objects.filter(revoked_at__isnull=True).update(
-        revoked_at=timezone.now(), version=F("version") + 1
+        revoked_at=database_now(), version=F("version") + 1
     )
     ended = browser.get(reverse("admin:background_tasks"), **SCRIPT)
     assert ended.status_code == 403

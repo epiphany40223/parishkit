@@ -20,13 +20,13 @@ from uuid import uuid4
 import pytest
 from django.core import signing
 from django.db import DatabaseError, transaction
-from django.utils import timezone
 
 from parishkit.stewardship.accounts import automation_sessions as automation
 from parishkit.stewardship.accounts.admin_caller import AdminCaller
 from parishkit.stewardship.accounts.confirmation_commands import SALT, confirm
 from parishkit.stewardship.accounts.models import PortalSession
 from parishkit.stewardship.accounts.policy import current_principal
+from parishkit.stewardship.accounts.sessions import database_now
 from parishkit.stewardship.campaigns.confirmation_models import ProductionConfirmation
 from parishkit.stewardship.campaigns.runtime import campaign_transaction
 
@@ -110,7 +110,7 @@ def test_the_confirmation_guard_and_command_accept_a_full_session(ready_links):
     revoked = caller(service, secret)
     with unguarded():
         PortalSession.objects.filter(pk=revoked.portal_session.pk).update(
-            revoked_at=timezone.now()
+            revoked_at=database_now()
         )
     with web_login():
         preview, _, token = fresh(arguments)

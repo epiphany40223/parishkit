@@ -10,6 +10,7 @@ from django.db import IntegrityError, connection, transaction
 from django.utils import timezone
 
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
+from parishkit.stewardship.accounts.sessions import database_now
 from parishkit.stewardship.audit.models import AuditEvent
 from parishkit.stewardship.campaigns.credential_models import (
     CampaignCredentialState,
@@ -49,7 +50,7 @@ def permit(*args):
 @pytest.fixture
 def intent(family_service):  # noqa: F811
     """Current rehearsal authority and fake inventory/readiness summary."""
-    now = timezone.now()
+    now = database_now()
     return dict(
         campaign_id=family_service.campaign.pk,
         request_key=uuid4(),

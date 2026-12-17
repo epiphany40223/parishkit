@@ -225,7 +225,7 @@ def test_no_campaign_or_source_lists_nobody(auth_service, google):
 def test_the_definer_answers_only_a_live_administrator_session(deployment):
     """No key, a made-up key, the stored session_id, a revoked session, or a
     recovery since: refused."""
-    from django.utils import timezone
+    from parishkit.stewardship.accounts.sessions import database_now
 
     key = live_key(deployment[1])
     # The stored digest names no session: the definer digests what it gets.
@@ -244,7 +244,7 @@ def test_the_definer_answers_only_a_live_administrator_session(deployment):
         as_web(key)
     with unguarded():
         PortalSession.objects.filter(session_id=stored(key)).update(
-            revoked_at=timezone.now()
+            revoked_at=database_now()
         )
     with pytest.raises(LeadersRefused):
         as_web(key)

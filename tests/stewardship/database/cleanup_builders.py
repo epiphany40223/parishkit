@@ -3,8 +3,7 @@
 from datetime import timedelta
 from uuid import uuid4
 
-from django.utils import timezone
-
+from parishkit.stewardship.accounts.sessions import database_now
 from parishkit.stewardship.campaigns.cleanup_requests import begin_cleanup
 from parishkit.stewardship.campaigns.cleanup_tasks import TASK_TYPE, cleanup_handler
 from parishkit.stewardship.campaigns.work_locks import work_transaction
@@ -46,7 +45,8 @@ def settle_test_receipts(harness):
 
 def queued(harness):
     """Admit only synthetic readiness, with actual inventory and gate ownership."""
-    now = timezone.now()
+    # The database's clock, as production uses: its trigger refuses a later time.
+    now = database_now()
     with work_transaction():
         settle_test_receipts(harness)
     return begin_cleanup(

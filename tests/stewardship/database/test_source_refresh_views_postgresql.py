@@ -7,12 +7,12 @@ import pytest
 from django.db.models import F
 from django.template.loader import render_to_string
 from django.test import Client
-from django.utils import timezone
 
 from parishkit.stewardship.accounts import refresh_views
 from parishkit.stewardship.accounts.admin_session_store import SessionStore
 from parishkit.stewardship.accounts.models import PortalSession
 from parishkit.stewardship.accounts.policy import Capability
+from parishkit.stewardship.accounts.sessions import database_now
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.jobs import views as job_views
 from parishkit.stewardship.jobs.models import TaskRun
@@ -145,7 +145,7 @@ def test_a_session_ended_under_the_lock_records_no_command(
         reached.append(values["command_id"])
         for row in PortalSession.objects.filter(revoked_at__isnull=True):
             PortalSession.objects.filter(pk=row.pk, version=row.version).update(
-                revoked_at=timezone.now(), version=F("version") + 1
+                revoked_at=database_now(), version=F("version") + 1
             )
         return real(**values)
 
