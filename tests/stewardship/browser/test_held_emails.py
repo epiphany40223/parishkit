@@ -2,8 +2,9 @@
 
 Every step posts to the page itself and is swapped into its region without a
 reload; refusals and outcomes are drawn after the table, so nothing moves
-under the pointer. Each POST is answered from a rendered sample state, routed
-by its action, as the view would answer it.
+under the pointer (a refusal's focus is test_refusal_focus.py's). Each POST
+is answered from a rendered sample state, routed by its action, as the view
+would answer it.
 """
 
 import pytest
@@ -121,11 +122,11 @@ def test_a_rows_two_buttons_keep_their_size_and_gap(page, component_origin, widt
     assert second["y"] - (first["y"] + first["height"]) >= 8 - 0.5
 
 
-def _open(page, component_origin, size, preview, send, answer=(200, SETTLED)):
+def _open(page, component_origin, size, preview, send):
     """Open ``preview`` with the ``send``-th send's button on the routed page.
 
-    ``size`` is the window's (width, height) and ``answer`` what Confirm
-    gets. Returns the region and that send's "Assume these were sent".
+    ``size`` is the window's (width, height). Returns the region and that
+    send's "Assume these were sent".
     """
     page.set_viewport_size(dict(zip(("width", "height"), size, strict=True)))
     _route(
@@ -134,7 +135,7 @@ def _open(page, component_origin, size, preview, send, answer=(200, SETTLED)):
         {
             "group-preview": (200, preview),
             "cancel": (200, PAGE),
-            "group-confirm": answer,
+            "group-confirm": (200, SETTLED),
         },
     )
     page.goto(component_origin + PAGE)
@@ -234,18 +235,6 @@ def test_confirm_focuses_the_outcome_and_says_it_once(page, component_origin, si
     assert kept()
 
 
-def test_a_refused_confirm_returns_focus_to_the_sends_button(page, component_origin):
-    """Nothing was settled, so the send's button, available again, has focus."""
-    region, assume = _open(
-        page, component_origin, (1280, 900), PREVIEW, 0, answer=(409, CHANGED)
-    )
-    region.get_by_label("Why (kept in the System logs)").fill("In the log.")
-    region.get_by_role("button", name="Confirm: assume sent").click()
-    expect(region.get_by_text("Something changed since you looked")).to_be_visible()
-    expect(assume).to_be_focused()
-    expect(assume).to_be_in_viewport(ratio=1)
-
-
 def test_refusals_answer_inside_the_region(page, component_origin):
     """An ended session says to sign in again in place, moving nothing."""
     _route(
@@ -262,10 +251,10 @@ def test_refusals_answer_inside_the_region(page, component_origin):
     ).nth(1)
     before = (_top(resend), _top(assume))
     resend.click()
-    alert = region.locator('[role="alert"][data-restore-refused="signed_out"]')
-    expect(alert).to_contain_text("Your sign-in has ended")
-    expect(alert).to_contain_text("Nothing was changed.")
-    expect(alert.get_by_role("link", name="Sign in again")).to_be_visible()
+    refusal = region.locator('[data-restore-refused="signed_out"]')
+    expect(refusal).to_contain_text("Your sign-in has ended")
+    expect(refusal).to_contain_text("Nothing was changed.")
+    expect(refusal.get_by_role("link", name="Sign in again")).to_be_visible()
     # The refusal is drawn after the table, so no control moved.
     assert (_top(resend), _top(assume)) == pytest.approx(before, abs=1)
     # No sign-in gate holds the redrawn decisions (#1547).

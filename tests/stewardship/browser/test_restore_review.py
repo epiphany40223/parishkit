@@ -1,8 +1,9 @@
 """The Restore review page in a real browser (#537): in place, accessible.
 
 Every step posts to the page itself and is swapped into the review region
-without a reload; focus follows the change. Each POST is answered from a
-rendered sample state, routed by its action, as the view would answer it.
+without a reload; focus follows the change (after a refusal, to its reason:
+test_refusal_focus.py). Each POST is answered from a rendered sample state,
+routed by its action, as the view would answer it.
 """
 
 import pytest
@@ -204,10 +205,10 @@ def test_refusals_answer_inside_the_region(page, component_origin):
     expect(region.get_by_text("Something changed since you looked")).to_be_visible()
     assert _top(resend) == pytest.approx(before[1], abs=1)
     release.click()
-    alert = region.locator('[role="alert"][data-restore-refused="signed_out"]')
-    expect(alert).to_contain_text("Your sign-in has ended")
-    expect(alert).to_contain_text("Nothing was changed.")
-    expect(alert.get_by_role("link", name="Sign in again")).to_be_visible()
+    refusal = region.locator('[data-restore-refused="signed_out"]')
+    expect(refusal).to_contain_text("Your sign-in has ended")
+    expect(refusal).to_contain_text("Nothing was changed.")
+    expect(refusal.get_by_role("link", name="Sign in again")).to_be_visible()
     # The refusal is drawn after the controls, so none of them moved.
     after = (_top(release), _top(resend))
     assert after == pytest.approx(before, abs=1)

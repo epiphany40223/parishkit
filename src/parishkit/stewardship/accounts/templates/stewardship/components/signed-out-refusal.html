@@ -14,4 +14,6 @@
       data-<marker>="signed_out", the hook tests and scripts read.
     outcome=<sentence saying nothing was done, e.g. "Nothing was changed.">
     in_dialog=True inside a data-review-refusal fragment.
+    takes_focus=True where the notice takes focus in its region, and so has
+      no role (refusal-notice.html, #3119).
 {% endcomment %}{% if in_dialog %}<p data-{{ marker }}="signed_out" role="alert">{% include 'stewardship/components/signed-out-words.html' %}</p>{% else %}{% include 'stewardship/components/refusal-notice.html' with status=403 reason="signed_out" words_template='stewardship/components/signed-out-words.html' %}{% endif %}

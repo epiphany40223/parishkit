@@ -22,6 +22,14 @@ SETTLED = "/held-emails-settled"
 # A step refused because the session ended meanwhile (#1547).
 SIGNED_OUT = "/held-emails-signed-out"
 CHANGED = "/held-emails-changed"
+# A refused confirm whose send can no longer be confirmed, so its button is
+# unavailable: another Administrator decided it, a later reminder overtook
+# it, or an earlier restore still holds it. And a request that could not be
+# read (#3119).
+DECIDED = "/held-emails-decided"
+SUPERSEDED = "/held-emails-superseded"
+HELD_ELSEWHERE = "/held-emails-held-elsewhere"
+INVALID = "/held-emails-invalid"
 # "Send these again" unavailable on each send, with its reason.
 BLOCKED = "/held-emails-blocked"
 # No restore held anything for the current campaign.
@@ -88,6 +96,10 @@ def components(context, admin):
         SETTLED: page(settled, settled=12),
         SIGNED_OUT: page(held, 10, refused="signed_out"),
         CHANGED: page(held, 10, refused="changed"),
+        DECIDED: page(settled, refused="changed"),
+        SUPERSEDED: page(blocked, 2, refused="superseded"),
+        HELD_ELSEWHERE: page(blocked, 2, refused="held_elsewhere"),
+        INVALID: page(held, 10, refused="invalid"),
         BLOCKED: page(blocked, 2),
         NONE: page(()),
     }

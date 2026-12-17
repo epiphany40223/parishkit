@@ -33,6 +33,14 @@ INERT_PREVIEW = "/restore-review-inert-preview"
 TESTING = "/restore-review-testing"
 # Nothing needs a hold, but a campaign change is still running (#1331).
 RELEASE_BLOCKED = "/restore-review-release-blocked"
+# The other refused steps (#3119): a send an earlier restore still holds, a
+# request that could not be read, a session that ended at a send's decision,
+# and a release refused while emails need a hold or a campaign change runs.
+HELD_ELSEWHERE = "/restore-review-held-elsewhere"
+INVALID = "/restore-review-invalid"
+DECISION_SIGNED_OUT = "/restore-review-decision-signed-out"
+RELEASE_NEEDS_HOLDS = "/restore-review-release-needs-holds"
+RELEASE_REFUSED = "/restore-review-release-refused"
 
 INVITATION = UUID(int=537)
 REMINDER = UUID(int=538)
@@ -143,5 +151,21 @@ def components(context, admin):
         ),
         SUPERSEDED: page(
             review(now, groups=found), refused="superseded", panel="emails"
+        ),
+        HELD_ELSEWHERE: page(
+            review(now, groups=blocked), refused="held_elsewhere", panel="emails"
+        ),
+        INVALID: page(review(now, groups=found), refused="invalid", panel="emails"),
+        DECISION_SIGNED_OUT: page(
+            review(now, groups=found), refused="signed_out", panel="emails"
+        ),
+        RELEASE_NEEDS_HOLDS: page(
+            review(now, groups=found, needed=3), refused="needs_holds", panel="release"
+        ),
+        RELEASE_REFUSED: page(
+            review(now, groups=settled),
+            release_refusal="blocked",
+            refused="blocked",
+            panel="release",
         ),
     }

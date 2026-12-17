@@ -905,7 +905,13 @@ never scrolls to show it (Administrator, pk-local review of
   departs from
   [UI-R-010](../../ui-conventions/spec.md#controls-and-saving), which keeps
   focus on the control and announces the result, because the control is
-  unavailable by then.
+  unavailable by then. A refused step whose control may be gone or
+  unavailable can do the same: its answer marks the reason
+  (`data-in-place-refusal-focus`), which takes focus when the answer has no
+  error summary, is no live region, and is the only thing said. Held emails
+  and Restore review mark every refusal, so a reason is found the same way
+  whatever became of the control
+  ([#3119](https://github.com/epiphany40223/parishkit/issues/3119)).
 - **Views the page script draws.** A view drawn by the page script from data
   the page already holds (from #1656, the
   [Campaign calendar](../admin-portal/spec.md#campaign-calendar)'s month
@@ -1008,11 +1014,12 @@ never scrolls to show it (Administrator, pk-local review of
   the regions are removed then (a successful swap leaves them, except an
   item whose field the swap removed, which goes, and the summary with it
   once it lists nothing, #750). The reader
-  keeps their place, focus moves to the summary (or to the control when
-  there is none), the fields it names are marked in error beside their
+  keeps their place, focus moves to the summary (when there is none, to the
+  reason the answer marks to take it, else to the control), the fields it
+  names are marked in error beside their
   message as the fetched page draws them, and the live region reads the
-  summary's messages, or says
-  the server did not accept the change when there is no summary. A refused
+  summary's messages, or says the server did not accept the change when
+  there is no summary and no reason took focus. A refused
   POST answered as JSON (a typed error, which the view sends to every
   script's fetch: a user-facing refusal, a stale page, a denial or an
   outage) is never shown as the page, since that would be raw JSON (#519).
@@ -1142,10 +1149,10 @@ never scrolls to show it (Administrator, pk-local review of
   no hold, so a long review followed by a short status leaves no large gap.
   A reader a little above the foot then sees the region shrink by that
   distance, and the browser's scroll anchoring follows what comes after the
-  region and moves everything above it by as much. Held emails therefore
-  leaves what comes after its region out of the anchoring
+  region and moves everything above it by as much. Held emails and Restore
+  review therefore leave what comes after their region out of the anchoring
   (`overflow-anchor: none`,
-  [#3117](https://github.com/epiphany40223/parishkit/issues/3117)). It keeps
+  [#3117](https://github.com/epiphany40223/parishkit/issues/3117)). They keep
   the anchoring itself, since a notice that appears above the reader, such
   as the delivery warning, would otherwise push the page down.
   Share options' form, a region of its own, is redrawn after Apply with the

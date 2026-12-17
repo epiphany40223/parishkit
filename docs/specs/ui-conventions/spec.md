@@ -504,6 +504,8 @@ the specs do, so copies cannot drift:
     its words in the page's polite live region, since an added status is
     not read by itself. A modal dialog makes the page behind it inert, so
     such a notice shown in one is said in a live region of the dialog's own.
+    A notice that takes focus as it is drawn has no role, since focus reads
+    it and a live region would say it a second time.
   - A refusal that must not reveal its reason is one notice for every
     reason, so it is always the error and its level reveals nothing.
   - A standing state that a page reads again on every load and poll, such
