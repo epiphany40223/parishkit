@@ -1,7 +1,7 @@
 /*
  * The HTML content editor (#3268; components/html-content-editor.html): its
- * toolbar, its writing area, the Placeholder list, what the text must include
- * and the two folded copies of it. Linked by the pages
+ * toolbar, its writing area, the Placeholder list, the Insert image dialog,
+ * what the text must include and the two folded copies of it. Linked by the pages
  * that draw it (Pages and emails' editor, New and Edit report email), after
  * stewardship-parts.css, which marks a refused writing area. Specification:
  * docs/specs/stewardship/admin-portal/spec.md, "The content editor".
@@ -62,6 +62,52 @@
 .editor-menu [role=menuitem]:focus { outline: 2px solid var(--focus); outline-offset: -2px; }
 .editor-menu-example { color: var(--text-muted); font-size: var(--text-sm); overflow-wrap: anywhere; }
 
+/* ---- The Insert image dialog (components/image-dialog.html) --------------- */
+
+/* Its list, its fields and its buttons: the body scrolls on a short screen,
+   the buttons stay. Nothing in it changes size once it is open (UI-R-011):
+   the list has one height, and each line that changes has room for its
+   longest words. */
+.image-dialog { width: min(40rem, calc(100vw - 2rem)); max-height: min(46rem, calc(100dvh - 2rem)); }
+.image-dialog[open] { display: flex; flex-direction: column; }
+.image-dialog h2 { margin: 0; font-size: var(--text-lg); }
+.image-dialog h2:focus { outline: none; }
+.image-dialog .dialog-body { flex: 1 1 auto; min-height: 0; }
+.image-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2); }
+.image-top .btn { gap: .375rem; }
+.image-note { display: grid; margin: var(--s1) 0 var(--s2); }
+.image-note > * { grid-area: 1 / 1; max-width: none; margin: 0; }
+.image-note:has(.image-upload-line:not(:empty)) > .help { visibility: hidden; }
+.image-upload-line { color: var(--text-muted); font-size: var(--text-sm); }
+.image-upload-line.is-refused { color: var(--danger); font-weight: 600; }
+.image-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: max-content; align-content: start; gap: var(--s2); height: 14.5rem; margin-bottom: var(--s3); padding: 3px; overflow-y: auto; }
+.image-grid > .help { grid-column: 1 / -1; }
+.image-card { position: relative; display: block; margin: 0; padding: var(--s1); border: 1px solid var(--border); border-radius: var(--radius); cursor: pointer; }
+.image-card:hover { background: var(--surface-hover); }
+.image-card input { position: absolute; top: .6rem; inset-inline-start: .6rem; width: 1.5rem; height: 1.5rem; margin: 0; accent-color: var(--accent); }
+.image-card input:focus-visible { outline: none; }
+.image-card:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
+.image-card:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 1px; }
+/* Pictures are made for the white sheet, so each is shown on white. */
+.image-card img { display: block; width: 100%; aspect-ratio: 4 / 3; border-radius: var(--radius-sm); background: var(--sheet-paper); object-fit: contain; }
+.image-card-name { display: block; margin-top: var(--s1); overflow: hidden; font-size: var(--text-sm); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.image-card-size { display: block; color: var(--text-muted); font-size: var(--text-xs); }
+.image-dialog .field { max-width: none; margin: 0 0 var(--s3); padding: 0; border: 0; }
+.image-dialog .field .help { max-width: none; }
+.image-dialog fieldset .label { margin-bottom: var(--s1); padding: 0; }
+.image-dialog .segmented { justify-self: start; }
+.image-dialog .segmented label { position: relative; }
+.image-dialog .segmented label:has(input:disabled) { color: var(--text-subtle); cursor: not-allowed; }
+.image-size-help { min-height: 1lh; }
+.image-dialog .dialog-footer { align-items: center; padding-block: var(--s3) var(--s4); border-top: 1px solid var(--border); }
+.image-remove { margin-inline-end: auto; }
+.image-why { flex: 1 1 12rem; min-height: 1lh; margin: 0; color: var(--text-muted); font-size: var(--text-sm); }
+@media (forced-colors: active) {
+  .image-card:has(input:checked) { outline: 2px solid Highlight; }
+  .image-dialog .segmented label:has(input:checked) { outline: 2px solid Highlight; }
+  .image-dialog .segmented label:has(input:disabled) { color: GrayText; }
+}
+
 /* ---- The sheet ------------------------------------------------------------ */
 
 .editor-mat { padding: var(--s5) var(--s4); }
@@ -95,7 +141,10 @@
 .editor-sheet h3 { margin: 20px 0 8px; font-size: 17px; line-height: 1.35; font-weight: 700; text-wrap: wrap; }
 .editor-sheet blockquote { margin: 0 0 16px; padding: 0 0 0 14px; border-inline-start: 3px solid var(--edge); color: var(--mail-quote); }
 .editor-sheet a { color: var(--link); text-decoration: underline; }
-.editor-sheet img { max-width: 100%; height: auto; }
+.editor-sheet img { max-width: 100%; height: auto; cursor: pointer; }
+/* An image that is no longer in Hosted files: its place and its description,
+   not a browser's broken picture. */
+.editor-sheet img[data-gone] { display: inline-block; min-width: 12rem; min-height: 4rem; padding: var(--s3); border: 2px dashed var(--unknown-ink); border-radius: var(--radius); background: var(--unknown-bg); color: var(--unknown-ink); font-size: var(--text-sm); }
 :is(.editor-sheet-page, .editor-sheet-card) :is(h2, h3) { margin-top: var(--s5); font-weight: 600; }
 :is(.editor-sheet-page, .editor-sheet-card) h2 { font-size: 1.375rem; line-height: 1.25; }
 :is(.editor-sheet-page, .editor-sheet-card) h3 { font-size: 1.1875rem; line-height: 1.25; }
@@ -167,5 +216,9 @@
   .editor-sheet-email, .editor-sheet-report { padding: 20px 16px; }
   .editor-group + .editor-group:not(.editor-history) { padding: 0; border: 0; }
   .editor-below { min-height: 2.5rem; }
+  .image-dialog { width: calc(100vw - 1rem); max-height: calc(100dvh - 1rem); }
+  .image-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); height: 16rem; }
+  .image-size-help { min-height: 2lh; }
+  .image-why { flex-basis: 100%; }
   .editor-fold-body { padding-inline-start: 0; }
 }

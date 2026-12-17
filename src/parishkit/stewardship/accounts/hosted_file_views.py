@@ -4,8 +4,11 @@ The page lists, uploads, renames and deletes files; every action needs a
 current Administrator and a CSRF token, like content edits (no fresh
 sign-in). Its table is an action table (#879): each unused file's Edit opens
 the placeholder-name page and its Delete, like Delete selected, confirms in
-the shared dialog, which posts here and redraws the table in place. See
-docs/specs/stewardship/hosted-files/spec.md.
+the shared dialog, which posts here and redraws the table in place.
+
+The content editor's Insert image dialog (#3268) lists the library's images
+from ``images`` and uploads through the same ``upload``, which answers it with
+JSON. See docs/specs/stewardship/hosted-files/spec.md.
 """
 
 from urllib.parse import urlencode
@@ -14,7 +17,7 @@ from uuid import UUID
 from django import forms
 from django.core import signing
 from django.db import DatabaseError
-from django.http import HttpResponseRedirect
+from django.http import HttpResponseRedirect, JsonResponse
 from django.shortcuts import render
 from django.urls import reverse
 from django.utils.translation import gettext as _
@@ -30,14 +33,16 @@ from parishkit.stewardship.web.hosted_file_types import FileRefused
 from parishkit.stewardship.web.refusals import (
     UserFacingStale,
     unexpected_fields,
+    with_codes,
     with_default_code,
 )
 from parishkit.stewardship.web.tables import Sorting, paginate, table_parameters
 
+from . import hosted_file_content, hosted_file_uses, hosted_files
 from . import hosted_file_storage as storage
-from . import hosted_file_uses, hosted_files
 from .admin_editing import error_response, principal, summary_errors
 from .authentication import runtime
+from .content_editor import EMAIL_FULL_WIDTH
 from .hosted_file_models import (
     IMAGE_KINDS,
     MAX_FILE_BYTES,
@@ -52,8 +57,6 @@ from .limiting import LimiterUnavailable
 # overhead. Caddy admits a larger body on this route only, up to one MiB more
 # (runtime_ingress, #2435), so this view is the one that refuses and explains.
 MAX_UPLOAD_REQUEST = 11 * 1024 * 1024
-# The widest image the email column shows; the copied image tag uses it.
-EMAIL_WIDTH = 600
 ERRORS = (
     ConfigError,
     DatabaseError,
@@ -90,6 +93,10 @@ REFUSALS = {
         "templates can't be hosted. Save it as .docx, .xlsx or .pptx without "
         "macros or embedded objects, or save it as a PDF."
     ),
+    "heic": gettext_lazy(
+        "This is an iPhone photo (HEIC), which can't be hosted. Open it on a "
+        "computer, save or export it as a JPEG, then upload the JPEG."
+    ),
     "animated": gettext_lazy("Animated images can't be hosted; upload a still image."),
     "image": gettext_lazy(
         "This image can't be read, or is larger than 16 million pixels."
@@ -102,6 +109,11 @@ REFUSALS = {
         "The library is full (100 files or 200 MB). Delete unused files first."
     ),
 }
+# The same refusals where only an image will do (the Insert image dialog).
+IMAGE_REFUSALS = REFUSALS | dict.fromkeys(
+    ("type", "legacy_office", "macro", "document"),
+    gettext_lazy("This isn't a JPEG, PNG or GIF image. Choose one that is."),
+)
 
 
 # The placeholder-name rule (SLUG_PATTERN) for the browser's own check
@@ -232,7 +244,7 @@ def _rows(files):
             "placeholder": hosted_files.placeholder(row.slug),
             "image_tag": (
                 f'<img src="{hosted_files.placeholder(row.slug)}" alt="" '
-                f'width="{min(row.width, EMAIL_WIDTH)}">'
+                f'width="{min(row.width, EMAIL_FULL_WIDTH)}">'
                 if row.kind in IMAGE_KINDS
                 else ""
             ),
@@ -280,7 +292,7 @@ def _library(request, *, form=None, status=200, notice=None):
             + "</a>",
             "example_image": '<img src="{{ file.parish-picnic }}" alt="'
             + _("Families at the parish picnic")
-            + '" width="600">',
+            + f'" width="{EMAIL_FULL_WIDTH}">',
             "notice": notice,
             # A refused upload's errors, for the page's error summary: an
             # in-place Upload (#519) moves it into the Upload panel, focuses
@@ -310,9 +322,56 @@ def library(request):
         return error_response(error)
 
 
+def _image_row(row):
+    """One image as the Insert image dialog lists it. Its address is this
+    site's own path, like the one the writing area shows."""
+    return {
+        "slug": row.slug,
+        "name": row.original_name,
+        "url": hosted_files.link("", row.token),
+        "width": row.width,
+        "height": row.height,
+    }
+
+
+def _library_state():
+    """The dialog's list of images, newest first, and the library's room.
+
+    An image whose stored copy is Missing is left out, since it would show
+    nothing. ``full`` says that nothing more fits.
+    """
+    files = list(HostedFile.objects.order_by("-created_at", "slug"))
+    images = [row for row in files if row.kind in IMAGE_KINDS]
+    total = sum(row.size for row in files)
+    return {
+        "images": [_image_row(row) for row in hosted_file_content.stored_files(images)],
+        "full": len(files) >= MAX_FILES or total >= MAX_LIBRARY_BYTES,
+    }
+
+
+@require_http_methods(["GET"])
+def images(request):
+    """The library's images, for the content editor's Insert image dialog.
+
+    A passive read, like the editor's live preview: it never renews the idle
+    session, and it changes nothing.
+    """
+    try:
+        principal(request, runtime(), read_only=True)
+        filters(request.GET, allowed=set())
+        return _no_store(JsonResponse(_library_state()))
+    except ERRORS as error:
+        return error_response(error)
+
+
 @require_http_methods(["POST"])
 def upload(request):
-    """Store one validated upload, then return to the library."""
+    """Store one validated upload, then return to the library.
+
+    ``image_only`` is posted by the Insert image dialog: the file must be an
+    image, and the answer is JSON: the dialog's list again with the new
+    image's slug, or the refusal's words. Every check and limit is the same.
+    """
     try:
         length = request.META.get("CONTENT_LENGTH") or "0"
         if not length.isdecimal() or int(length) > MAX_UPLOAD_REQUEST:
@@ -320,7 +379,7 @@ def upload(request):
         actor = principal(request, runtime())
         filters(request.GET, allowed=set())
         if (
-            set(request.POST) - {"slug", "csrfmiddlewaretoken"}
+            set(request.POST) - {"slug", "image_only", "csrfmiddlewaretoken"}
             or set(request.FILES) - {"file"}
             or any(len(values) != 1 for _, values in request.POST.lists())
             or any(len(values) != 1 for _, values in request.FILES.lists())
@@ -328,8 +387,10 @@ def upload(request):
             raise unexpected_fields(
                 request.POST,
                 request.FILES,
-                allowed={"slug", "csrfmiddlewaretoken", "file"},
+                allowed={"slug", "image_only", "csrfmiddlewaretoken", "file"},
             )
+        image_only = "image_only" in request.POST
+        refusals = IMAGE_REFUSALS if image_only else REFUSALS
         form = UploadForm(request.POST, request.FILES)
         if form.is_valid():
             value = form.cleaned_data["file"]
@@ -341,21 +402,31 @@ def upload(request):
                     value,
                     name=value.name,
                     slug=form.cleaned_data["slug"].strip(),
+                    image_only=image_only,
                 )
             except (FileRefused, hosted_files.HostedFileError) as refusal:
                 field = "slug" if refusal.reason.startswith("slug") else "file"
                 form.add_error(
                     field,
                     forms.ValidationError(
-                        str(REFUSALS[refusal.reason]), code=refusal.reason
+                        str(refusals[refusal.reason]), code=refusal.reason
                     ),
                 )
             else:
+                if image_only:
+                    answer = _library_state() | {"uploaded": row.slug}
+                    return _no_store(JsonResponse(answer))
                 return _no_store(
                     HttpResponseRedirect(
                         reverse("admin:hosted_files") + f"?uploaded={row.pk}"
                     )
                 )
+        if image_only:
+            [refused, *_rest] = form.errors.as_data().values()
+            response = JsonResponse({"refused": refused[0].messages[0]}, status=400)
+            response.stewardship_safe_error = True
+            # The refusal log's code (#1444).
+            return _no_store(with_codes(response, refused[0].code))
         return _library(request, form=form, status=400)
     except ERRORS as error:
         return error_response(error)

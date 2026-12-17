@@ -346,6 +346,7 @@ def serve_preview(route):
     route.fulfill(
         json={
             "html": prepared.html,
+            "visual": prepared.html,
             "text": prepared.text,
             "removed": removed_markup(html),
         }
@@ -453,7 +454,10 @@ def test_a_late_answer_for_older_source_never_unlocks_the_pane(page, component_o
     editor = page.locator("[data-content-editor]")
     bold = page.get_by_role("button", name="Bold", exact=True)
     assert bold.is_disabled()
-    held[0].fulfill(json={"html": "<p>First</p>", "text": "First", "removed": []})
+    first = "<p>First</p>"
+    held[0].fulfill(
+        json={"html": first, "visual": first, "text": "First", "removed": []}
+    )
     page.wait_for_timeout(200)
     # The stale answer was ignored: the pane stayed locked and unchanged.
     assert editor.get_attribute("contenteditable") == "false"

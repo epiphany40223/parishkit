@@ -2478,6 +2478,7 @@ def component_responses():
         ("users-v2.js", "application/javascript"),
         ("report-email-editor-v1.js", "application/javascript"),
         ("content-editor-v1.js", "application/javascript"),
+        ("image-dialog-v1.js", "application/javascript"),
         ("content-editor-v1.css", "text/css"),
         ("phone-v1.js", "application/javascript"),
         ("live-status-v1.js", "application/javascript"),

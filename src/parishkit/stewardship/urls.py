@@ -12,6 +12,7 @@ from .accounts import (
     critical_event_views,
     family_authentication,
     hosted_file_serving,
+    hosted_file_views,
     presence,
     public_pages,
     restore_review_views,
@@ -92,6 +93,7 @@ admin_patterns = [
         content_views.plain_text_preview,
         name="content_plain_text",
     ),
+    path("content/images", hosted_file_views.images, name="content_images"),
     path(
         "security-events/<uuid:event_id>/acknowledge",
         security_event_views.acknowledge_event,

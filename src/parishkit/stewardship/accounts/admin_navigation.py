@@ -803,6 +803,7 @@ NON_PAGES = frozenset(
         "ministry_leaders_export",
         # A Campaign setup step's Continue (#1404), a POST that redirects.
         "campaign_step_continue",
+        "content_images",
         "content_plain_text",
         "critical_events_acknowledge",
         "daily_digest_chart",

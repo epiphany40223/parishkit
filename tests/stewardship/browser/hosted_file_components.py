@@ -69,7 +69,7 @@ def components(context, admin):
             "link": f"/files/{IMAGE_TOKEN}" if image else "/files/" + "D" * 43,
             "placeholder": placeholder(slug),
             "image_tag": (
-                f'<img src="{placeholder(slug)}" alt="" width="600">' if image else ""
+                f'<img src="{placeholder(slug)}" alt="" width="534">' if image else ""
             ),
             "image": image,
             "type": "PNG image" if image else "PDF",
@@ -98,7 +98,7 @@ def components(context, admin):
                 '<a href="{{ file.ministry-guide }}">Ministry guide (PDF)</a>'
             ),
             "example_image": (
-                '<img src="{{ file.parish-picnic }}" alt="Picnic" width="600">'
+                '<img src="{{ file.parish-picnic }}" alt="Picnic" width="534">'
             ),
             "notice": None,
             "count": 3,

@@ -2,7 +2,8 @@
 
 ``{{ file.<slug> }}`` expands to the file's public link when content renders
 (``links_for``/``hosted_links``). Content being saved must name existing
-files, show only images inline, and describe each image; a configuration
+files, show only images inline, and describe each image; the editor's copy
+shows each image by its link (``visual_html``, #3268); a configuration
 request holds the files its content names until it commits
 (``pin_references``), so a deletion cannot slip in between.
 """
@@ -17,12 +18,15 @@ from parishkit.config import ConfigError
 from parishkit.stewardship.web.content import (
     FILE_PLACEHOLDER,
     HostedLinks,
+    described_credentials,
     file_references,
     image_references,
+    redraw_images,
 )
 
+from . import hosted_file_storage as storage
 from .hosted_file_models import IMAGE_KINDS, HostedFile
-from .hosted_files import link
+from .hosted_files import link, media_root
 
 # A raw hosted-file link in content, as the Admin page shows it.
 FILE_LINK = re.compile(r"/files/([A-Za-z0-9_-]{43})")
@@ -49,11 +53,58 @@ def hosted_links(origin):
     )
 
 
+def stored_files(rows):
+    """The rows whose bytes are still there (one may be Missing after a
+    restore). Every row counts where storage can't be looked at, since saying
+    an image is gone would then be wrong."""
+    try:
+        root = media_root()
+    except ConfigError:
+        return list(rows)
+    return [row for row in rows if storage.exists(root, row.pk, row.size)]
+
+
+def visual_html(html):
+    """Sanitized content HTML as the editor's writing area shows it (#3268).
+
+    Each image's ``src`` is the file's public link, so the real picture shows,
+    with the placeholder that is stored beside it (``data-source``), which
+    the editor's script writes back. Its ``height`` keeps its room while it
+    loads. An image that is no longer in the library has no ``src`` and says
+    so (``data-gone``). A copy for the screen only: the sanitizer would drop
+    an image with the public link, never store it.
+    """
+    slugs, _missing = image_references(html)
+    if not slugs:
+        return html
+    images = HostedFile.objects.filter(slug__in=slugs, kind__in=IMAGE_KINDS)
+    return draw_images(html, stored_files(images))
+
+
+def draw_images(html, images):
+    """``visual_html`` for the library's ``images``, read already."""
+    rows = {row.slug: row for row in images}
+
+    def draw(slug, attributes):
+        shown = {"data-source": attributes.pop("src")} | attributes
+        row = rows.get(slug)
+        if row is None:
+            return shown | {"data-gone": ""}
+        shown["src"] = link("", row.token)
+        if "width" in shown:
+            width = int(shown["width"])
+            shown["height"] = str(max(round(row.height * width / row.width), 1))
+        return shown
+
+    return redraw_images(html, draw)
+
+
 def content_problems(html, text):
     """Plain-language problems with the hosted files content names.
 
     Used when content is saved: every placeholder must name an existing
-    file, an inline image must name an image, and needs alt text.
+    file, an inline image must name an image, and needs alt text that holds
+    no Family code or link.
     """
     slugs = file_references(html) | file_references(text)
     images, missing_alt = image_references(html)
@@ -63,7 +114,13 @@ def content_problems(html, text):
         HostedFile.objects.filter(slug__in=slugs | images).values_list("slug", "kind")
     )
     problems = [
-        _("{{ file.%(slug)s }} does not match any hosted file.") % {"slug": slug}
+        _(
+            "The image %(slug)s is no longer in Hosted files. Choose another "
+            "image, or remove it."
+        )
+        % {"slug": slug}
+        if slug in images
+        else _("{{ file.%(slug)s }} does not match any hosted file.") % {"slug": slug}
         for slug in sorted((slugs | images) - kinds.keys())
     ]
     problems += [
@@ -77,8 +134,19 @@ def content_problems(html, text):
     ]
     if missing_alt:
         problems.append(
-            _('Describe each image with alt text, or use alt="" if it is decorative.')
+            _(
+                "An image has no description. Describe it (its alt text), or say "
+                'that it is only decoration (alt="").'
+            )
         )
+    problems += [
+        _(
+            "An image's description can't hold {{ %(name)s }}. Put it in the text, "
+            "where every reader sees it."
+        )
+        % {"name": name}
+        for name in described_credentials(html)
+    ]
     return problems
 
 

@@ -300,7 +300,7 @@ def test_placeholders_render_on_pages_and_guard_rename_and_delete(
     for html, message in (
         ('<p><a href="{{ file.nope }}">x</a></p>', "{{ file.nope }} does not match"),
         ('<p><img src="{{ file.guide }}" alt="x"></p>', "is a document, not an image"),
-        ('<p><img src="{{ file.picnic }}"></p>', "Describe each image with alt text"),
+        ('<p><img src="{{ file.picnic }}"></p>', "An image has no description"),
     ):
         refused, _ = save_page(store, browser, catalog, html)
         assert refused.status_code == 400

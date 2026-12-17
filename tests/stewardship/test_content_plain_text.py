@@ -90,3 +90,30 @@ def test_the_retired_ministry_default_is_frozen():
     (retired,) = content_defaults.RETIRED_PAGES["ministry"]
     digest = hashlib.sha256(retired.encode()).hexdigest()
     assert digest == "a1d31b6118a38c79982d698964c23e49c66ad7427802f2a75b383b468e394aa9"
+
+
+def test_an_image_is_written_as_its_description():
+    """ "[Image: ...]" for an image, nothing for decoration or one with no
+    description, and a linked image says where its link goes (#3268)."""
+    image = '<img src="{{ file.picnic }}" alt="%s" width="534">'
+    html = (
+        "<p>Come</p><p>"
+        + image % "Lunch &amp;  games"
+        + "</p><p>"
+        + image % ""
+        + '</p><p><a href="https://example.org/">'
+        + image % "Our site"
+        + '</a></p><p><img src="{{ file.picnic }}"></p><p>Bye</p>'
+    )
+    assert prepare_content(html).text == (
+        "Come\n\n[Image: Lunch & games]\n\n[Image: Our site]: https://example.org/"
+        "\n\nBye"
+    )
+
+
+def test_text_made_before_images_were_written_still_counts_as_made():
+    """A text saved with the old plain text doesn't look written by hand."""
+    html = '<p>Come</p><p><img src="{{ file.picnic }}" alt="Lunch"></p>'
+    assert generated_text_matches(html, "Come")
+    assert generated_text_matches(html, "Come\n\n[Image: Lunch]")
+    assert not generated_text_matches(html, "Come\n\n[Image: Supper]")

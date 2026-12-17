@@ -7,6 +7,7 @@ route are covered by ``database/test_hosted_files_postgresql.py``.
 import io
 import os
 import stat
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -14,7 +15,10 @@ from PIL import Image
 
 from parishkit.config import ConfigError
 from parishkit.stewardship.accounts import hosted_file_storage as storage
+from parishkit.stewardship.accounts.content_editor import EMAIL_FULL_WIDTH
+from parishkit.stewardship.accounts.hosted_file_content import draw_images
 from parishkit.stewardship.accounts.hosted_file_serving import _disposition
+from parishkit.stewardship.accounts.hosted_file_views import IMAGE_REFUSALS, REFUSALS
 from parishkit.stewardship.accounts.hosted_files import (
     clean_name,
     derive_slug,
@@ -26,6 +30,7 @@ from parishkit.stewardship.family_delivery import FamilyDeliveryMail
 from parishkit.stewardship.mail_layout import email_document
 from parishkit.stewardship.web.content import (
     HostedLinks,
+    described_credentials,
     file_references,
     image_references,
     prepare_content,
@@ -200,6 +205,11 @@ def test_the_size_limit_is_exactly_ten_megabytes():
         (samples.bomb_png(), "image"),
         (b"\x89PNG\r\n\x1a\ntruncated", "image"),
         (samples.image("WEBP"), "type"),
+        (samples.heic(), "heic"),
+        (samples.heic(b"mif1"), "heic"),
+        (samples.heic(b"avif", (b"mif1", b"avif")), "type"),
+        (samples.heic(b"isom", (b"mp42",)), "type"),
+        (b"\xff\xff\xff\xffftyp", "type"),
     ],
     ids=[
         "empty",
@@ -229,6 +239,11 @@ def test_the_size_limit_is_exactly_ten_megabytes():
         "decompression-bomb",
         "corrupt-png",
         "webp",
+        "iphone-photo",
+        "heif-named-photo",
+        "avif",
+        "video",
+        "no-brand",
     ],
 )
 def test_hostile_and_unsupported_uploads_are_refused(data, reason):
@@ -483,6 +498,15 @@ def test_the_sanitizer_keeps_only_hosted_images_with_known_attributes():
     assert image_references('<p><img src="{{ file.a }}"></p>') == ({"a"}, True)
 
 
+def test_a_description_s_family_code_is_found():
+    """There it would count as given. Beside the picture, in words or another
+    placeholder, it is no problem."""
+    html = '<p>{{ family_code }}<img src="{{ file.a }}" alt="%s"></p>'
+    assert described_credentials(html % "At {{ parish_name }}") == []
+    both = described_credentials(html % "{{family_url}} {{ family_code }}")
+    assert both == ["family_code", "family_url"]
+
+
 def test_rendered_images_survive_only_from_this_origin():
     """Output sanitizing and the delivery check pin the deployment's origin."""
     html = render_template(
@@ -537,6 +561,35 @@ def test_the_email_layout_styles_hosted_images_only():
 def test_placeholder_text_is_canonical():
     """The copy button's text matches what the in-use search looks for."""
     assert placeholder("guide") == "{{ file.guide }}"
+
+
+def test_the_image_tag_fits_an_emails_text():
+    """Copy image tag writes the width of the email's text at most (#3268):
+    Outlook for Windows would stretch the sheet to a wider one."""
+    assert EMAIL_FULL_WIDTH == 534
+    assert IMAGE_REFUSALS.keys() - REFUSALS.keys() == {"document"}
+
+
+def test_the_writing_area_s_copy_draws_each_image_by_its_link():
+    """``draw_images`` puts the link beside the placeholder, with the room the
+    picture takes; every other tag and value is left as the sanitizer wrote
+    it, and the sanitizer stores none of it."""
+    row = SimpleNamespace(slug="picnic", token=TOKEN, width=1600, height=840)
+    html = sanitize_html(
+        '<p>Hi &amp; <img alt="Lunch &amp; &quot;games&quot;" width="534" '
+        'src="{{ file.picnic }}"><img src="{{file.picnic}}"></p>'
+        '<p><img src="{{ file.gone }}" alt=""></p>'
+    )
+    drawn = draw_images(html, [row])
+    assert drawn == (
+        '<p>Hi &amp; <img data-source="{{ file.picnic }}" '
+        'alt="Lunch &amp; &quot;games&quot;" width="534" '
+        f'src="/files/{TOKEN}" height="280">'
+        f'<img data-source="{{{{file.picnic}}}}" src="/files/{TOKEN}"></p>'
+        '<p><img data-source="{{ file.gone }}" alt="" data-gone=""></p>'
+    )
+    assert "<img" not in sanitize_html(drawn)
+    assert "<img" not in sanitize_html(drawn, origin=ORIGIN)
 
 
 # --- Storage ------------------------------------------
