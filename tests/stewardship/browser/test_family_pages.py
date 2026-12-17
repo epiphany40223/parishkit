@@ -14,6 +14,7 @@ from .test_family_financial import financial_form
 from .test_family_ministry import begin, ministry_form
 from .test_family_response import (
     answer,
+    answer_cards,
     expect,
     locked,
     member_field,
@@ -70,7 +71,8 @@ def step_text(page):
 
 
 def next_page(page):
-    """Select the navigation's Next button."""
+    """Select the navigation's Next button, the page's cards answered (#3319)."""
+    answer_cards(page)
     page.get_by_role("button", name="Next", exact=True).click()
 
 
@@ -335,6 +337,7 @@ def test_enter_in_a_field_moves_to_the_next_page_not_review(page, component_orig
     next_page(page)
     next_page(page)
     first = show(page, page.locator('input[id$="-first_name"]').first)
+    answer_cards(page)
     first.press("Enter")
     expect(
         page.get_by_role("heading", name="Financial stewardship", level=1)

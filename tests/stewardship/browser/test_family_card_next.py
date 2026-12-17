@@ -5,7 +5,7 @@ Member's Ministry participation, further down the same page, still waited
 for the Family. On a page with the Ministry card (#2998), or the question
 that stands in its place, the census card's status line uses one fixed
 wording per answer that names Ministry participation before Next. The
-wordings are always true, so nothing records whether it was answered. A
+wordings are always true, whether or not it was answered. A
 page without it keeps the old wordings, and the field-error "fix" wording
 outranks both. The line is the card's one polite live region, with room
 reserved for the wordings its page can show, so nothing moves (UI-R-011).

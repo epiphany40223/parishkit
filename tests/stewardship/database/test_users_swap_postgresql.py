@@ -729,6 +729,9 @@ def test_the_swap_check_refuses_each_old_definition(tmp_path, name):
 # 0246 (#3300) creates the household order rule (``HOUSEHOLD_ORDER``) and
 # replaces every selection of a Family's name, whose older bodies the entries
 # and reruns above bring back: it is handled as 0242 is, last of all.
+# 0247 (#3319) creates nothing: it adds ``card_answers`` and its check to the
+# Submission, handled as 0143's columns are (``before_card_answers``,
+# ``CLOSURE_ALTERED``).
 HOUSEHOLD_ORDER = ("public.stewardship_household_order_v1(jsonb,bigint)",)
 HOME_ADDRESS_READS = ("public.stewardship_response_source_address_v1(jsonb)",)
 TAKEN_BACK_READS = (
@@ -1519,6 +1522,10 @@ CLOSURE_ALTERED = {
     ("stewardship_family_form_baseline", "reviewed_view"): (
         "stewardship_responses",
         "0022_reviewed_form_shown_items",
+    ),
+    ("stewardship_submission", "card_answers"): (
+        "stewardship_responses",
+        "0041_card_answers",
     ),
 }
 
@@ -2501,6 +2508,15 @@ def before_reviewed_form_shown_items():
     ]
 
 
+def before_card_answers():
+    """The statement that puts submissions back as before 0247 (#3319).
+
+    Its check goes with the column; the frozen file (or the full migration)
+    adds both again.
+    """
+    return ["ALTER TABLE public.stewardship_submission DROP COLUMN card_answers"]
+
+
 def before_branding_bundle_mode():
     """The statement that puts branding bundles back as they were before 0082.
 
@@ -2869,7 +2885,8 @@ def swap_pending():
     (``before_branding_bundle_mode``), and the digest ready row's funnel
     charts as they were before 0083 (``before_digest_funnel_charts``), and
     form baselines and submissions as they were before 0143
-    (``before_reviewed_form_shown_items``), and the functions and views 0161
+    (``before_reviewed_form_shown_items``) and before 0247
+    (``before_card_answers``), and the functions and views 0161
     replaced as they were before 0156 (``before_report_conversion``), and
     the digest write functions and triggers 0171 drops
     (``before_retire_digests``), and the retired rehearsal credential tables
@@ -2958,6 +2975,7 @@ def swap_pending():
             *before_information_limitation_review(),
             *before_submission_upcoming_pledge(),
             *before_reviewed_form_shown_items(),
+            *before_card_answers(),
             *before_setup_source_check(),
             *before_series_in_force(),
         ):

@@ -68,7 +68,7 @@ def test_the_accepted_reply_carries_the_confirmation_from(monkeypatch, confirmat
     null), never the answers, the recipients or the Family's addresses."""
     calls = []
 
-    def submit_family(request, service, *, baseline_id, payload):
+    def submit_family(request, service, *, baseline_id, payload, card_answers):
         calls.append(payload)
         return SubmissionResult(submission=object(), confirmation=confirmation)
 

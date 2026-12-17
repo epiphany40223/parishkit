@@ -100,7 +100,12 @@ def submit(request):
     """Only this endpoint accepts answers; final service owns their atomic commit."""
     try:
         body = _body(request, maximum=MAX_SUBMIT_BYTES)
-        if set(body) != {"baseline", "answers"} or type(body["baseline"]) is not str:
+        # A form opened before the card answers were kept sends none (#3319).
+        if (
+            set(body) - {"card_answers"} != {"baseline", "answers"}
+            or type(body["baseline"]) is not str
+            or type(body.get("card_answers", {})) is not dict
+        ):
             raise InvalidAnswers({"form": "Review the authorized form again."})
         try:
             identifier = UUID(body["baseline"])
@@ -108,7 +113,11 @@ def submit(request):
             raise BaselineUnavailable from None
         with work_transaction():
             result = submit_family(
-                request, runtime(), baseline_id=identifier, payload=body["answers"]
+                request,
+                runtime(),
+                baseline_id=identifier,
+                payload=body["answers"],
+                card_answers=body.get("card_answers"),
             )
             if result.refreshed is not None:
                 return _json(

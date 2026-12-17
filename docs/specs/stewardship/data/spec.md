@@ -1779,7 +1779,14 @@ Every final click creates an immutable `Submission` version containing:
 - `reviewed_view` and `shown_items`, what the response's form showed, copied
   unchanged from its form baseline
   ([shown items](../review-pipeline/spec.md#shown-items); added by frozen
-  migration 0143).
+  migration 0143); and
+- `card_answers`, how each existing Member's cards were answered
+  ([Answering each card](../parishioner-portal/spec.md#answering-each-card)):
+  `{"members": {DUID: "ok" | "edit"}, "ministries": {DUID: "ok" | "edit"}}`,
+  or null from a form that did not send it (added by frozen migration 0247,
+  which checks only that it is null or an object). It is kept apart from the
+  normalized answers because it changes none of them: only the Family's next
+  form reads it, and no report, export or worklist does.
 
 The current effective live response points to the latest accepted live version.
 Test versions are isolated from live calculations, response prefilling,

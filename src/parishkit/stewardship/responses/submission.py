@@ -28,6 +28,7 @@ from .baselines import (
     end_baseline,
     issue_baseline,
 )
+from .card_answers import validate_card_answers
 from .effective import effective_household
 from .followup import derive_additional_information
 from .inputs import FORM_SCHEMA
@@ -93,13 +94,15 @@ def _live_effects(submission, *, campaign, configuration, family):
         )
 
 
-def submit_family(request, service, *, baseline_id, payload):
+def submit_family(request, service, *, baseline_id, payload, card_answers=None):
     """Check current admission/relevant versions, then commit all final effects.
 
     Stale input returns a new answer-free baseline, not an auto-rebased response.
     The caller keeps unsaved edits only in its existing tab memory. Exceptions
     roll back the response, pointers, proposals, follow-up, audit, pins, receipt
     intent and fact demand together. Replays cannot reuse a submitted baseline.
+    ``card_answers`` is how each Member's cards were answered (#3319), or None
+    from a form opened before the browser sent them.
     """
     with work_transaction():
         configuration, campaign, family, session = admitted_family(request, service)
@@ -133,6 +136,7 @@ def submit_family(request, service, *, baseline_id, payload):
             answers["family"] |= carried_mailing(
                 validated, answers["family"]["home_address"]
             )
+        cards = validate_card_answers(card_answers, answers)
         mode = "test" if session.mode == "testing" else "live"
         sequence = (
             Submission.objects.filter(campaign=campaign, mode=mode).aggregate(
@@ -188,6 +192,7 @@ def submit_family(request, service, *, baseline_id, payload):
             # baseline so the response keeps it after the baseline is gone.
             reviewed_view=validated.baseline.reviewed_view,
             shown_items=validated.baseline.shown_items,
+            card_answers=cards,
         )
         submission.refresh_from_db(fields=["submitted_at", "submitted_on"])
         for source_id in sorted(
