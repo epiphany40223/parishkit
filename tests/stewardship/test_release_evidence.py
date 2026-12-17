@@ -2288,6 +2288,53 @@ def test_release_order_never_judges_a_release_against_itself(tmp_path, capsys):
     assert "previous release (stewardship-v1.49.0)" in capsys.readouterr().err
 
 
+def test_what_compares_with_the_previous_release_skips_an_unpublished_one(
+    tmp_path, capsys, monkeypatch
+):
+    """A failed release keeps its tag (#3339), but no site ever ran it: what
+    it would have shipped has not shipped, and no upgrade starts from it."""
+    from .database import test_upgrade_parity_postgresql as parity
+
+    work = checkout_with_remote(tmp_path)
+    commit_files(work, "base")
+    git(work, "tag", "stewardship-v1.50.0")
+    commit_files(work, "conversion", CONVERSION)
+    git(work, "tag", "stewardship-v1.51.0")
+    head = commit_files(work, "retirement", RETIREMENT)
+    git(work, "push", "-q", "--tags", "origin", "main")
+    monkeypatch.setattr(parity, "ROOT", work)
+    git(work, "commit", "-q", "--allow-empty", "-m", "mend")
+    git(work, "tag", "stewardship-v1.51.1")  # Parity never starts at HEAD itself.
+    args = ["release-order", "--checkout", str(work), "--commit", head]
+
+    def unpublished(*names):
+        # Never the real list, which may name these very versions one day.
+        for tags in (evidence.release_tags, parity.release_tags):
+            monkeypatch.setattr(tags, "UNPUBLISHED_TAGS", names)
+
+    unpublished()
+    assert evidence.main(args) == 0
+    # A forgotten entry shows here, before release.sh merges.
+    assert "comparing with stewardship-v1.51.0;" in capsys.readouterr().err
+    assert parity.previous_release() == "stewardship-v1.51.0"
+    unpublished("stewardship-v1.15.0")
+    with pytest.raises(pytest.fail.Exception, match="stewardship-v1.15.0"):
+        parity.previous_release()
+    unpublished("stewardship-v1.51.0")
+    assert evidence.main(args) == 1
+    assert "previous release (stewardship-v1.50.0)" in capsys.readouterr().err
+    assert parity.previous_release() == "stewardship-v1.50.0"
+
+
+def test_unpublished_tags_are_full_release_tag_names():
+    """A bare version or a misspelled tag would be skipped by nothing."""
+    tags = evidence.release_tags
+    assert all(
+        tag.startswith(tags.TAG_PREFIX) and tags.tag_version(tag)
+        for tag in tags.UNPUBLISHED_TAGS
+    )
+
+
 def test_previous_release_ranks_both_tag_prefixes_by_version(tmp_path):
     """Old vX.Y.Z and new stewardship-vX.Y.Z tags rank together (#2203).
 

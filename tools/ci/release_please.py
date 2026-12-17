@@ -252,7 +252,8 @@ def check_depth(product):
     version = json.loads((ROOT / MANIFEST).read_text())[path]
     tag, newest = newest_tag(product)
     # Only a release made without Release Please, or a wrong edit, does this.
-    # (A failed release's deleted tag leaves the manifest ahead, as it should.)
+    # (A failed release keeps its tag, level with the manifest; should that tag
+    # ever be deleted, the manifest is ahead, as it should be.)
     if tag and numbers(newest) > numbers(version):
         return [
             f"{tag} is tagged, but {MANIFEST} says {product}'s last release is "

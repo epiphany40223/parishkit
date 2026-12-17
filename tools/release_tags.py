@@ -24,6 +24,12 @@ PREFIXES = (TAG_PREFIX, "v")
 # Deliberately not in PREFIXES: Stewardship's tools (TAG_RE, GLOBS,
 # newest_first) never read a Sync tag as a Stewardship release.
 SYNC_TAG_PREFIX = "sync-v"
+# Stewardship release tags whose release failed for good and was never
+# published. The tag stays (docs/specs/intro/spec.md, "A release that fails
+# after its tag"), but no site ever ran it, so whatever compares with the
+# previous release skips it. The pull request that mends the failure adds it in
+# its first commit. The upgrade-parity test refuses an entry that is no tag.
+UNPUBLISHED_TAGS = ()
 # Shell globs for git tag --list, git describe --match and git ls-remote.
 GLOBS = tuple(f"{prefix}*" for prefix in PREFIXES)
 TAG_RE = re.compile(

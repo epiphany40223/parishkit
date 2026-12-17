@@ -616,6 +616,12 @@ from **smoke tests** (human-run, credential-dependent, never in CI).
   `stewardship-v1.48.0` are annotated and Release Please's are lightweight,
   so no tool reads a tag's type. What makes a tag a release is that `main`
   holds its commit and that the commit's version file and manifest name it.
+- **Only the release App makes, moves or deletes a release tag.** The
+  repository's tag ruleset "Release tags" keeps creating, updating and
+  deleting `stewardship-v*` and `sync-v*` for the GitHub App that Release
+  Please signs in as, its only exception: administrators are refused too. If
+  a tag must go after all, see
+  [below](#when-a-release-tag-must-go-after-all).
 - **Release Please prepares each release**
   ([#3241](https://github.com/epiphany40223/parishkit/issues/3241)).
   `release-please.yml` keeps one pull request open per product with something
@@ -690,32 +696,72 @@ from **smoke tests** (human-run, credential-dependent, never in CI).
 - **A release that fails after its tag** normally stays a draft that nobody is
   offered, and its run's summary says whether it did and what to do. When the
   cause was not the code, re-run what failed. Otherwise its version number is
-  spent; fix forward:
-  1. Delete the draft and its tag, with the command in the summary, which
-     does nothing to a published release. The tag must go, since the
-     release-order check and the upgrade-parity test take every release tag
-     for a shipped release.
-  2. In the pull request that fixes `main`, set `bootstrap-sha` in the
-     product's `.github/release-please/` file to the commit of its last
-     published release. Release Please starts from there when the tag the
-     manifest names is gone, so the next release's notes also list what the
-     failed one would have shipped. Nothing needs undoing afterwards. (If the
-     next release is tagged already, this does nothing: add those changes to
-     its notes by hand before it is published.) Carry over any manual
-     prerequisites of the failed release, and test the next one first.
-  3. Release the next version, and never use the failed number again: an
-     image or a log may carry it.
+  spent; leave its draft and its tag where they are, and fix forward
+  ([#3339](https://github.com/epiphany40223/parishkit/issues/3339)):
+  1. From now on never re-run the failed release or publish its draft: either
+     would offer it as the latest release, even after its successor. Say so in
+     the draft's title, where the Publish button is:
+     `gh release edit TAG --title "TAG (failed: never publish)"`.
+  2. For Stewardship, start the pull request that fixes `main` with a commit
+     such as
+     `fix(stewardship): also ship 1.51.0 (docs/changelog/stewardship.md)`,
+     which adds the failed release's tag to `UNPUBLISHED_TAGS` in
+     `tools/release_tags.py`. Until it is there, the upgrade-parity test
+     starts from the failed release and cannot see what that one broke. With
+     it, that test and the release-order check compare with the last published
+     release, the one sites run. For Sync, which has neither check, let the
+     title or a commit of that pull request say the same.
+  3. Then fix the cause. Never edit a migration of the failed release, only
+     add one that mends it (the
+     [post-launch schema policy](../stewardship/operations/spec.md#post-launch-schema-policy)
+     has one exception), and leave `bootstrap-sha` alone (it counts only when
+     the tag is gone).
+  4. Release the next version, and never use the failed number again: an
+     image or a log may carry it. Release Please counts on from the failed
+     release, which has three consequences:
+     - The next changelog entry lacks the failed release's changes. They stay
+       listed in the product's changelog file under the failed version, and
+       in its draft; the commit of step 2 is the line that points there.
+     - The fix must have a type that makes a release (`fix`, say) and touch
+       the product's files, or no release pull request opens. For
+       Stewardship, that commit sees to this too.
+     - The version no longer shows a breaking change of the failed release
+       (after 2.0.0 comes 2.0.1). Carry over its manual prerequisites, and
+       test the next one first (for Stewardship, `release.sh --test-first`,
+       which insists on it only for a major version).
 - **Two rare leftovers of a run that stopped halfway.** If a release's tag
-  already exists when its pull request merges, Release Please makes the draft
-  but GitHub starts no workflow. If the tag has no published release, delete
-  that tag and draft, and recover as above. If it has one, that version was
-  used already: keep the tag and the published release, and delete only the
-  new draft. If Release Please fails after making the draft but before it
-  labels the pull request `autorelease: tagged`, its next run makes a second
-  draft for the tag: delete one of them before the release run publishes, or
-  the unpublished one afterwards. Wherever one tag has two, delete the draft on
-  the repository's Releases page: `gh release delete TAG` takes the published
-  one.
+  already exists when its pull request merges, which the ruleset now prevents,
+  Release Please makes the draft but GitHub starts no workflow. If the tag has
+  no published release, its number is spent: leave both, and recover as
+  above. If it has one, that version was used already: keep the tag and the
+  published release, and delete only the new draft. If Release Please fails
+  after making the draft but before it labels the pull request
+  `autorelease: tagged`, its next run makes a second draft for the tag: delete
+  one of them before the release run publishes, or the unpublished one
+  afterwards. Wherever one tag has two, delete the draft on the repository's
+  Releases page: `gh release delete TAG` takes the published one.
+- **A spent tag whose draft was deleted** needs nothing more than the steps
+  above: Release Please finds the tag either way.
+
+### When a release tag must go after all
+
+Leaving a spent tag costs little, so this is only for a tag that does harm,
+and never for a published release. An administrator:
+
+1. Checks that `gh release view TAG --json isDraft` says `true`, or that the
+   tag has no release at all.
+2. Sets the ruleset "Release tags" to Disabled (Settings, Rules, Rulesets).
+3. Runs `gh release delete TAG --cleanup-tag --yes`, or
+   `git push origin :refs/tags/TAG` when there is no draft. With the ruleset
+   active, the first would delete the draft and then be refused the tag.
+4. Sets the ruleset back to Active at once.
+5. Has a pull request take the tag out of `UNPUBLISHED_TAGS`, if it is there:
+   the upgrade-parity test refuses an entry without a tag.
+6. If the manifest still names that version, has a pull request set
+   `bootstrap-sha` in the product's `.github/release-please/` file to the
+   commit of its last published release. Without the tag, Release Please
+   starts from there, so the next changelog entry also lists the failed
+   release's changes. The number stays spent.
 
 ### What Release Please reads
 

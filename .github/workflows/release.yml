@@ -551,7 +551,10 @@ jobs:
 
           Otherwise the version number is spent. Fix forward:
 
-          1. Delete the draft and its tag. This does nothing if the release was published after all, which must then stay: \`test "\$(gh release view ${GITHUB_REF_NAME} --json isDraft --jq .isDraft)" = true && gh release delete ${GITHUB_REF_NAME} --cleanup-tag --yes\`.
-          2. In the pull request that fixes main, set \`bootstrap-sha\` in \`.github/release-please/stewardship.json\` to the commit of the last published release (\`git rev-list -n 1 stewardship-vX.Y.Z\`), so the next release's notes also list what this one would have shipped.
-          3. Release the next version. Never use this number again.
+          1. Leave the draft and its tag where they are: only the release App may delete a release tag. From now on never re-run this run or publish the draft, which would offer this release as the latest, even after its successor. Say so on the draft: \`gh release edit ${GITHUB_REF_NAME} --title "${GITHUB_REF_NAME} (failed: never publish)"\`.
+          2. Start the pull request that fixes main with a commit \`fix(stewardship): also ship ${GITHUB_REF_NAME#stewardship-v} (docs/changelog/stewardship.md)\` that adds \`${GITHUB_REF_NAME}\` to \`UNPUBLISHED_TAGS\` in \`tools/release_tags.py\`. Until it is there, the upgrade-parity test starts from this release and cannot see what it broke. The next changelog lacks this release's changes, and that line says where they are listed.
+          3. Then fix the cause. Never edit a migration of this release; add one that mends it. (If it cannot run at all: "Post-launch schema policy" in \`docs/specs/stewardship/operations/spec.md\`.)
+          4. Release the next version. Never use this number again. If this release needed manual prerequisites, so does the next: test it first, with \`release.sh --test-first\`.
+
+          The reasons: "A release that fails after its tag" in \`docs/specs/intro/spec.md\`.
           EOF

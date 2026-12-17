@@ -145,7 +145,7 @@ runners.
 
 If it fails, normally nothing is published and no installation is offered
 anything. The release run's summary says whether that is so and what to do:
-re-run what failed when the cause was not the code, and otherwise delete the
+re-run what failed when the cause was not the code, and otherwise leave the
 draft and the tag and fix forward under the next version number. A release that
 was published stands: never delete it or its tag
 ([A release that fails after its tag](../specs/intro/spec.md#versioning-and-releases)).
@@ -178,7 +178,9 @@ request that:
 - carries a frozen schema file needing an earlier release to have shipped
   another one (the digest retirement, 0171, needs a previous release with the
   report email conversion, 0161; the table is in `release_evidence.py`), since
-  such a release could never be deployed;
+  such a release could never be deployed. The check names the previous release
+  it took, skipping the never published ones this checkout's
+  `tools/release_tags.py` lists, so run it from a current checkout;
 - is covered by a full CI run that failed.
 
 It ends by verifying the image's

@@ -62,7 +62,8 @@ Stewardship release or deployment window.
    it, attests its provenance and SBOM, verifies all three as the installer
    will, adds `release.json` to the draft and publishes it (not marked
    Latest). If it fails for good, first check that its draft is unpublished
-   (`gh release view TAG --json isDraft`), then recover as
+   (`gh release view TAG --json isDraft`), then leave the draft and the tag
+   and fix forward as
    [A release that fails after its tag](../specs/intro/spec.md#versioning-and-releases)
    says.
 

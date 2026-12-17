@@ -93,9 +93,10 @@ minutes so a stalled signing cannot hold the runner. Only this job holds
 The digest artifact is uploaded only after both steps pass, so a failed
 smoke run or attestation leaves no GitHub Release naming the image; the
 pushed `:<version>` and `:<commit>` tags remain in GHCR, unreferenced, as
-after any failed release run. Fix the cause and release a new version. When
-the failure was transient (a GHCR or Sigstore outage, say), re-running the
-failed jobs instead is fine, but it rebuilds and pushes a new digest after
+after any failed release run. Fix the cause and release a new version
+([A release that fails after its tag](../specs/intro/spec.md#versioning-and-releases)).
+When the failure was transient (a GHCR or Sigstore outage, say), re-running
+the failed jobs instead is fine, but it rebuilds and pushes a new digest after
 `release.sh` has already refused: take that digest from the release notes and
 run the verification below by hand before deploying it.
 

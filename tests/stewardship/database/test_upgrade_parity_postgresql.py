@@ -83,9 +83,20 @@ def previous_release():
     upgrade from the release before it. ``--tags`` counts Release Please's
     lightweight tags beside the annotated ones up to v1.48.0. It matches both
     release tag prefixes, so the older ``v*`` tags still count after the
-    switch to ``stewardship-v*``. A shallow checkout cannot walk back to the
-    tag, so CI's database shards check out the full history.
+    switch to ``stewardship-v*``. It skips a release that was never published
+    (``UNPUBLISHED_TAGS``, #3339), which no site upgrades from. A shallow
+    checkout cannot walk back to the tag, so CI's database shards check out
+    the full history.
     """
+    tags = subprocess.run(
+        ["git", "tag", "--list"], cwd=ROOT, capture_output=True, text=True, check=True
+    ).stdout.split()
+    if unknown := set(release_tags.UNPUBLISHED_TAGS).difference(tags):
+        pytest.fail(
+            f"UNPUBLISHED_TAGS in tools/release_tags.py names {sorted(unknown)}, "
+            "which this checkout has no tag for: correct the entry, remove it if "
+            "the tag was deleted, or fetch the tags"
+        )
     result = subprocess.run(
         [
             "git",
@@ -93,6 +104,7 @@ def previous_release():
             "--tags",
             "--abbrev=0",
             *(f"--match={glob}" for glob in release_tags.GLOBS),
+            *(f"--exclude={tag}" for tag in release_tags.UNPUBLISHED_TAGS),
             "HEAD^",
         ],
         cwd=ROOT,
