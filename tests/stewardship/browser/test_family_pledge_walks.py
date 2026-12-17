@@ -47,6 +47,7 @@ import pytest
 from ..test_financial_answers import CHECK, OTHER
 from .test_family_financial import financial_form
 from .test_family_response import expect, prepare, show, visit_every_page
+from .waits import past_double_click
 
 pytestmark = pytest.mark.parametrize("browser_engine", ["chromium"], indirect=True)
 
@@ -482,11 +483,13 @@ def resolve(page, walk):
         method = path[len("financial.shares.") :]
         walk.answered(method, mine, not text.endswith(": Not selected"))
         button.click()
+        past_double_click(page)
         return True
     remove = page.locator(f"#financial-removed-{UNOFFERED}")
     if usable(remove) and not remove.is_checked():
         walk.fill(UNOFFERED, False)
         remove.click()
+        past_double_click(page)
         return True
     pledge = page.get_by_label("Annual pledge in dollars")
     if usable(pledge) and not pledge.input_value():

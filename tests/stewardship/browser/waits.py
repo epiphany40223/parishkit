@@ -268,6 +268,15 @@ def painted(page, *, timeout=5000):
         raise
 
 
+def past_double_click(page):
+    """Wait until a press counts again where a Family just settled a question.
+
+    The Family form ignores a second press in the same place for half a second
+    (``settle`` in family-v1.js, #3255); a person is never that fast.
+    """
+    page.evaluate("() => new Promise((done) => setTimeout(done, 550))")
+
+
 def same_place(found, expected, *, tolerance=0.5):
     """Whether two drawn places match within ``tolerance`` pixels.
 
