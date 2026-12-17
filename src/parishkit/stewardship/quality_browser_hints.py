@@ -3,15 +3,16 @@
 Usage: python -m parishkit.stewardship.quality_browser_hints JOB.log ...
 
 Each JOB.log is one stewardship-browser-engine job's log, as
-``gh api repos/OWNER/REPO/actions/jobs/ID/logs`` prints it. The tool reads
-every test's ``CI_PROGRESS ... END <node> elapsed=Ns`` seconds, fits
-quality_sharding's BROWSER_ENGINE_SECONDS and BROWSER_FILE_EXTRA_SECONDS to
-them, and prints both as Python to paste into quality_sharding. It then
-replays the checked-in BROWSER_JOBS, then the pull requests' Chromium-only
-BROWSER_PR_JOBS (#2788), on the same tests: each partition's
-estimate beside the seconds its tests actually took, and each job's total
-as a share of quality_browser.JOB_SECONDS. Paste the fit first, then rerun
-to replay it. Hints only place whole files; they never select tests.
+``gh api --allow-escape-sequences repos/OWNER/REPO/actions/jobs/ID/logs``
+prints it. The tool reads every test's ``CI_PROGRESS ... END <node>
+elapsed=Ns`` seconds, fits quality_sharding's BROWSER_ENGINE_SECONDS and
+BROWSER_FILE_EXTRA_SECONDS to them, and prints both as Python to paste into
+quality_sharding. It then replays the checked-in BROWSER_JOBS, then the pull
+requests' Chromium-only BROWSER_PR_JOBS (#2788), on the same tests: each
+partition's estimate beside the seconds its tests actually took, and each
+job's total as a share of quality_browser.JOB_SECONDS. Paste the fit first,
+then rerun to replay it. Hints only place whole files; they never select
+tests.
 """
 
 import argparse
