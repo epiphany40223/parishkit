@@ -627,7 +627,8 @@ reject the Family's submit: the form's
 item's version as shown ([shown items](#shown-items)), so an item the
 Family did not touch keeps the newer decision, and an item the Family did
 change follows rule 2. Review decisions are not part of the form's
-dependency projection, so they never cause a stale-form refusal; a refresh,
+dependency projection, so they never cause a stale-form refusal (but for
+[one case without the census](#reviewed-form-concurrency)); a refresh,
 another session's submission or a form-definition change still does, as
 today.
 
@@ -1280,7 +1281,16 @@ each item:
 
 - **A decision while the form is open** is kept for an item the Family did
   not change (rule 1) and replaced for one it did (rule 2). The submit
-  never refuses for it, nor for a decision undone while the form is open.
+  never refuses for it, nor for a decision undone while the form is open,
+  with one exception: the next one.
+- **A mark that changes whom a form without the census has** is a stale-form
+  review ([#3336](https://github.com/epiphany40223/parishkit/issues/3336)). A
+  Member reported moved or deceased is left out of such a form while the report
+  is open, and is on it again once Staff mark the report Entered by hand. So when
+  Staff mark it, or undo the mark, while the form is open, nothing is saved: the
+  tab takes a fresh form, keeps its unsaved edits and asks the Family to submit
+  again. A live campaign cannot turn the census off, so only Testing can meet
+  this. A form with the census says itself who moved or died, and is accepted.
 - **A refresh while the form is open** that changes a relevant ParishSoft
   value (including one that Confirms an item or finds a Conflict) is
   today's stale-form review: the tab fetches a fresh form, keeps its

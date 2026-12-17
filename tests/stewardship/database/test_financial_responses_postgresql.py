@@ -456,7 +456,12 @@ def test_disabled_census_preserves_terminal_ministry_eligibility(
                 "answers": forged,
             },
         )
-        assert rejected.status_code == 422, rejected.content
+        # As from a form open since before Staff undid a mark (#3336): nothing is
+        # stored, and the fresh form doesn't have the Member either.
+        assert rejected.status_code == 409, rejected.content
+        form = rejected.json()["form"]
+        assert form["ministries"]["members"] == {}
+        assert Submission.objects.count() == 3
         real = submission.validate_answers
 
         def forge(*args, **kwargs):

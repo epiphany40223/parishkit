@@ -5,10 +5,12 @@ from uuid import uuid4
 
 import pytest
 
+from parishkit.stewardship.responses.effective import HouseholdComposition
 from parishkit.stewardship.responses.ministry import (
     InvalidMinistryAnswers,
     InvalidMinistrySource,
     ministry_inputs,
+    other_household,
     validate_ministry_answers,
 )
 
@@ -193,6 +195,36 @@ def test_complete_identity_shape_is_closed_and_errors_do_not_echo_forged_keys(mu
     with pytest.raises(InvalidMinistryAnswers) as error:
         validate(value)
     assert "private-forged-identity" not in str(error.value.fields)
+
+
+@pytest.mark.parametrize(
+    ("sent", "gone", "other"),
+    [
+        (["3", "5"], [], False),
+        (["3"], ["5"], False),
+        (["3", "5"], ["5"], True),  # the mark was undone while the form was open
+        (["3"], [], True),  # the report was marked Entered meanwhile
+        # No report explains these, so they are refused as ever.
+        (["5"], [], False),
+        ([], ["5"], False),
+        (["3", "5", "6"], [], False),
+    ],
+)
+def test_a_form_drawn_with_another_household_is_told_apart(sent, gone, other):
+    """By the Members it sends choices for; only Member 5 was ever reported (#3336)."""
+    payload = {"ministries": answer() | {"members": dict.fromkeys(sent, {})}}
+    household = HouseholdComposition(2, frozenset(gone), frozenset({"5"}))
+    assert other_household(payload, inputs(member_duids=(3, 5)), household) is other
+
+
+@pytest.mark.parametrize(
+    "payload", [None, [], {}, {"ministries": []}, {"ministries": {"members": ["3"]}}]
+)
+def test_malformed_choices_are_left_to_validation(payload):
+    """They are refused as ever, and never answered with a fresh form."""
+    household = HouseholdComposition(0, frozenset({"3"}), frozenset({"3"}))
+    assert other_household(payload, inputs(), household) is False
+    assert other_household(payload, None, household) is False
 
 
 def test_disabled_ministry_module_rejects_all_answers_except_empty_object():

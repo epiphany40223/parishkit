@@ -129,6 +129,25 @@ def _choices(value, allowed):
     return sorted(value)
 
 
+def other_household(payload, inputs, household):
+    """Whether a form without the census was drawn with other Members than now.
+
+    Such a form leaves out a Member whose reported move or death is open, so Staff
+    marking the report Entered in ParishSoft, or undoing the mark, changes whom it
+    has (#3336). The page sends one Ministry entry for each Member it has.
+    ``household`` is the ``HouseholdComposition`` now. The answer only ever gets the
+    Family a fresh form: a difference that no report explains, and malformed
+    choices, are left to ``validate_ministry_answers``, which refuses them.
+    """
+    sent = payload.get("ministries") if type(payload) is dict else None
+    sent = sent.get("members") if type(sent) is dict else None
+    if inputs is None or type(sent) is not dict:
+        return False
+    now = {str(member) for member, _ in inputs.memberships} - household.terminal_members
+    other = now ^ set(sent)
+    return bool(other) and other <= household.reported_members
+
+
 def validate_ministry_answers(payload, inputs, *, terminal_members, proposed_members):
     """Validate complete visible choices, never interpret hidden omissions here.
 

@@ -278,6 +278,9 @@ class HouseholdComposition:
 
     member_count: int
     terminal_members: frozenset[str]
+    # Every Member ever reported moved or deceased, whatever became of it: whom
+    # Staff's marks put in or take out of a form without the census (#3336).
+    reported_members: frozenset[str]
 
 
 def effective_household(member_duids, submission):
@@ -289,13 +292,15 @@ def effective_household(member_duids, submission):
     """
     proposals = proposal_index(submission)
     inactive = RESOLVED_EXECUTIONS | {"cancelled", "superseded"}
+    reports = [
+        (key, row)
+        for (entity, key, field), row in proposals.items()
+        if entity == "member" and field in {"moved_household", "deceased_status"}
+    ]
     terminal = {
         key
-        for (entity, key, field), row in proposals.items()
-        if entity == "member"
-        and field in {"moved_household", "deceased_status"}
-        and row.execution not in inactive
-        and row.submitted_value is True
+        for key, row in reports
+        if row.execution not in inactive and row.submitted_value is True
     }
     proposed = sum(
         entity == "proposed_member"
@@ -307,5 +312,7 @@ def effective_household(member_duids, submission):
     )
     members = frozenset(map(str, member_duids))
     return HouseholdComposition(
-        len(members - terminal) + proposed, frozenset(terminal & members)
+        len(members - terminal) + proposed,
+        frozenset(terminal & members),
+        members & {key for key, _ in reports},
     )
