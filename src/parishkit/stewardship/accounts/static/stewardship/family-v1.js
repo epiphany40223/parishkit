@@ -1354,7 +1354,7 @@
     node("h2", title, panel, {id: id + "-card-heading"});
     const facts = node("dl", null, panel, {class: "member-facts"});
     const choice = node("fieldset", null, panel, {class: "card-choice"});
-    node("legend", question, choice);
+    node("legend", question + " (required)", choice);
     const options = node("div", null, choice, {class: "card-options"});
     const radios = {};
     [["ok", "All correct"], ["edit", "Change details"]].forEach(([value, words]) => {

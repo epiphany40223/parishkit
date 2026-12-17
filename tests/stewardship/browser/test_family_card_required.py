@@ -36,6 +36,10 @@ pytestmark = pytest.mark.parametrize(
 )
 
 ASK = "Choose All correct or Change details."
+QUESTIONS = {
+    "3": "Are these details right?",
+    "3-ministry": "Are these ministries right?",
+}
 FORMS = {
     "census": (form_payload, ["3"]),
     "ministry": (lambda: ministry_form(census=False), ["3-ministry"]),
@@ -114,6 +118,10 @@ def test_next_stops_until_each_card_is_answered(
     make, keys = FORMS[modules]
     form = make()
     errors = open_member(page, component_origin, form)
+    # Each question says so in words, as a required field's label does.
+    legends = page.locator('[data-page="member-3"] .card-choice > legend')
+    expect(legends).to_have_text([f"{QUESTIONS[key]} (required)" for key in keys])
+    capture(page, f"required-{modules}-{answer}")
     for key in keys:
         choose_next(page)
         stopped(page, key)
