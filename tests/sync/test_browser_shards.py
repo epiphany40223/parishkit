@@ -4,9 +4,11 @@
 browser: child pytest processes collect the real browser tests against a
 stand-in for Playwright (the normal Sync run does not have it), or run a
 small tree of ordinary tests under the real conftests. The workflow's matrix
-is pinned in ``tests/test_ci_affected.py``.
+is planned by ``tools/ci/sync_browser.py`` and pinned in
+``tests/test_ci_affected.py``.
 """
 
+import importlib.util
 import os
 import re
 import shutil
@@ -15,7 +17,6 @@ import sys
 from pathlib import Path
 
 import pytest
-import yaml
 
 from sync.browser import shards
 
@@ -31,11 +32,17 @@ PLAYWRIGHT = (
 )
 
 
-def browser_jobs():
-    """Each sync-browser-engine job, as (engine, shard, shards)."""
-    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
-    runs = workflow["jobs"]["sync-browser-engine"]["strategy"]["matrix"]["run"]
-    return [(run["engine"], *shards.parse(run["shard"])) for run in runs]
+def browser_jobs(event="workflow_dispatch"):
+    """Each sync-browser-engine job of EVENT's run, as (engine, shard,
+    shards), from validate's plan, loaded by path as CI runs it."""
+    spec = importlib.util.spec_from_file_location(
+        "sync_browser_plan", ROOT / "tools" / "ci" / "sync_browser.py"
+    )
+    plan = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(plan)
+    return [
+        (job["engine"], *shards.parse(job["shard"])) for job in plan.browser_jobs(event)
+    ]
 
 
 def pytest_child(cwd, *arguments, path=(), shard=None, engines="chromium"):
@@ -112,9 +119,11 @@ def ids_of(every_id, engine):
 
 
 def test_the_engines_jobs_run_every_real_test_exactly_once(every_id):
-    """Each engine's shards are disjoint, complete and of like size."""
+    """Each engine's shards are disjoint, complete and of like size. A pull
+    request's are Chromium's, the same ones (#3334)."""
     jobs = browser_jobs()
     assert {engine for engine, _, _ in jobs} == set(ENGINES)
+    assert browser_jobs("pull_request") == [job for job in jobs if job[0] == "chromium"]
     for engine in ENGINES:
         ids = ids_of(every_id, engine)
         numbers = [shard for name, shard, _ in jobs if name == engine]

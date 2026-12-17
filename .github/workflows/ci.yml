@@ -27,13 +27,13 @@ name: CI
 # aggregate gates (#2814), all but sync-podman. Within Sync, the browser
 # jobs and sync-image run only for what Sync's UI, browser tests or image
 # can see, and docs no Sync test reads run no Sync job (#2665). A pull
-# request's Stewardship browser jobs test Chromium alone unless it carries
-# the "ci: all-engines" label; every dispatch tests every engine (#2788).
-# Sync's browser jobs test every engine whenever they run. A ready pull
-# request runs only the database tests its own diff can affect (#2844): the
-# own diff's template-aware selection (quality_select.apply_decision), in as
-# few shard jobs as it needs; the jobs it does not need never start, and the
-# carriers, which hold the non-database baseline, always run. Wherever that
+# request's browser jobs, Stewardship's (#2788) and Sync's (#3334), test
+# Chromium alone unless it carries the "ci: all-engines" label; every
+# dispatch tests every engine. A ready pull request runs only the database
+# tests its own diff can affect (#2844): the own diff's template-aware
+# selection (quality_select.apply_decision), in as few shard jobs as it needs;
+# the jobs it does not need never start, and the carriers, which hold the
+# non-database baseline, always run. Wherever that
 # rule doubts (schema, migrations, settings, CI tooling, anything the
 # newest full run's test map does not know, code run once per process, a
 # test-tree file tests may run by path), on release-train, landing and
@@ -160,6 +160,11 @@ jobs:
       # or its browser tests can see, never for docs, host tooling,
       # tests-only changes or image-only inputs.
       sync_browser: ${{ steps.paths.outputs.sync_browser }}
+      # The JSON list of sync-browser-engine's jobs and the engines they
+      # test (#3334): Chromium alone for a pull request, every engine for
+      # any other run.
+      sync_browser_jobs: ${{ steps.sync_browser.outputs.sync_browser_jobs }}
+      sync_browser_engines: ${{ steps.sync_browser.outputs.sync_browser_engines }}
       # Whether sync-image runs: as sync_browser, for the image-only inputs
       # (deploy/sync, Sync's locks), and for anything else Sync's image
       # ships (its ignore file's admitted paths, #2209) but Sync's host
@@ -222,6 +227,15 @@ jobs:
           EVENT: ${{ github.event_name }}
           ALL_ENGINES: "${{ contains(github.event.pull_request.labels.*.name, 'ci: all-engines') }}"
         run: python -m parishkit.stewardship.quality_browser --plan "$EVENT" --all-engines "$ALL_ENGINES" --output "$GITHUB_OUTPUT"
+
+      # The same choice, by the same label, for Sync's browser jobs (#3334).
+      # Whether they run at all is still the sync_browser output's.
+      - name: Choose Sync's browser jobs
+        id: sync_browser
+        env:
+          EVENT: ${{ github.event_name }}
+          ALL_ENGINES: "${{ contains(github.event.pull_request.labels.*.name, 'ci: all-engines') }}"
+        run: python tools/ci/sync_browser.py --event "$EVENT" --all-engines "$ALL_ENGINES" --output "$GITHUB_OUTPUT"
 
       # An "affected" dispatch narrows the database group to the tests the
       # newest full run's coverage map ties to the changed files. A ready
@@ -772,10 +786,13 @@ jobs:
     # mid-December 2026, per engine: WebKit 860-1040 s, Firefox 930-1170 s
     # (in halves, one reached the tests' limit on a slow runner, #3282),
     # Chromium 610-700 s; a shard takes 5-8 minutes with setup.
-    # WebKit's shards come first because WebKit holds the gate. Each `shard`
-    # is I/N, as stewardship-browser-engine's are; a test checks that they
-    # are whole (tests/test_ci_affected.py). A list of objects, not
-    # `include`, which release evidence's count of a full run's jobs refuses
+    # validate plans the jobs (tools/ci/sync_browser.py, #3334): a pull
+    # request's run gets Chromium's shards alone, unless labelled
+    # "ci: all-engines", and every other run every engine's, WebKit's first
+    # because WebKit holds the gate. Each `shard` is I/N, as
+    # stewardship-browser-engine's are; a test checks that they are whole
+    # (tests/test_ci_affected.py). A list of objects, not `include`, which
+    # release evidence's count of a full run's jobs refuses
     # (test_release_evidence.py); the names are the same, such as
     # "sync-browser-engine (webkit, 2/3)".
     # sync-browser below keeps one check name for the result.
@@ -786,15 +803,7 @@ jobs:
       # these at once; a pull request gets every shard at once.
       max-parallel: ${{ github.event_name == 'pull_request' && 8 || 3 }}
       matrix:
-        run:
-          - {engine: webkit, shard: 1/3}
-          - {engine: webkit, shard: 2/3}
-          - {engine: webkit, shard: 3/3}
-          - {engine: firefox, shard: 1/3}
-          - {engine: firefox, shard: 2/3}
-          - {engine: firefox, shard: 3/3}
-          - {engine: chromium, shard: 1/2}
-          - {engine: chromium, shard: 2/2}
+        run: ${{ fromJSON(needs.validate.outputs.sync_browser_jobs) }}
     # As stewardship-browser-engine: the image holds every engine and its
     # OS packages; the runner's DejaVu fonts keep text wrapping as on the
     # Stewardship engines; --ipc=host gives Chromium shared memory.
@@ -892,10 +901,11 @@ jobs:
   # One check name for every engine's result, as stewardship-browser does
   # for its engines: release evidence and the sync aggregate require
   # sync-browser by name. Unlike stewardship-browser it has no "skipped on
-  # purpose" success: evidence reads a success as "every engine ran and
-  # passed", so when no path the browser jobs can see changed this job is
-  # skipped too (its own if), never green. A failed validate leaves
-  # outputs.sync_browser empty, so it runs and fails.
+  # purpose" success: evidence, which counts only dispatched full runs,
+  # reads a success as "every engine ran and passed" (the second step holds
+  # a dispatch to that), so when no path the browser jobs can see changed
+  # this job is skipped too (its own if), never green. A failed validate
+  # leaves outputs.sync_browser empty, so it runs and fails.
   sync-browser:
     needs: [validate, sync-browser-engine]
     if: ${{ always() && github.event_name != 'push' && needs.validate.outputs.sync_browser != 'false' }}
@@ -911,7 +921,23 @@ jobs:
             echo "::error::Sync's browser engines did not all pass (validate: $VALIDATE_RESULT, engines: $ENGINE_RESULT)."
             exit 1
           fi
-          echo "Every Sync browser engine passed."
+          echo "Every planned Sync browser job passed."
+      # As stewardship-browser's: only a pull request's run may test fewer
+      # engines (#3334). A dispatch must have planned every engine, so a
+      # wrong plan fails here, not silently.
+      - name: Require every engine outside a pull request
+        env:
+          EVENT: ${{ github.event_name }}
+          ENGINES: ${{ needs.validate.outputs.sync_browser_engines }}
+        run: |
+          echo "Sync browser engines planned: ${ENGINES:-none}"
+          if test "$EVENT" = pull_request; then
+            if test "$ENGINES" != 'chromium firefox webkit'; then
+              echo "A pull request's browser jobs test Chromium only; every dispatched full run tests every engine. Label the pull request 'ci: all-engines' and push to test every engine."
+            fi
+            exit 0
+          fi
+          test "$ENGINES" = 'chromium firefox webkit'
 
   # Sync's image (#2209; docs/specs/sync/deployment/tasks.md): build it as
   # the release does (Docker BuildKit, deploy/sync/Dockerfile with its own

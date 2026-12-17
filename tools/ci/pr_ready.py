@@ -35,9 +35,11 @@ validate's outputs are not in the API, so they come from validate's log for
 the report:
 tools/ci/affected.py prints each ``output=true|false`` line it writes, and
 ``quality_browser --plan`` prints ``CI_BROWSER_PLAN EVENT: N job(s) testing
-ENGINES``. Pull-request runs test Chromium only unless the PR carries the
-``ci: all-engines`` label (#2797); the tool reports the engines and the label
-but does not judge them. ``quality_select`` prints a ``CI_DATABASE_SHADOW``
+ENGINES``, as ``tools/ci/sync_browser.py`` prints ``CI_SYNC_BROWSER_PLAN``
+for Sync's browser jobs (#3334). Pull-request runs test Chromium only unless
+the PR carries the ``ci: all-engines`` label (#2797), which covers both
+products; the tool reports the engines and the label but does not judge
+them. ``quality_select`` prints a ``CI_DATABASE_SHADOW``
 line with what the database test selection would have run (shadow mode,
 #2844), a ``CI_DATABASE_SHADOW_OWN`` line with what it would have run
 for the pull request's own diff alone, ``CI_DATABASE_SHADOW_TEMPLATE``
@@ -136,6 +138,10 @@ COMMITS_CHECK_SINCE = "2026-12-16T00:00:00Z"
 PULL_REQUEST_CHECKS = {"commits": COMMITS_CHECK_SINCE}
 OUTPUT_LINE = re.compile(rf"^\S+ ({'|'.join(OUTPUTS)})=(true|false)\s*$")
 PLAN_LINE = re.compile(r"CI_BROWSER_PLAN \S+: (\d+) job\(s\) testing ?(.*?)\s*$")
+# The engines of Sync's browser jobs (#3334).
+SYNC_PLAN_LINE = re.compile(
+    r"^\S+ CI_SYNC_BROWSER_PLAN \S+: \d+ job\(s\) testing (.*?)\s*$"
+)
 # Only the selector's own line: a log timestamp, then the token, so a test's
 # output that merely contains the token is never shown as the selection.
 SHADOW_LINE = re.compile(r"^\S+ CI_DATABASE_SHADOW ((?:subset|all): .*?)\s*$")
@@ -197,7 +203,8 @@ SHADOW_LINES = (
 )
 # The help-check job's line (#3017): its verdict and the topics it names.
 HELP_LINE = re.compile(r"^\S+ CI_HELP_CHECK (.*?)\s*$")
-ENGINE_IN_NAME = re.compile(r"(\w+):\d+/\d+")
+# "(firefox:1/4)" in Stewardship's browser job names, "(webkit, 1/3)" in Sync's.
+ENGINE_IN_NAME = re.compile(r"(\w+)(?::|, )\d+/\d+")
 # Exit statuses (2 is argparse's usage error, and also a gh or git error).
 EXIT = {"READY": 0, "NOT READY": 1, "WAIT": 3}
 GH_TIMEOUT = 120
@@ -551,14 +558,27 @@ def engines_line(jobs, outputs, plan, labels):
     elif plan:
         tested = f"{plan[1]} ({plan[0]} jobs)"
     else:
-        names = [
-            j["name"]
-            for j in jobs
-            if j["name"].startswith("stewardship-browser-engine")
-        ]
-        found = sorted({e for name in names for e in ENGINE_IN_NAME.findall(name)})
-        tested = " ".join(found) or "unknown"
+        tested = named_engines(jobs, "stewardship-browser-engine") or "unknown"
     return f"browser engines: {tested}; label '{ALL_ENGINES_LABEL}': {label}"
+
+
+def named_engines(jobs, prefix):
+    """The engines in the names of the jobs starting with ``prefix``, sorted."""
+    names = [job["name"] for job in jobs if job["name"].startswith(prefix)]
+    return " ".join(sorted({e for n in names for e in ENGINE_IN_NAME.findall(n)}))
+
+
+def sync_engines_line(jobs, outputs, plan):
+    """Describe which engines Sync's browser jobs test (#3334).
+
+    ``plan`` is the plan line's engines, or None: a run from before #3334
+    lacks it, so its job names say. The label is in ``engines_line``.
+    """
+    if outputs.get("sync_browser") == "false":
+        tested = "none (sync_browser=false)"
+    else:
+        tested = plan or named_engines(jobs, "sync-browser-engine") or "unknown"
+    return f"Sync browser engines: {tested}"
 
 
 def fetch_jobs(fetch, repo, run_id):
@@ -688,12 +708,13 @@ def judge_run(chosen, runs, fetch, repo, labels, reasons, pending):
     jobs = fetch_jobs(fetch, repo, chosen["id"])
     validate = next((j for j in jobs if j["name"] == "validate"), None)
     outputs, plan, shadows = {}, None, [None] * len(SHADOW_LINES)
-    applied = base = None
+    applied = base = sync_plan = None
     if validate and validate["status"] == "completed":
         try:
             log = fetch(f"repos/{repo}/actions/jobs/{validate['id']}/logs")
             outputs, plan = validate_outputs(log)
             shadows = [report_line(log, pattern) for pattern, _ in SHADOW_LINES]
+            sync_plan = report_line(log, SYNC_PLAN_LINE)
             applied = report_line(log, APPLY_LINE)
             base = report_line(log, CHECKOUT_LINE)
         except RuntimeError as error:
@@ -710,6 +731,7 @@ def judge_run(chosen, runs, fetch, repo, labels, reasons, pending):
     shown = " ".join(f"{name}={outputs.get(name, '?')}" for name in OUTPUTS)
     lines.append(f"validate outputs: {shown}")
     lines.append(engines_line(jobs, outputs, plan, labels))
+    lines.append(sync_engines_line(jobs, outputs, sync_plan))
     lines += database_lines(shadows, applied)
     lines.append(all_database_line(labels, applied, reasons))
     check_shard_jobs(jobs, applied, finished, reasons)

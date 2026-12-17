@@ -11,6 +11,7 @@ import ast
 import functools
 import importlib.util
 import itertools
+import json
 import os
 import re
 import shlex
@@ -26,12 +27,15 @@ import yaml
 from stewardship import test_quality_paths as pinned
 
 from parishkit.stewardship import quality_paths as paths
+from parishkit.stewardship.quality_sharding import ALL_ENGINES_LABEL
 
 ROOT = Path(__file__).resolve().parents[1]
 AFFECTED = ROOT / "tools" / "ci" / "affected.py"
 SPEC = importlib.util.spec_from_file_location("ci_affected", AFFECTED)
 affected = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(affected)
+# Plans sync-browser-engine's jobs (#3334).
+SYNC_BROWSER = ROOT / "tools" / "ci" / "sync_browser.py"
 
 # Every (changed, expected) case test_quality_paths.test_classify pins,
 # read from its live parametrization so a new pin is replayed here too.
@@ -171,6 +175,10 @@ def test_stewardship_output_names_quality_paths_groups():
         ("src/parishkit/stewardship/cli.py", "stewardship"),
         ("tests/stewardship/test_build.py", "stewardship"),
         ("deploy/stewardship/Dockerfile", "stewardship"),
+        # Stewardship's image policy, at the root (#3334); no other root file.
+        (".dockerignore", "stewardship"),
+        (".gitignore", "infrastructure"),
+        ("deploy/sync/Dockerfile.dockerignore", "sync"),
         ("docs/specs/stewardship/spec.md", "stewardship"),
         ("docs/plans/stewardship/overall.md", "stewardship"),
         ("docs/guides/stewardship-test-efficiency.md", "stewardship"),
@@ -563,6 +571,27 @@ def test_a_release_pull_request_runs_no_heavy_group(cached_closure, product):
     assert both == dict.fromkeys(affected.OUTPUTS, True)
 
 
+def test_a_stewardship_migration_runs_none_of_syncs_jobs():
+    """A migration lists its frozen SQL file in both of Stewardship's ignore
+    files, the root one included, and still runs every Stewardship group but
+    nothing of Sync's (#3334). A shared module beside it runs Sync's again."""
+    migration = [
+        ".dockerignore",
+        "deploy/stewardship/Dockerfile.dockerignore",
+        "src/parishkit/stewardship/schema/migrations/0002_family_engagement.sql",
+        "src/parishkit/stewardship/campaigns/migrations/0002_family_engagement.py",
+        "tests/stewardship/test_schema_migration_files.py",
+    ]
+    assert not [path for path in migration if not (ROOT / path).exists()]
+    decision = affected.decide_paths(migration, ROOT)
+    assert decision == {
+        **dict.fromkeys(affected.OUTPUTS, True),
+        **dict.fromkeys(SYNC_OUTPUTS, False),
+    }
+    shared = affected.decide_paths([*migration, "src/parishkit/config.py"], ROOT)
+    assert shared == dict.fromkeys(affected.OUTPUTS, True)
+
+
 def no_stewardship_groups(changed, root):
     """A Stewardship classification that never runs a group: these tests
     judge Sync's outputs only."""
@@ -652,6 +681,9 @@ SYNC_CLASSES = [
     # Stewardship's own paths, its prototypes included (Stewardship's run
     # collects tests/test_prototypes.py too).
     ("src/parishkit/stewardship/views.py", False, False, False),
+    # Its image policy too, at the root (#3334); Sync's image has its own.
+    (".dockerignore", False, False, False),
+    ("deploy/sync/Dockerfile.dockerignore", True, False, True),
     ("docs/specs/stewardship/ui/prototypes/a.css", False, False, False),
 ]
 
@@ -1344,8 +1376,19 @@ SYNC_BROWSER_COMMAND = (
     "-p no:cacheprovider --require-no-skips -v "
     "--junitxml=test-results/sync-browser.xml"
 )
-# Shards per engine, in the order the jobs start: WebKit holds the gate.
-SYNC_BROWSER_SHARDS = {"webkit": 3, "firefox": 3, "chromium": 2}
+# Every sync-browser-engine job of a full run, as (engine, shard), in the
+# order they start: WebKit holds the gate.
+SYNC_BROWSER_JOBS = [
+    ("webkit", "1/3"),
+    ("webkit", "2/3"),
+    ("webkit", "3/3"),
+    ("firefox", "1/3"),
+    ("firefox", "2/3"),
+    ("firefox", "3/3"),
+    ("chromium", "1/2"),
+    ("chromium", "2/2"),
+]
+ALL_ENGINES = "chromium firefox webkit"
 
 
 def test_sync_browser_runs_sync_ui_checks_in_stewardships_browser_image():
@@ -1422,26 +1465,95 @@ def test_sync_browser_runs_sync_ui_checks_in_stewardships_browser_image():
     assert needed_by(jobs, "sync-browser-engine") == ["sync-browser"]
 
 
-def test_sync_browser_runs_every_shard_of_every_engine():
-    """The matrix is 1/N..N/N for each engine (#2531): a missing shard's
-    tests would never run, and nothing else would show it. WebKit's shards
-    start first. max-parallel limits a dispatched run, which shares the
-    runner pool with Stewardship's jobs, to 3, and lets a pull request run
-    every shard at once."""
-    job = workflow_jobs()["sync-browser-engine"]
-    strategy = job["strategy"]
-    runs = strategy["matrix"]["run"]
-    assert strategy == {
+def test_sync_browser_runs_exactly_the_planned_jobs():
+    """The matrix is validate's plan (tools/ci/sync_browser.py, #3334),
+    written on every run, and the label that asks for every engine is
+    Stewardship's (#2788): one label, both products. max-parallel limits a
+    dispatched run, which shares the runner pool with Stewardship's jobs, to
+    3, and lets a pull request run every shard at once."""
+    jobs = workflow_jobs()
+    assert jobs["sync-browser-engine"]["strategy"] == {
         "fail-fast": False,
         "max-parallel": "${{ github.event_name == 'pull_request' && 8 || 3 }}",
-        "matrix": {"run": runs},
+        "matrix": {"run": "${{ fromJSON(needs.validate.outputs.sync_browser_jobs) }}"},
     }
-    assert runs == [
-        {"engine": engine, "shard": f"{shard}/{count}"}
-        for engine, count in SYNC_BROWSER_SHARDS.items()
-        for shard in range(1, count + 1)
+    for output in ("sync_browser_jobs", "sync_browser_engines"):
+        assert jobs["validate"]["outputs"][output] == (
+            f"${{{{ steps.sync_browser.outputs.{output} }}}}"
+        )
+    steps = {step.get("id"): step for step in jobs["validate"]["steps"]}
+    plan = steps["sync_browser"]
+    assert set(plan) == {"name", "id", "env", "run"}  # Unconditional.
+    assert plan["env"] == steps["browser"]["env"]
+    assert ALL_ENGINES_LABEL in plan["env"]["ALL_ENGINES"]
+    assert plan["run"] == (
+        'python tools/ci/sync_browser.py --event "$EVENT" '
+        '--all-engines "$ALL_ENGINES" --output "$GITHUB_OUTPUT"'
+    )
+
+
+@pytest.mark.parametrize(
+    ("event", "label", "jobs", "engines"),
+    [
+        ("pull_request", "false", SYNC_BROWSER_JOBS[-2:], "chromium"),
+        ("pull_request", "true", SYNC_BROWSER_JOBS, ALL_ENGINES),
+        # Every other run tests every engine, whatever the label says.
+        ("workflow_dispatch", "false", SYNC_BROWSER_JOBS, ALL_ENGINES),
+        ("workflow_dispatch", "true", SYNC_BROWSER_JOBS, ALL_ENGINES),
+        ("push", "false", SYNC_BROWSER_JOBS, ALL_ENGINES),
+        ("PULL_REQUEST", "false", SYNC_BROWSER_JOBS, ALL_ENGINES),
+        ("", "false", SYNC_BROWSER_JOBS, ALL_ENGINES),
+    ],
+)
+def test_only_a_pull_request_narrows_syncs_browser_engines(
+    tmp_path, event, label, jobs, engines
+):
+    """A pull request's run tests Chromium alone unless labelled; any other
+    run every shard of every engine (#3334). A missing shard's tests would
+    never run, and nothing else would show it (#2531). Run as validate does,
+    with the standard library only."""
+    output = tmp_path / "output"
+    output.write_text("sync_browser=true\n")
+    result = subprocess.run(
+        [
+            *(sys.executable, "-I", "-S", str(SYNC_BROWSER), "--event", event),
+            *("--all-engines", label, "--output", str(output)),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    first, planned, tested = output.read_text().splitlines()
+    assert first == "sync_browser=true"
+    name, _, value = planned.partition("=")
+    assert name == "sync_browser_jobs"
+    # The keys' order gives the jobs' names: "(webkit, 2/3)".
+    assert [tuple(job.items()) for job in json.loads(value)] == [
+        (("engine", engine), ("shard", shard)) for engine, shard in jobs
     ]
-    assert len(runs) == 8
+    assert tested == f"sync_browser_engines={engines}"
+    assert result.stdout == (
+        f"CI_SYNC_BROWSER_PLAN {event}: {len(jobs)} job(s) testing {engines}\n"
+    )
+
+
+@pytest.mark.parametrize("label", ["", "yes"])
+def test_syncs_browser_plan_refuses_an_unknown_label_value(tmp_path, label):
+    """Anything but true or false fails validate rather than narrowing."""
+    output = str(tmp_path / "output")
+    result = subprocess.run(
+        [
+            *(sys.executable, "-I", str(SYNC_BROWSER), "--event", "pull_request"),
+            *("--all-engines", label, "--output", output),
+        ],
+        capture_output=True,
+        timeout=60,
+        check=False,
+    )
+    assert result.returncode == 2
+    assert not (tmp_path / "output").exists()
 
 
 @pytest.mark.parametrize(
@@ -1494,7 +1606,8 @@ def test_a_sync_browser_run_past_its_limit_says_so(tmp_path, status, elapsed, st
 def test_sync_browser_requires_every_engine():
     """sync-browser keeps one check name for every engine's result, as
     stewardship-browser does (release evidence requires it by name), but it
-    can only pass when validate and every engine passed. When no path the
+    can only pass when validate and every planned job passed, and, outside
+    a pull request, only when every engine was planned (#3334). When no path the
     browser jobs can see changed (sync_browser, #2665) it is skipped by its
     own if, never green: Sync evidence reads
     its success as "the engines ran" (#2490). Only the sync aggregate needs
@@ -1507,7 +1620,13 @@ def test_sync_browser_requires_every_engine():
         "${{ always() && github.event_name != 'push' && "
         "needs.validate.outputs.sync_browser != 'false' }}"
     )
-    (step,) = job["steps"]
+    step, engines = job["steps"]
+    # The second step runs whenever the first passed; nothing may bypass it.
+    assert set(engines) == {"name", "env", "run"}
+    assert engines["env"] == {
+        "EVENT": "${{ github.event_name }}",
+        "ENGINES": "${{ needs.validate.outputs.sync_browser_engines }}",
+    }
     assert step["env"] == {
         "ENGINE_RESULT": "${{ needs.sync-browser-engine.result }}",
         "VALIDATE_RESULT": "${{ needs.validate.result }}",
@@ -1521,6 +1640,27 @@ def test_sync_browser_requires_every_engine():
         'test "$ENGINE_RESULT" != success; then'
     ) in script
     assert needed_by(jobs, "sync-browser") == ["sync"]
+
+
+def test_syncs_browser_gate_requires_every_engine_outside_a_pull_request():
+    """sync-browser fails a run whose plan lacks an engine (#3334), unless
+    it is a pull request's, which then names the label that adds them."""
+    step = workflow_jobs()["sync-browser"]["steps"][1]
+    plans = [ALL_ENGINES, "chromium", "chromium firefox", "", "webkit firefox chromium"]
+    for event in ("pull_request", "workflow_dispatch", "push", ""):
+        for engines in plans:
+            completed = subprocess.run(
+                ["bash", "-e", "-c", step["run"]],
+                env={"PATH": os.environ["PATH"], "EVENT": event, "ENGINES": engines},
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+            passes = event == "pull_request" or engines == ALL_ENGINES
+            assert (completed.returncode == 0) is passes, (event, engines)
+            if event == "pull_request" and engines != ALL_ENGINES:
+                assert ALL_ENGINES_LABEL in completed.stdout
 
 
 def test_sync_image_builds_and_smoke_tests_without_publishing():

@@ -52,7 +52,8 @@ BROWSER_JOBS = (
 # on that runner. (The earlier hints, about twice too high, put a quarter at
 # 1,320 s and thirds at 88%.) The label below asks a pull request's run for
 # every engine; a run reads it when it starts, so it takes effect at the
-# pull request's next run (a push, or reopening it).
+# pull request's next run (a push, or reopening it). It asks for Sync's
+# browser jobs in every engine too (tools/ci/sync_browser.py, #3334).
 BROWSER_PR_JOBS = (
     "chromium:1/4",
     "chromium:2/4",

@@ -233,9 +233,12 @@ rest:
 - `sync` runs Sync's test jobs, `sync-tests`, `sync-process` and
   `sync-podman`, for Sync's paths, infrastructure, shared non-Python files,
   and shared Python inside the static import closure of Sync's test run.
-  Stewardship's own paths skip it, and so does documentation no Sync test
-  reads (#2665): Markdown and YAML under `docs/`, and the root `README.md`,
-  `CLAUDE.md` and `AGENTS.md`. The docs Sync's run does read still run its
+  Stewardship's own paths skip it, the root `.dockerignore` among them
+  ([#3334](https://github.com/epiphany40223/parishkit/issues/3334)): it is
+  the Stewardship image's policy, which every migration edits to list its
+  frozen SQL file, and Sync's image has its own ignore file. Documentation no
+  Sync test reads skips it too (#2665): Markdown and YAML under `docs/`, and
+  the root `README.md`, `CLAUDE.md` and `AGENTS.md`. The docs Sync's run does read still run its
   tests: the UI prototypes under `docs/specs/sync/ui/prototypes/` and the UI
   conventions spec (`SYNC_READS_DOCS` in `tools/ci/affected.py`;
   `tests/sync/test_ci_scope.py`, which `sync-tests` runs, fails when a
@@ -252,7 +255,9 @@ rest:
   requirements, `pyproject.toml` and workflows run them, while host
   tooling, docs and Sync tests the browser jobs never load do not. Host
   Python goes through the closure like any other: should anything the
-  browser jobs load ever import it, its changes run them again.
+  browser jobs load ever import it, its changes run them again. On a pull
+  request they test Chromium alone
+  ([below](#syncs-browser-engines-on-pull-requests)).
 - `sync_image` runs Sync's image job, `sync-image`, whenever
   `sync_browser` is true, for the image's own inputs (`deploy/sync/`,
   `requirements/sync.txt`, `requirements/sync-build.*` and the built-image
@@ -291,7 +296,7 @@ collect). It is a separate job so that `sync-tests` needs no browser.
 each test's id decides, the other shards' tests are deselected rather than
 skipped, and a shard with no test, or a value that is not `I/N`, fails
 (`tests/sync/browser/shards.py`). Unset, as in a local run, it is the whole
-suite. A pull request runs every shard at once; any other run starts at most
+suite. A pull request starts its shards all at once; any other run at most
 three at a time (`max-parallel`), since it shares the runner pool with
 Stewardship's jobs. The tests have a time limit of their own, below the
 job's, so a hung shard says so (the limit and the time spent), and its log
@@ -299,15 +304,42 @@ names the test that was running. A failed shard keeps its JUnit results as
 an artifact: they cover the tests that ended, not the one that hung, and a
 shard that had to be killed leaves none.
 `sync-browser` gives the shards one check name, as `stewardship-browser`
-does for Stewardship's: it passes only when `validate` and every shard of
-every engine passed. Unlike `stewardship-browser` it has no "skipped on
+does for Stewardship's: it passes only when `validate` and every planned
+shard passed. Unlike `stewardship-browser` it has no "skipped on
 purpose" pass:
 when no Sync path changed it is skipped too, because Sync evidence reads
-its success as "every engine ran"; `sync` judges that skip.
+its success, in a dispatched full run, as "every engine ran"; `sync` judges
+that skip.
 `tests/sync/browser` is collected only
 when `PARISHKIT_RUN_SYNC_BROWSER_TESTS=1`, which only `sync-browser-engine`
 sets, so `sync-tests` never sees those tests; in the engine jobs, as in
 `sync-tests`, `--require-no-skips` fails a skip and an empty selection.
+
+#### Sync's browser engines on pull requests
+
+A pull request's run tests Sync's UI in Chromium alone, in its two shards
+(the Administrator, 2026-12-16,
+[#3334](https://github.com/epiphany40223/parishkit/issues/3334)), as
+Stewardship's has since #2788
+([Chromium-only pull requests](stewardship-browser-ci.md#chromium-only-pull-requests-2788)).
+Every dispatch, so the [nightly run](#nightly-evidence) on `main` and the
+full runs Sync's releases require, tests every engine, all eight shards. An
+engine-specific break (WebKit's Tab order, Firefox's SVG geometry, date
+inputs) therefore shows within a day rather than on the pull request.
+
+The same label asks for the rest: `ci: all-engines` means every engine for
+every browser job the pull request runs, of either product, so a shared UI
+change needs one label. Add it and push; a run reads it when it starts, and
+it never makes a browser job run that the changed paths do not call for.
+
+`validate` plans the jobs with `tools/ci/sync_browser.py`, which writes
+`sync_browser_jobs` (the matrix of `sync-browser-engine`) and
+`sync_browser_engines`. The second step of `sync-browser` fails any run but a
+pull request's whose plan lacks an engine, so a dispatch's success always
+means every engine passed, and release evidence counts dispatched full runs
+only.
+
+#### Why skipping the other product is safe
 
 The import-boundary test (`tests/test_import_boundary.py`) is what makes
 skipping one product for the other's paths safe: neither product imports the
@@ -1629,7 +1661,8 @@ test map, only when the shards ran and measured every test, never on an
 Sync's gate, `sync` (#2814), applies the same rule to `sync-tests`,
 `sync-process`, `sync-browser` and `sync-image`, each judged by its own
 output (`sync`, `sync_browser` for the browser jobs, #2665, or
-`sync_image` for the image), with one leg mirrored: the
+`sync_image` for the image; `sync-browser` itself fails a dispatch that
+planned fewer than every engine, #3334), with one leg mirrored: the
 dispatch whose skips may be on purpose is a `product=stewardship` dispatch
 of `main`, which turns Sync's outputs off whatever its paths. The same
 dispatch of any other ref, even with `jobs=affected`, fails it, so a
@@ -1702,7 +1735,8 @@ from a finished run created since the check reached `main`
 no such job, is reported without it and not held to it.
 It prints the help check's `CI_HELP_CHECK` line from that job's log; that
 job's failure is the reason. It reports the browser engines and the
-`ci: all-engines` label without judging them, and the
+`ci: all-engines` label, and Sync's browser engines, without judging them,
+and the
 [shadow database selection](#shadow-selection-on-pull-requests) lines (from
 the map's commit and from the pull request's own diff, each also with the
 template rule, and the own diff with the module rule), which never change
@@ -1747,9 +1781,9 @@ items 2 to 6, 9 and part of 10; the rest stay manual.
 5. The run is on the current head; a cancelled, superseded or other-SHA run
    does not count.
 6. A green PR run that selected every relevant group is enough. A CI,
-   workflow or tools change makes `affected.py` select every group. Stewardship
-   PR runs test Chromium only, so label an engine-sensitive or shared UI
-   change `ci: all-engines` and push. A narrowed database selection
+   workflow or tools change makes `affected.py` select every group. PR runs
+   test Chromium only, for both products, so label an engine-sensitive or
+   shared UI change `ci: all-engines` and push. A narrowed database selection
    (item 4) is enough too; label a risky change, such as shared test
    patching, fixtures or grants, `ci: all-database` and push or close and
    reopen, so every database test runs. Dispatched `jobs=all` runs are

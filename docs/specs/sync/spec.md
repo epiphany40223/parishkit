@@ -190,6 +190,11 @@ Go helpers only where a concrete need appears.
   documentation no Sync test reads runs no Sync job, and the browser and
   image jobs run only for what Sync's UI, its browser tests or its image
   can see, not for host tooling or tests-only changes.
+  On a pull request the browser jobs test Chromium alone, unless the label
+  `ci: all-engines` asks for every engine; the nightly run and Sync's
+  release evidence always test all three (the Administrator, 2026-12-16,
+  [#3334](https://github.com/epiphany40223/parishkit/issues/3334); the guide's
+  [browser engines](../../guides/stewardship-test-efficiency.md#syncs-browser-engines-on-pull-requests)).
   Sync owns the classifier
   ([#2207](https://github.com/epiphany40223/parishkit/issues/2207));
   the [test efficiency guide](../../guides/stewardship-test-efficiency.md#products-stewardship-and-sync)

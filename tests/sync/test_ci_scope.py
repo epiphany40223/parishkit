@@ -144,6 +144,32 @@ def test_sync_reads_only_the_docs_it_declares():
     assert not set(found) & affected.sync_browser_modules(ROOT)
 
 
+# The root ignore file, not a Dockerfile's own ("Dockerfile.dockerignore").
+ROOT_IGNORE = re.compile(r"(?<![\w.-])\.dockerignore")
+
+
+def test_no_sync_job_reads_the_root_ignore_file():
+    """The root .dockerignore is Stewardship's alone (#3334): nothing Sync's
+    run loads names it, nor does a Sync job in ci.yml, and Sync's Dockerfile
+    has the ignore file Docker takes instead of it. So a change to it, which
+    every Stewardship migration makes, may skip every Sync job."""
+    modules = affected.sync_modules(ROOT)
+    assert modules
+    assert not [
+        path
+        for path in sorted(modules - {SELF})
+        if any(ROOT_IGNORE.search(text) for text in string_constants(ROOT / path))
+    ]
+    jobs = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]
+    sync_jobs = {name: job for name, job in jobs.items() if name.startswith("sync")}
+    assert "sync-image" in sync_jobs
+    assert not ROOT_IGNORE.search(yaml.safe_dump(sync_jobs))
+    own = ROOT / affected.SYNC_IMAGE_IGNORE
+    assert own.is_file() and own.name == "Dockerfile.dockerignore"
+    assert (own.parent / "Dockerfile").is_file()
+    assert affected.product_of(".dockerignore") == "stewardship"
+
+
 def test_sync_image_ships_no_documentation():
     """Nothing under docs/ reaches Sync's image, so no doc runs sync-image
     (README.md, at the root, is the package's long description)."""

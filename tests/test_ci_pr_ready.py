@@ -110,6 +110,8 @@ def test_green_run_reports_outputs_engines_and_other_runs():
     assert "browser engines: chromium (4 jobs); label 'ci: all-engines': not set" in (
         lines
     )
+    # This run is from before Sync's plan line (#3334): its job names tell.
+    assert "Sync browser engines: chromium firefox webkit" in lines
     assert any(line.startswith("validate outputs: postgresql=true") for line in lines)
     assert any("other run on this head (not judged)" in line for line in lines)
     # Natural order: shard (2) before shard (10).
@@ -365,6 +367,45 @@ def test_merge_conflict_and_draft_are_reasons():
 def test_validate_outputs_parse_only_printed_lines(line, expected):
     """Only the classifier's own lines and the plan line count as outputs."""
     assert pr_ready.validate_outputs(line) == expected
+
+
+@pytest.mark.parametrize(
+    ("log", "expected"),
+    [
+        ("T CI_SYNC_BROWSER_PLAN pull_request: 2 job(s) testing chromium", "chromium"),
+        (
+            "T CI_SYNC_BROWSER_PLAN pull_request: 8 job(s) testing "
+            "chromium firefox webkit",
+            "chromium firefox webkit",
+        ),
+        ("T sync_browser=false", "none (sync_browser=false)"),
+        ("T CI_BROWSER_PLAN pull_request: 4 job(s) testing chromium", "unknown"),
+    ],
+)
+def test_syncs_browser_engines_are_reported(log, expected):
+    """Sync's own plan line (#3334) is reported, never Stewardship's, nor
+    the engines at all when the filter skipped the jobs."""
+    outputs, _ = pr_ready.validate_outputs(log)
+    plan = pr_ready.report_line(log, pr_ready.SYNC_PLAN_LINE)
+    assert pr_ready.sync_engines_line([], outputs, plan) == (
+        f"Sync browser engines: {expected}"
+    )
+
+
+def test_the_engines_label_and_plan_line_are_the_ones_ci_uses(capsys, tmp_path):
+    """pr_ready's label is Stewardship's constant, and it reads the line
+    tools/ci/sync_browser.py really prints."""
+    from parishkit.stewardship.quality_sharding import ALL_ENGINES_LABEL
+
+    assert pr_ready.ALL_ENGINES_LABEL == ALL_ENGINES_LABEL
+    spec = importlib.util.spec_from_file_location(
+        "ci_sync_browser", ROOT / "tools" / "ci" / "sync_browser.py"
+    )
+    tool = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+    assert tool.main(["--event", "pull_request", "--output", str(tmp_path / "o")]) == 0
+    line = f"2026-12-17T00:00:00Z {capsys.readouterr().out}"
+    assert pr_ready.report_line(line, pr_ready.SYNC_PLAN_LINE) == "chromium"
 
 
 def test_main_exit_status_follows_the_verdict(monkeypatch, capsys):
