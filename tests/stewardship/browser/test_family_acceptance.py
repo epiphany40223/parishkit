@@ -171,8 +171,43 @@ def test_reload_and_cancel_never_restore_a_private_draft(page, component_origin)
     assert page.evaluate("localStorage.length + sessionStorage.length") == 0
 
 
+# Walks the form with Next from the page shown to the page ``until``, or to
+# Review when that is null, answering each unanswered card All correct. Returns
+# how long the Family waits after each press, in milliseconds: from the click
+# until the browser has drawn the result.
+TIMED_WALK = """async (until) => {
+  const waits = [];
+  const drawn = () => new Promise((done) =>
+    requestAnimationFrame(() => setTimeout(done, 0)));
+  const press = async (control) => {
+    const started = performance.now();
+    control.click();
+    await drawn();
+    waits.push(performance.now() - started);
+  };
+  const shown = () => document.querySelector("[data-page]:not([hidden])");
+  for (let at = shown(); at && at.dataset.page !== until;) {
+    for (const card of at.querySelectorAll(".member-card")) {
+      if (!card.querySelector("input:checked")) {
+        await press(card.querySelector("input[value=ok]"));
+      }
+    }
+    await press(document.querySelector(
+      ":is([data-page-next], [data-page-review]):not([hidden])"));
+    if (shown() === at) throw new Error("Next did not leave " + at.dataset.page);
+    at = shown();
+  }
+  return waits;
+}"""
+
+
 def test_large_household_and_on_demand_ministry_list(page, component_origin):
     """Measure the 100-proposed-member limit with 20 existing and 500 Ministries.
+
+    The limits are on what a Family waits for: the form to open, any one press
+    (Next, a card's answer, Review's check and drawing) and all the presses of
+    one walk to Review. The walk is timed inside the page, so neither the test
+    driver's own round trips nor one more helper step counts as the form's.
 
     Five hundred Ministries is the architecture's reference parish size, not
     an invented production cap. The test keeps the final JSON within the real
@@ -224,9 +259,9 @@ def test_large_household_and_on_demand_ministry_list(page, component_origin):
         ),
     ).check()
     assert page.locator('[id*="-join-"]').count() == 1
-    show(page, page.get_by_label("Annual pledge in dollars")).fill("0")
-    started = monotonic()
-    review(page)
+    waits = page.evaluate(TIMED_WALK, "financial")
+    page.get_by_label("Annual pledge in dollars").fill("0")
+    waits += page.evaluate(TIMED_WALK, None)
     expect(
         show(
             page,
@@ -235,7 +270,9 @@ def test_large_household_and_on_demand_ministry_list(page, component_origin):
             ),
         )
     ).to_be_visible()
-    review_seconds = monotonic() - started
+    # Every Member's page was left with Next, and the last press drew Review.
+    assert len(waits) > 120
+    walk_seconds, longest_seconds = sum(waits) / 1000, max(waits) / 1000
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.get_by_role("button", name="Submit to Sample Parish").click()
     expect(
@@ -258,7 +295,11 @@ def test_large_household_and_on_demand_ministry_list(page, component_origin):
     print(
         f"Large Family: form_bytes={len(json.dumps(form).encode())} "
         f"submit_bytes={encoded_bytes} render_seconds={render_seconds:.2f} "
-        f"review_seconds={review_seconds:.2f}"
+        f"presses={len(waits)} walk_seconds={walk_seconds:.2f} "
+        f"longest_press_seconds={longest_seconds:.2f} "
+        f"review_press_seconds={waits[-1] / 1000:.2f}"
     )
-    assert render_seconds < 15 and review_seconds < 15
+    assert render_seconds < 15 and walk_seconds < 15
+    # WebKit draws this household's Review in 0.3 to 0.6 seconds.
+    assert longest_seconds < 2
     assert not errors
