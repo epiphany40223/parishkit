@@ -99,6 +99,11 @@ and review rendering 0.12–0.22 seconds. Join choices remain on-demand/searchab
 the proposed-Member limit disables Add, and final Submit preserves all Members.
 These are synthetic local timings, not production p95 measurements.
 
+The test limits what a Family waits for, timed inside the page from a press
+until its result is drawn: 2 seconds for any one press and 15 seconds for all
+the presses of one walk to Review (about 160 for this household). The test
+driver's own time does not count. The form may take 15 seconds to open.
+
 The integrated mobile/desktop review was visually inspected after automated
 keyboard and accessibility checks. Text and controls wrap without horizontal
 overflow. The new test-only Valkey port setting allows the existing complete-
