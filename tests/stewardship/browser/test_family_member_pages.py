@@ -178,6 +178,9 @@ def test_the_summary_card_answers_in_place(page, component_origin, axe_source, w
     ok = page.get_by_role("radio", name="All correct")
     change = page.get_by_role("radio", name="Change details")
     status = page.locator("#member-3-card-status")
+    # At the page's end the sticky button row covers nothing: axe reports a
+    # button it half covers as too small a target.
+    page.evaluate("scrollTo(0, document.documentElement.scrollHeight)")
     assert axe_violations(page, axe_source) == []
     before = card.evaluate(CARD_PLACES)
     # By keyboard (a WebKit click does not focus a radio button): Space

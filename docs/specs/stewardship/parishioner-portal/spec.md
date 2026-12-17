@@ -826,10 +826,11 @@ Administrator, 2026-12-16, reversing the decision of 2026-12-10 on
 [#2998](https://github.com/epiphany40223/parishkit/issues/2998)). Either
 answer will do: Change details needs no edit, and the Family need not go
 back to All correct after editing. A card that opens on Change details
-because a field needs the Family is answered. The same form, and so the
-same rule, serves staff who enter a Family's answers
-([Open form](../reports/spec.md#open-form)). A page without a card asks
-nothing more.
+because a field needs the Family is answered. Each question ends in
+"(required)", as a required field's label does; messages that name the
+question leave it out. The same form, and so the same rule, serves staff
+who enter a Family's answers ([Open form](../reports/spec.md#open-form)). A
+page without a card asks nothing more.
 
 - **Next** marks every unanswered card on the page, as it marks every field
   that needs the Family, and moves focus to the first one's question. The
