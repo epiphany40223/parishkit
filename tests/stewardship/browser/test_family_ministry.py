@@ -121,7 +121,7 @@ def test_mobile_ministry_edit_review_and_definitive_submit(
     show(
         page,
         page.get_by_role("group", name="Choir", include_hidden=True).get_by_label(
-            "Stop participating in this ministry"
+            "Stop"
         ),
     ).check()
     show(page, page.get_by_text("Join more ministries", exact=True)).click()
@@ -153,7 +153,7 @@ def test_mobile_ministry_edit_review_and_definitive_submit(
     page.get_by_role("button", name="Back to edit").click()
     expect(
         page.get_by_role("group", name="Choir", include_hidden=True).get_by_label(
-            "Stop participating in this ministry"
+            "Stop"
         )
     ).to_be_checked()
     assert not submissions
@@ -318,7 +318,7 @@ def test_stopping_is_amber_and_joins_are_a_bulleted_list(page, component_origin,
     form["ministries"]["options"].append({"id": 11, "name": "Greeters"})
     begin(page, component_origin, form, None)
     choir = page.get_by_role("group", name="Choir", include_hidden=True)
-    stop = show(page, choir.get_by_label("Stop participating in this ministry"))
+    stop = show(page, choir.get_by_label("Stop"))
     join = page.get_by_text("Join more ministries", exact=True)
     before = [stop.evaluate(PAGE_PLACE), join.evaluate(PAGE_PLACE)]
     stop.check()

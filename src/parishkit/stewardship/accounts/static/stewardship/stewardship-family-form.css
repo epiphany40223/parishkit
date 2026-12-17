@@ -285,19 +285,43 @@ label.limitation { margin-block: var(--s4); font-weight: 600; }
 .ministry-joining p, .stopping > p, .ministry-continuing > p { margin: 0 0 var(--s1); }
 .ministry-joining ul, .stopping > ul, .ministry-continuing > ul { margin: 0; padding-inline-start: var(--s5); }
 
-/* Ministries: one row per Ministry, its choices beside (or under) it. */
 /* Ministries (#2668): the current ones one divided list inside the panel
-   (no box in a box), each row its name and its two choices beside (or
-   under) it; a stop keeps the attention colour. Every row has the stop's
-   box already (its padding, a full but transparent border and its margin),
-   so choosing Stop changes only colours and moves nothing under the
-   pointer (#736). */
-.fam-form .ministry-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s5); margin: 2px 0; padding: var(--s2) var(--s3); border: 1px solid transparent; border-bottom-color: var(--border); border-radius: 0; }
+   (no box in a box); a stop keeps the attention colour. Every row has the
+   stop's box already (its padding, a full but transparent border and its
+   margin), so choosing Stop changes only colours and moves nothing under
+   the pointer (#736). The box reaches into the panel's padding, so a name
+   lines up with the words above it and the answers have the panel's whole
+   width (#3040). */
+.fam-form .ministry-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s4); container: ministry-row / inline-size; margin: 2px calc(-1 * var(--s3) - 1px); padding: var(--s2) var(--s3); border: 1px solid transparent; border-bottom-color: var(--border); border-radius: 0; }
 .ministry-choices > h3 + .ministry-row, .ministry-choices > .ministry-row:first-of-type { border-top-color: var(--border); }
-.ministry-row > legend { float: left; flex: 1 1 100%; margin: 0; padding: 0; font-weight: 600; }
-.ministry-row > .check { margin: 0; }
+/* In a narrow row (a phone) the answers, the cards' own boxes, always take
+   the line under the name and fill it, so that a Member's rows look alike
+   whatever the names' lengths. In a wide row they keep their size at the
+   end, in one column with the other rows', and share the name's line when
+   both fit at their natural size: flex wrapping measures this name in this
+   row, which no width threshold could. Only then does a long name wrap. */
+.ministry-name { flex: 9999 1 auto; min-width: 0; max-width: 100%; font-size: var(--text-md); font-weight: 600; overflow-wrap: anywhere; }
+.ministry-row > .card-options { flex: 1 1 100%; min-width: 0; }
+@container ministry-row (min-width: 30rem) {
+  .ministry-row > .card-options { flex: 0 1 auto; margin-inline-start: auto; }
+}
+/* A 320 px phone's row: less space around each answer's words, never the
+   words' own, keeps the two side by side in every device's font. Enlarged
+   text puts one under the other, and a word too wide for the row breaks
+   rather than sticking out of it. */
+@container ministry-row (max-width: 16rem) {
+  .ministry-row > .card-options { gap: var(--s1); }
+  .fam-form .ministry-row .card-option { padding-inline: var(--s2); white-space: normal; overflow-wrap: anywhere; }
+}
 .fam-form .ministry-choices > .ministry-row.stopping { border-color: var(--warning-border); border-radius: var(--radius); }
+/* Stop, when chosen, is the chosen box in the row's attention colour. */
+.ministry-row.stopping .card-option.is-chosen { border-color: var(--warning); background: var(--warning-soft); color: var(--warning); box-shadow: inset 0 0 0 1px var(--warning); }
+.ministry-row.stopping .card-option input { accent-color: var(--warning); }
 .ministry-choices.is-locked { color: var(--text-muted); }
+/* Locked by "cannot participate": the family's unavailable look; the
+   chosen answer keeps its doubled edge and its radio button's dot. */
+.ministry-choices.is-locked .ministry-row .card-option { border-color: var(--border-unavailable); background: var(--surface-sunken); color: var(--text-subtle); box-shadow: none; }
+.ministry-choices.is-locked .ministry-row .card-option.is-chosen { box-shadow: inset 0 0 0 1px var(--border-unavailable); }
 .ministry-choices.is-locked :is(label, .ministry-join > summary) { cursor: not-allowed; }
 .ministry-join { margin-block: var(--s3); }
 .ministry-join > summary { display: inline-flex; align-items: center; gap: var(--s2); min-height: var(--control-h); color: var(--accent-text); font-weight: 600; cursor: pointer; list-style: none; }

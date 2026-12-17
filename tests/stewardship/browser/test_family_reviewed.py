@@ -111,7 +111,7 @@ def test_a_reviewed_census_value_is_shown_marked_and_sent_back(page, component_o
 
 def test_reviewed_ministry_choices_are_chosen_and_sent_back(page, component_origin):
     """An accepted join is already chosen and listed under Joining, an
-    accepted leave is Stop participating; an unchanged submit sends both."""
+    accepted leave is Stop; an unchanged submit sends both."""
     form = ministry_form()
     form["ministries"]["members"]["3"] = {"current": [4], "join": [9], "leave": [4]}
     submissions, errors = [], []
@@ -120,7 +120,7 @@ def test_reviewed_ministry_choices_are_chosen_and_sent_back(page, component_orig
     joining = page.locator(".ministry-joining li", has_text="Food pantry").first
     expect(show(page, joining)).to_be_visible()
     choir = page.get_by_role("group", name="Choir", include_hidden=True)
-    expect(choir.get_by_label("Stop participating in this ministry")).to_be_checked()
+    expect(choir.get_by_label("Stop")).to_be_checked()
     # Opening the join list shows the accepted join chosen, as the Family's
     # own choice would be.
     show(page, page.get_by_text("Join more ministries", exact=True)).click()

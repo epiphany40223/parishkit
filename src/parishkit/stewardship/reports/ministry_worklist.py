@@ -146,8 +146,8 @@ TAKEN_OFF = "Family removed this New Member"
 ADD_BODY = (
     "Add a request the Family did not ask for. It starts Accepted, shown as "
     "Added by the parish. The Family will see it chosen the next time it "
-    "signs in: a join as selected, a leave as Stop participating. If the "
-    "Family undoes it, this row will say so."
+    "signs in: a join as selected, a leave as Stop. If the Family undoes "
+    "it, this row will say so."
 )
 # A current request: the newest revision, neither withdrawn nor replaced
 # (the follow-up selection's own "current" history, schema 0131).

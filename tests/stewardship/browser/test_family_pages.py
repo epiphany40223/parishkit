@@ -266,10 +266,10 @@ def test_ministry_rows_state_each_choice_once(page, component_origin):
 
     begin(page, component_origin, paged_form(), submit)
     choir = show(page, page.get_by_role("group", name="Choir", include_hidden=True))
-    expect(choir.get_by_label("Continue in this ministry")).to_be_checked()
+    expect(choir.get_by_label("Continue")).to_be_checked()
     body = page.locator("main").inner_text()
     assert "These are requests" not in body and "wishes to stop" not in body
-    choir.get_by_label("Stop participating in this ministry").check()
+    choir.get_by_label("Stop").check()
     page.get_by_text("Join more ministries", exact=True).click()
     page.get_by_role("checkbox", name="Food pantry", exact=True).check()
     expect(
@@ -906,7 +906,7 @@ def test_ministry_choice_labels_wrap_on_a_phone(page, component_origin):
     page.set_viewport_size({"width": 320, "height": 844})
     begin(page, component_origin, ministry_form(census=False), None)
     choir = page.get_by_role("group", name="Choir", include_hidden=True)
-    stop = show(page, choir.get_by_label("Stop participating in this ministry"))
+    stop = show(page, choir.get_by_label("Stop"))
     expect(stop).to_be_visible()
     row = choir.bounding_box()
     for label in choir.locator("label").all():
