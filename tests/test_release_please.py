@@ -398,7 +398,7 @@ def test_a_build_fails_when_release_please_would_stop_short(
     """Release Please reads commit-search-depth commits and silently drops
     the rest; it starts from the tag the manifest names, or from
     bootstrap-sha without one (a product never released, or a failed
-    release's deleted tag)."""
+    release's tag that an administrator deleted after all)."""
     calls = []
 
     def git(*args):
@@ -433,7 +433,8 @@ def test_a_build_fails_when_release_please_would_stop_short(
         ("stewardship", "1.9.0", "v1.9.0 v1.10.0", "1.10.0"),
         ("stewardship", "1.10.0", "v1.9.0 v1.10.0", None),
         ("stewardship", "1.23.0", "v1.23.0 stewardship-v1.24.0", "1.24.0"),
-        # A failed release's tag is deleted, and its number stays used.
+        # A failed release keeps its tag, and its number is used either way.
+        ("stewardship", "1.50.0", "stewardship-v1.49.0 stewardship-v1.50.0", None),
         ("stewardship", "1.50.0", "stewardship-v1.49.0", None),
         # Another product's tag, or one that is no release, says nothing.
         ("stewardship", "1.49.0", "sync-v2.0.0 stewardship-v2 vnext", None),
@@ -736,9 +737,9 @@ def test_a_re_run_of_a_published_release_stops(tmp_path, job, answer, status):
 
 @pytest.mark.parametrize(("answer", "status"), [*RELEASE_ANSWERS, (None, 1)])
 def test_a_failed_run_says_how_to_recover(tmp_path, answer, status):
-    """Only a release GitHub says is unpublished may be deleted. A published
-    one stands, and without an answer (or without the script, when the
-    checkout failed) nothing is deleted."""
+    """Only a release GitHub says is unpublished is spent, and even that keeps
+    its draft and tag. A published one stands, and without an answer (or
+    without the script, when the checkout failed) nothing is deleted."""
     workflow = yaml.safe_load((WORKFLOWS / "release.yml").read_text())
     checkout, step = workflow["jobs"]["recovery"]["steps"]
     assert checkout["continue-on-error"] is True
@@ -763,20 +764,24 @@ def test_a_failed_run_says_how_to_recover(tmp_path, answer, status):
         return
     assert "::error::stewardship-v1.2.3 is not published" in result.stdout
     assert "`gh run rerun 99 --failed`" in text
-    assert "`bootstrap-sha` in `.github/release-please/stewardship.json`" in text
     assert "Never use this number again" in text
-    # The summary stays after a re-run has published the release, so its
-    # command asks again: it deletes a draft and nothing else.
-    (command,) = re.findall("`(test .*)`", text)
-    for draft in ("true", "false", ""):
-        calls = tmp_path / f"deleted-{draft}"
-        answer = f'[ "$2" != view ] || [ -z "{draft}" ] || echo {draft}'
-        run_step(tmp_path, command, asking(answer), GH_CALLS=str(calls))
-        assert calls.read_text().splitlines() == [
-            "release view stewardship-v1.2.3 --json isDraft --jq .isDraft",
-            *["release delete stewardship-v1.2.3 --cleanup-tag --yes"]
-            * (draft == "true"),
-        ]
+    # The tag ruleset refuses everyone but the release App, so the draft and
+    # the tag stay (#3339), and the next release is told to look past them.
+    assert "Leave the draft and its tag" in text
+    assert "release delete" not in text and "bootstrap-sha" not in text
+    assert "never re-run this run or publish the draft" in text
+    assert (
+        "adds `stewardship-v1.2.3` to `UNPUBLISHED_TAGS` in `tools/release_tags.py`"
+        in text
+    )
+    assert "\nUNPUBLISHED_TAGS = (" in (ROOT / "tools/release_tags.py").read_text()
+    # First, since the parity test is blind to the failure without the entry.
+    assert text.index("UNPUBLISHED_TAGS") < text.index("Never edit a migration")
+    (header,) = re.findall("`(fix.*?)`", text)
+    assert header == (
+        "fix(stewardship): also ship 1.2.3 (docs/changelog/stewardship.md)"
+    )
+    assert tool.rank(header) == 1
 
 
 # Stands in for gh: records each call, answers `release view` from DRAFT and

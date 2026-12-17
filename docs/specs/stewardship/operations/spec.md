@@ -1177,6 +1177,15 @@ must end in the same catalog. The rules:
 - **Applied migrations are never edited.** A migration a release has shipped,
   and the SQL it installs, is immutable; a correction is a new numbered
   migration. Never `--fake` a migration or edit `django_migrations`.
+  One exception: a migration that cannot run at all, so that no later one can
+  mend it, may be mended in place, with its pinned digest, if no site has
+  applied it because its release was never published
+  ([#3339](https://github.com/epiphany40223/parishkit/issues/3339)). Make
+  sure of that first, for every release tag that holds the file
+  (`git tag --contains COMMIT`, with the commit that added it):
+  `gh release view TAG --json isDraft` must say `true`, and the Administrator
+  must confirm that no site was given that version's image by hand. If either
+  is in doubt, do not edit it.
 - **Each forward migration installs one frozen SQL file**, under
   `src/parishkit/stewardship/schema/migrations/`, that the migration reads
   whole through `Path(__file__)` and never parses; inline SQL is not used. A
