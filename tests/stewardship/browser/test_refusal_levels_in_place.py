@@ -43,6 +43,8 @@ pytestmark = pytest.mark.parametrize(
 # Each level as the notice draws it: its tone, role and icon.
 WARNING = ("warning", "status", "i-warning")
 ERROR = ("danger", "alert", "i-error")
+# An error that takes focus has no role, since focus reads it (#3119).
+FOCUSED_ERROR = ("danger", None, "i-error")
 LEVELS = {503: WARNING, 429: WARNING, 409: ERROR, 400: ERROR, 403: ERROR}
 # The typed error each status carries, as a view's JSON answer to a fetch.
 CODES = {
@@ -176,7 +178,7 @@ def test_a_classic_in_place_notice_looks_as_a_converted_pages(
 
 # A region the server redraws with its refusal in it, refused with 409
 # ("changed since you looked"): the page, the step's action, the answer's
-# component, the control, and the refusal's hook.
+# component, the control, the refusal's hook and how it is drawn.
 REGIONS = {
     "accept": (
         health_routed,
@@ -186,6 +188,7 @@ REGIONS = {
         "#accept-change",
         "Accept this change once",
         '[data-accept-refused="changed"]',
+        ERROR,
     ),
     "restore": (
         restore_routed,
@@ -195,6 +198,7 @@ REGIONS = {
         "#restore-review",
         "Send these again",
         '[data-restore-refused="changed"]',
+        FOCUSED_ERROR,
     ),
 }
 
@@ -207,9 +211,10 @@ def test_a_changed_refusal_in_a_region_is_the_error_notice(
 ):
     """System health's Accept this change once and the restore review,
     refused with 409 and redrawn in place: the error notice with the error
-    icon and role="alert", as the same refusal as a page is, with no
-    reload, nothing past the window and no axe violation."""
-    routed, answers, start, path, selector, name, hook = REGIONS[region]
+    icon and role="alert", as the same refusal as a page is (no role where
+    it takes focus), with no reload, nothing past the window and no axe
+    violation."""
+    routed, answers, start, path, selector, name, hook, level = REGIONS[region]
     routed(page, component_origin, answers, **start)
     open_page(page, component_origin, path, width=width, scheme=scheme)
     styled(page)
@@ -217,7 +222,7 @@ def test_a_changed_refusal_in_a_region_is_the_error_notice(
     area = page.locator(selector)
     area.get_by_role("button", name=name, exact=True).first.click()
     visible(area.locator(hook))
-    assert drawn(page, f"{selector} {hook}") == ERROR
+    assert drawn(page, f"{selector} {hook}") == level
     assert page.evaluate(MARKED) == "kept"
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     assert axe_violations(page, axe_source) == []

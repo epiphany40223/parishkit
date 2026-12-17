@@ -803,9 +803,13 @@ def test_every_admin_page_names_the_icon_sprite_to_the_script(base):
 
 
 # A region's refusal: the shared notice with the region's hook after its
-# role, as ``(tone, role, hook value, icon)``.
+# role, as ``(tone, role, hook value, icon)``. The role is empty when the
+# notice takes focus instead: focus reads it, and a live region would say it
+# a second time (#3119).
 REGION_NOTICE = (
-    r'<div class="notice notice-(\w+)" role="(\w+)" data-{hook}="(\w+)">'
+    r'<div class="notice notice-(\w+)"'
+    r'(?: role="(\w+)"| tabindex="-1" data-in-place-refusal-focus)'
+    r' data-{hook}="(\w+)">'
     r'<svg class="icon" aria-hidden="true"><use href="[^"]*#i-([\w-]+)"/></svg>'
 )
 
@@ -816,6 +820,12 @@ def region_refusal(html, hook):
     assert len(found) == 1, found
     assert html.count(f"data-{hook}=") == 1
     return found[0]
+
+
+def region_role(hook, level):
+    """The role a region's refusal has: none on Held emails and the restore
+    review, where it takes focus (#3119), else its level's."""
+    return "" if hook == "restore-refused" else level.role
 
 
 def region_cases():
@@ -882,14 +892,16 @@ def test_each_region_refusal_is_drawn_at_its_answers_level(
     context = {name: result | {"status": status}, "review": SimpleNamespace(needed=3)}
     html = render_to_string(f"stewardship/{template}", context)
     level = refusal_level(status)
-    assert region_refusal(html, hook) == (level.tone, level.role, value, level.icon)
+    role = region_role(hook, level)
+    assert region_refusal(html, hook) == (level.tone, role, value, level.icon)
     assert status >= 400
     # Drawn without its status (a template rendered on its own), the
     # refusal still says something failed.
     bare = render_to_string(
         f"stewardship/{template}", context | {name: result, "review": context["review"]}
     )
-    assert region_refusal(bare, hook) == (ERROR.tone, ERROR.role, value, ERROR.icon)
+    role = region_role(hook, ERROR)
+    assert region_refusal(bare, hook) == (ERROR.tone, role, value, ERROR.icon)
 
 
 @pytest.mark.parametrize(
@@ -977,7 +989,8 @@ def test_a_signed_out_refusal_in_a_region_is_the_error_notice(
     )
     level = refusal_level(statuses["signed_out"])
     assert level is ERROR
-    expected = (level.tone, level.role, "signed_out", level.icon)
+    role = region_role(hook, level)
+    expected = (level.tone, role, "signed_out", level.icon)
     assert region_refusal(html, hook) == expected
     assert re.search(
         r'<div class="notice-body"><p>Your sign-in has ended, [^<]* Nothing was '

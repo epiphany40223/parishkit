@@ -35,7 +35,15 @@ from .system_health_components import (
 from .test_admin_notices import open_page
 from .test_components import axe_violations
 from .test_in_place import MARK, MARKED
-from .test_refusal_levels_in_place import CODES, ERROR, LEVELS, WARNING, WORDS, drawn
+from .test_refusal_levels_in_place import (
+    CODES,
+    ERROR,
+    FOCUSED_ERROR,
+    LEVELS,
+    WARNING,
+    WORDS,
+    drawn,
+)
 from .test_refusal_notices import read
 from .test_review_dialog import fill_new, review
 from .test_system_health import _routed as health_routed
@@ -284,9 +292,9 @@ def test_a_classic_pages_dialog_draws_the_notice_as_a_converted_pages(
 
 
 SIGNED_OUT = {
-    "accept": (ACCEPT_REFUSED + "signed_out", "accept-refused"),
-    "held": (HELD_SIGNED_OUT, "restore-refused"),
-    "restore": (RESTORE_SIGNED_OUT, "restore-refused"),
+    "accept": (ACCEPT_REFUSED + "signed_out", "accept-refused", ERROR),
+    "held": (HELD_SIGNED_OUT, "restore-refused", FOCUSED_ERROR),
+    "restore": (RESTORE_SIGNED_OUT, "restore-refused", FOCUSED_ERROR),
 }
 
 
@@ -298,11 +306,11 @@ def test_a_signed_out_refusal_in_a_region_has_the_error_icon(
 ):
     """A step refused because the sign-in ended: the error notice with the
     error icon beside its words, and the way to sign in again."""
-    path, hook = SIGNED_OUT[region]
+    path, hook, level = SIGNED_OUT[region]
     open_page(page, component_origin, path, width=width, scheme=scheme)
     styled(page)
     selector = f'main [data-{hook}="signed_out"]'
-    assert drawn(page, selector) == ERROR
+    assert drawn(page, selector) == level
     notice = page.locator(selector)
     assert "Your sign-in has ended" in notice.inner_text()
     visible(notice.get_by_role("link", name="Sign in again"))

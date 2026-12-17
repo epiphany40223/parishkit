@@ -1298,6 +1298,9 @@
   // stays. An element of the swapped region marked data-in-place-focus (a
   // review's heading) takes focus after a successful answer
   // instead of the control, since that is what the reader acts on next.
+  // A refusal in it marked data-in-place-refusal-focus (Held emails' and
+  // Restore review's reason, #3119) takes focus after a refused answer with
+  // no error summary. Focus reads it, so nothing else is announced.
   // A region marked data-in-place-own is replaced only by an answer to a
   // control that names it (or lists it in data-in-place-only), never by
   // another control's answer or a redraw: Hosted files' Upload panel keeps a
@@ -2558,10 +2561,11 @@
       return;
     }
     // A refusal's summary (now in the region) takes focus, as it does on an
-    // ordinary load; without one the control does, as after a success. A
-    // control that is gone (a save that closed a follow-up request leaves no
-    // form) or disabled cannot take focus, so the region's first heading
-    // does, which names what changed; failing that, the region itself. A
+    // ordinary load; without one the reason the answer marks to take it
+    // does (data-in-place-refusal-focus, #3119), else the control, as after
+    // a success. A control that is gone (a save that closed a follow-up
+    // request leaves no form) or disabled cannot take focus, so the region's
+    // first heading does, which names what changed; failing that, the region itself. A
     // region left empty (an acknowledged banner, the last security event)
     // has nothing to focus or say, so the page's own heading takes focus.
     const swapped = document.getElementById(id);
@@ -2575,8 +2579,10 @@
         .filter(Boolean).join(" "));
       return;
     }
-    let target = summary || (!refused && swapped.querySelector("[data-in-place-focus]"))
-      || focus(swapped);
+    const reason = refused && !summary
+      ? swapped.querySelector("[data-in-place-refusal-focus]") : null;
+    let target = summary || reason
+      || (!refused && swapped.querySelector("[data-in-place-focus]")) || focus(swapped);
     if (!target || target.disabled) {
       target = swapped.querySelector("h1, h2, h3, h4, h5, h6")
         || (squeeze(swapped.textContent) ? swapped : document.querySelector("main h1") || swapped);
@@ -2603,7 +2609,8 @@
       }
     }
     else if (summary) announce(sentences([...summary.querySelectorAll("li")]));
-    else announce(NOT_ACCEPTED);
+    // A reason that took focus is read by it, and is no live region itself.
+    else if (!reason) announce(NOT_ACCEPTED);
   };
   // Links: a GET table's sort headings and navigator Previous and Next, and
   // every a[data-in-place]. A modified click (new tab, new window) keeps its

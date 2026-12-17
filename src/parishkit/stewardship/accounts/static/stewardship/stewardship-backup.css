@@ -26,8 +26,11 @@
    answer is swapped in (data-keep-height), and no more: closing a preview
    can still shorten it. The browser's scroll anchoring then followed what
    comes after the region (Sign out, the footer) and scrolled the table by
-   as much under the pointer, so it is off here (UI-R-011). */
-html:has(.backup-page[data-keep-height]) { overflow-anchor: none; }
+   as much under the pointer, so what comes after is left out of it, as on
+   Held emails (UI-R-011). Off for the whole page (on html), Chromium still
+   followed the page's foot: for a reader there, an answer that made the
+   region taller moved the table up by as much (#3119). */
+.backup-page[data-keep-height] ~ * { overflow-anchor: none; }
 .backup-page .panel-body { display: flex; flex-direction: column; gap: var(--s3); }
 .backup-page .panel-body > * { margin: 0; }
 /* A long action (Check again for emails that may have gone out) wraps

@@ -7984,6 +7984,8 @@ undecided invitation keeps back, then releases and ends on Home. Every control
 acts in place, and a step's outcome or refusal is drawn after the controls
 of its own panel, so nothing moves under
 the pointer ([UX conventions](../ui-conventions/spec.md#no-layout-shift)).
+A refusal takes focus, so a screen reader says its reason, once
+([UX conventions](../ui-conventions/spec.md#in-place-controls)).
 Times are browser-local, the due times in the held-email table in the
 [table-cell form](../ui-conventions/spec.md#date-format). After release the
 page is gone, and the Held emails page decides the remaining holds.
@@ -8009,8 +8011,8 @@ decided, and draws every outcome and refusal after the table, so nothing moves u
 button that opened the preview; after a confirm that settles the send that
 button is unavailable, so focus moves to the outcome, which takes the
 preview's place below the table, and a screen reader says it once
-([UX conventions](../ui-conventions/spec.md#in-place-controls)). A refused
-confirm returns focus to that button while it is available. Closing a
+([UX conventions](../ui-conventions/spec.md#in-place-controls)). After a
+refused step focus moves to the reason the same way. Closing a
 preview moves the table only as far as focus needs to show its target.
 With no hold for the current
 campaign it says so. During a review it redirects to the Restore review page,
