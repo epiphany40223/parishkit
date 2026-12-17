@@ -281,21 +281,25 @@ refused_line() {
 # only called to stop jobs). Both shells reap a job as it ends, between any
 # two commands, builtins included, so a job may end and be reaped between
 # this check and the signal: the spec's shell reaping window, an allowed
-# risk.
+# risk. It returns 0 when the job runs, 1 when it does not, and 2 when the
+# list could not be had (dash's file not written or read, or bash's $(...)
+# failed), which only job_may_run tells apart from 1.
 # shellcheck disable=SC2317,SC2329
 job_running() {
     is_pid "${1-}" || return 1
     if [ -n "${BASH_VERSION-}" ]; then
         # Only bash runs this line (its -r is not POSIX).
         # shellcheck disable=SC3045
-        set -- "$1" "$(jobs -rp)"
-        case $NEWLINE$2$NEWLINE in
+        process_tree_line=$(jobs -rp) || return 2
+        case $NEWLINE$process_tree_line$NEWLINE in
             *"$NEWLINE$1$NEWLINE"*) return 0 ;;
         esac
         return 1
     fi
-    [ -n "${work-}" ] || return 1
-    jobs -l >"$work/jobs" 2>/dev/null || return 1
+    [ -n "${work-}" ] || return 2
+    # Standard error first, so a file that cannot be written is not
+    # reported on the script's.
+    jobs -l 2>/dev/null >"$work/jobs" || return 2
     while IFS= read -r process_tree_line; do
         # A job's own line starts "[N]" (N digits); a pipeline's later
         # processes have lines of their own, which do not.
@@ -311,10 +315,86 @@ job_running() {
         case ${process_tree_line#*]???} in
             "$1 Running" | "$1 Running "*) return 0 ;;
         esac
-    done <"$work/jobs"
+    done 2>/dev/null <"$work/jobs" || return 2
     return 1
 }
+# Whether job $1, frozen by a walk (stop_children) while it ran, may still
+# run: anything but job_running's plain "not running" (1). A frozen job
+# cannot end by itself, so a list that could not be had (2) counts as
+# running: taking the job for ended would leave it frozen, and the final
+# wait blocked on it for ever. One that did end was ended from outside (a
+# KILL) and needs nothing more.
+# shellcheck disable=SC2317,SC2329
+job_may_run() {
+    job_running "$1" && return 0
+    [ "$?" -eq 2 ]
+}
+# Wait, about a tenth of a second at most, for process $1, just sent STOP,
+# to show as stopped. On Linux (from 5.0) a fork already under way when the
+# STOP comes still completes, and its child is attached only then, so a
+# pgrep run at once could miss that child (#3340's review saw it in about
+# one listing of seven). A process stops only on its way back from the
+# kernel, after any fork it was making, so once it shows as stopped (state
+# T) its children are all there to list. A state of t, Z or X, or none (the
+# process is gone), also ends the wait; a process that does not stop in
+# time (in an uninterruptible wait, such as a vfork's) is listed anyway, so
+# this never hangs. ps shows a threaded program's main thread, so another
+# thread's fork may still complete late. ps comes with pgrep (procps) on
+# Linux and with the system on a Mac. A ps that a signal ended (a second
+# Ctrl-C at the terminal reaches the whole process group) is not taken for
+# a process gone: it counts as one look. A sleep that a signal ended counts
+# as its pause: under `set -e`, which pk-admin's interrupt handler keeps,
+# its failure would otherwise end the script in the middle of a walk,
+# leaving what the walk froze stopped and the handler's later stops undone
+# (#3340's review).
+# shellcheck disable=SC2317,SC2329
+await_stop() {
+    set -- "$1" 0
+    while [ "$2" -lt 10 ]; do
+        if process_tree_state=$(ps -o stat= -p "$1" 2>/dev/null); then
+            case $process_tree_state in
+                "" | [TtZX]*) return 0 ;;
+            esac
+        else
+            # No such process, unless a signal ended ps.
+            [ "$?" -gt 128 ] || return 0
+        fi
+        sleep 0.01 || :
+        set -- "$1" "$(($2 + 1))"
+    done
+    return 0
+}
+# Set process_tree_children to pgrep's list of process $1's children (empty
+# when it has none). A pgrep that a signal ended (a second Ctrl-C reaches
+# the whole process group) is run again, up to ten times in all: its empty
+# or partial answer would leave children unwalked, and running after the
+# script exits. After ten such tries the list is left empty, never the last
+# try's partial output: a block flushed before the signal can end in a
+# number cut short, which could be another process's (#3340's review).
+# shellcheck disable=SC2317,SC2329
+list_children() {
+    set -- "$1" 0
+    while [ "$2" -lt 10 ]; do
+        process_tree_children=$(pgrep -P "$1" 2>/dev/null) && return 0
+        [ "$?" -gt 128 ] || return 0
+        set -- "$1" "$(($2 + 1))"
+    done
+    process_tree_children=""
+    return 0
+}
 # Send signal $3 to every child of process $1, each with its descendants.
+# $1 is frozen first (STOP, then await_stop; its caller, which checked $1,
+# ends the freeze with CONT after its own signal to it): a process still
+# starting children could otherwise start one after pgrep listed them and
+# before the signal that ends it, and that child, left to init where no
+# walk finds it, would run on after the script exits (pk-admin's key
+# reader, started just after the key prompt, then read the terminal;
+# #3340). Every command of a walk and of stop_job tolerates failure (a
+# sleep or a listing that a second Ctrl-C ended among them), so `set -e`
+# cannot end the script there. If the script itself is ended during a walk
+# by what no trap can catch (KILL, or a failed fork), the processes the
+# walk froze stay stopped, not running; each walk is kept short, a ps and a
+# pgrep a process, for that reason.
 # pgrep's answer is taken a line at a time and each line is one value, never
 # split into words. $2 becomes the parent, named as a refused line's source.
 # Positional parameters are local to each call, which the recursion needs (sh
@@ -323,7 +403,10 @@ job_running() {
 # could end its `read` early.
 # shellcheck disable=SC2317,SC2329
 stop_children() {
-    set -- "$(pgrep -P "$1" 2>/dev/null)" "$1" "$2"
+    kill -s STOP "$1" 2>/dev/null || :
+    await_stop "$1"
+    list_children "$1"
+    set -- "$process_tree_children" "$1" "$2"
     while [ -n "$1" ]; do
         stop_tree "${1%%"$NEWLINE"*}" "pgrep's list of process $2's children" "$3"
         case $1 in
@@ -336,9 +419,12 @@ stop_children() {
 # Send signal $3 to process $1 (from $2, for a refusal), a descendant found
 # by walking down from one of this shell's running jobs (PS-R-011, proposed,
 # #2670), after its own descendants, deepest first, as pgrep lists them
-# (each script refuses to start without pgrep). Every value that reaches the
-# kill, or pgrep, is checked here; anything else is refused and skipped, and
-# the rest goes on.
+# (each script refuses to start without pgrep), then CONT, which ends the
+# freeze stop_children began (a process that handles TERM can then act on
+# it; after KILL it changes nothing). Its parent is frozen meanwhile, so it
+# cannot be reaped, nor its number reused, before that CONT. Every value
+# that reaches the kill, or pgrep, is checked here; anything else is
+# refused and skipped, and the rest goes on.
 # shellcheck disable=SC2317,SC2329
 stop_tree() {
     if ! is_pid "${1-}"; then
@@ -347,6 +433,22 @@ stop_tree() {
     fi
     stop_children "$1" "$3"
     kill -s "$3" "$1" 2>/dev/null || :
+    kill -s CONT "$1" 2>/dev/null || :
+    return 0
+}
+# TERM to the tree of this shell's job $1 (checked, and running when
+# called), deepest first, then to the job, and CONT, which ends the freeze
+# the walk began (stop_children), unless the job is known to have ended
+# (job_may_run). The CONT needs no check of its own: a stopped job sent
+# TERM stays stopped, and still listed as running, until it is continued,
+# so it cannot have ended and been reaped in between.
+# shellcheck disable=SC2317,SC2329
+term_job() {
+    stop_children "$1" TERM
+    if job_may_run "$1"; then
+        kill -s TERM "$1" 2>/dev/null || :
+        kill -s CONT "$1" 2>/dev/null || :
+    fi
     return 0
 }
 # Stop this shell's job $1 (its $!; $2 names it for a refusal or a record)
@@ -361,9 +463,20 @@ stop_tree() {
 # which for a run log's tee is never. After that, job_running is checked
 # just before each walk of the tree and each signal to the job, so a job
 # that has ended, and may have been reaped, is never signalled or walked
-# again (PS-R-009, proposed, #2670). Once the job has ended, what it left
-# running can no longer be found (the spec's members that outlive the
-# leader).
+# again (PS-R-009, proposed, #2670); the job's CONT after its TERM, and its
+# KILL after the walk with KILL froze it, follow job_may_run instead (see
+# term_job). Once the job has ended, what it left running can no longer
+# be found (the spec's members that outlive the leader). A job still
+# running a tick after its TERM is walked and sent TERM once more
+# (term_job): one frozen just after it started may still have had this
+# shell's own handler for TERM, which a new job keeps until it resets its
+# traps, and so lost the first (#3340). That walk sends TERM again to
+# every process it finds, not only the job: a job that lost its TERM may
+# have started children since, which cannot be told from ones that outlived
+# their first. Every job here is a sh or bash subshell, which TERM ends at
+# once, so the second walk follows only a lost TERM; a program that took a
+# second TERM as "force" (Docker Compose does) would otherwise get it a
+# tick after the first.
 # shellcheck disable=SC2317,SC2329
 stop_job() {
     if ! is_pid "${1-}"; then
@@ -372,13 +485,14 @@ stop_job() {
     fi
     job_running "$1" || return 0
     set -- "$1" "${2-unknown}" 0
-    stop_children "$1" TERM
-    if job_running "$1"; then
-        kill -s TERM "$1" 2>/dev/null || :
-    fi
+    term_job "$1"
     while [ "$3" -lt "$STOP_GRACE" ] && job_running "$1"; do
-        sleep 0.1
+        # A sleep a signal ended still counts as a tick (see await_stop).
+        sleep 0.1 || :
         set -- "$1" "$2" "$(($3 + 1))"
+        if [ "$3" -eq 1 ] && job_running "$1"; then
+            term_job "$1"
+        fi
     done
     if job_running "$1"; then
         killed_after_grace "$2"
@@ -387,9 +501,9 @@ stop_job() {
     # reaped while they run (see job_running), so it is checked again.
     if job_running "$1"; then
         stop_children "$1" KILL
-    fi
-    if job_running "$1"; then
-        kill -s KILL "$1" 2>/dev/null || :
+        if job_may_run "$1"; then
+            kill -s KILL "$1" 2>/dev/null || :
+        fi
     fi
     wait "$1" 2>/dev/null || :
     return 0

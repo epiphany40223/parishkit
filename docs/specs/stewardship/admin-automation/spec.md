@@ -400,9 +400,34 @@ until #2780 retired `export fetch`.)
   itself: it finds the job's processes by walking its tree from the job's
   `$!` with pgrep, sends TERM, waits up to 5 seconds, sends KILL to what is
   left (saying so on standard error and in its log, PS-R-014) and waits for
-  the job (PS-R-011, PS-R-013, PS-R-015). The watch's
-  docker client and the stop command still run in sessions of their own
-  where `setsid -w` works ([watching progress](#watching-progress)).
+  the job (PS-R-011, PS-R-013, PS-R-015). Each process is stopped (STOP),
+  and its children are listed only once `ps` shows it stopped, so that a
+  fork already under way has completed; it is continued (CONT) after its
+  own signal (TERM, or KILL in the walk after the grace). A child it
+  starts meanwhile is therefore listed and stopped with it, such as the key
+  reader the input writer starts just after the key prompt, which would
+  read the terminal after the wrapper exits
+  ([#3340](https://github.com/epiphany40223/parishkit/issues/3340)). A
+  `ps` or pgrep that a second Ctrl-C ended is run again (up to ten times in
+  all), so a listing is not cut short; after ten, no children are taken
+  from it. Every command of the walk and the stop tolerates failure, a
+  pause that a second Ctrl-C ended included, so the wrapper's `set -e`
+  cannot end it partway. Some risks remain. A process that
+  has not stopped within about a tenth of a second (one in an
+  uninterruptible wait) is listed anyway, and a thread of a threaded
+  program other than its main one may still finish a fork late; either
+  could leave a child running. If the wrapper itself ends during a walk
+  without finishing it (KILL or the out-of-memory killer, which no trap
+  can catch, or a failed fork), the processes the walk has frozen stay
+  stopped, not running, until something continues or kills them; a walk
+  takes a `ps` and a pgrep per process, so that window is short. Once the
+  walk has frozen the job, a job list that cannot be had counts as the job
+  still running, so the job is continued, or killed, never left frozen. A
+  job still running a tenth of a second after its TERM is walked and sent
+  TERM once more: one stopped just as it started may still have had the
+  wrapper's own TERM handler and lost the first. The watch's docker client
+  and the stop command still run in sessions of their own where
+  `setsid -w` works ([watching progress](#watching-progress)).
 - **No time limit of its own on the run (departs from PS-R-012).** The
   wrapper puts no limit on its `docker compose exec`, the run or `export
   fetch`'s download. The command in the container bounds its own waits

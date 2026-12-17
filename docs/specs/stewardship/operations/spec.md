@@ -3189,6 +3189,14 @@ last step closes the log pipe and waits at most 5 seconds for it. Everything
 else the script starts gets the default dispositions: its own guards are
 no-op handlers, never "ignore".
 
+An interrupt stops the running step with the process-tree walk that
+`pk-restore` shares with `pk-admin`. Beyond PS-R-013's TERM, grace and
+KILL, that walk freezes each process (STOP, then CONT) while it lists that
+process's children. A step still running a tenth of a second after its
+TERM is walked and sent TERM once more. The admin-automation spec's
+[no-job-control rule](../admin-automation/spec.md#host-command-line)
+describes both, and the risks that remain.
+
 Both modes verify manifest/digests, application/schema compatibility, credential
 availability, and the target-mode precondition before writing. They restore
 database/media/config, run permitted forward migrations, and require the
