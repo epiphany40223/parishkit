@@ -32,7 +32,7 @@ from parishkit.stewardship.audit.schemas import Action, ActorKind, Outcome
 from parishkit.stewardship.audit.services import record_action
 from parishkit.stewardship.campaigns.models import Campaign
 from parishkit.stewardship.observability import Event, debug_swallowed, emit_failure
-from parishkit.stewardship.responses.open_answers import answers_open
+from parishkit.stewardship.responses.open_answers import answers_open, same_answers
 from parishkit.stewardship.responses.refresh_checks import check_states
 from parishkit.stewardship.storage import StaleRecordError, StorageInvariantError
 from parishkit.stewardship.time_entry import (
@@ -1340,20 +1340,45 @@ def _row_name(campaign_id, principal, request_id):
     """A request as its worklist row names it (``row_names``), or None.
 
     Read through the scoped selection, so only a request the person may see
-    is named, and told apart from the others they see; any failure falls back
-    to a notice that names no row.
+    is named, and told apart from the others of that Member and Ministry they
+    see; any failure falls back to a notice that names no row. Each is read by
+    its own id, never the whole list, which takes seconds in a large campaign.
+    So two Members of one name are told apart in the list only.
     """
     every = FollowupQuery(state="any", history="all")
     try:
         with transaction.atomic():
-            row = followup_page(campaign_id, every, principal, request_id=request_id)[
-                "rows"
-            ][0]
-            # Only rows of the same Member's name can share its name.
-            alike = replace(every, search=row["member_name"])
-            others = followup_page(campaign_id, alike, principal, whole=True)["rows"]
-    except (DatabaseError, *SAFE_FAILURES, StorageInvariantError, IndexError):
+            # In Testing the request is one of the rehearsal's (#3151).
+            mine = scoped(counted_now(campaign_id))
+            rows = followup_page(
+                campaign_id, every, principal, request_id=request_id, **mine
+            )["rows"]
+            for other in _namesakes(request_id):
+                try:
+                    rows += followup_page(
+                        campaign_id, every, principal, request_id=other, **mine
+                    )["rows"]
+                except ObjectDoesNotExist:
+                    continue  # edited into a Ministry this leader doesn't lead
+            return row_names(rows)[str(request_id)]
+    except (DatabaseError, *SAFE_FAILURES, StorageInvariantError, KeyError):
         return None
-    return row_names([row, *(each for each in others if each["id"] != row["id"])])[
-        str(row["id"])
-    ]
+
+
+def _namesakes(request_id):
+    """The other requests that nobody has closed about the same person and Ministry
+    as ``request_id``, in the same answers: nearly always none."""
+    target = MinistryRequest.objects.select_related("submission").get(pk=request_id)
+    return list(
+        MinistryRequest.objects.filter(
+            same_answers(target.submission, "submission__"),
+            submission__family_id=target.submission.family_id,
+            submission__campaign_id=target.submission.campaign_id,
+            entity_kind=target.entity_kind,
+            entity_key=target.entity_key,
+            ministry_duid=target.ministry_duid,
+        )
+        .exclude(state__in=("cancelled", "superseded"))
+        .exclude(pk=request_id)
+        .values_list("pk", flat=True)
+    )

@@ -126,7 +126,10 @@ def refetch(world, tab):
     now = presented(world)
     if showed is None or now is None:
         showed = now
-    same = (offered, listed) == (world.offered, world.listed)
+    # Of the Ministries ParishSoft lists, only an offered one is on the form.
+    same = offered == world.offered and set(listed) & set(offered) == (
+        set(world.listed) & set(offered)
+    )
     requests = []
     for r in world.requests:
         choice = stands_for(r)
@@ -899,6 +902,22 @@ CASES = [
         ),
         {(9, 9, "ignored"), (11, 11, "open")},
         {11},
+    ),
+    (
+        "#3307 cannot participate: taken out of 9 and put back: asked again",
+        MEMBER,
+        (
+            *STOPPED,
+            did("ignore", 9, "leave"),
+            ("refresh", ("leave", 9)),
+            OPEN,
+            UNABLE,
+            ("refresh", ("join", 9)),
+            OPEN,
+            UNABLE,
+        ),
+        {(9, 9, "open")},
+        {9},
     ),
     (
         "#3307 cannot participate, unchecked: the leave is withdrawn",
