@@ -168,7 +168,8 @@ def test_cancel_with_changes_asks_in_a_dialog(page, component_origin):
 
 
 def test_a_changed_value_is_marked_updated(page, component_origin):
-    """The family's info badge, with its icon, on the page and on Review."""
+    """The family's info badge, with its icon, on the page; Review has the
+    change in its box (#3088)."""
     begin(page, component_origin, paged_form(), None)
     first = show(page, page.get_by_label("First name (required)"))
     first.fill("Changed")
@@ -178,7 +179,7 @@ def test_a_changed_value_is_marked_updated(page, component_origin):
     expect(mark.locator("svg.icon")).to_have_count(1)
     show(page, page.get_by_label("Annual pledge in dollars")).fill("0")
     review(page)
-    expect(page.locator("dd.changed .family-updated").first).to_be_visible()
+    expect(page.locator(".review-box", has_text="Changed")).to_be_visible()
 
 
 def test_declining_to_remove_a_proposed_member_keeps_them(page, component_origin):

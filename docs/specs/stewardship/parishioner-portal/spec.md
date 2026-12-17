@@ -903,8 +903,7 @@ the panel never reads "Household" twice:
 - this person is deceased, with an optional "Date of death".
 
 The form uses the gentler "passed away" and "Date of death" wherever a
-Family reads it, Review ("Requested change: has passed away. Date of
-death: …") included
+Family reads it, Review ("Has passed away", "Date of death") included
 ([#3089](https://github.com/epiphany40223/parishkit/issues/3089)).
 
 Every change of answer is confirmed in place, not in a dialog
@@ -1066,9 +1065,10 @@ declined. Existing memberships are excluded from join choices.
 expands/searches the potentially long selected-Ministry list only on demand and
 supports multiple choices, and the chosen ministries stay listed under
 "Joining:", one per line, while it is collapsed. Selecting and then
-deselecting returns to no requested change. Review lists each Member's
-ministries under "Continuing", "Stopping" and "Joining", each as a bulleted
-list with one ministry per line.
+deselecting returns to no requested change. Review lists
+each ministry stopped or joined on its own line, and the ones a Member
+continues in among their unchanged details
+([Review and submission](#review-and-submission)).
 
 A repeat submission uses the latest effective requested state; removing an
 unresolved choice cancels/supersedes its workflow while retaining history.
@@ -1276,24 +1276,85 @@ approximate frequency amount, but never hidden upstream conflicts/internal
 states. The final button is unambiguously labeled Submit to `<Parish name>` and
 is protected against double clicks.
 
-Each section is a panel whose heading row ends with its Edit button, which
-shows "Edit" and is named for its section ("Edit Family census")
-([#2681](https://github.com/epiphany40223/parishkit/issues/2681)). The
-Family census panel lists the envelope number first, then the registration
-date when there is one.
-A Member's facts follow their page's groups and order under small headings:
-Name (with prefix, suffix, nickname and maiden name after the last name),
-About, Contact, then Ministries. An optional Member field is left out when
-it is empty and the Family did not change it, so the usually empty prefix,
-suffix, nickname and maiden name do not fill Review with "Not provided"; a
-value the parish had that the Family cleared still shows, marked Updated,
-and required fields always show. A field the parish does not have
-("Not available in parish records") still shows for a parish Member, even
-when optional, empty and untouched, with that wording as its value
-(Administrator, 2026-12-05, on [#2682](https://github.com/epiphany40223/parishkit/pull/2682)). A group with
+Review has one pattern for every section, whatever kind of answer it holds
+([#3088](https://github.com/epiphany40223/parishkit/issues/3088); chosen by
+the Administrator, 2026-12-17): **what the Family told us is always shown,
+in one box at the start of its section; what they left alone is behind
+"Show unchanged details".** No fact is in both, and there is no separate
+summary of changes. Below the parish's Review text the sections follow the
+form's order: Attending Mass (only when "cannot attend" is given or taken
+back), Family information, each person, Financial stewardship and Additional
+information. Each is a panel with, in this order:
+
+1. **Its heading row,** which ends with its Edit button. The button shows
+   "Edit" and is named for its section ("Edit Family information")
+   ([#2681](https://github.com/epiphany40223/parishkit/issues/2681)).
+2. **Any notice** that belongs to it, never inside the box or the details.
+3. **The box,** headed "Your changes" for the household and people, and
+   "Your answer" for Mass, the pledge and the note, which have no parish
+   record to change. With nothing to show, the words "No changes" or "No
+   note" stand in its place.
+4. **What happens next,** for a new person, or one who moved or died.
+5. **Show unchanged details,** the form's disclosure, the one More name
+   fields uses: closed at first for everyone, the household included. Its
+   details come after it, so opening it moves nothing above. No notice,
+   error, control or change is ever inside. It is left out where nothing is
+   unchanged: for the pledge, the note, Mass, a new person, and one who
+   moved or died. Printing opens them all.
+
+Every fact, in the box or the details, is a term with its value: the term
+above the value on a phone, beside it in one column from 40 rem. A term is
+said once for the rows that share it.
+
+The box is worked out from the answers Submit sends, never from marks on
+the page, so nothing the response changes is left out or called unchanged,
+a value the parish reviewed or added included
+([reviewed Family form](../review-pipeline/spec.md#reviewed-family-form)).
+Its rows are:
+
+- **A census answer that differs from parish records,** or "Removed" for
+  one the Family cleared. "Was: …" follows when this form opened with the
+  parish's own value. Behind an earlier or reviewed answer the form never
+  learns the parish's value, so none shows. For the same reason, an earlier
+  answer typed back to the parish's own value is still listed, although it
+  only withdraws the earlier request. A value the parish added says "Added
+  by the parish". "Birth date is unknown" is no change, here or in the
+  page's Updated marks, where the parish has no date.
+- **A household answer** (moved out, or passed away with its date), alone,
+  since nothing else is sent for that person. That answer also stands for
+  whatever an earlier response asked for that person, such as a Ministry
+  join, which ends without a "Taken back" row.
+- **A new household member,** with every value given for them.
+- **A limitation** (cannot attend, cannot participate). Parish records hold
+  no such flag, so one that is given always differs from them.
+- **Each Ministry stopped or joined** ("Stopping ministry", "Joining
+  ministry"), one row each, as both change the parish's rosters. A stop is
+  an ordinary answer here, so it has no warning color.
+- **The pledge** with its schedule, its start date and each share method.
+- **The note,** with the Family's own line breaks.
+- **"Taken back":** what an earlier response said or asked for that this one
+  withdraws (a stop, a join, a limitation, a household answer, a new member
+  or a note), since the parish may already be acting on it.
+
+The form no longer asks for [talents](#cannot-participate-in-ministries), so
+none are listed. The email opt-out reads "Parish emails: Send them", or
+"Don't send them. Emails about this campaign still come.", since it stops
+only regular parish emails ([Family census](#family-census)).
+
+The household's unchanged details list the envelope number first, then the
+registration date when there is one. A Member's follow their page's groups
+and order under small headings: Name (with prefix, suffix, nickname and
+maiden name after the last name), About, Contact, then the Ministries they
+continue in, or "None in this campaign" for one who is in none of the
+campaign's and joins none. An optional Member field is left out when it is empty and the Family
+did not change it, so the usually empty prefix, suffix, nickname and maiden
+name do not fill Review with "Not provided"; required fields always show. A
+field the parish does not have ("Not available in parish records") still
+shows for a parish Member, even when optional, empty and untouched, with
+that wording as its value (Administrator, 2026-12-05, on
+[#2682](https://github.com/epiphany40223/parishkit/pull/2682)). A group with
 nothing to show is left out. An empty value ("Not provided") is drawn
-quieter than a given one, and additional information keeps the Family's
-own line breaks.
+quieter than a given one.
 
 The request includes effective submission/source version IDs and its bound form-
 baseline reference. An unrelated source promotion does not invalidate the form;

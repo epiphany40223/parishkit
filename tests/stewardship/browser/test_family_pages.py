@@ -278,10 +278,10 @@ def test_ministry_rows_state_each_choice_once(page, component_origin):
     capture(page, "member-ministries")
     show(page, page.get_by_label("Annual pledge in dollars")).fill("0")
     review(page)
-    expect(page.get_by_text("Continuing: None", exact=True)).to_be_visible()
-    # Stopping and joining are bulleted, one ministry per line.
-    expect(page.locator(".stopping li", has_text="Choir")).to_be_visible()
-    expect(page.locator(".ministry-joining li", has_text="Food pantry")).to_be_visible()
+    # Stopping and joining are in the Member's box, one ministry per line.
+    box = page.locator(".review-box", has_text="Stopping ministry")
+    expect(box.locator("dd")).to_have_text(["Choir", "Food pantry"])
+    expect(box).to_be_visible()
     assert "may follow up" not in page.locator("main").inner_text()
     capture(page, "review")
     page.get_by_role("button", name="Submit to Sample Parish").click()
@@ -920,14 +920,17 @@ def test_ministry_choice_labels_wrap_on_a_phone(page, component_origin):
 
 
 def test_review_lists_continuing_ministries_one_per_line(page, component_origin):
-    """Continuing ministries are bulleted on Review, like Stopping and Joining."""
+    """Continuing ministries are among a person's unchanged details (#3088)."""
     form = ministry_form(census=False)
     form["ministries"]["options"].append({"id": 11, "name": "Greeters"})
     form["ministries"]["members"]["3"]["current"] = [4, 11]
     begin(page, component_origin, form, None)
     review(page)
-    expect(page.locator(".ministry-continuing > p")).to_have_text("Continuing:")
-    expect(page.locator(".ministry-continuing li")).to_have_text(["Choir", "Greeters"])
+    page.locator(".review-details > summary").click()
+    details = page.locator(".review-details")
+    expect(details.locator("dt")).to_have_text(["Continuing ministry"])
+    expect(details.locator("dd")).to_have_text(["Choir", "Greeters"])
+    expect(details.locator("dd").first).to_be_visible()
 
 
 WELCOME_ORDER = """() => {
@@ -1318,11 +1321,11 @@ def test_button_row_is_always_at_the_bottom_of_the_screen(
     show(page, page.get_by_label("Annual pledge in dollars")).fill("0")
     assert review(page)
     expect(page.get_by_role("button", name="Back to edit")).to_be_visible()
-    # Review is taller than this screen by more than half a window (its
-    # sections' Edit buttons share their heading rows since #2681, and it
-    # lists no mailing address since #3274). The
+    # A short screen, since each person's details start closed (#3088):
+    # Review is taller than it by more than half a window. The
     # middle is taken of the scroll range, not of the page, so the top, the
     # middle and the end below are three different places at every width.
+    page.set_viewport_size({"width": width, "height": 480})
     assert page.evaluate(BAR_PLACE)["scroll"] > 400
     middle = "(document.documentElement.scrollHeight - innerHeight) / 2"
     for where in ("0", middle, "1e6"):

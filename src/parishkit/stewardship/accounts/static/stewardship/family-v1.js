@@ -1515,6 +1515,14 @@
       status: {ok: CARD_STATUS["ok" + suffix], edit: CARD_STATUS["edit" + suffix], fix: CARD_STATUS.fix},
       paint: (facts) => memberFacts(member, id, facts), ok});
   }
+  function breakable(text, parent) {
+    // Adds ``text``, in which a long email address may break before its @
+    // and not inside a word (a 320 px phone's column).
+    text.split(/(?=@)/).forEach((part, at) => {
+      if (at) node("wbr", null, parent);
+      parent.append(part);
+    });
+  }
   function memberFacts(member, id, facts) {
     // A census card's facts as the fields hold them now, in the page's
     // order: the household answer always first (#3051), in the words of the
@@ -1534,18 +1542,14 @@
       if (!definition || (!CARD_FACTS.includes(name) && !mark && !definition.added && !error)) return;
       node("dt", CARD_LABELS[name] || definition.label, facts);
       const fact = node("dd", null, facts);
-      // A phone number breaks only at its spaces, never inside "555-0100";
-      // an email address may break before its @ (a 320 px phone's column).
+      // A phone number breaks only at its spaces, never inside "555-0100".
       const words = node("span", null, fact), text = cardValue(definition, value);
       if (definition.kind === "phone") {
         text.split(" ").forEach((part, at) => {
           if (at) words.append(" ");
           node("span", part, words, {class: "nowrap"});
         });
-      } else text.split(/(?=@)/).forEach((part, at) => {
-        if (at) node("wbr", null, words);
-        words.append(part);
-      });
+      } else breakable(text, words);
       if (mark === "review") node("span", AWAITING, fact, {class: "card-mark muted"});
       if (mark === "updated") updated(fact);
       if (definition.added) node("span", "Added by the parish", fact, {class: "badge badge-info"});
@@ -1596,10 +1600,7 @@
     // asked for awaits the parish, "updated" when its value differs from
     // parish records (never for a proposed Member, who has none), else "".
     if (definition.conflict) return "review";
-    if (member.proposed) return "";
-    const original = initialMember(member)[definition.name];
-    return definition.changed || (definition.kind === "phone" ? !Phone.same(value, original) :
-      canonical(value, definition.name) !== canonical(original, definition.name)) ? "updated" : "";
+    return !member.proposed && differs(definition, value, initialMember(member)[definition.name]) ? "updated" : "";
   }
   function cardValue(definition, value) {
     // A value as a summary card shows it: a date in the parish format, a
@@ -1650,9 +1651,8 @@
     });
     details.open = choosing || (moreOpen.get(key) ?? (!withCard && definitions.some((definition) => {
       const value = memberValues(member)[definition.name];
-      return String(value ?? "").trim() || definition.changed || definition.conflict || definition.added ||
-        conflicts.has(path(definition.name)) ||
-        canonical(value, definition.name) !== canonical(initialMember(member)[definition.name], definition.name);
+      return String(value ?? "").trim() || definition.added || conflicts.has(path(definition.name)) ||
+        differs(definition, value, initialMember(member)[definition.name]);
     })));
     // A click (or Enter or Space) on the summary toggles it after this runs.
     summary.addEventListener("click", () => moreOpen.set(key, !details.open));
@@ -2235,23 +2235,18 @@
     const list = node("ul", null, parent);
     names.forEach((name) => node("li", name, list));
   }
-  function ministryReview(member, parent) {
+  function ministryReview(member, joining, parent) {
+    // A person's Ministries that this response leaves alone, among their
+    // unchanged details; a stop or a join is in their box (#3088). One who
+    // stops their only Ministry has none here. "In this campaign", as on
+    // their page: they may serve in a Ministry the form doesn't ask about.
     if (!ministryEligible(member)) return;
+    const current = ministryCurrent(member), leaving = ministryChoices(member).leave || [];
+    const staying = form.ministries.options.filter((option) => current.has(option.id) && !leaving.includes(option.id));
+    if (!staying.length && (current.size || joining)) return;
     node("h3", "Ministries", parent);
-    const choices = ministryChoices(member), current = ministryCurrent(member);
-    const names = (ids) => form.ministries.options.filter((option) => ids.has(option.id)).map((option) => option.name);
-    const leaving = new Set(choices.leave || []);
-    const continuing = names(new Set([...current].filter((id) => !leaving.has(id))));
-    const stopping = names(leaving), joining = names(new Set(choices.join || []));
-    if (form.service && serviceEntry(member).cannot_serve) {
-      node("p", "Because of physical limitations, cannot participate in any ministries at this time.",
-        parent, {class: "changed"});
-    }
-    // Like Stopping and Joining: a heading and one ministry per line.
-    if (continuing.length) nameList("Continuing:", continuing, node("div", null, parent, {class: "ministry-continuing"}));
-    else node("p", "Continuing: None", parent);
-    if (stopping.length) nameList("Stopping:", stopping, node("div", null, parent, {class: "changed stopping"}));
-    if (joining.length) nameList("Joining:", joining, node("div", null, parent, {class: "changed ministry-joining"}));
+    if (staying.length) reviewRows(staying.map((option) => ({term: "Continuing ministry", text: option.name})), parent);
+    else node("p", "None in this campaign", parent, {class: "review-empty"});
   }
   function moneyCents(value) {
     // Annual pledges fit exactly in JS integer cents; never multiply a parsed
@@ -2700,36 +2695,34 @@
     // The pledge and its schedule, as Review and the Thank You page's recap
     // (#3092) both say it. year_label is the upcoming period's years, so it
     // agrees with Review's start date (#1923).
+    return pledgeTerm() + ": " + pledgeWords(cents, frequency);
+  }
+  function pledgeTerm() { return "Your " + form.financial.year_label + " pledge"; }
+  function pledgeWords(cents, frequency) {
+    // The pledge's amount and, for one above zero, what each payment is.
     const each = installment(cents, frequency);
-    return "Your " + form.financial.year_label + " pledge: " + moneyDisplay(cents) + (!each ? "" : each.exact ?
+    return moneyDisplay(cents) + (!each ? "" : each.exact ?
       " (" + each.amount + " per " + each.unit + ")" :
       " (approximately " + each.amount + " per " + each.unit + "; the final payment may differ slightly)");
   }
-  function financialReview() {
+  function financialReview(financial) {
+    // ``financial`` is what Submit sends. The pledge is always this year's
+    // answer, so all of it is in the box.
     if (!form.financial) return;
     const panel = reviewPanel("Financial stewardship", "financial-section");
     if (form.financial.refreshed) familyNotice("warning", REFRESHED_FINANCIAL, panel);
-    const financial = submittedFinancial();
-    if (financial.cannot_give) {
-      node("p", "Because of financial limitations, I/we cannot contribute financially at this time.", panel, {class: "changed"});
-      return;
-    }
     const cents = moneyCents(financial.annual_pledge);
-    node("p", pledgeSentence(cents, financial.frequency), panel, {class: "changed"});
-    if (cents > 0) {
-      // A positive pledge's start date, in bold; "began" once it has passed.
-      const dates = window.ParishDates, start = form.financial.upcoming.start;
-      const starts = node("p", start > form.today ? "This pledge starts on " : "This pledge began on ", panel);
-      node("strong", dates ? dates.date(start) : start, starts);
+    const rows = [{term: pledgeTerm(), text: financial.cannot_give ? "Cannot contribute financially at this time" :
+      pledgeWords(cents, financial.frequency)}];
+    if (!financial.cannot_give) {
+      const start = form.financial.upcoming.start;
+      if (cents > 0) rows.push({term: start > form.today ? "Starts" : "Began", text: calendarDate(start)});
+      const chosen = form.financial.options.filter((option) => option.id in financial.shares);
+      chosen.forEach((option) => rows.push({term: "How you will give",
+        text: financialLabel(option) + (option.free_text ? ": " + financial.shares[option.id] : "")}));
+      if (cents > 0 && !chosen.length) rows.push({term: "How you will give", text: "No share methods selected"});
     }
-    const list = node("ul", null, panel);
-    form.financial.options.filter((option) => option.id in financial.shares).forEach((option) => {
-      node("li", financialLabel(option) + (option.free_text ? ": " + financial.shares[option.id] : ""), list);
-    });
-    if (list.children.length) return;
-    // No list without methods (a zero pledge has none), so no empty space.
-    list.remove();
-    if (cents > 0) node("p", "No share methods selected.", panel);
+    reviewBox(YOUR_ANSWER, rows, panel);
   }
   // A census value the parish added (#2008) is drawn in its field, editable;
   // this badge, directly under the field, says so for as long as the form is
@@ -2806,8 +2799,7 @@
     }
     const textParts = ["line1", "line2", "city", "region", "postal_code"];
     function status(definition, output) {
-      const changed = definition.changed || canonical(answers.family[definition.name], definition.name) !==
-        canonical(initial.family[definition.name], definition.name);
+      const changed = differs(definition, answers.family[definition.name], initial.family[definition.name]);
       output.textContent = definition.conflict ? "Your requested change is awaiting parish review." :
         changed ? "" : !definition.available ? "Not available in parish records." : "";
       if (changed && !definition.conflict) updated(output);
@@ -3555,61 +3547,212 @@
   }
   // The words Review shows for an empty value, drawn quieter than a value.
   const EMPTY_VALUES = new Set(["Not provided", "Not available", "Not available in parish records"]);
-  function fact(list, term, text) {
-    // One term and its value on Review; returns the value's element.
-    node("dt", term, list);
-    return node("dd", text, list, EMPTY_VALUES.has(text) ? {class: "review-empty"} : {});
+  const YOUR_CHANGES = "Your changes", YOUR_ANSWER = "Your answer", NO_CHANGES = "No changes";
+  function reviewRows(list, parent) {
+    // Review's one layout for every fact (#3088): a term, its value and,
+    // quieter, a note such as the value before. A term is said once for the
+    // rows that share it.
+    const rows = node("dl", null, parent);
+    list.forEach(({term, text, note}, index) => {
+      if (list[index - 1]?.term !== term) node("dt", term, rows);
+      const value = node("dd", null, rows, EMPTY_VALUES.has(text) ? {class: "review-empty"} : {});
+      breakable(text, node("span", null, value));
+      if (!note) return;
+      value.append(" ");
+      node("span", note, value, {class: "review-note"});
+    });
   }
-  function markChanged(display) {
-    // A value that differs from parish records: its Updated badge.
-    display.classList.add("changed");
-    display.append(" ");
-    updated(display);
+  function reviewBox(title, list, panel, none) {
+    // What the Family told us, first in its section and always shown, in the
+    // same box whatever kind of answer it is (#3088); ``none`` says that
+    // there is nothing, in the same place.
+    if (!list.length) { node("p", none, panel, {class: "review-empty review-none"}); return; }
+    const box = node("div", null, panel, {class: "changed review-box"});
+    const heading = node("h3", null, box);
+    icon("edit", heading);
+    node("span", title, heading);
+    reviewRows(list, box);
   }
-  function memberReview(member, panel) {
-    // A Member's facts on Review in the Member page's groups and order
-    // (#2681): Name (with the four More name fields after the last name),
-    // About and Contact, each under a small heading; a field no group names
-    // joins About, as on the page. An optional field that is empty and that
-    // the Family did not change is left out (Administrator, 2026-12-05, on
-    // #2682): prefix, suffix, nickname and maiden name are usually empty,
-    // and "Not provided" four times told the Family nothing. A value the
-    // parish had that the Family cleared still shows, marked Updated, and a
-    // required field always shows. A field the parish does not have
-    // (available: false) of a parish Member also shows, as "Not available in
-    // parish records" (Administrator, 2026-12-05). An empty group draws
-    // nothing.
-    const values = memberValues(member);
-    const changedOf = (definition) => definition.changed || canonical(values[definition.name], definition.name) !==
-      canonical(initialMember(member)[definition.name], definition.name);
-    // A proposed Member has no parish values, so an empty field was never cleared.
-    const shown = (definition) => definition.required || String(values[definition.name] ?? "").trim() !== "" ||
-      (!member.proposed && (definition.conflict || changedOf(definition) || !definition.available));
+  function unchangedDetails(panel, name, draw) {
+    // What the Family left alone, behind the form's disclosure (as More name
+    // fields) and closed at first in every section (#3088). What it opens
+    // comes after it, so nothing above moves. Nothing the Family must act
+    // on, and nothing that changed, is ever inside.
+    const details = node("details", null, panel, {class: "review-details"});
+    const summary = node("summary", null, details);
+    icon("chevron-right", summary);
+    const label = node("span", null, summary);
+    node("span", "Show", label, {class: "review-show"});
+    node("span", "Hide", label, {class: "review-hide"});
+    label.append(" unchanged details");
+    node("span", " for " + name, label, {class: "visually-hidden"});
+    draw(details);
+    if (details.children.length === 1) details.remove();
+  }
+  function submittedAnswers() {
+    // The answers exactly as Submit sends them. Review's list of changes
+    // reads this too (#3088), so it can never leave out what is sent.
+    const payload = {...answers, members: Object.fromEntries(Object.entries(answers.members).map(
+      ([id, value]) => [id, requests[id] || value]))};
+    if (form.financial) payload.financial = submittedFinancial();
+    if (form.ministries) payload.ministries = {
+      members: Object.fromEntries(form.members.filter((member) => !requests[member.id] && ministryEligible(member)).map(
+        (member) => [member.id, ministryChoices(member)])),
+      proposed_members: Object.fromEntries(allMembers().filter((member) => member.proposed).map(
+        (member) => [member.id, ministryChoices(member)]))
+    };
+    // "Cannot participate" follows exactly the same Member identities as
+    // the Ministry answer. The server stores each entry with the empty
+    // talents map the retired Talents question (#970) left in its shape.
+    payload.service = form.service ? Object.fromEntries(["members", "proposed_members"].map((group) => [group,
+      Object.fromEntries(Object.keys(payload.ministries[group]).map((id) => [id,
+        answers.service[group][id] || {cannot_serve: false}]))])) : {};
+    return payload;
+  }
+  // What Review calls a Family field: the opt-out says what happens to the
+  // emails, not whether a box that stops them is ticked (#3088).
+  const REVIEW_LABELS = {email_opt_out: "Parish emails"};
+  // An earlier answer this response withdraws, in the list of changes.
+  const TAKEN_BACK = "Taken back";
+  const CANNOT_PARTICIPATE = "Cannot participate in any ministries";
+  const CANNOT_ATTEND = "Cannot attend Mass or prayer services";
+  function familyWords(definition, value) {
+    // A Family field's value on Review. Opting out stops regular parish
+    // emails only, so it says that campaign emails still come.
+    if (definition.name !== "email_opt_out" || value === null) return householdDisplay(value);
+    return value ? "Don't send them. Emails about this campaign still come." : "Send them";
+  }
+  function memberWords(member, definition, value) {
+    // A Member field's value on Review; one of only spaces is empty, as the
+    // server reads it.
+    if (definition.name === "birth_date" && value === "unknown") {
+      return "Unknown" + (member.proposed ? "" : " — the parish office will remove any date it has after checking");
+    }
+    const text = String(value ?? "").trim();
+    return (definition.kind === "phone" ? Phone.format(text) :
+      definition.kind === "date" && text ? calendarDate(text) : text) ||
+      (!member.proposed && !definition.available ? "Not available in parish records" : "Not provided");
+  }
+  function requestWords(request) {
+    // A move or a death, in the household question's own words.
+    return HOUSEHOLD_ANSWERS.find(([key]) => key in request)[1];
+  }
+  function differs(definition, value, original) {
+    // Whether a census answer differs from parish records: the server says
+    // that the value it gave the form does (an earlier answer, or one the
+    // parish reviewed or added), or this one is not the value it gave.
+    // "Birth date is unknown" where the parish has none asks for nothing.
+    return definition.changed || definition.conflict ||
+      (canonical(value, definition.name) !== canonical(original, definition.name) &&
+        !(definition.kind === "date" && value === "unknown" && !original));
+  }
+  function fieldChange(definition, term, value, original, words) {
+    // One changed field: its new value and, when the value the form opened
+    // with was the parish's own and not empty, that one too. The form never
+    // learns the parish's value behind an earlier answer. ``name`` keeps the
+    // field out of the unchanged details.
+    const known = !definition.changed && !definition.conflict && original !== "unknown";
+    const was = known ? words(original) : "", text = words(value);
+    const same = canonical(value, definition.name) === canonical(original, definition.name);
+    return {name: definition.name, term, text: text === "Not provided" ? "Removed" : text,
+      note: was && !EMPTY_VALUES.has(was) ? "Was: " + was : definition.added && same ? "Added by the parish" : ""};
+  }
+  function householdChanges(payload) {
+    // What this response changes for the household as a whole.
+    const list = [];
+    (form.household?.fields || []).forEach((definition) => {
+      const value = payload.family[definition.name], original = initial.family[definition.name];
+      if (differs(definition, value, original)) {
+        list.push(fieldChange(definition, REVIEW_LABELS[definition.name] || definition.label, value, original,
+          (shown) => familyWords(definition, shown)));
+      }
+    });
+    Object.entries(initial.proposed_members).forEach(([id, person]) => {
+      if (!(id in payload.proposed_members)) {
+        list.push({term: TAKEN_BACK, text: "New household member: " + person.first_name + " " + person.last_name});
+      }
+    });
+    return list;
+  }
+  function memberChanges(member, payload) {
+    // What this response changes for one person, a line for each thing the
+    // parish is asked to change: the household answer, each field that
+    // differs from parish records, "cannot participate", and each Ministry
+    // stopped or joined; then each of an earlier response's that this one
+    // takes back. A new person's values are all new, so all are listed.
+    const list = [], back = [], group = member.proposed ? "proposed_members" : "members", id = member.id;
+    if (member.proposed) {
+      list.push({term: "Household", text: "New household member"});
+      reviewFacts(member, list).forEach(([, rows]) => list.push(...rows));
+    } else if (requests[id]) {
+      const request = payload.members[id];
+      return [{term: "Household", text: requestWords(request)}, ...(!request.deceased_status ? [] :
+        [{term: "Date of death", text: request.death_date ? calendarDate(request.death_date) : "Not provided"}])];
+    } else {
+      if (initialRequests[id]) back.push(requestWords(initialRequests[id]));
+      member.fields.forEach((definition) => {
+        const value = payload.members[id][definition.name], original = initialMember(member)[definition.name];
+        if (differs(definition, value, original)) {
+          list.push(fieldChange(definition, definition.label, value, original,
+            (shown) => memberWords(member, definition, shown)));
+        }
+      });
+    }
+    const sent = payload.ministries[group]?.[id];
+    if (sent) {
+      if (payload.service[group]?.[id]?.cannot_serve) list.push({term: "Limitations", text: CANNOT_PARTICIPATE});
+      else if (initial.service[group]?.[id]?.cannot_serve) back.push(CANNOT_PARTICIPATE);
+      const names = (ids = []) => form.ministries.options.filter((option) => ids.includes(option.id))
+        .map((option) => option.name);
+      [["leave", "Stopping"], ["join", "Joining"]].forEach(([action, term]) => {
+        names(sent[action]).forEach((text) => list.push({term: term + " ministry", text}));
+        const ended = (initial.ministries[group][id]?.[action] || []).filter((option) => !sent[action].includes(option));
+        names(ended).forEach((name) => back.push(term + " " + name));
+      });
+    }
+    return [...list, ...back.map((text) => ({term: TAKEN_BACK, text}))];
+  }
+  // Paper has nothing to open, so a printed Review shows the
+  // unchanged details too; the ones opened for it close again afterwards.
+  window.addEventListener("beforeprint", () => {
+    root.querySelectorAll(".review-details:not([open])").forEach((details) => {
+      details.open = true;
+      details.dataset.printing = "";
+    });
+  });
+  window.addEventListener("afterprint", () => {
+    root.querySelectorAll(".review-details[data-printing]").forEach((details) => {
+      details.open = false;
+      delete details.dataset.printing;
+    });
+  });
+  function reviewFacts(member, listed) {
+    // A Member's facts that ``listed`` does not have, in the Member page's
+    // groups and order (#2681): Name (with the four More name fields after
+    // the last name), About and Contact; a field no group names joins About,
+    // as on the page. An optional field that is empty is left out
+    // (Administrator, 2026-12-05, on #2682): prefix, suffix, nickname and
+    // maiden name are usually empty, and "Not provided" four times told the
+    // Family nothing. A required field always shows, and so does one the
+    // parish does not have (available: false) of a parish Member, as "Not
+    // available in parish records" (Administrator, 2026-12-05). Returns
+    // [title, rows] for each group that has any.
+    const values = memberValues(member), names = new Set(listed.map((change) => change.name));
+    const shown = (definition) => !names.has(definition.name) && (definition.required ||
+      String(values[definition.name] ?? "").trim() !== "" || (!member.proposed && !definition.available));
     const byName = new Map(member.fields.map((definition) => [definition.name, definition]));
-    const take = (names) => names.map((name) => {
+    const take = (group) => group.map((name) => {
       const definition = byName.get(name);
       byName.delete(name);
       return definition;
     }).filter(Boolean);
-    const groups = Object.fromEntries(MEMBER_GROUPS.map(([key, names]) => [key, take(names)]));
-    [["Name", [...groups.name, ...groups.more]], ["About", [...groups.about, ...byName.values()]],
-      ["Contact", groups.contact]].forEach(([title, all]) => {
-      const definitions = all.filter(shown);
-      if (!definitions.length) return;
-      node("h3", title, panel);
-      const list = node("dl", null, panel);
-      definitions.forEach((definition) => {
-        const value = values[definition.name];
-        const changed = changedOf(definition);
-        const display = fact(list, definition.label, definition.name === "birth_date" && value === "unknown" ?
-          "Unknown" + (member.proposed ? "" : " — the parish office will remove any date it has after checking") :
-          (definition.kind === "phone" ? Phone.format(value) :
-            definition.kind === "date" && value ? calendarDate(value) : value) ||
-            (!member.proposed && !definition.available ? "Not available in parish records" : "Not provided"));
-        // A proposed Member's values are all new, as its panel already says (#1675).
-        if (changed && !member.proposed) markChanged(display);
-      });
-    });
+    const groups = Object.fromEntries(MEMBER_GROUPS.map(([key, group]) => [key, take(group)]));
+    return [["Name", [...groups.name, ...groups.more]], ["About", [...groups.about, ...byName.values()]],
+      ["Contact", groups.contact]].map(([title, all]) => [title, all.filter(shown).map((definition) => (
+      // An unchanged "unknown" birth date asks the office for nothing.
+      {term: definition.label, text: definition.name === "birth_date" && values.birth_date === "unknown" ? "Unknown" :
+        memberWords(member, definition, values[definition.name])}))])
+      .filter(([, rows]) => rows.length);
   }
   function cardAnswers(payload) {
     // How each Member's cards were answered (#3319), for the Members whose
@@ -3694,51 +3837,58 @@
     paintTrack("review");
     focusTop(node("h1", "Review and submit", root, {tabindex: "-1", class: "fam-subject"}));
     if (history.state?.familyPage !== "review") pushPage({familyPage: "review"}, "");
+    const payload = submittedAnswers();
     block("review", root);
-    // "Submit" shows alone on a phone; the rest joins it on wider screens.
-    const submitRest = testing ? " test response" : " to " + form.parish_name;
-    if (answers.cannot_attend) {
-      const welcome = reviewPanel("Welcome", "cannot-attend");
-      node("p", "Because of physical limitations, I/we cannot attend Mass or prayer services at this time.", welcome, {class: "changed"});
+    // One pattern for every section (#3088): what the Family told us is
+    // always shown, first; what they left alone is behind Show unchanged
+    // details. Both are drawn from ``payload``, what Submit sends.
+    const attend = payload.cannot_attend ? "Limitations" : initial.cannot_attend ? TAKEN_BACK : null;
+    if (attend) {
+      reviewBox(YOUR_ANSWER, [{term: attend, text: CANNOT_ATTEND}], reviewPanel("Attending Mass", "cannot-attend"));
     }
     if (form.household) {
-      // The parish record's envelope number and any registration date lead
-      // the Family's facts, rather than a panel of their own without a heading.
-      const household = reviewPanel("Family census", "household-section");
-      const householdList = node("dl", null, household);
-      fact(householdList, "Envelope number", String(form.family.envelopeNumber ?? "Not available"));
-      const registered = form.family.registration_date;
-      if (registered) fact(householdList, "Registration date", calendarDate(registered));
-      form.household.fields.forEach((definition) => {
-        const value = answers.family[definition.name];
-        // Updated is decided as for any value: the server's changed flag, or
-        // the submitted value differing from the loaded one.
-        const display = fact(householdList, definition.label, householdDisplay(value));
-        if (definition.changed || canonical(value, definition.name) !==
-            canonical(initial.family[definition.name], definition.name)) markChanged(display);
+      const title = "Family information", panel = reviewPanel(title, "household-section");
+      const changes = householdChanges(payload), listed = changes.map((change) => change.name);
+      reviewBox(YOUR_CHANGES, changes, panel, NO_CHANGES);
+      unchangedDetails(panel, title, (details) => {
+        // The parish record's envelope number and any registration date lead
+        // the Family's facts.
+        const rows = [{term: "Envelope number", text: String(form.family.envelopeNumber ?? "Not available")}];
+        const registered = form.family.registration_date;
+        if (registered) rows.push({term: "Registration date", text: calendarDate(registered)});
+        form.household.fields.filter((definition) => !listed.includes(definition.name)).forEach((definition) => {
+          rows.push({term: REVIEW_LABELS[definition.name] || definition.label,
+            text: familyWords(definition, payload.family[definition.name])});
+        });
+        reviewRows(rows, details);
       });
     }
-    if (form.household || form.ministries) allMembers().forEach((member, index) => {
-      const panel = reviewPanel(memberName(member, index), "member-section-" + member.id);
-      if (!member.proposed && requests[member.id]) {
-        const request = requests[member.id];
-        node("p", request.moved_household ? "Requested change: no longer a member of this household." :
-          "Requested change: has passed away. Date of death: " +
-          (request.death_date ? calendarDate(request.death_date) : "Not provided"), panel, {class: "changed"});
+    (form.household || form.ministries ? allMembers() : []).forEach((member, index) => {
+      const name = memberName(member, index), panel = reviewPanel(name, "member-section-" + member.id);
+      const changes = memberChanges(member, payload);
+      reviewBox(YOUR_CHANGES, changes, panel, NO_CHANGES);
+      if (member.proposed) node("p", "The parish office will add this person after checking.", panel);
+      else if (requests[member.id]) {
         node("p", "The parish office will review this request. Other edits for this person are not included.", panel);
-        return;
+      } else {
+        unchangedDetails(panel, name, (details) => {
+          reviewFacts(member, changes).forEach(([title, rows]) => {
+            node("h3", title, details);
+            reviewRows(rows, details);
+          });
+          ministryReview(member, Boolean(payload.ministries.members?.[member.id]?.join.length), details);
+        });
       }
-      if (member.proposed) node("p", NEW_MEMBER, panel, {class: "changed"});
-      memberReview(member, panel);
-      ministryReview(member, panel);
     });
-    financialReview();
+    financialReview(payload.financial);
     if (form.additional_enabled) {
-      const additional = reviewPanel("Additional information", "additional-information");
-      // The Family's own line breaks are kept (review-text).
-      node("p", answers.additional_information || "Not provided", additional,
-        {class: answers.additional_information ? "review-text" : "review-empty"});
+      const note = payload.additional_information.trim();
+      reviewBox(YOUR_ANSWER, note ? [{term: "Your note", text: note}] : initial.additional_information.trim() ?
+        [{term: TAKEN_BACK, text: "Your earlier note"}] : [],
+      reviewPanel("Additional information", "additional-information"), "No note");
     }
+    // "Submit" shows alone on a phone; the rest joins it on wider screens.
+    const submitRest = testing ? " test response" : " to " + form.parish_name;
     const confirmation = node("form", null, root, {autocomplete: "off", id: "family-confirmation"});
     // The same sticky bar as the editing pages, so Submit stays in reach,
     // in the same place at the end of main (#2063); its Submit button joins
@@ -3768,21 +3918,7 @@
       submissionAttempted = true;
       const submittedThankYou = form.content.thank_you;
       try {
-        const payload = {...answers, members: Object.fromEntries(Object.entries(answers.members).map(
-          ([id, value]) => [id, requests[id] || value]))};
-        if (form.financial) payload.financial = submittedFinancial();
-        if (form.ministries) payload.ministries = {
-          members: Object.fromEntries(form.members.filter((member) => !requests[member.id] && ministryEligible(member)).map(
-            (member) => [member.id, ministryChoices(member)])),
-          proposed_members: Object.fromEntries(allMembers().filter((member) => member.proposed).map(
-            (member) => [member.id, ministryChoices(member)]))
-        };
-        // "Cannot participate" follows exactly the same Member identities as
-        // the Ministry answer. The server stores each entry with the empty
-        // talents map the retired Talents question (#970) left in its shape.
-        payload.service = form.service ? Object.fromEntries(["members", "proposed_members"].map((group) => [group,
-          Object.fromEntries(Object.keys(payload.ministries[group]).map((id) => [id,
-            answers.service[group][id] || {cannot_serve: false}]))])) : {};
+        const payload = submittedAnswers();
         // The recap is a courtesy: a fault in it must never stop the answers
         // being sent, so the Thank You page then simply goes without it.
         let recap = {pledge: null, joins: []};

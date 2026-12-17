@@ -165,16 +165,17 @@
 .household-confirm p { margin: 0; }
 .fam-form .flow .household-confirm .btn { margin: var(--s2) 0 0; white-space: normal; text-align: center; }
 .household-confirm + .tip-line { margin-top: var(--s3); }
-/* More name fields: a disclosure at the end of the Name panel; what it opens
-   comes after it, so opening it moves nothing above. */
-.more-names { margin: var(--s4) 0 0; border-top: 1px solid var(--border); }
-.more-names > summary { display: flex; align-items: flex-start; gap: var(--s2); min-height: var(--control-h); padding-block: var(--s1); color: var(--accent-text); font-weight: 600; cursor: pointer; list-style: none; }
-.more-names > summary::-webkit-details-marker { display: none; }
-.more-names > summary .icon { flex: none; margin-top: .3rem; transition: transform .15s; }
-.more-names[open] > summary .icon { transform: rotate(90deg); }
+/* The form's disclosure: More name fields, at the end of the Name panel, and
+   a person's details on Review (#3088). What it opens comes after it, so
+   opening it moves nothing above. */
+.more-names, .review-details { margin: var(--s4) 0 0; border-top: 1px solid var(--border); }
+:is(.more-names, .review-details) > summary { display: flex; align-items: flex-start; gap: var(--s2); min-height: var(--control-h); padding-block: var(--s1); color: var(--accent-text); font-weight: 600; cursor: pointer; list-style: none; }
+:is(.more-names, .review-details) > summary::-webkit-details-marker { display: none; }
+:is(.more-names, .review-details) > summary .icon { flex: none; margin-top: .3rem; transition: transform .15s; }
+:is(.more-names, .review-details)[open] > summary .icon { transform: rotate(90deg); }
 .more-names-hint { display: block; font-size: var(--text-sm); font-weight: 400; color: var(--text-muted); }
 .more-names-body > :first-child { margin-top: var(--s2); }
-@media (prefers-reduced-motion: reduce) { .more-names > summary .icon { transition: none; } }
+@media (prefers-reduced-motion: reduce) { :is(.more-names, .review-details) > summary .icon { transition: none; } }
 
 /* The summary cards (#2668; the Ministry card, #2998, is the same one): the
    facts as a term beside its value at every width (a 320 px phone
@@ -280,10 +281,9 @@ label.limitation { margin-block: var(--s4); font-weight: 600; }
 /* A value the Family changed, or a request: an accent tint with a full
    border (no side stripe). A stop is the warning's. */
 .fam-form .changed { padding: var(--s2) var(--s3); border: 1px solid var(--accent-soft); border-radius: var(--radius); background: var(--accent-soft); }
-.fam-form dd.changed { padding: 0; border: 0; background: none; }
 .fam-form .stopping { padding: var(--s2) var(--s3); border: 1px solid var(--warning-border); border-radius: var(--radius); background: var(--warning-soft); }
-.ministry-joining p, .stopping > p, .ministry-continuing > p { margin: 0 0 var(--s1); }
-.ministry-joining ul, .stopping > ul, .ministry-continuing > ul { margin: 0; padding-inline-start: var(--s5); }
+.ministry-joining p { margin: 0 0 var(--s1); }
+.ministry-joining ul { margin: 0; padding-inline-start: var(--s5); }
 
 /* Ministries (#2668): the current ones one divided list inside the panel
    (no box in a box); a stop keeps the attention colour. Every row has the
@@ -364,16 +364,36 @@ label.limitation { margin-block: var(--s4); font-weight: 600; }
 .review-header { display: flex; align-items: center; gap: var(--s3); margin: calc(-1 * var(--s2)) 0 var(--s3); }
 .review-header > h2 { flex: 1 1 0; min-width: 0; margin: 0; font-size: var(--text-lg); overflow-wrap: anywhere; }
 .fam-form .review-header .btn { flex: none; gap: var(--s2); margin: 0 calc(-1 * var(--s3)) 0 0; padding-inline: var(--s3); }
-.fam-form .review-panel > h3 { margin: var(--s4) 0 var(--s2); font-size: var(--text-md); }
-/* A Member's groups keep one column of terms, so Name, About and Contact
-   line up; a longer term wraps in it. */
+.fam-form .review-details > h3 { margin: var(--s4) 0 var(--s2); font-size: var(--text-md); }
+/* Every section keeps one column of terms, so they all line up; a longer
+   term wraps in it. On a phone the term is above its value. */
 @media (min-width: 40rem) {
-  .fam-form .review-panel > dl { grid-template-columns: 12.5rem minmax(0, 1fr); }
+  .fam-form .review-panel dl { grid-template-columns: 12.5rem minmax(0, 1fr); column-gap: var(--s3); }
+  .fam-form .review-panel dt { line-height: 1.5rem; }
+  .fam-form .review-panel dd { grid-column: 2; }
 }
+/* What the Family told us, first in every section (#3088): one box for a
+   census answer, a Ministry, a pledge or a note. Its terms start a little
+   further in than the details' below, by the box's padding. */
+.fam-form .review-box { padding: var(--s3) var(--s4); }
+.fam-form .review-box > h3 { display: flex; align-items: center; gap: var(--s2); margin: 0 0 var(--s2); color: var(--accent-text); font-size: var(--text-md); }
+.review-box > h3 .icon { flex: none; width: 1rem; height: 1rem; }
+.fam-form .review-box > dl, .fam-form .review-box dd:last-child, .fam-form .review-panel > p:last-child { margin-bottom: 0; }
+.fam-form .review-box + p { margin-top: var(--s3); }
+.review-note { display: block; font-size: var(--text-sm); color: var(--text-muted); }
+/* The unchanged details' row, close under what it belongs to. */
+.fam-form .review-details { margin-top: var(--s2); border-top: 0; }
+.fam-form .review-panel > .review-details:not([open]) { margin-bottom: calc(-1 * var(--s2)); }
+.fam-form .review-details > summary { align-items: center; }
+.fam-form .review-details > summary .icon { margin: 0; }
+.review-details:not([open]) .review-hide, .review-details[open] .review-show { display: none; }
+.fam-form .review-details > h3:nth-child(2) { margin-top: var(--s2); }
+.fam-form .review-details > :last-child { margin-bottom: 0; }
+.fam-form .review-none { margin: 0; }
 /* "Not provided" reads quieter than a value; a Family's own line breaks in
    their additional information are kept. */
 .review-empty { color: var(--text-muted); }
-.review-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.review-box dd > span:first-child { white-space: pre-wrap; }
 
 /* The thank-you page's success notice, between its heading and the
    parish's words. */

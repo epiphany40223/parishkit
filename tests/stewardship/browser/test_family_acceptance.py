@@ -62,7 +62,7 @@ def test_review_edit_controls_preserve_answers_and_focus_sections(
     )
     review(page)
     for label, target in [
-        ("Family census", "household-section"),
+        ("Family information", "household-section"),
         ("Review edit", "member-section-3"),
         ("Financial stewardship", "financial-section"),
         ("Additional information", "additional-information"),

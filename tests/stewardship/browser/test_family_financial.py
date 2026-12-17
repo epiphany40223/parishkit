@@ -18,12 +18,21 @@ from ..financial_factory import CAMPAIGN, configuration, cursor, record
 from ..test_financial_answers import CHECK, OTHER
 from .test_components import axe_violations
 from .test_family_ministry import begin, ministry_form
-from .test_family_response import expect, household, review, show, unseen
+from .test_family_response import (
+    expect,
+    household,
+    review,
+    review_answer,
+    show,
+    unseen,
+)
 from .waits import painted, same_place
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
 )
+
+PLEDGE = "Your 2055 pledge"
 
 
 def financial_form(*, census=False, ministry=False, available=True):
@@ -85,9 +94,8 @@ def test_review_says_a_period_already_begun_began(page, component_origin):
     show(page, page.get_by_label("Pledge frequency")).select_option("monthly")
     show(page, page.get_by_label("I will send a check", exact=True)).check()
     review(page)
-    began = page.get_by_text("This pledge began on", exact=False)
-    expect(began.locator("strong")).to_contain_text("January 1, 2055")
-    assert page.get_by_text("This pledge starts on", exact=False).count() == 0
+    expect(review_answer(page, "Began")).to_have_text("January 1, 2055")
+    assert review_answer(page, "Starts").count() == 0
 
 
 @pytest.mark.parametrize("stale_edit", [False, True])
@@ -270,15 +278,11 @@ def test_financial_modules_mobile_final_only_and_accessible(
     )
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     review(page)
-    pledge_line = page.get_by_text(
-        re.compile(
-            r"^Your 2055 pledge: \$1,000\.01 \(approximately \$83\.33 per month;"
-        )
+    expect(review_answer(page, "Your 2055 pledge")).to_have_text(
+        re.compile(r"^\$1,000\.01 \(approximately \$83\.33 per month;")
     )
-    expect(show(page, pledge_line)).to_be_visible()
     # The start year agrees with the label, not the Stewardship year label.
-    starts = page.get_by_text("This pledge starts on", exact=False)
-    expect(starts.locator("strong")).to_contain_text("2055")
+    expect(review_answer(page, "Starts")).to_contain_text("2055")
     for gone in ("Upcoming stewardship period", "Nothing is saved", "Parish records"):
         assert gone not in page.locator("main").inner_text()
     page.get_by_role("button", name="Back to edit").click()
@@ -381,9 +385,7 @@ def test_terminal_and_proposed_counts_preserve_financial_answers(
     fill_new(page)
     expect(page.get_by_label("We will send a check", exact=True)).to_be_checked()
     review(page)
-    expect(
-        show(page, page.get_by_text(re.compile(r"^Your \S+ pledge: \$25[ (]")))
-    ).to_be_visible()
+    expect(review_answer(page, PLEDGE)).to_have_text(re.compile(r"^\$25 \("))
 
 
 @pytest.mark.parametrize("changed", ["pledge", "removed", "text_requirement"])
@@ -541,9 +543,7 @@ def test_exact_payments_are_not_called_approximate(page, component_origin, width
     page.get_by_label("Annual pledge in dollars").dispatch_event("input")
     page.get_by_label("I will send a check", exact=True).check()
     review(page)
-    expect(
-        page.get_by_text(re.compile(r"^Your \S+ pledge: \$6,000 \(\$500 per month\)$"))
-    ).to_be_visible()
+    expect(review_answer(page, PLEDGE)).to_have_text("$6,000 ($500 per month)")
     # Fields and their lines don't overlap: each starts below the previous.
     page.get_by_role("button", name="Back to edit").click()
     show(page, page.get_by_label("Annual pledge in dollars"))
@@ -568,11 +568,9 @@ def test_uneven_weekly_payments_are_approximate(page, component_origin):
     expect(installment).to_contain_text("Approximately $19.23 per week.")
     page.get_by_label("I will send a check", exact=True).check()
     review(page)
-    expect(
-        page.get_by_text(
-            re.compile(r"^Your \S+ pledge: \$1,000 \(approximately \$19\.23 per week;")
-        )
-    ).to_be_visible()
+    expect(review_answer(page, PLEDGE)).to_have_text(
+        re.compile(r"^\$1,000 \(approximately \$19\.23 per week;")
+    )
 
 
 def test_zero_pledge_has_no_start_date_and_history_names_the_year(
@@ -586,9 +584,9 @@ def test_zero_pledge_has_no_start_date_and_history_names_the_year(
     expect(history).to_contain_text(re.compile(r"you have contributed \$500 in \d{4}"))
     show(page, page.get_by_label("Annual pledge in dollars")).fill("0")
     review(page)
-    expect(page.get_by_text(re.compile(r"^Your \S+ pledge: \$0$"))).to_be_visible()
-    assert page.get_by_text("This pledge starts on", exact=False).count() == 0
-    assert page.get_by_text("This pledge began on", exact=False).count() == 0
+    expect(review_answer(page, PLEDGE)).to_have_text("$0")
+    assert review_answer(page, "Starts").count() == 0
+    assert review_answer(page, "Began").count() == 0
 
 
 def test_blank_pledge_asks_plainly_and_bad_input_shows_the_format(
