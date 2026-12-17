@@ -89,7 +89,13 @@ BASELINE_SPLIT = "baseline-split.json"
 # 1,366 s), 17% under the deadline at most, so their count stayed (#2707);
 # the twenty-ninth partition is the second carrier. One job's three were
 # killed here on a runner about half again as slow as that day's other slow
-# runners, which more partitions would not have saved. The margin absorbs
+# runners, which more partitions would not have saved. From 2026-12-13 to 17
+# the suite grew from 9,150 to 10,010 tests and the ordinary partitions'
+# median from 895 to 1,032 s; that last day they took 672 to 1,666 s (95th
+# percentile 1,448 s, 80%), and one job's three were killed here on a runner
+# 1.8 times slower than usual. So there are thirty-five with refitted weights,
+# projected at a 95th percentile of about 1,235 s (69%), and 1,740 s on
+# that slowest runner (#3365). The margin absorbs
 # slow runners, not a slower suite: when a partition nears it, add
 # partitions; when a baseline part does, add parts (BASELINE_PARTS).
 SHARD_TIMEOUT = 30 * 60
@@ -133,14 +139,16 @@ RESERVED_VALKEY_PORT = 56380
 # deadline, or it can never fire first. The contract test derives that lower
 # bound from the measured hints in quality_sharding, so a slower hint forces
 # this value to be reconsidered. The 5,000-Family reference-load test has
-# completed in 77 to 120.1 seconds depending on the hosted runner. Twice the
+# completed in 77 to 120.1 seconds depending on the hosted runner, and the
+# one that reads every Admin page in 179 to 414 s, so that the former
+# five-minute dump fired during it on slow runners (#3365). Twice the
 # former 120-second dump fired during it: the traceback was cut off mid-line
 # and the child died from SIGSEGV with every test passing. Both were killed at
 # that mark, so "over 120 seconds" is only a lower bound on the slowest run.
 # That dump was pytest's faulthandler_timeout, which reads running threads'
 # frames without the GIL and crashed again in #2675. The children now take
 # quality_pytest.StackDump's dump instead, which holds the GIL (#2688).
-STACK_DUMP_SECONDS = 5 * 60
+STACK_DUMP_SECONDS = 10 * 60
 
 
 def environment():

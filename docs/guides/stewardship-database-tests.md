@@ -78,9 +78,10 @@ No shared database, container name, network or test volume crosses those scenari
 
 Each database test emits UTC `CI_PROGRESS` START and END records, including
 elapsed time after teardown. The last START without an END identifies the active
-test, including a blocked fixture. A database test exceeding five minutes prints
+test, including a blocked fixture. A database test exceeding ten minutes prints
 a Python stack trace without local variables; this is a diagnostic, not a passing
-result. That threshold stays well above the longest legitimate case. The
+result. That threshold stays well above the longest legitimate case, the test
+that reads every Admin page (179 to 414 seconds by runner, #3365). The
 5,000-Family reference-load test completes in 77 to 120.1 seconds depending on
 the hosted runner. Twice the former 120-second dump fired during it while its
 worker thread was live, and the interpreter died with every test passing; both
@@ -90,7 +91,7 @@ use a dump that holds the GIL and names the test (`--ci-stack-dump`, described
 in [A safe dump](stewardship-shard-watchdog.md#a-safe-dump-2688)). A child that
 still dies of a signal fails with status 1 after a line naming the signal, such
 as `CI shard child was killed by SIGSEGV`, rather than an opaque exit 245. A
-hang that begins in a shard's last five minutes reaches the shard deadline
+hang that begins in a shard's last ten minutes reaches the shard deadline
 first; the runner then asks the child for the same safe dump before ending it.
 Browser jobs keep their own 120-second diagnostic. Each test subprocess has a
 30-minute deadline: a partition's database run, and each baseline part beside

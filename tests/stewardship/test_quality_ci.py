@@ -116,7 +116,7 @@ def test_workflow_partition_count_matches_required_combiner():
         if "quality_ci combine " in step.get("run", "")
     )
     count = int(command.split("--count ", 1)[1].split()[0])
-    assert 1 <= count <= 32
+    assert count == sharding.DATABASE_PARTITIONS
     # The matrix is exactly the jobs PARTITIONS_PER_JOB implies, and together
     # they run every partition the combiner requires, each once.
     jobs_needed = ci.job_count(count)
@@ -124,9 +124,9 @@ def test_workflow_partition_count_matches_required_combiner():
         f"PARTITIONS_PER_JOB={ci.PARTITIONS_PER_JOB} needs {jobs_needed} jobs"
     )
     assert workflow_partitions(shard, count) == list(range(1, count + 1))
-    # The PostgreSQL group stays at about half the account's twenty
-    # concurrent job slots (#2065, #2707).
-    assert jobs_needed <= 11, "the PostgreSQL group would crowd out other jobs"
+    # The PostgreSQL group stays under two thirds of the account's twenty
+    # concurrent job slots (#2065, #2707, #3365).
+    assert jobs_needed <= 13, "the PostgreSQL group would crowd out other jobs"
     # Each carrier job runs its baseline parts beside its one partition
     # (#1205). That half-share partition needs one cluster rather than three,
     # so its runner may hold one pytest process more than the others, never
@@ -197,7 +197,7 @@ def test_the_carriers_do_not_wait_for_validates_baseline_split():
     assert not any("baseline-split" in step.get("run", "") for step in steps)
 
 
-@pytest.mark.parametrize("count", [1, 2, 3, 4, 8, 14, 16, 22, 32])
+@pytest.mark.parametrize("count", [1, 2, 3, 4, 8, 14, 16, 22, 29, 35])
 @pytest.mark.parametrize("per_job", [1, 2, 3, 4])
 def test_packed_jobs_cover_every_partition_once(count, per_job):
     """Packing never drops or repeats a partition, and each carrier, which
@@ -295,7 +295,7 @@ def test_fast_feedback_runs_beside_the_full_candidate_suites():
         assert_gate_truth_table(gate["steps"][0], GATES[name], EXTRA.get(name))
 
 
-@pytest.mark.parametrize("count", [1, 2, 8, 12, 32])
+@pytest.mark.parametrize("count", [1, 2, 8, 12, 29, 35, 48])
 def test_complete_disjoint_stable_partition(count):
     """Every newly collected test is assigned exactly once, without a file list."""
     nodes = [f"tests/stewardship/database/test_a.py::test_{n}" for n in range(1000)]
@@ -304,7 +304,7 @@ def test_complete_disjoint_stable_partition(count):
     assert groups == [partition(nodes[::-1], i, count) for i in range(1, count + 1)]
 
 
-@pytest.mark.parametrize("index,count", [(0, 8), (9, 8), (1, 0), (1, 33), (True, 8)])
+@pytest.mark.parametrize("index,count", [(0, 8), (9, 8), (1, 0), (1, 49), (True, 8)])
 def test_invalid_partition(index, count):
     """Invalid bounds never silently select a successful empty shard."""
     with pytest.raises(ValueError):
@@ -1104,7 +1104,7 @@ def test_every_baseline_affinity_member_names_a_real_test():
             ), member
 
 
-@pytest.mark.parametrize("count", [2, 8, 29])
+@pytest.mark.parametrize("count", [2, 8, 29, 35])
 def test_snapshot_groups_stay_together_and_balanced(monkeypatch, count):
     """Each SNAPSHOT_AFFINITY group's collected tests (whole modules, or
     every parametrization of one function) land in one partition, so its

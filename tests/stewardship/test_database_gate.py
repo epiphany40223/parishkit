@@ -12,6 +12,7 @@ import pytest
 import yaml
 
 from parishkit.stewardship import quality_ci
+from parishkit.stewardship.quality_sharding import DATABASE_PARTITIONS
 from parishkit.stewardship.runtime_network import RuntimeNetwork
 
 from .test_operational_compose import NETWORKS_VARIABLE
@@ -92,10 +93,10 @@ def test_ci_explicitly_requires_postgresql_verification():
     indexes = [
         index
         for job in shards["strategy"]["matrix"]["job"]
-        for index in quality_ci.job_partitions(job, 29)
+        for index in quality_ci.job_partitions(job, DATABASE_PARTITIONS)
     ]
     count = len(indexes)
-    assert count == 29 and indexes == list(range(1, count + 1))
+    assert count == DATABASE_PARTITIONS and indexes == list(range(1, count + 1))
     assert f"parishkit.stewardship.quality_ci combine --count {count} " in commands
     assert shards["strategy"]["fail-fast"] is False
     # A push to main skips decide, so no shard runs there; main's tree is
