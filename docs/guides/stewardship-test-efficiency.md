@@ -1947,9 +1947,11 @@ need receipts. Each part's receipt records the count and digest of the whole
 suite, of its share and of the tests it completed after teardown (a part
 now collects only its share; see below). It
 stores digests, not node IDs, because a few parametrized node IDs carry
-megabytes of test data. `quality_ci combine` collects the unsplit baseline on
-its own, recomputes every part's share and requires each receipt to match. It
-also requires the shares to be disjoint and to add up to the whole collection.
+megabytes of test data. `quality_ci combine` takes every part's share from a
+split that no carrier made (`validate`'s, see [What the coverage gate
+does](#what-the-coverage-gate-does); without one it collects the unsplit
+baseline itself) and requires each receipt to match. It also requires the
+shares to be disjoint and to add up to the whole collection.
 A missing, stale or partial part fails the gate. A stray receipt, such as
 `baseline-7.json` when there are six parts, is ignored, because each
 carrier's receipt lists only its own parts' receipts, by digest. When a part
@@ -2100,7 +2102,8 @@ files:
 - `quality_ci baseline-split` collects the baseline once and writes each
   part's files and the count and digest of the tests they hold, bound to the
   tree digest. CI's validate job runs it beside its contract tests, for its
-  own parts when the shards skip. The carriers start beside validate since
+  own parts when the shards skip and for `combine` when they run. The carriers
+  start beside validate since
   [#3334](https://github.com/epiphany40223/parishkit/issues/3334), so each
   makes its own split before its tests start: 73 to 112 s in validate's logs
   of 2026-12-16 and 17. Until then they downloaded validate's.
@@ -2109,14 +2112,14 @@ files:
   of it. Directories, `conftest.py` and support modules load as before, so
   node IDs do not change.
 
-The receipts and `combine` are unchanged: a part records the whole suite's
-count and digest from the split it has just matched, and `combine` still
-collects the unsplit suite itself, recomputes every part's share, requires
-each receipt to match and the shares to cover the suite exactly once. A
+The receipts are unchanged: a part records the whole suite's count and digest
+from the split it has just matched, and `combine` compares it with a split
+from a collection of the unsplit suite on another runner, requires each
+receipt to match and the shares to cover the suite exactly once. A
 stale or altered split cannot pass: a carrier refuses a split made from
 another tree (a test file added since is in no part's files, so every part
 would skip it), a part refuses to run tests the split does not expect of
-it, and `combine`'s own collection would not match it. One change of
+it, and `combine`'s split would not match it. One change of
 behavior: each test module is now imported in only one part, so a test
 that passed only because another module had been imported in the same
 process now fails.
@@ -2205,6 +2208,52 @@ it started, and what a stand-in runs for every call costs most. If cheaper cases
 aren't enough, split the file along a natural line. `test_upgrade_script.py`'s
 part would pass 70% of the deadline on a runner 1.45 times slower at about
 580 cases.
+
+### What the coverage gate does
+
+In a run that measured every test, `stewardship-postgresql` downloads the 29
+partitions' evidence after the last shard and runs `quality_ci combine`. It
+was usually the last job of a pull request to end
+([#3334](https://github.com/epiphany40223/parishkit/issues/3334)). In the 93
+pull request runs of 2026-12-14 to 17 that combined coverage, it took a
+median of 316 s (90th percentile 373 s), and the five dispatched full runs a
+median of 265 s:
+
+| Step | Median |
+| --- | --- |
+| Check out, set up Python, install | 33 s |
+| Download the evidence (0.9 GB) | 8 s |
+| `quality_ci combine` | 255 s (90th percentile 312 s) |
+| Keep the report and the map | 2 s |
+
+`combine`'s own time, on the evidence of one full run (4 CPUs, 67 million
+recorded arcs, one for each line transition of each test):
+
+| Part | Before | Now |
+| --- | --- | --- |
+| Collect the non-database tests | 58 s (75 to 110 s in CI) | none: `validate`'s split |
+| Collect the database tests | 22 s | 25 s, beside the next line |
+| Check the receipts, read and merge the arcs | 55 s | 19 s |
+| Coverage's JSON report | 29 s | 10 s |
+| The test map | 67 s | 10 s |
+| All | 241 s | 48 s |
+
+- **The floors need no contexts.** Coverage's own merge copies every arc of
+  every test into one 3 GB file, and the report then reads all of it.
+  `read_arcs` takes each file's distinct arcs (`CoverageData.arcs`) instead,
+  about 260,000 in all.
+- **The map needs no merge.** `quality_select.file_contexts` asks each
+  partition's file which tests ran which source file, so SQLite does the work
+  that Python did row by row.
+- **`validate` already collects the non-database suite**, in every run and
+  apart from the carriers, so it keeps its split as an artifact and `combine`
+  reads that. The split is bound to the tree digest, and a missing or
+  different one fails the gate. The database tests are still collected here.
+
+On that evidence the report and the map were the same, byte for byte but for
+the report's time stamp, as CI's own and as the earlier code's. With the arcs
+of 43 files removed, both failed the branch floor at the same percentages.
+The partitions' artifacts did not change.
 
 ### Deadline margin warnings
 

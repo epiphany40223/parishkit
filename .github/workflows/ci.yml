@@ -395,10 +395,9 @@ jobs:
       # of its own, and split into its parts by test file, so each part
       # collects only its own files (#2789). validate's own parts below use
       # the split when the database group is not selected (#2860). When it
-      # is, the split is only an early collection check, in a draft above
-      # all, whose shards skip: the carriers do not wait for it but split
-      # the baseline themselves (#3334). Either failing fails the step,
-      # after both have finished.
+      # is, the carriers do not wait for this split but make their own, and
+      # the coverage gate checks what they ran against this one (#3334).
+      # Either failing fails the step, after both have finished.
       - name: Fast application and CI contracts
         if: ${{ needs.decide.outputs.stewardship != 'false' }}
         run: |
@@ -421,6 +420,19 @@ jobs:
             --require-no-skips -q || status=$?
           wait "$split" || status=1
           exit "$status"
+
+      # combine's collection of the non-database tests, apart from the
+      # carriers' own: collecting there took 75 to 110 s after the last
+      # shard (#3334).
+      - name: Retain this job's baseline split
+        if: ${{ needs.decide.outputs.postgresql != 'false' && needs.decide.outputs.stewardship != 'false' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: stewardship-baseline-split-validate
+          path: ${{ runner.temp }}/baseline-split.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
 
       # Shards one and two normally run the complete non-database suite, which
       # includes the contract tests that read docs, workflows and deployment
@@ -1886,6 +1898,7 @@ jobs:
       # file in no part, with every shard green. combine would notice, but a
       # narrowed run skips it, so require equal splits whenever the shards
       # ran. An artifact that is not there is this script's to report.
+      # validate's split comes along, for combine.
       - name: Download the carriers' baseline splits
         if: ${{ steps.gate.outputs.intentional != 'true' }}
         uses: actions/download-artifact@v5
@@ -1935,7 +1948,7 @@ jobs:
           merge-multiple: true
       - name: Scoped line and branch coverage
         if: ${{ steps.gate.outputs.intentional != 'true' && inputs.jobs != 'affected' && needs.decide.outputs.database_selection != 'subset' }}
-        run: python -m parishkit.stewardship.quality_ci combine --count 29 --input "$RUNNER_TEMP/stewardship-shards" --report "$RUNNER_TEMP/stewardship-coverage.json" --map "$RUNNER_TEMP/stewardship-test-map.json"
+        run: python -m parishkit.stewardship.quality_ci combine --count 29 --input "$RUNNER_TEMP/stewardship-shards" --baseline-split "$RUNNER_TEMP/baseline-splits/stewardship-baseline-split-validate/baseline-split.json" --report "$RUNNER_TEMP/stewardship-coverage.json" --map "$RUNNER_TEMP/stewardship-test-map.json"
       - name: Retain combined coverage
         if: ${{ steps.gate.outputs.intentional != 'true' && inputs.jobs != 'affected' && needs.decide.outputs.database_selection != 'subset' }}
         uses: actions/upload-artifact@v4

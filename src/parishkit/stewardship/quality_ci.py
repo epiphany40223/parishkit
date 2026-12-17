@@ -19,7 +19,6 @@ import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, wait
-from functools import partial
 from pathlib import Path
 
 from coverage import Coverage, CoverageData
@@ -31,14 +30,12 @@ from . import quality_process
 from . import quality_template as template
 from .arguments import StewardshipArgumentParser
 from .quality import FLOOR, coverage_percentages, load_scope
-from .quality_pytest import STACK_DUMP_SIGNAL, baseline_receipt
-from .quality_select import SNAPSHOT_USE, TEMPLATE_USE, build_map
+from .quality_pytest import STACK_DUMP_SIGNAL
+from .quality_select import SNAPSHOT_USE, TEMPLATE_USE, build_map, file_contexts
 from .quality_sharding import (
     PARTITIONS_PER_JOB,
-    baseline_partition,
     carriers,
     job_count,
-    node_summary,
     partition,
     split_baseline,
     tree_digest,
@@ -289,21 +286,30 @@ def baseline_collection(root):
     return collection(root, BASELINE_TESTS, timeout=BASELINE_COLLECTION_SECONDS)
 
 
-def write_baseline_split(root, path):
-    """Collect the whole baseline once and write its part split to ``path``.
+def collect_baseline_split(root):
+    """Collect the whole baseline once and return its part split.
 
-    The new file ``path`` (outside the checkout) holds
     ``quality_sharding.split_baseline``'s document, bound to this tree's
-    digest, so each baseline part collects only its own files (#2789).
-    CI's validate job writes it for its own parts; a carrier not given
-    one, as in CI (#3334), writes its own. Return the number of tests split.
+    digest.
     """
-    path = outside(root, path)
     digest = tree_digest(root)
     nodes = baseline_collection(root)
     split = {"tree": digest, **split_baseline(nodes, BASELINE_PARTS)}
     if tree_digest(root) != digest:
         raise ValueError("Repository changed during the baseline split")
+    return split
+
+
+def write_baseline_split(root, path):
+    """Write ``collect_baseline_split``'s document to ``path``.
+
+    With the new file ``path`` (outside the checkout) each baseline part
+    collects only its own files (#2789). CI's validate job writes it for its
+    own parts and for ``combine``; a carrier not given one, as in CI
+    (#3334), writes its own. Return the number of tests split.
+    """
+    path = outside(root, path)
+    split = collect_baseline_split(root)
     with path.open("x", encoding="utf-8") as stream:
         json.dump(split, stream)
     return split["universe"]["count"]
@@ -1333,41 +1339,75 @@ def remap(root, recorded_root, filename):
     return str(result)
 
 
-def verify_baseline(directory, parts, digests, universe):
+def verify_baseline(directory, parts, digests, split):
     """Prove a carrier's baseline parts in ``directory`` ran their shares.
 
-    ``universe`` is combine's own collection of the unsplit baseline, and
-    ``digests`` the shard receipt's digests of the receipts of ``parts``, in
-    the same order. Each part's receipt must be exactly the one that
-    completing its share of ``universe`` produces: the same suite, and the
-    same tests selected and completed. Return the shares' tests, which
-    ``verify_baseline_split`` then requires to be disjoint and the whole suite.
+    ``split`` is ``combine``'s split of the whole baseline, from a collection
+    that no carrier made, and ``digests`` the shard receipt's digests of the
+    receipts of ``parts``, in the same order. Each part's receipt must be
+    exactly the one that completing its share of ``split`` produces: the same
+    suite, and the same tests selected and completed.
     """
     if len(digests) != len(parts):
         raise ValueError("CI baseline evidence digest mismatch")
-    whole = node_summary(universe)
-    shares = []
     for part, digest in zip(parts, digests, strict=True):
         path = baseline_evidence(directory, part)
         if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
             raise ValueError("CI baseline evidence digest mismatch")
-        expected = baseline_partition(universe, part, BASELINE_PARTS)
-        if json.loads(path.read_text()) != baseline_receipt(
-            part, BASELINE_PARTS, whole, expected, expected
-        ):
+        share = split["split"][part - 1]
+        share = {"count": share["count"], "sha256": share["sha256"]}
+        if json.loads(path.read_text()) != {
+            "part": part,
+            "parts": BASELINE_PARTS,
+            "universe": split["universe"],
+            "selected": share,
+            "completed": share,
+        }:
             raise ValueError("CI baseline part did not execute its complete share")
-        shares.extend(expected)
-    return shares
 
 
-def verify_baseline_split(shares, universe):
-    """Require the carriers' baseline shares to cover ``universe`` exactly once."""
-    if len(shares) != len(set(shares)) or sorted(shares) != universe:
+def verify_baseline_split(parts, split):
+    """Require the carriers' ``parts`` to cover ``split``'s suite exactly once.
+
+    Every part ran once; no test file is in two parts; and the parts hold as
+    many tests as the suite. Each part holds whole files of that suite, so
+    together they are all of it.
+    """
+    files = [name for share in split["split"] for name in share["files"]]
+    if (
+        sorted(parts) != list(range(1, BASELINE_PARTS + 1))
+        or len(split["split"]) != BASELINE_PARTS
+        or len(files) != len(set(files))
+        or sum(share["count"] for share in split["split"]) != split["universe"]["count"]
+    ):
         raise ValueError("CI baseline parts do not cover the suite exactly once")
 
 
-def combine(root, directory, report, count, test_map=None):
+def read_arcs(root, recorded_root, path, arcs):
+    """Add the arcs in one partition's coverage file ``path`` to ``arcs``.
+
+    ``arcs`` maps each measured checkout file to the set of arcs executed in
+    it, whichever tests did: the floors need no per-test contexts, which are
+    nearly all of the file (``quality_select.file_contexts`` reads them for
+    the test map). A measured file with no arc is kept, empty.
+    """
+    data = CoverageData(basename=str(path))
+    data.read()
+    if not data.has_arcs() or not data.measured_files():
+        raise ValueError("CI shard lacks branch coverage")
+    for filename in data.measured_files():
+        source = remap(root, recorded_root, filename)
+        arcs.setdefault(source, set()).update(data.arcs(filename))
+
+
+def combine(root, directory, report, count, test_map=None, split=None):
     """Require every exact partition before combining raw line/branch evidence.
+
+    The database tests are collected here, beside the reading of the coverage
+    files, and the partitions must together have run exactly those. The
+    baseline parts must match ``split``, the split file of a job that is no
+    carrier (CI's validate, #3334), made from this same tree; without one the
+    baseline is collected and split here too.
 
     Only complete, measured, unselected partitions combine, so an "affected"
     run's evidence can never pass. ``test_map``, when given, is a new file
@@ -1384,12 +1424,68 @@ def combine(root, directory, report, count, test_map=None):
     receipts = sorted(directory.glob("*/receipt.json"))
     if len(receipts) != count:
         raise ValueError("Missing or extra CI shard artifacts")
-    universe = database_collection(root)
-    baseline = baseline_collection(root)
+    if split is not None:
+        split = json.loads(check_baseline_split(root, split, digest).read_text())
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        universe = pool.submit(database_collection, root)
+        collected = split or pool.submit(collect_baseline_split, root)
+        arcs, evidence, attested, templates = read_partitions(
+            root, receipts, count, digest
+        )
+        universe = universe.result()
+        split = split or collected.result()
+    ran = []
+    for path, receipt in evidence:
+        expected = partition(universe, receipt["index"], count)
+        tests = json.loads((path / "tests.json").read_text())
+        if tests != {"universe": universe, "selected": expected, "completed": expected}:
+            raise ValueError("CI shard did not execute its complete test partition")
+        if parts := baseline_parts(receipt["index"], count):
+            verify_baseline(path, parts, receipt["baseline_sha256"], split)
+            ran += parts
+    if tree_digest(root) != digest:
+        raise ValueError("CI evidence is incomplete or source changed")
+    verify_baseline_split(ran, split)
     combined = Coverage(branch=True, source=[str(root / "src")], config_file=False)
     combined.set_option("run:data_file", str(report) + ".data")
-    seen = set()
-    shares = []
+    combined.get_data().add_arcs(arcs)
+    # add_arcs leaves out a measured file with no arc.
+    combined.get_data().touch_files(sorted(arcs))
+    combined.save()
+    # Reserve the output exclusively, just like the serial quality runner.
+    with report.open("x", encoding="utf-8"):
+        pass
+    combined.json_report(outfile=str(report))
+    lines, branches = coverage_percentages(root, scope, report)
+    if test_map is not None:
+        write_map(
+            root,
+            test_map,
+            universe,
+            count,
+            [(path, receipt["root"]) for path, receipt in evidence]
+            if attested
+            else None,
+            templates=templates,
+        )
+    print(f"All {len(universe):,} database tests accounted for across {count} shards")
+    print(
+        f"All {split['universe']['count']:,} baseline tests accounted for across "
+        f"{BASELINE_PARTS} parts"
+    )
+    print(f"Stewardship scope: lines {lines:.2f}%; branches {branches:.2f}%")
+    return 0 if lines >= FLOOR and branches >= FLOOR else 1
+
+
+def read_partitions(root, receipts, count, digest):
+    """Check every partition's receipt and artifacts, and read its arcs.
+
+    Needs no collection, so ``combine`` runs it beside its own. Return the
+    executed arcs by checkout file (``read_arcs``), each partition's
+    directory and receipt, and whether every partition's snapshot-use and
+    template-use records are attested.
+    """
+    arcs, evidence, seen = {}, [], set()
     # Whether every partition's snapshot-use record matches its receipt. The
     # record only feeds the optional test map, so a doubt drops the map
     # (affected runs then run the whole group), never the combined coverage.
@@ -1413,7 +1509,6 @@ def combine(root, directory, report, count, test_map=None):
             or receipt["tree"] != digest
         ):
             raise ValueError("Duplicate, stale or incompatible CI shard")
-        expected = partition(universe, index, count)
         data_path = path.parent / "coverage.data"
         tests_path = path.parent / "tests.json"
         if (
@@ -1434,59 +1529,23 @@ def combine(root, directory, report, count, test_map=None):
             and receipt.get("template_use_sha256")
             == hashlib.sha256(rendered.read_bytes()).hexdigest()
         )
-        tests = json.loads(tests_path.read_text())
-        if tests != {"universe": universe, "selected": expected, "completed": expected}:
-            raise ValueError("CI shard did not execute its complete test partition")
-        if parts:
-            shares += verify_baseline(
-                path.parent, parts, receipt["baseline_sha256"], baseline
-            )
-        data = CoverageData(basename=str(data_path))
-        data.read()
-        if not data.has_arcs() or not data.measured_files():
-            raise ValueError("CI shard lacks branch coverage")
-        # Validate before passing a callback into SQLite: callback exceptions
-        # otherwise lose their useful type behind a generic database error.
-        for filename in data.measured_files():
-            remap(root, receipt["root"], filename)
-        combined.get_data().update(data, map_path=partial(remap, root, receipt["root"]))
+        read_arcs(root, receipt["root"], data_path, arcs)
+        evidence.append((path.parent, receipt))
         seen.add(index)
-    if seen != set(range(1, count + 1)) or tree_digest(root) != digest:
+    if seen != set(range(1, count + 1)):
         raise ValueError("CI evidence is incomplete or source changed")
-    verify_baseline_split(shares, baseline)
-    combined.save()
-    # Reserve the output exclusively, just like the serial quality runner.
-    with report.open("x", encoding="utf-8"):
-        pass
-    combined.json_report(outfile=str(report))
-    lines, branches = coverage_percentages(root, scope, report)
-    if test_map is not None:
-        write_map(
-            root,
-            test_map,
-            combined.get_data(),
-            universe,
-            count,
-            [path.parent for path in receipts] if attested else None,
-            templates=templates,
-        )
-    print(f"All {len(universe):,} database tests accounted for across {count} shards")
-    print(
-        f"All {len(baseline):,} baseline tests accounted for across "
-        f"{BASELINE_PARTS} parts"
-    )
-    print(f"Stewardship scope: lines {lines:.2f}%; branches {branches:.2f}%")
-    return 0 if lines >= FLOOR and branches >= FLOOR else 1
+    return arcs, evidence, attested, templates
 
 
-def write_map(root, path, data, universe, count, partitions, *, templates=False):
+def write_map(root, path, universe, count, partitions, *, templates=False):
     """Write the database test map; a failure is logged, never fatal.
 
     The map only lets later "affected" runs skip tests, so it must never
     change a full run's (or release evidence's) outcome. Without a map,
     affected runs fall back to the whole database group, as they do when a
     partition directory's snapshot-use record (#2742) cannot be trusted:
-    ``partitions`` is None when one is missing or differs from its receipt.
+    ``partitions``, each partition's directory and the checkout its coverage
+    was recorded in, is None when one is missing or differs from its receipt.
     ``templates`` says every partition's template-use record (#2844) is
     attested; without it the map leaves out only its templates section.
     """
@@ -1500,8 +1559,19 @@ def write_map(root, path, data, universe, count, partitions, *, templates=False)
                 "running the whole group",
                 file=sys.stderr,
             )
+        executed = {}
+        for directory, recorded_root in partitions:
+            contexts = file_contexts(directory / "coverage.data")
+            for filename, names in contexts.items():
+                source = remap(root, recorded_root, filename)
+                executed.setdefault(source, set()).update(names)
         document = build_map(
-            data, root, universe, count, partitions, templates=templates
+            executed,
+            root,
+            universe,
+            count,
+            [directory for directory, _ in partitions],
+            templates=templates,
         )
         with outside(root, path).open("x", encoding="utf-8") as stream:
             json.dump(document, stream)
@@ -1625,10 +1695,18 @@ def main(argv=None):
             or args.basetemp
             or args.no_coverage
             or args.select
-            or args.baseline_split
         ):
-            parser.usage_error("combine requires --input/--report (and --map) only")
-        return combine(root, args.input, args.report, args.count, args.map)
+            parser.usage_error(
+                "combine requires --input/--report (and --map, --baseline-split) only"
+            )
+        return combine(
+            root,
+            args.input,
+            args.report,
+            args.count,
+            args.map,
+            split=args.baseline_split,
+        )
     except (
         OSError,
         ValueError,

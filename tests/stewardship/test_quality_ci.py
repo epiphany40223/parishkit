@@ -521,6 +521,130 @@ def test_incomplete_baseline_evidence_fails(repository, tmp_path, monkeypatch, p
         ci.combine(repository, directory, tmp_path / "combined.json", 2)
 
 
+def test_combine_checks_the_parts_against_a_given_split(
+    repository, tmp_path, monkeypatch, capsys
+):
+    """CI gives combine validate's split (#3334): it then collects no
+    baseline itself, and still refuses parts that ran another suite, and a
+    split of another tree."""
+    directory = artifacts(repository, tmp_path, monkeypatch, count=3)
+    split = tmp_path / "split.json"
+    ci.write_baseline_split(repository, split)
+    monkeypatch.setattr(
+        ci, "baseline_collection", Mock(side_effect=AssertionError("collected"))
+    )
+
+    def combine(split, name):
+        """Run the command as the workflow does."""
+        return ci.main(
+            [
+                *("combine", "--root", str(repository), "--count", "3"),
+                *("--input", str(directory), "--baseline-split", str(split)),
+                *("--report", str(tmp_path / name)),
+            ]
+        )
+
+    assert combine(split, "good.json") == 0
+    assert "All 30 baseline tests accounted for" in capsys.readouterr().out
+    document = json.loads(split.read_text())
+    # One more test in the suite, which no carrier saw.
+    other = split_baseline(
+        [*BASELINE, "tests/test_b0.py::test_unrun"], ci.BASELINE_PARTS
+    )
+    for name, changed in (
+        ("unrun", other),
+        ("tree", {"tree": "0" * 64}),
+        ("parts", {"parts": ci.BASELINE_PARTS + 1}),
+    ):
+        bad = tmp_path / f"split-{name}.json"
+        bad.write_text(json.dumps({**document, **changed}))
+        assert combine(bad, f"{name}.json") == 2
+        assert not (tmp_path / f"{name}.json").exists()
+    assert combine(tmp_path / "absent.json", "absent.json") == 2
+
+
+@pytest.mark.parametrize("problem", [None, "part", "repeated", "file", "count"])
+def test_the_baseline_parts_must_cover_the_split_exactly_once(problem):
+    """Every part once, no file in two parts, and as many tests as the
+    suite: anything else is not the whole baseline."""
+    split = split_baseline(BASELINE, ci.BASELINE_PARTS)
+    parts = [1, 3, 5, 2, 4, 6]
+    if problem == "part":
+        parts.remove(4)
+    elif problem == "repeated":
+        parts.append(4)
+    elif problem == "file":
+        split["split"][0]["files"].append(split["split"][1]["files"][0])
+    elif problem == "count":
+        split["universe"]["count"] += 1
+    if problem is None:
+        ci.verify_baseline_split(parts, split)
+        return
+    with pytest.raises(ValueError, match="exactly once"):
+        ci.verify_baseline_split(parts, split)
+
+
+@pytest.mark.parametrize(
+    "code,says",
+    [
+        # Branches 4 of 6, lines 47 of 50.
+        (
+            "a = 1\n" * 40 + "def f(x):\n    if x:\n        x = 2\n    return x\n",
+            "lines 94.00%; branches 66.67%",
+        ),
+        # Lines 7 of 47, every branch.
+        ("def f(x):\n" + "    x = 1\n" * 40, "lines 14.89%; branches 100.00%"),
+    ],
+)
+def test_either_coverage_floor_fails_the_gate(
+    repository, tmp_path, monkeypatch, capsys, code, says
+):
+    """Complete evidence below one floor fails, whichever floor it is."""
+    (repository / "src/parishkit/stewardship/cold.py").write_text(code)
+    directory = artifacts(repository, tmp_path, monkeypatch)
+    assert ci.combine(repository, directory, tmp_path / "combined.json", 2) == 1
+    assert says in capsys.readouterr().out
+
+
+def test_the_combined_report_is_coverages_own(repository, tmp_path, monkeypatch):
+    """combine reads only each file's arcs, without their tests (#3334); its
+    report equals the one of coverage's own merge of the same files, a
+    measured file with no arc and one that no shard measured included."""
+    (repository / "src/parishkit/empty.py").write_text("")
+    (repository / "src/parishkit/unmeasured.py").write_text("def f():\n    pass\n")
+    nodes = [f"tests/stewardship/database/test_a.py::test_{n}" for n in range(20)]
+    directory = artifacts(repository, tmp_path, monkeypatch, nodes=nodes, contexts=True)
+    for index, name in ((1, "empty"), (2, "shared")):
+        path = directory / str(index) / "coverage.data"
+        data = CoverageData(basename=str(path))
+        data.read()
+        data.purge_files([str(repository / "src/parishkit/unmeasured.py")])
+        data.touch_files([str(repository / f"src/parishkit/{name}.py")])
+        receipt = json.loads((directory / str(index) / "receipt.json").read_text())
+        receipt["data_sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+        (directory / str(index) / "receipt.json").write_text(json.dumps(receipt))
+    ci.combine(repository, directory, tmp_path / "combined.json", 2)
+    merged = Coverage(
+        data_file=str(tmp_path / "merged.data"),
+        branch=True,
+        source=[str(repository / "src")],
+        config_file=False,
+    )
+    for index in (1, 2):
+        data = CoverageData(basename=str(directory / str(index) / "coverage.data"))
+        data.read()
+        merged.get_data().update(data)
+    merged.save()
+    merged.json_report(outfile=str(tmp_path / "merged.json"))
+    ours, coverages = (
+        json.loads((tmp_path / name).read_text())
+        for name in ("combined.json", "merged.json")
+    )
+    assert ours["meta"].pop("timestamp") and coverages["meta"].pop("timestamp")
+    assert ours == coverages
+    assert len(ours["files"]) == 4
+
+
 @pytest.mark.parametrize("problem", ["missing", "moved", "short"])
 def test_two_carriers_must_together_run_every_part(
     repository, tmp_path, monkeypatch, problem
@@ -3113,16 +3237,15 @@ def test_actual_plugin_baseline_parts(tmp_path, monkeypatch, body):
             assert receipt["selected"]["count"] == expected[part - 1]["count"]
     if body != "pass":
         return
-    universe = ci.baseline_collection(root)
-    assert len(universe) == 39
+    independent = ci.collect_baseline_split(root)
+    assert independent["universe"]["count"] == 39
     parts = list(range(1, ci.BASELINE_PARTS + 1))
     digests = baseline_digests(directory)
-    ci.verify_baseline_split(
-        ci.verify_baseline(directory, parts, digests, universe), universe
-    )
-    with pytest.raises(ValueError, match="exactly once|complete share"):
-        shares = ci.verify_baseline(directory, parts, digests, universe[1:])
-        ci.verify_baseline_split(shares, universe[1:])
+    ci.verify_baseline(directory, parts, digests, independent)
+    ci.verify_baseline_split(parts, independent)
+    fewer = split_baseline(ci.baseline_collection(root)[1:], ci.BASELINE_PARTS)
+    with pytest.raises(ValueError, match="complete share"):
+        ci.verify_baseline(directory, parts, digests, fewer)
 
 
 @pytest.mark.parametrize(

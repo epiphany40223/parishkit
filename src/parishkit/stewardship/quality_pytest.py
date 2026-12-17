@@ -634,9 +634,9 @@ def baseline_receipt(part, parts, universe, selected, completed):
     It holds each set's ``node_summary`` (count and digest) rather than node
     IDs, which can be megabytes long. ``universe`` is already the whole
     suite's summary, since a part collects only its own files (#2789).
-    ``quality_ci.combine`` builds the same receipt for every part from its
-    own collection of the unsplit suite and requires each to match, so the
-    parts together ran every test once.
+    ``quality_ci.combine`` builds the same receipt for every part from a
+    split that no carrier made (``quality_ci.verify_baseline``) and requires
+    each to match, so the parts together ran every test once.
     """
     return {
         "part": part,
