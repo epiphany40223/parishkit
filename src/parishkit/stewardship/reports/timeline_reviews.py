@@ -117,7 +117,7 @@ SHARE_SHORTS = "share_shorts"
 # (``seed_decision``, ``seed_set``, ``seed_value``; NULL when nothing was
 # carried): the predecessor is the change it superseded, the answers are
 # compared as the review pages compare them
-# (``stewardship_response_comparison_v1``), and an approval over an active
+# (``stewardship_refresh_value_key_v1``), and an approval over an active
 # accepted ParishSoft base (``accepted_base.active_bases``) is not carried.
 # Only a response by the rule before the reviewed form carries anything: a
 # reviewed-form response (``reviewed_view``) never carries a decision, so
@@ -159,9 +159,9 @@ WITH subs AS (
         pp.id AS carried_from,
         CASE WHEN p.handling='manual' AND p.baseline_available
                 AND p.entity_kind IN ('family','member')
-            THEN stewardship_response_comparison_v1(p.field, p.baseline_value)
+            THEN stewardship_refresh_value_key_v1(p.field, p.baseline_value)
                 IS NOT DISTINCT FROM
-                stewardship_response_comparison_v1(p.field, p.submitted_value)
+                stewardship_refresh_value_key_v1(p.field, p.submitted_value)
             ELSE false END AS returned,
         -- A change that took a report about a Member back (#3292), as
         -- ``taken_back.says_no_report`` reads it: every line names it so.
@@ -173,9 +173,9 @@ WITH subs AS (
     FROM subs JOIN stewardship_proposed_change p ON p.submission_id=subs.id
     LEFT JOIN stewardship_proposed_change pp ON pp.superseded_by_id=p.id
         AND NOT subs.reviewed_view
-        AND stewardship_response_comparison_v1(pp.field, pp.submitted_value)
+        AND stewardship_refresh_value_key_v1(pp.field, pp.submitted_value)
             IS NOT DISTINCT FROM
-            stewardship_response_comparison_v1(p.field, p.submitted_value)
+            stewardship_refresh_value_key_v1(p.field, p.submitted_value)
 ), h AS (
     SELECT 'census_review' AS stream, p.id::text AS item, v.expected_version AS step,
         v.created_at AS at, v.actor_id, p.submission_id, p.entity_kind,

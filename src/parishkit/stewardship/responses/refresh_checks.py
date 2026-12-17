@@ -30,7 +30,7 @@ checks"):
   moves it to Conflict, To review again, in the same promotion (#1749).
 
 The comparison is ``pipeline.refresh_outcome`` with each stream's canonical
-comparison: the census compare rules (``comparison.canonical_value``, with a
+comparison: the census compare rules (``comparison.value_key``, with a
 removed value's blank and null as one, #3293) and a Member's roster state
 for the Ministry carried forward, as of the later of the refresh date and the
 campaign's commitment period start (``roster_date``, #2293). A check is written
@@ -69,7 +69,7 @@ from parishkit.stewardship.workflows.models import (
 
 from .baselines import _pin_admission
 from .census import FAMILY_FIELDS
-from .comparison import ValueKind, canonical_value
+from .comparison import ValueKind, value_key
 from .home_address import address_key, mailing_answers, mailing_primary
 from .inputs import (
     MEMBER_FIELDS,
@@ -234,26 +234,6 @@ def check_states(*, proposals=(), requests=(), marks=None, versions=None):
     return summaries(checks, start, ticked)
 
 
-# The kinds whose removed value is stored as an empty text (a Member's required
-# fields among them are never empty).
-REMOVABLE_KINDS = frozenset(
-    {ValueKind.TEXT, ValueKind.ENUM, ValueKind.EMAIL, ValueKind.PHONE}
-)
-
-
-def _value_key(kind, value):
-    """The census comparison key of ``value``, with a blank as no value (#3293).
-
-    A Family that removes a value leaves an empty text, and ParishSoft then
-    gives null or a blank: one value here. Migration 0249's
-    ``stewardship_refresh_value_key_v1`` is the SQL twin.
-    """
-    key = canonical_value(kind, value)
-    if kind in REMOVABLE_KINDS and key == canonical_value(kind, ""):
-        return None
-    return key
-
-
 def _census_same(kind):
     """The census comparison of two ``KnownValue``s of one field kind."""
 
@@ -261,7 +241,7 @@ def _census_same(kind):
         """Equal when both are unavailable, or both read with one key."""
         if left.available != right.available:
             return False
-        return not left.available or _value_key(kind, left.value) == _value_key(
+        return not left.available or value_key(kind, left.value) == value_key(
             kind, right.value
         )
 

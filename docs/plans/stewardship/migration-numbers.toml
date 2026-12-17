@@ -236,3 +236,9 @@ number = 251
 issue = 3307
 branch = "pr/submit-keeps-the-rest"
 status = "reserved"
+
+[[reservation]]
+number = 252
+issue = 3327
+branch = "pr/cleared-value-no-conflict"
+status = "reserved"

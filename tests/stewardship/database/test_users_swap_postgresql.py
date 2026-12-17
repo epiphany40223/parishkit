@@ -749,7 +749,9 @@ def test_the_swap_check_refuses_each_old_definition(tmp_path, name):
 # 0251 (#3307) creates the reading of a request set aside with its ignored New
 # Member (``SET_ASIDE_READS``) and replaces 0250's lists and the two guards of a
 # follow-up decision, which 0235's rerun brings back older: handled the same way,
-# last of all.
+# after 0250.
+# 0252 (#3327) creates nothing and replaces 0250's completeness check and census
+# guard: it runs again whole, last of all.
 SUBMIT_FAILURE_READS = ("public.stewardship_current_submit_failures_v1(integer)",)
 HOUSEHOLD_ORDER = ("public.stewardship_household_order_v1(jsonb,bigint)",)
 HOME_ADDRESS_READS = ("public.stewardship_response_source_address_v1(jsonb)",)
@@ -3224,8 +3226,9 @@ def swap_pending():
             # widens the event check, safe context and log writer, 0249
             # (#3293, #3295), which replaces 0235's refresh check guard, 0245's
             # census guard and 0244's reading, 0250 (#3307), which replaces
-            # what ``before_ministry_submit_rule`` put back, and 0251 (#3307)
-            # last, which replaces 0250's lists and 0235's follow-up guards.
+            # what ``before_ministry_submit_rule`` put back, 0251 (#3307),
+            # which replaces 0250's lists and 0235's follow-up guards, and
+            # 0252 (#3327) last, which replaces 0250's two census checks.
             for function in (
                 *SCOPED_STREAM_READS,
                 *SCOPED_PLEDGE_EDITS,
@@ -3250,6 +3253,7 @@ def swap_pending():
                 ("stewardship_responses", "0042_census_check_and_undo"),
                 ("stewardship_responses", "0043_ministry_submit_rule"),
                 ("stewardship_responses", "0044_ignored_member_requests"),
+                ("stewardship_responses", "0045_removed_value_conflict"),
             ):
                 module = sys.modules[loader.disk_migrations[key].__module__]
                 cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))

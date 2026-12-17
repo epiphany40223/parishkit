@@ -309,8 +309,8 @@ def test_the_answer_is_a_change_to_review_and_the_entry_is_never_confirmed(
 
 def test_a_member_field_that_had_no_value(response_service):
     """A blank is stored as null where ParishSoft has no value and as an empty
-    text where it has one. So the same blank sent again after the refresh is an
-    ordinary removal To review, in place of the first: never lost."""
+    text where it has one. They are one value (#3327), so the same blank sent
+    again after the refresh keeps the change, as any answer left as drawn."""
     case = Case(response_service, "prefix", None, "Dr.", "Rev.")
     begin(response_service, case)
     first = case.answer("Dr.")
@@ -321,18 +321,15 @@ def test_a_member_field_that_had_no_value(response_service):
     assert len(case.changes()) == 2
     case.refresh("Dr.")
     assert checks(proposal=first) == []
-    assert noted(case.row(back), case)
-    case.leave()
-    removal = case.changes()[-1]
-    assert fresh(back).superseded_by_id == removal.pk
-    row = case.row(removal)
-    assert (row["stage"], row["baseline"], row["family_answer"]) == (
-        Stage.TO_REVIEW,
-        "Dr.",
-        "",
-    )
-    case.leave()
-    assert len(case.changes()) == 3
+    drawn = case.leave()
+    assert (drawn["value"], drawn["changed"], drawn["conflict"]) == ("", True, False)
+    assert [row.pk for row in case.changes()] == [first.pk, back.pk]
+    assert fresh(back).execution == "pending"
+    row = case.row(back)
+    assert row["stage"] == Stage.TO_REVIEW and noted(row, case)
+    case.enter(back)
+    case.refresh(None)
+    assert checks(proposal=back) == ["confirmed"]
 
 
 @pytest.mark.parametrize("name", ONE_EACH)

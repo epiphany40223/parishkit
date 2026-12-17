@@ -6,12 +6,12 @@ from parishkit.stewardship.campaigns.work_locks import require_work_order
 from parishkit.stewardship.source.pins import pin_snapshot, release_snapshot_pin
 from parishkit.stewardship.source.snapshot_models import SourceSnapshotPin
 from parishkit.stewardship.storage import StorageInvariantError
-from parishkit.stewardship.workflows.models import MinistryRequest
+from parishkit.stewardship.workflows.models import MinistryRequest, RefreshCheck
 
 from .accepted_base import with_accepted_base
 from .baselines import _pin_admission
 from .census import FAMILY_FIELDS
-from .comparison import canonical_value
+from .comparison import canonical_value, value_key
 from .diagnostics import record_unusable_source
 from .home_address import counted_value, mailing_answers
 from .inputs import (
@@ -129,6 +129,40 @@ def _household_value(field, row, corpus, addresses):
     return current if current.available else None
 
 
+def _blank_conflict(row, kind):
+    """Whether ``row`` is a Conflict only because a blank was read as a value.
+
+    Before #3327 a removed value stored as a blank and ParishSoft's null were
+    two values. Such a change is compared again although ParishSoft's value is
+    the same, and so leaves Conflict at the next refresh. No other Conflict is:
+    it waits for another value. That includes one a refresh check made because
+    ParishSoft no longer holds an update (``_undone_update``).
+    """
+    if row.execution != "conflict" or not row.current_available:
+        return False
+    carried = row.admin_value if row.admin_value_set else row.submitted_value
+    known = [carried, *([row.baseline_value] if row.baseline_available else [])]
+    stored = row.current_value
+    return any(
+        value_key(kind, value) == value_key(kind, stored)
+        and canonical_value(kind, value) != canonical_value(kind, stored)
+        for value in known
+    ) and not _undone_update(row)
+
+
+def _undone_update(row):
+    """Whether a refresh check put ``row`` in the Conflict it is in now (#1749).
+
+    Its check and the change name the same refresh: the check's move stored that
+    refresh's value, and the change names another one only once ParishSoft's
+    value is another. A check is never rewritten, and compaction keeps both
+    names. One read by a unique index, and only for a Conflict over no value.
+    """
+    return RefreshCheck.objects.filter(
+        snapshot_id=row.current_source_id, proposal_id=row.pk, outcome="conflict"
+    ).exists()
+
+
 def _proposal_updates(corpus, campaign_id, *, snapshot=None, record=True):
     """Yield ``(row, current, execution, decision)`` for each proposal changed.
 
@@ -236,18 +270,15 @@ def _proposal_updates(corpus, campaign_id, *, snapshot=None, record=True):
                 if record:
                     record_unusable_source(error)
         old_key = (
-            canonical_value(field.kind, row.current_value)
-            if row.current_available
-            else None
+            value_key(field.kind, row.current_value) if row.current_available else None
         )
-        new_key = (
-            canonical_value(field.kind, current.value) if current.available else None
-        )
+        new_key = value_key(field.kind, current.value) if current.available else None
         if (
             not unusable
             # A formerly unusable value may become genuinely unavailable.
             # Re-run the merge to clear that block even though both carry null.
             and not (not row.current_available and row.execution == "conflict")
+            and not _blank_conflict(row, field.kind)
             and (row.current_available, old_key)
             == (
                 current.available,

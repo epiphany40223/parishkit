@@ -441,7 +441,8 @@ def on_the_hub(home):
 
 def check_open(home):
     """At most one open change for each field, and it is the newest. The Family
-    hub lists each."""
+    hub lists each. One whose answer ParishSoft holds, or that it has no value
+    for as the Family asked, is no Conflict (#3327)."""
     shown = on_the_hub(home) if open_changes() else {}
     for identity, rows in open_changes().items():
         assert len(rows) == 1, identity
@@ -449,6 +450,11 @@ def check_open(home):
         newest = [row for row in changes if row.entity_key == identity[1]][-1]
         assert rows[0].pk == newest.pk, identity
         assert str(newest.pk) in shown, identity
+        if newest.execution == "conflict" and newest.field == FIELD:
+            carried = (
+                newest.admin_value if newest.admin_value_set else newest.submitted_value
+            )
+            assert (carried or "") != (newest.current_value or ""), identity
 
 
 def check_answer(home, answer, older):
@@ -459,24 +465,27 @@ def check_answer(home, answer, older):
     Staff to decide ("One open change for each field")."""
     rows = home.changes(FIELD)
     newest = rows[-1] if rows else None
-    says = newest and {newest.submitted_value, newest.admin_value}
+    # A removed value is a blank or null.
+    says = newest and {newest.submitted_value or "", newest.admin_value}
     if newest and newest.execution in {"pending", "conflict"}:
         left = older and (newest.pk, newest.version) == (older.pk, older.version)
         assert left or newest.decision == "ignored" or answer in says
-    if answer != home.values[SOURCE]:
+    if answer != (home.values[SOURCE] or ""):
         assert newest.execution not in {"cancelled", "superseded"}
         assert answer in says
 
 
 @pytest.mark.usefixtures("earlier_submits")
+@pytest.mark.parametrize("cleared", [False, True], ids=["values", "cleared"])
 @pytest.mark.parametrize("seed", SEEDS)
-def test_any_order_of_steps_leaves_one_open_change(response_service, seed):
+def test_any_order_of_steps_leaves_one_open_change(response_service, seed, cleared):
     """Answers, marks, undos, a move or a death, taking it back and refreshes, in
-    any order, also while a form is open. Every submit is accepted.
+    any order, also while a form is open. Every submit is accepted. ``cleared``
+    walks also remove the value, which ParishSoft then has as a blank or null.
     ``PARISHKIT_UNDO_WALKS`` runs more of them."""
     chance = random.Random(seed)
     home, steps = begin(response_service, live=bool(seed % 2)), []
-    values = ["Dr.", "Prof.", HELD]
+    values = ["Dr.", "" if cleared else "Prof.", HELD]
     try:
         for _ in range(STEPS):
             # Staff and the Family mostly take turns, so that a mark follows an
@@ -484,10 +493,9 @@ def test_any_order_of_steps_leaves_one_open_change(response_service, seed):
             weights = (8, 2, 1) if steps and steps[-1][0] == "staff" else (2, 8, 1)
             move = chance.choices(("family", "staff", "refresh"), weights)[0]
             if move == "refresh":
-                home.refresh(
-                    status=chance.choice(["Active"] * 7 + ["Inactive"]),
-                    values={SOURCE: chance.choice(values)},
-                )
+                status = chance.choice(["Active"] * 7 + ["Inactive"])
+                read = chance.choice(values) or chance.choice(["", None])
+                home.refresh(status=status, values={SOURCE: read})
                 steps.append(("refresh", home.status, home.values[SOURCE]))
             elif move == "staff":
                 if choices := staff_steps(home):

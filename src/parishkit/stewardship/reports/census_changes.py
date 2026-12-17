@@ -53,7 +53,7 @@ from parishkit.stewardship.responses.census_review import (
 from parishkit.stewardship.responses.comparison import (
     ADDRESS_COMPONENTS,
     ValueKind,
-    canonical_value,
+    value_key,
 )
 from parishkit.stewardship.responses.effective import ORDINARY_KINDS
 from parishkit.stewardship.responses.home_address import holds_answer
@@ -321,9 +321,9 @@ SELECT p.id::text, p.entity_kind, p.entity_key, p.field,
             AND base.accepted_base AND base.accepted_source_id=pr.current_source_id
         WHERE pr.superseded_by_id=p.id AND pr.decision='approved'
           -- The same answer again: a different one is a new request.
-          AND stewardship_response_comparison_v1(p.field,pr.submitted_value)
+          AND stewardship_refresh_value_key_v1(p.field,pr.submitted_value)
               IS NOT DISTINCT FROM
-              stewardship_response_comparison_v1(p.field,p.submitted_value)
+              stewardship_refresh_value_key_v1(p.field,p.submitted_value)
           AND NOT EXISTS (SELECT 1 FROM stewardship_proposal_review later
               WHERE later.proposal_id=pr.id
                 AND later.expected_version>base.expected_version
@@ -399,9 +399,9 @@ LEFT JOIN LATERAL (
     SELECT t.* FROM (
         SELECT p.field WHERE CASE WHEN p.handling='manual'
                 AND p.baseline_available AND p.entity_kind IN ('family','member')
-            THEN stewardship_response_comparison_v1(p.field,p.baseline_value)
+            THEN stewardship_refresh_value_key_v1(p.field,p.baseline_value)
                 IS NOT DISTINCT FROM
-                stewardship_response_comparison_v1(p.field,p.submitted_value)
+                stewardship_refresh_value_key_v1(p.field,p.submitted_value)
             ELSE false END
         OFFSET 0) asked
     CROSS JOIN LATERAL stewardship_census_entry_taken_back_v1(
@@ -1150,7 +1150,7 @@ def _holds(row, answer):
     if row["field"] == "home_address":
         baseline = KnownValue(row["baseline_available"], row["baseline_value"])
         return holds_answer(row["current_value"], baseline, answer)
-    return canonical_value(kind, row["current_value"]) == canonical_value(kind, answer)
+    return value_key(kind, row["current_value"]) == value_key(kind, answer)
 
 
 def now_matches(row):

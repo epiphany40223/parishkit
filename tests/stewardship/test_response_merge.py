@@ -37,6 +37,13 @@ from parishkit.stewardship.responses.merge import (
         (None, "family", None, None, "family_changed", "family", True, False),
         ("old", None, None, None, "upstream_caught_up", None, False, False),
         ("old", None, "other", None, "conflict", None, True, True),
+        # A removed value is a blank or a null (#3327).
+        ("old", "", None, None, "upstream_caught_up", None, False, False),
+        ("old", "", " ", None, "upstream_caught_up", " ", False, False),
+        ("old", "", "other", None, "conflict", "", True, True),
+        ("", "family", None, None, "family_changed", "family", True, False),
+        (None, "family", "", None, "family_changed", "family", True, False),
+        (None, "", "other", None, "source_changed", "other", False, False),
     ],
 )
 def test_three_way_branch(

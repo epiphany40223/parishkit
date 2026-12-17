@@ -18,7 +18,7 @@ reading, used in the same way ("Reports taken back after they were entered").
 
 from django.db import connection
 
-from .comparison import canonical_value
+from .comparison import value_key
 from .member_requests import TERMINAL_NAMES
 
 # The reports, by entity and field, with the value that says there is none.
@@ -69,9 +69,9 @@ def still_taken_back(row, answers):
 
 def answered_as_parishsoft(field, answer):
     """Whether ``answer`` is the value ParishSoft is known to have for ``field``."""
-    return field.source.available and canonical_value(
-        field.kind, answer
-    ) == canonical_value(field.kind, field.source.value)
+    return field.source.available and value_key(field.kind, answer) == value_key(
+        field.kind, field.source.value
+    )
 
 
 def entries_taken_back(submission, answers):

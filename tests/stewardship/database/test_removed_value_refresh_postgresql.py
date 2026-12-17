@@ -19,7 +19,11 @@ from django.db import DatabaseError, connection, transaction
 
 from parishkit.stewardship.pipeline import Stage
 from parishkit.stewardship.responses import refresh_checks
-from parishkit.stewardship.responses.comparison import canonical_value, phone_record
+from parishkit.stewardship.responses.comparison import (
+    canonical_value,
+    phone_record,
+    value_key,
+)
 
 from .earlier_guards import definition_before
 from .response_builders import ministry_source
@@ -157,7 +161,7 @@ def test_a_change_already_called_wrong_is_confirmed_by_the_next_refresh(
         cursor.execute(definition_before("0249", GUARD))
     try:
         with monkeypatch.context() as before:
-            before.setattr(refresh_checks, "_value_key", canonical_value)
+            before.setattr(refresh_checks, "value_key", canonical_value)
             case.refresh(None)
     finally:
         with connection.cursor() as cursor:
@@ -169,7 +173,7 @@ def test_a_change_already_called_wrong_is_confirmed_by_the_next_refresh(
 
 
 def test_the_two_readings_of_a_value_agree(db):
-    """``_value_key`` and its SQL twin call the same pairs of values one."""
+    """``value_key`` and its SQL twin call the same pairs of values one."""
     texts = [None, "", "  ", "Dr.", " dr. ", "DR."]
     phones = [None, "", *map(phone_record, (" ", "502-555-0101", "+1 5025550101"))]
     for name, definition in refresh_checks.DEFINITIONS.items():
@@ -187,7 +191,7 @@ def test_the_two_readings_of_a_value_agree(db):
                 [name, [json.dumps(value) for value in values]],
             )
             stored = [key for (key,) in cursor.fetchall()]
-        keys = [refresh_checks._value_key(definition.kind, value) for value in values]
+        keys = [value_key(definition.kind, value) for value in values]
         for left in range(len(values)):
             for right in range(len(values)):
                 pair = (name, values[left], values[right])

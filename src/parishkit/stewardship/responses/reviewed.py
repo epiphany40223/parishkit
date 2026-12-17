@@ -36,7 +36,7 @@ from parishkit.stewardship.pipeline import (
 )
 
 from .census import FAMILY_FIELDS
-from .comparison import ValueKind, canonical_value
+from .comparison import ValueKind, value_key
 from .effective import CLOSED_EXECUTIONS, effective_household
 from .home_address import counted_value, mailing_answers
 from .member_census import MEMBER_FIELDS
@@ -95,7 +95,7 @@ def entries_of(shown_items, stream):
 
 def same(kind, left, right):
     """Whether two census values are the same by the field's canonical comparison."""
-    return canonical_value(kind, left) == canonical_value(kind, right)
+    return value_key(kind, left) == value_key(kind, right)
 
 
 def census_answer(answers, entity, key, field):
