@@ -182,6 +182,9 @@ decision. Its row says Family unticked or Family chose to continue, with the
 date, for you to decide. So does a request already Entered by hand that the
 Family undid.
 
+If the Family took a New Member off altogether, a request of theirs already
+Entered by hand says Family removed this New Member.
+
 To send an added request back to To review, choose its filled **Accept**
 again. To drop it, choose **Ignore**, which you can undo like any decision.
 

@@ -717,7 +717,9 @@ person:
    as a New Member Staff had ignored or entered.
 6. **Person taken off:** removing a New Member the form showed withdraws all their
    open and accepted requests, also when Staff have entered the person since
-   ([#3310](https://github.com/epiphany40223/parishkit/issues/3310)). A
+   ([#3310](https://github.com/epiphany40223/parishkit/issues/3310)). One
+   Entered in ParishSoft stays, and its row says "Family removed this New Member",
+   with the date. A
    Member said to have moved or died loses only open ones.
 
 An open or accepted request counts until somebody closes it: the Family by these

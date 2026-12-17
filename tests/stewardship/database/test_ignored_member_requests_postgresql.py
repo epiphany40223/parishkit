@@ -451,6 +451,21 @@ def test_the_pages(response_service, google):
     assert not MinistryWorkflowRevision.objects.exists()
 
 
+def test_an_entered_request_of_somebody_the_family_removed(response_service):
+    """Staff entered the person and one request; the Family then removes them on a
+    form it had open. The entered request stays and says so (#3310)."""
+    home = Home(response_service)
+    key = home.add(9, 11)
+    form = home.open()
+    home.decide_request(home.request(key, 9), "accept")
+    home.decide_request(home.request(key, 9), "entered_by_hand")
+    home.decide_person(key, "enter")
+    home.send(form, removed(key))
+    assert home.states(key) == [(9, "resolved"), (11, "cancelled")]
+    (line,) = home.words(key, "entered_by_hand")
+    assert "Family removed this New Member" in line and "unticked" not in line
+
+
 # --- The migration's own check ------------------------------------------------
 
 REPLACED = (
