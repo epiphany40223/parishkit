@@ -118,7 +118,8 @@ test), as the
 [post-launch schema policy](../specs/stewardship/operations/spec.md#post-launch-schema-policy)
 requires. It needs `git` with the release tags reachable from the checkout:
 the nearest `stewardship-v*` tag before the tested commit, or an older `v*`
-one.
+one, leaving out releases that were never published (`UNPUBLISHED_TAGS` in
+`tools/release_tags.py`, whose every entry must be a tag in the checkout).
 
 ## Isolated parallel local coverage
 

@@ -116,7 +116,8 @@ PARISHKIT_CONTAINER_TESTS=1: elsewhere it refuses (#2839).
 
 release-order (#1834) checks the EARLIER_RELEASE_REQUIRED table against the
 remote's previous release tag: it prints each refusal on stderr and exits 1
-when the commit must not be released yet, and exits 0 silently otherwise.
+when the commit must not be released yet, and exits 0 otherwise. It also
+names the release it compares with, so that one nobody published shows.
 release.sh asks before it merges; release.yml asks again once the tag
 exists, and names that tag with --releasing so it is not its own
 predecessor.
@@ -1187,7 +1188,8 @@ def tree_has(checkout, commit, path):
 def previous_release(checkout, remote, commit, releasing=None):
     """The highest release tag on the remote that is commit's ancestor.
 
-    releasing, the tag of the release being made, is left out.
+    releasing, the tag of the release being made, is left out, and so are
+    the tags of releases that were never published (UNPUBLISHED_TAGS).
 
     Release tags are stewardship-vX.Y.Z, or vX.Y.Z up to v1.23.0
     (release_tags.py); both count, ranked by version, so the old tags stay
@@ -1212,7 +1214,8 @@ def previous_release(checkout, remote, commit, releasing=None):
         sha, _, ref = line.partition("\t")
         if ref.startswith("refs/tags/"):
             commits[ref.removeprefix("refs/tags/").removesuffix("^{}")] = sha
-    commits.pop(releasing, None)
+    for skipped in (releasing, *release_tags.UNPUBLISHED_TAGS):
+        commits.pop(skipped, None)
     # Every tag, not one per version: the first ancestor wins, so a stray
     # non-ancestor tag cannot hide an ancestor tag of the same version.
     for tag in release_tags.newest_first(commits, one_per_version=False):
@@ -1230,6 +1233,11 @@ def previous_release(checkout, remote, commit, releasing=None):
 def release_order(checkout, remote, commit, releasing=None):
     """The order_refusals for releasing commit after the remote's last release."""
     tag, tagged = previous_release(checkout, remote, commit, releasing)
+    log(
+        f"release order: comparing with {tag or 'no earlier release'}; if that "
+        "one was never published, stop and add it to UNPUBLISHED_TAGS in "
+        "tools/release_tags.py first"
+    )
     return order_refusals(
         lambda path: tree_has(checkout, commit, path),
         tag,
