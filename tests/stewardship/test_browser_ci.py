@@ -113,7 +113,18 @@ def split_cases(files):
     return cases
 
 
-@pytest.mark.parametrize("count", [1, 2, 3, 5])
+# Every count the CI jobs use, besides a few small ones.
+SPLIT_COUNTS = sorted(
+    {1, 2, 3}
+    | {
+        count
+        for job in BROWSER_JOBS + BROWSER_PR_JOBS
+        for _, _, count in parse_browser_runs(job)
+    }
+)
+
+
+@pytest.mark.parametrize("count", SPLIT_COUNTS)
 def test_engine_jobs_split_whole_files_disjointly_and_exhaustively(count):
     """Every job of an engine computes one assignment, independent of order."""
     files = {f"test_{n}.py": n % 4 + 1 for n in range(9)}
@@ -141,6 +152,16 @@ def test_engine_jobs_balance_recorded_file_seconds():
     cases = split_cases({slow: 1, "test_a.py": 20, "test_b.py": 20})
     assert browser_partition(cases, "webkit", 1, 2) == [f"tests/x/{slow}::test[0]"]
     assert len(browser_partition(cases, "webkit", 2, 2)) == 40
+
+
+def test_every_recorded_slow_file_exists():
+    """A renamed or removed file must take its extra seconds along.
+
+    Otherwise its new name weighs next to nothing and its whole time lands
+    unnoticed on one job: test_system_health.py alone is a Chromium eighth.
+    """
+    present = {path.name for path in (ROOT / "tests/stewardship/browser").glob("*.py")}
+    assert BROWSER_FILE_EXTRA_SECONDS.keys() <= present
 
 
 def test_engine_jobs_count_each_files_fixed_cost():
@@ -328,8 +349,11 @@ def test_collection_hook_keeps_exact_owner_and_reports(selection_config):
     assert [item.nodeid for item in items] == ["opaque-0"]
     selection_config.hook.pytest_deselected.assert_called_once_with(items=removed)
     reporter = selection_config.pluginmanager.get_plugin.return_value
+    # One file with one case, so a refit of the hints needs no edit here.
+    estimate = sum(BROWSER_ENGINE_SECONDS["chromium"])
     reporter.write_line.assert_called_once_with(
-        "CI_BROWSER_PARTITION chromium: 1 out of 3 (33.3%) cases, estimated 1 s"
+        "CI_BROWSER_PARTITION chromium: 1 out of 3 (33.3%) cases, "
+        f"estimated {estimate:,.0f} s"
     )
 
 
@@ -613,12 +637,13 @@ def test_only_a_pull_request_narrows_the_browser_engines(event, all_engines):
 
 
 def test_a_pull_request_tests_chromium_unless_labelled():
-    """A pull request runs Chromium's quarters; the label restores every engine."""
+    """A pull request runs Chromium's fifths; the label restores every engine."""
     assert browser_jobs("pull_request") == BROWSER_PR_JOBS
     assert browser_job_engines(BROWSER_PR_JOBS) == ("chromium",)
     assert browser_jobs("pull_request", all_engines=True) == BROWSER_JOBS
-    # Fewer jobs than the seven paired ones a full run spends on Chromium.
-    assert len(BROWSER_PR_JOBS) < len(BROWSER_JOBS) - 4
+    # Fewer jobs than the paired ones a full run spends on Chromium.
+    paired = [job for job in BROWSER_JOBS if "chromium:" in job]
+    assert len(BROWSER_PR_JOBS) < len(paired)
 
 
 @pytest.mark.parametrize(
