@@ -111,6 +111,26 @@ def test_an_image_is_written_as_its_description():
     )
 
 
+def test_every_link_of_the_editor_is_written_with_its_address():
+    """The words, then where they lead: an address, a placeholder that is
+    filled in later, or an email address (#3268); words that are the address
+    themselves are written once."""
+    links = {
+        "https://example.org/a?b=1&amp;c=2": "https://example.org/a?b=1&c=2",
+        "{{ online_giving_url }}": "{{ online_giving_url }}",
+        "{{ parish_website }}": "{{ parish_website }}",
+        "{{ file.picnic-form }}": "{{ file.picnic-form }}",
+        "mailto:office@example.org": "mailto:office@example.org",
+    }
+    for href, shown in links.items():
+        html = f'<p>See <a href="{href}" rel="noopener noreferrer">this</a>.</p>'
+        prepared = prepare_content(html)
+        assert prepared.html == html
+        assert prepared.text == f"See this: {shown}."
+    mail = '<p><a href="mailto:office@example.org">office@example.org</a></p>'
+    assert prepare_content(mail).text == "office@example.org"
+
+
 def test_text_made_before_images_were_written_still_counts_as_made():
     """A text saved with the old plain text doesn't look written by hand."""
     html = '<p>Come</p><p><img src="{{ file.picnic }}" alt="Lunch"></p>'

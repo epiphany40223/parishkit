@@ -8,7 +8,8 @@ the shared dialog, which posts here and redraws the table in place.
 
 The content editor's Insert image dialog (#3268) lists the library's images
 from ``images`` and uploads through the same ``upload``, which answers it with
-JSON. See docs/specs/stewardship/hosted-files/spec.md.
+JSON; its Link dialog asks ``link_targets``. See
+docs/specs/stewardship/hosted-files/spec.md.
 """
 
 from urllib.parse import urlencode
@@ -42,6 +43,7 @@ from . import hosted_file_content, hosted_file_uses, hosted_files
 from . import hosted_file_storage as storage
 from .admin_editing import error_response, principal, summary_errors
 from .authentication import runtime
+from .configuration_installation import coherent_configuration
 from .content_editor import EMAIL_FULL_WIDTH
 from .hosted_file_models import (
     IMAGE_KINDS,
@@ -360,6 +362,48 @@ def images(request):
         principal(request, runtime(), read_only=True)
         filters(request.GET, allowed=set())
         return _no_store(JsonResponse(_library_state()))
+    except ERRORS as error:
+        return error_response(error)
+
+
+def _file_row(row):
+    """One file as the Link dialog lists it; see ``_image_row``."""
+    return {
+        "slug": row.slug,
+        "name": row.original_name,
+        "type": str(KIND_LABELS[row.kind]),
+        "url": hosted_files.link("", row.token),
+    }
+
+
+@require_http_methods(["GET"])
+def link_targets(request):
+    """What the content editor's Link dialog can link to (#3268): the hosted
+    files, newest first, and the parish's own two addresses as they are now.
+
+    ``giving`` is empty while Parish settings has no giving page; a link to it
+    then goes to the website (``giving_url``), which the dialog says. A file
+    whose stored copy is Missing is left out, since its link shows the
+    unavailable page. A passive read, like ``images``.
+    """
+    try:
+        service = runtime()
+        principal(request, service, read_only=True)
+        filters(request.GET, allowed=set())
+        parish = coherent_configuration(service.store).active_configuration.parish
+        files = HostedFile.objects.order_by("-created_at", "slug")
+        return _no_store(
+            JsonResponse(
+                {
+                    "files": [
+                        _file_row(row)
+                        for row in hosted_file_content.stored_files(files)
+                    ],
+                    "website": parish.website,
+                    "giving": parish.online_giving_url or "",
+                }
+            )
+        )
     except ERRORS as error:
         return error_response(error)
 

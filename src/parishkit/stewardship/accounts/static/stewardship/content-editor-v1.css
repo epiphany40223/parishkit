@@ -1,8 +1,8 @@
 /*
  * The HTML content editor (#3268; components/html-content-editor.html): its
- * toolbar, its writing area, the Placeholder list, the Insert image dialog,
- * what the text must include and the two folded copies of it. Linked by the pages
- * that draw it (Pages and emails' editor, New and Edit report email), after
+ * toolbar, its writing area, the Placeholder list, the Insert image and Link
+ * dialogs, what the text must include and the two folded copies of it. Linked by
+ * the pages that draw it (Pages and emails' editor, New and Edit report email), after
  * stewardship-parts.css, which marks a refused writing area. Specification:
  * docs/specs/stewardship/admin-portal/spec.md, "The content editor".
  *
@@ -108,6 +108,22 @@
   .image-dialog .segmented label:has(input:disabled) { color: GrayText; }
 }
 
+/* ---- The Link dialog (components/link-dialog.html) ------------------------ */
+
+/* It wears the Insert image dialog's frame. The parts for each kind of address
+   share one place as tall as the tallest, so choosing another moves nothing
+   (UI-R-011), nor does a long address of the parish's as it is read. */
+.link-dialog { width: min(34rem, calc(100vw - 2rem)); }
+.link-on { display: flex; gap: var(--s2); max-width: none; margin: 0 0 var(--s3); }
+.link-chosen { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.link-kinds { grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); }
+.link-kinds .check, .link-kinds .check + .check { align-items: center; min-height: 1.5rem; margin: 0; }
+.link-kinds .check input { margin: 0; }
+.link-parts { display: grid; align-items: start; }
+.link-parts > * { grid-area: 1 / 1; min-width: 0; visibility: hidden; }
+.link-parts > .is-chosen { visibility: visible; }
+.link-address { display: -webkit-box; max-width: none; margin: 0; overflow: hidden; font-size: var(--text-md); overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 5; }
+
 /* ---- The sheet ------------------------------------------------------------ */
 
 .editor-mat { padding: var(--s5) var(--s4); }
@@ -210,7 +226,7 @@
 @media (max-width: 40rem) {
   /* Under the shell's top bar, which stays in view there. */
   .editor-tools { top: 3.25rem; }
-  .editor-insert { position: static; }
+  .editor-insert { position: static; flex-wrap: wrap; }
   .editor-menu { inset-inline: 0; width: auto; }
   .editor-mat { padding: var(--s2); }
   .editor-sheet-email, .editor-sheet-report { padding: 20px 16px; }
@@ -219,6 +235,7 @@
   .image-dialog { width: calc(100vw - 1rem); max-height: calc(100dvh - 1rem); }
   .image-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); height: 16rem; }
   .image-size-help { min-height: 2lh; }
+  .link-dialog .field-error { min-height: 2lh; }
   .image-why { flex-basis: 100%; }
   .editor-fold-body { padding-inline-start: 0; }
 }

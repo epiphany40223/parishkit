@@ -38,6 +38,10 @@
 // can store a public address. image-dialog-v1.js asks which image and how it
 // looks; the text is changed here.
 //
+// link-dialog-v1.js asks where a link goes, in the same way. A link always
+// stands outside Bold and Italic (raise), never inside: in an email, bold
+// round a link that is alone in its paragraph makes the green button.
+//
 // The plain-text panel beside it is ui-v1.js's (data-plain-text), told of
 // each change by the form's stewardship:html-changed event.
 (() => {
@@ -746,6 +750,10 @@
   const marksIn = (chosen) => ["strong", "em"].filter((tag) => chosen && tag in chosen);
   // The link a node stands in, as an empty copy; none in the green button,
   // which keeps its own (healButtons).
+  const linkRound = (node) => {
+    const link = (isText(node) ? node.parentElement : node).closest("a");
+    return inTree(link) ? link : null;
+  };
   const linkOf = (node) => {
     const link = node && (isText(node) ? node.parentElement : node).closest("a");
     return inTree(link) && !ownLine(node)?.hasAttribute(BUTTON) ? link.cloneNode(false) : null;
@@ -843,6 +851,142 @@
       return rangeOf([words[0], 0], [end, end.length]);
     });
   };
+
+  // ---------------------------------------------------------------- links
+  // The Family's own link, which only the Placeholder list puts in: as a
+  // link's address, or written out among the words.
+  const isOwn = (address) => /\{\{\s*family_(url|code)\s*\}\}/.test(address || "");
+  const tellsOwn = (words) => /\{\{\s*family_url\s*\}\}/.test(words);
+  // Chosen words without the spaces and line breaks at their ends, which a
+  // double click may take; null when there is nothing else.
+  const trimmed = (range) => {
+    const part = (node) => [node === range.startContainer ? range.startOffset : 0,
+      node === range.endContainer ? range.endOffset : node.length];
+    const words = (node) => node.data.slice(...part(node));
+    const full = leavesIn(range).filter((node) => (
+      isText(node) ? words(node).trim() : node.nodeName === "IMG"));
+    if (!full.length) return null;
+    const [first, end] = [full[0], full[full.length - 1]];
+    const [parent, at] = isText(end) ? [] : placeOf(end);
+    return rangeOf(
+      isText(first) ? [first, part(first)[0] + words(first).search(/\S/)] : placeOf(first),
+      isText(end) ? [end, part(end)[0] + words(end).trimEnd().length] : [parent, at + 1]);
+  };
+  // What the Link tool does with a selection: {why} where it can do nothing,
+  // else the ``link`` to change, if the choice is all in one, the ``image`` the
+  // link is on, if it is on one, and the ``range`` of the words to link, which
+  // takes in the whole of any other link it touches. No range: ask for words.
+  const linkPlan = (chosen) => {
+    const image = tool("image") ? pictureIn(chosen) : null;
+    const at = image ? aroundNode(image) : grow(settle(chosen.cloneRange()));
+    const range = at.collapsed ? null : trimmed(at);
+    // An image chosen with a space or an empty line beside it is that image.
+    const alone = !image && range && tool("image") && pictureIn(range);
+    if (alone) return linkPlan(aroundNode(alone));
+    const leaves = range ? leavesIn(range) : [at.startContainer];
+    const lines = new Set(leaves.map(lineOf));
+    if (lines.size > 1) return {why: "lines"};
+    const [line] = lines;
+    // All of a button is its link's, wherever a browser puts the caret in it.
+    const links = [...new Set(leaves.map((node) => (
+      line?.hasAttribute(BUTTON) ? line.querySelector("a") : linkRound(node))))];
+    if (links.some((link) => link && isOwn(link.getAttribute("href")))
+      || (range && tellsOwn(range.toString()))) return {why: "family"};
+    const [link] = links;
+    if (link && links.length === 1) return {link, image, range};
+    links.filter(Boolean).forEach((other) => {
+      if (range.comparePoint(...placeOf(other)) < 0) range.setStartBefore(other);
+      const [parent, index] = placeOf(other);
+      if (range.comparePoint(parent, index + 1) > 0) range.setEndAfter(other);
+    });
+    // Several images and no words: nothing would name the link.
+    if (range && !image && !range.toString().trim()) return {why: "images"};
+    return {image, range};
+  };
+  const linkTo = (href, ...nodes) => {
+    const link = make("a", ...nodes);
+    link.setAttribute("href", href);
+    link.setAttribute("rel", "noopener noreferrer");
+    return link;
+  };
+  // Bring a link out of the bold or italic round it, which goes inside it.
+  const raise = (link) => {
+    for (let mark = link.parentElement; /^(STRONG|EM)$/.test(mark.nodeName);
+      mark = link.parentElement) {
+      isolate(link, mark);
+      const own = mark.cloneNode(false);
+      own.append(...link.childNodes);
+      link.append(own);
+      mark.replaceWith(link);
+    }
+  };
+  const describe = (image, alt) => { if (image) image.setAttribute("alt", alt); };
+  const around = ({image, link}) => {
+    if (image) return aroundNode(image);
+    const range = document.createRange();
+    range.selectNodeContents(link);
+    return range;
+  };
+  // The chosen words, or the image, become a link, and stay chosen.
+  const linkWords = ({href, alt}) => change("", (chosen) => {
+    const {range, image, why} = linkPlan(chosen);
+    if (why || !range) return null;
+    const link = linkTo(href, range.extractContents());
+    range.insertNode(link);
+    link.querySelectorAll("a").forEach(unwrap);
+    raise(link);
+    describe(image, alt);
+    return around({image, link});
+  });
+  // New words with a link, at the caret, which then stands after them; after
+  // the button, or an image on a line of its own, in a paragraph that follows.
+  const insertLink = ({href, words}) => {
+    change("", (range) => {
+      range.collapse(false);
+      const at = grow(settle(range));
+      const link = linkTo(href, words);
+      let own = ownLine(at.startContainer);
+      if (own.hasAttribute(BUTTON) || pictureLine(own)) {
+        while (own.parentElement !== tree) own = own.parentElement;
+        own.after(make("p", link));
+      } else {
+        const mark = document.createTextNode("");
+        at.insertNode(mark);
+        put(mark, "");
+        const old = linkRound(mark);
+        if (old) old.after(link);
+        else mark.replaceWith(link);
+        raise(link);
+      }
+      const [parent, index] = placeOf(link);
+      return rangeOf([parent, index + 1]);
+    });
+    reveal();
+  };
+  // Another address for the link, or none, its words as they were. A button's
+  // mark would put its old link back (healButtons), so it goes; a link that
+  // still makes a button gets it again (markButtons). One that was none, an
+  // email address in bold, must not become one with its new address.
+  const changeLink = ({href, alt, remove}) => change("", (chosen) => {
+    const {link, image} = linkPlan(chosen);
+    if (!link) return null;
+    const line = ownLine(link);
+    const button = buttonLink(line);
+    line.removeAttribute(BUTTON);
+    if (remove) {
+      return keep(image ? aroundNode(image) : chosen, (moved) => {
+        moved.set(link, link.parentNode);
+        unwrap(link);
+      });
+    }
+    if (link.getAttribute("href") !== href) {
+      link.setAttribute("href", href);
+      link.removeAttribute("title"); // it spoke of the old address
+    }
+    describe(image, alt);
+    if (button || !buttonLink(line)) return image ? aroundNode(image) : chosen;
+    return keep(chosen, () => raise(link)) || around({link});
+  });
 
   // ------------------------------------------------------ headings and lists
   // A list item's later neighbours, in a list of their own after it.
@@ -1310,38 +1454,82 @@
     range.selectNode(node);
     return range;
   };
-  // The Image tool: the dialog for the chosen image, or for a new one. The
-  // dialog takes the focus, and as it closes a browser may put the caret at
-  // the text's start, so the choice is put back here. Cancelled, the focus goes
-  // back to the tool if that had it. Before the reader has placed a caret no
-  // image is chosen, even where the text ends with one.
-  const editPicture = () => {
-    const button = tool("image");
+  // A double click on an image, or on a tool, opens its dialog with the first
+  // click, and one on Add link closes it. The rest of it lands on whatever is
+  // there now, Remove or an image for one, and must do nothing: until a first
+  // click of its own, the dialog, or the page after it, takes no later one, nor
+  // a tap sooner than anyone could mean it.
+  let turned = null;
+  const turn = (open) => { turned = {open, at: performance.now()}; };
+  document.addEventListener("click", (event) => {
+    if (!turned || !(event.target instanceof Element)
+      || Boolean(event.target.closest("dialog")) !== turned.open) return;
+    if (event.detail > 1
+      || (event.pointerType === "touch" && performance.now() - turned.at < 500)) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    } else if (event.detail) turned = null;
+  }, true);
+  // Open a tool's dialog for a place in the text, and go on with its answer.
+  // The dialog takes the focus, and as it closes a browser may put the caret
+  // at the text's start, so the choice is put back here. Cancelled, the focus
+  // goes back to the tool if that had it. ``finish`` makes the change and
+  // returns what to say of it.
+  const ask = (name, dialogs, about, range, finish) => {
+    const button = tool(name);
     const onTool = document.activeElement === button;
-    const placed = current();
-    const range = placed || atEnd();
-    const old = placed && pictureIn(range);
-    const paths = pathsOf(old ? aroundNode(old) : range);
-    const shown = old && {
-      slug: /file\.([a-z0-9-]+)/.exec(old.getAttribute("data-source") || "")?.[1] || "",
-      url: old.getAttribute("src"), alt: old.getAttribute("alt"),
-      width: Number(old.getAttribute("width")) || 0
-    };
-    window.ParishImageDialog.open(shown, (image, uploaded) => {
-      const {inserted, changed: altered, removed} = button.dataset;
+    const paths = pathsOf(range);
+    turn(true);
+    dialogs.open(about, (answer, note) => {
+      turn(false);
       pane.focus({preventScroll: true});
       last = paths;
       select(rangeOf(...paths.map(pointAt)));
-      if (!image) {
+      if (!answer) {
         if (onTool) button.focus();
-        say(uploaded ? button.dataset[uploaded] : told && reason(told).textContent);
+        say(note ? button.dataset[note] : told && reason(told).textContent);
         return;
       }
       pending = null;
+      say(button.dataset[finish(answer)]);
+    });
+  };
+  // The Image tool: the dialog for the chosen image, or for a new one. Before
+  // the reader has placed a caret no image is chosen, even where the text ends
+  // with one.
+  const editPicture = () => {
+    const placed = current();
+    const range = placed || atEnd();
+    const old = placed && pictureIn(range);
+    const shown = old && {
+      slug: /file\.([a-z0-9-]+)/.exec(old.getAttribute("data-source") || "")?.[1] || "",
+      url: old.getAttribute("src"), alt: old.getAttribute("alt"),
+      width: Number(old.getAttribute("width")) || 0, linked: markAt(old, "a")
+    };
+    ask("image", window.ParishImageDialog, shown, old ? aroundNode(old) : range, (image) => {
       if (image.remove) erase("");
       else if (old) changePicture(image);
       else insertPicture(image);
-      say(image.remove ? removed : old ? altered : inserted);
+      return image.remove ? "removed" : old ? "changed" : "inserted";
+    });
+  };
+  // The Link tool: the dialog for the link the choice is in, or for a new one
+  // on the chosen words or image, or with words of its own.
+  const editLink = () => {
+    const placed = current();
+    const {link, image, range} = placed ? linkPlan(placed) : {};
+    // The words as they read: a line break is a space between two of them.
+    const held = link ? link.cloneNode(true) : range?.cloneContents();
+    held?.querySelectorAll("br").forEach((end) => end.replaceWith(" "));
+    ask("link", window.ParishLinkDialog, {
+      href: link?.getAttribute("href") || "",
+      words: image || !held ? null : held.textContent.replace(/\s+/g, " ").trim(),
+      alt: image ? image.getAttribute("alt") || "" : null
+    }, image ? aroundNode(image) : placed || atEnd(), (answer) => {
+      if (link) changeLink(answer);
+      else if (range) linkWords(answer);
+      else insertLink(answer);
+      return answer.remove ? "removed" : link ? "changed" : "inserted";
     });
   };
 
@@ -1401,13 +1589,18 @@
     });
     hold(tool("placeholder"), wait);
     if (tool("image")) hold(tool("image"), wait);
+    const plan = range && !wait ? linkPlan(range) : {};
+    hold(tool("link"), wait || plan.why || "");
     hold(tool("undo"), wait || (place ? "" : "undo"));
     hold(tool("redo"), wait || (place < history.length - 1 ? "" : "redo"));
-    // In the button, or at an image, the line says why, as the caret comes; it
-    // clears as the caret leaves.
-    if (why && !wait) {
-      if (told !== why) say(reason(why).textContent);
-      told = why;
+    // In the button, or at an image, the line says why, as the caret comes, and
+    // in a link what Link does; it clears as the caret leaves. So does the
+    // reason Link was refused for (use, below), which stays until then.
+    const hint = told && told === plan.why ? told
+      : why === "image" && plan.link ? "linked" : why || (plan.link ? "link" : "");
+    if (hint && !wait) {
+      if (told !== hint) say(reason(hint).textContent);
+      told = hint;
     } else if (told) {
       say("");
       told = "";
@@ -1417,7 +1610,7 @@
     bold: () => toggleMark("strong"), italic: () => toggleMark("em"),
     h2: () => toggleHeading("H2"), h3: () => toggleHeading("H3"),
     ul: () => toggleList("UL"), ol: () => toggleList("OL"),
-    undo: () => step(-1), redo: () => step(1), image: editPicture,
+    undo: () => step(-1), redo: () => step(1), image: editPicture, link: editLink,
     placeholder: () => (menu.hidden ? openMenu() : closeMenu(true))
   };
   const use = (name) => {
@@ -1426,7 +1619,7 @@
     show();
     const why = tool(name).dataset.held;
     if (why) {
-      told = why === "button" || why === "image" ? why : "";
+      told = ["undo", "redo", "updating"].includes(why) ? "" : why;
       say(reason(why).textContent);
       return;
     }
@@ -1543,7 +1736,7 @@
       || !(apple ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey)) return;
     const key = event.key.toLowerCase();
     let name = null;
-    if (!event.shiftKey) name = {b: "bold", i: "italic", z: "undo", y: "redo"}[key];
+    if (!event.shiftKey) name = {b: "bold", i: "italic", k: "link", z: "undo", y: "redo"}[key];
     else if (key === "z") name = "redo";
     else if (event.code === "Digit7") name = "ol";
     else if (event.code === "Digit8") name = "ul";
@@ -1558,7 +1751,7 @@
   // Enter starts a <p> rather than a <div> where the browser supports it.
   try { document.execCommand("defaultParagraphSeparator", false, "p"); } catch { /* optional */ }
   const FORMATS = {formatBold: "bold", formatItalic: "italic", historyUndo: "undo",
-    historyRedo: "redo", insertUnorderedList: "ul", insertOrderedList: "ol"};
+    historyRedo: "redo", insertUnorderedList: "ul", insertOrderedList: "ol", insertLink: "link"};
   let composing = false;
   // Whether the caret moves by a key, which a browser may take behind the
   // tools (reveal, above).
@@ -1726,7 +1919,7 @@
   pane.addEventListener("click", (event) => {
     if (event.target.closest("a")) event.preventDefault();
     // Choosing an image opens it, to change or remove. It stays chosen when
-    // the dialog closes, as the Link tool will need it.
+    // the dialog closes, so Link can then be used on it.
     if (event.target.nodeName !== "IMG" || locked() || !tool("image")) return;
     select(aroundNode(event.target));
     use("image");

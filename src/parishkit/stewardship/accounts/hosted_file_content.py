@@ -125,8 +125,8 @@ def content_problems(html, text):
     ]
     problems += [
         _(
-            "{{ file.%(slug)s }} is a document, not an image; link to it with "
-            "<a href> instead."
+            "{{ file.%(slug)s }} is a document, not an image. Remove the "
+            "image, and link to the file with the Link button instead."
         )
         % {"slug": slug}
         for slug in sorted(images & kinds.keys())

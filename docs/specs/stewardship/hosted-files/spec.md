@@ -551,7 +551,7 @@ placeholder reference mentions `{{ file.<slug> }}` and links to this page.
 ## The editor's dialog
 
 The content editor's **Image** tool lists the library's images and uploads to
-it ([the content editor](../admin-portal/spec.md#the-content-editor),
+it, and its **Link** tool lists every file ([the content editor](../admin-portal/spec.md#the-content-editor),
 [#3268](https://github.com/epiphany40223/parishkit/issues/3268)):
 
 - `GET /admin/content/images` answers with the images, newest first, each with
@@ -563,6 +563,11 @@ it ([the content editor](../admin-portal/spec.md#the-content-editor),
   check, limit and audit event is the same, a document is refused as well, and
   the answer is JSON, the list again with the new image's slug, or the
   refusal's words. The placeholder name comes from the file name.
+- `GET /admin/content/link-targets` answers the Link tool with every file,
+  newest first, each with its slug, name, type and `/files/<token>` path, and
+  with the parish's website and online giving addresses as they are now. One
+  whose stored copy is Missing is left out. It is a passive read like the
+  images'.
 
 ## Permissions, audit and limits
 
@@ -658,9 +663,9 @@ it ([the content editor](../admin-portal/spec.md#the-content-editor),
   analytics.
 - Antivirus scanning, PDF sanitizing or Office content conversion.
 - Rewriting content references on a slug change.
-- A picker for documents in the content editor (Admins copy the placeholder
-  from the Hosted files page). Images have
-  [the editor's dialog](#the-editors-dialog).
+- Uploading a document from the content editor: its Link tool
+  [lists the library's files](#the-editors-dialog), and Admins upload one on
+  the Hosted files page.
 - Hosting files that content does not reference. Admins may share a link
   elsewhere, but only content references are tracked.
 

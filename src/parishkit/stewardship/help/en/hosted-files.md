@@ -28,10 +28,11 @@ Images lose their hidden details, such as location, and are fitted within
 To show an image, choose it with the Image button above the text of a
 [page or email](help:pages-and-emails#images). You can upload one there too.
 
-To link to a file, copy its placeholder from the **Placeholder** column into
-the page or email's HTML source, and write your own link text.
+To link to a file, choose the words for the link, then the
+[Link button](help:pages-and-emails#links) beside it, then Hosted file.
 
-**Copy image tag** is for the HTML source too: describe the image in alt, or
+In the HTML source, you can copy the placeholder from the **Placeholder**
+column for a link, or use **Copy image tag** for an image: describe the image in alt, or
 leave alt empty if it is only decoration. Many email programs hide images until
 the reader allows them, so keep important information in the text too.
 

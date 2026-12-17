@@ -314,6 +314,7 @@ CONVERTED_PARTS_GROUPS = {
         "schedule-email.html",
         "components/html-content-editor.html",
         "components/image-dialog.html",
+        "components/link-dialog.html",
         "components/send-count-notice.html",
         "share-fields.html",
         "share-row.html",

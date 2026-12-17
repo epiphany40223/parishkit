@@ -6082,8 +6082,7 @@ email's [Introduction](../report-emails/spec.md#new-and-edit-report-email):
 `components/html-content-editor.html`, with its script and sheet,
 `content-editor-v1.js` and `content-editor-v1.css`. Decided 2026-12-15 by the
 Administrator ([#3268](https://github.com/epiphany40223/parishkit/issues/3268))
-after a design review of the whole editor. A link is its next change; its tool
-goes in the toolbar between **Image** and **Placeholder**.
+after a design review of the whole editor.
 What the text may hold is unchanged: the sanitizer and the placeholder rules
 ([content and email templates](../data/spec.md#content-and-email-templates))
 decide, as before.
@@ -6142,8 +6141,8 @@ typing, an input method, a paste, a placeholder, Enter or Shift+Enter.
 - Words with no paragraph of their own in older HTML, such as a quote's, are
   a line like any other. They get a paragraph with the first change.
 
-**Undo and Redo** cover typing, every tool, a placeholder, an image and a
-paste, in order, up to 100 changes; typing without a pause is one change. An edit of the
+**Undo and Redo** cover typing, every tool, a placeholder, an image, a
+link and a paste, in order, up to 100 changes; typing without a pause is one change. An edit of the
 HTML source that redraws the writing area is one change too. The line changed
 is brought into view below the toolbar, which stays in view over a long text,
 and so is the caret's as the arrow keys move it
@@ -6175,7 +6174,8 @@ text. A report email's Introduction refuses images, so it has no such tool.
   tick that it is only decoration. In an email the dialog says that many email
   programs hide images until the reader allows them. Choosing another image
   clears the first one's description. A description can't hold the Family's
-  code or link, which would then count as given; Preview refuses it.
+  code or link, which would then count as given; Preview refuses it. An image
+  that is a link is never only decoration.
 - **Its size.** Small (180 px), Medium (340 px) or Full width, which is the
   width of the text: 534 px in an email and 640 px on a Family page. The page's
   width is also written on a page shown before sign-in, whose narrower card
@@ -6190,8 +6190,7 @@ text. A report email's Introduction refuses images, so it has no such tool.
   the whole of it, since an image there would cost the email its button. The
   caret goes to the next line.
 - **Changing it.** Choosing an image in the text opens the same dialog, with
-  **Remove image**. The rest of a double click does nothing in the dialog that
-  its first click opened. Before a caret is placed, **Image** inserts, even in
+  **Remove image**. Before a caret is placed, **Image** inserts, even in
   a text that ends with an image. From the keyboard, the caret beside an image
   that is alone on its line, or Shift and an arrow key over any image, and then
   **Image** (or Enter on a chosen image) does the same. The status line says so
@@ -6203,12 +6202,51 @@ text. A report email's Introduction refuses images, so it has no such tool.
   gone and the dialog stays open. An image already in the text that is gone, or
   Missing, shows as a box with its description, and a save refuses it by name.
 
-The dialog's title names the tool ("Insert an image") and is not a question, an
-exception to [the family's dialogs](../../ui-conventions/spec.md#family-components):
-it is a tool and confirms nothing. Its fields are not the form's, so none is
+**Link** (Ctrl+K) opens a dialog that puts a link on the chosen words or image,
+and changes or removes one. Every text has it.
+
+- **What the link is on.** The chosen words of one paragraph, without the
+  spaces at their ends; an image, whose description the dialog then asks to say
+  where the link goes, since that names the link, and which can't be empty; or,
+  with nothing chosen, words typed in the dialog, which go in at the caret. Over
+  several paragraphs, or several images without words, the tool is unavailable,
+  with the reason. A choice that holds part of another link takes the whole of
+  it, so no link is ever inside another.
+- **Where it goes.** A web address, an email address, a
+  [hosted file](../hosted-files/spec.md), or one of the parish's own pages:
+  **Online giving page** or **Parish website**, stored as
+  `{{ online_giving_url }}` and `{{ parish_website }}` so that the link follows
+  Parish settings. For those the dialog shows the address it goes to now, and
+  says when no giving page is set and the website is used. A report email's
+  Introduction can't name hosted files, so it has no such choice. Files with
+  the same name and type are listed with their placeholder names too.
+- **What an address may be.** One without a scheme gets `https://`. Only what
+  the sanitizer keeps is taken (`http`, `https`, `mailto` and `tel`); anything
+  else is refused at the field, in words. An address already in the text that
+  could not be typed, such as one with a placeholder in it, stays while it is
+  not changed.
+- **Changing it.** With the caret in a link, or words or an image in it chosen,
+  the same dialog changes the address or removes the link, its words or image
+  staying. The status line says so there, at a linked image too.
+- **The Family's own link** is not this tool's, whether it is the green button,
+  a link or written out: the tool is unavailable there and says to use
+  **Placeholder**. The reason leaves the status line as the caret does. A
+  button that leads elsewhere can be changed like any link. The Family's code
+  may be among a link's words, where it stays visible, but not in its address.
+- **No green button by accident.** An email sends a paragraph of one bold link
+  as its button. A link from this tool therefore goes outside bold or italic
+  words and not inside them, so it is always sent as a link, as a linked image
+  is. A bold email link given a web address stays a link too.
+
+Both dialogs' titles name the tool ("Insert an image", "Add a link") and are
+not a question, an exception to
+[the family's dialogs](../../ui-conventions/spec.md#family-components): each
+is a tool and confirms nothing. Their fields are not the form's, so none is
 posted with the text or counts as a change to it. Each line that changes has
-its room, so nothing in it moves
-([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)).
+its room, so nothing in them moves
+([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)). The rest of a
+double click on a tool or an image does nothing in the dialog it opened, nor
+does that of one on **Add link** on the page under it.
 
 **The picture on screen, the placeholder in the source.** The server draws each
 image of the writing area, on the page and in the live preview's answer, by its
@@ -6219,8 +6257,8 @@ one were ever posted, the sanitizer would drop that image.
 
 **Keyboard.** The toolbar is one Tab stop, with the arrow keys, Home and End
 between its tools; a tool returns the reader to the text with the same words
-chosen. Ctrl (Command on a Mac) with B, I, Z, Shift+Z or Y, Shift+8 and
-Shift+7 are Bold, Italic, Undo, Redo, Bulleted list and Numbered list. The
+chosen. Ctrl (Command on a Mac) with B, I, K, Z, Shift+Z or Y, Shift+8 and
+Shift+7 are Bold, Italic, Link, Undo, Redo, Bulleted list and Numbered list. The
 list of placeholders moves with the arrow keys or a first letter, and Escape
 closes it. A browser's own menu commands for the same things use the editor's
 tools; underline, which the content does not allow, does nothing.

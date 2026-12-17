@@ -51,10 +51,10 @@ it.
 A few email programs show only plain text. The Plain-text version under the
 text is made for you; untick its box to write your own, and changes to the
 email text then no longer reach it. HTML source is for someone who knows HTML:
-you need it only to add a link of your own.
+you need it only to write HTML of your own.
 
 These keys work too, with Ctrl (Command on a Mac): B for Bold, I for Italic,
-Z for Undo, Shift and Z for Redo, Shift and 8 for a bulleted list, and Shift
+K for Link, Z for Undo, Shift and Z for Redo, Shift and 8 for a bulleted list, and Shift
 and 7 for a numbered list.
 
 You can edit once the campaign is live, but not while go-live or other
@@ -81,6 +81,29 @@ iPhone's Settings, Camera, Formats to Most Compatible.
 
 In the plain-text version an image is written as its description, such as
 [Image: Lunch at the parish picnic]. Report emails can't hold images.
+
+## Add a link {#links}
+
+1. Choose the words in the text that will be the link, then choose **Link**
+   above it. With no words chosen, it asks for them. Say where the link goes,
+   such as "sign up for the picnic", not "click here".
+2. Choose where it goes:
+   - **Web address** or **Email address**: type it.
+   - **Hosted file**: choose one of the [Hosted files](page:hosted_files). To
+     link to a new file, upload it there first. Files with the same name are
+     shown with their placeholder names too.
+   - **Online giving page** or **Parish website**: the address in
+     [Parish settings](page:parish_settings). If it changes there, the link
+     follows. Without a giving page, the link goes to the website.
+3. Choose **Add link**.
+
+To change or remove a link, select a place in its words, then choose **Link**.
+
+To make an image a link, choose the image, then Cancel, then **Link**. Its
+description must say where the link goes, since screen readers say it.
+
+The green button and a Family's own link come from **Placeholder**, not from
+Link. The plain-text version writes a link as its words and its address.
 
 ## Invitations and reminders {#emails}
 
