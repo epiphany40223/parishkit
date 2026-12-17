@@ -208,7 +208,7 @@ def test_an_unavailable_ministry_question_is_named_too(page, component_origin):
     show(
         page,
         page.get_by_role("group", name="Choir", include_hidden=True).get_by_label(
-            "Stop participating in this ministry"
+            "Stop"
         ),
     ).check()
     assert review(page)

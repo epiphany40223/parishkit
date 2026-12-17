@@ -413,7 +413,7 @@ def test_ministry_choices_stay_beside_all_correct(page, component_origin):
     expect(shown.locator(".ministry-panel")).to_be_hidden()
     shown.locator("#member-3-ministry-card-edit").check()
     expect(shown.locator(".ministry-panel")).to_be_visible()
-    expect(shown.get_by_role("radio", name="Continue in this ministry")).to_be_visible()
+    expect(shown.get_by_role("radio", name="Continue")).to_be_visible()
     expect(page.locator("#member-3-details")).to_be_hidden()
     shown.get_by_role("button", name="Add a household member").click()
     expect(page.locator("[data-page]:not([hidden]) .member-card")).to_have_count(0)

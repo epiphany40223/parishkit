@@ -1057,12 +1057,11 @@ contact details (the Administrator removed it on 2026-12-10, on
 is unchanged.
 
 Inside the Ministry choices, current memberships appear first (with no visible heading; screen readers get
-a "Current ministries" heading), each stating its choice once as "Continue in
-this ministry" (the default) or "Stop participating in this ministry", one
-row per Ministry in a divided list inside the panel. Leaving
+a "Current ministries" heading), one [compact row](#continue-or-stop-rows)
+per Ministry in a divided list inside the panel, each stating its choice
+once as **Continue** (the default) or **Stop**. Leaving
 is always honored; the form does not describe it as a request that may be
-declined. A Ministry set to "Stop participating in this ministry" is
-highlighted in the attention (amber) colour. Existing memberships are excluded from join choices.
+declined. Existing memberships are excluded from join choices.
 "Join more ministries", on every device,
 expands/searches the potentially long selected-Ministry list only on demand and
 supports multiple choices, and the chosen ministries stay listed under
@@ -1074,13 +1073,43 @@ list with one ministry per line.
 A repeat submission uses the latest effective requested state; removing an
 unresolved choice cancels/supersedes its workflow while retaining history.
 
+### Continue or Stop rows
+
+Each current Ministry's row is its name and the summary cards' own
+two-answer control, so the two kinds of decision on a Member's page look
+and behave alike
+([#3040](https://github.com/epiphany40223/parishkit/issues/3040);
+Administrator, 2026-12-10, on
+[#2998](https://github.com/epiphany40223/parishkit/issues/2998): less
+height, but never squashed).
+
+- **Where the control sits.** In a row narrower than 30rem (a phone) the
+  control always sits under the name and fills the row, as a card's does, so
+  that a Member's rows look alike whatever the length of their names
+  (Administrator, 2026-12-17). In a wider row it keeps its natural size at
+  the row's end, in one column with the other rows', and shares the name's
+  line when both fit; otherwise it sits under the name. A name longer than
+  the row wraps.
+- **The two answers** stay side by side, each on one line, with a little
+  less space around their words in a row of 16rem or less (a 320 px phone);
+  only enlarged text too wide for the row puts one under the other, as on
+  the cards.
+- **Words.** The labels are short because the row's group is named by the
+  Ministry, for screen readers too.
+- **Stopping.** Stop, when chosen, and its whole row take the attention
+  (amber) colour and edge. Every row keeps the room for that edge, so a
+  choice changes only colours, and focus stays on the radio button
+  ([UI-R-010 and UI-R-011](../../ui-conventions/spec.md#controls-and-saving)).
+- **Unavailable** while "cannot participate" (below) is checked: both
+  answers take the unavailable look, in the same room.
+
 ### Cannot participate in ministries
 
 Inside the Ministry choices, under their heading and above the continue,
 stop and join choices, each Member may check "Because of
 physical limitations, I/we cannot participate in any ministries at this
-time." While checked, every current Ministry is set to "Stop participating
-in this ministry", every join choice is cleared, and the Ministry choices
+time." While checked, every current Ministry is set to Stop, every join
+choice is cleared, and the Ministry choices
 and the join-more-ministries disclosure are disabled for pointer, keyboard and
 assistive technology alike. Unchecking restores the Family's own earlier
 choices. The server rejects a response in which such a Member continues or

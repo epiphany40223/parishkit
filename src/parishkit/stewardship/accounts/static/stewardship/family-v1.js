@@ -1355,6 +1355,28 @@
   const CARD_LABELS = {email: "Email", language: "Language"};
   const CARD_UNANSWERED = "Choose All correct or Change details.";
   const AWAITING = "Your requested change is awaiting parish review.";
+  function answerBoxes(parent, name, answers, attributes, changed) {
+    // One question's answers as boxes holding their own radio button: the
+    // summary cards' All correct and Change details, and each current
+    // Ministry's Continue and Stop (#3040), so the two look and behave
+    // alike. ``answers`` lists [value, words]; ``attributes`` go on every
+    // radio button; ``changed(value, label)`` runs when the Family chooses
+    // one. Returns the radio buttons by value.
+    const options = node("div", null, parent, {class: "card-options"});
+    const radios = {};
+    answers.forEach(([value, words]) => {
+      const label = node("label", null, options, {class: "card-option"});
+      radios[value] = node("input", null, label, {type: "radio", name, value, id: name + "-" + value, ...attributes});
+      label.append(" " + words);
+      radios[value].addEventListener("change", () => changed(value, label));
+    });
+    return radios;
+  }
+  function chooseAnswer(radios, value) {
+    // Choose one of answerBoxes' answers; its box takes the chosen look.
+    radios[value].checked = true;
+    Object.values(radios).forEach((radio) => radio.parentElement.classList.toggle("is-chosen", radio.checked));
+  }
   function summaryCard(key, group, {title, question, status, paint, ok = null}) {
     // One summary card (#2668): a panel headed ``title`` listing facts, then
     // ``question`` answered All correct or Change details. The census card
@@ -1379,15 +1401,9 @@
     const facts = node("dl", null, panel, {class: "member-facts"});
     const choice = node("fieldset", null, panel, {class: "card-choice"});
     node("legend", question + " (required)", choice);
-    const options = node("div", null, choice, {class: "card-options"});
-    const radios = {};
-    [["ok", "All correct"], ["edit", "Change details"]].forEach(([value, words]) => {
-      const label = node("label", null, options, {class: "card-option"});
-      radios[value] = node("input", null, label, {type: "radio", name: id + "-card", value, id: id + "-card-" + value,
-        required: "", "data-group-check": "", "aria-describedby": id + "-card-error"});
-      label.append(" " + words);
-      radios[value].addEventListener("change", () => { navNote(""); choose(value, label); });
-    });
+    const radios = answerBoxes(choice, id + "-card", [["ok", "All correct"], ["edit", "Change details"]],
+      {required: "", "data-group-check": "", "aria-describedby": id + "-card-error"},
+      (value, label) => { navNote(""); choose(value, label); });
     radios.edit.setAttribute("aria-controls", id + "-details");
     // The status line keeps room for every wording this card can show
     // (invisible copies in one grid cell), so choosing moves nothing
@@ -1454,8 +1470,7 @@
       try {
         cardChoices.set(key, value);
         if (value === "ok") ok?.();
-        radios[value].checked = true;
-        Object.values(radios).forEach((radio) => radio.parentElement.classList.toggle("is-chosen", radio.checked));
+        chooseAnswer(radios, value);
         mark(false);
         details.hidden = value !== "edit";
         // All correct over a field that shows an error lists that error and
@@ -2136,33 +2151,33 @@
       if (selected) next.add(id); else next.delete(id);
       choices[action] = [...next].sort((a, b) => a - b);
     }
-    // Current Ministries: each row states the choice once, as a pair of
-    // radio buttons defaulting to "Continue in this ministry", instead of repeating a suffix
-    // on every checkbox label.
+    // Current Ministries: each row states the choice once, as the cards'
+    // own answer boxes (#3040): Continue, the default, or Stop. The words
+    // are short because the row names the Ministry, for screen readers too:
+    // the group is labelled by it, not by a legend, which WebKit always
+    // gives a line of its own.
     // No visible heading (#292): the rows speak for themselves on a phone, but
     // screen readers still get a named heading for the list.
     node("h3", "Current ministries", choicesBox, {class: "visually-hidden"});
     const currentOptions = form.ministries.options.filter((option) => current.has(option.id));
     if (!currentOptions.length) node("p", "No current ministries are included in this campaign.", choicesBox);
     currentOptions.forEach((option) => {
-      const row = node("fieldset", null, choicesBox, {class: "ministry-row"});
+      const id = "ministry-" + member.id + "-" + option.id;
+      const row = node("fieldset", null, choicesBox, {class: "ministry-row", "aria-labelledby": id + "-name"});
       row.disabled = locked;
-      node("legend", option.name, row);
-      const name = "ministry-" + member.id + "-" + option.id;
-      [["continue", "Continue in this ministry"], ["leave", "Stop participating in this ministry"]].forEach(([value, label]) => {
-        const wrapper = node("label", null, row);
-        const input = node("input", null, wrapper, {type: "radio", name, value,
-          id: name + "-" + value});
-        input.checked = (value === "leave") === choices.leave.includes(option.id);
-        wrapper.append(document.createTextNode(" " + label));
-        input.addEventListener("change", () => {
+      node("span", option.name, row, {id: id + "-name", class: "ministry-name"});
+      const radios = answerBoxes(row, id,
+        [["continue", "Continue"], ["leave", "Stop"]], {}, (value) => {
           toggle("leave", option.id, value === "leave");
-          row.classList.toggle("stopping", value === "leave");
+          show(value);
         });
-      });
-      // Stopping is a notable change, shown in the attention (amber) colour
-      // rather than the green used for additions.
-      row.classList.toggle("stopping", choices.leave.includes(option.id));
+      function show(value) {
+        // Stopping is a notable change, shown in the attention (amber)
+        // colour rather than the accent used for additions.
+        chooseAnswer(radios, value);
+        row.classList.toggle("stopping", value === "leave");
+      }
+      show(choices.leave.includes(option.id) ? "leave" : "continue");
     });
     const details = node("details", null, choicesBox, {class: "ministry-join"});
     // "Join more ministries" on every device (#2668).

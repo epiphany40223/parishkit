@@ -49,7 +49,7 @@ UPDATED = "Updated from parish records"
 # "Cannot participate" as the card lists it, in the checkbox's words, with
 # no mark: parish records hold no such flag.
 LIMITATION = ("Limitations", "Cannot participate in any ministries")
-STOP = "Stop participating in this ministry"
+STOP = "Stop"
 # Where each of a card's headings, facts, answers and status lines sits,
 # in page coordinates.
 PLACES = """card => [...card.querySelectorAll("h2, dt, dd, legend, label, p")]
