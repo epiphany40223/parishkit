@@ -21,6 +21,7 @@ from parishkit.stewardship.accounts.campaign_ministry_changes import impact
 from parishkit.stewardship.campaigns.models import Campaign
 from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.deployment import ServiceRole
+from parishkit.stewardship.reports.hub_census import read_hub_census
 from parishkit.stewardship.reports.hub_streams import read_member_ministry
 from parishkit.stewardship.reports.ministry_contacts import request_contacts
 from parishkit.stewardship.reports.ministry_followup import (
@@ -349,6 +350,29 @@ def test_nothing_of_theirs_is_to_enter_by_hand(response_service, live):
     assert waiting() == (0, 0)
     home.decide_person(key, "back_to_review")
     assert waiting() == (2, 2)
+
+
+@BOTH
+def test_the_hub_never_says_the_family_removed_them(response_service, live):
+    """The form leaves an ignored New Member out, so the next response does not name
+    them. Their tab still does, as a New Member whom Staff ignored."""
+    home = Home(response_service, live=live)
+    key = home.add(9)
+    home.decide_person(key, "ignore")
+    for _ in range(2):
+        response = home.submit()
+        assert key not in response.answers["proposed_members"]
+        campaign = home.harness.campaign.pk
+        with web():
+            census = read_hub_census(
+                campaign,
+                response.family_id,
+                census=True,
+                scope=counted_now(campaign),
+            )
+        (tab,) = [item for item in census.members if item.entity[1] == key]
+        assert (tab.label, tab.mark) == ("Person, New", "new")
+        assert tab.addition.stage_label == "Ignored"
 
 
 def test_the_lists_and_counts_leave_them_out(response_service):

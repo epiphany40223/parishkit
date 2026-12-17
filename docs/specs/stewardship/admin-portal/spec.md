@@ -12051,7 +12051,9 @@ marked that addition Entered by hand with the Member's ParishSoft Member DUID
 Member the Family added and
 [took back after that](../review-pipeline/spec.md#reports-taken-back-after-they-were-entered)
 keeps a New Member tab, named from the Family's last answer for them, with only
-the change that waits for review (#3292). While ParishSoft still lists them by
+the change that waits for review (#3292). One whom Staff ignored keeps the New Member
+tab it had, though the Family's later responses do not name them, since the form leaves
+them out ([#3307](https://github.com/epiphany40223/parishkit/issues/3307)). While ParishSoft still lists them by
 that Member DUID they get no Joined in ParishSoft tab either; once the Family
 answers for them as a current Member, that answer has a tab of its own. A Member's tab is
 labelled with the Member's name, "Last, first"

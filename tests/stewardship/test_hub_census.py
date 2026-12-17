@@ -501,6 +501,36 @@ def test_an_added_member_taken_back_keeps_a_tab_for_its_change():
     assert len(shape(answers, NAMES, [gone]).members) == 1
 
 
+def test_an_ignored_new_member_is_not_one_the_family_removed():
+    """#3307: the form leaves out a New Member whom Staff ignored, and so does the
+    response, but the Family never took them back. The tab stays what it was."""
+    answers = {
+        "family": ANSWERS["family"],
+        "members": {"3": member("Ann", "Adams")},
+        "proposed_members": {},
+    }
+    ignored = change(
+        "proposed_member",
+        ZED,
+        "new_member",
+        member("Zed", "Adams"),
+        decision="ignored",
+    )
+    census = shape(answers, NAMES, [ignored])
+    _, zed = census.members
+    assert (zed.label, zed.mark, zed.entity) == (
+        "Adams, Zed",
+        "new",
+        ("proposed_member", ZED),
+    )
+    assert zed.addition.stage_label == "Ignored" and zed.rows
+    panel = render("member-2", census).split('id="family-tabs-panel-member-2"')[1]
+    assert "Adding this Member:" in panel and "removed them" not in panel
+    # As the tab reads while the response still names them.
+    named = answers | {"proposed_members": {ZED: member("Zed", "Adams")}}
+    assert shape(named, NAMES, [ignored]) == census
+
+
 def test_with_no_response_the_roster_tabs_are_unchanged(monkeypatch):
     """#2319 leaves the hub of a Family with no response, and of a response
     from before census, as it was: the read reads the response then the
