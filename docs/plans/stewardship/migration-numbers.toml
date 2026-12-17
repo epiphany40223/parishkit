@@ -218,3 +218,9 @@ number = 248
 issue = 3317
 branch = "pr/submit-failure-incident"
 status = "reserved"
+
+[[reservation]]
+number = 249
+issue = 3293
+branch = "pr/census-check-and-undo"
+status = "reserved"

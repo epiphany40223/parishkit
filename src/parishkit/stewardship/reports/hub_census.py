@@ -127,11 +127,12 @@ MARKS = {
 # drawn as the reviewed form (#1705) showed and left as shown, which stay
 # on their earlier response (``effective._shown_still_answered``): an
 # Ignored one shown as the baseline whatever the answer, any other only
-# while the answer is the value shown. Report-only rows belong to other
-# streams. ``person`` is the Family's last answer for a New Member it has since
-# taken back (#3292), whose change holds none: its tab is named from it. Takes
-# %(family)s, %(campaign)s, %(response_mode)s and %(epoch)s
-# (``scope_values``), %(submission)s (a UUID) and %(terminal)s
+# while the answer is the value shown; and any other field's change while it is
+# open, whichever response it is on (``effective._kept``, #3295). Report-only
+# rows belong to other streams. ``person`` is the Family's last answer for a
+# New Member it has since taken back (#3292), whose change holds none: its tab
+# is named from it. Takes %(family)s, %(campaign)s, %(response_mode)s and
+# %(epoch)s (``scope_values``), %(submission)s (a UUID) and %(terminal)s
 # (``TERMINAL``, a list).
 PROPOSALS = """
 SELECT DISTINCT ON (p.entity_kind, p.entity_key, p.field)
@@ -154,6 +155,8 @@ WHERE s.family_id=%(family)s AND s.campaign_id=%(campaign)s
     AND p.handling<>'report-only'
     AND (s.id=%(submission)s OR (p.entity_kind='member'
         AND p.field = ANY(%(terminal)s))
+        OR (p.entity_kind IN ('family','member')
+            AND p.execution IN ('pending','conflict','queued','failed'))
         OR EXISTS (SELECT 1 FROM stewardship_submission c
             CROSS JOIN LATERAL jsonb_array_elements(c.shown_items) e
             WHERE c.id=%(submission)s AND c.reviewed_view

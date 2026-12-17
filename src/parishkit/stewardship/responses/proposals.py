@@ -12,6 +12,8 @@ from .effective import (
     CLOSED_EXECUTIONS,
     ENTERED_EXECUTIONS,
     RESOLVED_EXECUTIONS,
+    answered_by,
+    census_submission,
     proposal_index,
 )
 from .inputs import FieldInput
@@ -293,6 +295,10 @@ def _derive_reviewed(submission, validated):
     The submission check and the derived guard (frozen file 0170) admit and
     require the same.
 
+    An open change that the form did not show stays when the answer is left as
+    drawn (#3295; "One open change for each field"), unless the Family's last
+    response gave its answer: it is then withdrawn, as the census guard requires.
+
     No decision is ever carried to a new row. A field the form did not
     present is left as before the reviewed form: an earlier open change of
     an answered Member is withdrawn by the response's own completeness, and
@@ -313,6 +319,7 @@ def _derive_reviewed(submission, validated):
     )
 
     previous = proposal_index(validated.prior_submission)
+    last = census_submission(validated.prior_submission)
     resolved_semantics = {
         key
         for (entity, key, name), row in previous.items()
@@ -397,6 +404,17 @@ def _derive_reviewed(submission, validated):
                 actor_id=submission.family_id,
             )
             created.append(new)
+        if (
+            new is None
+            and entry is None
+            and old is not None
+            and old.entity_kind in {"family", "member"}
+            and old.field not in TERMINAL_FIELDS
+            and old.submission_id != last.pk
+            and not answered_by(last, old)
+        ):
+            # The form did not show it, and the Family left the field alone.
+            continue
         if old is not None and old.execution not in CLOSED_EXECUTIONS:
             # Rule 3 withdraws the change, even when ParishSoft already
             # holds its earlier answer: a Family response never confirms

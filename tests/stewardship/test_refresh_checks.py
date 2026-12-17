@@ -95,6 +95,19 @@ def test_census_comparison_is_canonical_and_availability_aware():
     assert not same(KnownValue(False), KnownValue(True, None))
 
 
+@pytest.mark.parametrize(
+    "kind", [ValueKind.TEXT, ValueKind.ENUM, ValueKind.EMAIL, ValueKind.PHONE]
+)
+def test_a_removed_value_is_one_value_however_it_is_stored(kind):
+    """An empty text, a blank and null are the same; a value is not, and an
+    unread one still says nothing (#3293)."""
+    same = _census_same(kind)
+    for removed in ("", "  "):
+        assert same(KnownValue(True, removed), KnownValue(True, None))
+    assert not same(KnownValue(True, None), KnownValue(True, "5025550101"))
+    assert not same(KnownValue(False), KnownValue(True, ""))
+
+
 def test_checked_fields_are_the_confirmable_member_fields():
     """The contact read's fields, a death date, and (#1738) a move and a
     death; the Family's opt-out and (#1749) home address, never its mailing

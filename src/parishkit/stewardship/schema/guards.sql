@@ -5132,10 +5132,11 @@ BEGIN
             -- Terminal/date work may survive an intervening response that has
             -- no active source Member to display. Mirror the Family namespace
             -- and latest-record selection used by effective.proposal_index.
-            -- So may an open change ParishSoft already holds that the Family
-            -- answered again unchanged (strict phase order, #1895): it stays
-            -- on its earlier response while each later census response gives
-            -- its answer, the newest change for the field and still open.
+            -- So may the newest change of any other field while it is open,
+            -- whatever the responses after it say (#3295): one ParishSoft
+            -- already holds, which the Family answered again unchanged
+            -- (strict phase order, #1895), or one that Staff reopened after
+            -- the Family reported the Member moved or deceased.
             SELECT candidate.* INTO predecessor FROM public.stewardship_proposed_change candidate
             JOIN public.stewardship_submission earlier ON earlier.id=candidate.submission_id
             JOIN public.stewardship_submission prior ON prior.id=response.prior_submission_id
@@ -5179,7 +5180,7 @@ BEGIN
                                        IS NOT DISTINCT FROM public.stewardship_response_comparison_v1(NEW.field,given.value))
                              ELSE false END)
                    OR candidate.id=(SELECT newest.id FROM (
-                           SELECT kept.id, kept.execution, kept.submitted_value
+                           SELECT kept.id, kept.execution
                            FROM public.stewardship_proposed_change kept
                            JOIN public.stewardship_submission kept_response ON kept_response.id=kept.submission_id
                            JOIN public.stewardship_submission kept_prior ON kept_prior.id=prior.id
@@ -5190,16 +5191,8 @@ BEGIN
                              AND kept_response.family_version<=kept_prior.family_version
                              AND ROW(kept.entity_kind,kept.entity_key,kept.field)=ROW(NEW.entity_kind,NEW.entity_key,NEW.field)
                            ORDER BY kept_response.family_version DESC LIMIT 1) newest
-                       JOIN public.stewardship_submission kept_census
-                           ON kept_census.id=public.stewardship_response_census_anchor_v1(prior.id)
-                       CROSS JOIN LATERAL (SELECT kept_census.answers #> CASE NEW.entity_kind
-                             WHEN 'family' THEN ARRAY['family',NEW.field]
-                             ELSE ARRAY['members',NEW.entity_key,NEW.field] END AS value) given
                        WHERE NEW.entity_kind IN ('family','member')
-                         AND newest.execution NOT IN ('published','resolved_upstream','resolved_external','cancelled','superseded')
-                         AND given.value IS NOT NULL
-                         AND public.stewardship_response_comparison_v1(NEW.field,given.value)
-                             IS NOT DISTINCT FROM public.stewardship_response_comparison_v1(NEW.field,newest.submitted_value)))
+                         AND newest.execution NOT IN ('published','resolved_upstream','resolved_external','cancelled','superseded')))
               AND ROW(candidate.entity_kind,candidate.entity_key,candidate.field)=ROW(NEW.entity_kind,NEW.entity_key,NEW.field)
             ORDER BY earlier.family_version DESC LIMIT 1;
             -- A response drawn as the reviewed form (#1705) never carries a
@@ -5573,12 +5566,12 @@ BEGIN
                                AND ROW(candidate.entity_kind,candidate.entity_key,candidate.field)=
                                    ROW(OLD.entity_kind,OLD.entity_key,OLD.field)
                              ORDER BY history.family_version DESC LIMIT 1))
-                           -- An open change ParishSoft already holds, which
-                           -- the Family answered again unchanged, stays on its
-                           -- earlier response (#1895): the predecessor lookup
-                           -- above finds it the same way.
+                           -- The newest change of a field stays in force
+                           -- while it is open, whatever the responses after it
+                           -- say (#1895, #3295): the predecessor lookup above
+                           -- finds it the same way.
                            OR OLD.id=(SELECT newest.id FROM (
-                                   SELECT kept.id, kept.execution, kept.submitted_value
+                                   SELECT kept.id, kept.execution
                                    FROM public.stewardship_proposed_change kept
                                    JOIN public.stewardship_submission kept_response ON kept_response.id=kept.submission_id
                                    JOIN public.stewardship_submission kept_prior ON kept_prior.id=later.prior_submission_id
@@ -5589,16 +5582,8 @@ BEGIN
                                      AND kept_response.family_version<=kept_prior.family_version
                                      AND ROW(kept.entity_kind,kept.entity_key,kept.field)=ROW(OLD.entity_kind,OLD.entity_key,OLD.field)
                                    ORDER BY kept_response.family_version DESC LIMIT 1) newest
-                               JOIN public.stewardship_submission kept_census
-                                   ON kept_census.id=public.stewardship_response_census_anchor_v1(later.prior_submission_id)
-                               CROSS JOIN LATERAL (SELECT kept_census.answers #> CASE OLD.entity_kind
-                                     WHEN 'family' THEN ARRAY['family',OLD.field]
-                                     ELSE ARRAY['members',OLD.entity_key,OLD.field] END AS value) given
                                WHERE OLD.entity_kind IN ('family','member')
-                                 AND newest.execution NOT IN ('published','resolved_upstream','resolved_external','cancelled','superseded')
-                                 AND given.value IS NOT NULL
-                                 AND public.stewardship_response_comparison_v1(OLD.field,given.value)
-                                     IS NOT DISTINCT FROM public.stewardship_response_comparison_v1(OLD.field,newest.submitted_value))
+                                 AND newest.execution NOT IN ('published','resolved_upstream','resolved_external','cancelled','superseded'))
                            -- A change the prior census response, drawn as the reviewed
                            -- form (#1705), showed and left as shown, the Family's answer or
                            -- a reviewer's Edit (#1909): it stays on its earlier response,

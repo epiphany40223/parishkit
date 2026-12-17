@@ -63,7 +63,7 @@ DERIVED_EARLIER = SCHEMA / "migrations/0163_edit_replacement.sql"
 # The newest definition of each, which a test that changed one puts back.
 INSTALLED = {
     NAME: SCHEMA / "migrations/0245_census_reports_taken_back.sql",
-    DERIVED: SCHEMA / "migrations/0245_census_reports_taken_back.sql",
+    DERIVED: SCHEMA / "migrations/0249_census_check_and_undo.sql",
 }
 # The file's three added clauses in the submission check, each from its
 # comment to its end: the answers check's two (left as shown, edited) and

@@ -140,14 +140,18 @@ def census_entries(inputs, prior, family=None):
     opt-out ParishSoft has, #3257, #3273), else the Family's own answer.
     So does a change that took an entered report back (#3292): the Member as
     ParishSoft has them, and no New Member.
+    A change of an earlier response, open or entered, that the Family's last one
+    answered otherwise records none: the last answer wins (#3295; "One open
+    change for each field").
     With ``family`` (the ``FamilyCampaign``), a field with a standing change
     the parish added has one more entry (``parish_entries``).
     """
     if prior is None or "census" not in inputs.modules:
         return []
-    from .effective import proposal_index
+    from .effective import answered_otherwise, census_submission, proposal_index
     from .refresh_checks import FINAL_EXECUTIONS, check_states
 
+    last = census_submission(prior)
     sources = {
         (field.entity, str(field.identity), field.field): field.source
         for field in inputs.fields
@@ -211,6 +215,12 @@ def census_entries(inputs, prior, family=None):
                 shown = Shown.FAMILY
             else:
                 decision = str(review.pk)
+        if (
+            shown is not Shown.BASELINE
+            and row.submission_id != last.pk
+            and answered_otherwise(last, row)
+        ):
+            continue
         entries.append(
             {
                 "stream": CENSUS,

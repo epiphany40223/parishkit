@@ -5,7 +5,7 @@ Member. Every step is a real one: forms and submits on the restricted web
 login, decisions through the review service and refreshes on the worker login.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from uuid import uuid4
 
 from parishkit.stewardship.deployment import ServiceRole
@@ -55,6 +55,10 @@ class Household:
     listed: bool = False
     # Whether ParishSoft's records carry a date of death at all.
     dated: bool = True
+    # Other values ParishSoft has for the Member, by its own field names.
+    values: dict = field(default_factory=dict)
+    # The same for the Family.
+    family: dict = field(default_factory=dict)
 
     def begin(self, *, live=True):
         """Read ParishSoft, open the campaign (or keep its Testing rehearsal)
@@ -81,12 +85,14 @@ class Household:
     def read(self):
         """Start a full refresh that has read ParishSoft; give it to ``finish``."""
         data = ministry_source()
+        data.families[1].update(self.family)
         person = data.members[3]
         data.members[5] = person | {
             "memberDUID": 5,
             "firstName": "Second",
             "memberType": "Spouse",
             "memberStatus": self.status,
+            **self.values,
         }
         if self.dated:
             data.members[5]["dateOfDeath"] = self.died

@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 
 from parishkit.stewardship.campaigns.work_locks import require_work_order
+from parishkit.stewardship.pipeline import Shown
 
 from .census import FAMILY_FIELDS
 from .comparison import canonical_value
@@ -89,6 +90,9 @@ def proposal_index(submission):
     an older actionable predecessor can never reappear. Ordinary census and
     proposed-Member values belong to the last census-bearing response; an
     intervening Ministry-only response cannot withdraw unpresented census work.
+    But a field's newest ordinary change is in force while it is open, whichever
+    response it is on (``_kept``; review pipeline spec, "One open change for each
+    field").
     """
     require_work_order()
     if submission is None:
@@ -108,7 +112,7 @@ def proposal_index(submission):
     )
     indexed = {(row.entity_kind, row.entity_key, row.field): row for row in preserved}
     census = census_submission(submission)
-    indexed.update(_kept_still_answered(census))
+    indexed.update(_kept(census))
     indexed.update(_shown_still_answered(census))
     indexed.update(
         {
@@ -119,21 +123,50 @@ def proposal_index(submission):
     return indexed
 
 
-def _kept_still_answered(census):
-    """Ordinary changes kept from before ``census`` that it still answers.
+def answered_by(census, row):
+    """Whether ``census`` gives an ordinary change's own answer for its field.
 
-    A Family that answers again unchanged keeps, with no new row, a change
-    already Entered by hand or written to ParishSoft (but before the
-    download shows it; #1683), and an open change ParishSoft already holds
-    (strict phase order, #1895: it waits for its review and step). Either
-    row stays on its earlier response, so the next response must still find
-    it, as long as each later census response answered it the same way: the
-    newest row for the key, from an earlier response, when it is entered,
-    published or open and ``census``'s answer is its own. A different answer
-    since then made a row of its own (newer), and an answer set back to
-    ParishSoft's value made none (an open change it withdrew is closed),
-    which this check tells apart. The census guard's predecessor lookup and
-    the completeness check (frozen file 0160) find the same open change.
+    Not when it gives another one, or none: it said that the Member moved or
+    died, or no longer presents them.
+    """
+    return _answers(census, row) is True
+
+
+def answered_otherwise(census, row):
+    """Whether ``census`` gives another answer for an ordinary change's field.
+
+    A reviewer's value that its form showed and the Family left is no answer of
+    the Family's own, so it is not another one.
+    """
+    return _answers(census, row) is False and not any(
+        entry["item"] == str(row.pk) and entry["shown"] == Shown.REVIEWER
+        for entry in census.shown_items or ()
+    )
+
+
+def _answers(census, row):
+    """Whether ``census``'s answer for ``row``'s field is ``row``'s own; None
+    when it gives none, or the change is not an ordinary one."""
+    kind = ORDINARY_KINDS.get((row.entity_kind, row.field))
+    if kind is None:
+        return None
+    answer = _answer(census, row.entity_kind, row.entity_key, row.field)
+    return None if answer is _ABSENT else same_answer(kind, answer, row)
+
+
+def _kept(census):
+    """Ordinary changes from before ``census`` that are still in force after it.
+
+    Each is its field's newest, on an earlier response:
+
+    - an open one, whatever ``census`` says (#3295; review pipeline spec, "One
+      open change for each field"). The census guard (frozen file 0249) finds
+      the same one;
+    - one already Entered by hand or written to ParishSoft, only while
+      ``census`` still gives its answer (#1683). A different answer since then
+      made a row of its own (newer), and one set back to ParishSoft's value
+      made none, which this check tells apart.
+
     Terminal requests are found by ``proposal_index``'s own preserved query;
     a New Member once entered is no longer presented.
     """
@@ -153,16 +186,11 @@ def _kept_still_answered(census):
     )
     found = {}
     for row in newest:
-        kind = ORDINARY_KINDS.get((row.entity_kind, row.field))
-        # Skip a closed change unless it was entered (still in force).
-        closed_for_good = (
-            row.execution in CLOSED_EXECUTIONS
-            and row.execution not in ENTERED_EXECUTIONS
-        )
-        if kind is None or closed_for_good:
+        if (row.entity_kind, row.field) not in ORDINARY_KINDS:
             continue
-        answer = _answer(census, row.entity_kind, row.entity_key, row.field)
-        if answer is not _ABSENT and same_answer(kind, answer, row):
+        if row.execution not in CLOSED_EXECUTIONS or (
+            row.execution in ENTERED_EXECUTIONS and answered_by(census, row)
+        ):
             found[(row.entity_kind, row.entity_key, row.field)] = row
     return found
 

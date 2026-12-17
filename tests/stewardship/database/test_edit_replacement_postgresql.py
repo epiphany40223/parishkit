@@ -24,6 +24,7 @@ from django.db import DatabaseError, connection, transaction
 from parishkit.stewardship.responses import baselines
 from parishkit.stewardship.responses.models import Submission
 
+from .earlier_guards import definition_before
 from .test_census_pipeline_review_postgresql import decide
 from .test_census_resubmission_postgresql import again, rows_for
 from .test_refresh_checks_postgresql import prepared
@@ -171,7 +172,10 @@ def test_the_do_block_refuses_the_earlier_body():
         text.index("SELECT set_config(") : text.index("CREATE OR REPLACE FUNCTION")
     ]
     check = text[text.index("DO $check$") :]
+    # 0249 (#3295) replaced the guard's lookup that the check reads.
+    guard = definition_before("0249", "stewardship_response_derived_guard_v1")
     with pytest.raises(Rollback), transaction.atomic(), connection.cursor() as cursor:
+        cursor.execute(guard)
         cursor.execute(captured)
         cursor.execute(check)
         raise Rollback
@@ -181,6 +185,7 @@ def test_the_do_block_refuses_the_earlier_body():
             transaction.atomic(),
             connection.cursor() as cursor,
         ):
+            cursor.execute(guard)
             cursor.execute(captured)
             cursor.execute(body(name, SCHEMA / "migrations" / earlier))
             cursor.execute(check)

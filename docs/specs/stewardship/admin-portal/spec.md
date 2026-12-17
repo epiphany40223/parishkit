@@ -12026,10 +12026,13 @@ again (`responses.effective.proposal_index`): the rows of the latest
 response that carries census answers, and for a Member's No longer in this
 household, Deceased and Death date requests the newest row of any of the
 Family's live responses, since those survive a later response that no longer
-shows the Member. A row kept only for history (superseded or cancelled) is
-no change. A field with no change in force is unchanged: the Family's answer
-matched ParishSoft when it answered, so its one value is both the Baseline
-and the Family's answer.
+shows the Member. Any other field's change counts while it is open, whichever
+response it is on
+([Family resubmission](../review-pipeline/spec.md#family-resubmission)), so the
+hub lists one that Staff reopened as soon as Census changes does. A row kept
+only for history (superseded or cancelled) is no change. A field with no change
+in force is unchanged: the Family's answer matched ParishSoft when it answered,
+so its one value is both the Baseline and the Family's answer.
 
 **Members.** One tab per Member: each existing Member of the
 response; each active, living Member of the Family in
