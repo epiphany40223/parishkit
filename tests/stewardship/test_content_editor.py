@@ -33,9 +33,8 @@ STATIC = (
     Path(__file__).parents[2] / "src/parishkit/stewardship/accounts/static/stewardship"
 )
 SHEET = (STATIC / "content-editor-v1.css").read_text(encoding="utf-8")
-PARISHKIT = (
-    Path(__file__).parents[2] / "src/parishkit/ui/static/parishkit/parishkit.css"
-).read_text(encoding="utf-8")
+PARISHKIT_DIR = Path(__file__).parents[2] / "src/parishkit/ui/static/parishkit"
+PARISHKIT = (PARISHKIT_DIR / "parishkit.css").read_text(encoding="utf-8")
 
 
 def listed(tools):
@@ -95,7 +94,7 @@ def test_a_page_is_offered_nothing_it_would_show_empty():
             "pronoun",
             "financial_period",
         }
-        assert tools.sheet == "card" and not tools.button
+        assert tools.sheet == "card" and tools.button
         # What it accepts is unchanged, so an older text is never marked wrong.
         assert "family_name" in tools.known
 
@@ -190,6 +189,29 @@ def test_the_page_sheet_has_the_pages_light_colours():
         ("page-link", "accent-text", accent),
     ):
         assert value(token, css).startswith(f"light-dark({value(name)},"), name
+
+
+def test_the_page_sheet_draws_a_button_as_a_page_does():
+    """The portal's primary button at the Family pages' comfortable size (#3357),
+    in the light values, as the sheet is white in both schemes."""
+    accent = (STATIC / "stewardship-accent.css").read_text(encoding="utf-8")
+    assert value("accent", accent).startswith(f"light-dark({value('page-link')},")
+    comfortable = (PARISHKIT_DIR / "comfortable.css").read_text(encoding="utf-8")
+    [drawn] = re.findall(
+        r"editor-sheet-card\) \[data-editor-button\] a \{([^}]+)\}", SHEET
+    )
+    portal = re.search(r"\n\.btn \{([^}]+)\}", PARISHKIT)[1]
+    for part, token, css in (
+        ("min-height", "control-h", comfortable),
+        ("border-radius", "radius", PARISHKIT),
+    ):
+        assert f"{part}: var(--{token})" in portal
+        assert f"{part}: {value(token, css)}" in drawn
+    assert "font-weight: 500" in portal and "font-weight: 500" in drawn
+    assert "padding: 0 var(--s4)" in portal and "padding: .5rem 1rem" in drawn
+    assert value("s4", PARISHKIT) == "1rem"
+    for part in ("background: var(--page-link)", "border: 1px solid var(--page-link)"):
+        assert part in drawn
 
 
 def test_only_converted_pages_load_the_editors_sheet():

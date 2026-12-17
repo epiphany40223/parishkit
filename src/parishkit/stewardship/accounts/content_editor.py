@@ -3,10 +3,11 @@
 ``components/html-content-editor.html`` is the one editor of every authored
 text (#3268). ``editor_tools`` tells it, for the text it edits: the sheet it
 draws (the email's, the Family page's or the report email's width and type),
-whether a paragraph that is only one bold link is sent as the green button
-(``mail_layout``), the placeholders its Placeholder button lists, every
-placeholder name the text accepts, the sizes its Image tool offers,
-where its Link tool can lead, and what the text must include.
+whether a paragraph that is only one bold link is drawn as a button
+(``web.buttons``), which its Button tool makes, the placeholders its
+Placeholder button lists, every placeholder name the text accepts, the sizes
+its Image tool offers, where its Link and Button tools can lead, and what the
+text must include.
 
 The list holds only placeholders that show something where the text is used.
 One the server accepts but fills in empty there (a Family's names on a page
@@ -127,6 +128,7 @@ class EditorTools:
     """What the editor draws for one text; see the module's docstring."""
 
     sheet: str
+    # Whether it has buttons, and so the Button tool.
     button: bool
     groups: tuple
     known: tuple
@@ -135,7 +137,7 @@ class EditorTools:
     # can't hold an image, so no Image tool is drawn.
     sizes: tuple = ()
     max_image_bytes: int = MAX_FILE_BYTES
-    # What a link can lead to, of the Link dialog's choices.
+    # What a link or a button can lead to, of the Link dialog's choices.
     links: tuple = ("web", "mail")
 
 
@@ -186,7 +188,8 @@ def editor_tools(kind, slot):
     ]
     return EditorTools(
         sheet="card" if kind == "page" and slot in SIGNED_OUT_PAGES else sheet,
-        button=kind == "email",
+        # A report email sends a bold link as it is (mail_layout).
+        button=kind != "report",
         groups=groups,
         known=tuple(sorted(accepted)),
         links=tuple(links),

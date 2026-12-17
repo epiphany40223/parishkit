@@ -243,6 +243,11 @@ html.js .js-required { display: revert; }
 .btn-sm { min-height: var(--control-h-sm); padding: 0 var(--s3); font-size: var(--text-sm); }
 .btn-icon { width: var(--control-h-sm); min-height: var(--control-h-sm); padding: 0; border-color: transparent; background: transparent; color: var(--text-muted); }
 .btn-icon:hover { background: var(--surface-hover); color: var(--text); }
+/* A button whose words are somebody's own, of any length: they wrap inside it,
+   and a word too long for the page breaks (UI-R-030). One line of them is no
+   taller than any other button. */
+.btn-wrap { max-width: 100%; padding-block: .375rem; white-space: normal; overflow-wrap: anywhere; text-align: center; }
+.btn-wrap > * { min-width: 0; }
 /* Forced colours repaint every button alike, ButtonText on ButtonFace with
    a 1 px edge, so the primary action would look like Back and Cancel
    beside it (#3093). Its 2 px edge marks it by shape, not colour

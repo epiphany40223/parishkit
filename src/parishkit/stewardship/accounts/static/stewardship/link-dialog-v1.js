@@ -1,12 +1,15 @@
 // The content editor's Link dialog (#3268; components/link-dialog.html): where
 // a link goes (a web or email address, a hosted file, or the parish's own
 // giving page or website), and the words or the image's description that name
-// it. Admin portal spec, "The content editor".
+// it. A button (#3357) is asked about in the same dialog. Admin portal spec,
+// "The content editor".
 //
 // ParishLinkDialog.open(about, finish) opens it. ``about`` is {href, words,
 // alt}: the link's address as it is stored, "" for a new one; the words it is
 // on, null to ask for them; and the description of the image it is on, null
-// for words. ``finish`` is called once, after the dialog has closed, with
+// for words. For a button it is {href, button}: ``button`` is {words, old},
+// the words its field starts with and whether the button is there already.
+// ``finish`` is called once, after the dialog has closed, with
 // {href, words, alt}, {remove: true}, or null for Cancel.
 //
 // The dialog never touches the text: content-editor-v1.js does that. What an
@@ -19,6 +22,9 @@
   const form = template?.closest("form");
   if (!form) return;
   const words = template.dataset;
+  // A text that differs for a button.
+  const own = (key) => (state.about.button
+    && words[`button${key[0].toUpperCase()}${key.slice(1)}`]) || words[key];
   const fill = (text, values) => text.replace(/\{(\w+)\}/g, (all, key) => values[key] ?? all);
   // The parish's own addresses, stored as placeholders so that a link follows
   // Parish settings.
@@ -57,7 +63,7 @@
     // A name and a port ("example.org:8080") is an address, not a scheme.
     const scheme = /^[a-z][a-z0-9+.-]*:(?!\d+([/?#]|$))/i.exec(value)?.[0].toLowerCase();
     if (scheme && scheme !== "http:" && scheme !== "https:") {
-      return {refused: scheme.length > 12 ? words.badWeb : fill(words.badScheme, {scheme})};
+      return {refused: scheme.length > 12 ? words.badWeb : fill(own("badScheme"), {scheme})};
     }
     const whole = scheme ? scheme + value.slice(scheme.length) : `https://${value}`;
     // What could end the address early in an email or its plain text.
@@ -80,10 +86,10 @@
   };
   // What a stored address is shown as: {kind, value}.
   const shown = (href) => {
-    const own = Object.keys(OWN).find((kind) => (
+    const parish = Object.keys(OWN).find((kind) => (
       OWN[kind].replace(/ /g, "") === href.replace(/ /g, "")));
     const offers = (kind) => kinds().some(({value}) => value === kind);
-    if (own && offers(own)) return {kind: own};
+    if (parish && offers(parish)) return {kind: parish};
     const slug = FILE.exec(href)?.[1];
     if (slug && offers("file")) return {kind: "file", slug};
     if (/^mailto:/i.test(href)) return {kind: "mail", value: href.slice(7).trim()};
@@ -104,12 +110,12 @@
     });
     const need = asked();
     let why = "";
-    if (need && !typed(need)) why = need === "alt" ? words.needAlt : words.needWords;
+    if (need && !typed(need)) why = need === "alt" ? words.needAlt : own("needWords");
     else if (kind === "web" && !typed("web")) why = words.needWeb;
     else if (kind === "mail" && !typed("mail")) why = words.needMail;
     else if (kind === "file" && !file()) {
       why = state.unread ? words.unreadWhy : !targets ? words.loading
-        : state.lost ? words.lost : state.gone ? words.gone : words.needFile;
+        : state.lost ? words.lost : state.gone ? own("gone") : words.needFile;
     }
     say(find("why"), why);
     if (why) find("accept").setAttribute("aria-disabled", "true");
@@ -123,10 +129,10 @@
       if (node) say(node, text);
     };
     part("giving", !targets ? words.givingUnknown
-      : fill(targets.giving ? words.givingSet : words.givingUnset,
+      : fill(own(targets.giving ? "givingSet" : "givingUnset"),
         {address: targets.giving || targets.website}));
     part("website", !targets ? words.websiteUnknown
-      : fill(words.websiteSet, {address: targets.website}));
+      : fill(own("websiteSet"), {address: targets.website}));
     const list = find("file");
     if (!list) return;
     const files = targets?.files || [];
@@ -172,8 +178,9 @@
     if (find("accept").getAttribute("aria-disabled") === "true" || mine.busy) return;
     const need = asked();
     const name = need && typed(need);
-    const own = need === "alt" ? /\{\{\s*family_(url|code)\s*\}\}/ : /\{\{\s*family_url\s*\}\}/;
-    if (need && own.test(name)) {
+    const theirs = need === "alt" ? /\{\{\s*family_(url|code)\s*\}\}/
+      : /\{\{\s*family_url\s*\}\}/;
+    if (need && theirs.test(name)) {
       refuse(need, need === "alt" ? words.ownAlt : words.ownWords);
       find(need).focus();
       return;
@@ -258,44 +265,52 @@
     dialog.addEventListener("close", () => { if (!dialog.open) leave(); });
   };
 
-  const open = (about, finish) => {
+  const open = ({words: chosen = null, alt = null, href, button = null}, finish) => {
     if (!dialog) build();
     leave();
+    const about = {href, words: chosen, alt, button};
     state = {about, finish, kind: "web", kept: null, targets: null, url: null, unread: false,
       lost: false, gone: false, busy: false, answer: null};
     ["words", "alt", "web", "mail"].forEach((name) => {
       find(name).value = "";
       refuse(name, "");
     });
-    const old = about.href ? shown(about.href) : null;
+    const old = href ? shown(href) : null;
+    const given = chosen || button?.words || "";
     if (old) {
       state.kind = old.kind;
       if (old.value !== undefined) {
         state.kept = old;
         find(old.kind).value = old.value;
       }
-    } else if (/^(https?:\/\/|www\.)\S+$/i.test(about.words || "") && web(about.words).href) {
+    } else if (/^(https?:\/\/|www\.)\S+$/i.test(given) && web(given).href) {
       // Words that are an address themselves most likely lead there.
-      find("web").value = about.words;
-    } else if (MAIL.test(about.words || "")) {
+      find("web").value = given;
+    } else if (MAIL.test(given)) {
       state.kind = "mail";
-      find("mail").value = about.words;
+      find("mail").value = given;
     }
-    find("alt").value = about.alt || "";
-    say(find("chosen"), about.words || "");
-    const on = about.alt !== null ? "image" : about.words === null ? "words" : "chosen";
-    dialog.querySelectorAll("[data-link-on]").forEach((part) => {
-      part.hidden = part.dataset.linkOn !== on;
+    find("alt").value = alt || "";
+    if (button) find("words").value = button.words;
+    say(find("chosen"), chosen || "");
+    const part = alt !== null ? "image" : chosen === null ? "words" : "chosen";
+    dialog.querySelectorAll("[data-link-on]").forEach((node) => {
+      node.hidden = node.dataset.linkOn !== part;
     });
-    say(dialog.querySelector("h2"), old ? words.changeTitle : words.addTitle);
-    say(find("accept"), old ? words.changeAccept : words.addAccept);
-    find("remove").hidden = !old;
+    dialog.querySelectorAll("[data-link-for]").forEach((node) => {
+      node.hidden = node.dataset.linkFor !== (button ? "button" : "link");
+    });
+    // A button made from a link's words starts with its address.
+    const change = button ? button.old : Boolean(old);
+    say(dialog.querySelector("h2"), own(change ? "changeTitle" : "addTitle"));
+    say(find("accept"), own(change ? "changeAccept" : "addAccept"));
+    find("remove").hidden = !change;
     draw();
     show();
     dialog.showModal();
     dialog.querySelector(".dialog-body").scrollTop = 0;
     // Where there is something to type first; else the choice itself.
-    const first = on === "words" ? find("words") : on === "image" && !old ? find("alt")
+    const first = part === "words" ? find("words") : part === "image" && !old ? find("alt")
       : OWN[state.kind] || state.kind === "file" ? kinds().find(({checked}) => checked)
         : find(state.kind);
     first.focus();

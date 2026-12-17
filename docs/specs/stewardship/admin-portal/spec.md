@@ -6090,10 +6090,11 @@ decide, as before.
 **The writing area** is a sheet that looks like what is being written, white
 in dark mode too, because that is how it is read:
 
-- an email has the sent email's width (600 px), type, colours and green
-  button, and a report email's Introduction the report email's (960 px);
+- an email has the sent email's width (600 px), type, colours and
+  buttons, and a report email's Introduction the report email's (960 px);
 - a page is as wide as that page's text: the Family form's column, or the
-  sign-in card's for the pages shown before sign-in;
+  sign-in card's for the pages shown before sign-in. Its buttons look like the
+  page's own;
 - placeholders are tinted, with no markup added to the text, and one that does
   not exist has a wavy line. A browser without the CSS Custom Highlight API
   shows them plain.
@@ -6107,9 +6108,12 @@ where the caret is (`aria-pressed`), or to all of the chosen words or lines.
 - Bold or Italic pressed with no words chosen applies to what is typed next.
 - No tool leaves an empty or nested tag, or a tag inside a placeholder.
 - A heading made from a list item leaves the list, and the reverse.
-- **The green button.** A paragraph that holds only one bold link is sent as
-  the email's button. In it, Bold, Italic, headings and lists are unavailable,
-  with the reason on the status line
+- **A button** is a paragraph that holds only one bold link: the **Button**
+  tool's (below), or an invitation's own to the Family's form. An email and a
+  page draw the same paragraphs as their primary button
+  ([Shared visual style](../ui-conventions/spec.md#shared-visual-style)). In
+  it, Bold, Italic, headings and lists are unavailable, with the reason on the
+  status line
   ([UI-R-013](../../ui-conventions/spec.md#controls-and-saving)), since each
   would leave a plain link. Over several paragraphs they leave it alone. Its
   link never goes with its words: typed at its ends, retyped, pasted, or all
@@ -6119,7 +6123,7 @@ where the caret is (`aria-pressed`), or to all of the chosen words or lines.
   line above or below it. Only a choice of the whole button with another line
   replaces it. Enter in it, over chosen words too, leaves its words and starts
   an ordinary paragraph, and Shift+Enter does nothing, since a button is one
-  line. On a page, and in an Introduction, a bold link is only a bold link.
+  line. In a report email's Introduction a bold link is only a bold link.
 
 **Replacing chosen words** works one way, whatever puts the new ones in:
 typing, an input method, a paste, a placeholder, Enter or Shift+Enter.
@@ -6142,9 +6146,9 @@ typing, an input method, a paste, a placeholder, Enter or Shift+Enter.
   a line like any other. They get a paragraph with the first change.
 
 **Undo and Redo** cover typing, every tool, a placeholder, an image, a
-link and a paste, in order, up to 100 changes; typing without a pause is one change. An edit of the
-HTML source that redraws the writing area is one change too. The line changed
-is brought into view below the toolbar, which stays in view over a long text,
+link, a button and a paste, in order, up to 100 changes; typing without a pause
+is one change. An edit of the HTML source that redraws the writing area is one
+change too. The line changed is brought into view below the toolbar, which stays in view over a long text,
 and so is the caret's as the arrow keys move it
 ([UI-A-005](../../ui-conventions/spec.md#accessibility)). The stored HTML
 is not rewritten until the text changes, and undoing every change, or typing
@@ -6186,8 +6190,8 @@ text. A report email's Introduction refuses images, so it has no such tool.
   a width written by hand in the HTML source stays until a size is chosen,
   unless it is wider than the text.
 - **Where it goes.** On a line of its own at the caret. Inside a paragraph it
-  parts it in two. From a heading, a list or the green button it goes after
-  the whole of it, since an image there would cost the email its button. The
+  parts it in two. From a heading, a list or a button it goes after
+  the whole of it, since an image there would make the button a link. The
   caret goes to the next line.
 - **Changing it.** Choosing an image in the text opens the same dialog, with
   **Remove image**. Before a caret is placed, **Image** inserts, even in
@@ -6230,23 +6234,50 @@ and changes or removes one. Every text has it.
   staying. The status line says so there, at a linked image too.
 - **The Family's own link** is not this tool's, whether it is the green button,
   a link or written out: the tool is unavailable there and says to use
-  **Placeholder**. The reason leaves the status line as the caret does. A
-  button that leads elsewhere can be changed like any link. The Family's code
-  may be among a link's words, where it stays visible, but not in its address.
-- **No green button by accident.** An email sends a paragraph of one bold link
-  as its button. A link from this tool therefore goes outside bold or italic
-  words and not inside them, so it is always sent as a link, as a linked image
-  is. A bold email link given a web address stays a link too.
+  **Placeholder**. The reason leaves the status line as the caret does. The
+  Family's code may be among a link's words, where it stays visible, but not in
+  its address.
+- **No button by accident.** A paragraph of one bold link is a button. A link
+  from this tool therefore goes outside bold or italic words and not inside
+  them, so it always stays a link, as a linked image does, and so does one
+  already in the text that is given another address. In a button the tool is
+  unavailable and says to use **Button**.
 
-Both dialogs' titles name the tool ("Insert an image", "Add a link") and are
-not a question, an exception to
+**Button** puts a button on a line of its own, and changes or removes one
+([#3357](https://github.com/epiphany40223/parishkit/issues/3357)). An email and
+a page have it; a report email's Introduction does not. It opens Link's dialog,
+which asks for the **Words on the button** and then where it goes, with Link's
+choices and refusals.
+
+- **Its words** may be any. A line of help suggests saying where the button
+  goes; nothing checks it. The dialog starts with the words chosen in the text,
+  and with their address if they are one link. Kept, they move onto the button
+  and leave the text; with other words typed in their place, the text stays as
+  it was. Over several paragraphs, or with an image among the words,
+  the tool is unavailable, with the reason.
+- **Where it stands.** After the whole paragraph, heading, list or quote the
+  caret is in, never inside one, and in place of an empty one. The caret goes to
+  the next line.
+- **Changing it.** With the caret in a button, the same dialog changes its words
+  or address, or removes it with its words. The status line says so there. Its
+  words can also be typed in place.
+- **The Family's own button** comes from **Placeholder**. Its words are typed in
+  place, and its address can't be changed: the tool is unavailable there, as at
+  any other form of the Family's link, with the reason.
+- **What is stored** is the paragraph of one bold link, with no class or other
+  markup of its own, so there is no choice of colour or size. The same
+  paragraph written in the HTML source is the same button. The plain-text
+  version has its words and its address, as for a link.
+
+Both dialogs' titles name the tool ("Insert an image", "Add a link", "Add a
+button") and are not a question, an exception to
 [the family's dialogs](../../ui-conventions/spec.md#family-components): each
 is a tool and confirms nothing. Their fields are not the form's, so none is
 posted with the text or counts as a change to it. Each line that changes has
 its room, so nothing in them moves
 ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)). The rest of a
 double click on a tool or an image does nothing in the dialog it opened, nor
-does that of one on **Add link** on the page under it.
+does that of one on **Add link** or **Add button** on the page under it.
 
 **The picture on screen, the placeholder in the source.** The server draws each
 image of the writing area, on the page and in the live preview's answer, by its

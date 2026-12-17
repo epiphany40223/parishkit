@@ -114,10 +114,10 @@ def test_admin_mail_keeps_bold_links_as_links():
 
 @pytest.mark.parametrize(
     "href",
-    ["mailto:office@example.org", "https:///no-host", "{{ family_url }}"],
+    ["mailto:", "https:///no-host", "{{ family_url }}", "/family/"],
 )
-def test_call_to_action_without_an_absolute_web_link_stays_a_link(href):
-    """email_button() links only to absolute http(s) addresses."""
+def test_a_bold_link_that_opens_nothing_stays_a_link(href):
+    """email_button() links only to an address that opens wherever it is read."""
     html = f'<p><strong><a href="{href}" rel="noopener noreferrer">Go</a></strong></p>'
     page = email_document(html, family=True)
     assert "border-collapse:separate" not in page and "<strong><a style=" in page

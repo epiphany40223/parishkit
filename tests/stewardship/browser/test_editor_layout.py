@@ -17,7 +17,7 @@ from .content_catalog_components import CATALOG
 from .editor_tool_helpers import EMAIL, PATH, editor_html, open_editor
 from .report_email_editor_components import NEW
 from .test_components import axe_violations
-from .waits import has_attribute, hidden, visible
+from .waits import has_attribute, has_count, hidden, visible
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -83,10 +83,9 @@ def test_the_sheet_looks_like_what_is_written(page, component_origin, scheme):
         "button": "rgb(17, 94, 86)",
     }
     for slot, width in (("welcome", 640), ("pre_start", 398)):
-        editor = open_editor(
-            page, component_origin, "<p>Hi</p>", kind="page", slot=slot
-        )
+        editor = open_editor(page, component_origin, EMAIL, kind="page", slot=slot)
         sheet = editor.pane.evaluate(SHEET)
+        assert sheet["button"] == "rgb(17, 94, 86)"
         assert (sheet["text"], sheet["size"]) == (width, "17px"), slot
         assert sheet["background"] == "rgb(255, 255, 255)"
 
@@ -106,6 +105,8 @@ def test_an_introduction_has_the_report_email_s_sheet_and_placeholders(
     source = page.locator("textarea[name=html]")
     assert source.input_value() == "<p><strong>Good morning</strong></p>"
     assert pane.evaluate(SHEET)["text"] > 600
+    # A report email sends a bold link as it is, so it has no Button tool.
+    has_count(page.get_by_role("button", name="Button", exact=True), 0)
     page.get_by_role("button", name="Placeholder", exact=True).click()
     words = page.get_by_role("menu", name="Insert a placeholder").inner_text()
     assert "Campaign name" in words and "Family" not in words

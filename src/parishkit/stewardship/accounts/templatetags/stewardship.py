@@ -25,6 +25,7 @@ from parishkit.stewardship.web import (
     review_live,
     stat_tiles,
 )
+from parishkit.stewardship.web.buttons import page_buttons as drawn_buttons
 from parishkit.stewardship.web.buttons import portal_classes
 from parishkit.stewardship.web.exports import DEFAULT_EXPORT_FORMAT
 from parishkit.stewardship.web.review_worklist import clamp_name, labelled_name
@@ -79,6 +80,12 @@ def arrows_hidden(text):
     return mark_safe(
         ARROWS.sub(r'<span aria-hidden="true">\1</span>', str(conditional_escape(text)))
     )
+
+
+@register.filter
+def page_buttons(html):
+    """A sanitized sample's HTML, safe to draw, with its buttons drawn (#3357)."""
+    return mark_safe(drawn_buttons(html))
 
 
 @register.filter

@@ -7,9 +7,15 @@ names the classic classes (ui-v1.css) and the family's (parishkit.css) at
 once, so a partial works on a classic and a converted page alike (#2615).
 Emails cannot load the stylesheet, so :func:`email_button` builds the same
 button from the design tokens with inline styles (#732).
+
+In the parish's own text a paragraph that holds only one bold link is a
+button (#3357). :func:`draw_buttons` is the one rule of which paragraphs
+those are: an email draws each as the email button (``mail_layout``), and a
+page as the portal's (:func:`page_buttons`).
 """
 
-from html import escape
+import re
+from html import escape, unescape
 from urllib.parse import urlsplit
 
 from .design_tokens import BUTTON, COLORS, EMAIL_SANS, RADII, hex6, px
@@ -121,6 +127,20 @@ def email_button_styles(variant="primary"):
     return background, cell, link
 
 
+def _opens(href):
+    """Whether an address opens by itself, wherever it is read.
+
+    A web address needs its host too: "https:foo" and "http:///x" parse with
+    an http(s) scheme but are not absolute addresses any mail program opens.
+    """
+    try:
+        parts = urlsplit(href)
+        web = parts.scheme in ("https", "http") and bool(parts.hostname)
+    except ValueError:
+        return False
+    return web or (parts.scheme in ("mailto", "tel") and bool(parts.path.strip()))
+
+
 def email_button(label, href, *, variant="primary"):
     """One bulletproof email button: a link in a one-cell presentation table.
 
@@ -138,11 +158,8 @@ def email_button(label, href, *, variant="primary"):
     ``<tbody>`` and the ``rel`` it adds to links), so a validator that
     re-sanitizes a compiled email and requires it unchanged admits it.
     """
-    parts = urlsplit(href)
-    # A host is required too: "https:foo" and "http:///x" parse with an
-    # http(s) scheme but are not absolute addresses any mail program opens.
-    if parts.scheme not in ("https", "http") or not parts.hostname:
-        raise ValueError("an email button must link to an absolute http(s) address")
+    if not _opens(href):
+        raise ValueError("an email button needs a web, email or phone address")
     background, cell, link = email_button_styles(variant)
     return (
         '<table role="presentation" cellpadding="0" cellspacing="0" border="0" '
@@ -152,3 +169,56 @@ def email_button(label, href, *, variant="primary"):
         f"{escape(label, quote=False)}</a>"
         "</td></tr></tbody></table>"
     )
+
+
+# A paragraph that holds only one bold link, in the sanitizer's canonical form:
+# what the editor's Button tool writes, and the default invitation's and
+# reminder's link to the Family's form. A link among other words never matches,
+# nor does one with a title. Spaces at the edges of the paragraph or of the
+# bold mean nothing in HTML. An Admin sample may hold its marks
+# (content_forms) round the words.
+# content-editor-v1.js (buttonLink) draws the same paragraphs while editing.
+_BUTTON_PARAGRAPH = re.compile(
+    r'<p>[ \t\r\n]*<strong>[ \t\r\n]*<a href="([^"]*)" rel="noopener noreferrer">'
+    r"((?:[^<]|</?mark\b[^>]*>)+)</a>[ \t\r\n]*</strong>[ \t\r\n]*</p>"
+)
+_MARK = re.compile(r"</?mark\b[^>]*>")
+
+
+def draw_buttons(html, draw):
+    """Sanitized text with each button's paragraph replaced by ``draw``'s.
+
+    ``draw(label, href)`` gets the link's words, as HTML, and its address, as
+    text, and returns the markup to put in the paragraph's place, or None to
+    leave it a bold link. One whose words are only spaces, which would draw an
+    empty coloured box, is left so without asking.
+    """
+
+    def button(match):
+        label, href = match[2], unescape(match[1])
+        words = unescape(_MARK.sub("", label)).strip()
+        return (words and draw(label, href)) or match[0]
+
+    return _BUTTON_PARAGRAPH.sub(button, html)
+
+
+def page_buttons(html):
+    """Sanitized page text, as a page shows it: its buttons drawn (#3357).
+
+    Each is a link in the portal's primary look; ``btn-wrap`` lets its words,
+    which are the parish's own, wrap inside it. Only for a copy that is
+    shown, like the email button: stored content never holds it, and the
+    sanitizer would drop the class. A page may lead to its own site by path
+    ({{ family_url }}), which an email can't.
+    """
+    classes = portal_classes("primary", "btn-wrap", link=True)
+
+    def draw(label, href):
+        if not _opens(href) and not re.match(r"/(?![/\\])", href):
+            return None
+        return (
+            f'<p><a class="{classes}" href="{escape(href)}" '
+            f'rel="noopener noreferrer"><span>{label}</span></a></p>'
+        )
+
+    return draw_buttons(html, draw)

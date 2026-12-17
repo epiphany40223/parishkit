@@ -13,6 +13,7 @@ from parishkit.stewardship.jobs.campaign_mail_values import (
     giving_url,
 )
 from parishkit.stewardship.web import dates
+from parishkit.stewardship.web.buttons import page_buttons
 from parishkit.stewardship.web.content import (
     FAMILY_SEND_PLACEHOLDERS,
     PLACEHOLDERS,
@@ -112,6 +113,8 @@ def public_content_dependencies(document, configuration, campaign_id):
 def render_pages(configuration_id, campaign, slots, substitutions):
     """Read only selected page revisions, then escape and sanitize every expansion.
 
+    The one way a page's text reaches anybody, so its buttons are drawn here
+    (``page_buttons``, #3357).
     Hosted-file placeholders (#346) expand to this deployment's public links.
     A revision that is exactly an earlier default of a page whose old text
     no longer fits the form draws today's default (``drawn_page``, #2998).
@@ -133,6 +136,6 @@ def render_pages(configuration_id, campaign, slots, substitutions):
     drawn = {row.slot: drawn_page(row.slot, row.html, row.text)[0] for row in rows}
     files = links_for(public_origin(), *drawn.values())
     return {
-        slot: render_template(html, substitutions, html=True, files=files)
+        slot: page_buttons(render_template(html, substitutions, html=True, files=files))
         for slot, html in drawn.items()
     }
