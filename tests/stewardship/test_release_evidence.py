@@ -2442,6 +2442,55 @@ def test_release_order_never_judges_a_release_against_itself(tmp_path, capsys):
     assert "previous release (stewardship-v1.49.0)" in capsys.readouterr().err
 
 
+def test_previous_release_names_what_the_release_order_compares_with(
+    tmp_path, capsys, monkeypatch
+):
+    """release.yml's record names it as the oldest release this one upgrades
+    from (#3216): never the release itself, nor one nobody published."""
+    work = checkout_with_remote(tmp_path)
+    commit_files(work, "base")
+    git(work, "tag", "v1.23.0")
+    commit_files(work, "next")
+    git(work, "tag", "stewardship-v1.49.0")
+    head = commit_files(work, "this")
+    git(work, "tag", "stewardship-v1.50.0")
+    git(work, "push", "-q", "--tags", "origin", "main")
+    args = ["previous-release", "--checkout", str(work), "--commit", head]
+    assert evidence.main([*args, "--releasing", "stewardship-v1.50.0"]) == 0
+    assert capsys.readouterr().out == "stewardship-v1.49.0\n"
+    monkeypatch.setattr(
+        evidence.release_tags, "UNPUBLISHED_TAGS", ("stewardship-v1.49.0",)
+    )
+    assert evidence.main([*args, "--releasing", "stewardship-v1.50.0"]) == 0
+    assert capsys.readouterr().out == "v1.23.0\n"
+    # None at all: refused, with nothing on standard output for the record.
+    first = git(work, "rev-list", "--max-parents=0", "HEAD")
+    assert evidence.main([*args[:-1], first, "--releasing", "v1.23.0"]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "no release before" in captured.err
+
+
+def test_previous_release_must_be_a_lower_version(tmp_path, capsys):
+    """The record's min_from_version can never be the release itself or a
+    later one (#3216): refused before release.yml builds anything."""
+    work = checkout_with_remote(tmp_path)
+    commit_files(work, "base")
+    git(work, "tag", "stewardship-v1.49.0")
+    head = commit_files(work, "this")
+    git(work, "push", "-q", "--tags", "origin", "main")
+    args = ["previous-release", "--checkout", str(work), "--commit", head]
+    for releasing in ("stewardship-v1.49.0-not-a-tag", "stewardship-v1.48.9"):
+        assert evidence.main([*args, "--releasing", releasing]) == 1
+        captured = capsys.readouterr()
+        assert captured.out == ""
+        assert f"{releasing} is not a higher version than stewardship-v1.49.0" in (
+            captured.err
+        )
+    assert evidence.main([*args, "--releasing", "stewardship-v1.49.1"]) == 0
+    assert capsys.readouterr().out == "stewardship-v1.49.0\n"
+
+
 def test_what_compares_with_the_previous_release_skips_an_unpublished_one(
     tmp_path, capsys, monkeypatch
 ):

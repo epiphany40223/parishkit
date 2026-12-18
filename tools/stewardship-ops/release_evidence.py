@@ -81,6 +81,8 @@ Usage:
     release_evidence.py foreign-jobs [--product stewardship|sync]
     release_evidence.py release-order --commit SHA [--releasing TAG]
         [--checkout DIR] [--remote NAME]
+    release_evidence.py previous-release --commit SHA [--releasing TAG]
+        [--checkout DIR] [--remote NAME]
     release_evidence.py recheck --evidence SHA --commit SHA
         [--product stewardship|sync] [--checkout DIR] [--remote NAME]
         [--python PATH]
@@ -130,6 +132,12 @@ names the release it compares with, so that one nobody published shows.
 release.sh asks before it merges; release.yml asks again once the tag
 exists, and names that tag with --releasing so it is not its own
 predecessor.
+
+previous-release (#3216) prints the tag of that same previous release, the
+one release-order compares with: release.yml's release record names its
+version as the oldest one the release upgrades from. It exits 1, saying why
+on stderr, when there is none, the tags cannot be listed, or --releasing
+names no higher version than it.
 
 covers (#2659) asks select's tree rule alone, of two commits the checkout
 already holds (no remote is asked): whether a full run on the evidence
@@ -1616,10 +1624,12 @@ def main(argv=None):
     again.add_argument("--remote", default="origin")
     again.add_argument("--python", default=sys.executable)
     order = sub.add_parser("release-order")
-    order.add_argument("--commit", required=True)
-    order.add_argument("--releasing")
-    order.add_argument("--checkout", default=".")
-    order.add_argument("--remote", default="origin")
+    prior = sub.add_parser("previous-release")
+    for command in (order, prior):
+        command.add_argument("--commit", required=True)
+        command.add_argument("--releasing")
+        command.add_argument("--checkout", default=".")
+        command.add_argument("--remote", default="origin")
     cover = sub.add_parser("covers")
     cover.add_argument("--evidence", required=True)
     cover.add_argument("--commit", required=True)
@@ -1679,6 +1689,28 @@ def main(argv=None):
         for refusal in refusals:
             log(refusal)
         return 1 if refusals else 0
+    if args.command == "previous-release":
+        try:
+            tag, _ = previous_release(
+                args.checkout, args.remote, args.commit, args.releasing
+            )
+        except TimedOut:
+            return TIMEOUT_STATUS
+        except RuntimeError as error:
+            log(str(error))
+            return 1
+        if tag is None:
+            log(f"no release before {args.commit} on {args.remote}")
+            return 1
+        # The record names it as the version this one upgrades from, so it
+        # must be lower; refused here, before release.yml builds anything.
+        # A releasing name that is no release tag ranks below every version.
+        releasing = release_tags.tag_version(args.releasing or "") or ()
+        if args.releasing and releasing <= release_tags.tag_version(tag):
+            log(f"{args.releasing} is not a higher version than {tag}")
+            return 1
+        print(tag)
+        return 0
     if args.command == "covers":
         try:
             count = covers(args.checkout, args.evidence, args.commit, args.product)

@@ -1,7 +1,14 @@
 """The release tag publishes the immutable image the runtime admits, and only then."""
 
+import importlib.util
+import json
+import os
+import re
+import shlex
+import subprocess
 from pathlib import Path
 
+import pytest
 import yaml
 
 from parishkit.stewardship.deployment import DeploymentProfile
@@ -25,18 +32,27 @@ def test_image_job_runs_after_validation_with_only_package_scope():
     definition = release()
     # PyYAML reads the bare `on:` key as the boolean true.
     assert definition[True]["push"]["tags"] == ["stewardship-v*"]
-    job = definition["jobs"]["publish-image"]
+    jobs = definition["jobs"]
+    job = jobs["publish-image"]
     assert job["needs"] == "validate"
-    assert job["permissions"] == {
+    assert definition["jobs"]["validate"]["needs"] == "check-tag"
+    assert job["permissions"] == {"contents": "read", "packages": "write"}
+    # Signing is sign-release's alone (#3216), and the SBOM tool's job holds
+    # nothing but read access to the repository.
+    assert jobs["sign-release"]["permissions"] == {
         "contents": "read",
         "packages": "write",
         "id-token": "write",
         "attestations": "write",
     }
-    for name, other in definition["jobs"].items():
-        if name != "publish-image":
-            for scope in ("packages", "id-token", "attestations"):
-                assert scope not in other.get("permissions", {}), (name, scope)
+    assert jobs["describe-image"]["permissions"] == {"contents": "read"}
+    for name, other in jobs.items():
+        scopes = other.get("permissions", {})
+        if name not in ("publish-image", "sign-release"):
+            assert "packages" not in scopes, name
+        if name != "sign-release":
+            for scope in ("id-token", "attestations"):
+                assert scope not in scopes, (name, scope)
     checkout = job["steps"][0]
     assert checkout["uses"].startswith("actions/checkout@")
     assert checkout["with"]["persist-credentials"] is False
@@ -58,25 +74,33 @@ def test_image_job_runs_after_validation_with_only_package_scope():
     login = steps["Log in to GHCR"]
     assert login["env"] == {"GH_TOKEN": "${{ github.token }}"}
     assert "--password-stdin" in login["run"]
-    assert "RepoDigests" in push["run"] and "image-digest.txt" in push["run"]
-    upload = steps["Upload the image digest"]["with"]
-    assert upload == {
-        "name": "image-digest",
-        "path": "image-digest.txt",
-        "if-no-files-found": "error",
-    }
+    assert "RepoDigests" in push["run"]
+    # The publish job takes the digest from the job output, never from an
+    # artifact a later job could replace (#3216 review).
+    assert "image-digest.txt" not in push["run"]
+    assert not any(
+        step.get("uses", "").startswith("actions/upload-artifact@")
+        for step in release()["jobs"]["publish-image"]["steps"]
+    )
 
 
 def test_pushed_digest_is_smoke_tested_and_attested_before_it_is_evidence():
     """The pushed image must start and carry provenance before any release names it.
 
     #392 L4 and M2: the smoke run and the attestation both act on the digest
-    the push step recorded, and both precede the digest artifact the publish
-    job turns into the GitHub Release.
+    the push step recorded, and the publish job, which turns the digest
+    artifact into the GitHub Release, runs only after both.
     """
-    job = release()["jobs"]["publish-image"]
+    jobs = release()["jobs"]
+    job = jobs["publish-image"]
     names = [step.get("name") for step in job["steps"]]
     steps = steps_of(job)
+    assert job["outputs"] == {
+        "image": "${{ steps.name.outputs.image }}",
+        "reference": "${{ steps.push.outputs.reference }}",
+        "digest": "${{ steps.push.outputs.digest }}",
+        "services": "${{ steps.services.outputs.services }}",
+    }
     push = steps["Push the image and record its digest"]
     assert push["id"] == "push"
     # release.sh reads the digest from this line; keep it as it was.
@@ -104,43 +128,526 @@ def test_pushed_digest_is_smoke_tested_and_attested_before_it_is_evidence():
     assert "--entrypoint pg_dump" in run and '"pg_dump (PostgreSQL) 18."*' in run
     assert "IMAGE" not in run and ":${VERSION}" not in run
 
+    order = [
+        names.index("Push the image and record its digest"),
+        names.index("Smoke-test the pushed image"),
+        names.index("Ask the image which service images it pins"),
+    ]
+    assert order == sorted(order)
+
+    # sign-release (#3216) signs and attests the digest publish-image pushed.
+    signing = jobs["sign-release"]
+    assert signing["needs"] == ["check-tag", "publish-image", "describe-image"]
+    steps = steps_of(signing)
     attest = steps["Attest the image's build provenance"]
     assert attest["uses"].startswith("actions/attest-build-provenance@")
     assert 0 < attest["timeout-minutes"] <= 10
     assert attest["with"] == {
-        "subject-name": "${{ steps.name.outputs.image }}",
-        "subject-digest": "${{ steps.push.outputs.digest }}",
-        # Kept in GitHub's store: no second @sha256: reference in the log.
-        "push-to-registry": False,
+        "subject-name": "${{ needs.publish-image.outputs.image }}",
+        "subject-digest": "${{ needs.publish-image.outputs.digest }}",
+        # In GitHub's store, for gh attestation verify, and in GHCR, for a
+        # host's cosign (HT-R-007, #3216). release.sh reads the digest from
+        # the push step's line alone, so the attestation's own reference in
+        # the log cannot be taken for it.
+        "push-to-registry": True,
+        "create-storage-record": False,
     }
+    names = [step.get("name") for step in signing["steps"]]
     order = [
-        names.index("Push the image and record its digest"),
-        names.index("Smoke-test the pushed image"),
+        names.index("Refuse a published release"),
+        names.index("Log in to GHCR"),
+        names.index("Sign the image"),
         names.index("Attest the image's build provenance"),
-        names.index("Upload the image digest"),
+        names.index("Attest the image's SBOM"),
+        names.index("Write the release record"),
+        names.index("Verify as a host will"),
+        names.index("Upload the release record"),
     ]
     assert order == sorted(order)
+    upload = steps["Upload the release record"]["with"]
+    assert upload["overwrite"] is True
 
 
 def test_release_publication_carries_the_digest_the_runtime_admits():
     """The release notes name the exact reference the deployment YAML must use."""
     definition = release()
     publish = definition["jobs"]["publish"]
-    assert set(publish["needs"]) == {"validate", "publish-image"}
+    assert set(publish["needs"]) == {"validate", "publish-image", "sign-release"}
     downloaded = {
         step["with"]["name"]
         for step in publish["steps"]
         if step.get("uses", "").startswith("actions/download-artifact@")
     }
-    assert "image-digest" in downloaded
+    assert downloaded == {"release-notes", "release-record"}
     step = steps_of(publish)["Publish GitHub release"]
     # No checkout in this job: gh needs the repository named explicitly.
     assert step["env"]["GH_REPO"] == "${{ github.repository }}"
+    # What the artifacts must match comes from job outputs, which no job
+    # running third-party code can replace (#3216 review).
+    assert step["env"]["REFERENCE"] == "${{ needs.publish-image.outputs.reference }}"
+    assert step["env"]["NOTES_SHA256"] == "${{ needs.validate.outputs.notes-sha256 }}"
+    validate = definition["jobs"]["validate"]
+    assert validate["outputs"]["notes-sha256"] == "${{ steps.notes.outputs.sha256 }}"
+    generate = steps_of(validate)["Generate release notes"]
+    assert generate["id"] == "notes"
+    assert (
+        generate["run"]
+        .rstrip()
+        .endswith(
+            "echo \"sha256=$(sha256sum release-notes.md | cut -d ' ' -f 1)\""
+            ' >> "$GITHUB_OUTPUT"'
+        )
+    )
     notes = step["run"]
     # Below the changelog, in the notes the draft is published with;
     # tests/test_release_please.py runs the step.
-    assert "cat release-notes.md image-digest.txt >> notes.md" in notes
-    assert notes.index("image-digest.txt") < notes.index("--notes-file notes.md")
+    line = "printf '\\nApplication image: `%s`\\n' \"${REFERENCE}\" >> notes.md"
+    assert line in notes
+    assert notes.index(line) < notes.index("--notes-file notes.md")
     # The reference the workflow prints is the one the production renderer admits.
     example = "ghcr.io/epiphany40223/parishkit/stewardship@sha256:" + "a" * 64
     assert _image(example, DeploymentProfile.PRODUCTION) == example
+
+
+# The signed release (#3216; host-tooling spec, HT-R-007, "The release record"
+# and "Verification"): what release.yml adds after the smoke test.
+SPEC = importlib.util.spec_from_file_location(
+    "ci_release_record", ROOT / "tools" / "ci" / "release_record.py"
+)
+record_tool = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(record_tool)
+IMAGE = "ghcr.io/epiphany40223/parishkit/stewardship@sha256:" + "a" * 64
+TAG = "stewardship-v1.51.0"
+SIGNER = "https://github.com/epiphany40223/parishkit/.github/workflows/release.yml"
+PINNED = re.compile(r"[\w.-]+/[\w.-]+@[0-9a-f]{40}")
+
+
+def sync_release():
+    """Sync's release workflow, whose signing release.yml follows."""
+    return yaml.safe_load((ROOT / ".github/workflows/sync-release.yml").read_text())
+
+
+def test_the_signer_and_cosign_are_sync_releases_own_for_this_workflow():
+    """A host stamps one identity per product: this file at the exact tag,
+    with the issuer and cosign release Sync's workflow and installer use."""
+    job = release()["jobs"]["sign-release"]
+    sync = sync_release()["env"]
+    assert job["env"] == {
+        "SIGNER": SIGNER,
+        "OIDC_ISSUER": sync["OIDC_ISSUER"],
+        "COSIGN_VERSION": sync["COSIGN_VERSION"],
+    }
+    assert sync["SIGNER"].replace("sync-release.yml", "release.yml") == SIGNER
+    # The repository the record admits is the one publish-image pushes to.
+    naming = steps_of(release()["jobs"]["publish-image"])["Name the image"]["run"]
+    assert "image=ghcr.io/${repository}/stewardship" in naming
+    assert record_tool.REPOSITORY == "ghcr.io/epiphany40223/parishkit/stewardship"
+
+
+def test_every_action_of_the_image_jobs_is_pinned_as_sync_release_pins_it():
+    """Every action in the jobs that push, describe, sign and publish the
+    release is pinned by commit, to the same commit as in sync-release.yml
+    (#3216 review: a mutable tag's code would run beside the signing
+    identity)."""
+    pins = {}
+    for job in sync_release()["jobs"].values():
+        for step in job["steps"]:
+            if "uses" in step:
+                name, _, ref = step["uses"].partition("@")
+                pins[name] = ref
+    added = (
+        "sigstore/cosign-installer",
+        "actions/attest-build-provenance",
+        "anchore/sbom-action",
+        "actions/attest",
+    )
+    jobs = release()["jobs"]
+    used = [
+        step["uses"]
+        for name in ("publish-image", "describe-image", "sign-release", "publish")
+        for step in jobs[name]["steps"]
+        if "uses" in step
+    ]
+    for uses in used:
+        assert PINNED.fullmatch(uses), uses
+        name, _, ref = uses.partition("@")
+        assert ref == pins[name], uses
+    assert {use.partition("@")[0] for use in used} >= set(added)
+
+
+def test_the_sbom_is_made_where_nothing_can_sign_and_attested_where_it_can():
+    """syft, which anchore/sbom-action downloads at run time, runs only in a
+    job that can read the repository and nothing more, as in
+    sync-release.yml; sign-release attests the file it hands over (#3216
+    review)."""
+    jobs = release()["jobs"]
+    for name, job in jobs.items():
+        for step in job["steps"]:
+            if step.get("uses", "").startswith("anchore/sbom-action@"):
+                assert name == "describe-image"
+                assert job["permissions"] == {"contents": "read"}
+    describe = steps_of(jobs["describe-image"])
+    assert jobs["describe-image"]["needs"] == "publish-image"
+    reference = "${{ needs.publish-image.outputs.reference }}"
+    assert describe["Pull the pushed image"]["env"]["REFERENCE"] == reference
+    sbom = describe["Describe the image (SBOM)"]["with"]
+    assert sbom["image"] == reference
+    # The SBOM action would otherwise attach the SBOM to the draft itself.
+    assert sbom["upload-release-assets"] is False
+    upload = describe["Upload the SBOM"]["with"]
+    assert upload["path"] == sbom["output-file"]
+    assert upload["overwrite"] is True
+    signing = steps_of(jobs["sign-release"])
+    download = signing["Download the SBOM"]["with"]
+    assert download["name"] == upload["name"]
+    attest = signing["Attest the image's SBOM"]["with"]
+    # Into a directory of its own: the artifact is syft's to write, so it
+    # must not land beside the record's files (#3216 review).
+    assert download["path"] == "${{ runner.temp }}/sbom"
+    assert attest["sbom-path"] == "${{ runner.temp }}/sbom/sbom.spdx.json"
+    assert sbom["output-file"].endswith("/sbom.spdx.json")
+    # actions/attest itself, not the deprecated actions/attest-sbom wrapper
+    # (it warns on every run and cannot turn off the storage record, which
+    # needs a permission sign-release does not hold; #3384 rehearsal).
+    uses = signing["Attest the image's SBOM"]["uses"]
+    assert uses.partition("@")[0] == "actions/attest"
+    assert attest == {
+        # Named explicitly: otherwise the action guesses the subject from
+        # the runner's artifact list.
+        "subject-name": "${{ needs.publish-image.outputs.image }}",
+        "subject-digest": "${{ needs.publish-image.outputs.digest }}",
+        # sbom-path makes it an SBOM attestation, typed by the file's
+        # spdxVersion, as "Verify as a host will" checks.
+        "sbom-path": "${{ runner.temp }}/sbom/sbom.spdx.json",
+        "push-to-registry": True,
+        "create-storage-record": False,
+    }
+
+
+def test_the_record_names_the_service_images_the_host_half_would_ask_for():
+    """The image is asked exactly as the upgrade's host half asks it (#3126),
+    offline, so the record's PostgreSQL, Valkey and Caddy are what that
+    image will run."""
+    step = steps_of(release()["jobs"]["publish-image"])[
+        "Ask the image which service images it pins"
+    ]
+    host = (ROOT / "tools/stewardship-upgrade-host.sh").read_text()
+    (asked,) = re.findall(r"--entrypoint python \S+ -c '([^']+)'", host)
+    assert f"--entrypoint python \"${{REFERENCE}}\" -c '{asked}'" in step["run"]
+    for flag in (
+        "--network none",
+        "--read-only",
+        "--cap-drop ALL",
+        "--user 10001:10001",
+    ):
+        assert flag in step["run"]
+    assert step["env"]["REFERENCE"] == "${{ steps.push.outputs.reference }}"
+
+
+def test_the_service_images_reach_the_signing_job_as_the_image_said(tmp_path):
+    """Asked in publish-image, where only this repository's code runs, and
+    handed to sign-release as a job output, which it writes back to the file
+    the record is made from (#3216 review: never asked where syft ran)."""
+    jobs = release()["jobs"]
+    step = steps_of(jobs["publish-image"])["Ask the image which service images it pins"]
+    assert step["id"] == "services"
+    answer = '{"postgres": "p", "valkey": "v", "caddy": "c"}'
+    output = tmp_path / "output"
+    # Stands in for docker run: what the image would print.
+    fake_docker = f"docker() {{ printf '%s\\n' '{answer}'; }}\n"
+    result = subprocess.run(
+        ["bash", "-e", "-o", "pipefail", "-c", fake_docker + step["run"]],
+        cwd=tmp_path,
+        env={
+            "PATH": os.environ["PATH"],
+            "GITHUB_OUTPUT": str(output),
+            "REFERENCE": IMAGE,
+        },
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
+    assert output.read_text() == f"services={answer}\n"
+    write = steps_of(jobs["sign-release"])["Write the release record"]
+    assert write["env"]["SERVICES"] == "${{ needs.publish-image.outputs.services }}"
+    assert write["run"].startswith(
+        'printf \'%s\\n\' "${SERVICES}" > "${RUNNER_TEMP}/service-images.json"\n'
+    )
+    assert '--services "${RUNNER_TEMP}/service-images.json"' in write["run"]
+
+
+def test_the_record_is_written_attested_and_kept_for_the_release():
+    """check-tag names the predecessor; the record and its checksums each get
+    their own provenance bundle, kept beside them for the publish job."""
+    jobs = release()["jobs"]
+    check = jobs["check-tag"]
+    assert check["outputs"]["previous"] == "${{ steps.previous.outputs.previous }}"
+    previous = steps_of(check)["Name the release this one upgrades from"]
+    assert "release_evidence.py previous-release" in previous["run"]
+    assert '--releasing "${GITHUB_REF_NAME}"' in previous["run"]
+    names = [step.get("name") for step in check["steps"]]
+    # After the order check, which compares with the same release, and before
+    # the full CI run starts.
+    assert (
+        names.index("Check the release order")
+        < names.index("Name the release this one upgrades from")
+        < names.index("Start a full CI run unless one covers the release")
+    )
+    steps = steps_of(jobs["sign-release"])
+    write = steps["Write the release record"]
+    assert write["env"]["PREVIOUS"] == "${{ needs.check-tag.outputs.previous }}"
+    assert "release_record.py write" in write["run"]
+    for name, asset in (
+        ("Attest the release record's build provenance", "release.json"),
+        ("Attest the checksums' build provenance", "SHA256SUMS"),
+    ):
+        step = steps[name]
+        assert step["uses"].startswith("actions/attest-build-provenance@")
+        assert step["with"] == {
+            "subject-path": f"${{{{ runner.temp }}}}/release-record/{asset}"
+        }
+        bundle = f"steps.{step['id']}.outputs.bundle-path"
+        keep = steps["Keep each bundle beside what it attests"]
+        assert bundle in json.dumps(keep["env"])
+        assert f"release-record/{asset}.sigstore.json" in keep["run"]
+    upload = steps["Upload the release record"]["with"]
+    assert upload["name"] == "release-record"
+    assert upload["if-no-files-found"] == "error"
+    sign = steps["Sign the image"]
+    assert 'cosign sign --yes "${REFERENCE}"' in sign["run"]
+    assert sign["env"]["REFERENCE"] == "${{ needs.publish-image.outputs.reference }}"
+
+
+# Stands in for release_evidence.py previous-release (PREVIOUS, or a failure
+# when it is unset) and for gh release view (STATE, or a failure with
+# GH_ERROR, by default gh's own "release not found", when it is unset),
+# recording gh's calls.
+FAKE_PREVIOUS = """
+python3() { [ -n "${PREVIOUS-}" ] && echo "$PREVIOUS"; }
+gh() {
+    echo "$*" >>"$CALLS"
+    [ -z "${STATE-}" ] || { echo "$STATE"; return 0; }
+    echo "${GH_ERROR:-release not found}" >&2; return 1
+}
+"""
+
+
+@pytest.mark.parametrize(
+    ("env", "named"),
+    [
+        (
+            {
+                "PREVIOUS": "stewardship-v1.50.0",
+                "STATE": "draft=false prerelease=false",
+            },
+            True,
+        ),
+        # Still a draft (its run not finished, or failed): no host runs it.
+        (
+            {"PREVIOUS": "stewardship-v1.50.0", "STATE": "draft=true prerelease=false"},
+            False,
+        ),
+        # Withdrawn (host-tooling spec, P-5).
+        (
+            {"PREVIOUS": "stewardship-v1.50.0", "STATE": "draft=false prerelease=true"},
+            False,
+        ),
+        # Not found, which is also how a draft looks to this job's token.
+        ({"PREVIOUS": "stewardship-v1.50.0"}, False),
+        # GitHub failed to answer: says so, not that the number is spent.
+        (
+            {"PREVIOUS": "stewardship-v1.50.0", "GH_ERROR": "HTTP 502: Bad Gateway"},
+            False,
+        ),
+        # The tool found none, or no lower version.
+        ({"STATE": "draft=false prerelease=false"}, False),
+    ],
+)
+def test_the_release_it_upgrades_from_must_be_published(tmp_path, env, named):
+    """The immutable record may name only a release a host can run: check-tag
+    refuses anything else before anything is built, pushed or signed
+    (#3216 review)."""
+    check = release()["jobs"]["check-tag"]
+    step = steps_of(check)["Name the release this one upgrades from"]
+    assert step["env"]["GH_TOKEN"] == "${{ github.token }}"
+    output = tmp_path / "output"
+    output.touch()
+    calls = tmp_path / "calls"
+    calls.touch()
+    result = subprocess.run(
+        ["bash", "-e", "-o", "pipefail", "-c", FAKE_PREVIOUS + step["run"]],
+        cwd=tmp_path,
+        env={
+            "PATH": os.environ["PATH"],
+            "CALLS": str(calls),
+            "GITHUB_OUTPUT": str(output),
+            "GITHUB_REF_NAME": TAG,
+            "RELEASE_COMMIT": "c" * 40,
+            **env,
+        },
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    if named:
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert output.read_text() == "previous=stewardship-v1.50.0\n"
+        assert calls.read_text().startswith(
+            "release view stewardship-v1.50.0 --json isDraft,isPrerelease"
+        )
+        return
+    assert result.returncode != 0
+    assert output.read_text() == ""
+    if "GH_ERROR" in env:
+        assert "HTTP 502: Bad Gateway" in result.stdout
+        assert "GitHub did not say whether stewardship-v1.50.0" in result.stdout
+        assert "the number is not spent" in result.stdout
+        assert "UNPUBLISHED_TAGS" not in result.stdout
+    elif "PREVIOUS" in env:
+        assert "is not a published release" in result.stdout
+        assert "UNPUBLISHED_TAGS" in result.stdout
+        if "STATE" not in env:
+            assert "(missing)" in result.stdout
+    else:
+        # Nothing is asked of GitHub without a previous release.
+        assert calls.read_text() == ""
+
+
+# Stands in for cosign: records each call, accepts every identity but the
+# other release's unless ACCEPT_WRONG, and fails a call naming FAIL_ON.
+FAKE_COSIGN = """
+cosign() {
+    echo "$*" >>"$CALLS"
+    case "$*" in *stewardship-v0.0.0*) [ -n "${ACCEPT_WRONG-}" ]; return ;; esac
+    if [ -n "${FAIL_ON-}" ]; then case "$*" in *"$FAIL_ON"*) return 1 ;; esac; fi
+}
+"""
+
+
+def verify(tmp_path, **env):
+    """Run the "Verify as a host will" step on a record written for IMAGE;
+    return its result and cosign's calls."""
+    step = steps_of(release()["jobs"]["sign-release"])["Verify as a host will"]
+    assert step["working-directory"] == "${{ runner.temp }}/release-record"
+    folder = tmp_path / "release-record"
+    folder.mkdir()
+    answer = tmp_path / "service-images.json"
+    answer.write_text(
+        json.dumps(dict.fromkeys(record_tool.SERVICES, "caddy@sha256:" + "c" * 64))
+    )
+    assert (
+        record_tool.main(
+            [
+                "write",
+                "--tag",
+                TAG,
+                "--image",
+                IMAGE,
+                "--services",
+                str(answer),
+                "--previous",
+                "stewardship-v1.50.0",
+                "--out",
+                str(folder),
+            ]
+        )
+        == 0
+    )
+    calls = tmp_path / "calls"
+    calls.touch()
+    result = subprocess.run(
+        ["bash", "-e", "-c", FAKE_COSIGN + step["run"]],
+        cwd=folder,
+        env={
+            "PATH": os.environ["PATH"],
+            "CALLS": str(calls),
+            "SIGNER": SIGNER,
+            "OIDC_ISSUER": "https://token.actions.githubusercontent.com",
+            "GITHUB_REF_NAME": TAG,
+            "GITHUB_WORKSPACE": str(ROOT),
+            "RUNNER_TEMP": str(tmp_path),
+            "REFERENCE": IMAGE,
+            **env,
+        },
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    return result, [shlex.split(line) for line in calls.read_text().splitlines()]
+
+
+def test_the_workflow_verifies_the_release_as_a_host_will(tmp_path, capsys):
+    """Step 3 then step 4 of the spec's Verification, each for the exact
+    identity of this workflow at this tag, never a pattern; then the other
+    release's identity, which cosign must refuse."""
+    capsys.readouterr()
+    result, calls = verify(tmp_path)
+    assert result.returncode == 0, result.stdout + result.stderr
+    exact = [
+        "--certificate-identity",
+        f"{SIGNER}@refs/tags/{TAG}",
+        "--certificate-oidc-issuer",
+        "https://token.actions.githubusercontent.com",
+    ]
+    wrong = [exact[0], f"{SIGNER}@refs/tags/stewardship-v0.0.0", *exact[2:]]
+    provenance = ["--type", "https://slsa.dev/provenance/v1"]
+    blob = "verify-blob-attestation"
+    assert calls == [
+        [
+            blob,
+            "--bundle",
+            "SHA256SUMS.sigstore.json",
+            *provenance,
+            *exact,
+            "SHA256SUMS",
+        ],
+        [
+            blob,
+            "--bundle",
+            "release.json.sigstore.json",
+            *provenance,
+            *exact,
+            "release.json",
+        ],
+        ["verify", *exact, IMAGE],
+        ["verify-attestation", *provenance, *exact, IMAGE],
+        [
+            "verify-attestation",
+            "--type",
+            "https://spdx.dev/Document/v2.3",
+            *exact,
+            IMAGE,
+        ],
+        ["verify", *wrong, IMAGE],
+        [
+            blob,
+            "--bundle",
+            "release.json.sigstore.json",
+            *provenance,
+            *wrong,
+            "release.json",
+        ],
+    ]
+    assert not any("regexp" in word for call in calls for word in call)
+
+
+@pytest.mark.parametrize(
+    ("env", "calls_made", "error"),
+    [
+        # A bundle that does not verify: nothing of the record is read.
+        ({"FAIL_ON": "release.json.sigstore.json"}, 2, None),
+        # The record names another image than the one pushed.
+        ({"REFERENCE": IMAGE.replace("a" * 64, "b" * 64)}, 2, "not the pushed"),
+        ({"FAIL_ON": "spdx"}, 5, None),
+        ({"ACCEPT_WRONG": "1"}, 6, "accepted another release's identity"),
+    ],
+)
+def test_a_failed_check_stops_the_release(tmp_path, env, calls_made, error):
+    """Before the release record is uploaded, so the publish job never runs
+    and no GitHub Release names the image."""
+    result, calls = verify(tmp_path, **env)
+    assert result.returncode != 0
+    assert len(calls) == calls_made
+    if error:
+        assert "::error::" in result.stdout and error in result.stdout

@@ -14,6 +14,7 @@ run it on the tagged tree.
 """
 
 import ast
+import hashlib
 import importlib.util
 import json
 import os
@@ -707,10 +708,11 @@ def asking(answer):
 
 
 @pytest.mark.parametrize(("answer", "status"), RELEASE_ANSWERS)
-@pytest.mark.parametrize("job", ["check-tag", "publish-image"])
+@pytest.mark.parametrize("job", ["check-tag", "publish-image", "sign-release"])
 def test_a_re_run_of_a_published_release_stops(tmp_path, job, answer, status):
-    """It starts no test run and builds and pushes no image, which would
-    carry the published version's image tag. A failed release, whose draft
+    """It starts no test run, builds and pushes no image, which would carry
+    the published version's image tag, and signs nothing (#3216). A failed
+    release, whose draft
     GitHub does not find by tag, goes on; no answer stops it, after three
     tries."""
     workflow = yaml.safe_load((WORKFLOWS / "release.yml").read_text())
@@ -784,30 +786,59 @@ def test_a_failed_run_says_how_to_recover(tmp_path, answer, status):
     assert tool.rank(header) == 1
 
 
-# Stands in for gh: records each call, answers `release view` from DRAFT and
-# BODY, and fails an upload when FAIL_UPLOAD is set.
+# Stands in for gh: records each call, answers `release view` from DRAFT,
+# BODY and ASSETS (the names of the draft's finished uploads, which the
+# step's --jq selects), downloads an asset from the directory EARLIER, and
+# fails an upload when FAIL_UPLOAD is set and a download when FAIL_DOWNLOAD
+# is.
 FAKE_GH = """
 gh() {
     echo "$*" >>gh.calls
     case "$*" in
         *"--json isDraft"*) [ -n "$DRAFT" ] || return 1; echo "$DRAFT" ;;
         *"--json body"*) echo "$BODY" ;;
+        *"--json assets"*) printf '%s' "${ASSETS-}" ;;
         "release upload"*) [ -z "${FAIL_UPLOAD-}" ] || return 1 ;;
+        "release download"*)
+            [ -z "${FAIL_DOWNLOAD-}" ] || return 1
+            mkdir -p "$7"; cp "$EARLIER/$5" "$7/" ;;
     esac
 }
 """
+# Stewardship's release record (#3216), as the publish job downloads it.
+RECORD = (
+    "release.json",
+    "SHA256SUMS",
+    "release.json.sigstore.json",
+    "SHA256SUMS.sigstore.json",
+)
 
 
-def publish(tmp_path, product, **env):
-    """Run a release workflow's publish step; return its result and gh calls."""
+def record_file(asset, image="x"):
+    """The bytes of a record asset in these tests: release.json names image
+    (the publish step compares it with the notes' line), the rest their name."""
+    if asset == "release.json":
+        return json.dumps({"stewardship_image": image}) + "\n"
+    return f"{asset}\n"
+
+
+NOTES = "\nEvidence.\n"
+
+
+def publish(tmp_path, product, recorded="x", **env):
+    """Run a release workflow's publish step, with a record naming the image
+    recorded, the pushed image x and the notes' own checksum as Stewardship's
+    job outputs (env may replace them); return its result and gh calls."""
     name, job = ("release.yml", "publish")
     if product == "sync":
         name, job = ("sync-release.yml", "release")
     workflow = yaml.safe_load((WORKFLOWS / name).read_text())
     step = workflow["jobs"][job]["steps"][-1]
     tmp_path.mkdir(exist_ok=True)
-    (tmp_path / "release-notes.md").write_text("\nEvidence.\n")
-    (tmp_path / "image-digest.txt").write_text("\nApplication image: `x`\n")
+    (tmp_path / "release-notes.md").write_text(NOTES)
+    (tmp_path / "release-record").mkdir()
+    for asset in RECORD:
+        (tmp_path / "release-record" / asset).write_text(record_file(asset, recorded))
     values = dict.fromkeys((step.get("env") or {}), "value")
     result = subprocess.run(
         ["bash", "-e", "-o", "pipefail", "-c", FAKE_GH + step["run"]],
@@ -823,6 +854,8 @@ def publish(tmp_path, product, **env):
             "VERSION": "1.2.3",
             "DRAFT": "true",
             "BODY": "## [1.2.3] The changelog",
+            "REFERENCE": "x",
+            "NOTES_SHA256": hashlib.sha256(NOTES.encode()).hexdigest(),
             **env,
         },
         capture_output=True,
@@ -833,15 +866,19 @@ def publish(tmp_path, product, **env):
 
 
 @pytest.mark.parametrize(
-    ("product", "asset", "publishes"),
+    ("product", "assets", "publishes"),
     [
-        # The image is all a Stewardship release ships.
-        ("stewardship", None, "--title stewardship-v1.2.3 {} --latest"),
-        ("sync", "release.json", "--title Sync 1.2.3 {} --latest=false"),
+        # The record, its checksums and their provenance bundles (#3216).
+        (
+            "stewardship",
+            [f"release-record/{asset}" for asset in RECORD],
+            "--title stewardship-v1.2.3 {} --latest",
+        ),
+        ("sync", ["release.json"], "--title Sync 1.2.3 {} --latest=false"),
     ],
 )
-def test_a_release_is_published_last_and_whole(tmp_path, product, asset, publishes):
-    """The draft gets its asset, if any, then its complete notes and its
+def test_a_release_is_published_last_and_whole(tmp_path, product, assets, publishes):
+    """The draft gets its assets, then its complete notes and its
     publication in one call; nothing is replaced (HT-R-007), and only
     Stewardship's is marked latest."""
     result, calls = publish(tmp_path, product)
@@ -850,7 +887,7 @@ def test_a_release_is_published_last_and_whole(tmp_path, product, asset, publish
     done = publishes.format("--notes-file notes.md --draft=false")
     writes = [call for call in calls if not call.startswith("release view")]
     assert writes == [
-        *([f"release upload {tag} {asset}"] if asset else []),
+        *(f"release upload {tag} {asset}" for asset in assets),
         f"release edit {tag} {done}",
     ]
     assert calls[-1] == writes[-1]
@@ -868,7 +905,102 @@ def test_only_a_draft_is_ever_changed(tmp_path, product):
         assert result.returncode == 1, name
         assert "has no draft release to publish" in result.stdout
         assert calls == [f"release view {product}-v1.2.3 --json isDraft --jq .isDraft"]
-    if product == "sync":
-        result, calls = publish(tmp_path / "upload", product, FAIL_UPLOAD="1")
-        assert result.returncode != 0
-        assert not any(call.startswith("release edit") for call in calls)
+    result, calls = publish(tmp_path / "upload", product, FAIL_UPLOAD="1")
+    assert result.returncode != 0
+    assert not any(call.startswith("release edit") for call in calls)
+    if product == "stewardship":
+        # A failed upload may leave a broken asset on the draft: the same way
+        # out as for a different file (#3216 review).
+        assert "Uploading release.json failed." in result.stdout
+        assert "gh release delete-asset stewardship-v1.2.3 NAME" in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("change", "error"),
+    [
+        # A record from another attempt, or one replaced through the
+        # artifact service, names another image than publish-image pushed.
+        ({"recorded": "y"}, "The release record names y, but publish-image pushed x."),
+        # Notes that are not the bytes validate wrote.
+        (
+            {"NOTES_SHA256": "0" * 64},
+            "The release notes are not the ones the validate job wrote",
+        ),
+    ],
+)
+def test_the_artifacts_must_match_the_job_outputs(tmp_path, change, error):
+    """The notes and the record come through the artifact service, which
+    describe-image's third-party code could write to; the image and the
+    notes' checksum come from job outputs, which it cannot change. Any
+    mismatch stops the job before anything is uploaded, with the draft
+    unpublished (#3216 review)."""
+    result, calls = publish(tmp_path, "stewardship", **change)
+    assert result.returncode == 1
+    assert error in result.stdout
+    assert "stewardship-v1.2.3 stays unpublished" in result.stdout
+    assert calls == ["release view stewardship-v1.2.3 --json isDraft --jq .isDraft"]
+
+
+def test_the_notes_name_the_pushed_image_from_the_job_output(tmp_path):
+    """The Application image line is written from publish-image's output,
+    the one the record was checked against."""
+    ref = "ghcr.io/o/r/stewardship@sha256:" + "a" * 64
+    result, _ = publish(tmp_path, "stewardship", recorded=ref, REFERENCE=ref)
+    assert result.returncode == 0, result.stdout + result.stderr
+    notes = (tmp_path / "notes.md").read_text()
+    assert notes.endswith(f"{NOTES}\nApplication image: `{ref}`\n")
+
+
+def test_a_re_run_finishes_the_draft_without_replacing_an_asset(tmp_path):
+    """Stewardship's publish job, run again after it uploaded part of the
+    record: what the draft has must be the very same file, and is not
+    uploaded again; anything else leaves the draft unpublished (HT-R-007)."""
+    earlier = tmp_path / "earlier-assets"
+    earlier.mkdir()
+    for asset in RECORD[:2]:
+        (earlier / asset).write_text(record_file(asset))
+    on_draft = "\n".join(RECORD[:2])
+    result, calls = publish(
+        tmp_path / "same", "stewardship", ASSETS=on_draft, EARLIER=str(earlier)
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    tag = "stewardship-v1.2.3"
+    # Only finished uploads count: a broken one is no asset to compare.
+    assert (
+        f"release view {tag} --json assets "
+        '--jq .assets[] | select(.state == "uploaded") | .name'
+    ) in calls
+    writes = [
+        call for call in calls if call.startswith(("release upload", "release edit"))
+    ]
+    assert writes == [
+        *(f"release upload {tag} release-record/{asset}" for asset in RECORD[2:]),
+        f"release edit {tag} --title {tag} --notes-file notes.md "
+        "--draft=false --latest",
+    ]
+    assert f"release download {tag} --pattern release.json --dir earlier" in calls
+    (earlier / "SHA256SUMS").write_text("another\n")
+    result, calls = publish(
+        tmp_path / "other", "stewardship", ASSETS=on_draft, EARLIER=str(earlier)
+    )
+    assert result.returncode == 1
+    assert "already has another SHA256SUMS" in result.stdout
+    assert not any(
+        call.startswith(("release upload", "release edit")) for call in calls
+    )
+    # A download that fails gets the same way out, not gh's bare error.
+    result, calls = publish(
+        tmp_path / "failed",
+        "stewardship",
+        ASSETS=on_draft,
+        EARLIER=str(earlier),
+        FAIL_DOWNLOAD="1",
+    )
+    assert result.returncode == 1
+    assert "Downloading the draft's release.json to compare it failed." in (
+        result.stdout
+    )
+    assert "gh release delete-asset stewardship-v1.2.3 NAME" in result.stdout
+    assert not any(
+        call.startswith(("release upload", "release edit")) for call in calls
+    )

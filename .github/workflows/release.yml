@@ -36,6 +36,7 @@ jobs:
       contents: read
     outputs:
       commit: ${{ steps.tag.outputs.commit }}
+      previous: ${{ steps.previous.outputs.previous }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -78,6 +79,42 @@ jobs:
             --commit "${RELEASE_COMMIT}" --releasing "${GITHUB_REF_NAME}"; then
             echo "::error::${GITHUB_REF_NAME} needs an earlier release first, or its order could not be checked (see the log above)"; exit 1
           fi
+
+      # The release record names the oldest release this one upgrades from
+      # unattended (host-tooling spec, "The release record", #3216): the
+      # previous release, which the order check above compares with and the
+      # upgrade-parity test upgrades from. Asked here, where the clone holds
+      # every commit, for sign-release to write. The record is immutable, so
+      # that release must be one a host can run: a lower version (the tool
+      # checks), published and not a prerelease. A draft is invisible to
+      # this job's token and is refused as missing. Refused here, before
+      # anything is built, pushed or signed.
+      - name: Name the release this one upgrades from
+        id: previous
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_COMMIT: ${{ steps.tag.outputs.commit }}
+        run: |
+          previous="$(python3 tools/stewardship-ops/release_evidence.py previous-release \
+            --commit "${RELEASE_COMMIT}" --releasing "${GITHUB_REF_NAME}")"
+          # Only gh's "release not found" means missing; any other failure
+          # (a 5xx, a rate limit) says nothing about the release.
+          errors="$(mktemp)"
+          if ! state="$(gh release view "${previous}" --json isDraft,isPrerelease \
+              --jq '"draft=\(.isDraft) prerelease=\(.isPrerelease)"' 2>"${errors}")"; then
+            if ! grep -q 'release not found' "${errors}"; then
+              cat "${errors}"
+              echo "::error::GitHub did not say whether ${previous}, the release ${GITHUB_REF_NAME} would upgrade from, is published (gh's error is above). Nothing was built and the number is not spent: re-run this run's failed jobs."
+              exit 1
+            fi
+            state=missing
+          fi
+          if test "${state}" != "draft=false prerelease=false"; then
+            echo "::error::${GITHUB_REF_NAME} would upgrade from ${previous}, which is not a published release (${state}). If its release run is still going, let it finish, then re-run this run's failed jobs. If it failed for good, this number is spent too: list it in UNPUBLISHED_TAGS (tools/release_tags.py) and release again."
+            exit 1
+          fi
+          echo "previous=${previous}" >> "$GITHUB_OUTPUT"
+          echo "${GITHUB_REF_NAME} upgrades from ${previous}."
 
       # The pull request may have been merged before Release Please rebuilt
       # it for main's newest changes. The release notes then list those
@@ -128,6 +165,9 @@ jobs:
     permissions:
       actions: read
       contents: read
+    outputs:
+      # The publish job refuses notes that are not these bytes (#3216).
+      notes-sha256: ${{ steps.notes.outputs.sha256 }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -322,6 +362,7 @@ jobs:
           fi
 
       - name: Generate release notes
+        id: notes
         env:
           EVIDENCE_RUN: ${{ steps.evidence.outputs.run }}
           EVIDENCE_COMMIT: ${{ steps.evidence.outputs.commit }}
@@ -356,6 +397,7 @@ jobs:
           if test -n "${RECHECK_WARNING:-}"; then
             printf 'Warning: %s.\n' "${RECHECK_WARNING}" >> release-notes.md
           fi
+          echo "sha256=$(sha256sum release-notes.md | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
 
       - name: Upload release notes
         uses: actions/upload-artifact@v4
@@ -368,21 +410,27 @@ jobs:
   # by digest, and this is the only job that publishes that image. It runs
   # after the tagged commit passed the full validation above, with the
   # package scope alone, so no image leaves the workflow unvalidated. After
-  # the push it runs the pushed digest (#392 L4) and attests its build
-  # provenance (#392 M2) before the digest becomes release evidence.
+  # the push it runs the pushed digest (#392 L4) and asks it which service
+  # images it pins. describe-image then makes its SBOM and sign-release signs
+  # it, attests its build provenance (#392 M2) and SBOM in the registry,
+  # writes the release record and attests it, and verifies all of it as a
+  # host will, before the digest becomes release evidence (host-tooling
+  # spec, HT-R-007, #3216). Every action in these three jobs is pinned by
+  # commit.
   publish-image:
     needs: validate
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
-      # Only this job signs: the OIDC token proves which workflow, ref and
-      # commit built the image, and the attestation is stored with GitHub.
-      id-token: write
-      attestations: write
+    outputs:
+      image: ${{ steps.name.outputs.image }}
+      reference: ${{ steps.push.outputs.reference }}
+      digest: ${{ steps.push.outputs.digest }}
+      services: ${{ steps.services.outputs.services }}
     steps:
       - name: Check out the tagged commit
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -441,7 +489,7 @@ jobs:
           docker push "${IMAGE}:${COMMIT}"
           digest="$(docker inspect --format '{{index .RepoDigests 0}}' "${IMAGE}:${VERSION}")"
           # release.sh reads the digest from this exact log line.
-          printf '\nApplication image: `%s`\n' "${digest}" | tee image-digest.txt
+          printf '\nApplication image: `%s`\n' "${digest}"
           echo "reference=${digest}" >> "$GITHUB_OUTPUT"
           echo "digest=${digest#*@}" >> "$GITHUB_OUTPUT"
 
@@ -452,9 +500,9 @@ jobs:
       # confirms that GHCR serves that digest. collect-static configures
       # Django and imports every app, so a missing module or broken
       # dependency fails here; the bundled pg_dump must be the server's
-      # major version (backups use it). A failure stops the job before the
-      # attestation and the digest artifact, so no GitHub Release names the
-      # image.
+      # major version (backups use it). A failure stops the job before its
+      # outputs exist, so describe-image and sign-release never run and no
+      # GitHub Release names the image.
       - name: Smoke-test the pushed image
         timeout-minutes: 5
         env:
@@ -480,42 +528,275 @@ jobs:
             *) echo "::error::The image's pg_dump is not PostgreSQL 18: ${client}"; exit 1 ;;
           esac
 
+      # The PostgreSQL, Valkey and Caddy images this release pins (#3126),
+      # for its record, asked of the pushed digest the way the upgrade's host
+      # half asks it (tools/stewardship-upgrade-host.sh), and run as above.
+      # Asked here, where only this repository's code has run, and handed to
+      # sign-release as one line of JSON.
+      - name: Ask the image which service images it pins
+        id: services
+        timeout-minutes: 5
+        env:
+          REFERENCE: ${{ steps.push.outputs.reference }}
+        run: |
+          answer="$(docker run --rm --init --network none --user 10001:10001 \
+            --read-only --cap-drop ALL --security-opt no-new-privileges:true \
+            --tmpfs "/tmp:rw,nosuid,nodev,noexec,mode=1777" \
+            --entrypoint python "${REFERENCE}" -c 'import json; from parishkit.stewardship import runtime_topology as t; print(json.dumps({"postgres": t.POSTGRES_IMAGE, "valkey": t.VALKEY_IMAGE, "caddy": t.CADDY_IMAGE}))')"
+          echo "${answer}"
+          echo "services=${answer}" >> "$GITHUB_OUTPUT"
+
+  # The image's SPDX SBOM, made as sync-release.yml's build job makes Sync's:
+  # syft (downloaded at run time by anchore/sbom-action) runs here, in a job
+  # with no token that can push, sign or attest, never in sign-release.
+  # The package is public, so the pull needs no login. sign-release attests
+  # the file this job hands it. A JavaScript action's environment holds the
+  # run's artifact-service token, so syft could replace any artifact of this
+  # run: later jobs check what they download against job outputs, which it
+  # cannot change (#3216 review).
+  describe-image:
+    needs: publish-image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Pull the pushed image
+        timeout-minutes: 10
+        env:
+          REFERENCE: ${{ needs.publish-image.outputs.reference }}
+        run: docker pull --quiet "${REFERENCE}"
+
+      - name: Describe the image (SBOM)
+        timeout-minutes: 10
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          image: ${{ needs.publish-image.outputs.reference }}
+          format: spdx-json
+          output-file: ${{ runner.temp }}/sbom.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+          dependency-snapshot: false
+
+      - name: Upload the SBOM
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image-sbom
+          path: ${{ runner.temp }}/sbom.spdx.json
+          if-no-files-found: error
+          overwrite: true
+
+  # The only job that signs: the OIDC token proves which workflow, ref and
+  # commit made each signature and attestation. Nothing runs here but this
+  # repository's code, GitHub's own actions and cosign (#3216 review: the
+  # SBOM tool runs in describe-image).
+  sign-release:
+    # check-tag names the release this one upgrades from.
+    needs: [check-tag, publish-image, describe-image]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # The signature and the attestations go to GHCR beside the image.
+      packages: write
+      id-token: write
+      attestations: write
+    env:
+      # The keyless signer: this workflow file at the exact tag it ran
+      # from, as sync-release.yml's SIGNER is Sync's, and the issuer a host
+      # stamps too (host-tooling spec, HT-R-017). Never a pattern.
+      SIGNER: https://github.com/epiphany40223/parishkit/.github/workflows/release.yml
+      OIDC_ISSUER: https://token.actions.githubusercontent.com
+      # The cosign release sync-release.yml and Sync's installer pin.
+      COSIGN_VERSION: v3.1.6
+    steps:
+      - name: Check out the tagged commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Such as by "Re-run this job" on a release that is out already,
+      # which would sign and record its image again.
+      - name: Refuse a published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/ci/release-unpublished.sh
+
+      # Into a directory of its own, since the artifact is syft's to write.
+      - name: Download the SBOM
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: image-sbom
+          path: ${{ runner.temp }}/sbom
+
+      # cosign and the attestations push to GHCR with this login.
+      - name: Log in to GHCR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          printf '%s' "${GH_TOKEN}" \
+            | docker login ghcr.io --username "${GITHUB_ACTOR}" --password-stdin
+
+      - name: Install cosign
+        timeout-minutes: 5
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: ${{ env.COSIGN_VERSION }}
+
+      # A keyless Sigstore signature of the pushed digest, stored in GHCR
+      # beside it, so a host verifies it without a GitHub token. Each signing
+      # step below normally takes seconds; its limit stops a stalled one from
+      # holding the runner for the job's default hours.
+      - name: Sign the image
+        timeout-minutes: 10
+        env:
+          REFERENCE: ${{ needs.publish-image.outputs.reference }}
+        run: cosign sign --yes "${REFERENCE}"
+
       # Signed build provenance for the pushed digest (#392 M2), checked by
-      # release.sh and the upgrade runbook with gh attestation verify. It is
-      # kept in GitHub's attestation store, not pushed to GHCR, so the run
-      # log names no second ...@sha256: reference beside the image's. It
-      # signs through Sigstore and normally takes seconds; the limit stops a
-      # stalled signing from holding the runner for the job's default hours.
+      # release.sh and the upgrade runbook with gh attestation verify, which
+      # reads GitHub's attestation store, and by a host with cosign, which
+      # reads the copy pushed to GHCR. release.sh takes the digest only from
+      # the push step's "Application image:" line, so the attestation's own
+      # reference in the log is never mistaken for it. No storage record:
+      # it needs a permission this job does not hold.
       - name: Attest the image's build provenance
         timeout-minutes: 10
-        uses: actions/attest-build-provenance@v4
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-name: ${{ steps.name.outputs.image }}
-          subject-digest: ${{ steps.push.outputs.digest }}
-          push-to-registry: false
+          subject-name: ${{ needs.publish-image.outputs.image }}
+          subject-digest: ${{ needs.publish-image.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
 
-      - name: Upload the image digest
-        uses: actions/upload-artifact@v4
+      # The SBOM describe-image made of this digest. actions/attest itself,
+      # not the deprecated actions/attest-sbom wrapper, which warns on every
+      # run and cannot turn off the storage record. Given sbom-path, it
+      # makes an SBOM attestation whose predicate type comes from the file's
+      # spdxVersion (https://spdx.dev/Document/v2.3 for syft's SPDX JSON),
+      # the type "Verify as a host will" asks for. The subject is named
+      # explicitly; without it the action would guess from the runner's
+      # artifact list. No storage record, as for the provenance above.
+      - name: Attest the image's SBOM
+        timeout-minutes: 10
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
-          name: image-digest
-          path: image-digest.txt
+          subject-name: ${{ needs.publish-image.outputs.image }}
+          subject-digest: ${{ needs.publish-image.outputs.digest }}
+          sbom-path: ${{ runner.temp }}/sbom/sbom.spdx.json
+          push-to-registry: true
+          create-storage-record: false
+
+      # release.json and SHA256SUMS (host-tooling spec, "The release
+      # record"; tools/ci/release_record.py says what it holds), new files in
+      # a new directory, so nothing earlier is ever replaced.
+      - name: Write the release record
+        env:
+          REFERENCE: ${{ needs.publish-image.outputs.reference }}
+          SERVICES: ${{ needs.publish-image.outputs.services }}
+          PREVIOUS: ${{ needs.check-tag.outputs.previous }}
+        run: |
+          printf '%s\n' "${SERVICES}" > "${RUNNER_TEMP}/service-images.json"
+          mkdir "${RUNNER_TEMP}/release-record"
+          python3 tools/ci/release_record.py write --tag "${GITHUB_REF_NAME}" \
+            --image "${REFERENCE}" --services "${RUNNER_TEMP}/service-images.json" \
+            --previous "${PREVIOUS}" --out "${RUNNER_TEMP}/release-record"
+          cat "${RUNNER_TEMP}/release-record/release.json" "${RUNNER_TEMP}/release-record/SHA256SUMS"
+
+      # Each with its own build provenance, kept as a Sigstore bundle that
+      # becomes a release asset beside it.
+      - name: Attest the release record's build provenance
+        id: record-provenance
+        timeout-minutes: 10
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/release-record/release.json
+
+      - name: Attest the checksums' build provenance
+        id: sums-provenance
+        timeout-minutes: 10
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/release-record/SHA256SUMS
+
+      - name: Keep each bundle beside what it attests
+        env:
+          RECORD_BUNDLE: ${{ steps.record-provenance.outputs.bundle-path }}
+          SUMS_BUNDLE: ${{ steps.sums-provenance.outputs.bundle-path }}
+        run: |
+          cp "${RECORD_BUNDLE}" "${RUNNER_TEMP}/release-record/release.json.sigstore.json"
+          cp "${SUMS_BUNDLE}" "${RUNNER_TEMP}/release-record/SHA256SUMS.sigstore.json"
+
+      # What a host does with these assets (host-tooling spec,
+      # "Verification", steps 3 and 4): the bundles of SHA256SUMS and
+      # release.json, the record against both, then the image it names, its
+      # signature and both attestations from the registry, each for this
+      # workflow at this exact tag. Then another release's identity, which
+      # must be refused. A failure fails this job, so the publish job never
+      # runs and no GitHub Release names the image.
+      - name: Verify as a host will
+        timeout-minutes: 10
+        working-directory: ${{ runner.temp }}/release-record
+        env:
+          REFERENCE: ${{ needs.publish-image.outputs.reference }}
+        run: |
+          identity="${SIGNER}@refs/tags/${GITHUB_REF_NAME}"
+          wrong="${SIGNER}@refs/tags/stewardship-v0.0.0"
+          provenance=https://slsa.dev/provenance/v1
+          for asset in SHA256SUMS release.json; do
+            cosign verify-blob-attestation --bundle "${asset}.sigstore.json" \
+              --type "${provenance}" --certificate-identity "${identity}" \
+              --certificate-oidc-issuer "${OIDC_ISSUER}" "${asset}"
+          done
+          # Prints the application image, or why the record cannot be used.
+          if ! checked="$(python3 "${GITHUB_WORKSPACE}/tools/ci/release_record.py" check \
+              --dir . --tag "${GITHUB_REF_NAME}" --image "${REFERENCE}" \
+              --services "${RUNNER_TEMP}/service-images.json")"; then
+            printf '%s\n' "${checked}"; exit 1
+          fi
+          cosign verify --certificate-identity "${identity}" \
+            --certificate-oidc-issuer "${OIDC_ISSUER}" "${checked}" > /dev/null
+          cosign verify-attestation --type "${provenance}" \
+            --certificate-identity "${identity}" \
+            --certificate-oidc-issuer "${OIDC_ISSUER}" "${checked}" > /dev/null
+          cosign verify-attestation --type https://spdx.dev/Document/v2.3 \
+            --certificate-identity "${identity}" \
+            --certificate-oidc-issuer "${OIDC_ISSUER}" "${checked}" > /dev/null
+          if cosign verify --certificate-identity "${wrong}" \
+              --certificate-oidc-issuer "${OIDC_ISSUER}" "${checked}" > /dev/null 2>&1; then
+            echo "::error::cosign accepted another release's identity for the image"; exit 1
+          fi
+          if cosign verify-blob-attestation --bundle release.json.sigstore.json \
+              --type "${provenance}" --certificate-identity "${wrong}" \
+              --certificate-oidc-issuer "${OIDC_ISSUER}" release.json > /dev/null 2>&1; then
+            echo "::error::cosign accepted another release's identity for release.json"; exit 1
+          fi
+          echo "Verified the image and its release record for ${identity}."
+
+      # overwrite: a re-run of this job replaces the earlier attempt's
+      # record; the publish job compares it with whatever the draft has.
+      - name: Upload the release record
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-record
+          path: ${{ runner.temp }}/release-record/
           if-no-files-found: error
+          overwrite: true
 
   publish:
-    needs: [validate, publish-image]
+    needs: [validate, publish-image, sign-release]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - name: Download release notes
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-notes
 
-      - name: Download the image digest
-        uses: actions/download-artifact@v4
+      - name: Download the release record
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: image-digest
+          name: release-record
+          path: release-record
 
       - name: Publish GitHub release
         env:
@@ -523,21 +804,64 @@ jobs:
           # This job has no checkout, so gh cannot infer the repository from
           # a git remote; name it explicitly.
           GH_REPO: ${{ github.repository }}
+          # Job outputs, which no job of this run can change afterwards, as it
+          # could change an artifact (describe-image runs third-party code with
+          # the artifact service's token, #3216 review): the downloads must
+          # match them.
+          REFERENCE: ${{ needs.publish-image.outputs.reference }}
+          NOTES_SHA256: ${{ needs.validate.outputs.notes-sha256 }}
         run: |
           # Release Please drafted this release with its changelog section
-          # (#3241). Set the complete notes and publish in one call, so a
-          # failure leaves a draft that this job can finish on a re-run. It
-          # has no asset: the image is what a server runs. A published
-          # release is never changed (host-tooling spec, HT-R-007 and P-23).
+          # (#3241). Add the release record's assets, then set the complete
+          # notes and publish in one call, so a failure leaves a draft that
+          # this job can finish on a re-run. A published release is never
+          # changed (host-tooling spec, HT-R-007 and P-23).
           draft="$(gh release view "${GITHUB_REF_NAME}" --json isDraft --jq .isDraft)" || draft=missing
           if test "${draft}" != true; then
             echo "::error::${GITHUB_REF_NAME} has no draft release to publish (isDraft: ${draft}). If Release Please has not made it, run its workflow (gh workflow run release-please.yml), then re-run this job."
             exit 1
           fi
+          # The notes must be the very bytes validate wrote, and the record
+          # must name the image publish-image pushed (#3216).
+          if test "$(sha256sum release-notes.md | cut -d ' ' -f 1)" != "${NOTES_SHA256}"; then
+            echo "::error::The release notes are not the ones the validate job wrote (sha256 ${NOTES_SHA256}). ${GITHUB_REF_NAME} stays unpublished; re-run all of this run's jobs."
+            exit 1
+          fi
+          recorded="$(jq -r .stewardship_image release-record/release.json)"
+          if test "${recorded}" != "${REFERENCE}"; then
+            echo "::error::The release record names ${recorded}, but publish-image pushed ${REFERENCE}. ${GITHUB_REF_NAME} stays unpublished; re-run all of this run's jobs, so that one attempt makes both."
+            exit 1
+          fi
           gh release view "${GITHUB_REF_NAME}" --json body --jq .body > notes.md
           # The release names the exact immutable reference the deployment
           # configuration must carry; operators copy it, never a tag.
-          cat release-notes.md image-digest.txt >> notes.md
+          cat release-notes.md >> notes.md
+          # shellcheck disable=SC2016 # Markdown backticks, not an expansion.
+          printf '\nApplication image: `%s`\n' "${REFERENCE}" >> notes.md
+          # The record, its checksums and each one's provenance bundle
+          # (HT-R-007), never replaced (no --clobber): one this job's earlier
+          # attempt left on the draft must be the very same file. Only a
+          # finished upload counts; a broken one, or any failed transfer,
+          # gets the same way out as a different file.
+          stop() {
+            echo "::error::$1 The draft of ${GITHUB_REF_NAME} stays unpublished. Delete the draft's release.json, SHA256SUMS and their .sigstore.json bundles, those it has (gh release delete-asset ${GITHUB_REF_NAME} NAME), then re-run this job."
+            exit 1
+          }
+          uploaded="$(gh release view "${GITHUB_REF_NAME}" --json assets \
+            --jq '.assets[] | select(.state == "uploaded") | .name')"
+          for asset in release.json SHA256SUMS release.json.sigstore.json SHA256SUMS.sigstore.json; do
+            if ! grep -qxF "${asset}" <<<"${uploaded}"; then
+              gh release upload "${GITHUB_REF_NAME}" "release-record/${asset}" ||
+                stop "Uploading ${asset} failed."
+              continue
+            fi
+            rm -rf earlier
+            gh release download "${GITHUB_REF_NAME}" --pattern "${asset}" --dir earlier ||
+              stop "Downloading the draft's ${asset} to compare it failed."
+            if ! cmp -s "release-record/${asset}" "earlier/${asset}"; then
+              stop "The draft already has another ${asset}, from an earlier run of the signing job."
+            fi
+          done
           gh release edit "${GITHUB_REF_NAME}" --title "${GITHUB_REF_NAME}" \
             --notes-file notes.md --draft=false --latest
 
@@ -548,7 +872,7 @@ jobs:
   # (a published release re-run, or an error after the publication), so it
   # asks, and without an answer it advises deleting nothing.
   recovery:
-    needs: [check-tag, validate, publish-image, publish]
+    needs: [check-tag, validate, publish-image, describe-image, sign-release, publish]
     if: ${{ failure() || cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

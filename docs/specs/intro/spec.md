@@ -652,8 +652,10 @@ from **smoke tests** (human-run, credential-dependent, never in CI).
   [`sync-release.yml`](../sync/deployment/spec.md#release-and-image) for Sync.
   Each requires a successful full CI run that covers the tagged tree
   ([release evidence](../../guides/stewardship-test-efficiency.md#release-evidence)),
-  builds its image, signs it (Sync's) and attests its provenance, completes the
-  draft, and publishes it as its last act. Nobody is offered a draft, so nobody is offered an untested
+  builds its image, signs it and attests its provenance and SBOM, adds its
+  release record ([release assets](../host-tooling/spec.md#release-assets);
+  Stewardship's since #3216), completes the draft, and publishes it as its
+  last act. Nobody is offered a draft, so nobody is offered an untested
   release. A published release is never changed
   ([HT-R-007](../host-tooling/spec.md#release-assets)). The workflow must
   start from the tag, because an image's provenance names the workflow at that
