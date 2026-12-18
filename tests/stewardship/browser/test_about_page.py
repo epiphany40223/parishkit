@@ -110,6 +110,7 @@ NO_PANEL = {
     "/delivery-refusal",
     "/delivery-pause",
     "/presence",
+    "/go-live",
 }
 
 

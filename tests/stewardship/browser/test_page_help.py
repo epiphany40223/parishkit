@@ -43,6 +43,9 @@ from .directory_components import HELP_PAGE as DIRECTORY_HELP
 from .family_test_components import HELP_PAGE as FAMILY_TEST_HELP
 from .financial_components import HELP_PAGE as FINANCIAL_HELP
 from .followup_components import HELP_PAGES, ITEM, LEADER, REQUESTS
+from .go_live_components import CONFIRM, GO_LIVE, PREPARE, PRODUCTION
+from .go_live_components import HELP_PAGES as GO_LIVE_HELP
+from .go_live_families_components import HELP_PAGE as GO_LIVE_FAMILIES_HELP
 from .held_emails_components import HELP_PAGE as HELD_HELP
 from .hosted_file_components import HELP_PAGE as HOSTED_HELP
 from .in_place_components import PRESENCE_HELP
@@ -195,6 +198,19 @@ RETIRED |= {
     PAST_HELP: ("past-campaigns", "Past campaigns", None),
     MINISTRIES_HELP: ("ministries", "Ministries", None),
     "/page-help/family-portal": ("family-portal", "The Family portal", None),
+}
+# Batch 5's go-live pages: Go live's steps, Testing responses and
+# Production activation.
+RETIRED |= {
+    GO_LIVE_HELP[GO_LIVE]: ("go-live", "Go live", None),
+    GO_LIVE_HELP[PREPARE]: ("go-live", "Go live", "prepare"),
+    GO_LIVE_HELP[CONFIRM]: ("go-live", "Go live", "confirm"),
+    GO_LIVE_FAMILIES_HELP: ("go-live", "Go live", "testing"),
+    GO_LIVE_HELP[PRODUCTION]: (
+        "production-activation",
+        "Production activation",
+        None,
+    ),
 }
 # The heading's lines of a review wizard page, which never move (#2354).
 LINES = """() => ['h1', '.data-line', '.review-wizard-nav'].map((selector) => {

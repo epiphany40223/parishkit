@@ -19,6 +19,7 @@ from parishkit.stewardship.accounts.go_live_confirm import Confirm
 from parishkit.stewardship.accounts.go_live_prepare import STAGES, Prepare
 from parishkit.stewardship.accounts.go_live_views import PROBLEMS
 from parishkit.stewardship.campaigns.domain import Percentage
+from parishkit.stewardship.help import rendering
 
 # The real addresses of Go live's Check and Prepare steps and Production
 # activation, where their forms post and their Refresh links lead (#519 PR
@@ -35,6 +36,14 @@ CONFIRM = reverse("admin:go_live_confirm")
 PRODUCTION_RETRIED = PRODUCTION + "?retried=1"
 # A preparing page.
 PRODUCTION_PREPARING = "/production-preparing"
+# Each step's first page again, with its Help control (#3196: no About
+# panel), by the step's real address.
+HELP_PAGES = {
+    GO_LIVE: "/page-help/go-live",
+    PREPARE: "/page-help/go-live-prepare",
+    CONFIRM: "/page-help/go-live-confirm",
+    PRODUCTION: "/page-help/production-progress",
+}
 # Production activation's Cancel go-live dialog answers (#1585 slice 5).
 CANCEL_INVENTORY = {
     "occurrences": 1234,
@@ -132,11 +141,30 @@ def components(context, admin):
         "origin_verified": True,
     }
     pages = production_pages(context, admin, campaign)
+
+    def helped(slug, anchor=None):
+        """The Admin chrome with a Help control opening ``slug`` at ``anchor``."""
+        return admin | {"page_help": rendering.topic_url(slug, anchor)}
+
+    # Each step drawn again with its Help control (#3196: no About panel).
+    help_pages = {
+        HELP_PAGES[GO_LIVE]: check_pages(context, helped("go-live"), ready)[GO_LIVE],
+        HELP_PAGES[PREPARE]: prepare_pages(context, helped("go-live", "prepare"))[
+            PREPARE
+        ],
+        HELP_PAGES[CONFIRM]: confirm_pages(context, helped("go-live", "confirm"))[
+            CONFIRM
+        ],
+        HELP_PAGES[PRODUCTION]: production_pages(
+            context, helped("production-activation"), campaign
+        )[PRODUCTION],
+    }
     return (
         pages
         | check_pages(context, admin, ready)
         | prepare_pages(context, admin)
         | confirm_pages(context, admin)
+        | help_pages
     )
 
 

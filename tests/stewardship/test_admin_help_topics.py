@@ -1295,11 +1295,7 @@ ADMINISTRATORS_IT = {"system-health", "integrations", "users"}
 # Page topics whose pages still draw an About panel, so whose
 # ``## Related {#related}`` is written with their batch (#3196). Remove each
 # batch's names when its batch lands.
-RELATED_LATER = {
-    # Campaign setup: remove when its batch lands.
-    "go-live",
-    "production-activation",
-}
+RELATED_LATER = set()
 
 
 def followed(topic, reader, every, anchor=None):

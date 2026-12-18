@@ -347,11 +347,6 @@ ABOUT_PAGES = sorted(name for name in ADMIN_TEMPLATES if "{% aboutpage " in read
 # list only shrinks, as each batch moves its pages' panels into their help
 # topics. The panel's code goes with the last entry.
 STILL_DRAW_ABOUT = {
-    "go-live-check.html",
-    "go-live-confirm.html",
-    "go-live-families.html",
-    "go-live-prepare.html",
-    "production-progress.html",
     "restore-review.html",
     "setup-branding.html",
     "setup-cancel.html",

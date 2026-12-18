@@ -7492,9 +7492,12 @@ started). Every step's trail is the Campaign setup group, then Go live; the
 step bar, not the trail, names the step, so the trail never grows a crumb
 per step.
 
-**One frame on every step.** Each step page has the heading **Go live**, an
-[About panel](../ui-conventions/spec.md#page-help) (which holds today's long
-notices; a caution sits beside the control it is about), the
+**One frame on every step.** Each step page has the heading **Go live**,
+whose Help control opens the `go-live` help topic, Prepare's and Confirm
+Production's at their own sections (the
+[About panel](../ui-conventions/spec.md#page-help) until
+[#3196](https://github.com/epiphany40223/parishkit/issues/3196); a caution
+sits beside the control it is about), the
 [step bar](../ui-conventions/spec.md#step-bars) with "Step N of 4: *name*",
 "K of 4 steps completed" and "Next: *name*", the step's content, and one
 action row ([stepper button row](../ui-conventions/spec.md#stepper-button-row)):

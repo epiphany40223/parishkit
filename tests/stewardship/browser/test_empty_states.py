@@ -57,6 +57,7 @@ NO_PANEL = {
     "/followup-item-new",
     "/followup-item-past-end",
     "/delivery-no-evidence",
+    "/go-live-families-none",
     "/source-form-none",
 } | {
     path

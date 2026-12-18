@@ -9,9 +9,9 @@ step. A converted page (#2775, A5c part 5 of #2420): the family look on
 admin-page.html, which draws the heading and the campaign's name on its
 data line. The table, its navigator and sort headings are the shared
 partials stewardship-parts.css draws; stewardship-go-live.css spaces the
-page inside its .go-live-page wrapper.
+page inside its .go-live-page wrapper. The heading's Help control opens
+the go-live topic at #testing (#3196: no About panel).
 {% endcomment %}
-{% aboutpage "go-live-families" %}<p>{% translate "Families that still have Testing responses to delete. Cleanup deletes their Testing responses, not the Families themselves or the Family codes they will use after go-live." %}</p>{% endaboutpage %}
 <div class="go-live-page">
 {% translate "Testing responses pages" as navigator_label %}
 <div id="{{ table.anchor }}" data-table-region>

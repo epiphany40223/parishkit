@@ -61,26 +61,7 @@ DIALOG_INCLUDE = re.compile(r"""{%\s*include\s+["']""" + re.escape(DIALOG) + "[\
 # About sentences that describe what a step does, in an About panel, rather
 # than caution before an action (UI-R-005's page help): the template, and
 # words of the sentence that must stay inside its About panel.
-ABOUT_TEXT = {
-    (
-        "stewardship/accounts/templates/stewardship/go-live-check.html",
-        "Starting deletes the Testing data, which cannot be restored",
-    ),
-    (
-        "stewardship/accounts/templates/stewardship/go-live-confirm.html",
-        "Testing data deleted earlier cannot be restored.",
-    ),
-    (
-        "stewardship/accounts/templates/stewardship/go-live-prepare.html",
-        "Stop go-live returns the campaign to a Testing draft; Testing data "
-        "already deleted is not restored.",
-    ),
-    (
-        "stewardship/accounts/templates/stewardship/production-progress.html",
-        "It returns the campaign to a Testing draft; Testing data deleted "
-        "earlier is not restored, and going live again starts from Check.",
-    ),
-}
+ABOUT_TEXT = set()
 # Other reviewed words that are not a caution before an action, anywhere
 # in their template: the template and the words, and why each is not one.
 RECORDS = {
@@ -345,7 +326,7 @@ def test_the_confirmation_dialog_draws_its_caution_with_the_family_partial():
     )
 
 
-def test_the_guard_finds_a_caution_drawn_any_other_way():
+def test_the_guard_finds_a_caution_drawn_any_other_way(monkeypatch):
     """Mutation checks: a plain notice, a variable never given to the
     caution, a script's string, and an exempt About sentence copied out of
     its panel are each named; comments are not."""
@@ -375,8 +356,11 @@ def test_the_guard_finds_a_caution_drawn_any_other_way():
     assert strays(page, block) == []
     noted = "{% comment %}This cannot be undone.{% endcomment %}{# never recalled #}"
     assert strays(page, noted) == []
+    # An About sentence of its own, since the real ones go as their panels
+    # are retired (#3196).
     about = "stewardship/accounts/templates/stewardship/go-live-confirm.html"
     words = "Testing data deleted earlier cannot be restored."
+    monkeypatch.setitem(globals(), "ABOUT_TEXT", {(about, words)})
     inside = f'{{% aboutpage "x" %}}<p>{words}</p>{{% endaboutpage %}}'
     assert strays(about, inside) == []
     assert strays(about, f"<p>{words}</p>\n{inside}") == [(about, 1)]
