@@ -199,6 +199,50 @@
   .review-wizard-actions { column-gap: var(--s1); }
   .review-wizard-actions .btn { padding-inline: var(--s2); }
 }
+/* With larger text on a phone or in a narrow window the three no longer
+   fit one line (WCAG 1.4.4, 1.4.10; #3433), so the row reflows. Each row
+   is an inline-size container and the steps below are in its em, so they
+   follow the text size as well as the width; the usual text size never
+   wraps the row from 320 px up. Which step applies depends only on the
+   row's width and text size, never on which buttons a page shows, so the
+   row has one layout and one height on every page (UI-R-011):
+   - under 22em, the phone's small padding and gap, wherever the window
+     is (the media query above goes by the window alone): one line with
+     the full padding and gap needs about 19em, and about 21.4em with
+     WCAG 1.4.12's text spacing;
+   - under 17.5em, where Finish could no longer stay centred between the
+     two side slots (one line with the small padding needs about 14.7em,
+     and 17.1em with that spacing), Previous and Next keep the first
+     line, at its ends, and Finish takes a centred line of its own below
+     them;
+   - under 10.25em, where even Previous and Next no longer fit one line
+     (about 8.8em, and 10.1em with that spacing), each takes a
+     full-width line, in reading order.
+   Those needs were measured in Chromium with the Linux image's DejaVu
+   fonts, wider than a phone's. At the usual text size the row is at
+   least about 18.2em from 320 px up, so it stays one line, and it is
+   under 22em only in a window of 30rem or less, where the media query
+   already gives the same padding and gap.
+   The rows are 1fr each, so every line is as tall as Finish's, which
+   every page shows: a line whose slots are empty (page 1's Previous, the
+   last page's Next) keeps its height. Once wrapped, the pinned bottom row
+   leaves out its copy of the progress line and bar, which the top row
+   still shows, so that it covers less of a small screen (at 320 px with
+   twice the text, about 265 px of a 600 px screen rather than 350). */
+.review-wizard-nav { container: review-nav / inline-size; }
+@container review-nav (max-width: 22em) {
+  .review-wizard-actions { column-gap: var(--s1); }
+  .review-wizard-actions .btn { padding-inline: var(--s2); }
+}
+@container review-nav (max-width: 17.5em) {
+  .review-wizard-actions { grid-template-columns: minmax(max-content, 1fr) minmax(max-content, 1fr); grid-template-rows: 1fr 1fr; grid-template-areas: "back next" "action action"; row-gap: var(--s2); }
+  .review-wizard-nav-bottom > :is(.review-wizard-progress, .review-wizard-bar) { display: none; }
+}
+@container review-nav (max-width: 10.25em) {
+  .review-wizard-actions { grid-template-columns: minmax(0, 1fr); grid-template-rows: 1fr 1fr 1fr; grid-template-areas: "back" "action" "next"; row-gap: var(--s1); }
+  .review-wizard-actions > [data-nav-slot] { justify-self: stretch; }
+  .review-wizard-actions .btn { width: 100%; }
+}
 /* The page is at least a screen tall and its bottom row is pinned to the
    screen's bottom, as the Family form's bar is (#2063), so Previous and Next
    sit at the same screen spots on every page. */
@@ -209,10 +253,16 @@
    UI-A-001, #2354): a control that Tab or a script scrolls to stops above
    it, as on the Family form (stewardship-family-form.css). The padding is
    the row's own height, its border, padding, progress line, bar and
-   button, from the same tokens, so it follows the density, plus a small
-   gap. This sheet also styles the review worklists, which have no such
-   row, hence the :has(). */
-html:has(.review-wizard-nav-bottom) { scroll-padding-bottom: calc(1px + 3 * var(--s2) + var(--text-md) * 1.5 + var(--s1) + .375rem + var(--s3) + var(--control-h)); }
+   button, plus a small gap. Where the row wraps onto two or three lines
+   (#3433, above), only its own size query knows it, and no container
+   query reaches this root element (a size container around the whole
+   page would instead become the containing block of the section's fixed
+   tips), so ui-v1.js measures the row and
+   sets the root's scroll padding from that height inline. Until then (and
+   if it never runs), this rule gives the one-line row's height, from the
+   same tokens, so it follows the density. This sheet also styles the
+   review worklists, which have no such row, hence the :has(). */
+html:has(.review-wizard-nav-bottom) { scroll-padding-bottom: calc(1px + 2 * var(--s2) + var(--text-md) * 1.5 + var(--s1) + .375rem + var(--s3) + var(--control-h) + var(--s2)); }
 .review-wizard-section > section > h2, .review-contact > h2 { margin: var(--s4) 0 var(--s2); font-size: var(--text-lg); }
 
 /* ---- A review worklist (components/review-worklist.html, #2767) ----------- */
