@@ -2515,7 +2515,6 @@ def component_responses():
         ("local-sign-in-v1.js", "application/javascript"),
         ("open-form-v1.js", "application/javascript"),
         ("session-v1.css", "text/css"),
-        ("setup-v1.css", "text/css"),
         ("help-centre-v1.js", "application/javascript"),
         ("share-options-v1.js", "application/javascript"),
         ("share-preview-v1.js", "application/javascript"),

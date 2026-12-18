@@ -90,8 +90,7 @@ PAGE_WIDE = re.compile(
 )
 # A layered !important cannot be taken back by a later layer. Both sheets hide
 # such text with the same position, and a [hidden] element with the same
-# display; the bridge's first layer shows again what chart-v1.css and
-# setup-v1.css show.
+# display; the bridge's first layer shows again what chart-v1.css shows.
 SAME = {(".visually-hidden", "position"), ("[hidden]", "display")}
 
 
@@ -405,9 +404,6 @@ def test_the_bridge_names_no_class_but_the_shared_ones():
         "admin-document",
         "chart",
         "chart-summary",
-        # Where a classic sheet shows a [hidden] element (below).
-        "setup-saved-state",
-        "setup-label-switch",
         # The classic gate's panel, shown the same way (#2662).
         "js-required-panel",
         # The family's field, which classic templates still draw, reverted
@@ -530,18 +526,15 @@ def test_a_classic_sheet_that_shows_a_hidden_element_is_bridged():
                 # :not([hidden]) matches a shown element, not a hidden one.
                 if "[hidden]" in re.sub(r":not\([^)]*\)", "", selector):
                     found[" ".join(selector.split())] = shown[1]
-    assert found == {
-        ".setup-saved-state > [hidden]": "block",
-        ".setup-label-switch > [hidden]": "block",
-    }
+    # None is left: the setup wizard's two, the last, moved to its converted
+    # pages' sheet (#3075). A new one is bridged below.
+    assert found == {}
     # Each is shown again inside .classic-body, the way its sheet shows it.
     first = BRIDGE.split("@layer classic-first {")[1].split("\n}")[0]
     bridged = {" ".join(s.split()): b.strip() for s, b in RULE.findall(first)}
     chart = ".chart[data-chart-state=failed] .chart-summary.visually-hidden"
-    setup = ":is(.setup-saved-state, .setup-label-switch) > [hidden]"
     assert bridged == {
         f".classic-body {chart}": "position: static !important;",
-        f".classic-body {setup}": "display: block !important;",
         "html.js-required .js-required-panel": "display: block !important;",
     }
 
@@ -826,9 +819,6 @@ OUTRANKING = {
         "[type=number], [data-time-entry=time])):not(:has(> :is(select, "
         "textarea))):not([hidden])",
     ),
-    # Shown again from the bridge's first layer (above).
-    ("setup-v1.css", ".setup-saved-state > [hidden]"),
-    ("setup-v1.css", ".setup-label-switch > [hidden]"),
 }
 # Stylesheets drawn in layers by the bridge, or by the shell itself.
 LAYERED = {"classic-bridge.css", "stewardship-accent.css", "stewardship-admin.css"}
@@ -923,7 +913,7 @@ def test_no_classic_rule_outranks_the_guard_on_the_shell():
     page-wide notice on) but the harmless ones listed: an unlayered rule
     that outranks the guard would restyle the shell over its layers."""
     parts = shell_parts(classic_page(CHROME))
-    assert {"ui-v1.css", "setup-v1.css", "chart-v1.css"} <= set(classic_sheets())
+    assert {"ui-v1.css", "chart-v1.css"} <= set(classic_sheets())
     assert outranking(classic_sheets(), parts) == OUTRANKING
 
 

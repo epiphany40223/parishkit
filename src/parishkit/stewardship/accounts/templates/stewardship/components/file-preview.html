@@ -1,11 +1,11 @@
 {% load stewardship %}{% comment %}
 The chosen-image preview of one file field (UX conventions, "Image
 previews", #2279; setup's Parish logos, #2270, and Parish logos' file
-fields): a box of fixed height (file-preview-box, in ui-v1.css on a classic
-page and stewardship-parts.css on a converted one, #3072), so nothing
-below it moves, drawn above the field it belongs to. The field names this
-box by its id in data-preview-target, and ui-v1.js (wireFilePreview) draws
-the file just chosen in it at once, from the browser's own copy. The image
+fields): a box of fixed height (file-preview-box, in stewardship-parts.css;
+both pages are converted, #3072 and #3075), so nothing below it moves,
+drawn above the field it belongs to. The field names this box by its id
+in data-preview-target, and ui-v1.js (wireFilePreview) draws the file
+just chosen in it at once, from the browser's own copy. The image
 is drawn in its panels ({% themepair %}, #3001): a Light and a Dark one side
 by side, each image's alt text naming its panel, for the menu logo and for
 a box with no logo_size (setup's logo and Parish logos' Basic image, which
