@@ -26,7 +26,9 @@ its usual receipt.
 
 Decide everything still waiting, as you did
 [during the campaign](help:during-the-campaign#review). Then enter the last
-accepted changes in ParishSoft.
+accepted changes in ParishSoft. An Administrator sends some census changes
+with [Update ParishSoft](page:update_parishsoft); the rest are typed in by
+hand.
 
 ## Read the results {#results}
 
@@ -41,3 +43,24 @@ On [Past campaigns](page:past_campaigns), choose
 **Download campaign archive**. Do this once the campaign has closed, and
 before the next campaign is created. The file holds each Family's giving, so
 keep it only in the parish's restricted archive folder.
+
+## Common problems {#problems}
+
+### A Family wants to answer after the close {#late}
+
+Families can no longer open the form. An Administrator, or Staff designated
+to see pledges, can
+[fill in the form for the Family](help:family-directory#open-form); the
+answer is marked Late.
+
+### A change stays at Not seen in ParishSoft {#not-seen}
+
+The refreshes haven't found what was typed. Check that it was typed for the
+right Family or Member. See
+[When ParishSoft doesn't match](help:census-changes#mismatch).
+
+### Report emails still arrive {#reports}
+
+Report emails keep sending for a while after the campaign ends, as their
+schedules say. An Administrator can
+[pause or change them](help:report-emails#change).

@@ -673,7 +673,7 @@ def test_linked_from_leaves_out_a_link_its_reader_may_not_follow(tmp_path, monke
     assert titles("staff") == {"By role": ["To-Topic"]}
 
 
-def test_a_topics_page_ends_with_linked_from_and_its_panel_does_not():
+def test_a_topics_page_ends_with_linked_from_and_its_panel_does_not(monkeypatch):
     topic = topics.load_topics()["for-ministry-leaders"]
     html = render_to_string(
         "stewardship/help-topic.html", help_views.topic_context(ADMINISTRATOR, topic)
@@ -687,14 +687,11 @@ def test_a_topics_page_ends_with_linked_from_and_its_panel_does_not():
         help_views.panel_context(ADMINISTRATOR, topic),
     )
     assert "Linked from" not in panel
-    # A topic no other topic links has no such part.
-    lonely = next(
-        topic
-        for topic in access.visible(ADMINISTRATOR, topics.load_topics().values())
-        if not centre.linked_from(topic.slug, ADMINISTRATOR)
-    )
+    # A topic no other topic links has no such part. The cross-links leave
+    # no such topic (test_admin_help_topics.py), so none links this one here.
+    monkeypatch.setattr(centre, "linked_from", lambda _slug, _actor: ())
     html = render_to_string(
-        "stewardship/help-topic.html", help_views.topic_context(ADMINISTRATOR, lonely)
+        "stewardship/help-topic.html", help_views.topic_context(ADMINISTRATOR, topic)
     )
     assert "Linked from" not in html
 
