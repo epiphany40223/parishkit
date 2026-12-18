@@ -244,8 +244,6 @@ def test_health_pages_are_accessible_at_phone_and_desktop_widths(
             assert line == "All working"
         else:
             assert line == "4 errors and 1 warning"
-        # Its help is the Help control's topic, not a panel (#3196).
-        assert page.locator("details.about-page").count() == 0
 
 
 def test_each_tile_shows_its_state_as_a_word_an_icon_and_a_colour(

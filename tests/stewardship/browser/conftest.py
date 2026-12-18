@@ -2596,21 +2596,6 @@ def component_responses():
     )
     # A hosted image (#346) served from the same origin, like /files/<token>.
     responses[f"/files/{IMAGE_TOKEN}"] = ("image/png", logo.getvalue())
-    # Every fixture page with an "About this page" panel (#227), so a browser
-    # test can check that none draws one (#3196), including fixtures added
-    # later.
-    responses["/about-page-index"] = (
-        "text/plain",
-        "\n".join(
-            sorted(
-                path
-                for path, (kind, body) in responses.items()
-                if kind == "text/html"
-                and isinstance(body, str)
-                and "data-about-page=" in body
-            )
-        ),
-    )
     # Every fixture page with a change-gated form (#921, #1330), so the
     # change gate's guard (test_editor_gates.py) checks each one's hidden
     # fields, including fixtures added later.

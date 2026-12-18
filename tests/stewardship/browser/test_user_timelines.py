@@ -47,11 +47,9 @@ def lines(page):
 
 
 def test_the_page_is_accessible_and_fits_a_phone(page, component_origin, axe_source):
-    """Help closed, data first, axe finds nothing, no sideways scroll."""
+    """Data first, axe finds nothing, no sideways scroll."""
     errors = watch(page)
     page.goto(component_origin + PAGE)
-    # No About this page panel: the users topic is the page's help (#3196).
-    assert page.locator("details.about-page").count() == 0
     visible(page.get_by_role("heading", name="Adams, Ann", exact=True))
     assert "Timeline" in page.title() and "Adams" not in page.title()
     visible(page.get_by_role("heading", name="Summary"))

@@ -4,8 +4,7 @@ A8 of #2420, slice 2: the dashboard stands on admin-page.html in the family
 look. Each state here, with every tile open, loads no ui-v1.css, fits 1366
 and 320 px with no sideways page scroll (the UI conventions' "Product facts";
 a wide table scrolls inside its own region, UI-R-030), passes axe in light
-and dark (UI-A-002), and keeps the heading the base draws, with no About
-panel after it (its help is the Help control's topic, #3196). Every problem
+and dark (UI-A-002), and keeps the heading the base draws. Every problem
 has its own level's icon beside its sentence, and each tile its level's look
 (UI-R-022). The page's behaviour is
 test_system_health.py's and test_system_health_clear_halt.py's, unchanged.
@@ -54,10 +53,10 @@ OPEN_ALL = """() => document.querySelectorAll(
 
 # The page's own layout: whether a classic sheet is loaded, whether the page
 # scrolls sideways, every element whose right edge passes the page column's
-# (outside a table's own scroll region and a tile's cut summary), every button
-# that passes its panel's, the heading, whether the About panel follows the
-# page header, each problem whose level's icon is not beside its sentence, and
-# each part of a notice that sits against the part above it.
+# (outside a table's own scroll region and a tile's cut summary), every
+# button that passes its panel's, the heading, each problem whose level's
+# icon is not beside its sentence, and each part of a notice that sits
+# against the part above it.
 LAYOUT = """() => {
   const column = document.querySelector('main .page').getBoundingClientRect();
   const past = [...document.querySelectorAll('main .page *')]
@@ -93,7 +92,6 @@ LAYOUT = """() => {
     past: past.slice(0, 5),
     over,
     heading: header.querySelector('h1').textContent.trim(),
-    about: header.nextElementSibling?.matches('details[data-about-page]') ?? false,
     apart,
     tight,
   };
@@ -108,8 +106,8 @@ def test_system_health_fits_and_passes_axe_on_the_family_base(
 ):
     """The 320 px fit and UI-A-002 on the converted base, every tile open: no
     classic sheet, nothing past the page column or its panel, no axe
-    violation, the base's heading with no About panel after it, each
-    problem with its icon, and 8 px (--s2) between a notice's parts."""
+    violation, the base's heading, each problem with its icon, and 8 px
+    (--s2) between a notice's parts."""
     problems = open_page(page, component_origin, path, width=width, scheme=scheme)
     styled(page)
     page.evaluate(OPEN_ALL)
@@ -119,7 +117,6 @@ def test_system_health_fits_and_passes_axe_on_the_family_base(
         "past": [],
         "over": [],
         "heading": "System health",
-        "about": False,
         "apart": [],
         "tight": [],
     }

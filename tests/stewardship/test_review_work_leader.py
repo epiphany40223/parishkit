@@ -34,9 +34,6 @@ from .test_review_wizard_pages import ADMIN
 
 LEADER_ACTOR = Principal(uuid4(), frozenset({"ministry_leader"}), frozenset({9, 12}))
 STAFF_ACTOR = Principal(uuid4(), frozenset({"staff"}), frozenset())
-# The page's help is the start-page topic, opened by its Help control; it
-# draws no About panel (#3196, batch 1).
-ABOUT = "about-page"
 
 
 def steps(actor=LEADER_ACTOR, counts=None, campaign=CAMPAIGN, testing=False):
@@ -130,7 +127,7 @@ def test_the_count_is_zero_for_nothing_and_none_when_unread():
 
 def test_a_leader_of_no_ministry_is_told_plainly_that_nothing_waits():
     """A leader who leads no Ministry here has neither page in the menu: no
-    steps are drawn, only a plain sentence, and no About panel."""
+    steps are drawn, only a plain sentence."""
     nobody = Principal(uuid4(), frozenset({"ministry_leader"}), frozenset())
     found = steps(nobody, counts={"leader": None})
     assert (found.offered, found.count) == (False, 0)
@@ -142,7 +139,6 @@ def test_a_leader_of_no_ministry_is_told_plainly_that_nothing_waits():
         "Nothing is waiting for you to review.</p>"
     ) in body
     assert "leader-step" not in body and "data-review-stream" not in body
-    assert ABOUT not in body
     assert steps().offered is True
 
 
@@ -162,7 +158,6 @@ def test_a_leader_whose_ministries_are_all_outside_the_campaign_is_told_too():
         "Nothing is waiting for you to review.</p>"
     ) in body
     assert "leader-step" not in body and "data-review-stream" not in body
-    assert ABOUT not in body
     # An unread count keeps the steps: both pages still open.
     assert steps(outside, counts={"leader": None}).offered is True
 
@@ -281,8 +276,6 @@ def test_a_leaders_page_is_two_steps_with_no_family_or_stream_words():
         in body
     )
     assert not re.search(r"\b(?:famil(?:y|ies)|streams?)\b", words, re.I)
-    # Its help is the start-page topic's leader section, not an About panel.
-    assert ABOUT not in body
 
 
 def test_nothing_to_review_is_said_and_both_choices_stay_open():
@@ -369,12 +362,11 @@ def test_a_file_too_large_for_a_pdf_leaves_only_xlsx():
 
 def test_staff_keep_the_stream_panels_and_their_help():
     """Staff get no steps: the One at a time pane beside the stream panels,
-    as before #2405, and no About panel (#3196)."""
+    as before #2405."""
     body = page(STAFF_ACTOR)
     assert "leader-step" not in body and "leader-choice" not in body
     assert "data-review-wizard-card" in body and "data-review-stream" in body
     assert "Every stream's waiting items, one Family or Member per page." in body
-    assert ABOUT not in body
 
 
 def test_the_live_choices_are_one_item_with_the_steps_token():

@@ -212,7 +212,7 @@ def components(now):
         family_name="Castellanos, Maximiliana and Bartholomew",
         message_id=message["id"],
     )
-    # An email's own page has an About control beside its heading, which
+    # An email's own page has a Help control beside its heading, which
     # must fit on one line, so its Family's name is shorter than the list's.
     page_message = message | dict(family_name="Castellanos, Maximiliana")
     task = dict(id=uuid4(), state="failed")

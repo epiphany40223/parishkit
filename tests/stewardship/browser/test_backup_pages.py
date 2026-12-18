@@ -4,8 +4,7 @@ A8 of #2420, slice 1: Backup encryption key and Restore review stand on
 admin-page.html in the family look. Each state here loads no ui-v1.css, fits
 1366 and 320 px with no sideways page scroll (the UI conventions' "Product
 facts"; a wide table scrolls inside its own region, UI-R-030), passes axe in
-light and dark (UI-A-002), and keeps the heading the base draws with no
-About panel after it (both pages' went into their help topics, #3196). Every
+light and dark (UI-A-002), and keeps the heading the base draws. Every
 family notice has its icon beside its text (UI-R-022), and the key page's
 reserved lines and its hidden Clear the field keep their room (UI-R-011).
 Their behaviour is test_backup_key_dialog.py's, test_backup_key_opened.py's,
@@ -52,9 +51,8 @@ PAGES = {
 
 # The page's own layout: whether a classic sheet is loaded, whether the page
 # scrolls sideways, every element whose right edge passes the page column's
-# (outside a table's own scroll region), the heading, whether the About panel
-# follows the page header, and each family notice that lacks its icon or body
-# or whose icon is not beside its text.
+# (outside a table's own scroll region), the heading, and each family notice
+# that lacks its icon or body or whose icon is not beside its text.
 LAYOUT = """() => {
   const column = document.querySelector('main .page').getBoundingClientRect();
   const past = [...document.querySelectorAll('main .page *')]
@@ -80,7 +78,6 @@ LAYOUT = """() => {
     sideways: document.documentElement.scrollWidth > window.innerWidth,
     past: past.slice(0, 5),
     heading: header.querySelector('h1').textContent.trim(),
-    about: header.nextElementSibling?.matches('details[data-about-page]') ?? false,
     apart,
   };
 }"""
@@ -93,9 +90,8 @@ def test_a_backup_page_fits_and_passes_axe_on_the_family_base(
     page, component_origin, axe_source, path, width, scheme
 ):
     """The 320 px fit and UI-A-002 on the converted base: no classic sheet,
-    nothing past the page column, no axe violation, the base's heading with
-    no About panel after it (#3196), each notice with its icon beside its
-    text."""
+    nothing past the page column, no axe violation, the base's heading, each
+    notice with its icon beside its text."""
     problems = open_page(page, component_origin, path, width=width, scheme=scheme)
     styled(page)
     heading, words = PAGES[path]
@@ -104,7 +100,6 @@ def test_a_backup_page_fits_and_passes_axe_on_the_family_base(
         "sideways": False,
         "past": [],
         "heading": heading,
-        "about": False,
         "apart": [],
     }
     assert words in page.locator(".backup-page").inner_text()

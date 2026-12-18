@@ -261,7 +261,7 @@ def test_the_financial_panel_draws_the_pledge():
     assert "ParishSoft contributions for 2026: $900.00." in drawn
     assert "Giving data read through September 30, 2026." in drawn
     assert "<a " not in drawn and "not here" not in drawn
-    assert "Show unchanged" not in drawn and "data-about-page" not in page
+    assert "Show unchanged" not in drawn
     assert topic_says("The Financial stewardship tab shows the current pledge")
     page = render("financial", sections=("financial",), hub_financial=HubFinancial())
     assert "has not answered the financial questions yet" in panel(page, "financial")

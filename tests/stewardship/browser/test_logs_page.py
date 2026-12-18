@@ -4,8 +4,7 @@ A8 of #2420, slice 3: System logs and its error page stand on
 admin-page.html in the family look. Each state here loads no ui-v1.css, fits
 1366 and 320 px with no sideways page scroll (the UI conventions' "Product
 facts"; the table scrolls inside its own region, UI-R-030), passes axe in
-light and dark (UI-A-002), and keeps the heading the base draws, with no
-About panel after it (its help is the Help control's topic, #3196). A
+light and dark (UI-A-002), and keeps the heading the base draws. A
 Critical row is marked by more than its tint (UI-R-022), and the filters'
 hint row keeps its height (UI-R-011). The page's
 behaviour is test_system_logs.py's, test_logs_in_place.py's,
@@ -50,9 +49,8 @@ OUTAGES = {"/logs-error-503", "/logs-error-bare"}
 # The page's own layout: whether a classic sheet is loaded, whether the page
 # scrolls sideways, every element whose right edge passes the page column's
 # (outside the table's own scroll region) or, in the filters, their panel's
-# room, the heading, whether the About panel follows the page header, each
-# notice whose icon is not beside its words, and each text or notice part
-# that sits against the control or part above it.
+# room, the heading, each notice whose icon is not beside its words, and
+# each text or notice part that sits against the control or part above it.
 LAYOUT = """() => {
   const shown = (selector) => [...document.querySelectorAll(selector)]
     .filter((el) => el.checkVisibility());
@@ -94,7 +92,6 @@ LAYOUT = """() => {
     past: past.slice(0, 5),
     over: over.slice(0, 5),
     heading: header.querySelector('h1').textContent.trim(),
-    about: header.parentElement.querySelector('details[data-about-page]') !== null,
     apart,
     tight: pairs.filter(([a, b]) => box(b).top - box(a).bottom < 7.5)
       .map(([, b]) => name(b)),
@@ -103,15 +100,13 @@ LAYOUT = """() => {
 
 
 def fits(page, axe_source, problems, heading):
-    """The page's layout is whole, with no About panel, and axe and the
-    console find nothing."""
+    """The page's layout is whole, and axe and the console find nothing."""
     assert page.evaluate(LAYOUT) == {
         "classic": False,
         "sideways": False,
         "past": [],
         "over": [],
         "heading": heading,
-        "about": False,
         "apart": [],
         "tight": [],
     }

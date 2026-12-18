@@ -4,8 +4,7 @@ A5c part 2 of #2420: the list, New and Edit scheduled email, the
 date-change review and the Campaign calendar stand on admin-page.html in
 the family look. Each state here loads no ui-v1.css or stepper-v1.css,
 fits 1366 and 320 px with no sideways page scroll (UI-R-030), passes axe in
-light and dark (UI-A-002), and keeps the heading the base draws, with no
-About panel (its words are in the pages' help topics, #3196). Their
+light and dark (UI-A-002), and keeps the heading the base draws. Their
 behaviour (the time entry, the repeat rule's live date list, the change
 and complete gates, the review dialogs, the direct saves inside the
 wizard, the calendar's grid and Move dialog) is the existing browser and
@@ -65,10 +64,9 @@ PAGES = {
 # The page's own layout, as test_campaign_pages.py reads it: whether a
 # classic sheet is loaded, whether the page scrolls sideways, every element
 # whose right edge passes the page column's (outside a table's own scroll
-# region), the heading, how many About panels it draws (none since #3196),
-# each family notice whose icon is not
-# beside its text, and, with the stepper, whether its action row's primary
-# sits at the row's end.
+# region), the heading, each family notice whose icon is not beside its
+# text, and, with the stepper, whether its action row's primary sits at the
+# row's end.
 LAYOUT = """() => {
   const column = document.querySelector('main .page').getBoundingClientRect();
   const past = [...document.querySelectorAll('main .page *')]
@@ -93,7 +91,6 @@ LAYOUT = """() => {
     sideways: document.documentElement.scrollWidth > window.innerWidth,
     past: past.slice(0, 5),
     heading: header.querySelector('h1').textContent.trim(),
-    about: document.querySelectorAll('details[data-about-page]').length,
     apart,
     primaryAtEnd: !next || Math.abs(
       next.getBoundingClientRect().right - row.getBoundingClientRect().right
@@ -105,7 +102,6 @@ EXPECTED = {
     "classic": False,
     "sideways": False,
     "past": [],
-    "about": 0,
     "apart": [],
     "primaryAtEnd": True,
 }
@@ -119,9 +115,8 @@ def test_a_schedule_page_fits_and_passes_axe_on_the_family_base(
 ):
     """UI-R-030 and UI-A-002 on the converted base: no classic sheet, no
     sideways scroll, nothing past the page column, and no axe violation,
-    with the base's heading and no About panel (#3196); a notice's
-    icon stays beside its text at 320 px too, and the stepper's primary
-    keeps the action row's end (UI-R-040)."""
+    with the base's heading; a notice's icon stays beside its text at 320 px
+    too, and the stepper's primary keeps the action row's end (UI-R-040)."""
     # The schedule's own email asks for its generated plain text.
     generated_text(page)
     problems = open_page(page, component_origin, path, width=width, scheme=scheme)

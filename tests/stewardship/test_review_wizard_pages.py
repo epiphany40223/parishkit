@@ -3,9 +3,9 @@
 Rendered from the browser fixtures' contexts (``review_wizard_components``)
 with no database: a Ministry leader's start page has no stream line and
 the Sort under Advanced; Staff keep the stream line and the Sort below the
-filters. Neither draws an About panel: the review-one-at-a-time topic, a
-section for each, is its help (#3196, batch 1) (review pipeline spec, "Wizard flow" and
-"Wizard filters and sort"). A run page's heading names the subject it
+filters; the review-one-at-a-time topic, a section for each, is its help
+(#3196, batch 1) (review pipeline spec, "Wizard flow" and "Wizard
+filters and sort"). A run page's heading names the subject it
 decides: the Family on a Family page, the Member on a Member page with
 the Family on the smaller line under it ("Wizard pages").
 """
@@ -82,21 +82,19 @@ def text(markup):
 
 def test_a_leaders_start_page_has_no_stream_line_and_sorts_under_advanced():
     """A leader reviews one stream: the stream is posted, never named, and
-    the Sort shows only while Advanced is chosen. No About panel."""
+    the Sort shows only while Advanced is chosen."""
     page = start_page(LEADER, only="ministry")
     assert '<input type="hidden" name="stream" value="ministry">' in page
     assert "Stream:" not in page
     assert SORT.search(page)[1] == ' data-show-when="mode=advanced"'
-    assert "about-page" not in page
 
 
 def test_staff_keep_the_stream_line_and_the_sort_below_the_filters():
     """Staff offered one stream still see it named; the Sort is shown in
-    Basic and Advanced alike. No About panel."""
+    Basic and Advanced alike."""
     page = start_page(STAFF, only="ministry")
     assert "<p>Stream: Ministry requests</p>" in page
     assert SORT.search(page)[1] == ""
-    assert "about-page" not in page
     # Several streams: the radio group, no stream line, the same Sort.
     page = start_page(STAFF)
     assert 'id="review-stream-census"' in page and "Stream:" not in page

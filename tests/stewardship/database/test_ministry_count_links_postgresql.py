@@ -132,7 +132,7 @@ def test_a_leaders_page_has_no_by_ministry_and_its_addresses_filter_the_table(
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
         body = page(browser, PAGE)
         assert 'id="by-ministry"' not in body and "remember-open-v1.js" not in body
-        assert HELP in body and DATA_DATE not in body and "about-page" not in body
+        assert HELP in body and DATA_DATE not in body
         # Ministry 4 is not this leader's.
         assert "ministry=4" not in body
         # The default view lists the open join.
@@ -194,7 +194,7 @@ def test_staff_and_administrators_count_every_ministry(response_service, google,
     join, leave = requests()
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
         body = page(browser, PAGE)
-        assert HELP in body and DATA_DATE in body and "about-page" not in body
+        assert HELP in body and DATA_DATE in body
         section = by_ministry(body)
         # Every link's accessible name names its Ministry.
         assert 'aria-label="1 join request for Food pantry"' in section

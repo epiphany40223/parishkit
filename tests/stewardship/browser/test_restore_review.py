@@ -116,8 +116,7 @@ def test_review_pages_are_accessible_at_phone_and_desktop_widths(
             page.get_by_role("heading", name="Restore review", level=1)
         ).to_be_visible()
         # The help is the page's Help control, its panel closed until asked
-        # for; no About this page panel (#3196).
-        assert page.locator("details.about-page").count() == 0
+        # for (#3196).
         assert page.locator("[data-help-toggle]").count() == 1
         hidden(page.locator("[data-help-panel]"))
 

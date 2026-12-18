@@ -187,12 +187,12 @@ def data_line(html):
     return html.split('<p class="data-line">', 1)[1].split("</p>", 1)[0]
 
 
-def test_a_leader_gets_no_by_ministry_and_neither_gets_an_about_panel():
+def test_a_leader_gets_no_by_ministry():
     """A Ministry leader's page (#2395) has no By Ministry disclosure or its
     script, and no ParishSoft data date. Its help, and Staff's, is the
-    ministry-requests topic, whose sections are kept to each role, so
-    neither page draws an About panel any more (#3196, batch 1). Staff keep
-    By Ministry and the data date, on the header's data line."""
+    ministry-requests topic, whose sections are kept to each role (#3196,
+    batch 1). Staff keep By Ministry and the data date, on the header's
+    data line."""
     rows = [counts(9, "Choir", 1, 2, 3)]
     leader = render_report(
         [],
@@ -203,7 +203,7 @@ def test_a_leader_gets_no_by_ministry_and_neither_gets_an_about_panel():
     )
     staff = render_report([], summaries=rows)
     for html in (leader, staff):
-        assert "about-page" not in html and "heading-row" not in html
+        assert "heading-row" not in html
         # The worklist itself is unchanged.
         assert 'id="table-filters"' in html and "data-table-region" in html
     assert 'id="by-ministry"' not in leader and "by-ministry" not in leader

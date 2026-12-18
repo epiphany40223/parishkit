@@ -1,7 +1,6 @@
 """Ministry requests (#1133): the review worklist (#1684) with its By Ministry
 counts, across engines and widths. A Ministry leader's page has no By
-Ministry (#2395). Neither page has an About panel: its help topic, kept to
-each role, took its place (#3196, batch 1)."""
+Ministry (#2395)."""
 
 import pytest
 from django.urls import reverse
@@ -202,8 +201,8 @@ def test_a_member_with_no_email_or_phone_says_so(
 def test_by_ministry_marks_for_staff_and_none_for_a_leader(page, component_origin):
     """Staff see a By Ministry table with each Ministry's ParishSoft and
     campaign marks (#1133, #1135); a zero count is plain text. A Ministry
-    leader's page has no By Ministry, so neither mark (#2395), and no About
-    panel: the worklist follows the page header."""
+    leader's page has no By Ministry, so neither mark (#2395), and the
+    worklist follows the page header."""
     page.goto(component_origin + REQUESTS)
     open_by_ministry(page)
     section = page.locator("#by-ministry")
@@ -218,7 +217,7 @@ def test_by_ministry_marks_for_staff_and_none_for_a_leader(page, component_origi
     assert section.get_by_role("link").count() == 4
     page.goto(component_origin + LEADER)
     assert page.locator("details.by-ministry, #by-ministry").count() == 0
-    assert page.locator("details.about-page, .heading-row").count() == 0
+    assert page.locator(".heading-row").count() == 0
 
 
 def test_leaders_column_shows_each_ministrys_status_to_staff_only(

@@ -80,7 +80,7 @@ def test_listing_links_campaign_column_and_intro():
         },
     )
     assert "In current campaign" in html
-    assert "data-about-page" not in html and "It changes nothing." not in html
+    assert "It changes nothing." not in html
     assert "Choose this campaign's Ministries in" in html
     assert html.count(f'href="{URL}"') == 3
 

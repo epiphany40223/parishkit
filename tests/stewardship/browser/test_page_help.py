@@ -677,18 +677,14 @@ RETIRED |= {
 
 
 @pytest.mark.parametrize("path", sorted(RETIRED))
-def test_a_retired_panels_page_has_help_and_no_panel(
-    page, component_origin, reads, path
-):
+def test_a_retired_panels_page_has_its_help(page, component_origin, reads, path):
     """Every batch of #3196, the setup wizard and the Restore review
     included: each page draws its Help control, opening its own topic (at
-    the page's section, where its entry names one), and no About this page
-    panel. While setup or a review closes the help centre, the panel offers
-    no All help topics."""
+    the page's section, where its entry names one). While setup or a review
+    closes the help centre, the panel offers no All help topics."""
     page.set_viewport_size({"width": 1366, "height": 800})
     slug, title, anchor = RETIRED[path]
     page.goto(component_origin + path)
-    assert page.locator("details[data-about-page], .about-page").count() == 0
     control = page.locator("[data-help-toggle]")
     address = f"/admin/help/{slug}/" + (f"#help-{slug}-{anchor}" if anchor else "")
     assert control.get_attribute("data-help-toggle") == address

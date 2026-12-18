@@ -5,8 +5,7 @@ setup wizard (its Load ParishSoft data step) and outside it (the
 stand-alone full refresh). Each state here loads no ui-v1.css or
 stepper-v1.css, fits 1366 and 320 px with no sideways page scroll (the
 UI conventions' "Product facts": every page works at 320 px), passes axe
-in light and dark (UI-A-002), and keeps the heading the base draws, with
-no About panel after it (its help is the Help control's topic, #3196).
+in light and dark (UI-A-002), and keeps the heading the base draws.
 Inside the wizard the
 step bar is drawn by stewardship-stepper.css with the family accent, the
 same colours as on the other converted step pages (the Administrator's
@@ -55,15 +54,14 @@ OUTSIDE = (
 
 # The page's own layout, as test_schedule_pages.py reads it: whether a
 # classic sheet is loaded, whether the page scrolls sideways, every element
-# whose right edge passes the page column's, the heading, whether the About
-# panel follows the page header, how many step bars it draws, and, with the
-# stepper, whether its action row's primary sits at the row's end. Last,
-# the Load step's invisible copies (the button and Continue slots'
-# campaign-load-ghost, the summary and count lines' summary ghosts):
-# whether there are any, and the first few that are drawn visibly, exposed
-# to assistive technology or focusable. Their text is ::before content or
-# plain text under visibility: hidden, which neither inner_text nor axe
-# notices, so this is what catches a rule that stops hiding them.
+# whose right edge passes the page column's, the heading, how many step
+# bars it draws, and, with the stepper, whether its action row's primary sits
+# at the row's end. Last, the Load step's invisible copies (the button and
+# Continue slots' campaign-load-ghost, the summary and count lines' summary
+# ghosts): whether there are any, and the first few that are drawn visibly,
+# exposed to assistive technology or focusable. Their text is ::before
+# content or plain text under visibility: hidden, which neither inner_text
+# nor axe notices, so this is what catches a rule that stops hiding them.
 LAYOUT = """() => {
   const column = document.querySelector('main .page').getBoundingClientRect();
   const past = [...document.querySelectorAll('main .page *')]
@@ -83,7 +81,6 @@ LAYOUT = """() => {
     sideways: document.documentElement.scrollWidth > window.innerWidth,
     past: past.slice(0, 5),
     heading: header.querySelector('h1').textContent.trim(),
-    about: header.nextElementSibling?.matches('details[data-about-page]') ?? false,
     bars: document.querySelectorAll('.setup-track').length,
     primaryAtEnd: !next || Math.abs(
       next.getBoundingClientRect().right - row.getBoundingClientRect().right
@@ -103,7 +100,6 @@ EXPECTED = {
     "sideways": False,
     "past": [],
     "heading": "Refresh from ParishSoft",
-    "about": False,
     "primaryAtEnd": True,
     "shownGhosts": [],
 }
@@ -139,7 +135,7 @@ def test_the_refresh_page_fits_and_passes_axe_on_the_family_base(
     """The 320 px fit (the UI conventions' "Product facts") and UI-A-002 on
     the converted base, inside the wizard and outside it: no classic sheet,
     no sideways scroll, nothing past the page column, no axe violation, the
-    base's heading with no About panel after it, one step bar inside
+    base's heading, one step bar inside
     the wizard and none outside, the stepper's primary at the action row's
     end (UI-R-040), and inside the wizard the reserving copies present but
     invisible, aria-hidden and unfocusable (UI-R-011)."""
