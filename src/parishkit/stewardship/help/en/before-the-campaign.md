@@ -85,6 +85,8 @@ On [Pages and emails](page:content_catalog), choose
 **Try the Family form as a chosen Family** to fill the form in yourself.
 Everything goes to the
 [Testing recipient](help:glossary#testing-recipient), never to a Family.
+[Practising in Testing mode](help:testing-mode) says what Testing does, and
+what going live deletes.
 
 ## Go live {#go-live}
 

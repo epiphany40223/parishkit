@@ -28,6 +28,7 @@ see nothing, and every campaign email goes to the
 [Testing recipient](help:glossary#testing-recipient) instead.
 [Going live](help:before-the-campaign#go-live) moves it to
 [Production](help:glossary#production), and real Families get their mail.
+[Practising in Testing mode](help:testing-mode) says what Testing does.
 
 ## The campaign year {#year}
 
