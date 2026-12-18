@@ -158,7 +158,7 @@ def test_every_recorded_slow_file_exists():
     """A renamed or removed file must take its extra seconds along.
 
     Otherwise its new name weighs next to nothing and its whole time lands
-    unnoticed on one job: test_system_health.py alone is a Chromium eighth.
+    unnoticed on one job: test_system_health.py was once a Chromium eighth.
     """
     present = {path.name for path in (ROOT / "tests/stewardship/browser").glob("*.py")}
     assert BROWSER_FILE_EXTRA_SECONDS.keys() <= present
@@ -1121,14 +1121,17 @@ def test_browser_estimate_sums_engine_costs_and_file_extras(engine):
 def test_browser_estimates_are_engine_scale():
     """Chromium is the fastest engine and WebKit the slowest per case.
 
-    At the suite's typical 12 or 13 cases per file, Firefox takes about twice
-    as long as Chromium and WebKit about three times (refitted in #2739).
+    At the suite's typical 12 or 13 cases per file, Firefox takes about 1.5
+    times as long as Chromium and WebKit about 2.3 times (refitted in #3359;
+    about twice and three times in #2739). The exact ratios move with every
+    refit, so only the engines' order and a loose ceiling are pinned: a
+    refit that swapped two engines' hints, or scaled one by ten, fails.
     """
     nodes = [f"tests/x/test_{n}.py::case[{c}]" for n in range(20) for c in range(12)]
     chromium, firefox, webkit = (
         browser_estimate(nodes, engine) for engine in BROWSER_ENGINES
     )
-    assert 1.5 < firefox / chromium < webkit / chromium < 4
+    assert chromium < firefox < webkit < 4 * chromium
     per_case = {engine: BROWSER_ENGINE_SECONDS[engine][1] for engine in BROWSER_ENGINES}
     assert max(per_case, key=per_case.get) == "webkit"
     assert min(per_case, key=per_case.get) == "chromium"
