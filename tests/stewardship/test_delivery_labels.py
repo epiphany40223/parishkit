@@ -3,6 +3,7 @@
 from pathlib import Path
 
 import parishkit.stewardship.accounts as accounts
+import parishkit.stewardship.help as help_package
 from parishkit.stewardship.accounts import (
     campaign_family_test_views,
     setup_mail_views,
@@ -24,6 +25,7 @@ from parishkit.stewardship.jobs.models import TASK_STATES
 from parishkit.stewardship.reports import timelines
 
 TEMPLATES = Path(accounts.__file__).parent / "templates" / "stewardship"
+HELP = Path(help_package.__file__).parent / "en"
 
 
 def test_admin_unsent_record_is_labelled_by_its_reason():
@@ -88,24 +90,38 @@ def test_task_states_keep_their_own_words():
         assert str(delivery_task_label(state)) != "Unknown status", state
 
 
-def test_outgoing_mail_about_panel_defines_the_plain_words():
-    """The About panel defines each word the state column and filter use."""
-    source = (TEMPLATES / "deliveries.html").read_text()
-    for word in ("Delivered", "Not sure it arrived", "Failed", "Still sending"):
-        assert f'<dt>{{% translate "{word}" %}}</dt>' in source, word
-    assert '<dt>{% translate "Not sent (cancelled)" %}</dt>' in source
+def test_sent_mail_help_defines_the_plain_words():
+    """Sent mail's Help topic, which took over its About panel (#3196),
+    defines each word the state column and filter use."""
+    source = (HELP / "sent-mail.md").read_text()
+    for word in (
+        "Delivered",
+        "Not sure it arrived",
+        "Failed",
+        "Still sending",
+        "Not sent (cancelled)",
+    ):
+        assert f"\n- {word}: " in source, word
     assert "Delivery unknown" not in source
 
 
-# Pages that count or link to outbox states by name (#678).
+# Pages that count or link to outbox states by name (#678). The Mail queue
+# and Family email history name them in their status and table templates
+# (above) and in their Help topics, which took over their About panels
+# (#3196), as do Sent mail's topic and How campaign mail works, which
+# defines the result words for every mail topic.
 STATE_PAGES = (
     "admin-status.html",
     "admin-banners.html",
     "delivery-control.html",
-    "mail-queue.html",
     "family-send-progress.html",
-    "family-email-sends.html",
     "family-email-sends-table.html",
+)
+STATE_TOPICS = (
+    "mail-queue.md",
+    "family-email-history.md",
+    "sent-mail.md",
+    "how-campaign-mail-works.md",
 )
 OLD_NAMES = (
     "Delivery unknown",
@@ -122,14 +138,25 @@ def test_state_counts_use_the_plain_words_elsewhere():
     """The status bar, pause pages, the Mail queue and Family email history say
     "Not sure it arrived", the Sent mail filter's word, never the old
     names one click away from it (#678)."""
-    for name in STATE_PAGES:
-        source = (TEMPLATES / name).read_text()
+    sources = [TEMPLATES / name for name in STATE_PAGES]
+    for path in sources + [HELP / name for name in STATE_TOPICS]:
+        name = path.name
+        source = path.read_text()
         assert str(OUTCOMES["delivery_unknown"]) in source, name
         for old in OLD_NAMES:
             assert old not in source, (name, old)
     for name in ("admin-banners.html", "delivery-control.html"):
         source = (TEMPLATES / name).read_text()
         assert str(STATE_LABELS["submitting"]) in source, name
+
+
+def test_how_campaign_mail_works_names_every_outcome():
+    """How campaign mail works says what each result the Timeline shows
+    means (#3196), so Staff, who can't read Sent mail's topic, find every
+    word there."""
+    source = (HELP / "how-campaign-mail-works.md").read_text()
+    for word in {str(label) for label in OUTCOMES.values()}:
+        assert word in source, word
 
 
 def test_test_email_results_use_the_shared_words():

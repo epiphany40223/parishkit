@@ -3,13 +3,6 @@
 {% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-mail.css' %}">{% endblock %}
 {% block heading %}{% translate "Held emails" %}{% endblock %}
 {% block content %}
-{% aboutpage "held-emails" %}<p>{% translate "After a restore, invitations and reminders that may already have gone out are held, so the site does not send them again. A held email is never sent unless you choose Send again. Holds nobody decided on before the site was released stay in force: decide them here." %}</p>
-<dl>
-<dt>{% translate "Assume these were sent" %}</dt><dd>{% translate "Use this when the mail provider's sent log shows the emails went out. They are not sent again." %}</dd>
-<dt>{% translate "Send these again" %}</dt><dd>{% translate "Use this when the emails did not go out, or when a second copy is acceptable. The ordinary schedule sends them, with each Family's same code and link: a restore never changes them." %}</dd>
-<dt>{% translate "Held invitations" %}</dt><dd>{% translate "While a Family's invitation is held, it gets no reminders either. Deciding the invitation lets its reminders go out again." %}</dd>
-</dl>
-<p>{% translate "Each decision is final and is kept in the System logs." %}</p>{% endaboutpage %}
 {% comment %}
   One in-place region (#757), as on the Restore review page: each form posts
   to this page and the answer is swapped in by ui-v1.js. The outcome or
@@ -21,7 +14,8 @@
   (its send gone) still draws its reason, which takes focus (#3360).
   A converted page (#2770, A5m of #2420): the family look on
   admin-page.html, its layout in stewardship-mail.css; the shared table
-  and outcome keep their markup (stewardship-parts.css).
+  and outcome keep their markup (stewardship-parts.css). The heading's
+  Help control opens the held-emails topic (#3196: no About panel).
 {% endcomment %}<section class="mail-page" id="held-emails" data-in-place-region data-keep-height aria-labelledby="held-emails-heading">
 <h2 id="held-emails-heading" class="visually-hidden">{% translate "Held emails by send" %}</h2>
 {% if not held.groups %}<p data-held-none>{% translate "No held emails. A restore holds emails only while its review is open; none is held for this campaign." %}</p>

@@ -20,11 +20,16 @@ from urllib.parse import urlsplit
 
 import pytest
 
+from .campaign_test_components import HELP_PAGE as CAMPAIGN_MAIL_HELP
 from .census_components import HELP_PAGE as CENSUS_HELP
 from .comparison_components import HELP_PAGE as COMPARISON_HELP
+from .delivery_components import HELP_PAGES as DELIVERY_HELP
+from .digest_components import HELP_PAGE as DIGEST_HELP
 from .directory_components import HELP_PAGE as DIRECTORY_HELP
+from .family_test_components import HELP_PAGE as FAMILY_TEST_HELP
 from .financial_components import HELP_PAGE as FINANCIAL_HELP
 from .followup_components import HELP_PAGES, ITEM, LEADER, REQUESTS
+from .held_emails_components import HELP_PAGE as HELD_HELP
 from .information_components import HELP_PAGES as INFORMATION_HELP
 from .information_components import ITEM as INFORMATION_ITEM
 from .information_components import PATH as INFORMATION
@@ -39,9 +44,13 @@ from .page_help_components import (
     TOPICS,
     answer,
 )
+from .pause_components import HELP_PAGE as PAUSE_HELP
 from .pledges_components import HELP_PAGE as PLEDGES_HELP
+from .reminder_workgroup_components import HELP_PAGE as WORKGROUP_HELP
 from .response_dashboard_components import HELP_PAGE as DASHBOARD_HELP
 from .review_wizard_components import HELP_HOME_PATH, HELP_START_PATH
+from .send_history_components import HELP_PAGE as SEND_HISTORY_HELP
+from .send_progress_components import HELP_PAGE as MAIL_QUEUE_HELP
 from .timeline_components import HELP_PAGE as TIMELINE_HELP
 from .waits import (
     eventually,
@@ -90,6 +99,29 @@ RETIRED |= {
     FINANCIAL_HELP: ("financial-stewardship", "Financial stewardship", None),
     DASHBOARD_HELP: ("response-dashboard", "Response dashboard", None),
     TIMELINE_HELP: ("timeline", "Timeline", None),
+}
+# Batch 4's pages: the mail pages.
+RETIRED |= {
+    CAMPAIGN_MAIL_HELP: ("pages-and-emails", "Pages and emails", "test"),
+    FAMILY_TEST_HELP: ("pages-and-emails", "Pages and emails", "chosen"),
+    SEND_HISTORY_HELP: ("family-email-history", "Family email history", None),
+    PAUSE_HELP: ("pause-and-resume-mail", "Pause and resume mail", None),
+    HELD_HELP: ("held-emails", "Held emails", None),
+    MAIL_QUEUE_HELP: ("mail-queue", "Mail queue", None),
+    DIGEST_HELP: ("report-emails", "Report emails", "daily"),
+    WORKGROUP_HELP: ("no-reminders-workgroup", "No-reminders WorkGroup", None),
+    DELIVERY_HELP["/deliveries"][0]: ("sent-mail", "Sent mail", None),
+    DELIVERY_HELP["/delivery"][0]: ("sent-mail", "Sent mail", "one"),
+    DELIVERY_HELP["/delivery-refusals"][0]: (
+        "refused-addresses",
+        "Refused addresses",
+        None,
+    ),
+    DELIVERY_HELP["/delivery-refusal"][0]: (
+        "refused-addresses",
+        "Refused addresses",
+        "clear",
+    ),
 }
 # The heading's lines of a review wizard page, which never move (#2354).
 LINES = """() => ['h1', '.data-line', '.review-wizard-nav'].map((selector) => {
@@ -557,7 +589,7 @@ def test_the_open_panel_fits_and_is_accessible(
 def test_a_retired_panels_page_has_help_and_no_panel(
     page, component_origin, reads, path
 ):
-    """Batches 1 to 3 of #3196: each page draws its Help control, opening
+    """Batches 1 to 4 of #3196: each page draws its Help control, opening
     its own topic (at the page's section, where its entry names one), and no
     About this page panel."""
     page.set_viewport_size({"width": 1366, "height": 800})

@@ -12,8 +12,11 @@ from django.template.loader import render_to_string
 
 from parishkit.stewardship.accounts import restore_review_views
 from parishkit.stewardship.campaigns.restore_review import HeldEmails, HeldGroup
+from parishkit.stewardship.help import rendering
 
 PAGE = "/admin/mail/held-emails/"
+# #3196: the page drawn with its Help control.
+HELP_PAGE = "/page-help/held-emails"
 PREVIEW = "/held-emails-preview"
 # The other send's preview: its button is low enough on the page that focus
 # returning to it scrolls nothing (#3117).
@@ -73,8 +76,9 @@ def components(context, admin):
     )
     chrome = admin | {"sections": [], "breadcrumbs": []}
 
-    def page(groups, blocked_reminders=0, **step):
-        """The page as the view renders it after one step."""
+    def page(groups, blocked_reminders=0, shown_in=chrome, **step):
+        """The page as the view renders it after one step, in the Admin
+        chrome ``shown_in``."""
         # A refused step carries the status the view answers it with, which
         # picks its notice's level (#3186).
         if "refused" in step:
@@ -88,7 +92,7 @@ def components(context, admin):
             "text/html",
             render_to_string(
                 "stewardship/held-emails.html",
-                context | {"admin_chrome": chrome} | values,
+                context | {"admin_chrome": shown_in} | values,
             ),
         )
 
@@ -106,4 +110,7 @@ def components(context, admin):
         BLOCKED: page(blocked, 2),
         NONE: page(()),
         NONE_REFUSED: page((), refused="invalid"),
+        HELP_PAGE: page(
+            held, 10, chrome | {"page_help": rendering.topic_url("held-emails")}
+        ),
     }

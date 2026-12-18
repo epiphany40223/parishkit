@@ -77,8 +77,9 @@ PAGES = {
     content.FAMILY_NOTICES: FAMILIES,
     content.FAMILY_LINKS: FAMILIES,
 }
-# The pages with no About panel.
-NO_ABOUT = {HISTORY, EARLIER}
+# The pages with no About panel: the two email test pages lost theirs to
+# their help topic (#3196).
+NO_ABOUT = {HISTORY, EARLIER, MAIL, FAMILIES}
 
 # The page's own layout, as test_schedule_pages.py reads it: whether a
 # classic sheet is loaded, whether the page scrolls sideways, every element

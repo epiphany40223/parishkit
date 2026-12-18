@@ -2,6 +2,7 @@
 
 import pytest
 
+from .report_email_copy_components import PAGE as COPY
 from .setup_check_components import keep_start_manual
 from .waits import eventually, visible
 
@@ -97,6 +98,14 @@ CONVERTED_PAGES = {
     "/delivery-pause": "Current live-mail inventory",
     "/go-live": "The campaign becomes active at once",
 }
+# Those whose panel went into their help topic (#3196): no panel is drawn,
+# and the caution is still visible.
+NO_PANEL = {
+    "/campaign-mail",
+    "/live-family-tests-later",
+    "/delivery-refusal",
+    "/delivery-pause",
+}
 
 
 @pytest.mark.parametrize("path", sorted(CONVERTED_PAGES))
@@ -111,8 +120,11 @@ def test_converted_page_keeps_cautions_visible_and_help_closed(
     keep_start_manual(page)
     page.goto(component_origin + path)
     panel = page.locator("details[data-about-page]")
-    expect(panel).not_to_have_attribute("open", "")
-    expect(panel.locator(".about-page-body")).to_be_hidden()
+    if path in NO_PANEL:
+        expect(panel).to_have_count(0)
+    else:
+        expect(panel).not_to_have_attribute("open", "")
+        expect(panel.locator(".about-page-body")).to_be_hidden()
     visible(page.locator("main").get_by_text(CONVERTED_PAGES[path]).first)
 
 
@@ -247,8 +259,9 @@ PLACEMENT = """() => {
 
 # Representative pages for the control's steadiness (#602): a setup page
 # without Admin chrome, an Admin table page, and a page with a long heading
-# that wraps at phone width.
-STEADY_PAGES = ["/setup-credential", "/background", "/logs", "/daily-digest"]
+# that wraps at phone width (a report email's saved copy, since the saved
+# Daily report's panel went into its help topic, #3196).
+STEADY_PAGES = ["/setup-credential", "/background", "/logs", COPY]
 # A wide laptop window and a phone.
 STEADY_VIEWPORTS = [{"width": 1366, "height": 768}, {"width": 390, "height": 844}]
 

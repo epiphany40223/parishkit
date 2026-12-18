@@ -24,6 +24,7 @@ from parishkit.stewardship.accounts.family_send_stop_commands import (
     StopPreview,
     caution,
 )
+from parishkit.stewardship.help import rendering
 from parishkit.stewardship.jobs.delivery_metadata import other_mode
 from parishkit.stewardship.jobs.mail_queue import (
     QUEUE_PURPOSES,
@@ -40,6 +41,8 @@ from parishkit.stewardship.jobs.send_progress import RATE_WINDOW, SendCounts, pr
 from parishkit.stewardship.jobs.send_rest_offer import RestOffer
 
 PAGE = "/mail-queue"
+# #3196: the page drawn with its Help control.
+HELP_PAGE = "/page-help/mail-queue"
 FINISHED = "/mail-queue-finished"
 STATUS = "/mail-queue/status"
 # The running send in Testing mode, with its Testing warning (#2999), and
@@ -414,6 +417,7 @@ def components(context, admin):
         )
         for reason, path in REST_BLOCKED.items()
     }
+    helped = chrome | {"page_help": rendering.topic_url("mail-queue")}
     return (
         stop_pages
         | rest_pages
@@ -423,6 +427,14 @@ def components(context, admin):
                 render_to_string(
                     "stewardship/mail-queue.html",
                     values(running, status_url=STATUS),
+                ),
+            ),
+            # #3196: the page drawn with its Help control.
+            HELP_PAGE: (
+                "text/html",
+                render_to_string(
+                    "stewardship/mail-queue.html",
+                    values(running, status_url=STATUS, admin_chrome=helped),
                 ),
             ),
             FINISHED: (

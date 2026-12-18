@@ -240,9 +240,12 @@ def test_still_refused_waits_and_never_resends_the_accepted_address(
             html = browser.get(f"/admin/mail/sent/{message.pk}/").content.decode()
         assert f"{ADDRESSES[1]} (refused for now, trying again)" in html
         assert '<p id="email-reached">Delivered to 1 of 2 addresses.</p>' in html
-        # The About panel explains the automatic retry.
-        assert 'data-about-page="mail-message"' in html
-        assert "is tried again automatically for that address only" in html
+        # The page's Help, the sent-mail topic since its About panel went
+        # (#3196), explains the automatic retry.
+        assert 'data-help-toggle="/admin/help/sent-mail/#help-sent-mail-one"' in html
+        with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+            topic = browser.get("/admin/help/sent-mail/").content.decode()
+        assert "is tried again for that address alone" in " ".join(topic.split())
         retry = run_follow_up(owner, retry)
     assert sent == [(ADDRESSES[1],), (ADDRESSES[1],)]
     assert retry.attempt == 2 and retry.state == "waiting"

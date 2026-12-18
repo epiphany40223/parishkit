@@ -23,9 +23,11 @@ from parishkit.stewardship.accounts.campaign_family_test_views import (
     FamilyTestConfirmForm,
     FamilyTestForm,
 )
+from parishkit.stewardship.help import rendering
 
 from ..directory_samples import STAFF as VIEWER
 
+HELP_PAGE = "/page-help/campaign-mail-families"
 # The Choose and send step with nothing chosen, and a long list of earlier
 # tests, so the page scrolls; Add's check is answered by a route.
 CHECK = reverse("admin:campaign_mail_families", args=[UUID(int=704)])
@@ -359,6 +361,14 @@ def components(context, admin):
         PENDING: _page(context, picker, PENDING, refresh=True),
         PENDING_SETTLED: _page(context, picker, PENDING),
         PICK: _page(context, picker, PICK, earlier=2),
+        # #3196: the page drawn with its Help control, which opens the
+        # pages-and-emails topic at Try this email as real Families.
+        HELP_PAGE: _page(
+            context,
+            picker | {"page_help": rendering.topic_url("pages-and-emails", "chosen")},
+            PICK,
+            earlier=2,
+        ),
     }
     return {path: ("text/html", body) for path, body in pages.items()}
 

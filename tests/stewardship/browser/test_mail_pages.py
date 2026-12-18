@@ -114,8 +114,23 @@ PAGES = {
     "/weekly-digest-testing": "Weekly report",
     "/weekly-detail": "Weekly report item",
 }
-# The saved weekly report pages have no About panel.
-NO_ABOUT = {"/weekly-digest", "/weekly-digest-testing", "/weekly-detail"}
+# The pages with no About panel: the saved weekly report pages, and the mail
+# pages whose panel went into their help topic (#3196).
+NO_ABOUT = {"/weekly-digest", "/weekly-digest-testing", "/weekly-detail"} | {
+    path
+    for path, heading in PAGES.items()
+    if heading
+    not in {
+        "Family portal availability",
+        "Families on the form now",
+        "Report emails",
+        "Daily report — October 8, 2054",
+        "Saved request",
+        "New report email",
+        "Weekly report",
+        "Daily report",
+    }
+}
 # Edit report email's content editor asks for the generated plain text,
 # which this offline server does not answer (test_content_editor.py tests
 # it); that refused request is the page's only expected problem.
@@ -204,8 +219,9 @@ def test_a_mail_page_fits_and_passes_axe_on_the_family_base(
 ):
     """UI-R-030 and UI-A-002 on the converted base: no classic sheet, no
     sideways scroll, nothing past the page column, and no axe violation,
-    with the base's heading and the About panel right after it; a notice's
-    icon stays beside its text, at 320 px too (Family components)."""
+    with the base's heading and, on a page that still has one, the About
+    panel right after it; a notice's icon stays beside its text, at 320 px
+    too (Family components)."""
     page.add_init_script(RECORD_REFUSALS)
     problems = open_page(page, component_origin, path, width=width, scheme=scheme)
     layout = page.evaluate(LAYOUT)

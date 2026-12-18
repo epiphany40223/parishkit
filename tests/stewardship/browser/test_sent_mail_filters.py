@@ -41,14 +41,15 @@ CHOICES_ABOVE_THE_BAR = """() => {
         && pills.every(box => box.bottom <= bar.top);
 }"""
 
-# The mode choices head the filter panel, under the About summary and
+# The mode choices head the filter panel, under the page header (where its
+# About summary was until the sent-mail help topic replaced it, #3196) and
 # inside the panel with the bar (#2770).
 CHOICES_HEAD_THE_PANEL = """() => {
-    const about = document.querySelector('details[data-about-page] > summary')
+    const header = document.querySelector('main .page-header')
         .getBoundingClientRect();
     const panel = document.querySelector('.mail-filter-panel');
     return [...document.querySelectorAll('#delivery-mode button')].every(node =>
-        node.getBoundingClientRect().top >= about.bottom
+        node.getBoundingClientRect().top >= header.bottom
         && panel.contains(node));
 }"""
 

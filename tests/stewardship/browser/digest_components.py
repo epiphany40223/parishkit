@@ -5,6 +5,7 @@ from decimal import Decimal
 
 from django.template.loader import render_to_string
 
+from parishkit.stewardship.help import rendering
 from parishkit.stewardship.reports.daily_digest import render_daily_digest
 from parishkit.stewardship.reports.digest_comparison import section
 from parishkit.stewardship.reports.digest_presentation import (
@@ -15,6 +16,8 @@ from parishkit.stewardship.reports.digest_views import daily_rows
 
 from ..comparison_samples import found as comparison_fixture
 from ..digest_samples import document, funnel_metrics
+
+HELP_PAGE = "/page-help/daily-digest"
 
 
 def components(context, admin):
@@ -102,6 +105,20 @@ def components(context, admin):
             render_to_string(
                 "stewardship/daily-digest.html",
                 context | {"admin_chrome": admin} | page,
+            ),
+        ),
+        # #3196: the page drawn with its Help control, which opens the
+        # report-emails topic at its saved Daily report section.
+        HELP_PAGE: (
+            "text/html",
+            render_to_string(
+                "stewardship/daily-digest.html",
+                context
+                | {
+                    "admin_chrome": admin
+                    | {"page_help": rendering.topic_url("report-emails", "daily")}
+                }
+                | page,
             ),
         ),
         "/digest-chart.png": ("image/png", content.chart.data),

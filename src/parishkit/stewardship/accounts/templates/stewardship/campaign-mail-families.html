@@ -20,8 +20,9 @@ open results and focus stay as they were (UI-R-011). Send's answer and Try
 more Families' redraw every region, since the step changes (each names
 #family-test-review). #family-tests follows the tests by itself
 (live-status-v1.js), and #family-test-next holds Open and try's Next panel.
+The heading's Help control opens the pages-and-emails topic at "Try this
+email as real Families" (#3196: no About panel).
 {% endcomment %}
-{% aboutpage "campaign-mail-families" %}<p>{% translate "Each test is exactly the email that Family would receive, with that Family's real code and link and a TEST banner. Its link opens the Family's form at once, before the campaign starts too, with the Testing banner. A test is not a scheduled email: it doesn't count as the Family's invitation or reminder." %}</p>{% endaboutpage %}
 <div class="content-page">
 <div id="family-test-review" data-in-place-region>
 {% if sent %}<div class="notice notice-info" id="family-test-sent" tabindex="-1" data-in-place-focus><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-check"/></svg><div class="notice-body"><p>{% blocktranslate count counter=sent.count with recipient=testing_recipient trimmed %}{{ counter }} test email requested for {{ recipient }}. Its progress updates below by itself.{% plural %}{{ counter }} test emails requested for {{ recipient }}. Their progress updates below by itself.{% endblocktranslate %}</p></div></div>

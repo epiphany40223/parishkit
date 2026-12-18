@@ -10,6 +10,9 @@ from parishkit.stewardship.accounts.delivery_control_commands import (
     COVERAGE_LABELS,
     resolution_choices,
 )
+from parishkit.stewardship.help import rendering
+
+HELP_PAGE = "/page-help/delivery-control"
 
 
 def components(context, admin):
@@ -103,25 +106,35 @@ def components(context, admin):
             "types": ["receipt", "weekly_digest"],
             "coverage": {"receipt": {"items": 1234, "daily_ranges": 0}},
         }
+        shown = (
+            values
+            | variants.get(action, {})
+            | {
+                "campaign": campaign,
+                "resume_available": resumes,
+                "resolve_available": action.startswith("resolve"),
+                "preview": {
+                    "action": "resolve"
+                    if action.startswith("resolve")
+                    else action.removeprefix("testing-"),
+                    "reason": "Inspect delivery",
+                    "selection": selection,
+                    "inventory": inventory,
+                },
+            }
+        )
         responses[f"/delivery-{action}"] = (
             "text/html",
-            render_to_string(
-                "stewardship/delivery-control.html",
-                values
-                | variants.get(action, {})
-                | {
-                    "campaign": campaign,
-                    "resume_available": resumes,
-                    "resolve_available": action.startswith("resolve"),
-                    "preview": {
-                        "action": "resolve"
-                        if action.startswith("resolve")
-                        else action.removeprefix("testing-"),
-                        "reason": "Inspect delivery",
-                        "selection": selection,
-                        "inventory": inventory,
-                    },
-                },
-            ),
+            render_to_string("stewardship/delivery-control.html", shown),
         )
+        if action == "pause":
+            # #3196: the pause page drawn again with its Help control.
+            helped = admin | {"page_help": rendering.topic_url("pause-and-resume-mail")}
+            responses[HELP_PAGE] = (
+                "text/html",
+                render_to_string(
+                    "stewardship/delivery-control.html",
+                    shown | {"admin_chrome": helped},
+                ),
+            )
     return responses
